@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { deleteUser } from "../../src/user/delete-user"
 import { createTestInternals } from "../helpers/create-test-internals"
+import { required } from "../helpers/required"
 import { insertUser, selectRows } from "../helpers/rows"
 
 /** A user with one of everything core owns hanging off them. */
@@ -111,6 +112,91 @@ describe("deleteUser", () => {
 
     expect(db.users().map((row) => row.id)).toEqual([grace.id])
     expect(await selectRows(db, "sessions")).toHaveLength(1)
+  })
+
+  it("deletes provider tokens past the first page of identities", async () => {
+    const { internals, db, user } = await seed()
+    for (let at = 0; at < 150; at++) {
+      const identity = required(
+        await db.insert({
+          table: "identities",
+          values: {
+            userId: user.id,
+            provider: `provider-${at}`,
+            providerUserId: "1",
+            label: null,
+            createdAt: new Date(),
+            updatedAt: new Date()
+          }
+        }),
+        "identity"
+      )
+      await db.insert({
+        table: "identitySecrets",
+        values: {
+          identityId: identity.id,
+          accessToken: "token",
+          createdAt: new Date(),
+          updatedAt: new Date()
+        }
+      })
+    }
+
+    await deleteUser(internals, user)
+
+    expect(await selectRows(db, "identities")).toEqual([])
+    expect(await selectRows(db, "identitySecrets")).toEqual([])
+  })
+
+  it("deletes the guests merged into the user, with their rows", async () => {
+    const { internals, db, user } = await seed()
+    const merged = await insertUser(db, {
+      type: "guest",
+      primaryUserId: user.id
+    })
+    const other = await insertUser(db, { type: "guest" })
+    const sessions = []
+    for (const guest of [merged, other]) {
+      sessions.push(
+        required(
+          await db.insert({
+            table: "sessions",
+            values: {
+              userId: guest.id,
+              secretHash: `hash-${guest.id}`,
+              createdAt: new Date(),
+              userAgent: null,
+              ipAddress: null,
+              updatedAt: new Date()
+            }
+          }),
+          "session"
+        )
+      )
+    }
+    for (const session of sessions) {
+      await db.insert({
+        table: "verifications",
+        values: {
+          identifier: session.id,
+          codeHash: "code",
+          attemptHash: `attempt-${session.id}`,
+          purpose: "identity",
+          createdAt: new Date(),
+          updatedAt: new Date()
+        }
+      })
+    }
+
+    await deleteUser(internals, user)
+
+    expect(db.users().map((row) => row.id)).toEqual([other.id])
+    expect((await selectRows(db, "sessions")).map((row) => row.userId)).toEqual(
+      [other.id]
+    )
+    expect(
+      (await selectRows(db, "verifications")).map((row) => row.identifier)
+    ).toEqual([sessions[1]?.id])
   })
 
   it("does not need a verification-code delete when the user is a guest", async () => {

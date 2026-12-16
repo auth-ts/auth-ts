@@ -4,7 +4,7 @@ import type { AuthInternals } from "../core/auth-internals"
 import { signToken } from "../jwt/sign-token"
 import { toHex } from "../lib/hash"
 import { insertRow } from "../lib/insert-row"
-import { clearCookie, shouldUseSecureCookies } from "../lib/serialize-cookie"
+import { clearCookie } from "../lib/serialize-cookie"
 import { sweepExpired } from "../lib/sweep-expired"
 import { bytesToBase64 } from "../shared/base64url"
 import { isBearerTransport } from "../shared/session-transport"
@@ -31,8 +31,6 @@ export interface IssueSessionInput {
   headers: Headers
   /** How identity was proved, as RFC 8176 references. */
   amr: string[]
-  /** Decides whether cookies carry `Secure`. */
-  requestURL?: string
   /** The caller's session; a guest's is deleted. */
   caller?: ResolvedSession | null
 }
@@ -40,7 +38,7 @@ export interface IssueSessionInput {
 /** Creates a session and mints its access token. */
 export async function issueSession(
   internals: AuthInternals,
-  { user, headers, requestURL, caller, amr }: IssueSessionInput
+  { user, headers, caller, amr }: IssueSessionInput
 ): Promise<IssueResult> {
   const { config } = internals
   const bearer = isBearerTransport(headers)
@@ -106,19 +104,20 @@ export async function issueSession(
       multiUser: config.multiUser
     }
 
-  const secure = shouldUseSecureCookies(requestURL)
   for (const { userId } of stranded) {
     if (userId === user.id) continue
     responseHeaders.append(
       "set-cookie",
-      clearCookie(refreshCookieName(config, userId), config.cookie.path, secure)
+      clearCookie(
+        refreshCookieName(config, userId),
+        config.cookie.path,
+        config.cookie.secure
+      )
     )
   }
   for (const cookie of refreshCookies(internals, {
     rawToken,
-    userId: user.id,
-    requestURL,
-    headers
+    userId: user.id
   })) {
     responseHeaders.append("set-cookie", cookie)
   }

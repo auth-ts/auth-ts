@@ -8,15 +8,6 @@ import type {
 } from "./providers/oauth-provider"
 
 /**
- * How many linked providers core reads at a time.
- *
- * The ceiling every read the contract accepts must have. Nobody links more
- * providers than this; a `userId` that somehow matched more has a problem the
- * identities screen is not going to solve.
- */
-export const IDENTITY_PAGE_SIZE = 100
-
-/**
  * The stored form of a grant, split across the two tables that hold it.
  *
  * Exported because refreshing writes the same columns as linking does, and the

@@ -162,7 +162,7 @@ export const componentResponses: Record<
     "The account has no email or phone number to send a code to."
   ),
   UnsupportedMediaType: failure(
-    "A request body was sent as something other than `application/json`."
+    "The `Content-Type` header is missing or not `application/json`."
   ),
   PayloadTooLarge: failure("The request body is over 16 KiB."),
   MethodNotAllowed: failure("The method is not allowed for this path."),

@@ -488,11 +488,7 @@ describe("GET /identities/:id/token", () => {
     expect(response.status).toBe(401)
 
     // The token itself is still live.
-    const stateless = await context.auth.handler(
-      request("POST", "/api/auth/user", { token, body: { name: "Ada" } })
-    )
-
-    expect(stateless.status).toBe(200)
+    expect(await context.auth.verifyToken(token)).toBeTruthy()
   })
 })
 

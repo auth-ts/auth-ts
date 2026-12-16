@@ -26,7 +26,7 @@ export interface CookieAttributes {
   maxAge?: Duration
   /**
    * Set `false` only for plain-HTTP localhost development. Production always
-   * sends `Secure`; the resolver decides this from the request URL, not the caller.
+   * sends `Secure`; the configured `baseURL` decides this, not the request.
    */
   secure?: boolean
 }
@@ -72,7 +72,7 @@ export function serializeCookie(cookie: CookieAttributes) {
 
 /** Where a hint cookie applies, which is all that setting and clearing it share. */
 export interface HintCookieScope {
-  /** Same rule as every other cookie here — see {@link shouldUseSecureCookies}. */
+  /** Same rule as every other cookie here. */
   secure?: boolean
   /** Set only for a cross-origin deployment, where the app is on a sibling host. */
   domain?: string
@@ -134,23 +134,11 @@ export function clearCookie(name: string, path: string, secure = true) {
   return `${hostPrefixed(name, secure, path)}=; ${serializeAttributes(path, secure, 0)}`
 }
 
-/**
- * Decides whether cookies should carry `Secure` for this request.
- *
- * `Secure` cookies are dropped by browsers over plain HTTP, which would break
- * `http://localhost` development entirely — so it is relaxed there and nowhere
- * else.
- *
- * No URL at all means an endpoint called in-process rather than over HTTP,
- * where there is no request to inspect and no browser waiting. That answers
- * `true`: the only reason to omit `Secure` is a local development origin, and
- * something that cannot be observed to be one is not one. Guessing the other
- * way would put a session credential on the wire.
- */
-export function shouldUseSecureCookies(requestURL?: string) {
-  if (!requestURL) return true
+/** `Secure` unless `baseURL` is plain-HTTP localhost. */
+export function shouldUseSecureCookies(baseURL?: string) {
+  if (!baseURL) return true
 
-  const { protocol, hostname } = new URL(requestURL)
+  const { protocol, hostname } = new URL(baseURL)
   if (protocol === "https:") return true
 
   return (

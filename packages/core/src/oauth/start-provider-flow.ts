@@ -1,6 +1,5 @@
 import type { AuthInternals } from "../core/auth-internals"
 import type { AuthorizeURLResult } from "../endpoints/sign-in/provider/$provider"
-import { shouldUseSecureCookies } from "../lib/serialize-cookie"
 import { validateRedirect } from "../lib/validate-redirect"
 import { getCallbackURL } from "./callback-url"
 import type { getProvider } from "./providers/get-provider"
@@ -29,7 +28,6 @@ export async function startProviderFlow(
   input: StartProviderFlowInput,
   payload: Pick<OAuthStatePayload, "intent" | "additionalFields" | "userId">
 ) {
-  const secure = shouldUseSecureCookies(input.requestURL)
   const redirectURI = getCallbackURL(
     internals.config,
     input.provider,
@@ -47,7 +45,7 @@ export async function startProviderFlow(
         ? { errorRedirect: validateRedirect(input.errorRedirect) }
         : {})
     },
-    secure
+    internals.config.cookie.secure
   )
 
   const headers = new Headers()

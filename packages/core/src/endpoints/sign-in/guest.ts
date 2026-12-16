@@ -14,7 +14,6 @@ import { isBearerTransport } from "../../shared/session-transport"
 export interface SignInAsGuestInput {
   additionalFields?: Record<string, unknown>
   headers?: Headers
-  requestURL?: string
 }
 
 /** How `POST /sign-in/guest` appears in the OpenAPI document. */
@@ -56,18 +55,16 @@ export const signInAsGuest = defineEndpoint({
       "additionalFields"
     ])
 
-    return { ...body, headers: request.headers, requestURL: request.url }
+    return { ...body, headers: request.headers }
   },
   run: async (internals, input: SignInAsGuestInput) => {
     const { config } = internals
 
     const headers = input.headers ?? new Headers()
 
-    if (config.rateLimit !== false) {
-      const ipKey = ipRateLimitKey(internals, headers, "guest")
-      if (ipKey)
-        await checkRateLimit(internals, ipKey, config.rateLimit.guestsPerIP)
-    }
+    const ipKey = ipRateLimitKey(internals, headers, "guest")
+    if (ipKey)
+      await checkRateLimit(internals, ipKey, config.rateLimit.guestsPerIP)
 
     // A browser that is signed in never becomes a guest on top of it: the
     // guest would displace or park a real account, and a guest parked behind
@@ -101,8 +98,7 @@ export const signInAsGuest = defineEndpoint({
     const issued = await issueSession(internals, {
       user,
       headers,
-      amr: ["anonymous"],
-      requestURL: input.requestURL
+      amr: ["anonymous"]
     })
 
     return {

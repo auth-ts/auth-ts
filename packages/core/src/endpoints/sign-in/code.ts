@@ -2,7 +2,7 @@ import { AuthApiError } from "../../http/auth-api-error"
 import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
 import { validateAdditionalFields } from "../../http/validate-additional-fields"
-import { clearCookie, shouldUseSecureCookies } from "../../lib/serialize-cookie"
+import { clearCookie } from "../../lib/serialize-cookie"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import { convertGuest } from "../../session/convert-guest"
 import { issueSession } from "../../session/issue-session"
@@ -19,7 +19,6 @@ export interface SignInWithCodeInput extends AttemptInput {
   code: string
   /** Values for fields declared in `user.additionalFields`, applied on creation only. */
   additionalFields?: Record<string, unknown>
-  requestURL?: string
 }
 
 /** How `POST /sign-in/code` appears in the OpenAPI document. */
@@ -76,7 +75,7 @@ export const signInWithCode = defineEndpoint({
       "additionalFields"
     ])
 
-    return { ...body, headers: request.headers, requestURL: request.url }
+    return { ...body, headers: request.headers }
   },
   run: async (internals, input: SignInWithCodeInput) => {
     const headers = input.headers ?? new Headers()
@@ -119,7 +118,6 @@ export const signInWithCode = defineEndpoint({
       user,
       headers,
       amr: [identifier.kind === "email" ? "otp" : "sms"],
-      requestURL: input.requestURL,
       caller: active
     })
     if (!created) await notifySignedIn(internals, { ...issued, headers })
@@ -129,7 +127,7 @@ export const signInWithCode = defineEndpoint({
       clearCookie(
         attemptCookieName("signIn"),
         internals.config.basePath,
-        shouldUseSecureCookies(input.requestURL)
+        internals.config.cookie.secure
       )
     )
     return {

@@ -1,10 +1,7 @@
 import type { VerificationPurpose } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
 import { readCookie } from "../lib/parse-cookies"
-import {
-  serializeCookie,
-  shouldUseSecureCookies
-} from "../lib/serialize-cookie"
+import { serializeCookie } from "../lib/serialize-cookie"
 import { IDENTITY_TTL } from "../verification-code/identity"
 import { VERIFICATION_CODE_TTL } from "../verification-code/send-verification-code"
 
@@ -41,15 +38,14 @@ export function attemptCookieName(purpose: VerificationPurpose) {
 export function attemptCookie(
   internals: AuthInternals,
   purpose: VerificationPurpose,
-  token: string,
-  requestURL?: string
+  token: string
 ) {
   return serializeCookie({
     name: attemptCookieName(purpose),
     value: token,
     path: internals.config.basePath,
     maxAge: purpose === "identity" ? IDENTITY_TTL : VERIFICATION_CODE_TTL,
-    secure: shouldUseSecureCookies(requestURL)
+    secure: internals.config.cookie.secure
   })
 }
 

@@ -32,7 +32,6 @@ export interface SignOutInput extends CallerInput {
    * An id that is not signed in here is a 404 rather than a silent no-op.
    */
   userId?: string
-  requestURL?: string
 }
 
 /** How `POST /sign-out` appears in the OpenAPI document. */
@@ -86,7 +85,7 @@ export const signOut = defineEndpoint({
       ["scope", "userId"]
     )
 
-    return { ...body, headers: request.headers, requestURL: request.url }
+    return { ...body, headers: request.headers }
   },
   run: async (internals, input: SignOutInput) => {
     const headers = input.headers ?? new Headers()
@@ -148,18 +147,11 @@ export const signOut = defineEndpoint({
     // One cookie per user, so signing one out clears exactly its own and the
     // rest keep theirs. The hint moves to whoever is left, or retires.
     const responseHeaders = new Headers()
-    const context = { requestURL: input.requestURL, headers }
-    if (input.userId === undefined) {
-      for (const cookie of clearedRefreshCookies(internals, context)) {
-        responseHeaders.append("set-cookie", cookie)
-      }
-    } else {
-      for (const cookie of clearedRefreshCookies(internals, {
-        ...context,
-        userIds: [input.userId]
-      })) {
-        responseHeaders.append("set-cookie", cookie)
-      }
+    for (const cookie of clearedRefreshCookies(internals, {
+      headers,
+      ...(input.userId === undefined ? {} : { userIds: [input.userId] })
+    })) {
+      responseHeaders.append("set-cookie", cookie)
     }
 
     return { data: undefined, status: 204, headers: responseHeaders }

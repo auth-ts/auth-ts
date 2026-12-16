@@ -225,7 +225,7 @@ export function createAuth<
  * `guestsPerIP` inert and `session.ipAddress` null — a safe failure, and
  * exactly the kind that is never noticed until someone creates guests in
  * bulk. A warning rather than an error, because turning tracking off on
- * purpose is a legitimate thing to do and `rateLimit` is on by default.
+ * purpose is a legitimate thing to do.
  *
  * The other way the limits go quiet — a deployment where no header ever carries
  * a usable address — cannot be seen from here: it takes a request to find out.
@@ -233,7 +233,7 @@ export function createAuth<
  */
 function warnAboutInertIpLimits(internals: AuthInternals) {
   const { config } = internals
-  if (config.rateLimit === false || !config.ipAddress.disableTracking) return
+  if (!config.ipAddress.disableTracking) return
 
   internals.log.warn(
     "the per-IP rate limit is configured but will not apply: ipAddress.disableTracking is on, so no client address is derived. " +

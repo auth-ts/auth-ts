@@ -31,7 +31,7 @@ export const builtInErrorMessages: Record<AuthErrorCode, string> = {
   notFound: "Not found.",
   methodNotAllowed: "That method is not allowed here.",
   forbiddenOrigin: "This request came from a site that is not allowed.",
-  unsupportedMediaType: "Request bodies must be sent as JSON.",
+  unsupportedMediaType: "Requests must be sent as application/json.",
   payloadTooLarge: "The request body is too large.",
   guestCannotReceiveCode:
     "Add an email address or phone number before continuing.",

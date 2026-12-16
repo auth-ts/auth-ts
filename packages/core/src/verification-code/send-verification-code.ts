@@ -71,9 +71,7 @@ export async function sendVerificationCode(
   const { config } = internals
   const { deliverTo, key, purpose, locale, headers, limit } = input
 
-  if (config.rateLimit !== false) {
-    await checkRateLimit(internals, limit.key, config.rateLimit[limit.bucket])
-  }
+  await checkRateLimit(internals, limit.key, config.rateLimit[limit.bucket])
 
   const attempt = randomBytesBase64url(32)
   const code = randomCode(

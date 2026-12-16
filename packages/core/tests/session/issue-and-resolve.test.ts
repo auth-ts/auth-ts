@@ -16,8 +16,6 @@ import {
 import { required } from "../helpers/required"
 import { insertUser, selectRow, selectRows } from "../helpers/rows"
 
-const REQUEST_URL = "https://app.example.com/api/auth/sign-in/code"
-
 const refreshTokenOf = (issued: { headers: Headers }) =>
   required(readRefreshCookie(issued), "refresh cookie").value
 
@@ -33,8 +31,7 @@ describe("issueSession", () => {
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
-      headers: new Headers(),
-      requestURL: REQUEST_URL
+      headers: new Headers()
     })
     const cookie = readRefreshCookie(issued)
 
@@ -53,8 +50,7 @@ describe("issueSession", () => {
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
-      headers: new Headers(),
-      requestURL: REQUEST_URL
+      headers: new Headers()
     })
     const cookies = readSetCookies(issued)
     const hint = required(cookies.get("auth-ts.hint"), "hint cookie")
@@ -79,8 +75,7 @@ describe("issueSession", () => {
     const issuedCross = await issueSession(cross.internals, {
       user: await insertUser(cross.db, { email: "ada@example.com" }),
       amr: ["otp"],
-      headers: new Headers({ origin: "https://app.example.com" }),
-      requestURL: "https://api.example.com/api/auth/sign-in/code"
+      headers: new Headers({ origin: "https://app.example.com" })
     })
 
     expect(
@@ -95,8 +90,7 @@ describe("issueSession", () => {
     const issuedHostOnly = await issueSession(hostOnly.internals, {
       user: await insertUser(hostOnly.db, { email: "ada@example.com" }),
       amr: ["otp"],
-      headers: new Headers({ origin: "https://app.example.com" }),
-      requestURL: "https://api.example.com/api/auth/sign-in/code"
+      headers: new Headers({ origin: "https://app.example.com" })
     })
 
     expect(
@@ -114,8 +108,7 @@ describe("issueSession", () => {
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
-      headers: new Headers(),
-      requestURL: REQUEST_URL
+      headers: new Headers()
     })
     const refreshToken = refreshTokenOf(issued)
     const stored = required(db.sessions()[0], "stored session")
@@ -142,8 +135,7 @@ describe("issueSession", () => {
     await issueSession(internals, {
       user: ada,
       amr: ["otp"],
-      headers: new Headers(),
-      requestURL: REQUEST_URL
+      headers: new Headers()
     })
     const adas = required(db.sessions()[0], "ada's session")
 
@@ -152,8 +144,7 @@ describe("issueSession", () => {
       amr: ["otp"],
       headers: new Headers({
         cookie: `${refreshCookie(ada.id)}=${adas.id}.AAAA`
-      }),
-      requestURL: REQUEST_URL
+      })
     })
 
     expect(
@@ -175,8 +166,7 @@ describe("issueSession", () => {
     await issueSession(internals, {
       user,
       amr: ["otp"],
-      headers,
-      requestURL: REQUEST_URL
+      headers
     })
     const [stored] = db.sessions()
 
@@ -184,15 +174,34 @@ describe("issueSession", () => {
     expect(stored?.ipAddress).toBe("203.0.113.7")
   })
 
-  it("relaxes Secure only on plain-http localhost", async () => {
+  it("keeps Secure for a request that names localhost", async () => {
     const { internals, db } = await createTestInternals()
     const user = await insertUser(db, { email: "ada@example.com" })
 
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
-      headers: new Headers(),
-      requestURL: "http://localhost:3000/api/auth/sign-in/code"
+      headers: new Headers({ host: "localhost:3000" })
+    })
+
+    const [name, cookie] = required(
+      [...readSetCookies(issued)].find(([name]) => name.includes("refresh")),
+      "refresh cookie"
+    )
+    expect(cookie.attributes).toContain("Secure")
+    expect(name).toBe(`__Host-auth-ts.refresh.${user.id}`)
+  })
+
+  it("relaxes Secure only for a plain-http localhost baseURL", async () => {
+    const { internals, db } = await createTestInternals({
+      baseURL: "http://localhost:3000"
+    })
+    const user = await insertUser(db, { email: "ada@example.com" })
+
+    const issued = await issueSession(internals, {
+      user,
+      amr: ["otp"],
+      headers: new Headers({ host: "app.example.com" })
     })
 
     const [name, cookie] = required(
@@ -211,8 +220,7 @@ describe("issueSession", () => {
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
-      headers: new Headers(),
-      requestURL: REQUEST_URL
+      headers: new Headers()
     })
 
     expect(readSetCookies(issued).has(refreshCookie(user.id))).toBe(true)
@@ -228,8 +236,7 @@ describe("issueSession", () => {
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
-      headers: new Headers(),
-      requestURL: REQUEST_URL
+      headers: new Headers()
     })
     const { verificationKeys } = await internals.keys()
     const claims = await verifyToken(
@@ -258,8 +265,7 @@ describe("issueSession", () => {
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
-      headers: new Headers(),
-      requestURL: REQUEST_URL
+      headers: new Headers()
     })
     const { verificationKeys } = await internals.keys()
     const claims = await verifyToken(
@@ -287,8 +293,7 @@ describe("issueSession", () => {
       issueSession(internals, {
         user,
         amr: ["otp"],
-        headers: new Headers(),
-        requestURL: REQUEST_URL
+        headers: new Headers()
       })
     ).rejects.toThrow(/jwt\.claims.*"sub"/)
   })
@@ -307,8 +312,7 @@ describe("issueSession", () => {
     const issued = await issueSession(internals, {
       user: required(converted, "converted guest"),
       amr: ["otp"],
-      headers: new Headers(),
-      requestURL: REQUEST_URL
+      headers: new Headers()
     })
     const { verificationKeys } = await internals.keys()
     const claims = await verifyToken(
@@ -326,8 +330,7 @@ describe("issueSession", () => {
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
-      headers: new Headers(),
-      requestURL: REQUEST_URL
+      headers: new Headers()
     })
 
     expect(readSetCookies(issued).has("__Host-auth-ts.refresh.accounts")).toBe(
@@ -343,8 +346,7 @@ describe("resolveSession", () => {
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
-      headers: new Headers(),
-      requestURL: REQUEST_URL
+      headers: new Headers()
     })
 
     const headers = new Headers({
@@ -361,8 +363,7 @@ describe("resolveSession", () => {
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
-      headers: new Headers(),
-      requestURL: REQUEST_URL
+      headers: new Headers()
     })
 
     const resolved = await resolveSession(
@@ -384,8 +385,7 @@ describe("resolveSession", () => {
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
-      headers: new Headers(),
-      requestURL: REQUEST_URL
+      headers: new Headers()
     })
     const [stored] = db.sessions()
     await db.delete({
@@ -405,8 +405,7 @@ describe("resolveSession", () => {
     await issueSession(internals, {
       user,
       amr: ["otp"],
-      headers: new Headers(),
-      requestURL: REQUEST_URL
+      headers: new Headers()
     })
     const stored = required(db.sessions()[0], "stored session")
 
@@ -435,8 +434,7 @@ describe("resolveSession", () => {
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
-      headers: new Headers(),
-      requestURL: REQUEST_URL
+      headers: new Headers()
     })
 
     const [stored] = db.sessions()
@@ -469,8 +467,7 @@ describe("resolveSession", () => {
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
-      headers: new Headers(),
-      requestURL: REQUEST_URL
+      headers: new Headers()
     })
     await db.update({
       table: "sessions",
@@ -489,8 +486,7 @@ describe("resolveSession", () => {
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
-      headers: new Headers(),
-      requestURL: REQUEST_URL
+      headers: new Headers()
     })
 
     const [stored] = db.sessions()
@@ -518,8 +514,7 @@ describe("sliding behind waitUntil", () => {
     const issued = await issueSession(context.internals, {
       user,
       amr: ["otp"],
-      headers: new Headers(),
-      requestURL: REQUEST_URL
+      headers: new Headers()
     })
 
     return {
@@ -607,8 +602,7 @@ describe("sliding once an hour", () => {
       const issued = await issueSession(internals, {
         user,
         amr: ["otp"],
-        headers: new Headers(),
-        requestURL: REQUEST_URL
+        headers: new Headers()
       })
       const headers = new Headers({ cookie: cookieHeaderOf(issued) })
       const update = vi.spyOn(db, "update")
@@ -641,8 +635,7 @@ describe("resolveCallerSession", () => {
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
-      headers: new Headers(),
-      requestURL: REQUEST_URL
+      headers: new Headers()
     })
 
     return {
@@ -695,8 +688,7 @@ describe("resolveCallerSession", () => {
     const reissued = await issueSession(internals, {
       user: other,
       amr: ["otp"],
-      headers: new Headers(),
-      requestURL: REQUEST_URL
+      headers: new Headers()
     })
     await db.delete({
       table: "sessions",

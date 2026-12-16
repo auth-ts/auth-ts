@@ -6,6 +6,7 @@ import { isTrustedProxyEntry, resolveIpAddressConfig } from "../lib/ip-address"
 import type { Logger, LogLevel } from "../lib/logger"
 import type { Duration } from "../lib/parse-duration"
 import { parseDuration } from "../lib/parse-duration"
+import { shouldUseSecureCookies } from "../lib/serialize-cookie"
 import { normalizeBasePath } from "../shared/base-path"
 import type {
   AdditionalFieldsSchema,
@@ -20,7 +21,6 @@ import type {
   JwtOptions,
   ProviderCredentials,
   ProvidersOptions,
-  RateLimitBucket,
   RateLimitOptions,
   SessionOptions,
   SmsOptions,
@@ -59,11 +59,13 @@ export interface AuthConfig {
     /** Set only for a cross-subdomain deployment; see {@link CookieOptions.hintDomain}. */
     hintDomain?: string
     stateName: string
+    /** False only for a plain-HTTP localhost `baseURL`. */
+    secure: boolean
   }
   user: {
     additionalFields: AdditionalFieldsSchema
   }
-  rateLimit: Required<RateLimitOptions> | false
+  rateLimit: Required<RateLimitOptions>
   verificationCode: Required<VerificationCodeOptions>
   multiUser: boolean
   localization?: LocalizationOptions
@@ -94,11 +96,8 @@ const RESERVED_USER_FIELDS = [
   "image"
 ] as const
 
-/** The guess budget per address or user, applied even under `rateLimit: false`. */
-export const DEFAULT_GUESSES: RateLimitBucket = { capacity: 5, refill: "1m" }
-
 const DEFAULT_RATE_LIMIT: Required<RateLimitOptions> = {
-  guesses: DEFAULT_GUESSES,
+  guesses: { capacity: 5, refill: "1m" },
   sends: { capacity: 5, refill: "30m" },
   identitySends: { capacity: 5, refill: "1m" },
   guestsPerIP: { capacity: 30, refill: "2m" }
@@ -337,7 +336,7 @@ function resolveRateLimit(
     // is added to a `Date`, so the bound is one millisecond, not zero.
     if (parseDuration(bucket.refill) < 1) {
       throw new AuthConfigError(
-        `rateLimit.${name}.refill must be a positive duration. ${JSON.stringify(bucket.refill)} refills the bucket the moment a token is taken, so the limit would never fire. To turn rate limiting off, set rateLimit: false.`
+        `rateLimit.${name}.refill must be a positive duration. ${JSON.stringify(bucket.refill)} refills the bucket the moment a token is taken, so the limit would never fire.`
       )
     }
   }
@@ -380,12 +379,14 @@ export function resolveAuthConfig(options: AuthOptions): AuthConfig {
   }
 
   const baseURL = options.baseURL?.replace(/\/+$/, "")
+  if (baseURL && !URL.canParse(baseURL)) {
+    throw new AuthConfigError(
+      `baseURL must be an absolute URL such as https://app.example.com, not ${JSON.stringify(options.baseURL)}.`
+    )
+  }
 
   const additionalFields = options.user?.additionalFields ?? {}
   assertNoReservedFields(additionalFields, RESERVED_USER_FIELDS)
-
-  const rateLimit =
-    options.rateLimit === false ? false : resolveRateLimit(options.rateLimit)
 
   const cookieName = options.cookie?.name ?? "auth-ts.refresh"
 
@@ -417,10 +418,11 @@ export function resolveAuthConfig(options: AuthOptions): AuthConfig {
       ...(options.cookie?.hintDomain
         ? { hintDomain: options.cookie.hintDomain }
         : {}),
-      stateName: "auth-ts.state"
+      stateName: "auth-ts.state",
+      secure: shouldUseSecureCookies(baseURL)
     },
     user: { additionalFields },
-    rateLimit,
+    rateLimit: resolveRateLimit(options.rateLimit),
     verificationCode: resolveVerificationCode(options.verificationCode),
     multiUser: options.multiUser ?? false,
     ...(options.localization ? { localization: options.localization } : {}),

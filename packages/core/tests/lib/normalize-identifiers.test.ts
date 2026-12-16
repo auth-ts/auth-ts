@@ -34,6 +34,7 @@ describe("verifyAccountIdentifierEmailAddressPattern", () => {
       "ada lovelace@example.com",
       '"ada"@example.com',
       "ada@exämple.com",
+      "ada@sub_domain.example.com",
       "adä@example.com",
       `${"a".repeat(101 - "@example.com".length)}@example.com`
     ]) {

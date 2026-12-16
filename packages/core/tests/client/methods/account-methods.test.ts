@@ -370,6 +370,10 @@ describe("verifyIdentity and revokeSession", () => {
     const client = await signedIn()
 
     expect(await client.sendIdentityCode()).toEqual({ attempt: "attempt-1" })
+    expect(server.requests.at(-1)).toMatchObject({
+      body: undefined,
+      contentType: "application/json"
+    })
     await client.verifyIdentity({ code: "ABCDEF" })
     expect(server.requests.at(-1)?.body).toEqual({ code: "ABCDEF" })
   })

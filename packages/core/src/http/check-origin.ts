@@ -7,23 +7,6 @@ import { AuthApiError } from "./auth-api-error"
 /** Methods that must not have side effects, and so need no origin check. */
 export const SAFE_METHODS = new Set(["GET", "HEAD"])
 
-/**
- * Whether a request carries a body, judged from its headers.
- *
- * Not from `request.body`: some server adapters attach an empty stream to
- * every `POST`, which would make a bodiless call from the client look like a
- * body with no type. And not from `Content-Type` alone: a typeless `Blob` is
- * sent with no content type at all but still with a length, which is exactly
- * how a page would try to slip a body past a content-type rule.
- */
-function carriesBody(headers: Headers) {
-  return (
-    headers.has("content-type") ||
-    Number(headers.get("content-length")) > 0 ||
-    headers.has("transfer-encoding")
-  )
-}
-
 /** Parses a URL's origin, or `null` when it is not a URL at all. */
 function originOf(url: string) {
   try {
@@ -110,23 +93,21 @@ export function assertAllowedOrigin(
     }
   }
 
-  if (carriesBody(request.headers)) {
-    const [mediaType = "", ...parameters] = (
-      request.headers.get("content-type") ?? ""
-    ).split(";")
-    const charset = parameters
-      .map((parameter) => parameter.trim().split("="))
-      .find(([name]) => name?.trim().toLowerCase() === "charset")?.[1]
-      ?.trim()
-      .replace(/^"(.*)"$/, "$1")
-    if (
-      mediaType.trim().toLowerCase() !== "application/json" ||
-      (charset !== undefined && charset.toLowerCase() !== "utf-8")
-    ) {
-      internals.log.warn("refused a request body that is not JSON", {
-        contentType: mediaType.trim()
-      })
-      throw new AuthApiError("unsupportedMediaType")
-    }
+  const [mediaType = "", ...parameters] = (
+    request.headers.get("content-type") ?? ""
+  ).split(";")
+  const charset = parameters
+    .map((parameter) => parameter.trim().split("="))
+    .find(([name]) => name?.trim().toLowerCase() === "charset")?.[1]
+    ?.trim()
+    .replace(/^"(.*)"$/, "$1")
+  if (
+    mediaType.trim().toLowerCase() !== "application/json" ||
+    (charset !== undefined && charset.toLowerCase() !== "utf-8")
+  ) {
+    internals.log.warn("refused a request whose content type is not JSON", {
+      contentType: mediaType.trim()
+    })
+    throw new AuthApiError("unsupportedMediaType")
   }
 }

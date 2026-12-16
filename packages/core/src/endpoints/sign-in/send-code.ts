@@ -11,7 +11,6 @@ import { sendVerificationCode } from "../../verification-code/send-verification-
 export interface SendSignInCodeInput extends IdentifierBody {
   /** Request headers, filled in from the request when over HTTP. */
   headers?: Headers
-  requestURL?: string
 }
 
 /** How `POST /sign-in/send-code` appears in the OpenAPI document. */
@@ -74,7 +73,7 @@ export const sendSignInCode = defineEndpoint({
       "phoneNumber"
     ])
 
-    return { ...body, headers: request.headers, requestURL: request.url }
+    return { ...body, headers: request.headers }
   },
   run: async (internals, input: SendSignInCodeInput) => {
     const identifier = resolveCodeIdentifier(internals, input)
@@ -95,12 +94,7 @@ export const sendSignInCode = defineEndpoint({
     return {
       data: { sent: true, attempt },
       headers: new Headers({
-        "set-cookie": attemptCookie(
-          internals,
-          "signIn",
-          attempt,
-          input.requestURL
-        )
+        "set-cookie": attemptCookie(internals, "signIn", attempt)
       })
     }
   }

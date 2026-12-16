@@ -32,7 +32,7 @@ export function request(
     headers.set("sec-fetch-site", "same-origin")
   }
 
-  if (options.body !== undefined)
+  if (!["GET", "HEAD"].includes(method) && !headers.has("content-type"))
     headers.set("content-type", "application/json")
 
   return new Request(`${origin}${path}`, {

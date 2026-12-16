@@ -169,9 +169,6 @@ describe("construction failures", () => {
     expect(warnings({ ipAddress: { disableTracking: true } })[0]).toMatch(
       /disableTracking is on/
     )
-    expect(
-      warnings({ ipAddress: { disableTracking: true }, rateLimit: false })
-    ).toHaveLength(0)
   })
 
   it("rejects a reserved key declared as an additional field", () => {
@@ -524,6 +521,26 @@ describe("resolved defaults", () => {
 
     expect(config.baseURL).toBe("https://app.example.com")
     expect(config.issuer).toBe("https://app.example.com/api/auth")
+  })
+
+  it("decides Secure cookies from baseURL, relaxed only for plain-http localhost", () => {
+    const secure = (baseURL?: string) =>
+      createAuth({ ...baseOptions(), ...(baseURL ? { baseURL } : {}) }).config
+        .cookie.secure
+
+    expect(secure()).toBe(true)
+    expect(secure("https://app.example.com")).toBe(true)
+    expect(secure("https://localhost:3000")).toBe(true)
+    expect(secure("http://app.example.com")).toBe(true)
+    expect(secure("http://localhost:3000")).toBe(false)
+    expect(secure("http://127.0.0.1:3000")).toBe(false)
+    expect(secure("http://[::1]:3000")).toBe(false)
+  })
+
+  it("refuses a baseURL that is not an absolute URL", () => {
+    expect(() =>
+      createAuth({ ...baseOptions(), baseURL: "app.example.com" })
+    ).toThrow(AuthConfigError)
   })
 
   it("keeps the cookie path at the root whatever the mount, unless narrowed", () => {

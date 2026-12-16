@@ -116,6 +116,7 @@ describe("native bearer sessions", () => {
     ]) {
       const headers = new Headers({
         "x-auth-transport": "bearer",
+        "content-type": "application/json",
         cookie: `auth-ts.refresh.${data.user.id}=${encodeURIComponent(cookie)}`
       })
       if (bearer) headers.set("authorization", `Bearer ${bearer}`)

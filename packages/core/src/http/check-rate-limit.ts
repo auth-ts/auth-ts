@@ -1,4 +1,3 @@
-import { DEFAULT_GUESSES } from "../core/auth-config"
 import type { AuthInternals } from "../core/auth-internals"
 import type { RateLimitBucket } from "../core/auth-options"
 import { insertRow } from "../lib/insert-row"
@@ -56,11 +55,8 @@ export async function checkRateLimit(
       } catch {
         continue
       }
-      const { rateLimit } = internals.config
-      const buckets =
-        rateLimit === false ? [DEFAULT_GUESSES] : Object.values(rateLimit)
       const fullAfter = Math.max(
-        ...buckets.map(
+        ...Object.values(internals.config.rateLimit).map(
           ({ capacity, refill }) => capacity * parseDuration(refill)
         )
       )

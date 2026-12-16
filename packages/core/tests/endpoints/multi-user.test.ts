@@ -212,6 +212,45 @@ describe("multiUser enabled", () => {
     expect(users.map(({ id }) => id)).toEqual([grace.user.id])
   })
 
+  it("401s the account endpoints once the calling session is revoked", async () => {
+    const context = await server()
+    const ada = await signIn(context, "ada@example.com")
+    const grace = await signIn(context, "grace@example.com", ada.cookies)
+    const token = await tokenFor(context, grace.cookies)
+
+    await context.db.delete({
+      table: "sessions",
+      where: { userId: { eq: grace.user.id } }
+    })
+
+    for (const revoked of [
+      request("GET", "/api/auth/users", { cookies: grace.cookies, token }),
+      request("POST", "/api/auth/users/switch", {
+        body: { userId: ada.user.id },
+        cookies: grace.cookies,
+        token
+      }),
+      request("POST", "/api/auth/user", {
+        body: { name: "Grace" },
+        cookies: grace.cookies,
+        token
+      })
+    ]) {
+      const response = await context.auth.handler(revoked)
+
+      expect(response.status).toBe(401)
+      expect(((await response.json()) as { code: string }).code).toBe(
+        "unauthenticated"
+      )
+    }
+    expect(
+      required(
+        await selectRow(context.db, "users", { id: { eq: grace.user.id } }),
+        "user"
+      ).name
+    ).not.toBe("Grace")
+  })
+
   it("signs every user out by default, clearing every cookie", async () => {
     const context = await server()
     const ada = await signIn(context, "ada@example.com")

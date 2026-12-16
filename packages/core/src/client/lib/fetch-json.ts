@@ -71,7 +71,7 @@ export function createFetchJson(
       const headers = new Headers()
       const locale = getLocale()
       if (locale) headers.set("accept-language", locale)
-      if (body !== undefined) headers.set("content-type", "application/json")
+      if (method !== "GET") headers.set("content-type", "application/json")
       if (bearer) headers.set("authorization", `Bearer ${bearer}`)
       if (config.sessionStorage) headers.set(SESSION_TRANSPORT_HEADER, "bearer")
 

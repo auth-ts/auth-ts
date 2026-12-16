@@ -228,7 +228,7 @@ describe("origin check", () => {
     const bare = (headers: Record<string, string>) =>
       new Request("https://app.example.com/api/auth/sign-in/guest", {
         method: "POST",
-        headers
+        headers: { "content-type": "application/json", ...headers }
       })
 
     expect((await auth.handler(bare({}))).status).toBe(403)
@@ -373,7 +373,7 @@ describe("origin check", () => {
     ).toBe(403)
   })
 
-  it("requires a body to be JSON in utf-8, so a cross-origin body cannot avoid the preflight", async () => {
+  it("requires a JSON utf-8 content type on every non-GET request, body or not", async () => {
     // A page can send text/plain, a form encoding, or a typeless Blob without
     // a preflight; it cannot send application/json without one. So the browser
     // enforces this layer itself.
@@ -428,9 +428,21 @@ describe("origin check", () => {
       ).status
     ).toBe(401)
 
-    // Bodiless requests have no content type to check and are untouched.
+    const bodiless = (headers: Record<string, string>) =>
+      auth.handler(
+        new Request("https://app.example.com/api/auth/sign-in/guest", {
+          method: "POST",
+          headers: { "sec-fetch-site": "same-origin", ...headers }
+        })
+      )
+    const untyped = await bodiless({})
+    expect(untyped.status).toBe(415)
+    expect(((await untyped.json()) as { code: string }).code).toBe(
+      "unsupportedMediaType"
+    )
+    expect((await bodiless({ "content-type": "text/plain" })).status).toBe(415)
     expect(
-      (await auth.handler(request("POST", "/api/auth/sign-in/guest"))).status
+      (await bodiless({ "content-type": "application/json" })).status
     ).toBe(200)
   })
 })

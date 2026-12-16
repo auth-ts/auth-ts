@@ -9,7 +9,6 @@ import { defineEndpoint } from "../../http/define-endpoint"
 import type { AuthErrorCode } from "../../http/error-response"
 import { validateAdditionalFields } from "../../http/validate-additional-fields"
 import { selectOne } from "../../lib/select-one"
-import { shouldUseSecureCookies } from "../../lib/serialize-cookie"
 import { getCallbackURL } from "../../oauth/callback-url"
 import { linkIdentity } from "../../oauth/link-identity"
 import { getProvider } from "../../oauth/providers/get-provider"
@@ -92,7 +91,7 @@ export const callbackProvider = defineEndpoint({
     const configured = getProvider(config.providers, input.provider)
     if (!configured) throw notFound()
 
-    const secure = shouldUseSecureCookies(input.requestURL)
+    const { secure } = config.cookie
     const clearState = clearStateCookie(internals, secure)
 
     // A failure answers where the flow said to, then where the server is
@@ -186,7 +185,6 @@ export const callbackProvider = defineEndpoint({
         user,
         headers: input.headers,
         amr: ["fed"],
-        requestURL: input.requestURL,
         caller: active
       })
       if (!created) {

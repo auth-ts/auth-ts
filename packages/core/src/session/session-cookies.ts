@@ -5,18 +5,9 @@ import {
   clearCookie,
   clearHintCookie,
   serializeCookie,
-  serializeHintCookie,
-  shouldUseSecureCookies
+  serializeHintCookie
 } from "../lib/serialize-cookie"
 import { HINT_COOKIE_NAME } from "../shared/hint-cookie"
-
-/** What writing the session cookies needs from the request, when there is one. */
-export interface SessionCookieContext {
-  /** Read to decide whether cookies carry `Secure`. */
-  requestURL?: string
-  /** Read for the refresh cookies this browser presented. */
-  headers?: Headers
-}
 
 /**
  * The cookie one user's refresh token lives in.
@@ -63,10 +54,8 @@ function decodeSegment(segment: string) {
 export function readRefreshCookies(internals: AuthInternals, headers: Headers) {
   const prefix = `${internals.config.cookie.name}.`
   const tokens = new Map<string, string>()
-  const host = headers.get("host")
   const plain =
-    internals.config.cookie.path !== "/" ||
-    (host !== null && !shouldUseSecureCookies(`http://${host}`))
+    internals.config.cookie.path !== "/" || !internals.config.cookie.secure
 
   for (const hosted of plain ? [false, true] : [true]) {
     for (const [name, value] of requestCookies(headers)) {
@@ -104,14 +93,10 @@ function hintCookieDomain(internals: AuthInternals) {
  */
 export function refreshCookies(
   internals: AuthInternals,
-  {
-    rawToken,
-    userId,
-    requestURL
-  }: SessionCookieContext & { rawToken: string; userId: string }
+  { rawToken, userId }: { rawToken: string; userId: string }
 ) {
   const { config } = internals
-  const secure = shouldUseSecureCookies(requestURL)
+  const { secure } = config.cookie
   const maxAge = config.session.ttl
 
   return [
@@ -147,14 +132,10 @@ export function refreshCookies(
  */
 export function clearedRefreshCookies(
   internals: AuthInternals,
-  {
-    requestURL,
-    headers,
-    userIds
-  }: SessionCookieContext & { userIds?: readonly string[] }
+  { headers, userIds }: { headers?: Headers; userIds?: readonly string[] }
 ) {
   const { config } = internals
-  const secure = shouldUseSecureCookies(requestURL)
+  const { secure } = config.cookie
   const domain = hintCookieDomain(internals)
 
   const presented = headers

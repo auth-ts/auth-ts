@@ -1,7 +1,8 @@
-import type { AuthUser } from "../core/auth-database"
+import type { AuthIdentity, AuthUser } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
-import { IDENTITY_PAGE_SIZE } from "../oauth/link-identity"
 import { deleteSessions } from "../session/delete-sessions"
+
+const PAGE_SIZE = 100
 
 /**
  * Deletes a user and everything of theirs core owns.
@@ -21,25 +22,36 @@ import { deleteSessions } from "../session/delete-sessions"
 export async function deleteUser(internals: AuthInternals, user: AuthUser) {
   await deleteSessions(internals, { userId: { eq: user.id } })
 
-  // The provider tokens go before the identities that address them. A database
-  // cascade would do this too, and should; deleting them here means the
-  // guarantee does not rest on a DDL detail core cannot see.
-  const identities = await internals.db.select({
-    table: "identities",
-    where: { userId: { eq: user.id } },
-    limit: IDENTITY_PAGE_SIZE,
-    orderBy: { createdAt: "asc" }
-  })
-  for (const identity of identities) {
-    await internals.db.delete({
-      table: "identitySecrets",
-      where: { identityId: { eq: identity.id } }
+  let guests: AuthUser[]
+  do {
+    guests = await internals.db.select({
+      table: "users",
+      where: { primaryUserId: { eq: user.id } },
+      limit: PAGE_SIZE,
+      orderBy: { createdAt: "asc" }
     })
-  }
-  await internals.db.delete({
-    table: "identities",
-    where: { userId: { eq: user.id } }
-  })
+    for (const guest of guests) await deleteUser(internals, guest)
+  } while (guests.length === PAGE_SIZE)
+
+  let identities: AuthIdentity[]
+  do {
+    identities = await internals.db.select({
+      table: "identities",
+      where: { userId: { eq: user.id } },
+      limit: PAGE_SIZE,
+      orderBy: { createdAt: "asc" }
+    })
+    for (const identity of identities) {
+      await internals.db.delete({
+        table: "identitySecrets",
+        where: { identityId: { eq: identity.id } }
+      })
+      await internals.db.delete({
+        table: "identities",
+        where: { id: { eq: identity.id } }
+      })
+    }
+  } while (identities.length === PAGE_SIZE)
 
   for (const identifier of [user.email, user.phoneNumber]) {
     if (!identifier) continue

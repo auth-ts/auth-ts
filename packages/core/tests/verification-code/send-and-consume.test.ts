@@ -286,17 +286,20 @@ describe("sendVerificationCode", () => {
     expect(sentCodes).toHaveLength(3)
   })
 
-  it("skips the send bucket when rateLimit is false, and writes no bucket rows", async () => {
-    const { internals, db, sentCodes } = await createTestInternals({
+  it("keeps the send limit on when rateLimit is passed as false", async () => {
+    const { internals, sentCodes } = await createTestInternals({
+      // @ts-expect-error the option takes no false
       rateLimit: false
     })
 
-    for (let count = 0; count < 10; count++) {
+    for (let count = 0; count < 5; count++) {
       await send(internals, new Headers())
     }
 
-    expect(await selectRows(db, "rateLimits")).toHaveLength(0)
-    expect(sentCodes).toHaveLength(10)
+    await expect(send(internals, new Headers())).rejects.toThrowError(
+      expect.objectContaining({ code: "rateLimited" })
+    )
+    expect(sentCodes).toHaveLength(5)
   })
 })
 
@@ -480,8 +483,9 @@ describe("consumeVerificationCode", () => {
     }
   })
 
-  it("keeps the guess limit on under rateLimit: false", async () => {
+  it("keeps the guess limit on when rateLimit is passed as false", async () => {
     const { internals, code, attempt } = await sendAndRead({
+      // @ts-expect-error the option takes no false
       rateLimit: false
     })
     const guess = (value: string) =>

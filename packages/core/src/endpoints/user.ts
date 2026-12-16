@@ -1,11 +1,10 @@
-import { AuthApiError, unauthenticated } from "../http/auth-api-error"
+import { AuthApiError } from "../http/auth-api-error"
 import { defineEndpoint } from "../http/define-endpoint"
 import { readBody } from "../http/read-body"
 import { validateAdditionalFields } from "../http/validate-additional-fields"
-import { selectOne } from "../lib/select-one"
 import type { EndpointDocs } from "../openapi/endpoint-docs"
 import type { CallerInput } from "../session/authenticate"
-import { authenticate, authenticateUser } from "../session/authenticate"
+import { authenticateUser } from "../session/authenticate"
 import { clearedRefreshCookies } from "../session/session-cookies"
 import type { AttemptInput } from "../shared/attempt-cookie"
 import { readAttempt } from "../shared/attempt-cookie"
@@ -68,7 +67,7 @@ export const updateUser = defineEndpoint({
     return { ...body, headers: request.headers }
   },
   run: async (internals, input: UpdateUserInput) => {
-    const caller = await authenticate(internals, input)
+    const { user: current } = await authenticateUser(internals, input)
 
     const { headers: _headers, token: _token, name, image, ...rest } = input
     for (const [field, value] of [
@@ -114,11 +113,6 @@ export const updateUser = defineEndpoint({
       })
     }
 
-    const current = await selectOne(internals, "users", {
-      id: { eq: caller.userId }
-    })
-    if (!current) throw unauthenticated()
-
     const user = await updateUserFields(internals, current, {
       name,
       image,
@@ -130,9 +124,7 @@ export const updateUser = defineEndpoint({
 })
 
 /** Body accepted by `DELETE /user`. */
-export interface DeleteUserInput extends CallerInput, AttemptInput {
-  requestURL?: string
-}
+export interface DeleteUserInput extends CallerInput, AttemptInput {}
 
 /** How `DELETE /user` appears in the OpenAPI document. */
 export const deleteUserDocs: EndpointDocs<DeleteUserInput> = {
@@ -176,7 +168,7 @@ export const deleteUser = defineEndpoint({
   parse: async ({ request }): Promise<DeleteUserInput> => {
     const body = await readBody<{ attempt?: string }>(request, ["attempt"])
 
-    return { ...body, headers: request.headers, requestURL: request.url }
+    return { ...body, headers: request.headers }
   },
   run: async (internals, input: DeleteUserInput) => {
     const headers = input.headers ?? new Headers()
@@ -196,7 +188,6 @@ export const deleteUser = defineEndpoint({
 
     const responseHeaders = new Headers()
     for (const cookie of clearedRefreshCookies(internals, {
-      requestURL: input.requestURL,
       headers,
       userIds: [user.id]
     })) {

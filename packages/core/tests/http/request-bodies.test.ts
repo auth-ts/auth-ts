@@ -184,7 +184,10 @@ describe("how large a request body may be", () => {
     const response = await context.auth.handler(
       new Request("https://app.example.com/api/auth/sign-in/guest", {
         method: "POST",
-        headers: { "sec-fetch-site": "same-origin" }
+        headers: {
+          "sec-fetch-site": "same-origin",
+          "content-type": "application/json"
+        }
       })
     )
 

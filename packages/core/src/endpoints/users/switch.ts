@@ -4,7 +4,7 @@ import { readBody } from "../../http/read-body"
 import { selectOne } from "../../lib/select-one"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import type { CallerInput } from "../../session/authenticate"
-import { authenticate } from "../../session/authenticate"
+import { authenticateUser } from "../../session/authenticate"
 import { mintAccessToken } from "../../session/issue-session"
 import {
   readRefreshToken,
@@ -15,7 +15,6 @@ import { refreshCookies } from "../../session/session-cookies"
 /** Body accepted by `POST /users/switch`. */
 export interface SwitchUserInput extends CallerInput {
   userId: string
-  requestURL?: string
 }
 
 /** How `POST /users/switch` appears in the OpenAPI document. */
@@ -63,15 +62,11 @@ export const switchUser = defineEndpoint({
   parse: async ({ request }): Promise<SwitchUserInput> => {
     const body = await readBody<{ userId?: string }>(request, ["userId"])
 
-    return {
-      userId: body.userId ?? "",
-      headers: request.headers,
-      requestURL: request.url
-    }
+    return { userId: body.userId ?? "", headers: request.headers }
   },
   run: async (internals, input: SwitchUserInput) => {
     const headers = input.headers ?? new Headers()
-    await authenticate(internals, input)
+    await authenticateUser(internals, input)
 
     const rawToken = readRefreshToken(internals, headers, input.userId)?.token
     if (!rawToken) throw notFound()
@@ -99,9 +94,7 @@ export const switchUser = defineEndpoint({
     // and writing it is how the hint comes to name this user.
     for (const cookie of refreshCookies(internals, {
       rawToken,
-      userId: user.id,
-      requestURL: input.requestURL,
-      headers
+      userId: user.id
     })) {
       responseHeaders.append("set-cookie", cookie)
     }

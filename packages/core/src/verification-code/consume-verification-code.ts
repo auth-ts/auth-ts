@@ -1,4 +1,3 @@
-import { DEFAULT_GUESSES } from "../core/auth-config"
 import type {
   AuthVerification,
   VerificationPurpose
@@ -31,8 +30,7 @@ export interface ConsumeVerificationCodeInput {
  * so the split says nothing about anyone else's codes.
  *
  * Guesses are limited per address or user once the attempt has found its
- * row, whatever `rateLimit` says, as the author's app charges only a caller
- * holding a live flow. Charging earlier would let anyone without an attempt
+ * row, as the author's app charges only a caller holding a live flow. Charging earlier would let anyone without an attempt
  * drain the budget and lock the real user out.
  *
  * The purpose check is what stops a sign-in code from verifying identity and
@@ -65,7 +63,7 @@ export async function matchVerificationCode(
   await checkRateLimit(
     internals,
     `guess:${input.guessKey ?? stored.identifier}`,
-    config.rateLimit === false ? DEFAULT_GUESSES : config.rateLimit.guesses
+    config.rateLimit.guesses
   )
 
   const code = input.code.replaceAll(" ", "").replaceAll("-", "").toUpperCase()

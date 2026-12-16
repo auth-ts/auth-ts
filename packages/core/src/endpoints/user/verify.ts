@@ -12,9 +12,7 @@ import { accountIdentifier } from "../../verification-code/resolve-code-identifi
 import { sendVerificationCode } from "../../verification-code/send-verification-code"
 
 /** What `POST /user/verify/send-code` is called with. */
-export interface SendIdentityCodeInput extends CallerInput {
-  requestURL?: string
-}
+export type SendIdentityCodeInput = CallerInput
 
 /** How `POST /user/verify/send-code` appears in the OpenAPI document. */
 export const sendIdentityCodeDocs: EndpointDocs<SendIdentityCodeInput> = {
@@ -53,8 +51,7 @@ export const sendIdentityCode = defineEndpoint({
   method: "POST",
   path: "/user/verify/send-code",
   parse: ({ request }): SendIdentityCodeInput => ({
-    headers: request.headers,
-    requestURL: request.url
+    headers: request.headers
   }),
   run: async (internals, input: SendIdentityCodeInput) => {
     const headers = input.headers ?? new Headers()
@@ -78,12 +75,7 @@ export const sendIdentityCode = defineEndpoint({
     return {
       data: { sent: true, attempt },
       headers: new Headers({
-        "set-cookie": attemptCookie(
-          internals,
-          "identity",
-          attempt,
-          input.requestURL
-        )
+        "set-cookie": attemptCookie(internals, "identity", attempt)
       })
     }
   }
@@ -92,7 +84,6 @@ export const sendIdentityCode = defineEndpoint({
 /** Body accepted by `POST /user/verify`. */
 export interface VerifyIdentityInput extends CallerInput, AttemptInput {
   code: string
-  requestURL?: string
 }
 
 /** How `POST /user/verify` appears in the OpenAPI document. */
@@ -140,7 +131,7 @@ export const verifyIdentity = defineEndpoint({
       "attempt"
     ])
 
-    return { ...body, headers: request.headers, requestURL: request.url }
+    return { ...body, headers: request.headers }
   },
   run: async (internals, input: VerifyIdentityInput) => {
     const { caller } = await authenticateUser(internals, input)
@@ -164,12 +155,7 @@ export const verifyIdentity = defineEndpoint({
       data: undefined,
       status: 204,
       headers: new Headers({
-        "set-cookie": attemptCookie(
-          internals,
-          "identity",
-          attempt,
-          input.requestURL
-        )
+        "set-cookie": attemptCookie(internals, "identity", attempt)
       })
     }
   }

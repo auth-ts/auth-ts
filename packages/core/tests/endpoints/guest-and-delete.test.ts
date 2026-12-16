@@ -212,7 +212,6 @@ describe("guest conversion", () => {
     const smsCodes: string[] = []
     const context = await createTestServer({
       guest: true,
-      rateLimit: false,
       user: { additionalFields: { plan: "string" } },
       sms: {
         sendCode: ({ code }) => {

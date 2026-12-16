@@ -33,10 +33,8 @@ export interface TokenResult {
   user: AuthUser
 }
 
-/** The request, plus its URL — read to scope the cookies this endpoint retires. */
-export interface TokenInput extends HeadersInput {
-  requestURL?: string
-}
+/** What `POST /token` is called with. */
+export type TokenInput = HeadersInput
 
 /** Documents cookie and bearer session exchange. */
 export const getTokenDocs: EndpointDocs<TokenInput> = {
@@ -60,7 +58,7 @@ export const getToken = defineEndpoint({
   path: "/token",
   parse: async ({ request }): Promise<TokenInput> => {
     await readBody(request, [])
-    return { headers: request.headers, requestURL: request.url }
+    return { headers: request.headers }
   },
   run: async (internals, input: TokenInput) => {
     const { config } = internals
@@ -116,9 +114,7 @@ export const getToken = defineEndpoint({
       // loses nothing: the value is unchanged and the next browser call re-ups.
       for (const cookie of refreshCookies(internals, {
         rawToken,
-        userId: resolved.user.id,
-        requestURL: input.requestURL,
-        headers: input.headers
+        userId: resolved.user.id
       })) {
         headers.append("set-cookie", cookie)
       }

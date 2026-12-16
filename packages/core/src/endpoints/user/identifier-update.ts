@@ -9,7 +9,7 @@ import { readBody } from "../../http/read-body"
 import { resolveLocale } from "../../http/resolve-locale"
 import { defer } from "../../lib/defer"
 import { selectOne } from "../../lib/select-one"
-import { clearCookie, shouldUseSecureCookies } from "../../lib/serialize-cookie"
+import { clearCookie } from "../../lib/serialize-cookie"
 import type { AnyEndpointDocs } from "../../openapi/endpoint-docs"
 import type { JsonSchema } from "../../openapi/json-schema"
 import type { CallerInput } from "../../session/authenticate"
@@ -35,7 +35,7 @@ type IdentifierKind = "email" | "phoneNumber"
 /** Body accepted by `POST /user/<route>/send-code`. */
 export type SendUpdateCodeInput<K extends IdentifierKind> = CallerInput &
   AttemptInput &
-  Record<K, unknown> & { requestURL?: string }
+  Record<K, unknown>
 
 /** Body accepted by `POST /user/<route>/verify`. */
 export interface VerifyUpdateInput extends CallerInput {
@@ -44,7 +44,6 @@ export interface VerifyUpdateInput extends CallerInput {
   attempt?: string
   /** The token `/user/verify/send-code` returned, for callers with no cookie jar. */
   identityAttempt?: string
-  requestURL?: string
 }
 
 interface UpdateSpec<K extends IdentifierKind> {
@@ -153,7 +152,7 @@ function updateEndpoints<K extends IdentifierKind>(spec: UpdateSpec<K>) {
         [spec.kind, "attempt"]
       )
 
-      return { ...body, headers: request.headers, requestURL: request.url }
+      return { ...body, headers: request.headers }
     },
     run: async (internals, input: SendUpdateCodeInput<K>) => {
       const headers = input.headers ?? new Headers()
@@ -175,12 +174,7 @@ function updateEndpoints<K extends IdentifierKind>(spec: UpdateSpec<K>) {
       return {
         data: { sent: true, attempt },
         headers: new Headers({
-          "set-cookie": attemptCookie(
-            internals,
-            spec.purpose,
-            attempt,
-            input.requestURL
-          )
+          "set-cookie": attemptCookie(internals, spec.purpose, attempt)
         })
       }
     }
@@ -230,7 +224,7 @@ function updateEndpoints<K extends IdentifierKind>(spec: UpdateSpec<K>) {
         identityAttempt?: string
       }>(request, ["code", "attempt", "identityAttempt"])
 
-      return { ...body, headers: request.headers, requestURL: request.url }
+      return { ...body, headers: request.headers }
     },
     run: async (internals, input: VerifyUpdateInput) => {
       const headers = input.headers ?? new Headers()
@@ -294,7 +288,7 @@ function updateEndpoints<K extends IdentifierKind>(spec: UpdateSpec<K>) {
           "set-cookie": clearCookie(
             attemptCookieName(spec.purpose),
             internals.config.basePath,
-            shouldUseSecureCookies(input.requestURL)
+            internals.config.cookie.secure
           )
         })
       }

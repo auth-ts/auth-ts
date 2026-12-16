@@ -222,19 +222,17 @@ describe("shouldUseSecureCookies", () => {
     expect(shouldUseSecureCookies("http://example.com/x")).toBe(true)
   })
 
-  it("assumes secure when there is no request to inspect", () => {
-    // An endpoint called in-process carries no URL. The only reason to drop
-    // `Secure` is a local development origin, and nothing here says it is one.
+  it("assumes secure when no baseURL is configured", () => {
     expect(shouldUseSecureCookies()).toBe(true)
     expect(shouldUseSecureCookies(undefined)).toBe(true)
   })
 })
 
 describe("readRefreshCookies", () => {
-  const read = (path: string, host: string) =>
+  const read = (path: string, secure: boolean, host = "app.example.com") =>
     readRefreshCookies(
       {
-        config: { cookie: { name: "auth-ts.refresh", path } }
+        config: { cookie: { name: "auth-ts.refresh", path, secure } }
       } as never,
       new Headers({
         host,
@@ -245,21 +243,25 @@ describe("readRefreshCookies", () => {
 
   it("ignores plain names where the server writes __Host- ones", () => {
     // A sibling subdomain can set the plain name; only this host can set __Host-.
-    const tokens = read("/", "app.example.com")
+    const tokens = read("/", true)
 
     expect(tokens.get("ada")).toBe("real")
     expect(tokens.has("grace")).toBe(false)
   })
 
-  it("reads plain names on plain-HTTP localhost, where the server writes them", () => {
-    const tokens = read("/", "localhost:3000")
+  it("ignores plain names from a request that names localhost", () => {
+    expect(read("/", true, "localhost:3000").has("grace")).toBe(false)
+  })
+
+  it("reads plain names under a plain-HTTP localhost baseURL, where the server writes them", () => {
+    const tokens = read("/", false)
 
     expect(tokens.get("ada")).toBe("real")
     expect(tokens.get("grace")).toBe("planted")
   })
 
   it("reads plain names under a narrowed path, which cannot carry __Host-", () => {
-    expect(read("/api/auth", "app.example.com").get("grace")).toBe("planted")
+    expect(read("/api/auth", true).get("grace")).toBe("planted")
   })
 })
 

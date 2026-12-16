@@ -3,7 +3,7 @@ import { defineEndpoint } from "../http/define-endpoint"
 import { selectOne } from "../lib/select-one"
 import type { EndpointDocs } from "../openapi/endpoint-docs"
 import type { CallerInput } from "../session/authenticate"
-import { authenticate } from "../session/authenticate"
+import { authenticateUser } from "../session/authenticate"
 import { presentedSessions } from "../session/presented-sessions"
 
 /** How `GET /users` appears in the OpenAPI document. */
@@ -29,7 +29,7 @@ export const listUsers = defineEndpoint({
   parse: ({ request }): CallerInput => ({ headers: request.headers }),
   run: async (internals, input: CallerInput) => {
     const headers = input.headers ?? new Headers()
-    await authenticate(internals, input)
+    await authenticateUser(internals, input)
 
     // Concurrently: this is one round trip per signed-in user, bounded by how
     // many cookies a browser will hold for one host.

@@ -3,8 +3,8 @@
  * Whether an address may be an account identifier, by the book's rules.
  *
  * At most 100 characters; exactly one `@`; a local part of lowercase letters,
- * digits, `.`, `-`, `_` and `+`; a domain of lowercase letters, digits, `.`,
- * `-` and `_` with a dot inside it. Never modified first: an address that is
+ * digits, `.`, `-`, `_` and `+`; a domain of lowercase letters, digits, `.`
+ * and `-` with a dot inside it. Never modified first: an address that is
  * displayed and compared everywhere is treated like a username, and the book
  * says to refuse rather than to quietly lowercase.
  */
@@ -59,7 +59,7 @@ function verifyEmailAddressDomainPart(part: string) {
       periodIncluded = true
       continue
     }
-    if (char === "-" || char === "_") {
+    if (char === "-") {
       continue
     }
     return false

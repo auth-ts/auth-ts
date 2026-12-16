@@ -209,7 +209,7 @@ export interface RateLimitBucket {
 /** Built-in limits on sign-in abuse. Not a general API limiter. */
 export interface RateLimitOptions {
   /**
-   * Wrong codes per address or user, from anyone. Stays on under `rateLimit: false`.
+   * Wrong codes per address or user, from anyone.
    * @default { capacity: 5, refill: "1m" }
    */
   guesses?: RateLimitBucket
@@ -275,7 +275,10 @@ export interface AuthOptions<
    * @default "/api/auth"
    */
   basePath?: string
-  /** This server's origin, e.g. `https://app.example.com`. Required for `iss` and discovery. */
+  /**
+   * This server's origin, e.g. `https://app.example.com`. Required for `iss` and discovery.
+   * Cookies drop `Secure` only for `http://localhost`.
+   */
   baseURL?: string
   /**
    * Reads the origin from `X-Forwarded-Host` and `X-Forwarded-Proto`. Only behind a proxy that sets both.
@@ -288,8 +291,8 @@ export interface AuthOptions<
   cookie?: CookieOptions
   /** Additional user fields. */
   user?: UserOptions<S>
-  /** Built-in rate limits. `false` keeps only `guesses`. */
-  rateLimit?: RateLimitOptions | false
+  /** Built-in rate limits. They cannot be switched off. */
+  rateLimit?: RateLimitOptions
   /** Code alphabet and length. */
   verificationCode?: VerificationCodeOptions
   /**
