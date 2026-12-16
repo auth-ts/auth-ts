@@ -28,6 +28,11 @@ export async function sha256Hex(value: string) {
 // 16 MiB, the book's Argon2 memory
 const SCRYPT = { ln: 14, r: 8, p: 1, keyLength: 32 }
 
+const cpus =
+  globalThis.navigator?.hardwareConcurrency ?? Number.POSITIVE_INFINITY
+let hashing = 0
+const queued: (() => void)[] = []
+
 /** Derives an scrypt key. */
 export async function scryptDerive(
   value: string,
@@ -39,15 +44,25 @@ export async function scryptDerive(
   const { scrypt } = await import("node:crypto")
   const N = 2 ** cost.ln
 
-  return new Promise((resolve, reject) => {
-    scrypt(
-      textEncoder.encode(value),
-      salt,
-      keyLength,
-      { N, r: cost.r, p: cost.p, maxmem: 256 * N * cost.r },
-      (error, key) => (error ? reject(error) : resolve(new Uint8Array(key)))
-    )
-  })
+  if (hashing < cpus) hashing++
+  else await new Promise<void>((resolve) => queued.push(resolve))
+
+  try {
+    return await new Promise((resolve, reject) => {
+      scrypt(
+        textEncoder.encode(value),
+        salt,
+        keyLength,
+        { N, r: cost.r, p: cost.p, maxmem: 256 * N * cost.r },
+        (error, key) => (error ? reject(error) : resolve(new Uint8Array(key)))
+      )
+    })
+  } finally {
+    // A finished hash hands its slot on
+    const next = queued.shift()
+    if (next) next()
+    else hashing--
+  }
 }
 
 /** Hashes a code with scrypt into a PHC-style string. */
