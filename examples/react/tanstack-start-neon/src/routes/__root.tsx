@@ -15,7 +15,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       meta: [
         { charSet: "utf-8" },
         { name: "viewport", content: "width=device-width, initial-scale=1" },
-        { title: "auth.ts Demo" }
+        { title: "auth.ts Demo" },
+        {
+          name: "description",
+          content: "A demo of auth.ts with the Neon Data API."
+        }
       ],
       links: [
         { rel: "stylesheet", href: styles },

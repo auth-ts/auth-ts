@@ -51,8 +51,8 @@ const events = await fetch(
 ).then((response) => response.json())
 ```
 
-Ask for a token each time and keep it in a variable, never in storage. The
-server refreshes it when needed; the refresh token never leaves the server.
+Ask for a token each time instead of storing it. The server refreshes it when
+needed; the refresh token never leaves the server.
 
 On the server, `auth.getProviderToken({ token, id })` does the same.
 Background jobs with no signed-in user can use

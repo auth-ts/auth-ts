@@ -17,7 +17,18 @@ import { SignedOutCard } from "../components/signed-out-card"
 import { useUser } from "../hooks/use-user"
 import { client } from "../lib/client"
 
-export const Route = createFileRoute("/todos")({ component: TodosPage })
+export const Route = createFileRoute("/todos")({
+  head: () => ({
+    meta: [
+      { title: "Your todos · auth.ts Demo" },
+      {
+        name: "description",
+        content: "A todo list scoped to you by row-level security."
+      }
+    ]
+  }),
+  component: TodosPage
+})
 
 function TodosPage() {
   const { data: user, isPending } = useUser()
@@ -121,6 +132,7 @@ function TodosPage() {
             <button
               type="button"
               onClick={() => remove.mutate({ id: todo.id })}
+              disabled={remove.isPending}
               aria-label={`Delete ${todo.title}`}
               className="btn btn-ghost btn-square btn-sm text-base-content/60"
             >

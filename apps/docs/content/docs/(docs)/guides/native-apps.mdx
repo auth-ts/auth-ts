@@ -67,7 +67,8 @@ store and the system browser's store are not reliably shared.
 Replace `cookieStorage` with `sessionStorage` and sign in again. The SDK does not
 import the old `auth-ts.cookies` entry because it contains no reliable backend
 ownership information. Custom HTTP clients must change token exchange from GET
-to POST and explicitly select bearer transport. Browser clients continue using
+to POST, send `Content-Type: application/json` on every request other than GET,
+and explicitly select bearer transport. Browser clients continue using
 cookies with the POST exchange.
 
 <auto-type-table path="client/lib/session-storage.ts" name="SessionStorage" />

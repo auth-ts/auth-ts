@@ -4,7 +4,19 @@ import {
 } from "@heroicons/react/24/outline"
 import { createFileRoute, Link } from "@tanstack/react-router"
 
-export const Route = createFileRoute("/")({ component: HomePage })
+export const Route = createFileRoute("/")({
+  head: () => ({
+    meta: [
+      { title: "auth.ts Demo · Neon Data API and row-level security" },
+      {
+        name: "description",
+        content:
+          "Sign in with auth.ts and query the Neon Data API with tokens that row-level security checks."
+      }
+    ]
+  }),
+  component: HomePage
+})
 
 function HomePage() {
   return (

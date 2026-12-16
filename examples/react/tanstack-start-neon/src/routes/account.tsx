@@ -18,14 +18,13 @@ import {
   useQueryClient,
   useQuery as useReactQuery
 } from "@tanstack/react-query"
-import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
 import { ConfirmDialog } from "../components/confirm-dialog"
 import { GitHubIcon } from "../components/github-icon"
 import type { Notice } from "../components/notice"
 import { NoticeAlert } from "../components/notice"
 import { PendingSpinner } from "../components/pending-spinner"
-import { SignedOutCard } from "../components/signed-out-card"
 import { UpdateEmailDialog } from "../components/update-email-dialog"
 import type { VerifiedAction } from "../components/verify-identity-dialog"
 import { useVerifiedAction } from "../components/verify-identity-dialog"
@@ -34,7 +33,19 @@ import { useUser } from "../hooks/use-user"
 import { authClient } from "../lib/auth-client"
 import { client } from "../lib/client"
 
-export const Route = createFileRoute("/account")({ component: AccountPage })
+export const Route = createFileRoute("/account")({
+  head: () => ({
+    meta: [
+      { title: "Account · auth.ts Demo" },
+      {
+        name: "description",
+        content:
+          "Manage your profile, connected providers, sessions and account."
+      }
+    ]
+  }),
+  component: AccountPage
+})
 
 type SetNotice = (notice: Notice | null) => void
 type SignOut = (input?: SignOutInput) => Promise<void>
@@ -63,9 +74,7 @@ function AccountPage() {
 
   if (isPending) return <PendingSpinner />
 
-  if (!user) {
-    return <SignedOutCard title="Account">You're not signed in.</SignedOutCard>
-  }
+  if (!user) return <Navigate to="/login" replace />
 
   return (
     <section className="flex flex-col gap-6">
@@ -208,9 +217,11 @@ function ProvidersCard({ setNotice }: { setNotice: SetNotice }) {
   )
 
   const report = useReportError()
+  const [linking, setLinking] = useState(false)
 
   const linkGitHub = async () => {
     setNotice(null)
+    setLinking(true)
     try {
       await authClient.connectProvider({
         provider: "github",
@@ -218,6 +229,8 @@ function ProvidersCard({ setNotice }: { setNotice: SetNotice }) {
       })
     } catch (error) {
       await report(error, setNotice)
+    } finally {
+      setLinking(false)
     }
   }
 
@@ -229,9 +242,14 @@ function ProvidersCard({ setNotice }: { setNotice: SetNotice }) {
           <button
             type="button"
             onClick={() => void linkGitHub()}
+            disabled={linking}
             className="btn btn-outline btn-sm"
           >
-            <GitHubIcon className="size-4" />
+            {linking ? (
+              <span className="loading loading-spinner loading-xs" />
+            ) : (
+              <GitHubIcon className="size-4" />
+            )}
             Link GitHub
           </button>
         </div>
@@ -250,6 +268,7 @@ function ProvidersCard({ setNotice }: { setNotice: SetNotice }) {
                 <button
                   type="button"
                   onClick={() => disconnect.mutate({ id: identity.id })}
+                  disabled={disconnect.isPending}
                   className="btn btn-ghost btn-sm"
                 >
                   <LinkSlashIcon className="size-4" />

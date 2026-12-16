@@ -36,8 +36,8 @@ export async function requireUser(request: Request) {
 
 ## Actions that can't wait
 
-A signed-out session keeps working until its token expires, an hour by
-default. For actions where that's too long, such as payments or permission
+A signed-out session's token keeps passing `verifyToken` until it expires, an
+hour by default. For actions where that's too long, such as payments or permission
 changes, use `verifySession`. It also checks that the session still exists:
 
 ```ts

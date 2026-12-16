@@ -69,8 +69,9 @@ no email or phone, so they get `guestCannotReceiveCode`.
 await confirmed(() => authClient.revokeSession({ id }))
 ```
 
-The device can't get new tokens, but its current one works until it expires,
-an hour by default. To sign out this device, use `signOut()`.
+The device can't get new tokens, and auth.ts refuses its account requests at
+once. Its current token still works against your data API until it expires, an
+hour by default. To sign out this device, use `signOut()`.
 
 ## Connected accounts
 

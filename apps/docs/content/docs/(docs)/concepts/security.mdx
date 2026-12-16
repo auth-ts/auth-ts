@@ -11,8 +11,8 @@ Every defense below has a test. Most follow
 | Guessing a code | Codes bound to one browser, five guesses then one a minute, scrypt-hashed | none |
 | Flooding an inbox | Five codes per address, then one every 30 minutes | none |
 | A leaked database | Session secrets and codes stored only as hashes | none |
-| Stealing the token with XSS | Access token in memory only, refresh token `HttpOnly` | a CSP |
-| Cross-site requests | `Sec-Fetch-Site` checked on every write, JSON bodies only, bearer tokens | `trustedOrigins` for other origins |
+| Cross-site scripting | Refresh token in an `HttpOnly` cookie, which scripts can't read; a slight advantage | sanitized input and a CSP |
+| Cross-site requests | `Sec-Fetch-Site` checked on every write, `Content-Type: application/json` required, bearer tokens | `trustedOrigins` for other origins |
 | Planting a cookie from a subdomain | `__Host-` cookies with no `Domain` | none |
 | OAuth code injection | State cookie, PKCE on every exchange, a nonce for Google | none |
 | Taking over an account with an unverified email | Only verified provider emails are accepted | none |
@@ -47,7 +47,9 @@ Browser requests other than GET and HEAD require a trusted origin, through
 `Sec-Fetch-Site` or the explicit Origin allowlist. Native bearer transport ignores
 incoming cookies and requires explicit credentials or a verified sign-in code.
 The transport selector grants no authority. Explicit untrusted origins are
-refused in either mode. Request bodies must be JSON and stay under 16 KiB.
+refused in either mode. Every such request MUST send
+`Content-Type: application/json`, even with no body, or it answers 415. Bodies
+stay under 16 KiB.
 
 `POST /token` accepts the browser session cookie or an opaque native bearer
 credential. Access JWTs cannot renew sessions. An invalid native credential
@@ -57,9 +59,11 @@ never falls back to a browser cookie. Ordinary authenticated routes require JWTs
 <Accordion title="Cookies">
 
 The refresh cookie is `HttpOnly`, `Secure`, `SameSite=Lax`, with no `Domain`
-and a `__Host-` prefix in production. The prefix is dropped only on plain-HTTP
-`localhost`, or when `cookie.path` is narrowed. The session id alone proves
-nothing, so it can appear in device lists and logs.
+and a `__Host-` prefix. `baseURL` decides this, never the request: `Secure` and
+the prefix are dropped only when `baseURL` is plain-HTTP `localhost`,
+`127.0.0.1` or `::1`. With no `baseURL`, cookies are always `Secure`. The
+prefix is also dropped when `cookie.path` is narrowed. The session id alone
+proves nothing, so it can appear in device lists and logs.
 
 </Accordion>
 <Accordion title="OAuth">
@@ -67,8 +71,8 @@ nothing, so it can appear in device lists and logs.
 The state cookie ties the callback to the browser that started the flow and
 expires after ten minutes. Production callbacks require its `__Host-` name,
 which prevents sibling subdomains from planting the cookie. The plain name is
-accepted only on HTTP loopback development origins, even when `cookie.path`
-is narrowed. PKCE means an intercepted code is useless, and Google's ID token
+accepted only when `baseURL` is an HTTP loopback origin, even when
+`cookie.path` is narrowed. PKCE means an intercepted code is useless, and Google's ID token
 is verified against Google's keys.
 
 Only verified emails count, because an unverified one would let anyone claim an
@@ -86,11 +90,15 @@ because a hijacked session is always recent.
 </Accordion>
 <Accordion title="In the browser">
 
-Set a Content Security Policy on every page. auth.ts needs only
+Guard against cross-site scripting by sanitizing what you render and setting
+a Content Security Policy on every page. auth.ts needs only
 `connect-src 'self'`, plus your auth origin if it's separate, and never
-`unsafe-inline` or `unsafe-eval`. A script injected into your page can call the
-auth endpoints as the user, but it can't export the session or complete a
-sensitive action without the emailed code.
+`unsafe-inline` or `unsafe-eval`.
+
+The `HttpOnly` cookie is a slight advantage. An injected script or a malicious
+package can't read the session token and export it. The script can still send
+requests that carry the cookie, so it acts as the user while it runs. Cookies
+and `localStorage` give a similar overall level of security.
 
 </Accordion>
 </Accordions>

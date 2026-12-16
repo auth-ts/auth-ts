@@ -33,6 +33,33 @@ const cors = createMiddleware().server(async ({ next, request }) => {
   return result
 })
 
+const DATA_API_ORIGIN = new URL(import.meta.env.VITE_NEON_DATA_API_URL).origin
+
+const csp = createMiddleware().server(async ({ next }) => {
+  const nonce = crypto.randomUUID()
+  const result = await next({ context: { nonce } })
+  if (!result.response.headers.has("content-security-policy")) {
+    result.response.headers.set(
+      "content-security-policy",
+      [
+        "default-src 'none'",
+        `script-src 'self' 'nonce-${nonce}'`,
+        "style-src 'self'",
+        "img-src 'self' data: https://avatars.githubusercontent.com",
+        `connect-src 'self' ${DATA_API_ORIGIN}`,
+        "manifest-src 'self'",
+        "base-uri 'none'",
+        "frame-ancestors 'none'",
+        "form-action 'none'",
+        // Vite reconnects through a blob worker
+        ...(process.env.NODE_ENV === "development" ? ["worker-src blob:"] : [])
+      ].join("; ")
+    )
+  }
+
+  return result
+})
+
 export const startInstance = createStart(() => ({
-  requestMiddleware: [cors]
+  requestMiddleware: [cors, csp]
 }))

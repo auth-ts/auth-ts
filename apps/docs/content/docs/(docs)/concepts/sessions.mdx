@@ -27,8 +27,10 @@ For actions that can't accept the delay, use `verifySession` on the server. It
 reads the session row and returns `null` once it's gone. See
 [Your own API](/docs/data/server-routes).
 
-Provider tokens are the exception: `getProviderToken` always checks the session,
-because some provider tokens never expire.
+auth.ts's own account endpoints are the exception. Listing and switching
+users, updating the user and the "confirm it's you" actions read the session
+row, and answer `unauthenticated` as soon as it's gone. So does
+`getProviderToken`, because some provider tokens never expire.
 
 ## Why the refresh token isn't rotated
 

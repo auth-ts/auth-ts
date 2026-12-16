@@ -31,11 +31,14 @@ Beside the refresh cookie, auth.ts sets `auth-ts.hint` to the active user ID or 
 scripts can read. A signed-out visitor makes no request at all: the client sees
 `out` and answers `null` without asking the server. It carries no credential.
 
-## Why memory, not storage
+## Where tokens are kept
 
-A token in `localStorage` turns any script injection into a credential the
-attacker keeps after the tab closes. In memory, it dies with the page, and the
-cookie that outlives it can't be read by script.
+The access token stays in memory and dies with the page. The refresh cookie is
+`HttpOnly`, so a script can't read it, though an injected script can still send
+requests that carry it. That is a slight advantage: cookies and `localStorage`
+give a similar overall level of security, and a client given
+[`sessionStorage`](/docs/reference/client) may keep its credential there.
+Either way, sanitize what you render and set a Content Security Policy.
 
 ## Where the token is checked
 

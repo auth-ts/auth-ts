@@ -83,10 +83,12 @@ function VerifyIdentityDialog({
   const [code, setCode] = useState("")
   const [notice, setNotice] = useState<Notice | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [resending, setResending] = useState(false)
   const [cooldown, startCooldown] = useCountdown()
   const report = useReportError()
 
   const resend = async () => {
+    setResending(true)
     setNotice(null)
     try {
       await authClient.sendIdentityCode()
@@ -97,6 +99,8 @@ function VerifyIdentityDialog({
         startCooldown(error.retryAfter)
       }
       await report(error, setNotice)
+    } finally {
+      setResending(false)
     }
   }
 
@@ -158,7 +162,7 @@ function VerifyIdentityDialog({
             <button
               type="button"
               onClick={resend}
-              disabled={cooldown > 0}
+              disabled={cooldown > 0 || resending || submitting}
               className="btn btn-ghost btn-sm"
             >
               {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend code"}
@@ -172,7 +176,7 @@ function VerifyIdentityDialog({
             </button>
             <button
               type="submit"
-              disabled={submitting || code.length === 0}
+              disabled={submitting || resending || code.length === 0}
               className="btn btn-primary btn-sm"
             >
               {submitting ? (

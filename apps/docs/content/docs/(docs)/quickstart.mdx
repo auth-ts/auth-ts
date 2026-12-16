@@ -58,6 +58,14 @@ driver.
 
 <include meta='title="lib/auth.ts"'>../../snippets/auth.ts</include>
 
+Cookies are always `Secure`, which Safari refuses over plain HTTP, even on
+`localhost`. For local development, set `baseURL` to your localhost origin,
+such as `http://localhost:3000`, from a variable only your `.env` defines:
+
+```ts title="lib/auth.ts"
+createAuth({ baseURL: process.env.AUTH_BASE_URL /* ... */ })
+```
+
 </Step>
 <Step>
 

@@ -15,7 +15,7 @@ general API rate limiter; put that in front of your app.
 
 Each is a token bucket: it starts full, each request takes one token, and
 tokens come back at the refill rate. A refused request answers `rateLimited`
-with `retryAfter` in seconds.
+with `retryAfter` in seconds. The limits can't be switched off.
 
 ## Guessing a code
 
@@ -39,15 +39,3 @@ Each bucket is one row in `rateLimits`. Taking a token reads the row, then
 updates it only if it's unchanged, so two requests can't both take the last
 token. Your database needs no atomic increment. Full buckets are deleted
 automatically.
-
-## Using your own limiter
-
-If your edge already limits `/sign-in/send-code` and `/sign-in/guest`, turn
-the built-in limits off:
-
-```ts
-createAuth({ rateLimit: false /* ... */ })
-```
-
-`guesses` stays on regardless, because nothing in front of auth.ts knows which
-address a guess is for.

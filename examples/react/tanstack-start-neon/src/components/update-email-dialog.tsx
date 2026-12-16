@@ -30,6 +30,7 @@ export function UpdateEmailDialog({
   const [code, setCode] = useState("")
   const [notice, setNotice] = useState<Notice | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [resending, setResending] = useState(false)
   const [cooldown, startCooldown] = useCountdown()
   const report = useReportError()
 
@@ -62,6 +63,7 @@ export function UpdateEmailDialog({
   }
 
   const resend = async () => {
+    setResending(true)
     setNotice(null)
     try {
       await runVerified(async () => {
@@ -77,6 +79,8 @@ export function UpdateEmailDialog({
       })
     } catch (error) {
       await fail(error)
+    } finally {
+      setResending(false)
     }
   }
 
@@ -184,7 +188,7 @@ export function UpdateEmailDialog({
               <button
                 type="button"
                 onClick={() => void resend()}
-                disabled={cooldown > 0}
+                disabled={cooldown > 0 || resending || submitting}
                 className="btn btn-ghost btn-sm"
               >
                 {cooldown > 0
@@ -200,7 +204,7 @@ export function UpdateEmailDialog({
               </button>
               <button
                 type="submit"
-                disabled={submitting || code.length === 0}
+                disabled={submitting || resending || code.length === 0}
                 className="btn btn-primary btn-sm"
               >
                 {submitting ? (

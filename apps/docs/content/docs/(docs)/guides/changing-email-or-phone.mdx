@@ -3,9 +3,9 @@ title: Changing email or phone
 description: Move an account to a new email address or phone number.
 ---
 
-Changing an email takes two codes: one proving it's really the user, then one
-sent to the new address. The account keeps its old address until the second
-code is verified.
+Changing an email takes up to two codes: one to prove identity at the current
+address, one to confirm the new address. The account keeps its old address
+until the new one is confirmed.
 
 ```ts
 const sent = await authClient.sendEmailUpdateCode({ email: newEmail })
@@ -22,8 +22,8 @@ if (result.status === "updated") {
 }
 ```
 
-Your `sendCode` receives `purpose: "emailChange"` for the second code, so that
-email can say what it's for.
+Your `sendCode` receives `purpose: "emailChange"` for the code sent to the new
+address, so that email can say what it's for.
 
 After the change:
 

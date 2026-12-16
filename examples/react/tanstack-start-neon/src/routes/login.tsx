@@ -17,6 +17,15 @@ import { useUser } from "../hooks/use-user"
 import { authClient } from "../lib/auth-client"
 
 export const Route = createFileRoute("/login")({
+  head: () => ({
+    meta: [
+      { title: "Sign in · auth.ts Demo" },
+      {
+        name: "description",
+        content: "Sign in with an email code, GitHub, or as a guest."
+      }
+    ]
+  }),
   component: LoginPage,
   validateSearch: (search: Record<string, unknown>): { error?: string } =>
     typeof search.error === "string" ? { error: search.error } : {}
@@ -61,16 +70,13 @@ function LoginPage() {
 
   const report = (error: unknown) => {
     setPending(null)
-    if (isAuthError(error) && error.retryAfter) {
-      startCooldown(error.retryAfter)
-      setNotice({ text: error.message, tone: "error" })
-      return
-    }
+    if (isAuthError(error) && error.retryAfter) startCooldown(error.retryAfter)
 
-    setNotice({
-      text: isAuthError(error) ? error.message : UNEXPECTED,
-      tone: "error"
-    })
+    setNotice(
+      isAuthError(error)
+        ? { text: error.message, tone: "error", requestId: error.requestId }
+        : { text: UNEXPECTED, tone: "error" }
+    )
   }
 
   const requestCode = async () => {

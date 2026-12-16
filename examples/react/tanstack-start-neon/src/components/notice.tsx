@@ -7,6 +7,7 @@ import {
 export interface Notice {
   text: string
   tone: "success" | "info" | "error"
+  requestId?: string
 }
 
 const noticeClass = {
@@ -29,7 +30,14 @@ export function NoticeAlert({ notice }: { notice: Notice }) {
       className={`alert alert-soft text-sm ${noticeClass[notice.tone]}`}
     >
       <Icon className="size-4 shrink-0" />
-      <span>{notice.text}</span>
+      <span>
+        {notice.text}
+        {notice.requestId ? (
+          <span className="mt-1 block text-xs opacity-60">
+            Request ID: <code className="select-all">{notice.requestId}</code>
+          </span>
+        ) : null}
+      </span>
     </div>
   )
 }

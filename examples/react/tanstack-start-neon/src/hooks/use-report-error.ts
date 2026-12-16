@@ -12,13 +12,14 @@ export function useReportError() {
 
   return async (error: unknown, show: (notice: Notice) => void) => {
     if (isAuthError(error) && error.code === "unauthenticated") {
-      await queryClient.resetQueries()
       await navigate({ to: "/login", search: { error: "sessionExpired" } })
+      await queryClient.resetQueries()
       return
     }
-    show({
-      text: isAuthError(error) ? error.message : UNEXPECTED,
-      tone: "error"
-    })
+    show(
+      isAuthError(error)
+        ? { text: error.message, tone: "error", requestId: error.requestId }
+        : { text: UNEXPECTED, tone: "error" }
+    )
   }
 }
