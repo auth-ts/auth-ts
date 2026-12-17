@@ -89,8 +89,9 @@ a new email address, and `setSignupPassword` creates the account. See
 
 Routes are relative to `basePath`. Each one's request and response are in the
 [HTTP API](/docs/reference/http-api/session/post/token) reference. An endpoint whose option isn't
-set answers `notFound`. `sendSignInCode` needs no option: a channel that isn't
-set, `email` or `sms`, answers `channelNotConfigured` (400).
+set answers `notFound`. `sendSignInCode` needs no option. It, and every other
+endpoint that sends a code, answers `channelNotConfigured` (400) when the
+code's channel, `email` or `sms`, isn't set.
 
 Every function that starts an action, like `startUserDeletion` or
 `startPasskeyRegistration`, also returns a `passkeyVerificationChallenge`:
