@@ -24,8 +24,6 @@ export const users = pgTable.withRLS(
     id: uuid("id").primaryKey().default(sql`uuidv7()`),
     emailAddress: text("emailAddress").unique(),
     phoneNumber: text("phoneNumber").unique(),
-    passwordHash: text("passwordHash"),
-    passwordSalt: text("passwordSalt"),
     name: text("name"),
     image: text("image"),
     type: text("type").$type<UserType>().notNull().default("user"),
@@ -197,6 +195,8 @@ export const identities = pgTable.withRLS(
       withTimezone: true,
       mode: "string"
     }),
+    passwordHash: text("passwordHash"),
+    passwordSalt: text("passwordSalt"),
     createdAt: timestamp("createdAt", { withTimezone: true, mode: "string" })
       .notNull()
       .defaultNow(),
@@ -219,7 +219,7 @@ export const identities = pgTable.withRLS(
     pgPolicy("deleteOwnIdentities", {
       for: "delete",
       to: authenticatedRole,
-      using: authUuid(table.userId)
+      using: sql`${authUuid(table.userId)} and ${table.provider} <> 'password'`
     })
   ]
 )

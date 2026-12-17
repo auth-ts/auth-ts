@@ -2,8 +2,6 @@ create table "users" (
   "id" uuid primary key default gen_random_uuid(),
   "emailAddress" text unique,
   "phoneNumber" text unique,
-  "passwordHash" text,
-  "passwordSalt" text,
   "name" text,
   "image" text,
   "type" text not null default 'user' check ("type" in ('guest', 'user', 'admin')),
@@ -86,6 +84,8 @@ create table "identities" (
   "accessTokenExpiresAt" timestamptz,
   "refreshToken" text,
   "refreshTokenExpiresAt" timestamptz,
+  "passwordHash" text,
+  "passwordSalt" text,
   "createdAt" timestamptz not null default now(),
   "updatedAt" timestamptz not null default now(),
   unique ("provider", "providerUserId")

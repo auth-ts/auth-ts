@@ -69,10 +69,19 @@ function AccountPage() {
       .order("createdAt", { ascending: true }),
     { enabled: Boolean(identifier) }
   )
+  const identities = useQuery(
+    client
+      .from("identities")
+      .select("id,provider,label")
+      .order("provider", { ascending: true })
+  )
+  const hasPassword = identities.data?.some(
+    ({ provider }) => provider === "password"
+  )
   const identity = useIdentityVerification(
     identifier ?? "your address",
     Boolean(passkeys.data?.length),
-    user?.emailAddress ?? null
+    hasPassword ? (user?.emailAddress ?? null) : null
   )
 
   const report = useReportError()
@@ -118,9 +127,10 @@ function AccountPage() {
         setNotice={setNotice}
         verifyIdentity={identity.verifyIdentity}
       />
-      {user.emailAddress ? (
+      {user.emailAddress && hasPassword !== undefined ? (
         <PasswordCard
           userName={user.emailAddress}
+          hasPassword={hasPassword}
           setNotice={setNotice}
           verifyIdentity={identity.verifyIdentity}
         />
@@ -133,7 +143,12 @@ function AccountPage() {
           verifyIdentity={identity.verifyIdentity}
         />
       ) : null}
-      <ProvidersCard setNotice={setNotice} />
+      <ProvidersCard
+        identities={identities.data?.filter(
+          ({ provider }) => provider !== "password"
+        )}
+        setNotice={setNotice}
+      />
       <SessionsCard
         setNotice={setNotice}
         verifyIdentity={identity.verifyIdentity}
@@ -259,14 +274,17 @@ function ProfileCard({
 
 function PasswordCard({
   userName,
+  hasPassword,
   setNotice,
   verifyIdentity
 }: {
   userName: string
+  hasPassword: boolean
   setNotice: SetNotice
   verifyIdentity: VerifyIdentity
 }) {
   const [update, setUpdate] = useState<"starting" | "verified" | null>(null)
+  const revalidateIdentities = useRevalidateTables([{ table: "identities" }])
   const report = useReportError()
 
   const startUpdate = async () => {
@@ -297,25 +315,29 @@ function PasswordCard({
             ) : (
               <LockClosedIcon className="size-4" />
             )}
-            Update password
+            {hasPassword ? "Change password" : "Set a password"}
           </button>
         </div>
-        <p className="text-sm text-base-content/60">
-          If your account has no password yet, verify with an email code or a
-          passkey to set one.
-        </p>
+        {hasPassword ? null : (
+          <p className="text-sm text-base-content/60">No password set.</p>
+        )}
       </div>
       {update === "verified" ? (
         <UpdatePasswordDialog
           userName={userName}
+          hasPassword={hasPassword}
           onClose={() => setUpdate(null)}
           onExpired={(error) => {
             setUpdate(null)
             void report(error, setNotice)
           }}
-          onUpdated={() => {
+          onUpdated={async () => {
             setUpdate(null)
-            setNotice({ text: "Password updated.", tone: "success" })
+            setNotice({
+              text: hasPassword ? "Password updated." : "Password set.",
+              tone: "success"
+            })
+            await revalidateIdentities()
           }}
         />
       ) : null}
@@ -476,14 +498,13 @@ function PasskeysCard({
   )
 }
 
-function ProvidersCard({ setNotice }: { setNotice: SetNotice }) {
-  const identities = useQuery(
-    client
-      .from("identities")
-      .select("id,provider,label")
-      .order("provider", { ascending: true })
-  )
-
+function ProvidersCard({
+  identities,
+  setNotice
+}: {
+  identities?: { id: string; provider: string; label: string | null }[]
+  setNotice: SetNotice
+}) {
   // By id: one provider, many identities
   const disconnect = useDeleteMutation(
     client.from("identities"),
@@ -531,11 +552,11 @@ function ProvidersCard({ setNotice }: { setNotice: SetNotice }) {
             Link GitHub
           </button>
         </div>
-        {identities.data?.length === 0 ? (
+        {identities?.length === 0 ? (
           <p className="text-sm text-base-content/60">None linked.</p>
         ) : (
           <ul className="list rounded-box bg-base-200">
-            {(identities.data ?? []).map((identity) => (
+            {(identities ?? []).map((identity) => (
               <li key={identity.id} className="list-row items-center">
                 <span className="badge badge-neutral capitalize">
                   {identity.provider}

@@ -76,9 +76,10 @@ stored beside each hash, and a password is hashed again at the next sign-in.
 
 Each account gets five attempts, then one a minute, for sign-in and identity
 checks together. There are no lockouts, which would let anyone lock a user
-out. The hash and salt are never returned by an endpoint, and the
-[column grant](/docs/data/row-level-security#hide-the-passwords) keeps them
-from your data API.
+out. The hash and salt are in the account's `identities` row with `provider`
+set to `password`. They are never returned by an endpoint, the
+[column grant](/docs/data/row-level-security#hide-the-provider-tokens-and-passwords)
+keeps them from your data API, and the delete policy leaves that row out.
 
 Password sign-in and reset say when no account has the address, so anyone can
 learn whether an address is registered. A reset or a change leaves other

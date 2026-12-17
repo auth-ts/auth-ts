@@ -15,15 +15,10 @@ The examples use a PostgREST client. See
 ## The user
 
 ```ts
-const { data: user } = await postgrest
-  .from("users")
-  .select("id, emailAddress, phoneNumber, name, image")
-  .single()
+const { data: user } = await postgrest.from("users").select().single()
 ```
 
-No filter is needed; the policy returns only the signed-in user. Name the
-columns: the [password columns](/docs/data/row-level-security#hide-the-passwords)
-aren't granted, so `select()` alone is refused.
+No filter is needed; the policy returns only the signed-in user.
 
 ## Renaming
 
@@ -75,8 +70,8 @@ await authClient.verifyIdentityWithPassword({ password })
 
 Offer the passkey when the user has one. Starting an action returns the
 `passkeyVerificationChallenge` the passkey signs; the client keeps it. Offer
-the password to every user with an email address: nothing says whether an
-account has one, and an account without one answers `incorrectPassword`.
+the password when the account [has one](#changing-the-password); an account
+without one answers `incorrectPassword`.
 
 One verification covers the one action it was started for, in this session.
 The next action needs its own. An action expires an hour after it starts.
@@ -126,6 +121,20 @@ or passkey. Every session stays signed in, and the account's password resets
 stop working. See
 [Passwords](/docs/sign-in/passwords) for the rules a new password must meet.
 
+The password is a row in `identities` with `provider` set to `password`. Read
+it to label the button "Change password" or "Set a password":
+
+```ts
+const { data: identities } = await postgrest
+  .from("identities")
+  .select("id, provider, label")
+  .throwOnError()
+
+const hasPassword = identities.some(
+  (identity) => identity.provider === "password"
+)
+```
+
 ## Passkeys
 
 ```ts
@@ -142,9 +151,10 @@ Registering and deleting one each need a verified identity. See
 ## Connected accounts
 
 ```ts
-const { data: identities } = await postgrest
+const { data: connected } = await postgrest
   .from("identities")
   .select("id, provider, label")
+  .neq("provider", "password")
 
 // Connect another provider
 await authClient.connectProvider({ provider: "google", redirect: "/account" })
@@ -153,7 +163,9 @@ await authClient.connectProvider({ provider: "google", redirect: "/account" })
 await postgrest.from("identities").delete().eq("id", id).throwOnError()
 ```
 
-Deleting the identity also deletes its stored tokens. See
+`neq` leaves out the password's row, which isn't a connected account. Deleting
+an identity also deletes its stored tokens. The password's row can't be
+deleted this way. See
 [Connected accounts](/docs/guides/connected-accounts) to call the provider's API.
 
 ## Signing out

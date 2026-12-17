@@ -10,11 +10,13 @@ import { NoticeAlert } from "./notice"
 
 export function UpdatePasswordDialog({
   userName,
+  hasPassword,
   onClose,
   onExpired,
   onUpdated
 }: {
   userName: string
+  hasPassword: boolean
   onClose: () => void
   onExpired: (error: unknown) => void
   onUpdated: () => void
@@ -61,7 +63,7 @@ export function UpdatePasswordDialog({
       <div className="modal-box flex flex-col gap-4">
         <h3 className="flex items-center gap-2 text-lg font-semibold">
           <LockClosedIcon className="size-5" />
-          Set your new password
+          {hasPassword ? "Set your new password" : "Set a password"}
         </h3>
         <p className="text-sm text-base-content/70">{PASSWORD_RULES}</p>
         {notice ? <NoticeAlert notice={notice} /> : null}
@@ -80,7 +82,7 @@ export function UpdatePasswordDialog({
             hidden
           />
           <label className="flex flex-col gap-1 text-sm">
-            New password
+            {hasPassword ? "New password" : "Password"}
             <input
               autoFocus
               type="password"
@@ -113,7 +115,11 @@ export function UpdatePasswordDialog({
               {busy === "set" ? (
                 <span className="loading loading-spinner loading-xs" />
               ) : null}
-              {cooldown > 0 ? `Try again in ${cooldown}s` : "Update password"}
+              {cooldown > 0
+                ? `Try again in ${cooldown}s`
+                : hasPassword
+                  ? "Update password"
+                  : "Set password"}
             </button>
           </div>
         </form>

@@ -98,12 +98,6 @@ createAuth({ database: authDatabase, user: { additionalFields } })
 
 <auto-type-table path="core/auth-database.ts" name="CoreUserFields" />
 
-`users` also has two [password](/docs/sign-in/passwords) columns. Your
-functions read and write them like any other column. auth.ts never returns
-them from an endpoint.
-
-<auto-type-table path="core/auth-database.ts" name="UserPasswordFields" />
-
 <auto-type-table path="core/auth-database.ts" name="AuthSession" />
 
 Each `verifications` row is one flow: a sign-in, an identity check, or an
@@ -118,5 +112,11 @@ binary values are unpadded base64url text.
 <auto-type-table path="core/auth-database.ts" name="AuthPasskey" />
 
 <auto-type-table path="core/auth-database.ts" name="AuthRateLimit" />
+
+An `identities` row is a connected provider account, or the user's
+[password](/docs/sign-in/passwords). A password row has `provider` set to
+`password` and `providerUserId` set to the user's id. Your functions read and
+write `passwordHash` and `passwordSalt` like any other column. auth.ts never
+returns them from an endpoint.
 
 <auto-type-table path="core/auth-database.ts" name="AuthIdentity" />

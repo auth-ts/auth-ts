@@ -34,13 +34,14 @@ for one passkey registered twice.
 </Callout>
 
 Your app may read `users`, `sessions`, `passkeys` and `identities`, except
-the two password columns on `users`, `passkeys.cosePublicKey` and the four
-token columns on `identities`. Never grant `verifications` or `rateLimits`.
-See [Row-level security](/docs/data/row-level-security).
+`passkeys.cosePublicKey` and the four token columns and two password columns
+on `identities`. Never grant `verifications` or `rateLimits`. See
+[Row-level security](/docs/data/row-level-security).
 
-`users.passwordHash` and `users.passwordSalt` hold a
-[password](/docs/sign-in/passwords)'s scrypt hash and its salt, as text. Both
-stay empty until you turn passwords on.
+A [password](/docs/sign-in/passwords) is one `identities` row: `provider` is
+`password` and `providerUserId` is the user's id. `identities.passwordHash`
+and `identities.passwordSalt` hold its scrypt hash and salt, as text. Both are
+empty on every other row.
 
 `identities.accessToken` and `identities.refreshToken` hold a provider's
 tokens, encrypted with `AUTH_SECRET`. `passkeys` holds each

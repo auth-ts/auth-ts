@@ -55,7 +55,7 @@ const events = await fetch(
 Ask for a token each time instead of storing it. The server refreshes it when
 needed; the refresh token never leaves the server. Name the columns you
 select: the token columns on `identities` are
-[not granted](/docs/data/row-level-security#hide-the-provider-tokens).
+[not granted](/docs/data/row-level-security#hide-the-provider-tokens-and-passwords).
 
 On the server, `auth.getProviderToken({ token, id })` does the same.
 Background jobs with no signed-in user can use

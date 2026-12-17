@@ -43,6 +43,8 @@ export type Database = {
           createdAt: string
           id: string
           label: string | null
+          passwordHash: string | null
+          passwordSalt: string | null
           provider: string
           providerUserId: string
           refreshToken: string | null
@@ -57,6 +59,8 @@ export type Database = {
           createdAt?: string
           id?: string
           label?: string | null
+          passwordHash?: string | null
+          passwordSalt?: string | null
           provider: string
           providerUserId: string
           refreshToken?: string | null
@@ -71,6 +75,8 @@ export type Database = {
           createdAt?: string
           id?: string
           label?: string | null
+          passwordHash?: string | null
+          passwordSalt?: string | null
           provider?: string
           providerUserId?: string
           refreshToken?: string | null
@@ -210,8 +216,6 @@ export type Database = {
           id: string
           image: string | null
           name: string | null
-          passwordHash: string | null
-          passwordSalt: string | null
           phoneNumber: string | null
           primaryUserId: string | null
           type: string
@@ -223,8 +227,6 @@ export type Database = {
           id?: string
           image?: string | null
           name?: string | null
-          passwordHash?: string | null
-          passwordSalt?: string | null
           phoneNumber?: string | null
           primaryUserId?: string | null
           type?: string
@@ -236,8 +238,6 @@ export type Database = {
           id?: string
           image?: string | null
           name?: string | null
-          passwordHash?: string | null
-          passwordSalt?: string | null
           phoneNumber?: string | null
           primaryUserId?: string | null
           type?: string

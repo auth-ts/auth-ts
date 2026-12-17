@@ -11,8 +11,5 @@ grant select ("id", "userId", "provider", "providerUserId", "label", "scope", "c
 revoke select on "passkeys" from authenticated;
 grant select ("id", "userId", "webauthnCredentialId", "webauthnAuthenticatorId", "name", "createdAt") on "passkeys" to authenticated;
 
-revoke select on "users" from authenticated;
-grant select ("id", "emailAddress", "phoneNumber", "name", "image", "type", "primaryUserId", "createdAt", "updatedAt") on "users" to authenticated;
-
 revoke update on table "users" from authenticated;
 grant update ("name", "image", "updatedAt") on table "users" to authenticated;

@@ -28,8 +28,6 @@ export const users = pgTable.withRLS(
     id: uuid("id").primaryKey().defaultRandom(),
     emailAddress: text("emailAddress").unique(),
     phoneNumber: text("phoneNumber").unique(),
-    passwordHash: text("passwordHash"),
-    passwordSalt: text("passwordSalt"),
     name: text("name"),
     image: text("image"),
     type: text("type").$type<UserType>().notNull().default("user"),
@@ -147,6 +145,8 @@ export const identities = pgTable.withRLS(
     refreshTokenExpiresAt: timestamp("refreshTokenExpiresAt", {
       withTimezone: true
     }),
+    passwordHash: text("passwordHash"),
+    passwordSalt: text("passwordSalt"),
     ...timestamps
   },
   (table) => [
