@@ -8,9 +8,9 @@ Every defense below has a test. Most follow
 
 | threat | defense | your part |
 | --- | --- | --- |
-| Guessing a code | Codes bound to one flow token, five guesses then one a minute, scrypt-hashed | none |
-| Flooding an inbox | Five codes per address, then one every 30 minutes | none |
-| Guessing a password | Five attempts per account, then one a minute; passwords found in a breach refused | none |
+| Guessing a code | Codes bound to one flow token, five guesses then one a minute, scrypt-hashed | [`rateLimit.storage`](/docs/concepts/rate-limiting#storage) on serverless |
+| Flooding an inbox | Five codes per address, then one every 30 minutes | [`rateLimit.storage`](/docs/concepts/rate-limiting#storage) on serverless |
+| Guessing a password | Five attempts per account, then one a minute; passwords found in a breach refused | [`rateLimit.storage`](/docs/concepts/rate-limiting#storage) on serverless |
 | A leaked database | Session secrets, flow tokens, codes and passwords stored only as hashes, passwords and codes under salted scrypt; provider tokens encrypted | `AUTH_SECRET`, and a higher [`password.cost`](/docs/sign-in/passwords#hash-cost) off the Workers free plan |
 | Cross-site scripting | Refresh token in an `HttpOnly` cookie, which scripts can't read or export; the short-lived access token can still be taken | sanitized input and a CSP |
 | A phished or replayed passkey response | The browser binds a passkey to your origin; each challenge is random, single-use and an hour old at most | `baseURL` set in production |

@@ -61,7 +61,61 @@ Wrong password reset codes count against `resetGuesses`, apart from
 
 ## Storage
 
-Each bucket is one row in `rateLimits`. Taking a token reads the row, then
-updates it only if it's unchanged, so two requests can't both take the last
-token. Your database needs no atomic increment. Full buckets are deleted
-automatically.
+`rateLimit.storage` picks where buckets are counted.
+
+| choice | counts in | shared between servers |
+| --- | --- | --- |
+| `"memory"`, the default | each running server's memory | no |
+| `"database"` | the `rateLimits` table | yes |
+| `customStorage` | your own store | up to your store |
+
+Memory and the database follow the same bucket rules and answer the same
+`retryAfter`.
+
+### Memory
+
+The default. Buckets are counted per running server, and a restart empties
+them. Each limit holds up to 1,000 keys, and `requests` holds 10,000. When a
+limit is full, the key used longest ago is dropped.
+
+<Callout type="warn">
+On Cloudflare Workers and other serverless hosts, each instance has its own
+memory and instances are discarded at any time, so a limit counted in memory
+barely holds. Set `storage: "database"` or a custom store there.
+</Callout>
+
+### Database
+
+```ts
+createAuth({ rateLimit: { storage: "database" } /* ... */ })
+```
+
+Each bucket is one row in [`rateLimits`](/docs/database). Taking a token reads
+the row, then updates it only if it's unchanged, so two requests can't both
+take the last token. Your database needs no atomic increment. Full buckets are
+deleted by [cleanup](/docs/database#cleanup).
+
+### Custom store
+
+Set `customStorage` to count buckets somewhere else, like Redis. `consume` is
+then called for every bucket, and `storage` is ignored:
+
+```ts
+createAuth({
+  rateLimit: {
+    customStorage: {
+      consume: async (key, rule) => {
+        // Take one token from `key`, atomically.
+        return { allowed: true, retryAfter: null }
+      }
+    }
+  }
+  /* ... */
+})
+```
+
+`key` names the bucket, like `send:ada@example.com`. `rule.capacity` is how
+many tokens it holds, and `rule.refill` is the seconds one token takes to come
+back. `consume` MUST check and take the token in one atomic step, so two
+requests can't both take the last one. When it answers `allowed: false`,
+`retryAfter` is the seconds until the next token.

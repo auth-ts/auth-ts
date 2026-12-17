@@ -22,6 +22,21 @@ Each check cleans up after itself, so it's safe against your real database.
 Run it there at least once: the unique constraints and `delete ... returning`
 are the things most likely to be wrong, and a mock can't show either.
 
+With [`rateLimit.storage: "database"`](/docs/concepts/rate-limiting#storage),
+run the `rateLimits` checks too:
+
+```ts title="auth-database.test.ts"
+import { rateLimitDatabaseChecks } from "@auth-ts/core/testing"
+import { describe, it } from "vitest"
+import { authDatabase } from "./lib/auth-database"
+
+describe("rateLimits", () => {
+  for (const check of rateLimitDatabaseChecks) {
+    it(check.name, () => check.run(authDatabase))
+  }
+})
+```
+
 The duplicate checks insert twice in a row. They prove a constraint exists,
 but the race it prevents can't be reproduced in a test.
 

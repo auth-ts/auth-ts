@@ -5,6 +5,7 @@ import { authDatabase } from "./auth-database"
 export const auth = createAuth({
   database: authDatabase,
   waitUntil,
+  rateLimit: { storage: "database" },
   // The key in .env predates the ES256 default
   jwt: { alg: "RS256" },
   email: {

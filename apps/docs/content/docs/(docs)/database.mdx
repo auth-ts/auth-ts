@@ -26,6 +26,10 @@ the examples below do.
 | `rateLimits` | `key` | `updatedAt` | `updatedAt` |
 | `identities` | `(provider, providerUserId)` | `userId` | |
 
+`rateLimits` is only needed with
+[`rateLimit.storage: "database"`](/docs/concepts/rate-limiting#storage). By
+default, rate limits are counted in memory and the table is never read.
+
 <Callout type="warn">
 The unique constraints are required. auth.ts reads before it writes, so two
 first sign-ins for one email both find nothing and both insert. The constraint
@@ -49,12 +53,54 @@ tokens, encrypted with `AUTH_SECRET`. `passkeys` holds each
 base64url text.
 
 Ids can be any string. The defaults above fill them; set
-[`generateId`](/docs/reference/create-auth) to mint your own. Expired rows are
-deleted automatically on the requests that create new ones.
+[`generateId`](/docs/reference/create-auth) to mint your own.
 
 auth.ts deletes a user's sessions, flows, passkeys and identities itself, so
 it works without foreign keys. The `on delete cascade` above covers rows you delete
 yourself.
+
+## Cleanup
+
+Expired `sessions` and `verifications` rows, and full `rateLimits` rows, are
+deleted automatically on the requests that insert new ones. To delete them on
+your own schedule instead, set `cleanup`:
+
+```ts
+createAuth({ cleanup: "manual" /* ... */ })
+```
+
+Nothing is then deleted during requests. Call `auth.cleanup()` yourself, once a
+day or so. It deletes the same expired rows, and empties the rate limits
+counted in memory, except `requests`. It never deletes users, and it works
+with either setting.
+
+On Cloudflare Workers, call it from a
+[Cron Trigger](https://developers.cloudflare.com/workers/configuration/cron-triggers/):
+
+```ts title="worker.ts"
+import { auth } from "./lib/auth"
+
+export default {
+  fetch: (request: Request) => auth.handler(request),
+  async scheduled() {
+    await auth.cleanup()
+  }
+}
+```
+
+```jsonc title="wrangler.jsonc"
+{
+  "triggers": { "crons": ["0 0 * * *"] }
+}
+```
+
+On Node, call it on a timer:
+
+```ts title="server.ts"
+import { auth } from "./lib/auth"
+
+setInterval(() => auth.cleanup().catch(console.error), 24 * 60 * 60 * 1000)
+```
 
 ## The four functions
 

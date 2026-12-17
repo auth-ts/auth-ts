@@ -11,6 +11,7 @@ description: A checklist for going to production.
 - [ ] Your data API points at your production `jwks.json`.
 - [ ] The [auth tables are protected](/docs/data/row-level-security).
 - [ ] [`authDatabaseChecks`](/docs/guides/testing) pass against the production database.
+- [ ] On serverless, [rate limits](/docs/concepts/rate-limiting#storage) are counted in the database or a custom store.
 - [ ] OAuth apps have your production callback URLs.
 
 ## Client IP address
@@ -40,6 +41,16 @@ import { waitUntil } from "cloudflare:workers"
 
 createAuth({ waitUntil /* ... */ })
 ```
+
+Each Worker instance has its own memory, so count rate limits in the database
+or a [custom store](/docs/concepts/rate-limiting#storage):
+
+```ts
+createAuth({ rateLimit: { storage: "database" } /* ... */ })
+```
+
+To delete expired rows from a Cron Trigger instead of during requests, see
+[Cleanup](/docs/database#cleanup).
 
 ## Your origin
 
