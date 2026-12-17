@@ -61,15 +61,18 @@ export const flowName = (verifyingAction: VerifyingAction) =>
 export const flowExpired = (flow: AuthVerification) =>
   Date.now() - flow.createdAt.getTime() >= parseDuration(FLOW_TTL)
 
+/** Matches flow rows past their lifetime. */
+export const expiredFlows = () => ({
+  createdAt: { lt: new Date(Date.now() - parseDuration(FLOW_TTL)) }
+})
+
 /** Stores a flow row, sweeping expired ones. */
 export async function insertFlow(
   internals: AuthInternals,
   values: Partial<AuthVerification> &
     Pick<AuthVerification, "verifyingAction" | "secretHash">
 ) {
-  const swept = sweepExpired(internals, "verifications", {
-    createdAt: { lt: new Date(Date.now() - parseDuration(FLOW_TTL)) }
-  })
+  const swept = sweepExpired(internals, "verifications", expiredFlows())
   const flow = await insertRow(internals, "verifications", {
     userId: null,
     sessionId: null,

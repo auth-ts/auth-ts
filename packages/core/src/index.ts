@@ -49,6 +49,7 @@ export type {
   ProvidersOptions,
   RateLimitBucket,
   RateLimitOptions,
+  RateLimitStorage,
   SendCodeContext,
   SessionOptions,
   SignedInNotificationContext,

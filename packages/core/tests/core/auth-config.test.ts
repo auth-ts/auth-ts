@@ -589,6 +589,50 @@ describe("resolved defaults", () => {
     })
   })
 
+  it("counts rate limits in memory and cleans up automatically by default", () => {
+    const { config } = createAuth(baseOptions())
+
+    expect(config.rateLimit.storage).toBe("memory")
+    expect(config.rateLimit.customStorage).toBeUndefined()
+    expect(config.cleanup).toBe("auto")
+  })
+
+  it("keeps the storage and custom store it is given", () => {
+    const customStorage = {
+      consume: async () => ({ allowed: true, retryAfter: null })
+    }
+    const { config } = createAuth({
+      ...baseOptions(),
+      cleanup: "manual",
+      rateLimit: { storage: "database", customStorage }
+    })
+
+    expect(config.rateLimit).toMatchObject({
+      storage: "database",
+      customStorage,
+      sends: { capacity: 5, refill: "30m" }
+    })
+    expect(config.cleanup).toBe("manual")
+  })
+
+  it("rejects an unknown storage, a store without consume, and an unknown cleanup", () => {
+    expect(() =>
+      createAuth({
+        ...baseOptions(),
+        rateLimit: { storage: "redis" as "memory" }
+      })
+    ).toThrow(/rateLimit\.storage/)
+    expect(() =>
+      createAuth({
+        ...baseOptions(),
+        rateLimit: { customStorage: {} as never }
+      })
+    ).toThrow(/rateLimit\.customStorage/)
+    expect(() =>
+      createAuth({ ...baseOptions(), cleanup: false as never })
+    ).toThrow(/cleanup/)
+  })
+
   it("reads the client IP from cf-connecting-ip unless another header is named", () => {
     expect(createAuth(baseOptions()).config.ipAddressHeader).toBe(
       "cf-connecting-ip"

@@ -767,7 +767,9 @@ describe("verification code sign-in over HTTP", () => {
   })
 
   it("limits sends per address, whether or not it has an account", async () => {
-    const server = await createTestServer()
+    const server = await createTestServer({
+      rateLimit: { storage: "database" }
+    })
     await signInWithCode(server, "known@example.com")
 
     for (const emailAddress of ["known@example.com", "stranger@example.com"]) {
@@ -793,7 +795,9 @@ describe("verification code sign-in over HTTP", () => {
   })
 
   it("limits guesses per user across attempts, with Retry-After", async () => {
-    const server = await createTestServer()
+    const server = await createTestServer({
+      rateLimit: { storage: "database" }
+    })
     const { user } = await signInWithCode(server)
     const attempt = await startAttempt(server, "ada@example.com")
     const wrong = attempt.code === "AAAAAAAA" ? "BBBBBBBB" : "AAAAAAAA"
@@ -820,7 +824,9 @@ describe("verification code sign-in over HTTP", () => {
   })
 
   it("limits sign-up guesses per address", async () => {
-    const server = await createTestServer()
+    const server = await createTestServer({
+      rateLimit: { storage: "database" }
+    })
     const attempt = await startAttempt(server, "ada@example.com")
     const wrong = attempt.code === "AAAAAAAA" ? "BBBBBBBB" : "AAAAAAAA"
 

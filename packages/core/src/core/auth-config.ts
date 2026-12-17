@@ -21,6 +21,8 @@ import type {
   PasswordOptions,
   ProviderCredentials,
   ProvidersOptions,
+  RateLimitBucket,
+  RateLimitName,
   RateLimitOptions,
   SessionOptions,
   SmsOptions,
@@ -65,7 +67,8 @@ export interface AuthConfig {
   user: {
     additionalFields: AdditionalFieldsSchema
   }
-  rateLimit: Required<RateLimitOptions>
+  rateLimit: Required<Omit<RateLimitOptions, "customStorage">> &
+    Pick<RateLimitOptions, "customStorage">
   verificationCode: Required<VerificationCodeOptions>
   passkey: PasskeyOptions
   multiUser: boolean
@@ -76,6 +79,7 @@ export interface AuthConfig {
   openapi: boolean
   logLevel: LogLevel
   logger?: Logger
+  cleanup: "auto" | "manual"
   waitUntil?: (promise: Promise<unknown>) => void
 }
 
@@ -97,7 +101,7 @@ const RESERVED_USER_FIELDS = [
   "image"
 ] as const
 
-const DEFAULT_RATE_LIMIT: Required<RateLimitOptions> = {
+const DEFAULT_RATE_LIMIT: Record<RateLimitName, RateLimitBucket> = {
   guesses: { capacity: 5, refill: "1m" },
   resetGuesses: { capacity: 5, refill: "1m" },
   sends: { capacity: 5, refill: "30m" },
@@ -105,6 +109,11 @@ const DEFAULT_RATE_LIMIT: Required<RateLimitOptions> = {
   passwords: { capacity: 5, refill: "1m" },
   requests: { capacity: 100, refill: "1s" }
 }
+
+/** Every built-in limit's name. */
+export const RATE_LIMIT_NAMES = Object.keys(
+  DEFAULT_RATE_LIMIT
+) as RateLimitName[]
 
 function resolveVerificationCode(
   options: VerificationCodeOptions | undefined
@@ -335,10 +344,21 @@ function requireProviders(providers: ProvidersOptions) {
  */
 function resolveRateLimit(
   overrides: RateLimitOptions | undefined
-): Required<RateLimitOptions> {
+): AuthConfig["rateLimit"] {
+  const { storage = "memory", customStorage, ...buckets } = overrides ?? {}
+  if (storage !== "memory" && storage !== "database") {
+    throw new AuthConfigError(
+      `rateLimit.storage must be "memory" or "database".`
+    )
+  }
+  if (customStorage && typeof customStorage.consume !== "function") {
+    throw new AuthConfigError(
+      "rateLimit.customStorage must have a consume function."
+    )
+  }
   const defined = Object.fromEntries(
-    Object.entries(overrides ?? {}).filter(([, value]) => value !== undefined)
-  ) as RateLimitOptions
+    Object.entries(buckets).filter(([, value]) => value !== undefined)
+  ) as Partial<typeof DEFAULT_RATE_LIMIT>
   const merged = { ...DEFAULT_RATE_LIMIT, ...defined }
 
   for (const [name, bucket] of Object.entries(merged)) {
@@ -358,7 +378,7 @@ function resolveRateLimit(
     }
   }
 
-  return merged
+  return { ...merged, storage, ...(customStorage ? { customStorage } : {}) }
 }
 
 /**
@@ -419,6 +439,11 @@ export function resolveAuthConfig(options: AuthOptions): AuthConfig {
 
   const cookieName = options.cookie?.name ?? "auth-ts.refresh"
 
+  const cleanup = options.cleanup ?? "auto"
+  if (cleanup !== "auto" && cleanup !== "manual") {
+    throw new AuthConfigError(`cleanup must be "auto" or "manual".`)
+  }
+
   return {
     db: options.database,
     ...(options.generateId ? { generateId: options.generateId } : {}),
@@ -467,6 +492,7 @@ export function resolveAuthConfig(options: AuthOptions): AuthConfig {
     openapi: options.openapi ?? false,
     logLevel: options.logLevel ?? "warn",
     ...(options.logger ? { logger: options.logger } : {}),
+    cleanup,
     ...(options.waitUntil ? { waitUntil: options.waitUntil } : {})
   }
 }

@@ -149,11 +149,7 @@ export async function verifyUserPassword(
   }
   const user = await selectOne(internals, "users", where)
   if (!user) return null
-  await checkRateLimit(
-    internals,
-    `password:${user.id}`,
-    internals.config.rateLimit.passwords
-  )
+  await checkRateLimit(internals, "passwords", `password:${user.id}`)
 
   // internals.db hides the password columns
   const [stored] = await internals.config.db.select({

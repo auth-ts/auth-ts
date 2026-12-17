@@ -481,7 +481,7 @@ describe("password sign-in", () => {
   })
 
   it("says no account has the address, without hashing or limiting", async () => {
-    const server = await passwords()
+    const server = await passwords({ rateLimit: { storage: "database" } })
     await signUp(server)
     const limits = server.db.rows("rateLimits").length
 
@@ -499,7 +499,7 @@ describe("password sign-in", () => {
   })
 
   it("says the password is wrong for an account with none, under the same limit", async () => {
-    const server = await passwords()
+    const server = await passwords({ rateLimit: { storage: "database" } })
     const grace = await insertUser(server.db, {
       emailAddress: "grace@example.com"
     })
@@ -993,7 +993,7 @@ describe("password reset", () => {
   })
 
   it("says no account has the address, and creates nothing", async () => {
-    const server = await passwords()
+    const server = await passwords({ rateLimit: { storage: "database" } })
     await signUp(server)
     const sent = server.sentCodes.length
     const limits = server.db.rows("rateLimits").length
@@ -1100,7 +1100,7 @@ describe("password reset", () => {
   })
 
   it("counts wrong reset codes apart from the account's other codes", async () => {
-    const server = await passwords()
+    const server = await passwords({ rateLimit: { storage: "database" } })
     const { token, user } = await signUp(server)
     await post(server, "/reset-password/start", { emailAddress: EMAIL })
     const resetCode = lastCode(server)
@@ -1713,7 +1713,10 @@ describe("the password row", () => {
 
 describe("with passwords off", () => {
   it("has no password endpoint", async () => {
-    const server = await createTestServer({ openapi: true })
+    const server = await createTestServer({
+      openapi: true,
+      rateLimit: { storage: "database" }
+    })
 
     for (const path of [
       "/sign-in/password",

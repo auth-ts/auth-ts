@@ -581,49 +581,6 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
     }
   },
   {
-    name: "rateLimits.key is unique",
-    async run(db) {
-      const key = unique()
-      await create(db, "rateLimits", bucket(key))
-      try {
-        await refuses(
-          () => db.insert({ table: "rateLimits", values: bucket(key) }),
-          "two buckets were stored under one key. Two first requests on a fresh key both find nothing and both insert; this constraint is what makes the loser read again instead of starting a second bucket."
-        )
-      } finally {
-        await db.delete({ table: "rateLimits", where: { key: { eq: key } } })
-      }
-    }
-  },
-  {
-    name: "update matches on every column it is given, so a stale bucket write changes nothing",
-    async run(db) {
-      const seen = await create(db, "rateLimits", bucket(unique()))
-      try {
-        await db.update({
-          table: "rateLimits",
-          where: { id: { eq: seen.id } },
-          values: { tokenCount: 3 }
-        })
-        const stale = await db.update({
-          table: "rateLimits",
-          where: {
-            id: { eq: seen.id },
-            tokenCount: { eq: 4 },
-            lastRefilledAt: { eq: seen.lastRefilledAt }
-          },
-          values: { tokenCount: 3 }
-        })
-        expect(
-          stale.length === 0,
-          "an update naming tokenCount matched a row whose tokenCount had moved on. A token is taken by writing only if the row is as it was read; a stale write that lands hands the same token out twice."
-        )
-      } finally {
-        await db.delete({ table: "rateLimits", where: { id: { eq: seen.id } } })
-      }
-    }
-  },
-  {
     name: "users.phoneNumber is unique",
     async run(db) {
       const phoneNumber = `+1555${Math.floor(Math.random() * 9_000_000) + 1_000_000}`
@@ -833,6 +790,53 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
           table: "verifications",
           where: { emailAddress: { eq: identifier } }
         })
+      }
+    }
+  }
+]
+
+/** Run these too with `rateLimit.storage: "database"`. */
+export const rateLimitDatabaseChecks: AuthDatabaseCheck[] = [
+  {
+    name: "rateLimits.key is unique",
+    async run(db) {
+      const key = unique()
+      await create(db, "rateLimits", bucket(key))
+      try {
+        await refuses(
+          () => db.insert({ table: "rateLimits", values: bucket(key) }),
+          "two buckets were stored under one key. Two first requests on a fresh key both find nothing and both insert; this constraint is what makes the loser read again instead of starting a second bucket."
+        )
+      } finally {
+        await db.delete({ table: "rateLimits", where: { key: { eq: key } } })
+      }
+    }
+  },
+  {
+    name: "update matches on every column it is given, so a stale bucket write changes nothing",
+    async run(db) {
+      const seen = await create(db, "rateLimits", bucket(unique()))
+      try {
+        await db.update({
+          table: "rateLimits",
+          where: { id: { eq: seen.id } },
+          values: { tokenCount: 3 }
+        })
+        const stale = await db.update({
+          table: "rateLimits",
+          where: {
+            id: { eq: seen.id },
+            tokenCount: { eq: 4 },
+            lastRefilledAt: { eq: seen.lastRefilledAt }
+          },
+          values: { tokenCount: 3 }
+        })
+        expect(
+          stale.length === 0,
+          "an update naming tokenCount matched a row whose tokenCount had moved on. A token is taken by writing only if the row is as it was read; a stale write that lands hands the same token out twice."
+        )
+      } finally {
+        await db.delete({ table: "rateLimits", where: { id: { eq: seen.id } } })
       }
     }
   }

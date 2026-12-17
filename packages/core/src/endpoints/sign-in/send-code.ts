@@ -73,11 +73,7 @@ export const sendSignInCode = defineEndpoint({
     const user = await selectOne(internals, "users", {
       [identifier.kind]: { eq: identifier.value }
     })
-    await checkRateLimit(
-      internals,
-      `send:${identifier.value}`,
-      internals.config.rateLimit.sends
-    )
+    await checkRateLimit(internals, "sends", `send:${identifier.value}`)
 
     const { code, stored } = await generateCode(internals, identifier.kind)
     const { flow, token } = await createFlow(

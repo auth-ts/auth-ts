@@ -82,11 +82,7 @@ export async function handleRequest(
   try {
     const ipAddress = getIpAddress(request.headers, config.ipAddressHeader)
     if (ipAddress) {
-      await checkRateLimit(
-        scoped,
-        `request:${ipAddress}`,
-        config.rateLimit.requests
-      )
+      await checkRateLimit(scoped, "requests", `request:${ipAddress}`)
     }
     if (request.method !== endpoint.method) {
       throw new AuthApiError("methodNotAllowed", {

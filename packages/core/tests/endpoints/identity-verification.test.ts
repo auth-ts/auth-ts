@@ -330,7 +330,9 @@ describe("the identity code", () => {
   })
 
   it("is limited per user, apart from the address's sign-in sends", async () => {
-    const server = await createTestServer()
+    const server = await createTestServer({
+      rateLimit: { storage: "database" }
+    })
     const { user, token } = await signInWithCode(server)
     const tokens = await start(server, token, "/user/delete/start")
 
@@ -354,7 +356,9 @@ describe("the identity code", () => {
   })
 
   it("limits guesses per user, five then 429", async () => {
-    const server = await createTestServer()
+    const server = await createTestServer({
+      rateLimit: { storage: "database" }
+    })
     const { user, token } = await signInWithCode(server)
     const tokens = await start(server, token, "/user/delete/start")
     await call(server, "/user/verify/send-code", token, tokens)

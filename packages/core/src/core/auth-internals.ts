@@ -1,4 +1,6 @@
 import { AuthConfigError } from "../http/auth-config-error"
+import type { MemoryRateLimit } from "../http/memory-rate-limit"
+import { createMemoryRateLimit } from "../http/memory-rate-limit"
 import type { SigningKeyMaterial } from "../jwt/import-signing-key"
 import { importSigningKey } from "../jwt/import-signing-key"
 import type { VerificationKeySet } from "../jwt/verify-token"
@@ -9,9 +11,10 @@ import { getRequestOrigin } from "../lib/get-base-url"
 import { getIpAddress } from "../lib/ip-address"
 import type { LeveledLogger } from "../lib/logger"
 import { createLogger } from "../lib/logger"
+import { parseDuration } from "../lib/parse-duration"
 import { shouldUseSecureCookies } from "../lib/serialize-cookie"
 import type { AuthConfig } from "./auth-config"
-import { MISSING_SECRET } from "./auth-config"
+import { MISSING_SECRET, RATE_LIMIT_NAMES } from "./auth-config"
 import type {
   AdditionalFieldsSchema,
   AuthDatabase,
@@ -19,6 +22,7 @@ import type {
   AuthTable,
   AuthWhere
 } from "./auth-database"
+import type { RateLimitName } from "./auth-options"
 
 /** Key material, imported once on first use. */
 export interface KeyMaterial extends SigningKeyMaterial {
@@ -44,6 +48,8 @@ export interface AuthInternals {
   config: AuthConfig
   db: AuthDatabase
   log: LeveledLogger
+  /** Memory storage, one limiter per limit. */
+  rateLimits: Record<RateLimitName, MemoryRateLimit>
   /** Set while a request is served. */
   requestId?: string
   /** False only on plain-HTTP localhost. */
@@ -151,6 +157,16 @@ export function createAuthInternals(config: AuthConfig): AuthInternals {
         )
     },
     log,
+    rateLimits: Object.fromEntries(
+      RATE_LIMIT_NAMES.map((name) => [
+        name,
+        createMemoryRateLimit(
+          name === "requests" ? 10_000 : 1_000,
+          config.rateLimit[name].capacity,
+          parseDuration(config.rateLimit[name].refill)
+        )
+      ])
+    ) as Record<RateLimitName, MemoryRateLimit>,
     secureCookies: shouldUseSecureCookies(config.baseURL),
     keys: loadKeys,
     encryptionKey() {

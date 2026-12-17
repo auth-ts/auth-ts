@@ -50,13 +50,13 @@ export async function verifyCode(
   guessKey: string,
   failed: string,
   tags: Record<string, unknown>,
-  bucket = internals.config.rateLimit.guesses
+  limit: "guesses" | "resetGuesses" = "guesses"
 ) {
   const hash = flow.emailCodeHash ?? flow.phoneCodeHash
   const salt = flow.emailCodeSalt ?? flow.phoneCodeSalt
   if (!hash || !salt) throw new AuthApiError("invalidCode")
 
-  await checkRateLimit(internals, guessKey, bucket)
+  await checkRateLimit(internals, limit, guessKey)
 
   const code = input.replaceAll(" ", "").replaceAll("-", "").toUpperCase()
   const correct = constantTimeEqual(

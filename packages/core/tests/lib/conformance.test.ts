@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { AuthDatabase } from "../../src/core/auth-database"
 import { defineAuthDatabase } from "../../src/core/auth-database"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
-import { authDatabaseChecks } from "../../src/testing"
+import { authDatabaseChecks, rateLimitDatabaseChecks } from "../../src/testing"
 
 /** Which checks a store fails, in the order they run. */
 async function failures(db: AuthDatabase) {
@@ -21,9 +21,59 @@ function broken(patch: Partial<AuthDatabase>): AuthDatabase {
 describe("authDatabaseChecks", () => {
   // The reference implementation has to pass the checks it ships beside, or
   // they are measuring something other than the contract.
-  for (const check of authDatabaseChecks) {
+  for (const check of [...authDatabaseChecks, ...rateLimitDatabaseChecks]) {
     it(`passes: ${check.name}`, () => check.run(createMemoryDatabase()))
   }
+
+  it("passes without a rateLimits table", async () => {
+    const db = createMemoryDatabase()
+    const refuse = (input: { table: string }) => {
+      if (input.table === "rateLimits") throw new Error("no such table")
+    }
+
+    expect(
+      await failures({
+        select: async (input) => {
+          refuse(input)
+          return db.select(input)
+        },
+        insert: async (input) => {
+          refuse(input)
+          return db.insert(input)
+        },
+        update: async (input) => {
+          refuse(input)
+          return db.update(input)
+        },
+        delete: async (input) => {
+          refuse(input)
+          return db.delete(input)
+        }
+      })
+    ).toEqual([])
+  })
+
+  it("catches a rateLimits table without a unique key", async () => {
+    const db = createMemoryDatabase()
+    const failed: string[] = []
+    for (const check of rateLimitDatabaseChecks) {
+      await check
+        .run(
+          broken({
+            insert: (input) =>
+              input.table === "rateLimits"
+                ? db.insert({
+                    ...input,
+                    values: { ...input.values, key: `${Math.random()}` }
+                  } as typeof input)
+                : db.insert(input)
+          })
+        )
+        .catch(() => failed.push(check.name))
+    }
+
+    expect(failed).toEqual(["rateLimits.key is unique"])
+  })
 
   it("catches null predicates that never match", async () => {
     const db = createMemoryDatabase()

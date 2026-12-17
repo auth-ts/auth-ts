@@ -1,39 +1,28 @@
+import { RATE_LIMIT_NAMES } from "../core/auth-config"
 import type { AuthInternals } from "../core/auth-internals"
-import type { RateLimitBucket } from "../core/auth-options"
+import type { RateLimitBucket, RateLimitName } from "../core/auth-options"
 import { insertRow } from "../lib/insert-row"
 import { parseDuration } from "../lib/parse-duration"
 import { selectOne } from "../lib/select-one"
 import { sweepExpired } from "../lib/sweep-expired"
 import { AuthApiError } from "./auth-api-error"
 
-/** How many lost races a consume tolerates before refusing. */
 const TRIES = 10
 
-/**
- * Takes one token from a bucket, throwing when it is empty.
- *
- * A token bucket rather than a window, as the book asks: `capacity` tokens,
- * one back every `refill`, so a user who typed one wrong code tries again a
- * minute later instead of waiting for a window to end. The bucket is a row —
- * `tokenCount` and `lastRefilledAt` — because on a serverless runtime memory
- * is not shared between requests.
- *
- * Consuming is a read and a conditional write. The update names the
- * `tokenCount` and `lastRefilledAt` it read, so two requests that read the
- * same bucket cannot both take the last token: the second finds the row
- * changed, writes nothing, and reads again. Both values came back from the
- * store, so a timestamp column of any precision compares equal to itself. A
- * missing row is inserted with one token spent; two requests that both found
- * nothing are settled by the unique index on `key`. Losing every retry refuses
- * the request, which is the safe direction.
- *
- * A refused request writes nothing. A bucket that has refilled is the same as
- * no row, and the first request on a fresh key deletes every row old enough
- * to be full — so the table holds only buckets in use.
- *
- * @throws {AuthApiError} `rateLimited` with the seconds until the next token.
- */
-export async function checkRateLimit(
+/** Matches rows old enough to be full. */
+export function fullBuckets({ config }: AuthInternals) {
+  const fullAfter = Math.max(
+    ...RATE_LIMIT_NAMES.map(
+      (name) =>
+        config.rateLimit[name].capacity *
+        parseDuration(config.rateLimit[name].refill)
+    )
+  )
+
+  return { updatedAt: { lt: new Date(Date.now() - fullAfter) } }
+}
+
+async function consumeRow(
   internals: AuthInternals,
   key: string,
   bucket: RateLimitBucket
@@ -54,18 +43,11 @@ export async function checkRateLimit(
       } catch {
         continue
       }
-      const fullAfter = Math.max(
-        ...Object.values(internals.config.rateLimit).map(
-          ({ capacity, refill }) => capacity * parseDuration(refill)
-        )
-      )
-      await sweepExpired(internals, "rateLimits", {
-        updatedAt: { lt: new Date(now.getTime() - fullAfter) }
-      })
-      return
+      await sweepExpired(internals, "rateLimits", fullBuckets(internals))
+
+      return { allowed: true, retryAfter: null }
     }
 
-    // Bucket arithmetic from the author's limit.go
     const tokenRefillCount = Math.floor(
       (now.getTime() - node.lastRefilledAt.getTime()) / refillInterval
     )
@@ -78,19 +60,14 @@ export async function checkRateLimit(
     )
 
     if (tokenCount < 1) {
-      const retryAfter = Math.max(
-        1,
-        Math.ceil(
+      return {
+        allowed: false,
+        retryAfter:
           (lastRefilledAt.getTime() + refillInterval - now.getTime()) / 1000
-        )
-      )
-      internals.log[key.startsWith("request:") ? "debug" : "warn"](
-        "rate limit exceeded",
-        { key: key.split(":")[0] }
-      )
-      throw new AuthApiError("rateLimited", { retryAfter })
+      }
     }
 
+    // Only writes if the row is unchanged
     const [written] = await internals.db.update({
       table: "rateLimits",
       where: {
@@ -100,9 +77,34 @@ export async function checkRateLimit(
       },
       values: { tokenCount: tokenCount - 1, lastRefilledAt, updatedAt: now }
     })
-    if (written) return
+    if (written) return { allowed: true, retryAfter: null }
   }
 
   internals.log.warn("rate limit contended", { key: key.split(":")[0] })
   throw new AuthApiError("rateLimited", { retryAfter: 1 })
+}
+
+/** Takes one token, or throws `rateLimited`. */
+export async function checkRateLimit(
+  internals: AuthInternals,
+  name: RateLimitName,
+  key: string
+) {
+  const { customStorage, storage, [name]: bucket } = internals.config.rateLimit
+  const { allowed, retryAfter } = customStorage
+    ? await customStorage.consume(key, {
+        capacity: bucket.capacity,
+        refill: parseDuration(bucket.refill) / 1000
+      })
+    : storage === "database"
+      ? await consumeRow(internals, key, bucket)
+      : internals.rateLimits[name].consume(key)
+  if (allowed) return
+
+  internals.log[name === "requests" ? "debug" : "warn"]("rate limit exceeded", {
+    key: key.split(":")[0]
+  })
+  throw new AuthApiError("rateLimited", {
+    retryAfter: Math.max(1, Math.ceil(retryAfter ?? 1))
+  })
 }

@@ -7,7 +7,7 @@ import {
   request
 } from "../helpers/request"
 import { required } from "../helpers/required"
-import { insertFlow } from "../helpers/rows"
+import { insertFlow, insertUser } from "../helpers/rows"
 
 /** Lets any work a request scheduled after its response settle. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -107,6 +107,205 @@ describe("sweeping", () => {
     ).toBe(true)
   })
 })
+
+type Server = Awaited<ReturnType<typeof createTestServer>>
+
+const sendTo = (emailAddress: string, headers: Record<string, string> = {}) =>
+  request("POST", "/api/auth/sign-in/send-code", {
+    body: { emailAddress },
+    headers
+  })
+
+const signInTo = async (server: Server, emailAddress: string) => {
+  await server.auth.handler(sendTo(emailAddress))
+  return server.auth.handler(
+    request("POST", "/api/auth/sign-in/code", {
+      body: { code: required(server.sentCodes.at(-1), "code").code }
+    })
+  )
+}
+
+const seedExpired = async (server: Server) => {
+  const user = await insertUser(server.db, {
+    emailAddress: "gone@example.com"
+  })
+  await server.db.insert({
+    table: "sessions",
+    values: {
+      userId: user.id,
+      secretHash: "stale-hash",
+      userAgent: null,
+      ipAddress: null,
+      createdAt: new Date(0),
+      updatedAt: new Date(0)
+    }
+  })
+  await insertFlow(server.db, {
+    emailAddress: "grace@example.com",
+    createdAt: new Date(0)
+  })
+  await server.db.insert({
+    table: "rateLimits",
+    values: {
+      key: "send:gone@example.com",
+      tokenCount: 0,
+      lastRefilledAt: new Date(0),
+      createdAt: new Date(0),
+      updatedAt: new Date(0)
+    }
+  })
+}
+
+const keys = (server: Server) =>
+  server.db.rows("rateLimits").map((row) => row.key)
+
+describe("manual cleanup", () => {
+  it("deletes nothing expired during requests", async () => {
+    const server = await createTestServer({
+      cleanup: "manual",
+      rateLimit: { storage: "database" }
+    })
+    await seedExpired(server)
+    const deletes = vi.spyOn(server.db, "delete")
+
+    expect((await signInTo(server, "ada@example.com")).status).toBe(200)
+    await server.auth.handler(sendTo("ada@example.com"))
+
+    expect(deletes.mock.calls.filter(([input]) => isSweep(input))).toEqual([])
+    expect(server.db.sessions()).toHaveLength(2)
+    expect(server.db.rows("verifications")).toHaveLength(2)
+    expect(keys(server)).toContain("send:gone@example.com")
+  })
+
+  it("refuses a cleanup that is neither auto nor manual", async () => {
+    await expect(
+      createTestServer({ cleanup: "never" as "manual" })
+    ).rejects.toThrow('cleanup must be "auto" or "manual".')
+  })
+})
+
+describe.each(["auto", "manual"] as const)(
+  "auth.cleanup(), cleanup %s",
+  (cleanup) => {
+    it("deletes expired sessions and flows, keeps live ones and every user", async () => {
+      const server = await createTestServer({ cleanup })
+      await signInTo(server, "ada@example.com")
+      await server.auth.handler(sendTo("ada@example.com"))
+      await seedExpired(server)
+
+      expect(await server.auth.cleanup()).toBeUndefined()
+
+      expect(server.db.sessions().map((session) => session.secretHash)).toEqual(
+        [expect.not.stringMatching("stale-hash")]
+      )
+      expect(
+        server.db.rows("verifications").map((flow) => flow.emailAddress)
+      ).toEqual([null])
+      expect(
+        server.db
+          .users()
+          .map((user) => user.emailAddress)
+          .sort()
+      ).toEqual(["ada@example.com", "gone@example.com"])
+    })
+
+    it("deletes full rateLimits rows with database storage, keeping buckets in use", async () => {
+      const server = await createTestServer({
+        cleanup,
+        rateLimit: { storage: "database" }
+      })
+      await server.auth.handler(sendTo("ada@example.com"))
+      await seedExpired(server)
+
+      await server.auth.cleanup()
+
+      expect(keys(server)).toEqual(["send:ada@example.com"])
+    })
+
+    it.each([
+      ["memory storage", {}],
+      [
+        "a custom store",
+        {
+          storage: "database",
+          customStorage: {
+            consume: async () => ({ allowed: true, retryAfter: null })
+          }
+        }
+      ]
+    ] as const)(
+      "leaves the rateLimits table alone with %s",
+      async (_, rateLimit) => {
+        const server = await createTestServer({ cleanup, rateLimit })
+        await seedExpired(server)
+        const deletes = vi.spyOn(server.db, "delete")
+
+        await signInTo(server, "ada@example.com")
+        await server.auth.cleanup()
+
+        expect(
+          deletes.mock.calls.filter(([input]) => input.table === "rateLimits")
+        ).toEqual([])
+        expect(keys(server)).toEqual(["send:gone@example.com"])
+      }
+    )
+
+    it("clears the memory limits, except the per-request one", async () => {
+      const server = await createTestServer({
+        cleanup,
+        openapi: true,
+        rateLimit: {
+          sends: { capacity: 1, refill: "1h" },
+          guesses: { capacity: 1, refill: "1h" },
+          requests: { capacity: 1, refill: "1h" }
+        }
+      })
+      const send = () => server.auth.handler(sendTo("ada@example.com"))
+      const guess = () =>
+        server.auth.handler(
+          request("POST", "/api/auth/sign-in/code", {
+            body: { code: "WRONG234" }
+          })
+        )
+      const visit = () =>
+        server.auth.handler(
+          request("GET", "/api/auth/openapi.json", {
+            headers: { "cf-connecting-ip": "203.0.113.7" }
+          })
+        )
+      const statuses = async () => [
+        (await send()).status,
+        (await guess()).status,
+        (await visit()).status
+      ]
+
+      expect(await statuses()).toEqual([200, 401, 200])
+      expect(await statuses()).toEqual([429, 429, 429])
+
+      await server.auth.cleanup()
+
+      expect(await statuses()).toEqual([200, 401, 429])
+    })
+
+    it("rejects when a delete fails, with the memory limits still cleared", async () => {
+      const server = await createTestServer({
+        cleanup,
+        rateLimit: { sends: { capacity: 1, refill: "1h" } }
+      })
+      const send = async () =>
+        (await server.auth.handler(sendTo("ada@example.com"))).status
+      expect([await send(), await send()]).toEqual([200, 429])
+      const deletes = vi
+        .spyOn(server.db, "delete")
+        .mockRejectedValueOnce(new Error("connection lost"))
+
+      await expect(server.auth.cleanup()).rejects.toThrow("connection lost")
+      deletes.mockRestore()
+
+      expect(await send()).toBe(200)
+    })
+  }
+)
 
 describe("an unhandled throw", () => {
   const failing = {

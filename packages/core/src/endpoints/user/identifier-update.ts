@@ -160,11 +160,7 @@ async function setNewIdentifier(
   )
   if (flow[spec.kind]) throw new AuthApiError("conflict")
   const identifier = await availableIdentifier(internals, spec, value)
-  await checkRateLimit(
-    internals,
-    `send:${identifier.value}`,
-    internals.config.rateLimit.sends
-  )
+  await checkRateLimit(internals, "sends", `send:${identifier.value}`)
 
   const { code, stored } = await generateCode(internals, spec.kind)
   const [set] = await internals.db.update({
@@ -196,11 +192,7 @@ async function sendUpdateCode(
   )
   const value = flow[spec.kind]
   if (!value) throw new AuthApiError("conflict")
-  await checkRateLimit(
-    internals,
-    `send:${value}`,
-    internals.config.rateLimit.sends
-  )
+  await checkRateLimit(internals, "sends", `send:${value}`)
 
   const { code, stored } = await generateCode(internals, spec.kind)
   const [issued] = await internals.db.update({

@@ -203,7 +203,9 @@ describe("changing the email address", () => {
   })
 
   it("limits guesses per new address, five then 429", async () => {
-    const { server, token } = await verifiedUpdate()
+    const { server, token } = await verifiedUpdate({
+      rateLimit: { storage: "database" }
+    })
     await setNew(server, token)
 
     for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -222,7 +224,9 @@ describe("changing the email address", () => {
   })
 
   it("limits sends per new address, across set and resend", async () => {
-    const { server, token } = await verifiedUpdate()
+    const { server, token } = await verifiedUpdate({
+      rateLimit: { storage: "database" }
+    })
 
     const statuses = [(await setNew(server, token)).status]
     for (let send = 0; send < 5; send++) {

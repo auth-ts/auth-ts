@@ -110,11 +110,7 @@ export const startPasswordReset = defineEndpoint({
       emailAddress: { eq: emailAddress }
     })
     if (!user) throw new AuthApiError("userNotFound")
-    await checkRateLimit(
-      internals,
-      `send:${emailAddress}`,
-      internals.config.rateLimit.sends
-    )
+    await checkRateLimit(internals, "sends", `send:${emailAddress}`)
 
     const { code, stored } = await generateCode(internals, "emailAddress")
     const { flow, token } = await createFlow(internals, {
@@ -262,7 +258,7 @@ export const verifyPasswordReset = defineEndpoint({
       `reset:${user.id}`,
       "passwordResetCodeVerificationFailed",
       tags,
-      internals.config.rateLimit.resetGuesses
+      "resetGuesses"
     )
 
     const [verified] = await internals.db.update({

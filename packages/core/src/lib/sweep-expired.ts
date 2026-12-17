@@ -28,5 +28,7 @@ export function sweepExpired(
   table: "sessions" | "verifications" | "rateLimits",
   where: { createdAt: { lt: Date } } | { updatedAt: { lt: Date } }
 ) {
+  if (internals.config.cleanup === "manual") return
+
   return defer(internals, "sweep", internals.db.delete({ table, where }))
 }

@@ -185,8 +185,8 @@ export const sendIdentityCode = defineEndpoint({
 
     await checkRateLimit(
       internals,
-      `identity:${caller.userId}`,
-      internals.config.rateLimit.identitySends
+      "identitySends",
+      `identity:${caller.userId}`
     )
     const { code, stored } = await generateCode(internals, identifier.kind)
     const [issued] = await internals.db.update({

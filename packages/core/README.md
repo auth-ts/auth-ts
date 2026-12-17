@@ -154,6 +154,13 @@ for (const check of authDatabaseChecks) {
 }
 ```
 
+Rate limits are counted in memory by default. With
+`rateLimit.storage: "database"` they are rows in a `rateLimits` table; run
+`rateLimitDatabaseChecks`, from the same entry, against it too.
+
+Expired rows are deleted as new ones are inserted. With `cleanup: "manual"`
+they are left for `auth.cleanup()`, which you call on your own schedule.
+
 `createMemoryDatabase` is exported from the same entry, for testing the code above
 `AuthDatabase` rather than `AuthDatabase` itself.
 

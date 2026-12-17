@@ -4,6 +4,7 @@ import {
   notFound
 } from "../http/auth-api-error"
 import { AuthConfigError } from "../http/auth-config-error"
+import { fullBuckets } from "../http/check-rate-limit"
 import type { AuthHandler } from "../http/create-handler"
 import { createHandler, handleRequest } from "../http/create-handler"
 import type { AnyEndpoint, EndpointDefinition } from "../http/define-endpoint"
@@ -22,9 +23,11 @@ import {
   readRefreshToken,
   resolveTokenSession
 } from "../session/resolve-session"
+import { sessionAge } from "../session/session-token"
 import { isBearerTransport } from "../shared/session-transport"
+import { expiredFlows } from "../verification-code/flow"
 import type { AuthConfig } from "./auth-config"
-import { resolveAuthConfig } from "./auth-config"
+import { RATE_LIMIT_NAMES, resolveAuthConfig } from "./auth-config"
 import type { AdditionalFieldsSchema, AuthUser } from "./auth-database"
 import type { AuthInternals } from "./auth-internals"
 import { createAuthInternals, scopeToRequest } from "./auth-internals"
@@ -93,6 +96,8 @@ export interface Auth<S extends AdditionalFieldsSchema = AdditionalFieldsSchema>
   decodeToken: typeof decodeToken
   /** One connected account's provider refresh token, for background jobs. */
   getProviderRefreshToken: (identityId: string) => Promise<string | null>
+  /** Deletes expired rows and clears memory rate limits. */
+  cleanup: () => Promise<void>
 }
 
 /**
@@ -217,6 +222,31 @@ export function createAuth<
       return identity?.refreshToken
         ? decrypt(await internals.encryptionKey(), identity.refreshToken)
         : null
+    },
+    cleanup: async () => {
+      try {
+        await internals.db.delete({
+          table: "sessions",
+          where: sessionAge(internals).stale
+        })
+        await internals.db.delete({
+          table: "verifications",
+          where: expiredFlows()
+        })
+        if (
+          resolved.rateLimit.storage === "database" &&
+          !resolved.rateLimit.customStorage
+        ) {
+          await internals.db.delete({
+            table: "rateLimits",
+            where: fullBuckets(internals)
+          })
+        }
+      } finally {
+        for (const name of RATE_LIMIT_NAMES) {
+          if (name !== "requests") internals.rateLimits[name].clear()
+        }
+      }
     }
   }
 }

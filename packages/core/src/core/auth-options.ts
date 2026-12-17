@@ -252,8 +252,24 @@ export interface RateLimitBucket {
   refill: Duration
 }
 
+/** Your own bucket store. */
+export interface RateLimitStorage {
+  /** Takes one token atomically. `rule.refill` and `retryAfter` are seconds. */
+  consume(
+    key: string,
+    rule: { capacity: number; refill: number }
+  ): Promise<{ allowed: boolean; retryAfter: number | null }>
+}
+
 /** Built-in limits on sign-in abuse and requests. */
 export interface RateLimitOptions {
+  /**
+   * Where buckets are counted. `"database"` needs the `rateLimits` table.
+   * @default "memory"
+   */
+  storage?: "memory" | "database"
+  /** Your own store. `storage` is then ignored. */
+  customStorage?: RateLimitStorage
   /**
    * Wrong codes per address or user, from anyone.
    * @default { capacity: 5, refill: "1m" }
@@ -285,6 +301,12 @@ export interface RateLimitOptions {
    */
   requests?: RateLimitBucket
 }
+
+/** The name of one built-in limit. */
+export type RateLimitName = Exclude<
+  keyof RateLimitOptions,
+  "storage" | "customStorage"
+>
 
 /** The shape of the codes `sendCode` delivers. */
 export interface VerificationCodeOptions {
@@ -417,6 +439,11 @@ export interface AuthOptions<
    * @default One JSON object per line on `console`.
    */
   logger?: Logger
+  /**
+   * `"manual"` leaves expired rows to `auth.cleanup()`.
+   * @default "auto"
+   */
+  cleanup?: "auto" | "manual"
   /** Runs cleanup after the response, e.g. Cloudflare's `ctx.waitUntil`. */
   waitUntil?: (promise: Promise<unknown>) => void
 }
