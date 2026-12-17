@@ -24,10 +24,7 @@ export interface CookieAttributes {
   path: string
   /** Lifetime as a duration; omit for a session cookie. */
   maxAge?: Duration
-  /**
-   * Set `false` only for plain-HTTP localhost development. Production always
-   * sends `Secure`; the configured `baseURL` decides this, not the request.
-   */
+  /** False only on plain-HTTP localhost. */
   secure?: boolean
 }
 
@@ -134,11 +131,11 @@ export function clearCookie(name: string, path: string, secure = true) {
   return `${hostPrefixed(name, secure, path)}=; ${serializeAttributes(path, secure, 0)}`
 }
 
-/** `Secure` unless `baseURL` is plain-HTTP localhost. */
-export function shouldUseSecureCookies(baseURL?: string) {
-  if (!baseURL) return true
+/** `Secure` unless the URL is plain-HTTP localhost. */
+export function shouldUseSecureCookies(url?: string) {
+  if (!url) return true
 
-  const { protocol, hostname } = new URL(baseURL)
+  const { protocol, hostname } = new URL(url)
   if (protocol === "https:") return true
 
   return (

@@ -111,7 +111,7 @@ export async function issueSession(
       clearCookie(
         refreshCookieName(config, userId),
         config.cookie.path,
-        config.cookie.secure
+        internals.secureCookies
       )
     )
   }

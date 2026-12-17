@@ -45,7 +45,7 @@ export function attemptCookie(
     value: token,
     path: internals.config.basePath,
     maxAge: purpose === "identity" ? IDENTITY_TTL : VERIFICATION_CODE_TTL,
-    secure: internals.config.cookie.secure
+    secure: internals.secureCookies
   })
 }
 

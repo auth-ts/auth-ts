@@ -54,8 +54,7 @@ function decodeSegment(segment: string) {
 export function readRefreshCookies(internals: AuthInternals, headers: Headers) {
   const prefix = `${internals.config.cookie.name}.`
   const tokens = new Map<string, string>()
-  const plain =
-    internals.config.cookie.path !== "/" || !internals.config.cookie.secure
+  const plain = internals.config.cookie.path !== "/" || !internals.secureCookies
 
   for (const hosted of plain ? [false, true] : [true]) {
     for (const [name, value] of requestCookies(headers)) {
@@ -96,7 +95,7 @@ export function refreshCookies(
   { rawToken, userId }: { rawToken: string; userId: string }
 ) {
   const { config } = internals
-  const { secure } = config.cookie
+  const secure = internals.secureCookies
   const maxAge = config.session.ttl
 
   return [
@@ -135,7 +134,7 @@ export function clearedRefreshCookies(
   { headers, userIds }: { headers?: Headers; userIds?: readonly string[] }
 ) {
   const { config } = internals
-  const { secure } = config.cookie
+  const secure = internals.secureCookies
   const domain = hintCookieDomain(internals)
 
   const presented = headers

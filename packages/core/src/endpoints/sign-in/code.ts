@@ -127,7 +127,7 @@ export const signInWithCode = defineEndpoint({
       clearCookie(
         attemptCookieName("signIn"),
         internals.config.basePath,
-        internals.config.cookie.secure
+        internals.secureCookies
       )
     )
     return {

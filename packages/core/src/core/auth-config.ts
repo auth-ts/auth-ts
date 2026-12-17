@@ -6,7 +6,6 @@ import { isTrustedProxyEntry, resolveIpAddressConfig } from "../lib/ip-address"
 import type { Logger, LogLevel } from "../lib/logger"
 import type { Duration } from "../lib/parse-duration"
 import { parseDuration } from "../lib/parse-duration"
-import { shouldUseSecureCookies } from "../lib/serialize-cookie"
 import { normalizeBasePath } from "../shared/base-path"
 import type {
   AdditionalFieldsSchema,
@@ -59,8 +58,6 @@ export interface AuthConfig {
     /** Set only for a cross-subdomain deployment; see {@link CookieOptions.hintDomain}. */
     hintDomain?: string
     stateName: string
-    /** False only for a plain-HTTP localhost `baseURL`. */
-    secure: boolean
   }
   user: {
     additionalFields: AdditionalFieldsSchema
@@ -418,8 +415,7 @@ export function resolveAuthConfig(options: AuthOptions): AuthConfig {
       ...(options.cookie?.hintDomain
         ? { hintDomain: options.cookie.hintDomain }
         : {}),
-      stateName: "auth-ts.state",
-      secure: shouldUseSecureCookies(baseURL)
+      stateName: "auth-ts.state"
     },
     user: { additionalFields },
     rateLimit: resolveRateLimit(options.rateLimit),

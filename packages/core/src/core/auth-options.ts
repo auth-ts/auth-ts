@@ -279,7 +279,7 @@ export interface AuthOptions<
   basePath?: string
   /**
    * This server's origin, e.g. `https://app.example.com`. Required for `iss` and discovery.
-   * Cookies drop `Secure` only for `http://localhost`.
+   * When set, it decides whether cookies are `Secure`; otherwise each request does.
    */
   baseURL?: string
   /**

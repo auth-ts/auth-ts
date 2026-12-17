@@ -288,7 +288,7 @@ function updateEndpoints<K extends IdentifierKind>(spec: UpdateSpec<K>) {
           "set-cookie": clearCookie(
             attemptCookieName(spec.purpose),
             internals.config.basePath,
-            internals.config.cookie.secure
+            internals.secureCookies
           )
         })
       }

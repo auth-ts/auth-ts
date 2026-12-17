@@ -1,4 +1,5 @@
 import type { AuthInternals } from "../core/auth-internals"
+import { scopeToRequest } from "../core/auth-internals"
 import {
   isBearerTransport,
   SESSION_TRANSPORT_HEADER
@@ -94,10 +95,11 @@ export async function handleRequest(
       throw notFound()
     }
 
+    const scoped = scopeToRequest(internals, request.headers, request.url)
     const input = endpoint.parse
-      ? await endpoint.parse({ request, params, internals })
+      ? await endpoint.parse({ request, params, internals: scoped })
       : undefined
-    const result = await endpoint.run(internals, input as never)
+    const result = await endpoint.run(scoped, input as never)
 
     const headers = responseHeaders(result.headers)
     if (isBearerTransport(request.headers)) headers.delete("set-cookie")

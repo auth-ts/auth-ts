@@ -2,8 +2,10 @@ import type { SigningKeyMaterial } from "../jwt/import-signing-key"
 import { importSigningKey } from "../jwt/import-signing-key"
 import type { VerificationKeySet } from "../jwt/verify-token"
 import { createVerificationKeySet } from "../jwt/verify-token"
+import { getRequestOrigin } from "../lib/get-base-url"
 import type { LeveledLogger } from "../lib/logger"
 import { createLogger } from "../lib/logger"
+import { shouldUseSecureCookies } from "../lib/serialize-cookie"
 import type { AuthConfig } from "./auth-config"
 import type { AuthDatabase } from "./auth-database"
 
@@ -18,7 +20,7 @@ export interface KeyMaterial extends SigningKeyMaterial {
 }
 
 /**
- * The four things every internal function needs, passed as one argument.
+ * The five things every internal function needs, passed as one argument.
  *
  * A plain struct, not a framework concept: nothing is provided or consumed, and
  * there is no lifecycle. It exists because `issueSession(internals, …)` reads
@@ -31,6 +33,8 @@ export interface AuthInternals {
   config: AuthConfig
   db: AuthDatabase
   log: LeveledLogger
+  /** False only on plain-HTTP localhost. */
+  secureCookies: boolean
   /**
    * Logs a warning the first time each `key` is seen, and never again.
    *
@@ -77,6 +81,7 @@ export function createAuthInternals(config: AuthConfig): AuthInternals {
     config,
     db: config.db,
     log,
+    secureCookies: shouldUseSecureCookies(config.baseURL),
     warnOnce(key, message, data) {
       if (warned.has(key)) return
       warned.add(key)
@@ -84,4 +89,25 @@ export function createAuthInternals(config: AuthConfig): AuthInternals {
     },
     keys: loadKeys
   }
+}
+
+/** Lets the request decide `Secure` without `baseURL`. */
+export function scopeToRequest(
+  internals: AuthInternals,
+  headers?: Headers,
+  requestURL?: string
+): AuthInternals {
+  const { config } = internals
+  if (config.baseURL) return internals
+
+  // In-process calls carry no URL
+  const host = headers?.get("host")
+  const url = requestURL ?? (host ? `http://${host}` : undefined)
+  const secureCookies = shouldUseSecureCookies(
+    url && getRequestOrigin(url, headers, config.trustedProxyHeaders)
+  )
+
+  return secureCookies === internals.secureCookies
+    ? internals
+    : { ...internals, secureCookies }
 }

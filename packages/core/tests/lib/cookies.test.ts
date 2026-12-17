@@ -222,20 +222,20 @@ describe("shouldUseSecureCookies", () => {
     expect(shouldUseSecureCookies("http://example.com/x")).toBe(true)
   })
 
-  it("assumes secure when no baseURL is configured", () => {
+  it("assumes secure with no URL to inspect", () => {
     expect(shouldUseSecureCookies()).toBe(true)
     expect(shouldUseSecureCookies(undefined)).toBe(true)
   })
 })
 
 describe("readRefreshCookies", () => {
-  const read = (path: string, secure: boolean, host = "app.example.com") =>
+  const read = (path: string, secureCookies: boolean) =>
     readRefreshCookies(
       {
-        config: { cookie: { name: "auth-ts.refresh", path, secure } }
+        config: { cookie: { name: "auth-ts.refresh", path } },
+        secureCookies
       } as never,
       new Headers({
-        host,
         cookie:
           "auth-ts.refresh.ada=planted; __Host-auth-ts.refresh.ada=real; auth-ts.refresh.grace=planted"
       })
@@ -249,11 +249,7 @@ describe("readRefreshCookies", () => {
     expect(tokens.has("grace")).toBe(false)
   })
 
-  it("ignores plain names from a request that names localhost", () => {
-    expect(read("/", true, "localhost:3000").has("grace")).toBe(false)
-  })
-
-  it("reads plain names under a plain-HTTP localhost baseURL, where the server writes them", () => {
+  it("reads plain names on plain-HTTP localhost, where the server writes them", () => {
     const tokens = read("/", false)
 
     expect(tokens.get("ada")).toBe("real")

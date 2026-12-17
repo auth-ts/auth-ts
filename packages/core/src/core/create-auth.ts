@@ -26,7 +26,7 @@ import type { AuthConfig } from "./auth-config"
 import { resolveAuthConfig } from "./auth-config"
 import type { AdditionalFieldsSchema, AuthUser } from "./auth-database"
 import type { AuthInternals } from "./auth-internals"
-import { createAuthInternals } from "./auth-internals"
+import { createAuthInternals, scopeToRequest } from "./auth-internals"
 import type { AuthOptions } from "./auth-options"
 import type { EndpointRegistry } from "./endpoint-registry"
 import { endpointRegistry } from "./endpoint-registry"
@@ -126,21 +126,22 @@ export function createAuth<
       if (endpoint.requires && !requirementMet(resolved, endpoint.requires)) {
         throw notFound()
       }
+      const caller = input as
+        | (CallerInput & { requestURL?: string })
+        | undefined
+      const scoped = scopeToRequest(
+        internals,
+        caller?.headers,
+        caller?.requestURL
+      )
       // `getToken` is the one callable that reads the cookie, and called
       // in-process is where the "server-side rendering never sees the cookie"
       // trap is explained instead of silently resolving to null.
-      if (
-        name === "getToken" &&
-        !isBearerTransport((input as CallerInput | undefined)?.headers)
-      ) {
-        assertCookieReachable(
-          resolved,
-          (input as CallerInput | undefined)?.headers,
-          internals
-        )
+      if (name === "getToken" && !isBearerTransport(caller?.headers)) {
+        assertCookieReachable(resolved, caller?.headers, scoped)
       }
 
-      const result = await endpoint.run(internals, input as never)
+      const result = await endpoint.run(scoped, input as never)
       return result.data
     }
     handlers[name] = createHandler(internals, endpoint)

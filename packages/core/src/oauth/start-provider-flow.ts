@@ -45,7 +45,7 @@ export async function startProviderFlow(
         ? { errorRedirect: validateRedirect(input.errorRedirect) }
         : {})
     },
-    internals.config.cookie.secure
+    internals.secureCookies
   )
 
   const headers = new Headers()

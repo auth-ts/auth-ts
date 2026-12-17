@@ -174,25 +174,7 @@ describe("issueSession", () => {
     expect(stored?.ipAddress).toBe("203.0.113.7")
   })
 
-  it("keeps Secure for a request that names localhost", async () => {
-    const { internals, db } = await createTestInternals()
-    const user = await insertUser(db, { emailAddress: "ada@example.com" })
-
-    const issued = await issueSession(internals, {
-      user,
-      amr: ["otp"],
-      headers: new Headers({ host: "localhost:3000" })
-    })
-
-    const [name, cookie] = required(
-      [...readSetCookies(issued)].find(([name]) => name.includes("refresh")),
-      "refresh cookie"
-    )
-    expect(cookie.attributes).toContain("Secure")
-    expect(name).toBe(`__Host-auth-ts.refresh.${user.id}`)
-  })
-
-  it("relaxes Secure only for a plain-http localhost baseURL", async () => {
+  it("relaxes Secure for a plain-http localhost baseURL", async () => {
     const { internals, db } = await createTestInternals({
       baseURL: "http://localhost:3000"
     })

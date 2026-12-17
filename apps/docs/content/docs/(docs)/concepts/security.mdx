@@ -59,11 +59,13 @@ never falls back to a browser cookie. Ordinary authenticated routes require JWTs
 <Accordion title="Cookies">
 
 The refresh cookie is `HttpOnly`, `Secure`, `SameSite=Lax`, with no `Domain`
-and a `__Host-` prefix. `baseURL` decides this, never the request: `Secure` and
-the prefix are dropped only when `baseURL` is plain-HTTP `localhost`,
-`127.0.0.1` or `::1`. With no `baseURL`, cookies are always `Secure`. The
-prefix is also dropped when `cookie.path` is narrowed. The session id alone
-proves nothing, so it can appear in device lists and logs.
+and a `__Host-` prefix. `Secure` and the prefix are dropped only on plain-HTTP
+`localhost`, `127.0.0.1` or `::1`. `baseURL` is optional. When set, it decides
+this, never the request. When not set, each request's URL decides. Set
+`baseURL` in production, especially behind a reverse proxy, where a request
+can look like plain-HTTP `localhost`. The prefix is also dropped when
+`cookie.path` is narrowed. The session id alone proves nothing, so it can
+appear in device lists and logs.
 
 </Accordion>
 <Accordion title="OAuth">
@@ -71,8 +73,8 @@ proves nothing, so it can appear in device lists and logs.
 The state cookie ties the callback to the browser that started the flow and
 expires after ten minutes. Production callbacks require its `__Host-` name,
 which prevents sibling subdomains from planting the cookie. The plain name is
-accepted only when `baseURL` is an HTTP loopback origin, even when
-`cookie.path` is narrowed. PKCE means an intercepted code is useless, and Google's ID token
+accepted only on HTTP loopback development origins, even when `cookie.path`
+is narrowed. PKCE means an intercepted code is useless, and Google's ID token
 is verified against Google's keys.
 
 Only verified emails count, because an unverified one would let anyone claim an

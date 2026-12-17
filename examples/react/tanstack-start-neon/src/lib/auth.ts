@@ -3,7 +3,6 @@ import { createAuth } from "@auth-ts/core"
 import { authDatabase } from "./auth-database"
 
 export const auth = createAuth({
-  baseURL: process.env.AUTH_BASE_URL,
   database: authDatabase,
   waitUntil,
   // The key in .env predates the ES256 default

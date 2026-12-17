@@ -1,0 +1,157 @@
+import { describe, expect, it } from "vitest"
+import { createTestServer } from "../helpers/create-test-server"
+import { readSetCookies, request } from "../helpers/request"
+import { required } from "../helpers/required"
+
+const EMAIL_ADDRESS = "ada@example.com"
+
+interface Case {
+  baseURL?: string
+  origin: string
+  headers?: Record<string, string>
+  trustedProxyHeaders?: boolean
+}
+
+async function signIn({ baseURL, origin, headers, trustedProxyHeaders }: Case) {
+  const context = await createTestServer({
+    ...(baseURL ? { baseURL } : {}),
+    ...(trustedProxyHeaders ? { trustedProxyHeaders } : {})
+  })
+  const sent = await context.auth.handler(
+    request("POST", "/api/auth/sign-in/send-code", {
+      origin,
+      headers,
+      body: { emailAddress: EMAIL_ADDRESS }
+    })
+  )
+  const signedIn = await context.auth.handler(
+    request("POST", "/api/auth/sign-in/code", {
+      origin,
+      headers,
+      body: { code: required(context.sentCodes.at(-1), "code").code }
+    })
+  )
+  const { user } = (await signedIn.clone().json()) as { user: { id: string } }
+  const setCookies = [sent, signedIn].flatMap((response) =>
+    response.headers.getSetCookie()
+  )
+  const refreshToken = (name: string) =>
+    readSetCookies(signedIn).get(`${name}.${user.id}`)?.value
+
+  const tokenFor = async (name: string, value: string) => {
+    const response = await context.auth.handler(
+      request("POST", "/api/auth/token", {
+        origin,
+        headers,
+        cookies: { [`${name}.${user.id}`]: value }
+      })
+    )
+    return ((await response.json()) as { token?: string } | null)?.token
+  }
+
+  return { context, user, setCookies, refreshToken, tokenFor }
+}
+
+const RELAXED: Array<Case & { label: string }> = [
+  { label: "no baseURL at http://localhost", origin: "http://localhost:3000" },
+  { label: "no baseURL at http://127.0.0.1", origin: "http://127.0.0.1:3000" },
+  { label: "no baseURL at http://[::1]", origin: "http://[::1]:3000" },
+  {
+    label: "an http://localhost baseURL, whatever the request",
+    baseURL: "http://localhost:3000",
+    origin: "https://app.example.com"
+  }
+]
+
+const SECURE: Array<Case & { label: string }> = [
+  { label: "no baseURL over https", origin: "https://app.example.com" },
+  {
+    label: "no baseURL at https://localhost",
+    origin: "https://localhost:3000"
+  },
+  {
+    label: "no baseURL over http off localhost",
+    origin: "http://app.example.com"
+  },
+  {
+    label: "an https baseURL behind a proxy to http://localhost",
+    baseURL: "https://app.example.com",
+    origin: "http://localhost:3000"
+  },
+  {
+    label: "no baseURL behind a trusted proxy forwarding https",
+    origin: "http://localhost:3000",
+    trustedProxyHeaders: true,
+    headers: {
+      "x-forwarded-host": "app.example.com",
+      "x-forwarded-proto": "https"
+    }
+  }
+]
+
+describe("Secure and the __Host- prefix", () => {
+  it.each(RELAXED)("are dropped with $label", async (options) => {
+    const { setCookies, refreshToken, tokenFor } = await signIn(options)
+
+    expect(setCookies.length).toBeGreaterThan(0)
+    for (const setCookie of setCookies) {
+      expect(setCookie).not.toContain("Secure")
+      expect(setCookie).not.toMatch(/^__Host-/)
+    }
+    expect(refreshToken("__Host-auth-ts.refresh")).toBeUndefined()
+    expect(
+      await tokenFor(
+        "auth-ts.refresh",
+        required(refreshToken("auth-ts.refresh"), "refresh cookie")
+      )
+    ).toBeTruthy()
+  })
+
+  it.each(SECURE)("are kept with $label", async (options) => {
+    const { setCookies, refreshToken, tokenFor } = await signIn(options)
+    const value = required(
+      refreshToken("__Host-auth-ts.refresh"),
+      "refresh cookie"
+    )
+
+    expect(setCookies.length).toBeGreaterThan(0)
+    for (const setCookie of setCookies) expect(setCookie).toContain("Secure")
+    expect(refreshToken("auth-ts.refresh")).toBeUndefined()
+    expect(await tokenFor("__Host-auth-ts.refresh", value)).toBeTruthy()
+    expect(await tokenFor("auth-ts.refresh", value)).toBeUndefined()
+  })
+
+  it("ignores forwarded headers nobody said to trust", async () => {
+    const { setCookies } = await signIn({
+      origin: "http://localhost:3000",
+      headers: {
+        "x-forwarded-host": "app.example.com",
+        "x-forwarded-proto": "https"
+      }
+    })
+
+    for (const setCookie of setCookies) {
+      expect(setCookie).not.toContain("Secure")
+    }
+  })
+
+  it("reads the plain cookie in-process from a localhost request's headers", async () => {
+    const { context, user, refreshToken } = await signIn({
+      origin: "http://localhost:3000"
+    })
+    const cookie = `auth-ts.refresh.${user.id}=${encodeURIComponent(
+      required(refreshToken("auth-ts.refresh"), "refresh cookie")
+    )}`
+
+    expect(
+      await context.auth.getToken({
+        headers: new Headers({ host: "localhost:3000", cookie })
+      })
+    ).toBeTruthy()
+    expect(
+      await context.auth.getToken({
+        headers: new Headers({ host: "app.example.com", cookie })
+      })
+    ).toBeNull()
+  })
+})
