@@ -4,7 +4,11 @@ import { selectOne } from "../lib/select-one"
 import type { EndpointDocs } from "../openapi/endpoint-docs"
 import type { CallerInput } from "../session/authenticate"
 import { authenticateUser } from "../session/authenticate"
-import { presentedSessions } from "../session/presented-sessions"
+import {
+  newestSessions,
+  presentedSessions
+} from "../session/presented-sessions"
+import { readRefreshCookies } from "../session/session-cookies"
 
 /** How `GET /users` appears in the OpenAPI document. */
 export const listUsersDocs: EndpointDocs<never> = {
@@ -36,12 +40,13 @@ export const listUsers = defineEndpoint({
     // The row is read by the session's own owner, never by the name on the
     // cookie: a name is written by whoever sent it, so trusting one would
     // hand back any user's row to anybody holding a token of their own.
-    const presented = await presentedSessions(internals, headers)
+    const presented = await presentedSessions(
+      internals,
+      readRefreshCookies(internals, headers)
+    )
     const users = await Promise.all(
-      presented.map(({ userId, session }) =>
-        session?.userId === userId
-          ? selectOne(internals, "users", { id: { eq: session.userId } })
-          : null
+      [...new Set(newestSessions(presented).map(({ userId }) => userId))].map(
+        (id) => selectOne(internals, "users", { id: { eq: id } })
       )
     )
 

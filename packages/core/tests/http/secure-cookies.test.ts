@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { createTestServer } from "../helpers/create-test-server"
-import { readSetCookies, request } from "../helpers/request"
+import { readSetCookies, request, sessionIdOf } from "../helpers/request"
 import { required } from "../helpers/required"
 
 const EMAIL_ADDRESS = "ada@example.com"
@@ -36,14 +36,16 @@ async function signIn({ baseURL, origin, headers, trustedProxyHeaders }: Case) {
     response.headers.getSetCookie()
   )
   const refreshToken = (name: string) =>
-    readSetCookies(signedIn).get(`${name}.${user.id}`)?.value
+    [...readSetCookies(signedIn)].find(([cookie]) =>
+      cookie.startsWith(`${name}.${user.id}.`)
+    )?.[1].value
 
   const tokenFor = async (name: string, value: string) => {
     const response = await context.auth.handler(
       request("POST", "/api/auth/token", {
         origin,
         headers,
-        cookies: { [`${name}.${user.id}`]: value }
+        cookies: { [`${name}.${user.id}.${sessionIdOf(value)}`]: value }
       })
     )
     return ((await response.json()) as { token?: string } | null)?.token
@@ -139,9 +141,8 @@ describe("Secure and the __Host- prefix", () => {
     const { context, user, refreshToken } = await signIn({
       origin: "http://localhost:3000"
     })
-    const cookie = `auth-ts.refresh.${user.id}=${encodeURIComponent(
-      required(refreshToken("auth-ts.refresh"), "refresh cookie")
-    )}`
+    const value = required(refreshToken("auth-ts.refresh"), "refresh cookie")
+    const cookie = `auth-ts.refresh.${user.id}.${sessionIdOf(value)}=${encodeURIComponent(value)}`
 
     expect(
       await context.auth.getToken({

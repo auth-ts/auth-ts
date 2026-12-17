@@ -3,7 +3,6 @@ import { AuthConfigError } from "../../src/http/auth-config-error"
 import { createTestServer } from "../helpers/create-test-server"
 import {
   readRefreshCookie,
-  refreshCookie,
   refreshCookieFor,
   request
 } from "../helpers/request"
@@ -32,8 +31,12 @@ async function signIn(context: TestContext) {
   }
 }
 
-const cookieHeaders = (refreshToken: string, userId = "signed-in") =>
-  new Headers({ cookie: `${refreshCookie(userId)}=${refreshToken}` })
+const cookieHeaders = (refreshToken: string, userId?: string) =>
+  new Headers({
+    cookie: Object.entries(refreshCookieFor(refreshToken, userId))
+      .map(([name, value]) => `${name}=${value}`)
+      .join("; ")
+  })
 
 describe("getToken as a function", () => {
   it("returns the token and the user, and slides the session it read", async () => {
@@ -146,7 +149,9 @@ describe("getToken as a function", () => {
 
     await expect(
       context.auth.getToken({
-        headers: new Headers({ cookie: "theme=dark; auth-ts.hint=user-1" })
+        headers: new Headers({
+          cookie: "theme=dark; auth-ts.hint.5=user.user-1"
+        })
       })
     ).rejects.toThrow(/cookie.path/)
   })
@@ -242,34 +247,26 @@ describe("getToken as a function", () => {
     ).toBe(true)
   })
 
-  it("sets no cookie when a refresh over HTTP succeeds", async () => {
-    const context = await createTestServer()
-    const { refreshToken } = await signIn(context)
+  it.each([
+    ["sliding", {}],
+    ["fixed", { session: { ttl: "30d", sliding: false } }]
+  ])(
+    "re-sends only the answered session's cookie when a %s refresh over HTTP succeeds",
+    async (_, options) => {
+      const context = await createTestServer(options)
+      const { refreshToken } = await signIn(context)
+      const cookies = refreshCookieFor(refreshToken)
 
-    const response = await context.auth.handler(
-      request("POST", "/api/auth/token", {
-        cookies: refreshCookieFor(refreshToken)
-      })
-    )
+      const response = await context.auth.handler(
+        request("POST", "/api/auth/token", { cookies })
+      )
 
-    expect(await response.json()).not.toBeNull()
-    expect(response.headers.getSetCookie()).toEqual([])
-  })
-
-  it("sets no cookies on success when sliding is off", async () => {
-    const context = await createTestServer({
-      session: { ttl: "30d", sliding: false }
-    })
-    const { refreshToken } = await signIn(context)
-
-    const response = await context.auth.handler(
-      request("POST", "/api/auth/token", {
-        cookies: refreshCookieFor(refreshToken)
-      })
-    )
-
-    expect(response.headers.getSetCookie()).toHaveLength(0)
-  })
+      expect(await response.json()).not.toBeNull()
+      expect(response.headers.getSetCookie()).toEqual([
+        `${Object.keys(cookies)[0]}=${encodeURIComponent(refreshToken)}; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=34560000`
+      ])
+    }
+  )
 })
 
 describe("a token whose session is gone", () => {

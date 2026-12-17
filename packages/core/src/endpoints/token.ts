@@ -2,17 +2,19 @@ import type { AuthUser } from "../core/auth-database"
 import { unauthenticated } from "../http/auth-api-error"
 import { defineEndpoint } from "../http/define-endpoint"
 import { readBody } from "../http/read-body"
-import { selectOne } from "../lib/select-one"
 import type { EndpointDocs } from "../openapi/endpoint-docs"
-import { deleteSessions } from "../session/delete-sessions"
 import { mintAccessToken } from "../session/issue-session"
-import { presentedSessions } from "../session/presented-sessions"
-import type { HeadersInput } from "../session/resolve-session"
+import type { HeadersInput, ResolvedSession } from "../session/resolve-session"
 import {
   resolveBearerSession,
-  resolveSession,
-  resolveSessionRowForUser
+  resolveSession
 } from "../session/resolve-session"
+import {
+  clearRefreshCookie,
+  hintCookie,
+  refreshCookie
+} from "../session/session-cookies"
+import { readHints, winningHint } from "../shared/hint-cookie"
 import { isBearerTransport } from "../shared/session-transport"
 
 /** A live access token and its user. */
@@ -42,6 +44,7 @@ export const getTokenDocs: EndpointDocs<TokenInput> = {
     200: {
       description:
         "The access token and its user, or `null` when nobody is signed in.",
+      setsCookie: "renewed",
       schema: { oneOf: ["TokenResult", { type: "null" }] }
     }
   }
@@ -58,35 +61,42 @@ export const getToken = defineEndpoint({
   run: async (internals, input: TokenInput) => {
     const { config } = internals
     const bearer = isBearerTransport(input.headers)
-    let resolved = bearer
-      ? await resolveBearerSession(internals, input.headers)
-      : await resolveSession(internals, input.headers)
-    if (bearer && !resolved) throw unauthenticated()
-    if (!resolved) {
-      const parked = await Promise.all(
-        (await presentedSessions(internals, input.headers)).map(
-          async ({ userId, session: live }) => {
-            if (live?.userId !== userId) return null
-
-            const user = await selectOne(internals, "users", {
-              id: { eq: userId }
-            })
-            if (user) return user
-            // Orphaned session: its user row is gone
-            await deleteSessions(internals, { id: { eq: live.id } })
-
-            return null
-          }
-        )
+    const headers = new Headers()
+    let resolved: ResolvedSession | null
+    if (bearer) {
+      resolved = await resolveBearerSession(internals, input.headers)
+      if (!resolved) throw unauthenticated()
+    } else {
+      const cookies = await resolveSession(internals, input.headers)
+      resolved = cookies.resolved
+      for (const cookie of cookies.gone)
+        headers.append("set-cookie", clearRefreshCookie(internals, cookie))
+      const hints = readHints(input.headers.get("cookie"))
+      const hint = winningHint(hints)
+      const kept =
+        hint && hint.userId === cookies.resolved?.user.id ? hint : undefined
+      const stale = new Set(
+        hints
+          .filter(({ stamp, userId }) =>
+            cookies.resolved ? kept && stamp < kept.stamp : userId !== undefined
+          )
+          .map(({ name }) => name)
       )
-      // The hinted session ended; another is live
-      const user = parked.find((found) => found !== null)
-      const session =
-        user &&
-        (await resolveSessionRowForUser(internals, input.headers, user.id))
-      if (session) resolved = { session, user }
+      for (const name of stale)
+        headers.append("set-cookie", hintCookie(internals, name))
+      // Presented names only; never a new stamp
+      if (cookies.resolved)
+        headers.append(
+          "set-cookie",
+          refreshCookie(internals, cookies.resolved.cookie)
+        )
+      if (kept)
+        headers.append(
+          "set-cookie",
+          hintCookie(internals, kept.name, kept.value)
+        )
     }
-    if (!resolved) return { data: null, headers: new Headers() }
+    if (!resolved) return { data: null, headers }
 
     return {
       data: {
@@ -98,7 +108,7 @@ export const getToken = defineEndpoint({
         user: resolved.user,
         ...(bearer ? { multiUser: config.multiUser } : {})
       } satisfies TokenResult,
-      headers: new Headers()
+      headers
     }
   }
 })

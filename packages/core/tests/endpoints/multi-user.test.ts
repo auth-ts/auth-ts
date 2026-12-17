@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest"
-import { hintedUser } from "../../src/shared/hint-cookie"
 import { createTestServer } from "../helpers/create-test-server"
 import {
+  hintOf,
+  isHint,
   REFRESH_COOKIE,
   readSetCookies,
   refreshCookie,
+  refreshCookieUser,
   request
 } from "../helpers/request"
 import { required } from "../helpers/required"
@@ -17,7 +19,17 @@ type Cookies = Record<string, string>
 const usersInCookies = (cookies: Cookies) =>
   Object.keys(cookies)
     .filter((name) => name.startsWith(`${REFRESH_COOKIE}.`))
-    .map((name) => name.slice(`${REFRESH_COOKIE}.`.length))
+    .map(refreshCookieUser)
+
+/** One user's refresh cookies out of a jar. */
+const cookiesOf = (cookies: Cookies, userId: string) =>
+  Object.fromEntries(
+    Object.entries(cookies).filter(
+      ([name]) =>
+        name.startsWith(`${REFRESH_COOKIE}.`) &&
+        refreshCookieUser(name) === userId
+    )
+  )
 
 /**
  * The access token this browser's cookies buy right now.
@@ -166,12 +178,22 @@ describe("multiUser enabled", () => {
     const body = (await response.clone().json()) as { user: { id: string } }
     expect(body.user.id).toBe(ada.user.id)
 
-    expect([...readSetCookies(response).keys()]).toEqual(["auth-ts.hint"])
+    const [adas] = Object.entries(cookiesOf(grace.cookies, ada.user.id))
+    const older = required(hintOf(grace.cookies), "hint")
+    const written = [...readSetCookies(response)]
+    expect(written.map(([name, { value }]) => [name, value])).toEqual([
+      adas,
+      [older.name, ""],
+      [written.at(-1)?.[0], `user.${ada.user.id}`]
+    ])
+    expect(
+      Number(written.at(-1)?.[0].replace("auth-ts.hint.", ""))
+    ).toBeGreaterThan(older.stamp)
 
     // The hint names the new active user, so the next bare `/token` resolves
     // to them without being told which cookie to spend.
     const after = applyCookies(grace.cookies, response)
-    expect(hintedUser(after["auth-ts.hint"])).toBe(ada.user.id)
+    expect(hintOf(after)?.userId).toBe(ada.user.id)
 
     const whoami = await context.auth.handler(
       request("POST", "/api/auth/token", { cookies: after })
@@ -314,7 +336,7 @@ describe("multiUser enabled", () => {
     )
 
     const after = applyCookies(grace.cookies, response)
-    expect(hintedUser(after["auth-ts.hint"])).toBe(ada.user.id)
+    expect(hintOf(after)?.userId).toBe(ada.user.id)
     expect(usersInCookies(after)).toEqual([ada.user.id])
     expect(
       await selectRows(context.db, "sessions", { userId: { eq: ada.user.id } })
@@ -335,19 +357,10 @@ describe("multiUser enabled", () => {
     const carol = await signIn(context, "carol@example.com", grace.cookies)
     const jar = carol.cookies
     const cookies: Cookies = {
-      [refreshCookie(grace.user.id)]: required(
-        jar[refreshCookie(grace.user.id)],
-        "grace refresh cookie"
-      ),
-      [refreshCookie(ada.user.id)]: required(
-        jar[refreshCookie(ada.user.id)],
-        "ada refresh cookie"
-      ),
-      [refreshCookie(carol.user.id)]: required(
-        jar[refreshCookie(carol.user.id)],
-        "carol refresh cookie"
-      ),
-      "auth-ts.hint": `${ada.user.id}.stamp`
+      ...cookiesOf(jar, grace.user.id),
+      ...cookiesOf(jar, ada.user.id),
+      ...cookiesOf(jar, carol.user.id),
+      "auth-ts.hint.5": `user.${ada.user.id}`
     }
 
     const response = await context.auth.handler(
@@ -359,7 +372,7 @@ describe("multiUser enabled", () => {
     )
 
     expect(response.status).toBe(204)
-    expect(readSetCookies(response).has("auth-ts.hint")).toBe(false)
+    expect([...readSetCookies(response).keys()].filter(isHint)).toEqual([])
     const after = applyCookies(cookies, response)
     expect(usersInCookies(after).sort()).toEqual(
       [ada.user.id, grace.user.id].sort()
@@ -446,7 +459,7 @@ describe("a refresh cookie carrying somebody else's name", () => {
       "attacker refresh cookie"
     )
 
-    return { [refreshCookie(victimId)]: own }
+    return { [refreshCookie(victimId, own)]: own }
   }
 
   it("cannot switch onto the named user, nor mint a token for them", async () => {
@@ -465,7 +478,7 @@ describe("a refresh cookie carrying somebody else's name", () => {
     expect(response.status).toBe(404)
   })
 
-  it("mints for the attacker's own account even when the stolen name is real", async () => {
+  it("mints nothing under the stolen name, not even for the attacker", async () => {
     const context = await createTestServer({ multiUser: true })
     const victim = await signIn(context, "victim@example.com")
     const attacker = await signIn(context, "attacker@example.com")
@@ -476,8 +489,8 @@ describe("a refresh cookie carrying somebody else's name", () => {
       })
     )
 
-    const body = (await response.json()) as { user: { id: string } }
-    expect(body.user.id).toBe(attacker.user.id)
+    expect(await response.json()).toBeNull()
+    expect(response.headers.getSetCookie()).toEqual([])
   })
 
   it("cannot read the named user's row from the switcher", async () => {
@@ -526,7 +539,9 @@ describe("a refresh cookie carrying somebody else's name", () => {
     await context.auth.handler(
       request("POST", "/api/auth/sign-out", {
         body: { scope: "global", userId: victim.user.id },
-        cookies: { [refreshCookie(victim.user.id)]: "not-a-token" },
+        cookies: {
+          [refreshCookie(victim.user.id, "not-a.token")]: "not-a.token"
+        },
         token: await tokenFor(context, attacker.cookies)
       })
     )
@@ -558,13 +573,16 @@ describe("retiring a browser's cookies", () => {
     expect(((await response.json()) as { user: { id: string } }).user.id).toBe(
       ada.user.id
     )
-    expect(response.headers.getSetCookie()).toEqual([])
+    const after = applyCookies(grace.cookies, response)
+    expect(usersInCookies(after)).toEqual([ada.user.id])
+    expect(hintOf(after)).toEqual(hintOf(grace.cookies))
+    expect([...readSetCookies(response).keys()].filter(isHint)).toEqual([])
     expect(
       await selectRows(context.db, "sessions", { userId: { eq: ada.user.id } })
     ).toHaveLength(1)
   })
 
-  it("writes no cookie when none of them resolves", async () => {
+  it("clears the dead cookies and the hint when none of them resolves", async () => {
     const context = await createTestServer({ multiUser: true })
     const ada = await signIn(context, "ada@example.com")
     const grace = await signIn(context, "grace@example.com", ada.cookies)
@@ -575,10 +593,13 @@ describe("retiring a browser's cookies", () => {
     )
 
     expect(await response.clone().json()).toBeNull()
-    expect(response.headers.getSetCookie()).toEqual([])
+    expect(applyCookies(grace.cookies, response)).toEqual({})
+    expect(
+      [...readSetCookies(response).values()].map(({ value }) => value)
+    ).toEqual(["", "", ""])
   })
 
-  it("answers for the token's own owner under a mislabelled cookie", async () => {
+  it("ignores a live token under a name that is not its user's", async () => {
     const context = await createTestServer({ multiUser: true })
     const ada = await signIn(context, "ada@example.com")
     const own = required(
@@ -590,15 +611,13 @@ describe("retiring a browser's cookies", () => {
 
     const response = await context.auth.handler(
       request("POST", "/api/auth/token", {
-        cookies: { [refreshCookie("someone-else")]: own }
+        cookies: { [refreshCookie("someone-else", own)]: own }
       })
     )
 
-    // Possession of the token is the proof, so the name it arrived under
-    // decides nothing.
-    const body = (await response.clone().json()) as { user: { id: string } }
-    expect(body.user.id).toBe(ada.user.id)
+    expect(await response.clone().json()).toBeNull()
     expect(response.headers.getSetCookie()).toEqual([])
+    expect(await selectRows(context.db, "sessions")).toHaveLength(1)
   })
 })
 
@@ -616,7 +635,7 @@ describe("superseding a session", () => {
     // Her own token, relabelled. The row still says Ada, so signing in again
     // retires it rather than leaving it live under a name nobody looks up.
     const again = await signIn(context, "ada@example.com", {
-      [refreshCookie("bogus")]: own
+      [refreshCookie("bogus", own)]: own
     })
 
     expect(
@@ -637,7 +656,7 @@ describe("superseding a session", () => {
     const selects = vi.spyOn(context.db, "select")
 
     const again = await signIn(context, "ada@example.com", {
-      [refreshCookie("bogus")]: own
+      [refreshCookie("bogus", own)]: own
     })
 
     expect(

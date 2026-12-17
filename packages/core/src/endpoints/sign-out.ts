@@ -7,7 +7,10 @@ import type { CallerInput } from "../session/authenticate"
 import { authenticate } from "../session/authenticate"
 import { deleteSessions } from "../session/delete-sessions"
 import { presentedSessions } from "../session/presented-sessions"
-import { clearedRefreshCookies } from "../session/session-cookies"
+import {
+  clearedRefreshCookies,
+  readRefreshCookies
+} from "../session/session-cookies"
 import { sessionAge } from "../session/session-token"
 
 /**
@@ -56,11 +59,11 @@ export const signOutDocs: EndpointDocs<SignOutInput> = {
     }
   },
   responses: {
-    204: { description: "Signed out.", setsCookie: "cleared" },
+    204: { description: "Signed out.", setsCookie: "signedOut" },
     401: {
       description:
         "`unauthenticated`: not signed in, or the session is revoked or expired. Its cookie is cleared.",
-      setsCookie: "cleared",
+      setsCookie: "signedOut",
       schema: "AuthError"
     },
     404: "NotFound"
@@ -119,12 +122,12 @@ export const signOut = defineEndpoint({
     // The row's own userId settles whose it is, exactly as the resolver would;
     // a cookie under a name its row does not carry — or whose session is gone —
     // contributes nothing to revoke but still has a cookie worth clearing.
-    const fromCookies = (await presentedSessions(internals, headers)).map(
-      ({ userId, session }) => ({
-        userId,
-        session: session?.userId === userId ? session : undefined
-      })
-    )
+    const fromCookies = (
+      await presentedSessions(internals, readRefreshCookies(internals, headers))
+    ).map(({ userId, session }) => ({
+      userId,
+      session: session?.userId === userId ? session : undefined
+    }))
     // The caller always counts, cookie or not: a bearer-only client — a native
     // app, a server calling in-process — presents none, and signing out is the
     // one thing it must still be able to do. Its session comes from the token,
@@ -139,36 +142,39 @@ export const signOut = defineEndpoint({
         : signedIn.filter(({ userId }) => userId === input.userId)
     if (targets.length === 0) throw new AuthApiError("notFound")
 
-    const sessionIdFor = ({ userId, session }: (typeof targets)[number]) =>
-      userId === caller.userId ? caller.sessionId : session?.id
-
     // A session id is what proves the target is this caller's to revoke: it
     // comes from the token, or from a cookie whose own row named the same user.
     // `global` is no exception — deleting by `userId` alone would revoke
     // whoever a forged cookie name pointed at.
+    const proven = targets.flatMap(({ userId, session }) => [
+      ...(session ? [{ userId, sessionId: session.id }] : []),
+      ...(userId === caller.userId
+        ? [{ userId, sessionId: caller.sessionId }]
+        : [])
+    ])
     await Promise.all(
-      targets.map((target) => {
-        const sessionId = sessionIdFor(target)
-        if (!sessionId) return undefined
-
-        return deleteSessions(
-          internals,
-          scope === "global"
-            ? { userId: { eq: target.userId } }
-            : { id: { eq: sessionId } }
+      [
+        ...new Set(
+          proven.map(({ userId, sessionId }) =>
+            scope === "global" ? userId : sessionId
+          )
         )
-      })
+      ].map((id) =>
+        deleteSessions(
+          internals,
+          scope === "global" ? { userId: { eq: id } } : { id: { eq: id } }
+        )
+      )
     )
 
     internals.log.info("signedOut", {
       authSessionId: caller.sessionId,
       userId: caller.userId,
       scope,
-      users: targets.map(({ userId }) => userId)
+      users: [...new Set(targets.map(({ userId }) => userId))]
     })
 
-    // One cookie per user, so signing one out clears exactly its own and the
-    // rest keep theirs. The hint moves to whoever is left, or retires.
+    // Each session clears only its own cookie
     return {
       data: undefined,
       status: 204,

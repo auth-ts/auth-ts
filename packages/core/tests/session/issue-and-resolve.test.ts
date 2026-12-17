@@ -6,9 +6,9 @@ import {
   resolveCallerSession,
   resolveSession
 } from "../../src/session/resolve-session"
-import { hintedUser } from "../../src/shared/hint-cookie"
 import { createTestInternals } from "../helpers/create-test-internals"
 import {
+  isHint,
   readRefreshCookie,
   readSetCookies,
   refreshCookie,
@@ -22,7 +22,10 @@ const refreshTokenOf = (issued: { headers: Headers }) =>
 
 /** The cookie header a browser holding this issued session would send back. */
 const cookieHeaderOf = (issued: { headers: Headers; user: { id: string } }) =>
-  `${refreshCookie(issued.user.id)}=${refreshTokenOf(issued)}`
+  `${refreshCookie(issued.user.id, refreshTokenOf(issued))}=${refreshTokenOf(issued)}`
+
+const resolve = async (...input: Parameters<typeof resolveSession>) =>
+  (await resolveSession(...input)).resolved
 
 describe("issueSession", () => {
   it("sets a cookie with every security attribute and no Domain", async () => {
@@ -54,10 +57,16 @@ describe("issueSession", () => {
       headers: new Headers()
     })
     const cookies = readSetCookies(issued)
-    const hint = required(cookies.get("auth-ts.hint"), "hint cookie")
+    const [name, hint] = required(
+      [...cookies].find(([cookie]) => isHint(cookie)),
+      "hint cookie"
+    )
 
-    expect(hint.value).toMatch(/^.+\.[\w-]{8}$/)
-    expect(hintedUser(hint.value)).toBe(issued.user.id)
+    expect(Number(name.replace("auth-ts.hint.", ""))).toBeCloseTo(
+      Date.now(),
+      -3
+    )
+    expect(hint.value).toBe(`user.${issued.user.id}`)
     // The one cookie script may read, because it is the one that is not a
     // credential — and useless if a page cannot see it.
     expect(hint.attributes).not.toContain("HttpOnly")
@@ -78,8 +87,10 @@ describe("issueSession", () => {
     })
 
     expect(
-      required(readSetCookies(issuedCross).get("auth-ts.hint"), "hint")
-        .attributes
+      required(
+        [...readSetCookies(issuedCross)].find(([name]) => isHint(name)),
+        "hint"
+      )[1].attributes
     ).toContain("Domain=example.com")
 
     // Stated or host-only. Nothing is derived from the request, so a public
@@ -94,9 +105,9 @@ describe("issueSession", () => {
 
     expect(
       required(
-        readSetCookies(issuedHostOnly).get("auth-ts.hint"),
+        [...readSetCookies(issuedHostOnly)].find(([name]) => isHint(name)),
         "hint"
-      ).attributes.toLowerCase()
+      )[1].attributes.toLowerCase()
     ).not.toContain("domain")
   })
 
@@ -142,7 +153,7 @@ describe("issueSession", () => {
       user: grace,
       amr: ["otp"],
       headers: new Headers({
-        cookie: `${refreshCookie(ada.id)}=${adas.id}.AAAA`
+        cookie: `${refreshCookie(ada.id, `${adas.id}.AAAA`)}=${adas.id}.AAAA`
       })
     })
 
@@ -188,7 +199,7 @@ describe("issueSession", () => {
     )
     expect(cookie.attributes).not.toContain("Secure")
     // No Secure, so no __Host- either: the browser would refuse the pair.
-    expect(name).toBe(`auth-ts.refresh.${user.id}`)
+    expect(name).toBe(`auth-ts.refresh.${user.id}.${issued.session.id}`)
   })
 
   it("prefixes the cookie with __Host- wherever Secure and Path=/ apply", async () => {
@@ -201,7 +212,9 @@ describe("issueSession", () => {
       headers: new Headers()
     })
 
-    expect(readSetCookies(issued).has(refreshCookie(user.id))).toBe(true)
+    expect([...readSetCookies(issued).keys()]).toContain(
+      `__Host-auth-ts.refresh.${user.id}.${issued.session.id}`
+    )
   })
 
   it("mints an access token that verifies and carries sub, type, and role", async () => {
@@ -330,7 +343,7 @@ describe("resolveSession", () => {
     const headers = new Headers({
       cookie: cookieHeaderOf(issued)
     })
-    const resolved = await resolveSession(internals, headers)
+    const resolved = await resolve(internals, headers)
 
     expect(resolved?.user.id).toBe(user.id)
   })
@@ -344,7 +357,7 @@ describe("resolveSession", () => {
       headers: new Headers()
     })
 
-    const resolved = await resolveSession(
+    const resolved = await resolve(
       internals,
       new Headers({ authorization: `Bearer ${refreshTokenOf(issued)}` })
     )
@@ -354,7 +367,7 @@ describe("resolveSession", () => {
 
   it("returns null with no credential at all", async () => {
     const { internals } = await createTestInternals()
-    expect(await resolveSession(internals, new Headers())).toBeNull()
+    expect(await resolve(internals, new Headers())).toBeNull()
   })
 
   it("returns null for a revoked session", async () => {
@@ -374,7 +387,7 @@ describe("resolveSession", () => {
     const headers = new Headers({
       cookie: cookieHeaderOf(issued)
     })
-    expect(await resolveSession(internals, headers)).toBeNull()
+    expect(await resolve(internals, headers)).toBeNull()
   })
 
   it("refuses the right id with the wrong secret", async () => {
@@ -395,9 +408,9 @@ describe("resolveSession", () => {
       stored.id
     ]) {
       const headers = new Headers({
-        cookie: `${refreshCookie(user.id)}=${token}`
+        cookie: `${refreshCookie(user.id, token)}=${token}`
       })
-      expect(await resolveSession(internals, headers)).toBeNull()
+      expect(await resolve(internals, headers)).toBeNull()
     }
   })
 
@@ -422,7 +435,7 @@ describe("resolveSession", () => {
       values: { updatedAt: new Date(0) }
     })
 
-    const resolved = await resolveSession(
+    const resolved = await resolve(
       internals,
       new Headers({ cookie: cookieHeaderOf(issued) })
     )
@@ -454,8 +467,8 @@ describe("resolveSession", () => {
     })
     const headers = new Headers({ cookie: cookieHeaderOf(issued) })
 
-    expect(await resolveSession(shortened.internals, headers)).toBeNull()
-    expect(await resolveSession(internals, headers)).toBeTruthy()
+    expect(await resolve(shortened.internals, headers)).toBeNull()
+    expect(await resolve(internals, headers)).toBeTruthy()
   })
 
   it("refuses a session whose user no longer exists", async () => {
@@ -477,7 +490,7 @@ describe("resolveSession", () => {
     const headers = new Headers({
       cookie: cookieHeaderOf(issued)
     })
-    expect(await resolveSession(internals, headers)).toBeNull()
+    expect(await resolve(internals, headers)).toBeNull()
   })
 })
 
@@ -514,7 +527,7 @@ describe("sliding behind waitUntil", () => {
       values: { updatedAt: stale }
     })
 
-    const resolved = await resolveSession(internals, headers)
+    const resolved = await resolve(internals, headers)
 
     expect(resolved?.session.updatedAt.getTime()).toBeGreaterThan(
       stale.getTime()
@@ -540,7 +553,7 @@ describe("sliding behind waitUntil", () => {
       return realUpdate(input)
     })
 
-    const resolved = await resolveSession(internals, headers)
+    const resolved = await resolve(internals, headers)
     expect(resolved?.user.id).toBe(user.id)
 
     await db.delete({ table: "sessions", where: {} })
@@ -560,7 +573,7 @@ describe("sliding behind waitUntil", () => {
     })
     vi.spyOn(db, "update").mockRejectedValue(new Error("connection lost"))
 
-    const resolved = await resolveSession(internals, headers)
+    const resolved = await resolve(internals, headers)
 
     expect(resolved?.user.id).toBe(user.id)
     await Promise.all(deferred)
@@ -593,13 +606,13 @@ describe("sliding once an hour", () => {
 
       // Used again within the hour: answered from the read, nothing written.
       vi.advanceTimersByTime(30 * 60_000)
-      expect(await resolveSession(internals, headers)).not.toBeNull()
+      expect(await resolve(internals, headers)).not.toBeNull()
       expect(sessionWrites()).toHaveLength(0)
       expect(row().updatedAt.getTime()).toBe(atSignIn)
 
       // An hour on, the use is recorded, and the lifetime counts from it.
       vi.advanceTimersByTime(31 * 60_000)
-      expect(await resolveSession(internals, headers)).not.toBeNull()
+      expect(await resolve(internals, headers)).not.toBeNull()
       expect(sessionWrites()).toHaveLength(1)
       expect(row().updatedAt.getTime()).toBeGreaterThan(atSignIn)
     } finally {

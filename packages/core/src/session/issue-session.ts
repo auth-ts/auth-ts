@@ -5,14 +5,18 @@ import { signToken } from "../jwt/sign-token"
 import { toHex } from "../lib/hash"
 import { insertRow } from "../lib/insert-row"
 import { parseDuration } from "../lib/parse-duration"
-import { clearCookie } from "../lib/serialize-cookie"
 import { sweepExpired } from "../lib/sweep-expired"
 import { REFRESH_AHEAD_MS } from "../shared/refresh-ahead"
 import { isBearerTransport } from "../shared/session-transport"
 import { deleteSessions } from "./delete-sessions"
 import { presentedSessions } from "./presented-sessions"
 import type { ResolvedSession } from "./resolve-session"
-import { refreshCookieName, refreshCookies } from "./session-cookies"
+import {
+  activeHint,
+  clearRefreshCookie,
+  readRefreshCookies,
+  refreshCookie
+} from "./session-cookies"
 import {
   createSessionToken,
   generateSessionSecret,
@@ -59,7 +63,7 @@ export async function issueSession(
       ...sessionStamp(internals, headers)
     }),
     sweepExpired(internals, "sessions", sessionAge(internals).stale),
-    presentedSessions(internals, headers, {
+    presentedSessions(internals, readRefreshCookies(internals, headers), {
       live: false,
       read: config.multiUser
     })
@@ -106,21 +110,21 @@ export async function issueSession(
       multiUser: config.multiUser
     }
 
-  for (const { userId } of stranded) {
-    if (userId === user.id) continue
-    responseHeaders.append(
-      "set-cookie",
-      clearCookie(
-        refreshCookieName(config, userId),
-        config.cookie.path,
-        internals.secureCookies
+  for (const cookie of held) {
+    if (cookie.userId === user.id || stranded.includes(cookie))
+      responseHeaders.append(
+        "set-cookie",
+        clearRefreshCookie(internals, cookie)
       )
-    )
   }
-  for (const cookie of refreshCookies(internals, {
-    rawToken,
-    userId: user.id
-  })) {
+  for (const cookie of [
+    refreshCookie(internals, {
+      userId: user.id,
+      sessionId: session.id,
+      token: rawToken
+    }),
+    ...activeHint(internals, headers, user.id)
+  ]) {
     responseHeaders.append("set-cookie", cookie)
   }
 

@@ -7,6 +7,7 @@ import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import { issueSession } from "../../session/issue-session"
 import { presentedSessions } from "../../session/presented-sessions"
 import { resolveCallerSession } from "../../session/resolve-session"
+import { readRefreshCookies } from "../../session/session-cookies"
 import { isBearerTransport } from "../../shared/session-transport"
 
 /** Body accepted by `POST /sign-in/guest`. */
@@ -62,7 +63,10 @@ export const signInAsGuest = defineEndpoint({
     // A browser that is signed in never becomes a guest on top of it: the
     // guest would displace or park a real account, and a guest parked behind
     // one is a row nothing will ever convert. A dead cookie does not count.
-    const presented = await presentedSessions(internals, headers)
+    const presented = await presentedSessions(
+      internals,
+      readRefreshCookies(internals, headers)
+    )
     if (
       presented.some(({ session }) => session) ||
       (isBearerTransport(headers) &&

@@ -7,7 +7,7 @@ import type { CallerInput } from "../../session/authenticate"
 import { authenticateUser } from "../../session/authenticate"
 import { mintAccessToken } from "../../session/issue-session"
 import { resolveSessionRowForUser } from "../../session/resolve-session"
-import { activeHint } from "../../session/session-cookies"
+import { activeHint, refreshCookie } from "../../session/session-cookies"
 
 /** Body accepted by `POST /users/switch`. */
 export interface SwitchUserInput extends CallerInput {
@@ -68,12 +68,13 @@ export const switchUser = defineEndpoint({
     // Resolved through the same path as any other request, so a cookie whose
     // session has expired or been revoked is a 404 rather than a switch onto
     // nothing. The hint cookie written below is what makes it the active one.
-    const session = await resolveSessionRowForUser(
+    const held = await resolveSessionRowForUser(
       internals,
       headers,
       input.userId
     )
-    if (!session) throw notFound()
+    if (!held) throw notFound()
+    const { session } = held
 
     // The session's own owner, not the id that was asked for. They are equal
     // by the time this runs, and minting a token is not the place to assume it.
@@ -83,9 +84,14 @@ export const switchUser = defineEndpoint({
     if (!user) throw notFound()
 
     const token = await mintAccessToken(internals, user, session)
-    return {
-      data: { user, token },
-      headers: new Headers({ "set-cookie": activeHint(internals, user.id) })
-    }
+    const responseHeaders = new Headers()
+    // Renews only this session's own cookie
+    for (const cookie of [
+      refreshCookie(internals, held),
+      ...activeHint(internals, headers, user.id)
+    ])
+      responseHeaders.append("set-cookie", cookie)
+
+    return { data: { user, token }, headers: responseHeaders }
   }
 })

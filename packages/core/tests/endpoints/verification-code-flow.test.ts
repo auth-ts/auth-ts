@@ -1114,7 +1114,10 @@ describe("token and user endpoints", () => {
 
     const response = await auth.handler(
       request("POST", "/api/auth/sign-out", {
-        cookies: refreshCookieFor(refreshToken),
+        cookies: {
+          ...refreshCookieFor(refreshToken),
+          "auth-ts.hint.5": "user.signed-in"
+        },
         token
       })
     )
@@ -1127,7 +1130,7 @@ describe("token and user endpoints", () => {
     // The hint goes with it, or the next page load asks a question it already
     // knows the answer to.
     expect(
-      required(cleared.get("auth-ts.hint"), "cleared hint").attributes
+      required(cleared.get("auth-ts.hint.5"), "cleared hint").attributes
     ).toContain("Max-Age=0")
 
     const afterSignOut = await auth.handler(

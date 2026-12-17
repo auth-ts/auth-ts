@@ -214,7 +214,7 @@ export const deleteUserDocs: EndpointDocs<DeleteUserInput> = {
   auth: "bearer",
   body: deletionToken,
   responses: {
-    204: { description: "Deleted.", setsCookie: "cleared" },
+    204: { description: "Deleted.", setsCookie: "signedOut" },
     401: {
       description:
         "`invalidCode`: no live deletion; `unauthenticated` when not signed in.",

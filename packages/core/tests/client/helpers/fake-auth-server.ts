@@ -1,5 +1,9 @@
 import { vi } from "vitest"
-import { HINT_COOKIE_NAME } from "../../../src/shared/hint-cookie"
+import {
+  HINT_COOKIE_NAME,
+  hintValue,
+  readHints
+} from "../../../src/shared/hint-cookie"
 
 /** One recorded request the client made. */
 export interface RecordedRequest {
@@ -41,15 +45,23 @@ export interface FakeAuthServer {
 }
 
 /**
- * Writes, rewrites, or removes the hint cookie the client reads before it asks
- * for a token.
+ * Writes a hint the way the server's `Set-Cookie` would.
+ *
+ * `null` says nobody is signed in. `undefined` removes every hint.
  */
-export function setSessionHint(value: string | undefined) {
-  // biome-ignore lint/suspicious/noDocumentCookie: stands in for the browser that received the server's Set-Cookie
-  globalThis.document.cookie =
-    value === undefined
-      ? `${HINT_COOKIE_NAME}=; path=/; max-age=0`
-      : `${HINT_COOKIE_NAME}=${value}; path=/`
+export function setSessionHint(userId: string | null | undefined, stamp = 1) {
+  const cookies =
+    userId === undefined
+      ? readHints(globalThis.document.cookie).map(
+          ({ name }) => `${name}=; path=/; max-age=0`
+        )
+      : [
+          `${HINT_COOKIE_NAME}.${stamp}=${hintValue(userId ?? undefined)}; path=/`
+        ]
+  for (const cookie of cookies) {
+    // biome-ignore lint/suspicious/noDocumentCookie: stands in for the browser that received the server's Set-Cookie
+    globalThis.document.cookie = cookie
+  }
 }
 
 /** Builds an unsigned JWT with the given lifetime, which is all the client reads. */
@@ -86,7 +98,7 @@ export function fakeAuthServer(): FakeAuthServer {
   // The client skips the refresh entirely without this, so the default fixture
   // is a browser that has signed in: a test that wants the signed-out shortcut
   // clears it with `signOutHint`.
-  setSessionHint("in")
+  setSessionHint("user-1")
 
   const requests: RecordedRequest[] = []
   const replies = new Map<string, Array<StubbedReply | (() => StubbedReply)>>()

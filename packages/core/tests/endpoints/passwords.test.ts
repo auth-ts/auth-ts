@@ -10,7 +10,11 @@ import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode, startVerifiedAction } from "../helpers/flows"
 import { generateTestKeys } from "../helpers/generate-test-keys"
-import { readRefreshCookie, request } from "../helpers/request"
+import {
+  readRefreshCookie,
+  refreshCookieFor,
+  request
+} from "../helpers/request"
 import { required } from "../helpers/required"
 import { insertUser, loseClaim } from "../helpers/rows"
 import type { Argon2idInput } from "../helpers/stand-in-argon2id"
@@ -400,7 +404,7 @@ describe("password sign-up", () => {
     const guest = await post(server, "/sign-in/guest")
     const { user: guestUser } = (await guest.json()) as { user: AuthUser }
     const cookie = required(readRefreshCookie(guest), "guest cookie").value
-    const cookies = { [`__Host-auth-ts.refresh.${guestUser.id}`]: cookie }
+    const cookies = refreshCookieFor(cookie, guestUser.id)
 
     await post(server, "/sign-in/send-code", { emailAddress: EMAIL })
     await post(server, "/sign-in/code", { code: lastCode(server) }, { cookies })
@@ -430,7 +434,7 @@ describe("password sign-up", () => {
       server,
       "/sign-in/password",
       { emailAddress: EMAIL, password: PASSWORD },
-      { cookies: { [`__Host-auth-ts.refresh.${guestUser.id}`]: cookie } }
+      { cookies: refreshCookieFor(cookie, guestUser.id) }
     )
 
     expect(response.status).toBe(200)
@@ -671,7 +675,7 @@ describe("the scrypt cost", () => {
       server,
       "/token",
       {},
-      { cookies: { [`__Host-auth-ts.refresh.${user.id}`]: refreshToken } }
+      { cookies: refreshCookieFor(refreshToken, user.id) }
     )
     const { token } = (await refreshed.json()) as { token: string }
 
@@ -1748,7 +1752,7 @@ describe("password reset", () => {
       server,
       "/token",
       {},
-      { cookies: { [`__Host-auth-ts.refresh.${user.id}`]: refreshToken } }
+      { cookies: refreshCookieFor(refreshToken, user.id) }
     )
     expect(refreshed.status).toBe(200)
   })
@@ -2180,7 +2184,7 @@ describe("the password columns", () => {
 
     const { token, refreshToken, user } = await signUp(server)
     remember()
-    const cookies = { [`__Host-auth-ts.refresh.${user.id}`]: refreshToken }
+    const cookies = refreshCookieFor(refreshToken, user.id)
     const ok = async (
       path: string,
       body: unknown = {},
@@ -2588,12 +2592,10 @@ describe("a database error that quotes its parameters", () => {
     await verifyWithPassword(server, token, "/user/update-password/start")
     const guest = await post(server, "/sign-in/guest")
     const { user } = (await guest.json()) as { user: AuthUser }
-    const cookies = {
-      [`__Host-auth-ts.refresh.${user.id}`]: required(
-        readRefreshCookie(guest),
-        "guest cookie"
-      ).value
-    }
+    const cookies = refreshCookieFor(
+      required(readRefreshCookie(guest), "guest cookie").value,
+      user.id
+    )
     await post(server, "/sign-in/send-code", {
       emailAddress: "grace@example.com"
     })
@@ -3176,7 +3178,7 @@ describe("password flows that race, cross or go stale", () => {
     const before = { ...stored(server) }
     await verifySignup(server, "grace@example.com")
     await verifyReset(server)
-    const cookies = { [`__Host-auth-ts.refresh.${user.id}`]: refreshToken }
+    const cookies = refreshCookieFor(refreshToken, user.id)
     const signedIn = async () => {
       const refreshed = await post(server, "/token", {}, { cookies })
       return { token: ((await refreshed.json()) as { token: string }).token }

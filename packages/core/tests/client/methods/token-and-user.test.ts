@@ -314,28 +314,76 @@ describe("the session hint", () => {
   })
 
   it("believes an explicit out the same way", async () => {
-    setSessionHint("out")
+    setSessionHint(null)
     const client = createAuthClient()
 
     expect(await client.getToken()).toBeNull()
     expect(server.requests).toHaveLength(0)
   })
 
-  it("asks the server when two hints disagree, rather than trusting either", async () => {
+  it.each([
+    [
+      "one stamp carries two values",
+      "auth-ts.hint.5=user.user-1; auth-ts.hint.5=out",
+      1
+    ],
+    [
+      "the greatest stamp names a user",
+      "auth-ts.hint.9=out; auth-ts.hint.10=user.user-1",
+      1
+    ],
+    ["a user is literally called out", "auth-ts.hint.5=user.out", 1],
+    ["a user id is empty", "auth-ts.hint.5=user.", 1],
+    [
+      "nobody is newer than a named user",
+      "auth-ts.hint.10=out; auth-ts.hint.9=user.user-1",
+      1
+    ],
+    ["only nobody is named", "auth-ts.hint.10=out; auth-ts.hint.9=out", 0],
+    [
+      "the same hint arrives twice",
+      "auth-ts.hint.5=out; auth-ts.hint.5=out",
+      0
+    ],
+    ["a stamp has a leading zero", "auth-ts.hint.07=user.user-1", 0],
+    ["a stamp is not a number", "auth-ts.hint.1e3=user.user-1", 0],
+    ["a stamp is negative", "auth-ts.hint.-1=user.user-1", 0],
+    [
+      "a stamp is missing",
+      "auth-ts.hint=user.user-1; auth-ts.hint.=user.user-1",
+      0
+    ],
+    [
+      "a stamp is too long to compare",
+      "auth-ts.hint.99999999999999999=user.user-1",
+      0
+    ],
+    [
+      "a stamp is past the largest safe integer",
+      "auth-ts.hint.9007199254740993=user.user-1",
+      0
+    ],
+    [
+      "a value is neither a user nor nobody",
+      "auth-ts.hint.5=user-1; auth-ts.hint.6=in",
+      0
+    ],
+    ["a value is not valid percent-encoding", "auth-ts.hint.5=user.%E0%A4%A", 0]
+  ])("asks the server when %s", async (_, cookie, asked) => {
     server.on("POST", "/api/auth/token", {
       body: { user },
       token: fakeAccessToken()
     })
     Object.defineProperty(globalThis.document, "cookie", {
       configurable: true,
-      get: () => "auth-ts.hint=user-1; auth-ts.hint=out"
+      get: () => cookie
     })
 
     try {
       const client = createAuthClient()
 
-      expect(await client.getToken()).not.toBeNull()
-      expect(server.requests).toHaveLength(1)
+      expect((await client.getToken()) !== null).toBe(asked === 1)
+      expect(server.requests).toHaveLength(asked)
     } finally {
       Reflect.deleteProperty(globalThis.document, "cookie")
     }
@@ -350,7 +398,7 @@ describe("the session hint", () => {
     const client = createAuthClient()
     await client.getToken()
 
-    setSessionHint("out")
+    setSessionHint(null)
     client.clearToken()
 
     expect(await client.getToken()).toBeNull()
@@ -369,24 +417,26 @@ describe("the session hint", () => {
 
   it("leaves a hint another sign-in wrote while the null was on its way", async () => {
     server.on("POST", "/api/auth/token", () => {
-      setSessionHint("user-2")
+      setSessionHint("user-2", 2)
       return { body: null }
     })
     setSessionHint(user.id)
 
     expect(await createAuthClient().getToken()).toBeNull()
-    expect(globalThis.document.cookie).toContain("auth-ts.hint=user-2")
+    expect(globalThis.document.cookie).toContain("auth-ts.hint.2=user.user-2")
+    expect(globalThis.document.cookie).not.toContain("user.user-1")
   })
 
   it("leaves an out the server wrote with the null", async () => {
     server.on("POST", "/api/auth/token", () => {
-      setSessionHint("out")
+      setSessionHint(null, 2)
       return { body: null }
     })
     setSessionHint(user.id)
 
     expect(await createAuthClient().getToken()).toBeNull()
-    expect(globalThis.document.cookie).toContain("auth-ts.hint=out")
+    expect(globalThis.document.cookie).toContain("auth-ts.hint.2=out")
+    expect(globalThis.document.cookie).not.toContain("user.user-1")
   })
 
   it("asks anyway when the auth server is on another origin", async () => {
@@ -493,7 +543,7 @@ describe("a network failure", () => {
       )
 
     try {
-      setSessionHint("in")
+      setSessionHint("user-1")
       await expect(createAuthClient().getToken()).rejects.toMatchObject({
         code: "internalError",
         status: 502,

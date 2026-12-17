@@ -12,7 +12,8 @@ import {
 import {
   readRefreshCookie,
   refreshCookieFor,
-  request
+  request,
+  sessionIdOf
 } from "../helpers/request"
 
 const origin = "https://app.example.com"
@@ -84,7 +85,7 @@ describe("native bearer sessions", () => {
       new Request(`${origin}/api/auth/token`, {
         method: "POST",
         headers: {
-          cookie: `__Host-auth-ts.refresh.${browser.user.id}=${encodeURIComponent(cookie)}`
+          cookie: `__Host-auth-ts.refresh.${browser.user.id}.${sessionIdOf(cookie)}=${encodeURIComponent(cookie)}`
         }
       })
     )
@@ -92,7 +93,7 @@ describe("native bearer sessions", () => {
     expect(
       await context.auth.getToken({
         headers: new Headers({
-          cookie: `__Host-auth-ts.refresh.${browser.user.id}=${encodeURIComponent(cookie)}`
+          cookie: `__Host-auth-ts.refresh.${browser.user.id}.${sessionIdOf(cookie)}=${encodeURIComponent(cookie)}`
         })
       })
     ).not.toBeNull()
@@ -121,7 +122,7 @@ describe("native bearer sessions", () => {
       const headers = new Headers({
         "x-auth-transport": "bearer",
         "content-type": "application/json",
-        cookie: `auth-ts.refresh.${data.user.id}=${encodeURIComponent(cookie)}`
+        cookie: `auth-ts.refresh.${data.user.id}.${sessionIdOf(cookie)}=${encodeURIComponent(cookie)}`
       })
       if (bearer) headers.set("authorization", `Bearer ${bearer}`)
       const response = await context.auth.handler(

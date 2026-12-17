@@ -27,8 +27,9 @@ async function signedIn(ttl?: Duration) {
     amr: ["otp"],
     headers: new Headers()
   })
+  const token = required(readRefreshCookie(issued), "refresh cookie").value
   const headers = new Headers({
-    cookie: `${refreshCookie(user.id)}=${required(readRefreshCookie(issued), "refresh cookie").value}`
+    cookie: `${refreshCookie(user.id, token)}=${token}`
   })
   const start = Date.now()
 
@@ -36,7 +37,7 @@ async function signedIn(ttl?: Duration) {
     db,
     useAt: async (minutes: number) => {
       vi.setSystemTime(start + minutes * MINUTE)
-      return resolveSession(internals, headers)
+      return (await resolveSession(internals, headers)).resolved
     },
     lastWrite: () =>
       (required(db.sessions()[0], "session").updatedAt.getTime() - start) /
@@ -56,7 +57,7 @@ describe("the session write threshold", () => {
       vi.setSystemTime(start + minutes * MINUTE)
       const response = await server.auth.handler(
         request("POST", "/api/auth/token", {
-          cookies: { [refreshCookie(user.id)]: refreshToken }
+          cookies: { [refreshCookie(user.id, refreshToken)]: refreshToken }
         })
       )
       expect(await response.json(), `minute ${minutes}`).toMatchObject({

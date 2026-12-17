@@ -146,7 +146,7 @@ describe("guests and multiUser never mix", () => {
             [ada.userId]: ada.refreshToken,
             [grace.userId]: grace.refreshToken
           }),
-          "auth-ts.hint": ada.userId
+          "auth-ts.hint.5": `user.${ada.userId}`
         }
       })
     )
@@ -596,10 +596,15 @@ describe("revoking a device, deleting the account", () => {
 
   it("deletes the account and clears the cookies once its deletion is verified", async () => {
     const context = await createTestServer()
-    const { token } = await signInWithCode(context)
+    const { token, refreshToken } = await signInWithCode(context)
 
     await startVerifiedAction(context, token, "/user/delete/start")
-    const response = await deleteAccount(context, token)
+    const response = await context.auth.handler(
+      request("DELETE", "/api/auth/user", {
+        token,
+        cookies: refreshCookieFor(refreshToken)
+      })
+    )
 
     expect(response.status).toBe(204)
     expect(context.db.users()).toHaveLength(0)

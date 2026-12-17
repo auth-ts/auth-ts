@@ -42,7 +42,11 @@ export function createGetToken(internals: AuthClientInternals): RefreshToken {
       }
       const hinted = internals.sessionStore ? null : readHint()
       const seen =
-        globalThis.document && hinted !== null ? (hinted ?? "") : null
+        globalThis.document && hinted !== null
+          ? hinted
+            ? `${hinted.name}=${hinted.value}`
+            : ""
+          : null
       // A Domain hint cannot be deleted here
       if (
         refused?.hint === seen &&
@@ -98,10 +102,14 @@ export function createGetToken(internals: AuthClientInternals): RefreshToken {
           if (internals.sessionStore) internals.tokenStore.invalidate()
           internals.tokenStore.clear()
           forgetHint(hinted)
+          // This answer covers a hint now gone
           refused =
             seen === null
               ? undefined
-              : { hint: seen, generation: internals.tokenStore.generation() }
+              : {
+                  hint: readHint() === undefined ? "" : seen,
+                  generation: internals.tokenStore.generation()
+                }
           if (userId && credential)
             await internals.sessionStore?.remove(userId, credential)
         }

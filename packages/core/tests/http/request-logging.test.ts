@@ -7,7 +7,12 @@ import {
   signInWithCode,
   startVerifiedAction
 } from "../helpers/flows"
-import { readSetCookies, request, sessionIdOf } from "../helpers/request"
+import {
+  isHint,
+  readSetCookies,
+  request,
+  sessionIdOf
+} from "../helpers/request"
 import { required } from "../helpers/required"
 
 const REQUEST_ID = /^[a-z2-9]{32}$/
@@ -498,9 +503,9 @@ describe("secrets", () => {
     const handler = server.auth.handler
     server.auth.handler = async (incoming) => {
       const response = await handler(incoming)
-      // The active-user cookie is a bare id
-      for (const { value } of readSetCookies(response).values()) {
-        if (value.includes(".")) keep(value)
+      // A hint carries a user id
+      for (const [name, { value }] of readSetCookies(response)) {
+        if (!isHint(name) && value.includes(".")) keep(value)
       }
       const body: unknown = await response
         .clone()

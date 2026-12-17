@@ -128,6 +128,15 @@ export async function validateSessionToken(
     return null
   }
 
+  return slideSession(internals, authSession, headers)
+}
+
+/** Slides a session that is due. */
+export async function slideSession(
+  internals: AuthInternals,
+  authSession: AuthSession,
+  headers: Headers
+): Promise<AuthSession> {
   const now = new Date()
   const writeAfter = Math.min(
     parseDuration(internals.config.session.ttl) / 2,

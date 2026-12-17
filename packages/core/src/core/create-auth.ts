@@ -19,10 +19,8 @@ import { decrypt } from "../lib/encrypt"
 import { selectOne } from "../lib/select-one"
 import type { CallerInput } from "../session/authenticate"
 import type { ResolvedSession } from "../session/resolve-session"
-import {
-  readRefreshToken,
-  resolveTokenSession
-} from "../session/resolve-session"
+import { resolveTokenSession } from "../session/resolve-session"
+import { readRefreshCookies } from "../session/session-cookies"
 import { sessionAge } from "../session/session-token"
 import { isBearerTransport } from "../shared/session-transport"
 import { expiredFlows } from "../verification-code/flow"
@@ -280,7 +278,7 @@ function assertCookieReachable(
   internals: AuthInternals
 ) {
   if (resolved.cookie.path === "/") return
-  if (headers && readRefreshToken(internals, headers)) return
+  if (headers && readRefreshCookies(internals, headers).length > 0) return
   throw new AuthConfigError(
     `No auth cookie on this request, and cookie.path is "${resolved.cookie.path}" rather than "/". ` +
       'Server-side rendering only receives the refresh cookie when cookie.path is "/".'

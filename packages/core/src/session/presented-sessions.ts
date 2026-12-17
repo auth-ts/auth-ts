@@ -1,40 +1,46 @@
 import type { AuthSession } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
-import { readRefreshCookies } from "./session-cookies"
+import type { RefreshCookie } from "./session-cookies"
 import type { SessionCredential } from "./session-token"
 import { findSession, parseSessionToken } from "./session-token"
 
-/** One refresh cookie this browser presented, and the session its token found. */
-export interface PresentedSession {
-  /** The cookie's name. A claim: only `session.userId` settles it. */
-  userId: string
-  /** `null` for a cookie that is not `id.secret` — nothing to read or revoke. */
+/** A refresh cookie and its session row. */
+export interface PresentedSession extends RefreshCookie {
+  /** `null` unless the token is `id.secret`. */
   credential: SessionCredential | null
+  /** Counts only if its user matches. */
   session: AuthSession | null
 }
 
-/**
- * Every refresh cookie the request carries, resolved to its session row.
- *
- * `live` drops rows past their expiry. `read: false` skips the store and
- * reports `session: null`, for a caller that only needs the credentials.
- */
+/** One store read per cookie. */
 export function presentedSessions(
   internals: AuthInternals,
-  headers: Headers,
+  cookies: RefreshCookie[],
   { live = true, read = true }: { live?: boolean; read?: boolean } = {}
 ): Promise<PresentedSession[]> {
   return Promise.all(
-    [...readRefreshCookies(internals, headers)].map(
-      async ([userId, rawToken]) => {
-        const credential = await parseSessionToken(rawToken)
-        const session =
-          read && credential
-            ? await findSession(internals, credential, { live })
-            : null
+    cookies.map(async (cookie) => {
+      const credential = await parseSessionToken(cookie.token)
+      const session =
+        read && credential
+          ? await findSession(internals, credential, { live })
+          : null
 
-        return { userId, credential, session }
-      }
-    )
+      return { ...cookie, credential, session }
+    })
   )
+}
+
+/** Owned sessions, newest first. */
+export function newestSessions(presented: PresentedSession[]) {
+  return presented
+    .flatMap(({ session, ...cookie }) =>
+      session?.userId === cookie.userId ? [{ ...cookie, session }] : []
+    )
+    .sort(
+      (first, second) =>
+        second.session.createdAt.getTime() -
+          first.session.createdAt.getTime() ||
+        (first.sessionId < second.sessionId ? 1 : -1)
+    )
 }

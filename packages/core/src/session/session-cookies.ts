@@ -1,175 +1,171 @@
 import type { AuthConfig } from "../core/auth-config"
 import type { AuthInternals } from "../core/auth-internals"
-import { randomBytesBase64url } from "../lib/generate-random"
-import { readCookie, requestCookies } from "../lib/parse-cookies"
-import { parseDuration } from "../lib/parse-duration"
+import { requestCookies } from "../lib/parse-cookies"
+import { parseDurationSeconds } from "../lib/parse-duration"
 import {
   acceptedCookieNames,
   clearCookie,
-  clearHintCookie,
-  serializeCookie,
-  serializeHintCookie
+  serializeCookie
 } from "../lib/serialize-cookie"
-import { HINT_COOKIE_NAME, hintedUser } from "../shared/hint-cookie"
+import {
+  HINT_COOKIE_NAME,
+  hintValue,
+  readHints,
+  winningHint
+} from "../shared/hint-cookie"
 
-/**
- * The cookie one user's refresh token lives in.
- *
- * One cookie per user rather than a list packed into one: the browser cannot
- * read any of them, so the alternative is a parked-token array with its own
- * park, prune, promote, and demote helpers — and a hard ceiling, since a single
- * cookie stops at 4096 bytes. Separate cookies share no such budget.
- */
-export function refreshCookieName(config: AuthConfig, userId: string) {
-  return `${config.cookie.name}.${encodeSegment(userId)}`
+/** A refresh cookie; its name only selects. */
+export interface RefreshCookie {
+  userId: string
+  sessionId: string
+  token: string
 }
 
-/**
- * Percent-encodes a user id for use inside a cookie name.
- *
- * A cookie name is a token, so a `;` or `=` in it ends the name and starts an
- * attribute. Ids core generates cannot contain either, but `generateId` is the
- * consumer's, and `encodeURIComponent` alone still leaves `()` — separators.
- */
-function encodeSegment(userId: string) {
-  return encodeURIComponent(userId).replace(
-    /[!'()*]/g,
+/** One session's refresh cookie name. */
+export function refreshCookieName(
+  config: AuthConfig,
+  { userId, sessionId }: Pick<RefreshCookie, "userId" | "sessionId">
+) {
+  return `${config.cookie.name}.${encodeSegment(userId)}.${encodeSegment(sessionId)}`
+}
+
+// Ids are free-form; names split at dots
+function encodeSegment(id: string) {
+  return encodeURIComponent(id).replace(
+    /[.!'()*]/g,
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`
   )
 }
 
-/** Reverses {@link encodeSegment}, leaving a name it cannot decode as it is. */
 function decodeSegment(segment: string) {
   try {
     return decodeURIComponent(segment)
   } catch {
-    return segment
+    return ""
   }
 }
 
-/**
- * Every refresh token this browser presented, by the user it belongs to.
- *
- * Read under the `__Host-` name, and under the plain one only where the server
- * writes plain names. A plain cookie anywhere else was planted by a sibling
- * subdomain, which is the login fixation the prefix exists to stop.
- */
+/** Refresh cookies whose name and token agree. */
 export function readRefreshCookies(internals: AuthInternals, headers: Headers) {
-  const tokens = new Map<string, string>()
+  const cookies = new Map<string, RefreshCookie>()
 
+  // A plain name beside `__Host-` is planted
   for (const expected of acceptedCookieNames(
     `${internals.config.cookie.name}.`,
     internals.secureCookies,
     internals.config.cookie.path
   )) {
-    for (const [name, value] of requestCookies(headers)) {
-      if (!name.startsWith(expected) || !value) continue
-      const userId = decodeSegment(name.slice(expected.length))
-      if (userId) tokens.set(userId, value)
+    for (const [name, token] of requestCookies(headers)) {
+      if (!name.startsWith(expected)) continue
+      const selector = name.slice(expected.length)
+      const [userId = "", sessionId = "", ...rest] = selector
+        .split(".")
+        .map(decodeSegment)
+      if (!userId || !sessionId || rest.length > 0) continue
+      if (!token.startsWith(`${sessionId}.`)) continue
+      if (token.lastIndexOf(".") !== sessionId.length) continue
+      cookies.set(selector, { userId, sessionId, token })
     }
   }
 
-  return tokens
+  return [...cookies.values()]
 }
 
-/**
- * The domain the hint cookie is scoped to, or `undefined` for host-only.
- *
- * Configuration, not derivation. Working it out from the request means guessing
- * where the registrable domain ends, and a guess that lands on a public suffix
- * — `vercel.app`, `github.io` — is refused by the browser rather than here, so
- * the hint silently never arrives. A stated domain is either right or visibly
- * wrong.
- */
-function hintCookieDomain(internals: AuthInternals) {
-  return internals.config.cookie.hintDomain
-}
-
-// Refreshes renew neither cookie
 function cookieMaxAge({ session }: AuthConfig) {
-  return parseDuration(session.ttl) > parseDuration("400d")
-    ? session.ttl
-    : "400d"
+  return Math.max(400 * 24 * 60 * 60, parseDurationSeconds(session.ttl))
 }
 
-/** Names the active user, freshly stamped. */
-export function activeHint(internals: AuthInternals, userId: string) {
-  return serializeHintCookie({
-    value: `${userId}.${randomBytesBase64url(6)}`,
-    maxAge: cookieMaxAge(internals.config),
-    secure: internals.secureCookies,
-    domain: hintCookieDomain(internals)
+/** Writes one session's cookie, renewing its lifetime. */
+export function refreshCookie(internals: AuthInternals, cookie: RefreshCookie) {
+  return serializeCookie({
+    name: refreshCookieName(internals.config, cookie),
+    value: cookie.token,
+    path: internals.config.cookie.path,
+    maxAge: `${cookieMaxAge(internals.config)}s`,
+    secure: internals.secureCookies
   })
 }
 
-/** Makes one user the browser's active account. */
-export function refreshCookies(
+/** Clears one session's cookie, no other. */
+export function clearRefreshCookie(
   internals: AuthInternals,
-  { rawToken, userId }: { rawToken: string; userId: string }
+  cookie: Pick<RefreshCookie, "userId" | "sessionId">
 ) {
-  const { config } = internals
+  return clearCookie(
+    refreshCookieName(internals.config, cookie),
+    internals.config.cookie.path,
+    internals.secureCookies
+  )
+}
+
+/** Writes one hint; no value clears it. */
+export function hintCookie(
+  internals: AuthInternals,
+  name: string,
+  value?: string
+) {
+  // Every page must read it
+  const attributes = ["Path=/", "SameSite=Lax"]
+  if (internals.secureCookies) attributes.push("Secure")
+  const domain = internals.config.cookie.hintDomain
+  if (domain) attributes.push(`Domain=${domain}`)
+  attributes.push(
+    `Max-Age=${value === undefined ? 0 : cookieMaxAge(internals.config)}`
+  )
+
+  return `${name}=${value ?? ""}; ${attributes.join("; ")}`
+}
+
+/** Names who is active under a new stamp. */
+export function activeHint(
+  internals: AuthInternals,
+  headers: Headers | undefined,
+  userId?: string
+) {
+  const hints = readHints(headers?.get("cookie"))
+  // A late response must lose to this
+  const stamp = Math.min(
+    Number.MAX_SAFE_INTEGER,
+    Math.max(Date.now(), (hints[0]?.stamp ?? -1) + 1)
+  )
+  const name = `${HINT_COOKIE_NAME}.${stamp}`
+  const older = new Set(hints.map((hint) => hint.name))
+  older.delete(name)
 
   return [
-    serializeCookie({
-      name: refreshCookieName(config, userId),
-      value: rawToken,
-      path: config.cookie.path,
-      maxAge: cookieMaxAge(config),
-      secure: internals.secureCookies
-    }),
-    activeHint(internals, userId)
+    ...[...older].map((stale) => hintCookie(internals, stale)),
+    hintCookie(internals, name, hintValue(userId))
   ]
 }
 
-/**
- * The `Set-Cookie` values that retire the named users' sessions, or every one
- * of them.
- *
- * `userIds` retires those alone and points the hint at whoever is left,
- * because signing one user out of a shared browser must not sign out the rest.
- * A hint that already names a survivor is not written again.
- * Omitting it retires everything this browser presented, which is only correct
- * where the caller has established that none of it resolves to a live session.
- *
- * With `cookie.hintDomain` set the hint is written `out` rather than cleared. A
- * cross-subdomain deployment cannot tell a hint that was never delivered from
- * one that says no, so it treats a missing hint as "ask" — and only an explicit
- * `out` buys the silence this exists for.
- */
+/** Clears the named users' cookies, or everyone's. */
 export function clearedRefreshCookies(
   internals: AuthInternals,
   { headers, userIds }: { headers?: Headers; userIds?: readonly string[] }
 ) {
-  const { config } = internals
-  const secure = internals.secureCookies
-  const domain = hintCookieDomain(internals)
-
-  const presented = headers
-    ? readRefreshCookies(internals, headers)
-    : new Map<string, string>()
-  const retiring = userIds ?? [...presented.keys()]
-  const cookies = retiring.map((id) =>
-    clearCookie(refreshCookieName(config, id), config.cookie.path, secure)
+  const presented = headers ? readRefreshCookies(internals, headers) : []
+  const retiring = presented.filter(
+    ({ userId }) => !userIds || userIds.includes(userId)
+  )
+  const cookies = retiring.map((cookie) =>
+    clearRefreshCookie(internals, cookie)
   )
 
-  const remaining = [...presented.keys()].filter((id) => !retiring.includes(id))
-  const hinted = hintedUser(headers && readCookie(headers, HINT_COOKIE_NAME))
+  const remaining = presented
+    .filter((cookie) => !retiring.includes(cookie))
+    .map(({ userId }) => userId)
+  const hints = readHints(headers?.get("cookie"))
+  const hinted = winningHint(hints)?.userId
   // An active survivor keeps the hint
   if (hinted !== undefined && remaining.includes(hinted)) return cookies
 
   const [survivor] = remaining
-  cookies.push(
-    survivor !== undefined
-      ? activeHint(internals, survivor)
-      : domain
-        ? serializeHintCookie({
-            value: "out",
-            maxAge: config.session.ttl,
-            secure,
-            domain
-          })
-        : clearHintCookie({ secure })
-  )
+  // Across origins, no hint means ask
+  if (survivor !== undefined || internals.config.cookie.hintDomain)
+    return [...cookies, ...activeHint(internals, headers, survivor)]
 
-  return cookies
+  return [
+    ...cookies,
+    ...new Set(hints.map(({ name }) => hintCookie(internals, name)))
+  ]
 }

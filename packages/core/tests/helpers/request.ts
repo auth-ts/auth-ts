@@ -1,3 +1,5 @@
+import { readHints, winningHint } from "../../src/shared/hint-cookie"
+
 /** Builds a `Request` for an auth route, with optional JSON body and cookies. */
 export function request(
   method: string,
@@ -44,34 +46,71 @@ export function request(
   })
 }
 
+/** Whether a cookie name is a hint's. */
+export function isHint(name: string) {
+  return name.startsWith("auth-ts.hint.")
+}
+
+/** The winning hint among cookies held as name → decoded value. */
+export function hintOf(cookies: Record<string, string>) {
+  return winningHint(
+    readHints(
+      Object.entries(cookies)
+        .map(([name, value]) => `${name}=${encodeURIComponent(value)}`)
+        .join("; ")
+    )
+  )
+}
+
 /** Every test server is https, so the browser-side names carry the prefix. */
 export const REFRESH_COOKIE = "__Host-auth-ts.refresh"
 export const STATE_COOKIE = "__Host-auth-ts.state"
 
-/** The cookie one user's refresh token rides in, mirroring `refreshCookieName`. */
-export function refreshCookie(userId: string) {
-  return `${REFRESH_COOKIE}.${userId}`
+/** The cookie a user's refresh token rides in, mirroring `refreshCookieName`. */
+export function refreshCookie(userId: string, token: string) {
+  const encode = (id: string) =>
+    encodeURIComponent(id).replace(
+      /[.!'()*]/g,
+      (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`
+    )
+
+  return `${REFRESH_COOKIE}.${encode(userId)}.${encode(sessionIdOf(token))}`
+}
+
+/** The user a refresh cookie's name selects. */
+export function refreshCookieUser(name: string) {
+  const [userId = ""] = name
+    .replace(/^(__Host-)?auth-ts\.refresh\./, "")
+    .split(".")
+
+  return decodeURIComponent(userId)
 }
 
 /** Cookie header entries for a browser holding these users' refresh tokens. */
 export function refreshCookies(tokens: Record<string, string>) {
   return Object.fromEntries(
     Object.entries(tokens).map(([userId, token]) => [
-      refreshCookie(userId),
+      refreshCookie(userId, token),
       token
     ])
   )
 }
 
+const issuedNames = new Map<string, string>()
+
 /**
  * Cookie entries for one refresh token.
  *
- * The id defaults because the server reads whichever refresh cookie it is
- * given; it only has to be real where several users are signed in at once, or
- * where an endpoint targets one of them by id.
+ * A token read from a response goes back under the name it was set with, as
+ * a browser would send it. Otherwise the name is built from `userId`.
  */
-export function refreshCookieFor(token: string, userId = "signed-in") {
-  return { [refreshCookie(userId)]: token }
+export function refreshCookieFor(token: string, userId?: string) {
+  const name =
+    userId === undefined
+      ? (issuedNames.get(token) ?? refreshCookie("signed-in", token))
+      : refreshCookie(userId, token)
+
+  return { [name]: token }
 }
 
 /** Extracts cookie name → value from a response's `Set-Cookie` headers. */
@@ -83,10 +122,11 @@ export function readSetCookies(response: Response | { headers: Headers }) {
     const separatorIndex = pair.indexOf("=")
     if (separatorIndex === -1) continue
 
-    cookies.set(pair.slice(0, separatorIndex).trim(), {
-      value: decodeURIComponent(pair.slice(separatorIndex + 1).trim()),
-      attributes: attributes.join(";")
-    })
+    const name = pair.slice(0, separatorIndex).trim()
+    const value = decodeURIComponent(pair.slice(separatorIndex + 1).trim())
+    if (value && name.replace(/^__Host-/, "").startsWith("auth-ts.refresh."))
+      issuedNames.set(value, name)
+    cookies.set(name, { value, attributes: attributes.join(";") })
   }
 
   return cookies
@@ -113,9 +153,12 @@ export function readRefreshCookie(
   userId?: string
 ) {
   const cookies = readSetCookies(response)
-  if (userId !== undefined) return cookies.get(refreshCookie(userId))
+  if (userId === undefined) return refreshEntryOf(cookies)
 
-  return refreshEntryOf(cookies)
+  const named = [...cookies].filter(
+    ([name]) => refreshCookieUser(name) === userId
+  )
+  return (named.find(([, entry]) => entry.value !== "") ?? named[0])?.[1]
 }
 
 /** The id half of a refresh token, which is the session row's id. */

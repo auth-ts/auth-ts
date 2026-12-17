@@ -254,11 +254,24 @@ describe("buildOpenAPIDocument", () => {
       )?.headers?.["Set-Cookie"]?.description
 
     expect(setCookie("/sign-in/provider/{provider}", "post")).toContain("state")
-    expect(setCookie("/sign-out", "post")).toContain("Clears")
-    expect(setCookie("/users/switch", "post")).toBe(
-      "Writes `auth-ts.hint` to name the active user. No refresh cookie is written."
+    expect(setCookie("/reset-password/cancel", "post")).toBe(
+      "Clears the flow's token cookie."
     )
-    expect(setCookie("/token", "post")).toBeUndefined()
+    expect(setCookie("/sessions/{id}", "delete")).toBe(
+      "Clears the flow's token cookie."
+    )
+    expect(setCookie("/sign-in/code", "post")).toBe(
+      "Writes `auth-ts.refresh.<userId>.<sessionId>`, HttpOnly and SameSite=Lax, and a new `auth-ts.hint.<stamp>`. Clears the cookies of the sessions it replaces and the older hints."
+    )
+    expect(setCookie("/sign-out", "post")).toBe(
+      "Clears every `auth-ts.refresh.<userId>.<sessionId>` cookie of the users signed out. Clears the `auth-ts.hint.<stamp>` cookies, or replaces them with a new one when the active user changes."
+    )
+    expect(setCookie("/users/switch", "post")).toBe(
+      "Writes a new `auth-ts.hint.<stamp>` naming the active user and clears the older ones. Re-sends that user's `auth-ts.refresh.<userId>.<sessionId>`, which renews its lifetime."
+    )
+    expect(setCookie("/token", "post")).toBe(
+      "Re-sends `auth-ts.refresh.<userId>.<sessionId>` for the answered session, and the `auth-ts.hint.<stamp>` it was sent if that names the same user, which renews their lifetime. Clears the cookies of sessions that have ended, older hints, and every hint when nobody is signed in. Never writes a new hint."
+    )
   })
 
   it("documents the failures each route actually answers", () => {

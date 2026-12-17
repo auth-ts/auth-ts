@@ -49,7 +49,7 @@ describe("sign-out", () => {
           scope === "local" ? [sessionIdOf(second.refreshToken)] : []
         )
         const cleared = readSetCookies(response).get(
-          refreshCookie(first.user.id)
+          refreshCookie(first.user.id, first.refreshToken)
         )
         if (transport === "cookie")
           expect(cleared?.attributes).toContain("Max-Age=0")
@@ -72,7 +72,7 @@ describe("sign-out", () => {
           sessionIdOf(second.refreshToken)
         ])
         const cleared = readSetCookies(response).get(
-          refreshCookie(first.user.id)
+          refreshCookie(first.user.id, first.refreshToken)
         )
         if (transport === "cookie")
           expect(cleared?.attributes).toContain("Max-Age=0")

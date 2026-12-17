@@ -223,7 +223,7 @@ export interface SessionOptions {
 /** Refresh-cookie name and scope. `HttpOnly`, `Secure` and `SameSite=Lax` are fixed. */
 export interface CookieOptions {
   /**
-   * Stored as `__Host-<name>.<userId>` where the browser allows the prefix.
+   * Stored as `__Host-<name>.<userId>.<sessionId>` where the browser allows the prefix.
    * @default "auth-ts.refresh"
    */
   name?: string

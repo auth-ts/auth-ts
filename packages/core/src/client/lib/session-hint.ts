@@ -1,4 +1,5 @@
-import { HINT_COOKIE_NAME } from "../../shared/hint-cookie"
+import type { Hint } from "../../shared/hint-cookie"
+import { readHints, winningHint } from "../../shared/hint-cookie"
 import type { AuthClientConfig } from "../core/auth-client-config"
 
 /** Whether the auth server is on a different origin than the page. */
@@ -13,28 +14,16 @@ function isCrossOrigin(baseURL: string) {
   }
 }
 
-/** The hint; `null` when several disagree. */
+/** The winning hint; `null` if contested. */
 export function readHint() {
-  let hint: string | undefined
-  for (const entry of globalThis.document?.cookie.split(";") ?? []) {
-    const separator = entry.indexOf("=")
-    if (separator === -1) continue
-    if (entry.slice(0, separator).trim() !== HINT_COOKIE_NAME) continue
-
-    // Two hints that disagree are cookie tossing
-    const value = entry.slice(separator + 1).trim()
-    if (hint !== undefined && hint !== value) return null
-    hint = value
-  }
-
-  return hint
+  return winningHint(readHints(globalThis.document?.cookie))
 }
 
-/** Deletes the hint unless it has changed. */
-export function forgetHint(hint: string | null | undefined) {
-  if (!hint || readHint() !== hint) return
-  // biome-ignore lint/suspicious/noDocumentCookie: the compare-and-delete must be synchronous
-  globalThis.document.cookie = `${HINT_COOKIE_NAME}=; Path=/; Max-Age=0`
+/** Deletes a user's hint by exact name. */
+export function forgetHint(hint: Hint | null | undefined) {
+  if (hint?.userId === undefined) return
+  // biome-ignore lint/suspicious/noDocumentCookie: a delete of one exact name
+  globalThis.document.cookie = `${hint.name}=; Path=/; Max-Age=0`
 }
 
 /** Browser hints never decide native session state. */
@@ -42,14 +31,11 @@ export function mayHaveSession(config: AuthClientConfig) {
   if (config.sessionStorage) return true
   if (globalThis.document?.cookie === undefined) return true
 
-  // The hint carries the active user's id, so anything non-empty other than
-  // the explicit `out` is a session. A cookie left empty by a browser
-  // mid-deletion, or written by something else under the same name, is
-  // treated as no hint rather than as a verdict.
-  const hint = readHint()
+  const hints = readHints(globalThis.document.cookie)
+  const hint = winningHint(hints)
   if (hint === null) return true
-  if (hint === "out") return false
-  if (hint) return true
+  // `out` beside a named user is doubtful
+  if (hint) return hints.some(({ userId }) => userId !== undefined)
 
   return isCrossOrigin(config.baseURL)
 }

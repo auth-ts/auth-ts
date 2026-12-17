@@ -103,9 +103,13 @@ function cookieDescription(
 ) {
   switch (kind) {
     case "refresh":
-      return `Writes \`${name}\`, HttpOnly and SameSite=Lax.`
+      return `Writes \`${name}.<userId>.<sessionId>\`, HttpOnly and SameSite=Lax, and a new \`auth-ts.hint.<stamp>\`. Clears the cookies of the sessions it replaces and the older hints.`
+    case "renewed":
+      return `Re-sends \`${name}.<userId>.<sessionId>\` for the answered session, and the \`auth-ts.hint.<stamp>\` it was sent if that names the same user, which renews their lifetime. Clears the cookies of sessions that have ended, older hints, and every hint when nobody is signed in. Never writes a new hint.`
+    case "signedOut":
+      return `Clears every \`${name}.<userId>.<sessionId>\` cookie of the users signed out. Clears the \`auth-ts.hint.<stamp>\` cookies, or replaces them with a new one when the active user changes.`
     case "hint":
-      return "Writes `auth-ts.hint` to name the active user. No refresh cookie is written."
+      return `Writes a new \`auth-ts.hint.<stamp>\` naming the active user and clears the older ones. Re-sends that user's \`${name}.<userId>.<sessionId>\`, which renews its lifetime.`
     case "accounts":
       return `Writes \`${name}\` for the added account beside the others.`
     case "state":
@@ -113,7 +117,7 @@ function cookieDescription(
     case "flow":
       return "Writes each flow token as a cookie for an hour: HttpOnly, SameSite=Lax, Path=/ and `__Host-` prefixed over HTTPS. Bearer transport gets them in the body instead."
     case "cleared":
-      return `Clears \`${name}\`.`
+      return "Clears the flow's token cookie."
   }
 }
 
