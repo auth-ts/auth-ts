@@ -79,6 +79,7 @@ export const sessions = pgTable.withRLS(
   },
   (table) => [
     index("sessionsUserIdIndex").on(table.userId),
+    index("sessionsCreatedAtIndex").on(table.createdAt),
     index("sessionsUpdatedAtIndex").on(table.updatedAt),
     pgPolicy("selectOwnSessions", {
       for: "select",
@@ -123,6 +124,7 @@ export const verifications = pgTable.withRLS(
     index("verificationsUserIdIndex").on(table.userId),
     index("verificationsSessionIdIndex").on(table.sessionId),
     index("verificationsVerifyingActionIdIndex").on(table.verifyingActionId),
+    index("verificationsPasskeyIdIndex").on(table.passkeyId),
     index("verificationsCreatedAtIndex").on(table.createdAt)
   ]
 )

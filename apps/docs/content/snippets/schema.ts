@@ -56,7 +56,11 @@ export const sessions = pgTable.withRLS(
     amr: text("amr").array(),
     ...timestamps
   },
-  (table) => [index().on(table.userId), index().on(table.updatedAt)]
+  (table) => [
+    index().on(table.userId),
+    index().on(table.createdAt),
+    index().on(table.updatedAt)
+  ]
 )
 
 export const verifications = pgTable.withRLS(
@@ -92,6 +96,7 @@ export const verifications = pgTable.withRLS(
     index().on(table.userId),
     index().on(table.sessionId),
     index().on(table.verifyingActionId),
+    index().on(table.passkeyId),
     index().on(table.createdAt)
   ]
 )

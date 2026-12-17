@@ -120,10 +120,10 @@ The default logger writes one JSON object per line:
 | level | adds |
 | --- | --- |
 | `silent` | Nothing is written. |
-| `error` | `requestError`: something threw. The line has the `action` and the error; the response has neither. |
+| `error` | Something threw: `requestError` for a request, or a line named for the work that failed. The line has where it happened, like the `action`, and `errorName`, the type of what was thrown. An `AuthConfigError`, a setting auth.ts refused, also has its `error` text. The response has none of these. |
 | `warn` | The default. Refused origins, used-up rate limits and bad provider state. |
 | `info` | One event per step of a flow, and one line per email or SMS sent. |
-| `debug` | `actionSuccessResult` or `actionErrorResult` for every request. |
+| `debug` | `actionSuccessResult` or `actionErrorResult` for every request. For everything that threw, a second line with `error`, the thrown text. |
 
 The events, by flow:
 
@@ -152,9 +152,13 @@ Phone flows use the same names with `phoneCode`, `PhoneCode`, `PhoneNumber` and
 `phoneNumberUpdate` in place of the email words.
 
 An event names who it is about: `userId`, `authSessionId`, the flow's own id
-such as `signupSessionId`, and the email address or phone number. No line
-holds a code, a token or a secret. Addresses are personal data, so they are
-only written from `info` down.
+such as `signupSessionId`, and the email address or phone number. Addresses
+are personal data, so they are only written from `info` down.
+
+No line from `error` to `info` holds a code, a token or a secret. An error
+your email sender, SMS sender or database driver throws can quote a password
+or a connection string in its text, so that text is only written at `debug`.
+Use `debug` in development, never in production.
 
 Pass `logger` to send the lines somewhere else. It gets the level, the
 message and the rest of the line as an object.

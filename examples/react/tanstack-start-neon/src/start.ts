@@ -1,9 +1,5 @@
 import { createMiddleware, createStart } from "@tanstack/react-start"
-
-const ALLOWED_ORIGINS =
-  process.env.NODE_ENV === "development"
-    ? ["http://localhost:3001"]
-    : ["https://authts.dev"]
+import { TRUSTED_ORIGINS } from "./lib/trusted-origins"
 
 const CORS_HEADERS = {
   "access-control-allow-credentials": "true",
@@ -15,7 +11,7 @@ const CORS_HEADERS = {
 
 const cors = createMiddleware().server(async ({ next, request }) => {
   const origin = request.headers.get("origin")
-  if (!origin || !ALLOWED_ORIGINS.includes(origin)) return next()
+  if (!origin || !TRUSTED_ORIGINS.includes(origin)) return next()
 
   if (request.method === "OPTIONS") {
     return new Response(null, {

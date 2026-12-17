@@ -1,6 +1,7 @@
 import { waitUntil } from "cloudflare:workers"
 import { createAuth } from "@auth-ts/core"
 import { authDatabase } from "./auth-database"
+import { TRUSTED_ORIGINS } from "./trusted-origins"
 
 export const auth = createAuth({
   database: authDatabase,
@@ -52,9 +53,7 @@ export const auth = createAuth({
   multiUser: true,
   openapi: true,
   // Docs playground; CORS lives in start.ts
-  ...(process.env.NODE_ENV === "development"
-    ? { trustedOrigins: ["http://localhost:3001"] }
-    : {}),
+  trustedOrigins: TRUSTED_ORIGINS,
   // Off until both are in .env
   ...(process.env.GITHUB_CLIENT_ID && process.env.AUTH_SECRET
     ? {

@@ -21,8 +21,8 @@ the examples below do.
 | table | unique | indexed | cleaned up by |
 | --- | --- | --- | --- |
 | `users` | `emailAddress`, `phoneNumber` | `primaryUserId` | never; it's yours |
-| `sessions` | | `userId`, `updatedAt` | `updatedAt`, or `createdAt` with `session.sliding: false` |
-| `verifications` | | `userId`, `sessionId`, `verifyingActionId`, `createdAt` | `createdAt` |
+| `sessions` | | `userId`, `createdAt`, `updatedAt` | `updatedAt`, or `createdAt` with `session.sliding: false` |
+| `verifications` | | `userId`, `sessionId`, `verifyingActionId`, `passkeyId`, `createdAt` | `createdAt` |
 | `passkeys` | `webauthnCredentialId` | `userId` | |
 | `rateLimits` | `key` | `updatedAt` | `updatedAt` |
 | `identities` | `(provider, providerUserId)` | `userId` | |

@@ -79,6 +79,12 @@ independently. Listing does not change the active account; switching commits onl
 after the target validates. With `multiUser` disabled, a new sign-in replaces the
 previously held accounts.
 
+Signing in again as a user the app already holds replaces that user's session
+and leaves the other accounts alone. For the active user, the server ends the
+old session in the same request. For a parked user, the SDK revokes the old
+session after it stores the new credential. If that fails, the SDK keeps the
+old credential and retries at the next sign-in or sign-out.
+
 Sign-out revokes the session on the server before removing its stored credential.
 A network failure retains credentials so revocation can be retried. Global
 sign-out revokes the selected accounts on all devices. Already-issued JWTs remain

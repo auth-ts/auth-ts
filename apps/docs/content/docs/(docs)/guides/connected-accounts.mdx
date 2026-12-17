@@ -53,7 +53,9 @@ const events = await fetch(
 ```
 
 Ask for a token each time instead of storing it. The server refreshes it when
-needed; the refresh token never leaves the server. Name the columns you
+needed; the refresh token never leaves the server. Requests at the same time
+are safe: a slower refresh never replaces or clears a newer grant. Name the
+columns you
 select: the token columns on `identities` are
 [not granted](/docs/data/row-level-security#hide-the-provider-tokens-and-passwords).
 

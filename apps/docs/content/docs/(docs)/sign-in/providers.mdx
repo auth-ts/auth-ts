@@ -98,12 +98,14 @@ A failed sign-in returns to `errorRedirect` with `?error=<code>` and the
 | `invalidState` | The sign-in took over ten minutes, or started in another browser. |
 | `providerRejected` | The provider refused the code exchange. |
 | `providerUnavailable` | The provider timed out or returned an error. |
+| `providerConflict` | Another user linked that provider account at the same moment. |
 
 Always pass `errorRedirect`. Without it, failures go to `baseURL`, or show as
 JSON when that isn't set.
 
 `redirect` and `errorRedirect` must be paths on your own site, like
-`/dashboard`. Anything else becomes `/`.
+`/dashboard`. Anything else becomes `/`. Dot segments are resolved first, so
+`/a/../b` is followed as `/b`.
 
 ## Options
 

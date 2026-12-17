@@ -22,6 +22,7 @@ create table "sessions" (
   "updatedAt" timestamptz not null default now()
 );
 create index on "sessions" ("userId");
+create index on "sessions" ("createdAt");
 create index on "sessions" ("updatedAt");
 
 create table "verifications" (
@@ -50,6 +51,7 @@ create table "verifications" (
 create index on "verifications" ("userId");
 create index on "verifications" ("sessionId");
 create index on "verifications" ("verifyingActionId");
+create index on "verifications" ("passkeyId");
 create index on "verifications" ("createdAt");
 
 create table "passkeys" (

@@ -6,7 +6,9 @@ description: How long sessions last, and how fast signing out takes effect.
 ## Lifetime
 
 A session lasts `session.ttl`, ten days by default, past its last use. Use
-extends it, but the row is written at most once an hour.
+extends it, but the row is written at most once an hour, or once per half of
+`session.ttl` when that is shorter. A session used at least that often never
+expires.
 
 For a fixed limit regardless of activity, turn sliding off:
 

@@ -34,6 +34,13 @@ at all: the client sees `out` or no hint and answers `null` without asking the
 server. Only a client on a different origin from the auth server asks when the
 hint is missing. The hint carries no credential.
 
+Only signing in, switching users and signing out write the hint. A token
+refresh renews that user's refresh cookie and leaves the hint alone, so a
+refresh that answers late can't change the active user. The hint lasts 400
+days from the last of those, or `session.ttl` when that is longer. Once it
+lapses, a same-origin client answers `null` until the next sign-in. A hint
+that outlives its session costs one request, which clears it.
+
 ## Where tokens are kept
 
 The access token stays in memory and dies with the page. The refresh cookie is

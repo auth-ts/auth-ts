@@ -155,6 +155,11 @@ try {
 A dropped connection throws `AuthNetworkError` instead. The full list of codes
 is on [Errors](/docs/reference/errors).
 
+When the server refuses a request's token, the client refreshes it and resends
+the request once. If the new token belongs to a different user, because another
+tab switched users or signed this one out, the client doesn't resend. It throws
+`userMismatch`, and nothing was changed for either user.
+
 With TanStack Query, register the type once and every `error` has `code`:
 
 ```ts
