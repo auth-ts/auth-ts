@@ -12,6 +12,7 @@ import {
   WEBAUTHN_ASSERTION_FIELDS,
   WEBAUTHN_ASSERTION_SCHEMA
 } from "../../passkey/webauthn"
+import { verifyUserPassword } from "../../password/password"
 import type { CallerInput } from "../../session/authenticate"
 import { authenticateUser } from "../../session/authenticate"
 import type { VerifiedAction } from "../../shared/action-token-fields"
@@ -46,6 +47,12 @@ export interface VerifyIdentityInput extends IdentityVerificationInput {
 export interface VerifyIdentityWithPasskeyInput
   extends IdentityVerificationInput,
     WebauthnAssertionInput {}
+
+/** Body of `POST /user/verify/password`. */
+export interface VerifyIdentityWithPasswordInput
+  extends IdentityVerificationInput {
+  password: string
+}
 
 /** Which action an identity check belonged to. */
 export interface IdentityVerificationResult {
@@ -405,6 +412,71 @@ export const verifyIdentityWithPasskey = defineEndpoint({
       "identityVerificationPasskeyVerificationCompleted",
       passkeyTags
     )
+
+    return completed
+  }
+})
+
+/** OpenAPI metadata for `POST /user/verify/password`. */
+export const verifyIdentityWithPasswordDocs: EndpointDocs<VerifyIdentityWithPasswordInput> =
+  {
+    description:
+      "Verifies identity with the account's current password instead of a code. Marks that one action as verified, and ends the check.",
+    tag: "User",
+    auth: "bearer",
+    body: {
+      type: "object",
+      properties: {
+        password: { type: "string" },
+        identityVerificationSessionToken: FLOW_TOKEN_SCHEMA
+      },
+      required: ["password"]
+    },
+    responses: {
+      200: {
+        description: "Verified. Names the action to continue.",
+        setsCookie: "cleared",
+        schema: verifyingActionSchema
+      },
+      400: "InvalidField",
+      401: {
+        description:
+          "`incorrectPassword` for a wrong password or an account with none; `invalidCode` when the check is missing, expired or used; `unauthenticated` when not signed in.",
+        schema: "AuthError"
+      },
+      429: "RateLimited"
+    }
+  }
+
+/** Verify identity with a password. */
+export const verifyIdentityWithPassword = defineEndpoint({
+  method: "POST",
+  path: "/user/verify/password",
+  requires: "password",
+  parse: async ({ request }): Promise<VerifyIdentityWithPasswordInput> => {
+    const body = await readBody<VerifyIdentityWithPasswordInput>(request, [
+      "password",
+      "identityVerificationSessionToken"
+    ])
+
+    return { ...body, headers: request.headers }
+  },
+  run: async (internals, input: VerifyIdentityWithPasswordInput) => {
+    const { caller, flow, tags } = await identityCheck(internals, input)
+    const name = flowName(flow.verifyingAction)
+    const checked = await verifyUserPassword(
+      internals,
+      { id: { eq: caller.userId } },
+      input.password
+    )
+    if (!checked) throw new AuthApiError("unauthenticated")
+    if (!checked.correct) {
+      internals.log.info(`${name}UserPasswordVerificationFailed`, tags)
+      throw new AuthApiError("incorrectPassword")
+    }
+
+    const completed = await completeIdentityVerification(internals, flow)
+    internals.log.info(`${name}UserPasswordVerified`, tags)
 
     return completed
   }

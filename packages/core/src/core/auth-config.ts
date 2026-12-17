@@ -4,6 +4,7 @@ import { assertNoReservedFields } from "../http/validate-additional-fields"
 import type { Logger, LogLevel } from "../lib/logger"
 import type { Duration } from "../lib/parse-duration"
 import { parseDuration } from "../lib/parse-duration"
+import { verifyUserPasswordStrength } from "../password/password"
 import { normalizeBasePath } from "../shared/base-path"
 import type {
   AdditionalFieldsSchema,
@@ -17,6 +18,7 @@ import type {
   JwtClaims,
   JwtOptions,
   PasskeyOptions,
+  PasswordOptions,
   ProviderCredentials,
   ProvidersOptions,
   RateLimitOptions,
@@ -42,6 +44,7 @@ export interface AuthConfig {
   email?: EmailOptions
   sms?: SmsOptions
   guest: boolean
+  password: Required<PasswordOptions> & { enabled: boolean }
   providers: ProvidersOptions
   secret?: string
   jwt: Required<Pick<JwtOptions, "privateKey" | "alg" | "ttl" | "claims">> &
@@ -91,13 +94,16 @@ const RESERVED_USER_FIELDS = [
   "type",
   "primaryUserId",
   "name",
-  "image"
+  "image",
+  "passwordHash",
+  "passwordSalt"
 ] as const
 
 const DEFAULT_RATE_LIMIT: Required<RateLimitOptions> = {
   guesses: { capacity: 5, refill: "1m" },
   sends: { capacity: 5, refill: "30m" },
   identitySends: { capacity: 5, refill: "1m" },
+  passwords: { capacity: 5, refill: "1m" },
   requests: { capacity: 100, refill: "1s" }
 }
 
@@ -119,6 +125,25 @@ function resolveVerificationCode(
   }
 
   return { alphabet, length }
+}
+
+function resolvePassword(
+  options: AuthOptions["password"],
+  email: EmailOptions | undefined
+): AuthConfig["password"] {
+  const { cost = 12, verifyPasswordStrength = verifyUserPasswordStrength } =
+    typeof options === "object" ? options : {}
+
+  if (options && !email) {
+    throw new AuthConfigError(
+      "password needs email: a code verifies the address at sign-up and resets a forgotten password."
+    )
+  }
+  if (!Number.isInteger(cost) || cost < 12 || cost > 20) {
+    throw new AuthConfigError("password.cost must be an integer from 12 to 20.")
+  }
+
+  return { enabled: Boolean(options), cost, verifyPasswordStrength }
 }
 
 /** What a missing `AUTH_SECRET` is told. */
@@ -396,6 +421,7 @@ export function resolveAuthConfig(options: AuthOptions): AuthConfig {
     ...(options.email ? { email: options.email } : {}),
     ...(options.sms ? { sms: options.sms } : {}),
     guest,
+    password: resolvePassword(options.password, options.email),
     providers,
     ...(secret ? { secret } : {}),
     jwt: {

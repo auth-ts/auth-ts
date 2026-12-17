@@ -27,7 +27,9 @@ const COOKIE_NAMES = {
   accountDeletionSessionToken: "auth-ts.account-deletion",
   sessionRevocationSessionToken: "auth-ts.session-revocation",
   passkeyRegistrationSessionToken: "auth-ts.passkey-registration",
-  passkeyDeletionSessionToken: "auth-ts.passkey-deletion"
+  passkeyDeletionSessionToken: "auth-ts.passkey-deletion",
+  passwordUpdateSessionToken: "auth-ts.password-update",
+  passwordResetSessionToken: "auth-ts.password-reset"
 } as const
 
 /** The body field each flow token uses. */

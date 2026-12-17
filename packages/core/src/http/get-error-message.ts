@@ -57,6 +57,15 @@ export const builtInErrorMessages: Record<AuthErrorCode, string> = {
   passkeyLimitReached: "You have reached the limit of 10 passkeys.",
   invalidPasskeyName:
     "Use 1 to 50 letters, numbers and symbols, without double quotes.",
+  invalidPassword:
+    "Use 10 to 100 unaccented letters, numbers, symbols and spaces, with no space at the start or end.",
+  weakPassword:
+    "That password has appeared in a data breach. Choose a different one.",
+  incorrectPassword: "Incorrect password.",
+  userNotFound: "No account has that email address.",
+  emailAddressNotVerified: "Verify your email address first.",
+  emailAddressAlreadyVerified: "That email address is already verified.",
+  userIdentityAlreadyVerified: "That code was already verified.",
   internalError: "Something went wrong."
 }
 

@@ -74,6 +74,20 @@ export const ERROR_STATUS = {
   passkeyLimitReached: 409,
   /** Not 1 to 50 printable ASCII characters. */
   invalidPasskeyName: 400,
+  /** Not 10 to 100 printable ASCII characters, or space-edged. */
+  invalidPassword: 400,
+  /** The password appears in a known breach. */
+  weakPassword: 400,
+  /** The password is not the account's. */
+  incorrectPassword: 401,
+  /** No account has that email address. */
+  userNotFound: 404,
+  /** The sign-up's address is not verified yet. */
+  emailAddressNotVerified: 403,
+  /** The sign-up's address is already verified. */
+  emailAddressAlreadyVerified: 409,
+  /** The reset's code is already verified. */
+  userIdentityAlreadyVerified: 409,
   /** An unexpected server error. */
   internalError: 500
 } as const

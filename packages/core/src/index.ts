@@ -27,6 +27,7 @@ export type {
   AuthVerification,
   AuthWhere,
   CoreUserFields,
+  UserPasswordFields,
   UserType,
   VerifyingAction
 } from "./core/auth-database"
@@ -42,6 +43,8 @@ export type {
   JwtOptions,
   PasskeyNotificationContext,
   PasskeyOptions,
+  PasswordOptions,
+  PasswordUpdatedNotificationContext,
   PhoneNumberChangedNotificationContext,
   ProviderCredentials,
   ProvidersOptions,
@@ -66,16 +69,30 @@ export type {
   ProviderTokenResult
 } from "./endpoints/identities/$id/token"
 export type { ConnectProviderInput } from "./endpoints/identities/connect/$provider"
+export type {
+  PasswordResetInput,
+  SetPasswordResetNewPasswordInput,
+  StartPasswordResetInput,
+  VerifyPasswordResetInput
+} from "./endpoints/reset-password"
 export type { RevokeSessionInput } from "./endpoints/sessions/$id"
 export type { CancelSessionRevocationInput } from "./endpoints/sessions/revoke"
 export type { CancelSignInInput } from "./endpoints/sign-in/cancel"
-export type { SignInWithCodeInput } from "./endpoints/sign-in/code"
+export type {
+  PasswordRequiredResult,
+  SignInWithCodeInput,
+  SignInWithCodeResult
+} from "./endpoints/sign-in/code"
 export type { SignInAsGuestInput } from "./endpoints/sign-in/guest"
 export type {
   CancelPasskeySignInInput,
   PasskeySignInAttempt,
   SignInWithPasskeyInput
 } from "./endpoints/sign-in/passkey"
+export type {
+  SetSignupPasswordInput,
+  SignInWithPasswordInput
+} from "./endpoints/sign-in/password"
 export type {
   AuthorizeURLResult,
   SignInWithProviderInput
@@ -106,10 +123,15 @@ export type {
   StartPasskeyDeletionInput
 } from "./endpoints/user/passkeys"
 export type {
+  PasswordUpdateInput,
+  SetPasswordUpdateNewPasswordInput
+} from "./endpoints/user/update-password"
+export type {
   IdentityVerificationInput,
   IdentityVerificationResult,
   VerifyIdentityInput,
-  VerifyIdentityWithPasskeyInput
+  VerifyIdentityWithPasskeyInput,
+  VerifyIdentityWithPasswordInput
 } from "./endpoints/user/verify"
 export type { SwitchUserInput } from "./endpoints/users/switch"
 export { AuthApiError } from "./http/auth-api-error"

@@ -1,0 +1,269 @@
+import { AuthApiError } from "../../http/auth-api-error"
+import { defineEndpoint } from "../../http/define-endpoint"
+import { readBody } from "../../http/read-body"
+import { validateAdditionalFields } from "../../http/validate-additional-fields"
+import { selectOne } from "../../lib/select-one"
+import type { EndpointDocs } from "../../openapi/endpoint-docs"
+import {
+  createUserPassword,
+  NEW_PASSWORD_SCHEMA,
+  verifyUserPassword
+} from "../../password/password"
+import { convertGuest, mergeGuestInto } from "../../session/convert-guest"
+import { issueSession } from "../../session/issue-session"
+import { notifySignedIn } from "../../session/notify-signed-in"
+import { resolveCallerSession } from "../../session/resolve-session"
+import { findOrCreateUser } from "../../user/find-or-create-user"
+import {
+  clearFlowTokens,
+  FLOW_TOKEN_SCHEMA,
+  readFlowToken,
+  validateFlowToken
+} from "../../verification-code/flow"
+import { resolveCodeIdentifier } from "../../verification-code/resolve-code-identifier"
+
+/** Body of `POST /sign-in/password`. */
+export interface SignInWithPasswordInput {
+  emailAddress: string
+  password: string
+  headers?: Headers
+}
+
+/** Body of `POST /sign-in/set-password`. */
+export interface SetSignupPasswordInput {
+  password: string
+  signInSessionToken?: string
+  /** Applied to the new account. */
+  additionalFields?: Record<string, unknown>
+  headers?: Headers
+}
+
+/** OpenAPI metadata for `POST /sign-in/password`. */
+export const signInWithPasswordDocs: EndpointDocs<SignInWithPasswordInput> = {
+  description:
+    "Says whether the address or the password was wrong. Attempts are limited per account.",
+  tag: "Sign in",
+  auth: "none",
+  body: {
+    type: "object",
+    properties: {
+      emailAddress: { type: "string", format: "email" },
+      password: { type: "string" }
+    },
+    required: ["emailAddress", "password"]
+  },
+  responses: {
+    200: {
+      description: "Signed in.",
+      setsCookie: "refresh",
+      schema: "SignInResult"
+    },
+    400: "InvalidField",
+    401: {
+      description:
+        "`incorrectPassword`: a wrong password, or an account with none.",
+      schema: "AuthError"
+    },
+    404: {
+      description: "`userNotFound`: no account has that address.",
+      schema: "AuthError"
+    },
+    429: "RateLimited"
+  }
+}
+
+/** Sign in with a password. */
+export const signInWithPassword = defineEndpoint({
+  method: "POST",
+  path: "/sign-in/password",
+  requires: "password",
+  parse: async ({ request }): Promise<SignInWithPasswordInput> => {
+    const body = await readBody<SignInWithPasswordInput>(request, [
+      "emailAddress",
+      "password"
+    ])
+
+    return { ...body, headers: request.headers }
+  },
+  run: async (internals, input: SignInWithPasswordInput) => {
+    const headers = input.headers ?? new Headers()
+    const { value } = resolveCodeIdentifier(internals, {
+      emailAddress: input.emailAddress
+    })
+    const [checked, active] = await Promise.all([
+      verifyUserPassword(
+        internals,
+        { emailAddress: { eq: value } },
+        input.password
+      ),
+      resolveCallerSession(internals, input)
+    ])
+    if (!checked) throw new AuthApiError("userNotFound")
+    if (!checked.correct) {
+      internals.log.info("signinPasswordVerificationFailed", {
+        userId: checked.userId
+      })
+      throw new AuthApiError("incorrectPassword")
+    }
+    const user = await selectOne(internals, "users", {
+      id: { eq: checked.userId }
+    })
+    if (!user) throw new AuthApiError("userNotFound")
+    if (active?.user.type === "guest") {
+      await mergeGuestInto(internals, active.user, user)
+    }
+
+    const issued = await issueSession(internals, {
+      user,
+      headers,
+      amr: ["pwd"],
+      caller: active
+    })
+    internals.log.info("signedIn", {
+      userId: user.id,
+      authSessionId: issued.session.id
+    })
+    await notifySignedIn(internals, { ...issued, headers })
+
+    return {
+      data: {
+        user: issued.user,
+        token: issued.token,
+        ...(issued.sessionToken
+          ? { sessionToken: issued.sessionToken, multiUser: issued.multiUser }
+          : {})
+      },
+      headers: issued.headers
+    }
+  }
+})
+
+/** OpenAPI metadata for `POST /sign-in/set-password`. */
+export const setSignupPasswordDocs: EndpointDocs<SetSignupPasswordInput> = {
+  description:
+    "Creates the account for an address /sign-in/code verified, and signs in. A refused password leaves the sign-up open.",
+  tag: "Sign in",
+  auth: "none",
+  additionalFields: "nested",
+  body: {
+    type: "object",
+    properties: {
+      password: NEW_PASSWORD_SCHEMA,
+      signInSessionToken: FLOW_TOKEN_SCHEMA
+    },
+    required: ["password"]
+  },
+  responses: {
+    200: {
+      description: "Signed in to the new account.",
+      setsCookie: "refresh",
+      schema: "SignInResult"
+    },
+    400: {
+      description:
+        "`invalidPassword` for a password outside the rules; `weakPassword` for one found in a breach; `invalidField` for a missing one.",
+      schema: "AuthError"
+    },
+    401: {
+      description:
+        "`invalidCode`: the sign-up is missing, expired, cancelled or already used.",
+      schema: "AuthError"
+    },
+    403: {
+      description: "`emailAddressNotVerified`: verify the code first.",
+      schema: "AuthError"
+    },
+    409: {
+      description:
+        "`emailTaken`: an account was created for the address after this sign-up started.",
+      schema: "AuthError"
+    }
+  }
+}
+
+/** Set the sign-up's password. */
+export const setSignupPassword = defineEndpoint({
+  method: "POST",
+  path: "/sign-in/set-password",
+  requires: "password",
+  parse: async ({ request }): Promise<SetSignupPasswordInput> => {
+    const body = await readBody<SetSignupPasswordInput>(request, [
+      "password",
+      "signInSessionToken",
+      "additionalFields"
+    ])
+
+    return { ...body, headers: request.headers }
+  },
+  run: async (internals, input: SetSignupPasswordInput) => {
+    const headers = input.headers ?? new Headers()
+    const additionalFields = validateAdditionalFields(
+      internals.config.user.additionalFields,
+      input.additionalFields
+    )
+    const [flow, active] = await Promise.all([
+      validateFlowToken(
+        internals,
+        readFlowToken(internals, input, "signInSessionToken"),
+        ["signup"]
+      ),
+      resolveCallerSession(internals, input)
+    ])
+    const { emailAddress } = flow
+    if (!flow.emailAddressVerified || !emailAddress) {
+      throw new AuthApiError("emailAddressNotVerified")
+    }
+    const password = await createUserPassword(internals, input.password)
+    if (
+      await selectOne(internals, "users", {
+        emailAddress: { eq: emailAddress }
+      })
+    ) {
+      throw new AuthApiError("emailTaken")
+    }
+
+    const [claimed] = await internals.db.delete({
+      table: "verifications",
+      where: { id: { eq: flow.id }, emailAddressVerified: { eq: true } }
+    })
+    if (!claimed) throw new AuthApiError("invalidCode")
+    const identity = {
+      identifier: { kind: "emailAddress" as const, value: emailAddress },
+      additionalFields,
+      password
+    }
+    const signedUp =
+      active?.user.type === "guest"
+        ? await convertGuest(internals, active.user, identity)
+        : await findOrCreateUser(internals, identity)
+    if (!signedUp.created) throw new AuthApiError("emailTaken")
+
+    const issued = await issueSession(internals, {
+      user: signedUp.user,
+      headers,
+      amr: ["otp"],
+      caller: active
+    })
+    internals.log.info("signupCompleted", {
+      signupSessionId: flow.id,
+      emailAddress,
+      userId: issued.user.id,
+      authSessionId: issued.session.id
+    })
+
+    return {
+      data: {
+        user: issued.user,
+        token: issued.token,
+        ...(issued.sessionToken
+          ? { sessionToken: issued.sessionToken, multiUser: issued.multiUser }
+          : {})
+      },
+      headers: clearFlowTokens(
+        internals,
+        ["signInSessionToken"],
+        issued.headers
+      )
+    }
+  }
+})

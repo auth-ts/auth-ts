@@ -23,7 +23,12 @@ export interface SendCodeContext {
   /** The request's headers, e.g. `Host` for branding or `User-Agent`. */
   headers: Headers
   /** Why the code was sent, so each email can read differently. */
-  purpose: "signIn" | "identity" | "emailChange" | "phoneChange"
+  purpose:
+    | "signIn"
+    | "identity"
+    | "emailChange"
+    | "phoneChange"
+    | "passwordReset"
 }
 
 /** What every changed-identifier notification is told. */
@@ -78,6 +83,18 @@ export interface PasskeyNotificationContext {
   headers: Headers
 }
 
+/** What a password-updated notification is told. */
+export interface PasswordUpdatedNotificationContext {
+  /** The account's address. */
+  emailAddress: string
+  /** The user whose password changed. */
+  user: AuthUser
+  /** The locale this request resolved to. */
+  locale: string
+  /** The request's headers. */
+  headers: Headers
+}
+
 /** Email delivery. Setting it enables email sign-in. */
 export interface EmailOptions {
   /** Sends a verification code by email. */
@@ -99,6 +116,10 @@ export interface EmailOptions {
   /** Tells the account a passkey was deleted. */
   sendPasskeyDeletedNotification?(
     context: PasskeyNotificationContext
+  ): Promise<void> | void
+  /** Tells the account its password changed. */
+  sendPasswordUpdatedNotification?(
+    context: PasswordUpdatedNotificationContext
   ): Promise<void> | void
 }
 
@@ -249,6 +270,11 @@ export interface RateLimitOptions {
    */
   identitySends?: RateLimitBucket
   /**
+   * Password attempts per user, from anyone.
+   * @default { capacity: 5, refill: "1m" }
+   */
+  passwords?: RateLimitBucket
+  /**
    * Requests per client IP, across every endpoint.
    * @default { capacity: 100, refill: "1s" }
    */
@@ -278,6 +304,20 @@ export interface PasskeyOptions {
   relyingPartyId?: string
 }
 
+/** How passwords are hashed and checked. */
+export interface PasswordOptions {
+  /**
+   * log2 of scrypt's N. Raising it rehashes at sign-in.
+   * @default 12
+   */
+  cost?: number
+  /**
+   * Whether to accept a new password.
+   * @default Pwned Passwords range API
+   */
+  verifyPasswordStrength?(password: string): Promise<boolean> | boolean
+}
+
 /** Options accepted by `createAuth`. */
 export interface AuthOptions<
   S extends AdditionalFieldsSchema = AdditionalFieldsSchema
@@ -298,6 +338,11 @@ export interface AuthOptions<
    * @default false
    */
   guest?: boolean
+  /**
+   * Password sign-in, beside emailed codes. Needs `email`.
+   * @default false
+   */
+  password?: boolean | PasswordOptions
   /** GitHub and Google sign-in. */
   providers?: ProvidersOptions
   /**

@@ -77,6 +77,14 @@ export type AuthUser<
   S extends AdditionalFieldsSchema = AdditionalFieldsSchema
 > = CoreUserFields & AdditionalFields<S>
 
+/** The password columns on `users`. Never returned. */
+export interface UserPasswordFields {
+  /** `<cost>$<hex>`: log2 of scrypt's N, then the hash. */
+  passwordHash?: string | null
+  /** That hash's salt, as hex. */
+  passwordSalt?: string | null
+}
+
 /** A session row. The token is `id.secret`; only `sha256` of the secret is stored. */
 export interface AuthSession {
   /** Primary key, and the token's `sid` claim. */
@@ -91,7 +99,7 @@ export interface AuthSession {
   userAgent?: string | null
   /** The client IP at sign-in. */
   ipAddress?: string | null
-  /** Methods: `otp`, `sms`, `pop`, `fed` or `anonymous`. */
+  /** `otp`, `sms`, `pwd`, `pop`, `fed` or `anonymous`. */
   amr?: string[] | null
   /** When the session was last used, to the hour. */
   updatedAt: Date
@@ -109,6 +117,8 @@ export type VerifyingAction =
   | "session_revocation"
   | "passkey_registration"
   | "passkey_deletion"
+  | "password_update"
+  | "password_reset"
 
 /** One flow's session. The token is `id.secret`. */
 export interface AuthVerification {
@@ -134,7 +144,7 @@ export interface AuthVerification {
   verifyingActionId: string | null
   /** An address being added. */
   emailAddress: string | null
-  /** Reserved for password sign-up. */
+  /** Whether a password sign-up verified it. */
   emailAddressVerified: boolean
   /** A passkey sign-in's challenge, as base64url. */
   challenge: string | null
@@ -235,7 +245,7 @@ export type AuthTable = (typeof authTables)[number]
 export interface AuthTables<
   S extends AdditionalFieldsSchema = AdditionalFieldsSchema
 > {
-  users: AuthUser<S>
+  users: AuthUser<S> & UserPasswordFields
   sessions: AuthSession
   verifications: AuthVerification
   passkeys: AuthPasskey
@@ -373,7 +383,8 @@ export type AuthInsert<
 > = T extends "users"
   ? Stored<M, Omit<CoreUserFields, "id">> & {
       id?: string
-    } & AdditionalFieldsInput<S>
+    } & UserPasswordFields &
+      AdditionalFieldsInput<S>
   : Omit<AuthRow<M, S, T>, "id"> & { id?: string }
 
 /** {@link AuthDatabase.select}'s input as a union over the tables — see `defineAuthDatabase`. */

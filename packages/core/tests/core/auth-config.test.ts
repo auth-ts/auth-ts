@@ -177,6 +177,28 @@ describe("construction failures", () => {
     }
   })
 
+  it("rejects password without email", () => {
+    expect(() =>
+      createAuth({
+        ...baseOptions(),
+        email: undefined,
+        guest: true,
+        password: true
+      })
+    ).toThrow(/password needs email/)
+  })
+
+  it("rejects a password cost below the default, above 20 or fractional", () => {
+    for (const cost of [11, 21, 12.5, Number.NaN]) {
+      expect(() =>
+        createAuth({ ...baseOptions(), password: { cost } })
+      ).toThrow(/password\.cost must be an integer from 12 to 20/)
+    }
+    for (const password of [true, {}, { cost: 12 }, { cost: 20 }]) {
+      expect(() => createAuth({ ...baseOptions(), password })).not.toThrow()
+    }
+  })
+
   it("rejects a reserved key declared as an additional field", () => {
     for (const reserved of [
       "emailAddress",
@@ -185,7 +207,9 @@ describe("construction failures", () => {
       "name",
       "image",
       "primaryUserId",
-      "phoneNumber"
+      "phoneNumber",
+      "passwordHash",
+      "passwordSalt"
     ]) {
       expect(() =>
         createAuth({

@@ -20,6 +20,7 @@ export interface AuthClientConfig {
   sessionStorage?: SessionStorage
   webauthn?: WebauthnAdapter
   passkey: PasskeyOptions
+  password: boolean
   logLevel: LogLevel
   logger?: Logger
 }
@@ -63,6 +64,7 @@ export function resolveAuthClientConfig(
     passkey: options.passkey?.relyingPartyId
       ? { relyingPartyId: options.passkey.relyingPartyId }
       : {},
+    password: options.password ?? false,
     logLevel: options.logLevel ?? "error",
     ...(options.logger ? { logger: options.logger } : {})
   }

@@ -74,6 +74,71 @@ make a discoverable credential, and the assertion's origin MUST be the
 server's origin or one in `trustedOrigins`. The adapter is handed the client's
 `passkey.relyingPartyId` when one is set.
 
+## Passwords
+
+Passwords are off until `password` is set, and need `email`. `users` gains two
+nullable text columns, `passwordHash` and `passwordSalt`. Core never returns
+them.
+
+```ts
+createAuth({
+  database: authDatabase,
+  email: { sendCode: async ({ emailAddress, code, purpose }) => {} },
+  password: true
+})
+```
+
+```ts
+const authClient = createAuthClient({ password: true })
+```
+
+Without `password: true` on the client, `signInWithCode()` returns a sign-in and
+throws when the server asks for a password.
+
+```ts
+// Sign up: the code verifies the address.
+await authClient.sendSignInCode({ emailAddress })
+const result = await authClient.signInWithCode({ code })
+if ("passwordRequired" in result) {
+  await authClient.setSignupPassword({ password })
+}
+
+// Sign in.
+await authClient.signInWithPassword({ emailAddress, password })
+
+// Forgotten: `sendCode` is called with purpose "passwordReset".
+await authClient.startPasswordReset({ emailAddress })
+await authClient.verifyPasswordReset({ code })
+await authClient.setPasswordResetNewPassword({ newPassword })
+
+// Signed in, change it.
+await authClient.startPasswordUpdate()
+await authClient.verifyIdentityWithPassword({ password })
+await authClient.setPasswordUpdateNewPassword({ newPassword })
+```
+
+A password is 10 to 100 printable ASCII characters with no space at either end,
+and refused when the Pwned Passwords range API lists it. Only the first five
+characters of its SHA-1 hash leave the server. Setting a password fails when
+that API cannot be reached; pass `password.verifyPasswordStrength` to check
+another way.
+
+Passwords are hashed with scrypt at 4 MiB, which fits Cloudflare Workers free.
+`password.cost` raises it: 12 to 20, the base-2 logarithm of scrypt's N.
+`passwordHash` holds `<cost>$<hex>`, so each password is checked at the cost it
+was hashed with. After you raise the cost, a password is rehashed the next time
+it is entered correctly.
+
+`signInWithPassword()` throws `userNotFound` for an address with no account and
+`incorrectPassword` for a wrong password. `startPasswordReset()` throws
+`userNotFound` too.
+
+A known address still signs in by emailed code, and an account with no password
+gets its first one by a reset. `verifyIdentityWithPassword()` passes any
+identity check, as a code or a passkey does. A reset or an update leaves the
+account's other sessions signed in. `email.sendPasswordUpdatedNotification`
+tells the account when its password changes.
+
 Check your own four functions against the contract — point it at the database
 you actually use, since each check cleans up after itself:
 

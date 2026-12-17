@@ -262,6 +262,16 @@ async function verifyUpdate(
       table: "verifications",
       where: { userId: { eq: user.id }, verifyingAction: { eq: spec.signIn } }
     })
+    if (spec.kind === "emailAddress") {
+      await internals.db.delete({
+        table: "verifications",
+        where: {
+          userId: { eq: user.id },
+          verifyingAction: { eq: "password_reset" },
+          identityVerified: { eq: false }
+        }
+      })
+    }
   }
   await invalidateCodes()
   const updated = await updateUser(internals, user, {

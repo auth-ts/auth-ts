@@ -21,6 +21,11 @@ export interface AuthClientOptions {
   /** Match the server's `passkey` option. */
   passkey?: PasskeyOptions
   /**
+   * Set when the server has `password` on.
+   * @default false
+   */
+  password?: boolean
+  /**
    * Minimum level logged.
    * @default "error"
    */

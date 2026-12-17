@@ -26,10 +26,11 @@ export function generateHashingSalt() {
   return crypto.getRandomValues(new Uint8Array(32))
 }
 
-/** Hashes a code with scrypt. */
+/** Hashes a code or password with scrypt. */
 export async function hashCode(
   code: string,
-  salt: Uint8Array
+  salt: Uint8Array,
+  N = SCRYPT.N
 ): Promise<Uint8Array> {
   // Lazy, so Web Crypto-only runtimes still load
   const { scrypt } = await import("node:crypto")
@@ -46,7 +47,7 @@ export async function hashCode(
         textEncoder.encode(code),
         salt,
         32,
-        { ...SCRYPT, maxmem: 256 * SCRYPT.N * SCRYPT.r },
+        { ...SCRYPT, N, maxmem: 256 * N * SCRYPT.r },
         (error, key) => (error ? reject(error) : resolve(new Uint8Array(key)))
       )
     })

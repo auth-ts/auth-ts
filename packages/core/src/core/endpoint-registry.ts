@@ -5,6 +5,12 @@ import { connectProvider } from "../endpoints/identities/connect/$provider"
 import { getJwks } from "../endpoints/jwks"
 import { getOpenAPIDocument } from "../endpoints/openapi"
 import { getReference } from "../endpoints/reference"
+import {
+  cancelPasswordReset,
+  setPasswordResetNewPassword,
+  startPasswordReset,
+  verifyPasswordReset
+} from "../endpoints/reset-password"
 import { revokeSession } from "../endpoints/sessions/$id"
 import {
   cancelSessionRevocation,
@@ -18,6 +24,10 @@ import {
   signInWithPasskey,
   startPasskeySignIn
 } from "../endpoints/sign-in/passkey"
+import {
+  setSignupPassword,
+  signInWithPassword
+} from "../endpoints/sign-in/password"
 import { signInWithProvider } from "../endpoints/sign-in/provider/$provider"
 import { sendSignInCode } from "../endpoints/sign-in/send-code"
 import { signOut } from "../endpoints/sign-out"
@@ -51,11 +61,17 @@ import {
   startPasskeyRegistration
 } from "../endpoints/user/passkeys"
 import {
+  cancelPasswordUpdate,
+  setPasswordUpdateNewPassword,
+  startPasswordUpdate
+} from "../endpoints/user/update-password"
+import {
   cancelIdentityVerification,
   revokeIdentityCode,
   sendIdentityCode,
   verifyIdentity,
-  verifyIdentityWithPasskey
+  verifyIdentityWithPasskey,
+  verifyIdentityWithPassword
 } from "../endpoints/user/verify"
 import { listUsers } from "../endpoints/users"
 import { switchUser } from "../endpoints/users/switch"
@@ -79,6 +95,12 @@ export const endpointRegistry = {
   startPasskeySignIn,
   cancelPasskeySignIn,
   signInWithPasskey,
+  signInWithPassword,
+  setSignupPassword,
+  startPasswordReset,
+  cancelPasswordReset,
+  verifyPasswordReset,
+  setPasswordResetNewPassword,
   signOut,
   updateUser,
   startUserDeletion,
@@ -88,6 +110,7 @@ export const endpointRegistry = {
   revokeIdentityCode,
   verifyIdentity,
   verifyIdentityWithPasskey,
+  verifyIdentityWithPassword,
   cancelIdentityVerification,
   startEmailUpdate,
   cancelEmailUpdate,
@@ -110,6 +133,9 @@ export const endpointRegistry = {
   startPasskeyDeletion,
   cancelPasskeyDeletion,
   deletePasskey,
+  startPasswordUpdate,
+  cancelPasswordUpdate,
+  setPasswordUpdateNewPassword,
   listUsers,
   switchUser,
   signInAsGuest,

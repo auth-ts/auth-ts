@@ -11,7 +11,7 @@ import { AuthError } from "../lib/auth-error"
 import { decodeToken } from "../lib/decode-token"
 import { reviveUser } from "../lib/revive-user"
 import { runWebauthn } from "../lib/webauthn"
-import type { PasskeyPromptInput } from "./sign-in"
+import type { PasskeyPromptInput, SetNewPasswordInput } from "./sign-in"
 
 /** The flat body accepted by profile updates. */
 export type UpdateUserInput = {
@@ -245,6 +245,61 @@ export async function verifyIdentityWithPasskey(
   delete internals.passkeyVerificationChallenge
 
   return result as IdentityVerificationResult
+}
+
+/** The account's current password. */
+export interface VerifyIdentityWithPasswordInput {
+  password: string
+}
+
+/** `POST /user/verify/password`. */
+export async function verifyIdentityWithPassword(
+  internals: AuthClientInternals,
+  input: VerifyIdentityWithPasswordInput
+): Promise<IdentityVerificationResult> {
+  const result = await post(
+    internals,
+    "/user/verify/password",
+    "identityVerificationSessionToken",
+    input
+  )
+  delete internals.flowTokens.identityVerificationSessionToken
+  delete internals.passkeyVerificationChallenge
+
+  return result as IdentityVerificationResult
+}
+
+/** `POST /user/update-password/start`. */
+export async function startPasswordUpdate(
+  internals: AuthClientInternals
+): Promise<void> {
+  await start(internals, "/user/update-password/start")
+}
+
+/** `POST /user/update-password/cancel`. */
+export async function cancelPasswordUpdate(
+  internals: AuthClientInternals
+): Promise<void> {
+  await post(
+    internals,
+    "/user/update-password/cancel",
+    "passwordUpdateSessionToken"
+  )
+  delete internals.flowTokens.passwordUpdateSessionToken
+}
+
+/** `POST /user/update-password/set-new-password`. */
+export async function setPasswordUpdateNewPassword(
+  internals: AuthClientInternals,
+  input: SetNewPasswordInput
+): Promise<void> {
+  await post(
+    internals,
+    "/user/update-password/set-new-password",
+    "passwordUpdateSessionToken",
+    input
+  )
+  delete internals.flowTokens.passwordUpdateSessionToken
 }
 
 /** `POST /user/verify/cancel`. */

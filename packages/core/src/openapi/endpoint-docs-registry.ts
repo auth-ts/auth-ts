@@ -4,6 +4,12 @@ import { callbackProviderDocs } from "../endpoints/callback/$provider"
 import { getProviderTokenDocs } from "../endpoints/identities/$id/token"
 import { connectProviderDocs } from "../endpoints/identities/connect/$provider"
 import { getJwksDocs } from "../endpoints/jwks"
+import {
+  cancelPasswordResetDocs,
+  setPasswordResetNewPasswordDocs,
+  startPasswordResetDocs,
+  verifyPasswordResetDocs
+} from "../endpoints/reset-password"
 import { revokeSessionDocs } from "../endpoints/sessions/$id"
 import {
   cancelSessionRevocationDocs,
@@ -17,6 +23,10 @@ import {
   signInWithPasskeyDocs,
   startPasskeySignInDocs
 } from "../endpoints/sign-in/passkey"
+import {
+  setSignupPasswordDocs,
+  signInWithPasswordDocs
+} from "../endpoints/sign-in/password"
 import { signInWithProviderDocs } from "../endpoints/sign-in/provider/$provider"
 import { sendSignInCodeDocs } from "../endpoints/sign-in/send-code"
 import { signOutDocs } from "../endpoints/sign-out"
@@ -50,11 +60,17 @@ import {
   startPasskeyRegistrationDocs
 } from "../endpoints/user/passkeys"
 import {
+  cancelPasswordUpdateDocs,
+  setPasswordUpdateNewPasswordDocs,
+  startPasswordUpdateDocs
+} from "../endpoints/user/update-password"
+import {
   cancelIdentityVerificationDocs,
   revokeIdentityCodeDocs,
   sendIdentityCodeDocs,
   verifyIdentityDocs,
-  verifyIdentityWithPasskeyDocs
+  verifyIdentityWithPasskeyDocs,
+  verifyIdentityWithPasswordDocs
 } from "../endpoints/user/verify"
 import { listUsersDocs } from "../endpoints/users"
 import { switchUserDocs } from "../endpoints/users/switch"
@@ -97,6 +113,12 @@ export const endpointDocs: {
   startPasskeySignIn: startPasskeySignInDocs,
   cancelPasskeySignIn: cancelPasskeySignInDocs,
   signInWithPasskey: signInWithPasskeyDocs,
+  signInWithPassword: signInWithPasswordDocs,
+  setSignupPassword: setSignupPasswordDocs,
+  startPasswordReset: startPasswordResetDocs,
+  cancelPasswordReset: cancelPasswordResetDocs,
+  verifyPasswordReset: verifyPasswordResetDocs,
+  setPasswordResetNewPassword: setPasswordResetNewPasswordDocs,
   signOut: signOutDocs,
   updateUser: updateUserDocs,
   startUserDeletion: startUserDeletionDocs,
@@ -106,6 +128,7 @@ export const endpointDocs: {
   revokeIdentityCode: revokeIdentityCodeDocs,
   verifyIdentity: verifyIdentityDocs,
   verifyIdentityWithPasskey: verifyIdentityWithPasskeyDocs,
+  verifyIdentityWithPassword: verifyIdentityWithPasswordDocs,
   cancelIdentityVerification: cancelIdentityVerificationDocs,
   startEmailUpdate: startEmailUpdateDocs,
   cancelEmailUpdate: cancelEmailUpdateDocs,
@@ -128,6 +151,9 @@ export const endpointDocs: {
   startPasskeyDeletion: startPasskeyDeletionDocs,
   cancelPasskeyDeletion: cancelPasskeyDeletionDocs,
   deletePasskey: deletePasskeyDocs,
+  startPasswordUpdate: startPasswordUpdateDocs,
+  cancelPasswordUpdate: cancelPasswordUpdateDocs,
+  setPasswordUpdateNewPassword: setPasswordUpdateNewPasswordDocs,
   listUsers: listUsersDocs,
   switchUser: switchUserDocs,
   signInAsGuest: signInAsGuestDocs,
@@ -157,6 +183,12 @@ export const summaries: { [Name in keyof EndpointRegistry]: string } = {
   startPasskeySignIn: "Start a passkey sign in",
   cancelPasskeySignIn: "Cancel a passkey sign in",
   signInWithPasskey: "Sign in with a passkey",
+  signInWithPassword: "Sign in with a password",
+  setSignupPassword: "Set the sign-up's password",
+  startPasswordReset: "Start a password reset",
+  cancelPasswordReset: "Cancel a password reset",
+  verifyPasswordReset: "Verify a password reset",
+  setPasswordResetNewPassword: "Set the reset's new password",
   signOut: "Sign out",
   updateUser: "Update the current user",
   startUserDeletion: "Start deleting the current user",
@@ -166,6 +198,7 @@ export const summaries: { [Name in keyof EndpointRegistry]: string } = {
   revokeIdentityCode: "Revoke an identity code",
   verifyIdentity: "Verify identity",
   verifyIdentityWithPasskey: "Verify identity with a passkey",
+  verifyIdentityWithPassword: "Verify identity with a password",
   cancelIdentityVerification: "Cancel an identity verification",
   startEmailUpdate: "Start an email update",
   cancelEmailUpdate: "Cancel an email update",
@@ -188,6 +221,9 @@ export const summaries: { [Name in keyof EndpointRegistry]: string } = {
   startPasskeyDeletion: "Start deleting a passkey",
   cancelPasskeyDeletion: "Cancel deleting a passkey",
   deletePasskey: "Delete a passkey",
+  startPasswordUpdate: "Start a password update",
+  cancelPasswordUpdate: "Cancel a password update",
+  setPasswordUpdateNewPassword: "Set the update's new password",
   listUsers: "List the signed in users",
   switchUser: "Switch to another signed in user",
   signInAsGuest: "Sign in as a guest",

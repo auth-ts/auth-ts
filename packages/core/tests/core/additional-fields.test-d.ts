@@ -7,7 +7,8 @@ import type {
   AuthRow,
   AuthSession,
   AuthUser,
-  AuthWhere
+  AuthWhere,
+  UserPasswordFields
 } from "../../src/core/auth-database"
 import type { WithUserFields } from "../../src/core/create-auth"
 import { createAuth } from "../../src/core/create-auth"
@@ -57,7 +58,7 @@ describe("AuthUser carries the declared fields", () => {
       string | undefined
     >()
     expectTypeOf<AuthRow<"date", Declared, "users">>().toEqualTypeOf<
-      AuthUser<Declared>
+      AuthUser<Declared> & UserPasswordFields
     >()
   })
 

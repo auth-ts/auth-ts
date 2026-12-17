@@ -1,5 +1,6 @@
 import type { AuthUser } from "../../core/auth-database"
 import { AuthApiError } from "../../http/auth-api-error"
+import type { EndpointResult } from "../../http/define-endpoint"
 import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
 import { validateAdditionalFields } from "../../http/validate-additional-fields"
@@ -30,10 +31,25 @@ export interface SignInWithCodeInput {
   headers?: Headers
 }
 
+/** Told to set the sign-up's password. */
+export interface PasswordRequiredResult {
+  passwordRequired: true
+}
+
+/** What `POST /sign-in/code` answers. */
+export type SignInWithCodeResult =
+  | PasswordRequiredResult
+  | {
+      user: AuthUser
+      token: string
+      sessionToken?: string
+      multiUser?: boolean
+    }
+
 /** OpenAPI metadata for `POST /sign-in/code`. */
 export const signInWithCodeDocs: EndpointDocs<SignInWithCodeInput> = {
   description:
-    "Signs in, creating the account when the address is new. A rejected body does not use up the code.",
+    "Signs in, creating the account when the address is new. With `password` on, a new email address is verified instead, and /sign-in/set-password creates the account. A rejected body does not use up the code.",
   tag: "Sign in",
   auth: "none",
   additionalFields: "nested",
@@ -47,9 +63,19 @@ export const signInWithCodeDocs: EndpointDocs<SignInWithCodeInput> = {
   },
   responses: {
     200: {
-      description: "Signed in.",
+      description:
+        "Signed in, or `passwordRequired` when the new account needs its password set.",
       setsCookie: "refresh",
-      schema: "SignInResult"
+      schema: {
+        oneOf: [
+          "SignInResult",
+          {
+            type: "object",
+            properties: { passwordRequired: { type: "boolean" } },
+            required: ["passwordRequired"]
+          }
+        ]
+      }
     },
     400: "InvalidField",
     401: {
@@ -59,7 +85,7 @@ export const signInWithCodeDocs: EndpointDocs<SignInWithCodeInput> = {
     },
     409: {
       description:
-        "`emailTaken` or `phoneNumberTaken`: an account was created for the address after this attempt started. Start again.",
+        "`emailTaken` or `phoneNumberTaken`: an account was created for the address after this attempt started. Start again. `emailAddressAlreadyVerified`: set the password.",
       schema: "AuthError"
     },
     429: "RateLimited"
@@ -92,7 +118,10 @@ export const signInWithCode = defineEndpoint({
 
     return { ...body, headers: request.headers }
   },
-  run: async (internals, input: SignInWithCodeInput) => {
+  run: async (
+    internals,
+    input: SignInWithCodeInput
+  ): Promise<EndpointResult<SignInWithCodeResult>> => {
     const headers = input.headers ?? new Headers()
     const code = requireCode(input.code)
     const additionalFields = validateAdditionalFields(
@@ -119,7 +148,10 @@ export const signInWithCode = defineEndpoint({
       [`${name}SessionId`]: flow.id,
       ...(flow.userId ? { userId: flow.userId } : { [kind]: address })
     }
-    await verifyCode(
+    if (flow.emailAddressVerified) {
+      throw new AuthApiError("emailAddressAlreadyVerified")
+    }
+    const checkedCode = await verifyCode(
       internals,
       flow,
       code,
@@ -127,6 +159,26 @@ export const signInWithCode = defineEndpoint({
       EVENTS[kind][flow.userId ? "signInFailed" : "signupFailed"],
       tags
     )
+
+    if (
+      internals.config.password.enabled &&
+      !flow.userId &&
+      kind === "emailAddress"
+    ) {
+      const [verified] = await internals.db.update({
+        table: "verifications",
+        where: {
+          id: { eq: flow.id },
+          emailAddressVerified: { eq: false },
+          ...checkedCode
+        },
+        values: { emailAddressVerified: true }
+      })
+      if (!verified) throw new AuthApiError("invalidCode")
+      internals.log.info(EVENTS[kind].signupVerified, tags)
+
+      return { data: { passwordRequired: true } }
+    }
 
     const [claimed] = await internals.db.delete({
       table: "verifications",

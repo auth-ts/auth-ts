@@ -26,7 +26,8 @@ export type {
   SignOutScope,
   StartPasskeyDeletionInput,
   UpdateUserInput,
-  VerifyCodeInput
+  VerifyCodeInput,
+  VerifyIdentityWithPasswordInput
 } from "./client/methods/account"
 export type { GetTokenOptions, RefreshToken } from "./client/methods/get-token"
 export type {
@@ -37,12 +38,18 @@ export type { OAuthNavigationInput } from "./client/methods/oauth"
 export type {
   PasskeyPromptInput,
   SendSignInCodeInput,
+  SetNewPasswordInput,
+  SetSignupPasswordInput,
   SignInAsGuestInput,
   SignInResult,
   SignInWithCodeInput,
-  SignInWithPasskeyInput
+  SignInWithPasskeyInput,
+  SignInWithPasswordInput,
+  StartPasswordResetInput,
+  VerifyPasswordResetInput
 } from "./client/methods/sign-in"
 export type { AuthUser } from "./core/auth-database"
+export type { PasswordRequiredResult } from "./endpoints/sign-in/code"
 export type { TokenResult } from "./endpoints/token"
 export type {
   Passkey,

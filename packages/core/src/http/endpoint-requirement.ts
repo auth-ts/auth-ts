@@ -8,6 +8,7 @@ import type { AuthConfig } from "../core/auth-config"
  */
 export type EndpointRequirement =
   | "guest"
+  | "password"
   | "multiUser"
   | "providers"
   | "jwks"
@@ -20,6 +21,7 @@ export function requirementMet(
   requirement: EndpointRequirement
 ) {
   if (requirement === "guest") return config.guest
+  if (requirement === "password") return config.password.enabled
   if (requirement === "multiUser") return config.multiUser
   if (requirement === "providers")
     return Object.keys(config.providers).length > 0

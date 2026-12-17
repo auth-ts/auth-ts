@@ -1,4 +1,5 @@
 import type { AuthUser } from "../../core/auth-database"
+import type { PasswordRequiredResult } from "../../endpoints/sign-in/code"
 import type { PasskeySignInAttempt } from "../../endpoints/sign-in/passkey"
 import type { FlowTokens } from "../../verification-code/flow"
 import type { AuthClientInternals } from "../core/auth-client-internals"
@@ -25,6 +26,37 @@ export interface SignInResult {
   user: AuthUser
   /** The access token for the new session, already stored by the client. */
   token: string
+}
+
+/** An email address and its password. */
+export interface SignInWithPasswordInput {
+  emailAddress: string
+  password: string
+}
+
+/** The new account's password. */
+export interface SetSignupPasswordInput {
+  /** 10 to 100 printable ASCII characters. */
+  password: string
+  /** Applied to the new account. */
+  additionalFields?: Record<string, string | number | boolean>
+}
+
+/** The address whose password to reset. */
+export interface StartPasswordResetInput {
+  emailAddress: string
+}
+
+/** The emailed reset code. */
+export interface VerifyPasswordResetInput {
+  /** The code the user entered. */
+  code: string
+}
+
+/** The password to set. */
+export interface SetNewPasswordInput {
+  /** 10 to 100 printable ASCII characters. */
+  newPassword: string
 }
 
 /** `POST /sign-in/send-code`. */
@@ -60,18 +92,103 @@ export async function cancelSignIn(
 export async function signInWithCode(
   internals: AuthClientInternals,
   input: SignInWithCodeInput
-): Promise<SignInResult> {
-  if (internals.sessionStore && (await internals.sessionStore.read()).active) {
-    try {
-      await internals.requireToken()
-    } catch (error) {
-      if (!(error instanceof AuthError && error.code === "unauthenticated"))
-        throw error
+): Promise<SignInResult | PasswordRequiredResult> {
+  await refreshActiveToken(internals)
+  const generation = internals.tokenStore.invalidate()
+  const result = await internals.fetchJson<
+    SignInResponse | PasswordRequiredResult
+  >({
+    method: "POST",
+    path: "/sign-in/code",
+    body: {
+      ...input,
+      signInSessionToken: internals.flowTokens.signInSessionToken
     }
+  })
+  if ("passwordRequired" in result) {
+    if (!internals.config.password) {
+      throw new Error(
+        "The server has passwords on: pass `password: true` to createAuthClient."
+      )
+    }
+    return result
   }
-  return completeSignIn(internals, "/sign-in/code", {
+
+  return storeSignIn(internals, generation, result)
+}
+
+/** `POST /sign-in/password`; stores the token it returns. */
+export async function signInWithPassword(
+  internals: AuthClientInternals,
+  input: SignInWithPasswordInput
+): Promise<SignInResult> {
+  await refreshActiveToken(internals)
+  return completeSignIn(internals, "/sign-in/password", input)
+}
+
+/** `POST /sign-in/set-password`; stores the token it returns. */
+export async function setSignupPassword(
+  internals: AuthClientInternals,
+  input: SetSignupPasswordInput
+): Promise<SignInResult> {
+  await refreshActiveToken(internals)
+  return completeSignIn(internals, "/sign-in/set-password", {
     ...input,
     signInSessionToken: internals.flowTokens.signInSessionToken
+  })
+}
+
+/** `POST /reset-password/start`. */
+export async function startPasswordReset(
+  internals: AuthClientInternals,
+  input: StartPasswordResetInput
+): Promise<void> {
+  const generation = internals.tokenStore.generation()
+  const tokens = await internals.fetchJson<FlowTokens>({
+    method: "POST",
+    path: "/reset-password/start",
+    body: input
+  })
+
+  if (internals.tokenStore.generation() === generation)
+    Object.assign(internals.flowTokens, tokens)
+}
+
+/** `POST /reset-password/cancel`. */
+export async function cancelPasswordReset(
+  internals: AuthClientInternals
+): Promise<void> {
+  const { passwordResetSessionToken } = internals.flowTokens
+  await internals.fetchJson({
+    method: "POST",
+    path: "/reset-password/cancel",
+    body: { passwordResetSessionToken }
+  })
+  delete internals.flowTokens.passwordResetSessionToken
+}
+
+/** `POST /reset-password/verify`. */
+export async function verifyPasswordReset(
+  internals: AuthClientInternals,
+  input: VerifyPasswordResetInput
+): Promise<void> {
+  const { passwordResetSessionToken } = internals.flowTokens
+  await internals.fetchJson({
+    method: "POST",
+    path: "/reset-password/verify",
+    body: { ...input, passwordResetSessionToken }
+  })
+}
+
+/** `POST /reset-password/set-new-password`; stores the token it returns. */
+export async function setPasswordResetNewPassword(
+  internals: AuthClientInternals,
+  input: SetNewPasswordInput
+): Promise<SignInResult> {
+  await refreshActiveToken(internals)
+  return completeSignIn(internals, "/reset-password/set-new-password", {
+    ...input,
+    passwordResetSessionToken: internals.flowTokens.passwordResetSessionToken
   })
 }
 
@@ -144,14 +261,7 @@ export async function signInWithPasskey(
       ? attempt.createdAt + PASSKEY_SIGN_IN_LIFETIME - Date.now()
       : undefined
   )
-  if (internals.sessionStore && (await internals.sessionStore.read()).active) {
-    try {
-      await internals.requireToken()
-    } catch (error) {
-      if (!(error instanceof AuthError && error.code === "unauthenticated"))
-        throw error
-    }
-  }
+  await refreshActiveToken(internals)
 
   try {
     const result = await completeSignIn(internals, "/sign-in/passkey", {
@@ -189,15 +299,44 @@ export async function signInAsGuest(
   return completeSignIn(internals, "/sign-in/guest", input)
 }
 
+type SignInResponse = SignInResult & {
+  sessionToken?: string
+  multiUser?: boolean
+}
+
+async function refreshActiveToken(internals: AuthClientInternals) {
+  if (internals.sessionStore && (await internals.sessionStore.read()).active) {
+    try {
+      await internals.requireToken()
+    } catch (error) {
+      if (!(error instanceof AuthError && error.code === "unauthenticated"))
+        throw error
+    }
+  }
+}
+
 async function completeSignIn(
   internals: AuthClientInternals,
   path: string,
   body: unknown
 ): Promise<SignInResult> {
   const generation = internals.tokenStore.invalidate()
-  const result = await internals.fetchJson<
-    SignInResult & { sessionToken?: string; multiUser?: boolean }
-  >({ method: "POST", path: `${path}`, body })
+  return storeSignIn(
+    internals,
+    generation,
+    await internals.fetchJson<SignInResponse>({
+      method: "POST",
+      path: `${path}`,
+      body
+    })
+  )
+}
+
+async function storeSignIn(
+  internals: AuthClientInternals,
+  generation: number,
+  result: SignInResponse
+): Promise<SignInResult> {
   const user = reviveUser(result.user)
   if (internals.tokenStore.generation() !== generation) {
     if (result.sessionToken)

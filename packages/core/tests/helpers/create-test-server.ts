@@ -2,6 +2,7 @@ import type {
   AuthOptions,
   EmailChangedNotificationContext,
   PasskeyNotificationContext,
+  PasswordUpdatedNotificationContext,
   SignedInNotificationContext
 } from "../../src/core/auth-options"
 import type { Auth } from "../../src/core/create-auth"
@@ -21,7 +22,9 @@ const FLOW_COOKIES = [
   "auth-ts.account-deletion",
   "auth-ts.session-revocation",
   "auth-ts.passkey-registration",
-  "auth-ts.passkey-deletion"
+  "auth-ts.passkey-deletion",
+  "auth-ts.password-update",
+  "auth-ts.password-reset"
 ]
 
 /** A real server wired to in-memory storage, with sends and logs captured. */
@@ -34,6 +37,7 @@ export interface TestServer {
   sentPasskeyChanges: Array<
     PasskeyNotificationContext & { change: "registered" | "deleted" }
   >
+  sentPasswordUpdates: PasswordUpdatedNotificationContext[]
   logCalls: Array<{
     level: string
     message: string
@@ -71,6 +75,7 @@ export async function createTestServer(
   const sentNotifications: SignedInNotificationContext[] = []
   const sentEmailChanges: EmailChangedNotificationContext[] = []
   const sentPasskeyChanges: TestServer["sentPasskeyChanges"] = []
+  const sentPasswordUpdates: PasswordUpdatedNotificationContext[] = []
   const logCalls: TestServer["logCalls"] = []
 
   const auth = createAuth({
@@ -98,6 +103,9 @@ export async function createTestServer(
       },
       sendPasskeyDeletedNotification: (context) => {
         sentPasskeyChanges.push({ ...context, change: "deleted" })
+      },
+      sendPasswordUpdatedNotification: (context) => {
+        sentPasswordUpdates.push(context)
       }
     },
     jwt: { privateKey: privateKeyPem },
@@ -136,6 +144,7 @@ export async function createTestServer(
     sentNotifications,
     sentEmailChanges,
     sentPasskeyChanges,
+    sentPasswordUpdates,
     logCalls
   }
 }

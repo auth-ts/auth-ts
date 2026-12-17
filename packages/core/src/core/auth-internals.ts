@@ -12,7 +12,11 @@ import { createLogger } from "../lib/logger"
 import { shouldUseSecureCookies } from "../lib/serialize-cookie"
 import type { AuthConfig } from "./auth-config"
 import { MISSING_SECRET } from "./auth-config"
-import type { AuthDatabase } from "./auth-database"
+import type {
+  AuthDatabase,
+  AuthTable,
+  UserPasswordFields
+} from "./auth-database"
 
 /** Key material, imported once on first use. */
 export interface KeyMaterial extends SigningKeyMaterial {
@@ -54,6 +58,15 @@ export interface AuthInternals {
   encryptionKey(): Promise<CryptoKey>
 }
 
+// Password columns MUST NOT leave core
+function hidePasswordColumns<Row>(table: AuthTable, row: Row) {
+  if (table !== "users" || !row) return row
+  const { passwordHash, passwordSalt, ...user } = row as Row &
+    UserPasswordFields
+
+  return user as Row
+}
+
 /** Builds the internals struct from the resolved configuration. */
 export function createAuthInternals(config: AuthConfig): AuthInternals {
   const log = createLogger(config.logLevel, config.logger)
@@ -79,7 +92,22 @@ export function createAuthInternals(config: AuthConfig): AuthInternals {
 
   return {
     config,
-    db: config.db,
+    db: {
+      select: async (input) =>
+        (await config.db.select(input)).map((row) =>
+          hidePasswordColumns(input.table, row)
+        ),
+      insert: async (input) =>
+        hidePasswordColumns(input.table, await config.db.insert(input)),
+      update: async (input) =>
+        (await config.db.update(input)).map((row) =>
+          hidePasswordColumns(input.table, row)
+        ),
+      delete: async (input) =>
+        (await config.db.delete(input)).map((row) =>
+          hidePasswordColumns(input.table, row)
+        )
+    },
     log,
     secureCookies: shouldUseSecureCookies(config.baseURL),
     keys: loadKeys,

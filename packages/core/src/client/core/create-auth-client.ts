@@ -1,5 +1,6 @@
 import type { AuthUser } from "../../core/auth-database"
 import type { ProviderTokenResult } from "../../endpoints/identities/$id/token"
+import type { PasswordRequiredResult } from "../../endpoints/sign-in/code"
 import type {
   Passkey,
   PasskeyNameSuggestion
@@ -16,13 +17,15 @@ import type {
   SignOutInput,
   StartPasskeyDeletionInput,
   UpdateUserInput,
-  VerifyCodeInput
+  VerifyCodeInput,
+  VerifyIdentityWithPasswordInput
 } from "../methods/account"
 import {
   cancelEmailUpdate,
   cancelIdentityVerification,
   cancelPasskeyDeletion,
   cancelPasskeyRegistration,
+  cancelPasswordUpdate,
   cancelPhoneUpdate,
   cancelSessionRevocation,
   cancelUserDeletion,
@@ -38,10 +41,12 @@ import {
   setNewPhoneNumber,
   setPasskeyName,
   setPasskeyWebauthnCredential,
+  setPasswordUpdateNewPassword,
   signOut,
   startEmailUpdate,
   startPasskeyDeletion,
   startPasskeyRegistration,
+  startPasswordUpdate,
   startPhoneUpdate,
   startSessionRevocation,
   startUserDeletion,
@@ -49,6 +54,7 @@ import {
   verifyEmailUpdate,
   verifyIdentity,
   verifyIdentityWithPasskey,
+  verifyIdentityWithPassword,
   verifyPhoneUpdate
 } from "../methods/account"
 import type { GetTokenOptions, RefreshToken } from "../methods/get-token"
@@ -67,25 +73,36 @@ import { connectProvider, signInWithProvider } from "../methods/oauth"
 import type {
   PasskeyPromptInput,
   SendSignInCodeInput,
+  SetNewPasswordInput,
+  SetSignupPasswordInput,
   SignInAsGuestInput,
   SignInResult,
   SignInWithCodeInput,
-  SignInWithPasskeyInput
+  SignInWithPasskeyInput,
+  SignInWithPasswordInput,
+  StartPasswordResetInput,
+  VerifyPasswordResetInput
 } from "../methods/sign-in"
 import {
   cancelPasskeySignIn,
+  cancelPasswordReset,
   cancelSignIn,
   sendSignInCode,
+  setPasswordResetNewPassword,
+  setSignupPassword,
   signInAsGuest,
   signInWithCode,
   signInWithPasskey,
-  startPasskeySignIn
+  signInWithPassword,
+  startPasskeySignIn,
+  startPasswordReset,
+  verifyPasswordReset
 } from "../methods/sign-in"
 import { createAuthClientInternals } from "./auth-client-internals"
 import type { AuthClientOptions } from "./auth-client-options"
 
 /** Browser and native clients share JWT authentication. */
-export interface AuthClient {
+export interface AuthClient<Password extends boolean = false> {
   /** A valid access token, refreshed when needed, or `null` when signed out. */
   getToken: (options?: GetTokenOptions) => Promise<string | null>
   /** Fetches a new token and its user now, or `null` when signed out. */
@@ -95,7 +112,25 @@ export interface AuthClient {
   /** Cancels the sign-in `sendSignInCode` started. */
   cancelSignIn: () => Promise<void>
   /** Verifies a code and signs in, creating the account if new. */
-  signInWithCode: (input: SignInWithCodeInput) => Promise<SignInResult>
+  signInWithCode: (
+    input: SignInWithCodeInput
+  ) => Promise<
+    Password extends true ? SignInResult | PasswordRequiredResult : SignInResult
+  >
+  /** Signs in with an address and password. */
+  signInWithPassword: (input: SignInWithPasswordInput) => Promise<SignInResult>
+  /** Sets the sign-up's password, creating the account. */
+  setSignupPassword: (input: SetSignupPasswordInput) => Promise<SignInResult>
+  /** Starts a password reset, emailing a code. */
+  startPasswordReset: (input: StartPasswordResetInput) => Promise<void>
+  /** Cancels the password reset. */
+  cancelPasswordReset: () => Promise<void>
+  /** Verifies the reset's emailed code. */
+  verifyPasswordReset: (input: VerifyPasswordResetInput) => Promise<void>
+  /** Sets the new password and signs in. */
+  setPasswordResetNewPassword: (
+    input: SetNewPasswordInput
+  ) => Promise<SignInResult>
   /** Signs in as a guest. Needs `guest: true` on the server. */
   signInAsGuest: (input?: SignInAsGuestInput) => Promise<SignInResult>
   /** Fetches the passkey challenge early. Optional. */
@@ -145,6 +180,10 @@ export interface AuthClient {
   verifyIdentityWithPasskey: (
     input?: PasskeyPromptInput
   ) => Promise<IdentityVerificationResult>
+  /** Verifies the action with the current password. */
+  verifyIdentityWithPassword: (
+    input: VerifyIdentityWithPasswordInput
+  ) => Promise<IdentityVerificationResult>
   /** Cancels the identity check and its action. */
   cancelIdentityVerification: () => Promise<IdentityVerificationResult>
   /** The user's passkeys, oldest first. */
@@ -165,6 +204,12 @@ export interface AuthClient {
   cancelPasskeyDeletion: () => Promise<void>
   /** Deletes the passkey, once verified. */
   deletePasskey: (input: DeletePasskeyInput) => Promise<void>
+  /** Starts changing the password. Needs `password`. */
+  startPasswordUpdate: () => Promise<void>
+  /** Cancels a verified password update. */
+  cancelPasswordUpdate: () => Promise<void>
+  /** Sets the new password, once verified. */
+  setPasswordUpdateNewPassword: (input: SetNewPasswordInput) => Promise<void>
   /** Starts changing the email address. */
   startEmailUpdate: () => Promise<void>
   /** Cancels a verified email update. */
@@ -205,7 +250,13 @@ export interface AuthClient {
  * session resolves to `null`, a valid cookie with wiped storage signs the user
  * back in, and a signed-out visitor makes exactly one request.
  */
-export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
+export function createAuthClient<Password extends boolean = false>(
+  options?: AuthClientOptions & { password?: Password }
+): AuthClient<Password>
+/** A conditional return type needs this overload. */
+export function createAuthClient(
+  options: AuthClientOptions = {}
+): AuthClient<boolean> {
   const internals = createAuthClientInternals(options)
 
   const { getToken, requireToken, refresh } = createGetToken(internals)
@@ -217,6 +268,13 @@ export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
     sendSignInCode: (input) => sendSignInCode(internals, input),
     cancelSignIn: () => cancelSignIn(internals),
     signInWithCode: (input) => signInWithCode(internals, input),
+    signInWithPassword: (input) => signInWithPassword(internals, input),
+    setSignupPassword: (input) => setSignupPassword(internals, input),
+    startPasswordReset: (input) => startPasswordReset(internals, input),
+    cancelPasswordReset: () => cancelPasswordReset(internals),
+    verifyPasswordReset: (input) => verifyPasswordReset(internals, input),
+    setPasswordResetNewPassword: (input) =>
+      setPasswordResetNewPassword(internals, input),
     signInAsGuest: (input) => signInAsGuest(internals, input),
     startPasskeySignIn: () => startPasskeySignIn(internals),
     cancelPasskeySignIn: () => cancelPasskeySignIn(internals),
@@ -238,6 +296,8 @@ export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
     verifyIdentity: (input) => verifyIdentity(internals, input),
     verifyIdentityWithPasskey: (input) =>
       verifyIdentityWithPasskey(internals, input),
+    verifyIdentityWithPassword: (input) =>
+      verifyIdentityWithPassword(internals, input),
     cancelIdentityVerification: () => cancelIdentityVerification(internals),
     listPasskeys: () => listPasskeys(internals),
     startPasskeyRegistration: () => startPasskeyRegistration(internals),
@@ -248,6 +308,10 @@ export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
     startPasskeyDeletion: (input) => startPasskeyDeletion(internals, input),
     cancelPasskeyDeletion: () => cancelPasskeyDeletion(internals),
     deletePasskey: (input) => deletePasskey(internals, input),
+    startPasswordUpdate: () => startPasswordUpdate(internals),
+    cancelPasswordUpdate: () => cancelPasswordUpdate(internals),
+    setPasswordUpdateNewPassword: (input) =>
+      setPasswordUpdateNewPassword(internals, input),
     startEmailUpdate: () => startEmailUpdate(internals),
     cancelEmailUpdate: () => cancelEmailUpdate(internals),
     setNewEmailAddress: (input) => setNewEmailAddress(internals, input),

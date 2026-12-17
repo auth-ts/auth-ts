@@ -1,4 +1,4 @@
-import type { AuthUser } from "../core/auth-database"
+import type { AuthUser, UserPasswordFields } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
 import type { AdditionalFieldValues } from "../http/validate-additional-fields"
 import { insertRow } from "../lib/insert-row"
@@ -18,6 +18,8 @@ export interface FindOrCreateUserInput {
   image?: string
   /** Validated sign-up fields. Applied on create only — see below. */
   additionalFields?: AdditionalFieldValues
+  /** A new account's password columns. */
+  password?: Required<UserPasswordFields>
 }
 
 /**
@@ -41,7 +43,7 @@ export async function findOrCreateUser(
   internals: AuthInternals,
   input: FindOrCreateUserInput
 ): Promise<{ user: AuthUser; created: boolean }> {
-  const { identifier, name, image, additionalFields } = input
+  const { identifier, name, image, additionalFields, password } = input
 
   const find = () =>
     selectOne(internals, "users", {
@@ -67,6 +69,7 @@ export async function findOrCreateUser(
       [identifier.kind]: identifier.value,
       ...(name === undefined ? {} : { name }),
       ...(image === undefined ? {} : { image }),
+      ...password,
       type: "user"
     })
 

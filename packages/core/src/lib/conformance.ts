@@ -513,6 +513,54 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
     }
   },
   {
+    name: "users stores passwordHash and passwordSalt, and updates them",
+    run: (db) =>
+      withUser(
+        db,
+        async (user) => {
+          const stored = async () =>
+            (
+              await db.select({
+                table: "users",
+                where: { id: { eq: user.id } },
+                limit: 1,
+                orderBy: { id: "asc" }
+              })
+            )[0]
+
+          expect(
+            user.passwordHash === "hash" && user.passwordSalt === "salt",
+            "insert did not return users.passwordHash and users.passwordSalt. Both are nullable text columns; password sign-up writes them with the row."
+          )
+          expect(
+            (await stored())?.passwordSalt === "salt",
+            "select did not return users.passwordSalt. A password is checked against the stored hash and salt, so without them no password ever matches."
+          )
+          await db.update({
+            table: "users",
+            where: { id: { eq: user.id } },
+            values: { passwordHash: "new hash", passwordSalt: "new salt" }
+          })
+          const updated = await stored()
+          expect(
+            updated?.passwordHash === "new hash" &&
+              updated.passwordSalt === "new salt",
+            "update did not write users.passwordHash and users.passwordSalt. A password reset would report success and leave the old password working."
+          )
+          const stale = await db.update({
+            table: "users",
+            where: { id: { eq: user.id }, passwordHash: { eq: "hash" } },
+            values: { passwordHash: "stale hash", passwordSalt: "stale salt" }
+          })
+          expect(
+            stale.length === 0 && (await stored())?.passwordHash === "new hash",
+            "update matched a users.passwordHash the row no longer holds. Raising password.cost rehashes a password only while its old hash is still stored; matching anyway would undo a password change made in between."
+          )
+        },
+        { passwordHash: "hash", passwordSalt: "salt" }
+      )
+  },
+  {
     name: "delete returns what it removed, and nothing when it matched nothing",
     async run(db) {
       const emailAddress = `${unique()}@example.test`

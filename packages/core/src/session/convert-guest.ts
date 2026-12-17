@@ -19,7 +19,7 @@ export async function convertGuest(
   guest: AuthUser,
   input: GuestIdentity
 ): Promise<GuestConversion> {
-  const { identifier, name, image, additionalFields } = input
+  const { identifier, name, image, additionalFields, password } = input
   const find = () =>
     selectOne(internals, "users", {
       [identifier.kind]: { eq: identifier.value }
@@ -39,6 +39,7 @@ export async function convertGuest(
       [identifier.kind]: identifier.value,
       name,
       image,
+      ...password,
       type: "user",
       updatedAt: new Date()
     }).filter(([, value]) => value !== undefined)
