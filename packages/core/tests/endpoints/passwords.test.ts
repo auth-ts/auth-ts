@@ -58,6 +58,41 @@ const stored = (server: TestServer, emailAddress = EMAIL) =>
     "stored user"
   )
 
+const storedPassword = (server: TestServer, emailAddress = EMAIL) =>
+  required(
+    server.db
+      .rows("identities")
+      .find(
+        (identity) =>
+          identity.provider === "password" &&
+          identity.userId === stored(server, emailAddress).id
+      ),
+    "stored password"
+  )
+
+const passwordRows = (server: TestServer) =>
+  server.db.rows("identities").filter(({ provider }) => provider === "password")
+
+async function insertUserWithPassword(
+  server: TestServer,
+  passwordHash: string,
+  passwordSalt: string | null
+) {
+  const user = await insertUser(server.db, { emailAddress: EMAIL })
+  await server.db.insert({
+    table: "identities",
+    values: {
+      userId: user.id,
+      provider: "password",
+      providerUserId: user.id,
+      passwordHash,
+      passwordSalt,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    }
+  })
+}
+
 async function verifySignup(server: TestServer, emailAddress = EMAIL) {
   await post(server, "/sign-in/send-code", { emailAddress })
   return post(server, "/sign-in/code", { code: lastCode(server) })
@@ -101,7 +136,7 @@ async function verifyWithPassword(
 }
 
 /** A store whose writes can fail, quoting their parameters. */
-function failing(table: "users") {
+function failing(table: "users" | "identities") {
   const db = createMemoryDatabase()
   const state = { down: false, secrets: [] as string[] }
   const fail = (input: { values: object; where?: object }) => {
@@ -169,8 +204,26 @@ describe("password sign-up", () => {
     expect(readRefreshCookie(response)?.value).toBeTruthy()
 
     const user = stored(server)
-    expect(user.passwordHash).toMatch(/^12\$[0-9a-f]{64}$/)
-    expect(user.passwordSalt).toMatch(/^[0-9a-f]{64}$/)
+    expect(Object.keys(user)).not.toContain("passwordHash")
+    expect(Object.keys(user)).not.toContain("passwordSalt")
+    expect(server.db.rows("identities")).toEqual([
+      {
+        id: expect.any(String),
+        userId: user.id,
+        provider: "password",
+        providerUserId: user.id,
+        label: null,
+        scope: null,
+        accessToken: null,
+        accessTokenExpiresAt: null,
+        refreshToken: null,
+        refreshTokenExpiresAt: null,
+        passwordHash: expect.stringMatching(/^12\$[0-9a-f]{64}$/),
+        passwordSalt: expect.stringMatching(/^[0-9a-f]{64}$/),
+        createdAt: expect.any(Date),
+        updatedAt: expect.any(Date)
+      }
+    ])
     expect(server.db.rows("verifications")).toHaveLength(0)
     expect(server.db.sessions()).toMatchObject([
       { userId: user.id, amr: ["otp"] }
@@ -264,10 +317,10 @@ describe("password sign-up", () => {
         await post(server, "/sign-in/set-password", { password: PASSWORD })
       )
     ).toEqual([409, "emailTaken"])
-    expect(stored(server).passwordHash).toBeUndefined()
+    expect(passwordRows(server)).toHaveLength(0)
   })
 
-  it("ends a verified sign-up whose address was taken, without hashing", async () => {
+  it("keeps a verified sign-up whose address was taken, without hashing", async () => {
     const verifyPasswordStrength = vi.fn(() => true)
     const server = await passwords({ password: { verifyPasswordStrength } })
     const first = await startBearerSignup(server)
@@ -288,18 +341,20 @@ describe("password sign-up", () => {
       409,
       "emailTaken"
     ])
-    expect(server.db.rows("verifications")).toHaveLength(0)
+    expect(verifyPasswordStrength).toHaveBeenCalledTimes(1)
+    expect(server.db.rows("verifications")).toHaveLength(1)
     expect(await errorOf(await setPassword(second, NEW_PASSWORD))).toEqual([
-      401,
-      "invalidCode"
+      409,
+      "emailTaken"
     ])
     expect(await errorOf(await setPassword(second, "short"))).toEqual([
-      401,
-      "invalidCode"
+      400,
+      "invalidPassword"
     ])
+    expect(server.db.rows("verifications")).toHaveLength(1)
     expect(hashCode).not.toHaveBeenCalled()
-    expect(verifyPasswordStrength).not.toHaveBeenCalled()
     expect(server.db.users()).toHaveLength(1)
+    expect(passwordRows(server)).toHaveLength(1)
     expect((await signIn(server)).status).toBe(200)
     expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
   })
@@ -322,7 +377,33 @@ describe("password sign-up", () => {
 
     expect(response.status).toBe(200)
     expect(stored(server)).toMatchObject({ id: guestUser.id, type: "user" })
+    expect(passwordRows(server)).toMatchObject([
+      { userId: guestUser.id, providerUserId: guestUser.id }
+    ])
     expect((await signIn(server)).status).toBe(200)
+  })
+
+  it("leaves the password with its account when a guest signs in to it", async () => {
+    const server = await passwords({ guest: true })
+    const { user } = await signUp(server)
+    const guest = await post(server, "/sign-in/guest")
+    const { user: guestUser } = (await guest.json()) as { user: AuthUser }
+    const cookie = required(readRefreshCookie(guest), "guest cookie").value
+
+    const response = await post(
+      server,
+      "/sign-in/password",
+      { emailAddress: EMAIL, password: PASSWORD },
+      { cookies: { [`__Host-auth-ts.refresh.${guestUser.id}`]: cookie } }
+    )
+
+    expect(response.status).toBe(200)
+    expect(
+      server.db.users().find(({ id }) => id === guestUser.id)
+    ).toMatchObject({ primaryUserId: user.id })
+    expect(server.db.rows("identities")).toMatchObject([
+      { userId: user.id, provider: "password", providerUserId: user.id }
+    ])
   })
 
   it("signs a known address in by code as before", async () => {
@@ -507,7 +588,7 @@ describe("password sign-in", () => {
     vi.mocked(hashCode).mockClear()
     expect((await signIn(server)).status).toBe(200)
     expect(vi.mocked(hashCode).mock.calls.map(([, , N]) => N)).toEqual([8192])
-    expect(stored(server).passwordHash).toMatch(/^13\$[0-9a-f]{64}$/)
+    expect(storedPassword(server).passwordHash).toMatch(/^13\$[0-9a-f]{64}$/)
   })
 })
 
@@ -523,13 +604,13 @@ describe("the password cost", () => {
     const database = createMemoryDatabase()
     await signUp(await passwords({ database }))
     const server = await at(13, database)
-    const before = { ...stored(server) }
+    const before = { ...storedPassword(server) }
     expect(before.passwordHash).toMatch(/^12\$[0-9a-f]{64}$/)
 
     vi.mocked(hashCode).mockClear()
     expect((await signIn(server)).status).toBe(200)
     expect(costs()).toEqual([4096, 8192])
-    const after = { ...stored(server) }
+    const after = { ...storedPassword(server) }
     expect(after.passwordHash).toMatch(/^13\$[0-9a-f]{64}$/)
     expect(after.passwordSalt).toMatch(/^[0-9a-f]{64}$/)
     expect(after.passwordSalt).not.toBe(before.passwordSalt)
@@ -538,7 +619,7 @@ describe("the password cost", () => {
     vi.mocked(hashCode).mockClear()
     expect((await signIn(server)).status).toBe(200)
     expect(costs()).toEqual([8192])
-    expect(stored(server)).toEqual(after)
+    expect(storedPassword(server)).toEqual(after)
     expect(await errorOf(await signIn(server, NEW_PASSWORD))).toEqual([
       401,
       "incorrectPassword"
@@ -560,32 +641,32 @@ describe("the password cost", () => {
     expect(
       (await verifyWithPassword(server, token, "/user/delete/start")).status
     ).toBe(200)
-    expect(stored(server).passwordHash).toMatch(/^13\$/)
+    expect(storedPassword(server).passwordHash).toMatch(/^13\$/)
   })
 
   it("keeps a wrong password from rehashing", async () => {
     const database = createMemoryDatabase()
     await signUp(await passwords({ database }))
     const server = await at(13, database)
-    const before = { ...stored(server) }
+    const before = { ...storedPassword(server) }
 
     vi.mocked(hashCode).mockClear()
     expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
     expect(costs()).toEqual([4096])
-    expect(stored(server)).toEqual(before)
+    expect(storedPassword(server)).toEqual(before)
   })
 
   it("checks a hash stored at a higher cost with that cost, and leaves it", async () => {
     const database = createMemoryDatabase()
     await signUp(await at(14, database))
     const server = await at(13, database)
-    const before = { ...stored(server) }
+    const before = { ...storedPassword(server) }
     expect(before.passwordHash).toMatch(/^14\$/)
 
     vi.mocked(hashCode).mockClear()
     expect((await signIn(server)).status).toBe(200)
     expect(costs()).toEqual([16384])
-    expect(stored(server)).toEqual(before)
+    expect(storedPassword(server)).toEqual(before)
   })
 
   it("lets a password change made during the rehash win", async () => {
@@ -594,10 +675,10 @@ describe("the password cost", () => {
     const database: MemoryDatabase = {
       ...db,
       update: async (input) => {
-        if (input.table === "users" && "passwordHash" in input.where) {
+        if (input.table === "identities" && "passwordHash" in input.where) {
           await db.update({
-            table: "users",
-            where: { emailAddress: { eq: EMAIL } },
+            table: "identities",
+            where: { provider: { eq: "password" } },
             values: changed
           })
         }
@@ -608,7 +689,7 @@ describe("the password cost", () => {
     const server = await at(13, database)
 
     expect((await signIn(server)).status).toBe(200)
-    expect(stored(server)).toMatchObject(changed)
+    expect(storedPassword(server)).toMatchObject(changed)
   })
 
   it.each([
@@ -625,11 +706,7 @@ describe("the password cost", () => {
     "never matches a stored value with %s",
     async (_, passwordHash, passwordSalt) => {
       const server = await passwords()
-      await insertUser(server.db, {
-        emailAddress: EMAIL,
-        passwordHash,
-        passwordSalt
-      })
+      await insertUserWithPassword(server, passwordHash, passwordSalt)
 
       vi.mocked(hashCode).mockClear()
       expect(await errorOf(await signIn(server))).toEqual([
@@ -642,11 +719,7 @@ describe("the password cost", () => {
 
   it("survives a salt that is not hex", async () => {
     const server = await passwords()
-    await insertUser(server.db, {
-      emailAddress: EMAIL,
-      passwordHash: `12$${"ab".repeat(32)}`,
-      passwordSalt: "not hex"
-    })
+    await insertUserWithPassword(server, `12$${"ab".repeat(32)}`, "not hex")
 
     expect(await errorOf(await signIn(server))).toEqual([
       401,
@@ -862,7 +935,7 @@ describe("password reset", () => {
     expect(body.user.id).toBe(user.id)
     expect(readRefreshCookie(response)?.value).toBeTruthy()
 
-    const after = stored(server)
+    const after = storedPassword(server)
     expect(after.passwordHash).not.toBe(before.passwordHash)
     expect(after.passwordSalt).not.toBe(before.passwordSalt)
     expect(server.db.rows("verifications")).toHaveLength(0)
@@ -955,6 +1028,54 @@ describe("password reset", () => {
     })
 
     expect(response.status).toBe(200)
+    expect(passwordRows(server)).toHaveLength(1)
+    expect((await signIn(server)).status).toBe(200)
+
+    await verifyReset(server)
+    await post(server, "/reset-password/set-new-password", {
+      newPassword: NEW_PASSWORD
+    })
+    expect(passwordRows(server)).toHaveLength(1)
+    expect((await signIn(server, NEW_PASSWORD)).status).toBe(200)
+  })
+
+  it("updates the row another request created first", async () => {
+    const db = createMemoryDatabase()
+    let raced = false
+    const database: MemoryDatabase = {
+      ...db,
+      insert: async (input) => {
+        if (input.table === "identities" && !raced) {
+          raced = true
+          const { userId } = input.values as { userId: string }
+          await db.insert({
+            table: "identities",
+            values: {
+              userId,
+              provider: "password",
+              providerUserId: userId,
+              passwordHash: "12$other",
+              passwordSalt: "other",
+              createdAt: new Date(),
+              updatedAt: new Date()
+            }
+          })
+        }
+        return db.insert(input)
+      }
+    }
+    const server = await passwords({ database })
+    await insertUser(server.db, { emailAddress: EMAIL })
+    await verifyReset(server)
+
+    const response = await post(server, "/reset-password/set-new-password", {
+      newPassword: PASSWORD
+    })
+
+    expect(response.status).toBe(200)
+    expect(raced).toBe(true)
+    expect(passwordRows(server)).toHaveLength(1)
+    expect(storedPassword(server).passwordHash).toMatch(/^12\$[0-9a-f]{64}$/)
     expect((await signIn(server)).status).toBe(200)
   })
 
@@ -1407,11 +1528,11 @@ describe("the password columns", () => {
       return response
     }
     const secrets = [PASSWORD, NEW_PASSWORD]
-    const remember = (emailAddress = EMAIL) => {
-      const user = stored(server, emailAddress)
+    const remember = () => {
+      const password = storedPassword(server)
       secrets.push(
-        required(user.passwordHash, "hash"),
-        required(user.passwordSalt, "salt")
+        required(password.passwordHash, "hash"),
+        required(password.passwordSalt, "salt")
       )
     }
 
@@ -1521,6 +1642,75 @@ describe("the password columns", () => {
   })
 })
 
+describe("the password row", () => {
+  it("is no provider identity to any provider endpoint", async () => {
+    const server = await passwords({
+      baseURL: "https://app.example.com",
+      providers: {
+        github: { clientId: "client-id", clientSecret: "client-secret" }
+      }
+    })
+    const { token } = await signUp(server)
+    const { id } = storedPassword(server)
+
+    const read = await server.auth.handler(
+      request("GET", `/api/auth/identities/${id}/token`, { token })
+    )
+    expect(await errorOf(read)).toEqual([404, "notFound"])
+    expect(await server.auth.getProviderRefreshToken(id)).toBeNull()
+    for (const [method, path] of [
+      ["POST", "/sign-in/provider/password"],
+      ["POST", "/identities/connect/password"],
+      ["GET", "/callback/password?code=code&state=state"]
+    ] as const) {
+      const response = await server.auth.handler(
+        request(method, `/api/auth${path}`, { token })
+      )
+      expect(response.status, path).toBe(404)
+    }
+    expect(server.db.rows("identities")).toHaveLength(1)
+    expect((await signIn(server)).status).toBe(200)
+  })
+
+  it("loses its hash and salt on every read through internals.db", async () => {
+    const { internals, db } = await createTestInternals()
+    const values = {
+      userId: "ada",
+      provider: "password",
+      providerUserId: "ada",
+      passwordHash: `12$${"ab".repeat(32)}`,
+      passwordSalt: "cd".repeat(32),
+      createdAt: new Date(),
+      updatedAt: new Date()
+    }
+    const where = { userId: { eq: "ada" } }
+
+    const rows = [
+      await internals.db.insert({ table: "identities", values }),
+      ...(await internals.db.select({
+        table: "identities",
+        where,
+        limit: 1,
+        orderBy: { id: "asc" }
+      })),
+      ...(await internals.db.update({
+        table: "identities",
+        where,
+        values: { passwordSalt: "ef".repeat(32) }
+      })),
+      ...(await internals.db.delete({ table: "identities", where }))
+    ]
+
+    expect(rows).toHaveLength(4)
+    for (const row of rows) {
+      expect(row).toMatchObject({ userId: "ada", provider: "password" })
+      expect(Object.keys(required(row, "row"))).not.toContain("passwordHash")
+      expect(Object.keys(required(row, "row"))).not.toContain("passwordSalt")
+    }
+    expect(db.rows("identities")).toHaveLength(0)
+  })
+})
+
 describe("with passwords off", () => {
   it("has no password endpoint", async () => {
     const server = await createTestServer({ openapi: true })
@@ -1618,8 +1808,47 @@ describe("a database failure after the claim", () => {
     expect((await signIn(server)).status).toBe(404)
   })
 
+  it("leaves a sign-up whose password write failed with an account and no password", async () => {
+    const { database, state } = failing("identities")
+    const server = await passwords({ database })
+    await verifySignup(server)
+
+    state.down = true
+    const failed = await post(server, "/sign-in/set-password", {
+      password: PASSWORD
+    })
+    state.down = false
+
+    expect(failed.status).toBe(500)
+    expect(readRefreshCookie(failed)).toBeUndefined()
+    expect(server.db.users()).toMatchObject([{ emailAddress: EMAIL }])
+    expect(server.db.sessions()).toHaveLength(0)
+    expect(server.db.rows("identities")).toHaveLength(0)
+    expect(
+      await errorOf(
+        await post(server, "/sign-in/set-password", { password: PASSWORD })
+      )
+    ).toEqual([401, "invalidCode"])
+    expect(await errorOf(await signIn(server))).toEqual([
+      401,
+      "incorrectPassword"
+    ])
+
+    expect((await verifySignup(server)).status).toBe(200)
+    expect(server.db.sessions()).toHaveLength(1)
+    await verifyReset(server)
+    expect(
+      (
+        await post(server, "/reset-password/set-new-password", {
+          newPassword: PASSWORD
+        })
+      ).status
+    ).toBe(200)
+    expect((await signIn(server)).status).toBe(200)
+  })
+
   it("leaves a reset with the old password and a spent flow", async () => {
-    const { database, state } = failing("users")
+    const { database, state } = failing("identities")
     const server = await passwords({ database })
     await signUp(server)
     await verifyReset(server)
@@ -1645,7 +1874,7 @@ describe("a database failure after the claim", () => {
   })
 
   it("leaves an update with the old password and a spent flow", async () => {
-    const { database, state } = failing("users")
+    const { database, state } = failing("identities")
     const server = await passwords({ database })
     const { token } = await signUp(server)
     await verifyWithPassword(server, token, "/user/update-password/start")
@@ -1692,7 +1921,7 @@ describe("a database error that quotes its parameters", () => {
   }
 
   it("keeps the hash and salt of a failed insert out of the log and the answer", async () => {
-    const { database, state } = failing("users")
+    const { database, state } = failing("identities")
     const server = await passwords({ database })
     await verifySignup(server)
 
@@ -1707,7 +1936,7 @@ describe("a database error that quotes its parameters", () => {
   })
 
   it("keeps them out for a failed update, by reset, update and guest upgrade", async () => {
-    const { database, state } = failing("users")
+    const { database, state } = failing("identities")
     const server = await passwords({ database, guest: true })
     const { token } = await signUp(server)
     await verifyReset(server)
@@ -1752,20 +1981,20 @@ describe("a database error that quotes its parameters", () => {
   })
 
   it("signs in when only the rehash fails, and logs no value", async () => {
-    const { database, state } = failing("users")
+    const { database, state } = failing("identities")
     const { user } = await signUp(await passwords({ database }))
     const server = await passwords({
       database,
       password: { cost: 13, verifyPasswordStrength: () => true }
     })
-    const before = { ...stored(server) }
+    const before = { ...storedPassword(server) }
 
     state.down = true
     const response = await signIn(server)
     state.down = false
 
     expect(response.status).toBe(200)
-    expect(stored(server)).toEqual(before)
+    expect(storedPassword(server)).toEqual(before)
     expect(logged(server, "password rehash failed")).toMatchObject({
       userId: user.id
     })
@@ -1775,17 +2004,18 @@ describe("a database error that quotes its parameters", () => {
     await expectNoSecret(server, state.secrets, response)
 
     expect((await signIn(server)).status).toBe(200)
-    expect(stored(server).passwordHash).toMatch(/^13\$/)
+    expect(storedPassword(server).passwordHash).toMatch(/^13\$/)
   })
 
   it("scrubs the whole cause chain, and only for the password columns", async () => {
-    const { database, state } = failing("users")
+    const { database, state } = failing("identities")
     const { internals } = await createTestInternals({ database })
     const passwordHash = `12$${"ab".repeat(32)}`
     const passwordSalt = "cd".repeat(32)
     const values = {
-      emailAddress: EMAIL,
-      type: "user" as const,
+      userId: "ada",
+      provider: "password",
+      providerUserId: "ada",
       createdAt: new Date(),
       updatedAt: new Date()
     }
@@ -1794,22 +2024,22 @@ describe("a database error that quotes its parameters", () => {
     const failures = [
       await internals.db
         .insert({
-          table: "users",
+          table: "identities",
           values: { ...values, passwordHash, passwordSalt }
         })
         .catch((error: unknown) => error),
       await internals.db
         .update({
-          table: "users",
-          where: { emailAddress: { eq: EMAIL } },
+          table: "identities",
+          where: { userId: { eq: "ada" } },
           values: { passwordHash: `13$${"ef".repeat(32)}`, passwordSalt }
         })
         .catch((error: unknown) => error),
       await internals.db
         .update({
-          table: "users",
+          table: "identities",
           where: { passwordHash: { eq: passwordHash } },
-          values: { name: "Ada" }
+          values: { label: "Ada" }
         })
         .catch((error: unknown) => error)
     ] as Error[]
@@ -1828,14 +2058,14 @@ describe("a database error that quotes its parameters", () => {
     }
 
     const parameters = JSON.stringify([
-      { name: "Ada" },
-      { emailAddress: { eq: EMAIL } }
+      { label: "Ada" },
+      { userId: { eq: "ada" } }
     ])
     await expect(
       internals.db.update({
-        table: "users",
-        where: { emailAddress: { eq: EMAIL } },
-        values: { name: "Ada" }
+        table: "identities",
+        where: { userId: { eq: "ada" } },
+        values: { label: "Ada" }
       })
     ).rejects.toThrow(`the database is down: ${parameters}`)
   })
@@ -2189,7 +2419,7 @@ describe("password flows that race, cross or go stale", () => {
     expect(await errorOf(response)).toEqual([404, "userNotFound"])
     expect(server.sentCodes).toHaveLength(sent)
     expect(server.db.rows("verifications")).toHaveLength(0)
-    expect(stored(server, NEW_EMAIL).passwordHash).toMatch(/^12\$/)
+    expect(storedPassword(server, NEW_EMAIL).passwordHash).toMatch(/^12\$/)
   })
 
   it("cannot finish a reset for an account deleted meanwhile", async () => {
@@ -2211,6 +2441,7 @@ describe("password flows that race, cross or go stale", () => {
     ).toEqual([401, "invalidCode"])
     expect(server.db.users()).toHaveLength(0)
     expect(server.db.sessions()).toHaveLength(0)
+    expect(server.db.rows("identities")).toHaveLength(0)
   })
 
   it("answers conflict for a reset whose user row is gone", async () => {
@@ -2313,7 +2544,7 @@ describe("password flows that race, cross or go stale", () => {
       expect(readRefreshCookie(failed)).toBeUndefined()
     }
     expect(server.db.users()).toHaveLength(1)
-    expect(stored(server, "grace@example.com").passwordHash).toBeUndefined()
+    expect(passwordRows(server)).toHaveLength(0)
     expect(server.db.rows("verifications")).toHaveLength(3)
     expect(server.sentPasswordUpdates).toHaveLength(0)
   })

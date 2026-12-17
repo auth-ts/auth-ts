@@ -15,6 +15,8 @@ import {
   hexToBytes,
   toHex
 } from "../lib/hash"
+import { insertRow } from "../lib/insert-row"
+import { selectOne } from "../lib/select-one"
 
 /** OpenAPI schema of a password being set. */
 export const NEW_PASSWORD_SCHEMA = {
@@ -53,17 +55,8 @@ function verifyUserPasswordPattern(password: string) {
   )
 }
 
-async function hashUserPassword(password: string, cost: number) {
-  const salt = generateHashingSalt()
-
-  return {
-    passwordHash: `${cost}$${toHex(await hashCode(password, salt, 2 ** cost))}`,
-    passwordSalt: toHex(salt)
-  }
-}
-
-/** Checks a new password and hashes it. */
-export async function createUserPassword(
+/** Checks a new password against the rules. */
+export async function verifyNewUserPassword(
   internals: AuthInternals,
   password: unknown
 ) {
@@ -79,7 +72,68 @@ export async function createUserPassword(
     throw new AuthApiError("weakPassword")
   }
 
-  return hashUserPassword(password, internals.config.password.cost)
+  return password
+}
+
+/** Hashes a checked password, newly salted. */
+export async function hashUserPassword(
+  internals: AuthInternals,
+  password: string
+) {
+  const { cost } = internals.config.password
+  const salt = generateHashingSalt()
+
+  return {
+    passwordHash: `${cost}$${toHex(await hashCode(password, salt, 2 ** cost))}`,
+    passwordSalt: toHex(salt)
+  }
+}
+
+const passwordRow = (userId: string) => ({
+  userId: { eq: userId },
+  provider: { eq: "password" },
+  providerUserId: { eq: userId }
+})
+
+/** Inserts the user's password row. */
+export function insertUserPassword(
+  internals: AuthInternals,
+  userId: string,
+  password: Awaited<ReturnType<typeof hashUserPassword>>
+) {
+  return insertRow(internals, "identities", {
+    userId,
+    provider: "password",
+    providerUserId: userId,
+    label: null,
+    scope: null,
+    accessToken: null,
+    accessTokenExpiresAt: null,
+    refreshToken: null,
+    refreshTokenExpiresAt: null,
+    ...password
+  })
+}
+
+/** Updates or inserts the user's password row. */
+export async function setUserPassword(
+  internals: AuthInternals,
+  userId: string,
+  password: Awaited<ReturnType<typeof hashUserPassword>>
+) {
+  const update = () =>
+    internals.db.update({
+      table: "identities",
+      where: passwordRow(userId),
+      values: { ...password, updatedAt: new Date() }
+    })
+  if ((await update()).length > 0) return
+
+  try {
+    await insertUserPassword(internals, userId, password)
+  } catch (error) {
+    if ((await update()).length === 0) throw error
+  }
 }
 
 /** Checks a password against the matching user's, if any. */
@@ -93,24 +147,25 @@ export async function verifyUserPassword(
       message: "A password is required."
     })
   }
-  // internals.db hides the password columns
-  const [stored] = await internals.config.db.select({
-    table: "users",
-    where,
-    limit: 1,
-    orderBy: { id: "asc" }
-  })
-  if (!stored) return null
+  const user = await selectOne(internals, "users", where)
+  if (!user) return null
   await checkRateLimit(
     internals,
-    `password:${stored.id}`,
+    `password:${user.id}`,
     internals.config.rateLimit.passwords
   )
 
+  // internals.db hides the password columns
+  const [stored] = await internals.config.db.select({
+    table: "identities",
+    where: passwordRow(user.id),
+    limit: 1,
+    orderBy: { id: "asc" }
+  })
   const [passwordHash, cost, hash] =
-    stored.passwordHash?.match(/^(1[2-9]|20)\$([0-9a-f]{64})$/) ?? []
-  if (!passwordHash || !cost || !hash || !stored.passwordSalt) {
-    return { userId: stored.id, correct: false }
+    stored?.passwordHash?.match(/^(1[2-9]|20)\$([0-9a-f]{64})$/) ?? []
+  if (!stored?.passwordSalt || !passwordHash || !cost || !hash) {
+    return { userId: user.id, correct: false }
   }
   const correct = constantTimeEqual(
     await hashCode(
@@ -123,19 +178,19 @@ export async function verifyUserPassword(
   if (correct && Number(cost) < internals.config.password.cost) {
     try {
       await internals.db.update({
-        table: "users",
+        table: "identities",
         where: { id: { eq: stored.id }, passwordHash: { eq: passwordHash } },
-        values: await hashUserPassword(password, internals.config.password.cost)
+        values: await hashUserPassword(internals, password)
       })
     } catch (error) {
       internals.log.error("password rehash failed", {
-        userId: stored.id,
+        userId: user.id,
         error: String(error)
       })
     }
   }
 
-  return { userId: stored.id, correct }
+  return { userId: user.id, correct }
 }
 
 /** Tells the account its password changed. */

@@ -11,7 +11,7 @@ const PROVIDERS: Record<string, OAuthProvider> = { github, google }
 /**
  * Looks up a configured provider by the name in the URL.
  *
- * No name is reserved. Every credential type sits at its own literal path —
+ * No name is reserved for routing. Every credential type sits at its own literal path —
  * `/sign-in/code`, `/sign-in/guest` — while providers live one level down under
  * `/sign-in/provider/:provider`, so a provider called `guest` collides with
  * nothing. A blacklist would only be a rule someone has to remember the next

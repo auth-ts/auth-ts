@@ -5,8 +5,10 @@ import { validateAdditionalFields } from "../../http/validate-additional-fields"
 import { selectOne } from "../../lib/select-one"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import {
-  createUserPassword,
+  hashUserPassword,
+  insertUserPassword,
   NEW_PASSWORD_SCHEMA,
+  verifyNewUserPassword,
   verifyUserPassword
 } from "../../password/password"
 import { convertGuest, mergeGuestInto } from "../../session/convert-guest"
@@ -175,7 +177,7 @@ export const setSignupPasswordDocs: EndpointDocs<SetSignupPasswordInput> = {
     },
     409: {
       description:
-        "`emailTaken`: an account was created for the address after this sign-up started. The sign-up is deleted.",
+        "`emailTaken`: an account was created for the address after this sign-up started.",
       schema: "AuthError"
     }
   }
@@ -213,18 +215,15 @@ export const setSignupPassword = defineEndpoint({
     if (!flow.emailAddressVerified || !emailAddress) {
       throw new AuthApiError("emailAddressNotVerified")
     }
+    const checked = await verifyNewUserPassword(internals, input.password)
     if (
       await selectOne(internals, "users", {
         emailAddress: { eq: emailAddress }
       })
     ) {
-      await internals.db.delete({
-        table: "verifications",
-        where: { id: { eq: flow.id } }
-      })
       throw new AuthApiError("emailTaken")
     }
-    const password = await createUserPassword(internals, input.password)
+    const password = await hashUserPassword(internals, checked)
 
     const [claimed] = await internals.db.delete({
       table: "verifications",
@@ -233,14 +232,14 @@ export const setSignupPassword = defineEndpoint({
     if (!claimed) throw new AuthApiError("invalidCode")
     const identity = {
       identifier: { kind: "emailAddress" as const, value: emailAddress },
-      additionalFields,
-      password
+      additionalFields
     }
     const signedUp =
       active?.user.type === "guest"
         ? await convertGuest(internals, active.user, identity)
         : await findOrCreateUser(internals, identity)
     if (!signedUp.created) throw new AuthApiError("emailTaken")
+    await insertUserPassword(internals, signedUp.user.id, password)
 
     const issued = await issueSession(internals, {
       user: signedUp.user,

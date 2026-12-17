@@ -76,9 +76,11 @@ server's origin or one in `trustedOrigins`. The adapter is handed the client's
 
 ## Passwords
 
-Passwords are off until `password` is set, and need `email`. `users` gains two
-nullable text columns, `passwordHash` and `passwordSalt`. Core never returns
-them.
+Passwords are off until `password` is set, and need `email`. A password is one
+`identities` row with `provider` set to `password` and `providerUserId` set to
+the user's id. Its hash and salt are in two nullable text columns,
+`passwordHash` and `passwordSalt`. Core never returns them. No provider can be
+named `password`.
 
 ```ts
 createAuth({

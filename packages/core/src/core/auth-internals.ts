@@ -15,9 +15,9 @@ import { MISSING_SECRET } from "./auth-config"
 import type {
   AdditionalFieldsSchema,
   AuthDatabase,
+  AuthIdentity,
   AuthTable,
-  AuthWhere,
-  UserPasswordFields
+  AuthWhere
 } from "./auth-database"
 
 /** Key material, imported once on first use. */
@@ -62,11 +62,10 @@ export interface AuthInternals {
 
 // Password columns MUST NOT leave core
 function hidePasswordColumns<Row>(table: AuthTable, row: Row) {
-  if (table !== "users" || !row) return row
-  const { passwordHash, passwordSalt, ...user } = row as Row &
-    UserPasswordFields
+  if (table !== "identities" || !row) return row
+  const { passwordHash, passwordSalt, ...identity } = row as Row & AuthIdentity
 
-  return user as Row
+  return identity as Row
 }
 
 // Driver errors can quote query parameters
@@ -77,10 +76,10 @@ async function guardPasswordWrite<Result>(
   try {
     return await write()
   } catch (error) {
-    if (input.table !== "users") throw error
-    const { passwordHash, passwordSalt } = input.values as UserPasswordFields
+    if (input.table !== "identities") throw error
+    const { passwordHash, passwordSalt } = input.values as Partial<AuthIdentity>
     const where = input.where as
-      | AuthWhere<"date", AdditionalFieldsSchema, "users">
+      | AuthWhere<"date", AdditionalFieldsSchema, "identities">
       | undefined
     const secrets = [passwordHash, passwordSalt, where?.passwordHash?.eq]
     if (!secrets.some(Boolean)) throw error

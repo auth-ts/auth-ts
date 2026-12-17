@@ -77,14 +77,6 @@ export type AuthUser<
   S extends AdditionalFieldsSchema = AdditionalFieldsSchema
 > = CoreUserFields & AdditionalFields<S>
 
-/** The password columns on `users`. Never returned. */
-export interface UserPasswordFields {
-  /** `<cost>$<hex>`: log2 of scrypt's N, then the hash. */
-  passwordHash?: string | null
-  /** That hash's salt, as hex. */
-  passwordSalt?: string | null
-}
-
 /** A session row. The token is `id.secret`; only `sha256` of the secret is stored. */
 export interface AuthSession {
   /** Primary key, and the token's `sid` claim. */
@@ -200,13 +192,13 @@ export interface AuthRateLimit {
   updatedAt: Date
 }
 
-/** A GitHub or Google account linked to a user. */
+/** A connected provider account, or a password. */
 export interface AuthIdentity {
   /** Primary key. */
   id: string
   /** The user it belongs to. */
   userId: string
-  /** `github` or `google`. */
+  /** `github`, `google` or `password`. */
   provider: string
   /** The provider's stable id: GitHub's numeric id, Google's `sub`. */
   providerUserId: string
@@ -222,6 +214,10 @@ export interface AuthIdentity {
   refreshToken?: string | null
   /** When `refreshToken` expires, if the provider says. */
   refreshTokenExpiresAt?: Date | null
+  /** A password's `<cost>$<hex>` scrypt hash. Never returned. */
+  passwordHash?: string | null
+  /** That hash's salt, as hex. Never returned. */
+  passwordSalt?: string | null
   /** Written by core on insert. */
   createdAt: Date
   /** Written by core on every write. */
@@ -245,7 +241,7 @@ export type AuthTable = (typeof authTables)[number]
 export interface AuthTables<
   S extends AdditionalFieldsSchema = AdditionalFieldsSchema
 > {
-  users: AuthUser<S> & UserPasswordFields
+  users: AuthUser<S>
   sessions: AuthSession
   verifications: AuthVerification
   passkeys: AuthPasskey
@@ -383,8 +379,7 @@ export type AuthInsert<
 > = T extends "users"
   ? Stored<M, Omit<CoreUserFields, "id">> & {
       id?: string
-    } & UserPasswordFields &
-      AdditionalFieldsInput<S>
+    } & AdditionalFieldsInput<S>
   : Omit<AuthRow<M, S, T>, "id"> & { id?: string }
 
 /** {@link AuthDatabase.select}'s input as a union over the tables — see `defineAuthDatabase`. */

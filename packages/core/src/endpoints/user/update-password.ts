@@ -3,9 +3,11 @@ import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import {
-  createUserPassword,
+  hashUserPassword,
   NEW_PASSWORD_SCHEMA,
-  notifyPasswordUpdated
+  notifyPasswordUpdated,
+  setUserPassword,
+  verifyNewUserPassword
 } from "../../password/password"
 import type { CallerInput } from "../../session/authenticate"
 import {
@@ -151,15 +153,20 @@ export const setPasswordUpdateNewPassword = defineEndpoint({
       input,
       "password_update"
     )
-    const password = await createUserPassword(internals, input.newPassword)
+    const password = await hashUserPassword(
+      internals,
+      await verifyNewUserPassword(internals, input.newPassword)
+    )
 
     await claimAction(internals, flow.id)
+    // Refuses an account deleted meanwhile
     const [updated] = await internals.db.update({
       table: "users",
       where: { id: { eq: user.id } },
-      values: { ...password, updatedAt: new Date() }
+      values: { updatedAt: new Date() }
     })
     if (!updated) throw new AuthApiError("conflict")
+    await setUserPassword(internals, updated.id, password)
     await internals.db.delete({
       table: "verifications",
       where: {

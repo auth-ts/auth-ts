@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { AdditionalFieldsSchema } from "../../src/core/auth-database"
+import type { AuthOptions } from "../../src/core/auth-options"
 import { createAuth } from "../../src/core/create-auth"
 import { AuthConfigError } from "../../src/http/auth-config-error"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
@@ -177,6 +178,18 @@ describe("construction failures", () => {
     }
   })
 
+  it("refuses a provider named password", () => {
+    expect(() =>
+      createAuth({
+        ...baseOptions(),
+        secret: SECRET,
+        providers: {
+          password: { clientId: "id", clientSecret: "secret" }
+        } as AuthOptions["providers"]
+      })
+    ).toThrow(/providers\.password is reserved/)
+  })
+
   it("rejects password without email", () => {
     expect(() =>
       createAuth({
@@ -207,9 +220,7 @@ describe("construction failures", () => {
       "name",
       "image",
       "primaryUserId",
-      "phoneNumber",
-      "passwordHash",
-      "passwordSalt"
+      "phoneNumber"
     ]) {
       expect(() =>
         createAuth({

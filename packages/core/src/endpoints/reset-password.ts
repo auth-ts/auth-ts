@@ -5,9 +5,11 @@ import { readBody } from "../http/read-body"
 import { selectOne } from "../lib/select-one"
 import type { EndpointDocs } from "../openapi/endpoint-docs"
 import {
-  createUserPassword,
+  hashUserPassword,
   NEW_PASSWORD_SCHEMA,
-  notifyPasswordUpdated
+  notifyPasswordUpdated,
+  setUserPassword,
+  verifyNewUserPassword
 } from "../password/password"
 import { mergeGuestInto } from "../session/convert-guest"
 import { issueSession } from "../session/issue-session"
@@ -345,19 +347,24 @@ export const setPasswordResetNewPassword = defineEndpoint({
       ? await selectOne(internals, "users", { id: { eq: flow.userId } })
       : null
     if (!user) throw new AuthApiError("conflict")
-    const password = await createUserPassword(internals, input.newPassword)
+    const password = await hashUserPassword(
+      internals,
+      await verifyNewUserPassword(internals, input.newPassword)
+    )
 
     const [claimed] = await internals.db.delete({
       table: "verifications",
       where: { id: { eq: flow.id }, identityVerified: { eq: true } }
     })
     if (!claimed) throw new AuthApiError("invalidCode")
+    // Refuses an account deleted meanwhile
     const [updated] = await internals.db.update({
       table: "users",
       where: { id: { eq: user.id } },
-      values: { ...password, updatedAt: new Date() }
+      values: { updatedAt: new Date() }
     })
     if (!updated) throw new AuthApiError("conflict")
+    await setUserPassword(internals, updated.id, password)
     await internals.db.delete({
       table: "verifications",
       where: {

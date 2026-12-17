@@ -27,7 +27,6 @@ export type {
   AuthVerification,
   AuthWhere,
   CoreUserFields,
-  UserPasswordFields,
   UserType,
   VerifyingAction
 } from "./core/auth-database"

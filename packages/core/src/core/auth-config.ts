@@ -94,9 +94,7 @@ const RESERVED_USER_FIELDS = [
   "type",
   "primaryUserId",
   "name",
-  "image",
-  "passwordHash",
-  "passwordSalt"
+  "image"
 ] as const
 
 const DEFAULT_RATE_LIMIT: Required<RateLimitOptions> = {
@@ -307,6 +305,11 @@ function requireProviders(providers: ProvidersOptions) {
     [string, ProviderCredentials | undefined]
   >) {
     if (!credentials) continue
+    if (name === "password") {
+      throw new AuthConfigError(
+        'providers.password is reserved. An identities row with provider "password" holds an account\'s password.'
+      )
+    }
     for (const field of ["clientId", "clientSecret"] as const) {
       const value = credentials[field]
       if (typeof value !== "string" || value.length === 0) {

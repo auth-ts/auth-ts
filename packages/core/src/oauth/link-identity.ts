@@ -86,6 +86,8 @@ export async function linkIdentity(
     accessTokenExpiresAt: null,
     refreshToken: null,
     refreshTokenExpiresAt: null,
+    passwordHash: null,
+    passwordSalt: null,
     ...stored
   })
 }

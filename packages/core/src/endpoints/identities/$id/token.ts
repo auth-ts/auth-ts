@@ -100,7 +100,7 @@ export const getProviderToken = defineEndpoint({
       })
     ])
     if (!session) throw unauthenticated()
-    if (!identity) throw notFound()
+    if (!identity || identity.provider === "password") throw notFound()
 
     const stored = liveAccessToken(identity)
     if (stored) {
