@@ -4,6 +4,9 @@
   "ignore": ["apps/docs/content/snippets/**"],
   "ignoreExportsUsedInFile": true,
   "workspaces": {
+    ".": {
+      "ignoreDependencies": ["@nx/js"]
+    },
     "apps/docs": {
       "ignoreDependencies": [
         "@electric-sql/pglite",
