@@ -1,6 +1,7 @@
-import type { UserType, VerificationPurpose } from "@auth-ts/core"
+import type { UserType, VerifyingAction } from "@auth-ts/core"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import {
+  boolean,
   index,
   integer,
   pgTable,
@@ -52,16 +53,36 @@ export const verifications = pgTable.withRLS(
   "verifications",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    identifier: text("identifier").notNull(),
-    codeHash: text("codeHash").notNull(),
-    attemptHash: text("attemptHash").notNull(),
-    purpose: text("purpose").$type<VerificationPurpose>().notNull(),
-    ...timestamps
+    secretHash: text("secretHash"),
+    createdAt: timestamps.createdAt,
+    userId: uuid("userId").references(() => users.id, { onDelete: "cascade" }),
+    sessionId: uuid("sessionId").references(() => sessions.id, {
+      onDelete: "cascade"
+    }),
+    emailCodeHash: text("emailCodeHash"),
+    emailCodeSalt: text("emailCodeSalt"),
+    identityVerified: boolean("identityVerified").notNull().default(false),
+    verifyingAction: text("verifyingAction").$type<VerifyingAction>().notNull(),
+    verifyingActionId: uuid("verifyingActionId"),
+    emailAddress: text("emailAddress"),
+    emailAddressVerified: boolean("emailAddressVerified")
+      .notNull()
+      .default(false),
+    challenge: text("challenge"),
+    passkeyVerificationChallenge: text("passkeyVerificationChallenge"),
+    passkeyWebauthnCredentialId: text("passkeyWebauthnCredentialId"),
+    passkeyCosePublicKey: text("passkeyCosePublicKey"),
+    passkeyWebauthnAuthenticatorId: text("passkeyWebauthnAuthenticatorId"),
+    passkeyId: uuid("passkeyId"),
+    phoneNumber: text("phoneNumber"),
+    phoneCodeHash: text("phoneCodeHash"),
+    phoneCodeSalt: text("phoneCodeSalt")
   },
   (table) => [
-    index().on(table.identifier, table.purpose, table.attemptHash),
-    index().on(table.attemptHash),
-    index().on(table.updatedAt)
+    index().on(table.userId),
+    index().on(table.sessionId),
+    index().on(table.verifyingActionId),
+    index().on(table.createdAt)
   ]
 )
 

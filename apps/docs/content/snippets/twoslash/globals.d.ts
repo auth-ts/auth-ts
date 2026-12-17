@@ -55,7 +55,6 @@ declare global {
   const postgrest: NeonPostgrestClient<Database>
   const queryClient: QueryClient
   function useToken(): UseQueryResult<string | null>
-  function confirmed<T>(action: () => Promise<T>): Promise<T>
 
   const request: Request
   const session: TokenResult

@@ -69,6 +69,13 @@ await authClient.signOut()
 queryClient.clear()
 ```
 
+An email or phone change returns the updated user:
+
+```ts
+const user = await authClient.verifyEmailUpdate({ code })
+queryClient.setQueryData(["user"], user)
+```
+
 ## Retrying a data request
 
 Your data API sees the token directly, so an expired one is a plain 401. Drop

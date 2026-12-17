@@ -8,7 +8,7 @@ export const auth = createAuth({
   // The key in .env predates the ES256 default
   jwt: { alg: "RS256" },
   email: {
-    sendCode: ({ emailAddress, code, purpose }) => {
+    sendCode: ({ emailAddress, formattedCode, purpose }) => {
       const [subject, intro] =
         purpose === "emailChange"
           ? [
@@ -18,7 +18,7 @@ export const auth = createAuth({
           : ["Sign in to your account", "Your sign-in code is"]
       if (process.env.NODE_ENV === "development") {
         console.log(
-          `To ${emailAddress}: ${subject}\n${intro}: ${code}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
+          `To ${emailAddress}: ${subject}\n${intro}: ${formattedCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
         )
       }
     },

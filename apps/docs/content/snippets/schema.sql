@@ -25,16 +25,31 @@ create index on "sessions" ("updatedAt");
 
 create table "verifications" (
   "id" uuid primary key default gen_random_uuid(),
-  "identifier" text not null,
-  "codeHash" text not null,
-  "attemptHash" text not null,
-  "purpose" text not null check ("purpose" in ('signIn', 'identity', 'emailChange', 'phoneChange')),
+  "secretHash" text,
   "createdAt" timestamptz not null default now(),
-  "updatedAt" timestamptz not null default now()
+  "userId" uuid references "users" on delete cascade,
+  "sessionId" uuid references "sessions" on delete cascade,
+  "emailCodeHash" text,
+  "emailCodeSalt" text,
+  "identityVerified" boolean not null default false,
+  "verifyingAction" text not null,
+  "verifyingActionId" uuid,
+  "emailAddress" text,
+  "emailAddressVerified" boolean not null default false,
+  "challenge" text,
+  "passkeyVerificationChallenge" text,
+  "passkeyWebauthnCredentialId" text,
+  "passkeyCosePublicKey" text,
+  "passkeyWebauthnAuthenticatorId" text,
+  "passkeyId" uuid,
+  "phoneNumber" text,
+  "phoneCodeHash" text,
+  "phoneCodeSalt" text
 );
-create index on "verifications" ("identifier", "purpose", "attemptHash");
-create index on "verifications" ("attemptHash");
-create index on "verifications" ("updatedAt");
+create index on "verifications" ("userId");
+create index on "verifications" ("sessionId");
+create index on "verifications" ("verifyingActionId");
+create index on "verifications" ("createdAt");
 
 create table "rateLimits" (
   "id" uuid primary key default gen_random_uuid(),

@@ -19,6 +19,10 @@ export async function verifyCode(code: string) {
   const { user } = await authClient.signInWithCode({ code })
   return user
 }
+
+export async function cancel() {
+  await authClient.cancelSignIn()
+}
 ```
 
 ## Enable it
@@ -51,8 +55,9 @@ without `+` is rejected with `invalidField`.
 | `invalidField` | The number isn't E.164, or both `emailAddress` and `phoneNumber` were sent. |
 | `channelNotConfigured` | `sms` isn't set on the server. |
 | `rateLimited` | Too many codes or guesses. `error.retryAfter` is in seconds. |
-| `invalidCode` | The code expired, was already used, or was sent to another browser. |
-| `incorrectCode` | The code is live but wrong. |
+| `invalidCode` | The sign-in expired, was cancelled or already used, or was started in another browser. |
+| `incorrectCode` | The code is wrong. |
+| `phoneNumberTaken` | An account was created for the number after the code was sent. Start again. |
 
 ## Options
 

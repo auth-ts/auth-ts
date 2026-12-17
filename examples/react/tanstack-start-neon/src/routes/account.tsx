@@ -26,8 +26,8 @@ import type { Notice } from "../components/notice"
 import { NoticeAlert } from "../components/notice"
 import { PendingSpinner } from "../components/pending-spinner"
 import { UpdateEmailDialog } from "../components/update-email-dialog"
-import type { VerifiedAction } from "../components/verify-identity-dialog"
-import { useVerifiedAction } from "../components/verify-identity-dialog"
+import type { VerifyIdentity } from "../components/verify-identity-dialog"
+import { useIdentityVerification } from "../components/verify-identity-dialog"
 import { UNEXPECTED, useReportError } from "../hooks/use-report-error"
 import { useUser } from "../hooks/use-user"
 import { authClient } from "../lib/auth-client"
@@ -49,14 +49,13 @@ export const Route = createFileRoute("/account")({
 
 type SetNotice = (notice: Notice | null) => void
 type SignOut = (input?: SignOutInput) => Promise<void>
-type RunVerified = (action: VerifiedAction) => Promise<void>
 
 function AccountPage() {
   const { data: user, isPending } = useUser()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [notice, setNotice] = useState<Notice | null>(null)
-  const verified = useVerifiedAction(
+  const identity = useIdentityVerification(
     user?.emailAddress ?? user?.phoneNumber ?? "your address"
   )
 
@@ -101,16 +100,19 @@ function AccountPage() {
         name={user.name}
         emailAddress={user.emailAddress}
         setNotice={setNotice}
-        runVerified={verified.run}
+        verifyIdentity={identity.verifyIdentity}
       />
       <ProvidersCard setNotice={setNotice} />
-      <SessionsCard setNotice={setNotice} runVerified={verified.run} />
+      <SessionsCard
+        setNotice={setNotice}
+        verifyIdentity={identity.verifyIdentity}
+      />
       <SwitchUserCard userId={user.id} setNotice={setNotice} />
       <SignOutButtons userId={user.id} signOut={signOut} />
       {user.emailAddress || user.phoneNumber ? (
-        <DeleteCard runVerified={verified.run} />
+        <DeleteCard verifyIdentity={identity.verifyIdentity} />
       ) : null}
-      {verified.dialog}
+      {identity.dialog}
     </section>
   )
 }
@@ -120,18 +122,33 @@ function ProfileCard({
   name,
   emailAddress,
   setNotice,
-  runVerified
+  verifyIdentity
 }: {
   userId: string
   name: string | null
   emailAddress: string | null
   setNotice: SetNotice
-  runVerified: RunVerified
+  verifyIdentity: VerifyIdentity
 }) {
   // null until the user edits
   const [draftName, setDraftName] = useState<string | null>(null)
-  const [changingEmail, setChangingEmail] = useState(false)
+  const [emailUpdate, setEmailUpdate] = useState<
+    "starting" | "verified" | null
+  >(null)
   const revalidateUsers = useRevalidateTables([{ table: "users" }])
+  const report = useReportError()
+
+  const startEmailUpdate = async () => {
+    setNotice(null)
+    setEmailUpdate("starting")
+    try {
+      await authClient.startEmailUpdate()
+      setEmailUpdate((await verifyIdentity()) ? "verified" : null)
+    } catch (error) {
+      setEmailUpdate(null)
+      await report(error, setNotice)
+    }
+  }
 
   const rename = useUpdateMutation(client.from("users"), ["id"], null, {
     onSuccess: () => {
@@ -177,20 +194,28 @@ function ProfileCard({
             <span className="text-base-content/70">{emailAddress}</span>
             <button
               type="button"
-              onClick={() => setChangingEmail(true)}
+              onClick={() => void startEmailUpdate()}
+              disabled={emailUpdate !== null}
               className="btn btn-outline btn-sm"
             >
-              <EnvelopeIcon className="size-4" />
+              {emailUpdate === "starting" ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : (
+                <EnvelopeIcon className="size-4" />
+              )}
               Update email address
             </button>
           </div>
         ) : null}
-        {changingEmail ? (
+        {emailUpdate === "verified" ? (
           <UpdateEmailDialog
-            runVerified={runVerified}
-            onCancel={() => setChangingEmail(false)}
+            onClose={() => setEmailUpdate(null)}
+            onExpired={(error) => {
+              setEmailUpdate(null)
+              void report(error, setNotice)
+            }}
             onUpdated={async () => {
-              setChangingEmail(false)
+              setEmailUpdate(null)
               setNotice({ text: "Email address updated.", tone: "success" })
               await revalidateUsers()
             }}
@@ -285,10 +310,10 @@ function ProvidersCard({ setNotice }: { setNotice: SetNotice }) {
 
 function SessionsCard({
   setNotice,
-  runVerified
+  verifyIdentity
 }: {
   setNotice: SetNotice
-  runVerified: RunVerified
+  verifyIdentity: VerifyIdentity
 }) {
   const sessions = useQuery(
     client.from("sessions").select().order("createdAt", { ascending: false })
@@ -296,6 +321,10 @@ function SessionsCard({
   const revalidateSessions = useRevalidateTables([{ table: "sessions" }])
   const report = useReportError()
   const [revoking, setRevoking] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState<{
+    id: string
+    device: string
+  } | null>(null)
   const thisDevice = useReactQuery({
     queryKey: ["sid"],
     queryFn: async () => {
@@ -304,24 +333,41 @@ function SessionsCard({
     }
   })
 
-  const revoke = async (id: string, device: string) => {
+  const startRevocation = async (id: string, device: string) => {
+    setNotice(null)
     setRevoking(id)
     try {
-      await runVerified(async () => {
-        const result = await authClient.revokeSession({ id })
-        if (result.status === "revoked") {
-          setNotice({
-            text: `Signed out ${device}. It stays signed in until its current token expires, up to an hour.`,
-            tone: "success"
-          })
-          await revalidateSessions()
-        }
-        return result
-      })
+      await authClient.startSessionRevocation()
+      if (await verifyIdentity()) setConfirming({ id, device })
     } catch (error) {
       await report(error, setNotice)
     } finally {
       setRevoking(null)
+    }
+  }
+
+  const revoke = async ({ id, device }: { id: string; device: string }) => {
+    try {
+      await authClient.revokeSession({ id })
+      setNotice({
+        text: `Signed out ${device}. It stays signed in until its current token expires, up to an hour.`,
+        tone: "success"
+      })
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setConfirming(null)
+      await revalidateSessions()
+    }
+  }
+
+  const cancelRevocation = async () => {
+    try {
+      await authClient.cancelSessionRevocation()
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setConfirming(null)
     }
   }
 
@@ -351,9 +397,12 @@ function SessionsCard({
                 <button
                   type="button"
                   onClick={() =>
-                    revoke(session.id, session.userAgent ?? "that device")
+                    void startRevocation(
+                      session.id,
+                      session.userAgent ?? "that device"
+                    )
                   }
-                  disabled={revoking !== null}
+                  disabled={revoking !== null || confirming !== null}
                   className="btn btn-ghost btn-sm"
                 >
                   {revoking === session.id ? (
@@ -368,11 +417,20 @@ function SessionsCard({
           ))}
         </ul>
         <p className="text-xs text-base-content/60">
-          Revoking asks you to confirm it's you, once an hour. A revoked device
+          Revoking asks you to verify your identity each time. A revoked device
           keeps working until its current access token expires — an hour by
           default.
         </p>
       </div>
+      {confirming ? (
+        <ConfirmDialog
+          title="Sign out a device"
+          body={`Are you sure you want to sign out ${confirming.device}?`}
+          confirmLabel="Sign out device"
+          onConfirm={() => revoke(confirming)}
+          onCancel={cancelRevocation}
+        />
+      ) : null}
     </div>
   )
 }
@@ -505,26 +563,44 @@ function SignOutButtons({
   )
 }
 
-function DeleteCard({ runVerified }: { runVerified: RunVerified }) {
+function DeleteCard({ verifyIdentity }: { verifyIdentity: VerifyIdentity }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   // Own notice: the page alert is offscreen
   const [deletionNotice, setDeletionNotice] = useState<Notice | null>(null)
+  const [starting, setStarting] = useState(false)
   const [confirming, setConfirming] = useState(false)
 
   const report = useReportError()
 
-  const removeAccount = async () => {
+  const startDeletion = async () => {
     setDeletionNotice(null)
+    setStarting(true)
     try {
-      await runVerified(async () => {
-        const result = await authClient.deleteUser()
-        if (result.status === "deleted") {
-          await queryClient.resetQueries()
-          await navigate({ to: "/login" })
-        }
-        return result
-      })
+      await authClient.startUserDeletion()
+      setConfirming(await verifyIdentity())
+    } catch (error) {
+      await report(error, setDeletionNotice)
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  const removeAccount = async () => {
+    try {
+      await authClient.deleteUser()
+      await queryClient.resetQueries()
+      await navigate({ to: "/login" })
+    } catch (error) {
+      await report(error, setDeletionNotice)
+    } finally {
+      setConfirming(false)
+    }
+  }
+
+  const cancelDeletion = async () => {
+    try {
+      await authClient.cancelUserDeletion()
     } catch (error) {
       await report(error, setDeletionNotice)
     } finally {
@@ -543,10 +619,15 @@ function DeleteCard({ runVerified }: { runVerified: RunVerified }) {
         <div className="card-actions">
           <button
             type="button"
-            onClick={() => setConfirming(true)}
+            onClick={() => void startDeletion()}
+            disabled={starting || confirming}
             className="btn btn-error"
           >
-            <TrashIcon className="size-4" />
+            {starting ? (
+              <span className="loading loading-spinner loading-sm" />
+            ) : (
+              <TrashIcon className="size-4" />
+            )}
             Delete account
           </button>
         </div>
@@ -558,7 +639,7 @@ function DeleteCard({ runVerified }: { runVerified: RunVerified }) {
           confirmLabel="Delete account"
           danger
           onConfirm={removeAccount}
-          onCancel={() => setConfirming(false)}
+          onCancel={cancelDeletion}
         />
       ) : null}
     </div>

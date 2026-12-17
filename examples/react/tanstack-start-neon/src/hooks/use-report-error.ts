@@ -18,7 +18,14 @@ export function useReportError() {
     }
     show(
       isAuthError(error)
-        ? { text: error.message, tone: "error", requestId: error.requestId }
+        ? {
+            text:
+              error.code === "invalidCode"
+                ? "Your session has expired."
+                : error.message,
+            tone: "error",
+            requestId: error.requestId
+          }
         : { text: UNEXPECTED, tone: "error" }
     )
   }

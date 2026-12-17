@@ -8,16 +8,16 @@ Every defense below has a test. Most follow
 
 | threat | defense | your part |
 | --- | --- | --- |
-| Guessing a code | Codes bound to one browser, five guesses then one a minute, scrypt-hashed | none |
+| Guessing a code | Codes bound to one flow token, five guesses then one a minute, scrypt-hashed | none |
 | Flooding an inbox | Five codes per address, then one every 30 minutes | none |
-| A leaked database | Session secrets and codes stored only as hashes | none |
+| A leaked database | Session secrets, flow tokens and codes stored only as hashes | none |
 | Cross-site scripting | Refresh token in an `HttpOnly` cookie, which scripts can't read; a slight advantage | sanitized input and a CSP |
 | Cross-site requests | `Sec-Fetch-Site` checked on every write, `Content-Type: application/json` required, bearer tokens | `trustedOrigins` for other origins |
 | Planting a cookie from a subdomain | `__Host-` cookies with no `Domain` | none |
 | OAuth code injection | State cookie, PKCE on every exchange, a nonce for Google | none |
 | Taking over an account with an unverified email | Only verified provider emails are accepted | none |
 | Open redirects | Only same-site paths are followed | none |
-| A hijacked session locking the owner out | Signing out other devices and deleting the account need a fresh code | none |
+| A hijacked session locking the owner out | Signing out other devices, changing email or phone, and deleting the account each need a fresh code | none |
 | Users promoting themselves | `type` never changes through an endpoint | the [column grant](/docs/data/row-level-security) |
 | Reading auth tables through your data API | Codes, rate limits and provider tokens in tables with no policy | the [policies](/docs/data/row-level-security) |
 | A spoofed client IP | Forwarded headers trusted only as configured | `ipAddress` |
@@ -27,18 +27,21 @@ Every defense below has a test. Most follow
 <Accordions>
 <Accordion title="Verification codes">
 
-Codes are six symbols from 32 by default, drawn from a secure random source
-without modulo bias. They're stored under scrypt (16 MiB), so a leaked table
-takes far longer to crack than a code lives. Codes last an hour.
+Codes are eight symbols from 32 by default, drawn from a secure random source
+without modulo bias. Each is stored under scrypt (4 MiB) with its own salt in
+a separate column, so a leaked table takes far longer to crack than a code
+lives. A code lives as long as its flow, an hour at most.
 
-Each code is bound to the client that asked for it, through an attempt token.
-Browsers carry a cookie; native clients send the token explicitly.
-Someone requesting a code for your address gets their own code; they can't
-replace or use yours. A code whose email fails to send is deleted.
+Each code belongs to one flow, and each flow has a token: the row's id and a
+random secret. Only the secret's SHA-256 hash is stored, and it's compared in
+constant time. Browsers carry the token in an HttpOnly cookie; native clients
+send it explicitly. Someone requesting a code for your address gets their own
+flow and code; they can't replace or use yours.
 
-Codes carry a purpose, so a sign-in code can't confirm an identity. Email
-addresses are validated, never rewritten: capitals are rejected rather than
-lowercased.
+Every row names its flow, so a sign-in code can't verify an identity and a
+token is refused at any other flow's steps. Finishing or cancelling a flow
+deletes its row, so a code works once. Email addresses are validated, never
+rewritten: capitals are rejected rather than lowercased.
 
 </Accordion>
 <Accordion title="Cross-site request forgery">
@@ -85,8 +88,9 @@ it, and an identity linked to one user is never moved to another.
 <Accordion title="Sensitive actions">
 
 Signing out another device, changing email or phone, and deleting the account
-need a code from `sendIdentityCode`. The confirmation belongs to that session
-in that browser and lasts an hour. There's no "signed in recently" shortcut,
+each start a flow that needs a code sent to the current address. The
+verification covers that one action, in the session that started it, and is
+spent when the action finishes. There's no "signed in recently" shortcut,
 because a hijacked session is always recent.
 
 </Accordion>

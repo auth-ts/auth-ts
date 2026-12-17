@@ -7,190 +7,188 @@ import { authClient } from "../lib/auth-client"
 import type { Notice } from "./notice"
 import { NoticeAlert } from "./notice"
 
-/** An action behind "confirm it's you", reporting the challenge as its status. */
-export type VerifiedAction = () => Promise<{ status: string }>
+export type VerifyIdentity = () => Promise<boolean>
 
-const RESEND_SECONDS = 30
-
-/**
- * Runs an action, and when the server asks for verification, confirms it's
- * the user and runs it again. One verification covers every action for an
- * hour, so a second revoke goes straight through.
- */
-export function useVerifiedAction(destination: string) {
-  const [pending, setPending] = useState<{
-    action: VerifiedAction
-    settle: (error?: unknown) => void
+export function useIdentityVerification(destination: string) {
+  const [settle, setSettle] = useState<{
+    resolve: (verified: boolean) => void
+    reject: (error: unknown) => void
   } | null>(null)
-  const [sendNotice, setSendNotice] = useState<Notice | null>(null)
-  const report = useReportError()
 
-  // Settles once the retry after verifying does, so its error reaches the caller.
-  const run = async (action: VerifiedAction) => {
-    const result = await action()
-    if (result.status !== "verificationRequired") return
+  const verifyIdentity: VerifyIdentity = () =>
+    new Promise((resolve, reject) => setSettle({ resolve, reject }))
 
-    setSendNotice(null)
-    const settled = new Promise<void>((resolve, reject) =>
-      setPending({
-        action,
-        settle: (error) => (error === undefined ? resolve() : reject(error))
-      })
-    )
-    try {
-      await authClient.sendIdentityCode()
-    } catch (error) {
-      await report(error, setSendNotice)
-    }
-    return settled
-  }
-
-  const dialog = pending ? (
+  const dialog = settle ? (
     <VerifyIdentityDialog
       destination={destination}
-      initialNotice={sendNotice}
-      onCancel={() => {
-        setPending(null)
-        pending.settle()
+      onSettled={(verified) => {
+        setSettle(null)
+        settle.resolve(verified)
       }}
-      onVerified={async () => {
-        try {
-          await pending.action()
-          pending.settle()
-        } catch (error) {
-          pending.settle(error)
-        } finally {
-          setPending(null)
-        }
+      onExpired={(error) => {
+        setSettle(null)
+        settle.reject(error)
       }}
     />
   ) : null
 
-  return { run, dialog }
+  return { verifyIdentity, dialog }
 }
 
 function VerifyIdentityDialog({
   destination,
-  initialNotice,
-  onCancel,
-  onVerified
+  onSettled,
+  onExpired
 }: {
   destination: string
-  initialNotice: Notice | null
-  onCancel: () => void
-  onVerified: () => Promise<void>
+  onSettled: (verified: boolean) => void
+  onExpired: (error: unknown) => void
 }) {
+  const [step, setStep] = useState<"start" | "code">("start")
   const [code, setCode] = useState("")
   const [notice, setNotice] = useState<Notice | null>(null)
-  const [submitting, setSubmitting] = useState(false)
-  const [resending, setResending] = useState(false)
+  const [busy, setBusy] = useState<"send" | "verify" | "cancel" | null>(null)
   const [cooldown, startCooldown] = useCountdown()
   const report = useReportError()
 
-  const resend = async () => {
-    setResending(true)
+  const run = async (name: typeof busy, action: () => Promise<void>) => {
+    setBusy(name)
     setNotice(null)
     try {
-      await authClient.sendIdentityCode()
-      startCooldown(RESEND_SECONDS)
-      setNotice({ text: "Sent a new code.", tone: "info" })
+      await action()
     } catch (error) {
+      if (isAuthError(error) && error.code === "invalidCode") {
+        onExpired(error)
+        return
+      }
       if (isAuthError(error) && error.retryAfter) {
         startCooldown(error.retryAfter)
       }
       await report(error, setNotice)
     } finally {
-      setResending(false)
+      setBusy(null)
     }
   }
 
-  const submit = async () => {
-    setSubmitting(true)
-    setNotice(null)
-    try {
+  const send = () =>
+    run("send", async () => {
+      await authClient.sendIdentityCode()
+      setStep("code")
+    })
+
+  const verify = () =>
+    run("verify", async () => {
       await authClient.verifyIdentity({ code })
-      await onVerified()
-    } catch (error) {
-      await report(error, setNotice)
-    } finally {
-      setSubmitting(false)
-    }
-  }
+      onSettled(true)
+    })
 
-  const shown = notice ?? initialNotice
+  const revokeCode = () =>
+    run("cancel", async () => {
+      await authClient.revokeIdentityCode()
+      setCode("")
+      setStep("start")
+    })
+
+  const cancel = () =>
+    run("cancel", async () => {
+      await authClient.cancelIdentityVerification()
+      onSettled(false)
+    })
 
   return (
     <dialog open className="modal modal-open">
       <div className="modal-box flex flex-col gap-4">
         <h3 className="flex items-center gap-2 text-lg font-semibold">
           <ShieldCheckIcon className="size-5" />
-          Verify your identity
+          {step === "start"
+            ? "Verify your identity"
+            : "Verify identity with email code"}
         </h3>
         <p className="text-sm text-base-content/70">
-          We sent a one-time code to {destination}. It covers this browser for
-          the next hour.
+          {step === "start"
+            ? "Verify your identity to continue."
+            : `We sent a one-time code to ${destination}.`}
         </p>
-        {shown ? <NoticeAlert notice={shown} /> : null}
-        <form
-          className="flex flex-col gap-3"
-          onSubmit={(event) => {
-            event.preventDefault()
-            void submit()
-          }}
-        >
-          <label className="flex flex-col gap-1 text-sm">
-            Code
-            <input
-              autoFocus
-              autoComplete="one-time-code"
-              autoCapitalize="characters"
-              spellCheck={false}
-              required
-              value={code}
-              onChange={(event) =>
-                setCode(
-                  event.target.value
-                    .replaceAll(" ", "")
-                    .replaceAll("-", "")
-                    .toUpperCase()
-                )
-              }
-              className="input w-full text-center font-mono text-lg tracking-[0.4em]"
-            />
-          </label>
-          <div className="modal-action mt-0 flex-wrap">
+        {notice ? <NoticeAlert notice={notice} /> : null}
+        {step === "start" ? (
+          <div className="modal-action mt-0">
             <button
               type="button"
-              onClick={resend}
-              disabled={cooldown > 0 || resending || submitting}
+              onClick={() => void cancel()}
+              disabled={busy !== null}
               className="btn btn-ghost btn-sm"
             >
-              {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend code"}
-            </button>
-            <button
-              type="button"
-              onClick={onCancel}
-              className="btn btn-ghost btn-sm"
-            >
+              {busy === "cancel" ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : null}
               Cancel
             </button>
             <button
-              type="submit"
-              disabled={submitting || resending || code.length === 0}
+              type="button"
+              onClick={() => void send()}
+              disabled={cooldown > 0 || busy !== null}
               className="btn btn-primary btn-sm"
             >
-              {submitting ? (
+              {busy === "send" ? (
                 <span className="loading loading-spinner loading-xs" />
               ) : null}
-              Continue
+              {cooldown > 0
+                ? `Try again in ${cooldown}s`
+                : "Verify with email code"}
             </button>
           </div>
-        </form>
+        ) : (
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void verify()
+            }}
+          >
+            <label className="flex flex-col gap-1 text-sm">
+              Code
+              <input
+                autoFocus
+                autoComplete="one-time-code"
+                autoCapitalize="characters"
+                spellCheck={false}
+                required
+                value={code}
+                onChange={(event) => setCode(event.target.value.toUpperCase())}
+                className="input w-full text-center font-mono text-lg tracking-[0.4em]"
+              />
+            </label>
+            <div className="modal-action mt-0">
+              <button
+                type="button"
+                onClick={() => void revokeCode()}
+                disabled={busy !== null}
+                className="btn btn-ghost btn-sm"
+              >
+                {busy === "cancel" ? (
+                  <span className="loading loading-spinner loading-xs" />
+                ) : null}
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={cooldown > 0 || busy !== null || code.length === 0}
+                className="btn btn-primary btn-sm"
+              >
+                {busy === "verify" ? (
+                  <span className="loading loading-spinner loading-xs" />
+                ) : null}
+                {cooldown > 0 ? `Try again in ${cooldown}s` : "Continue"}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
       <button
         type="button"
         aria-label="Close"
-        onClick={onCancel}
+        onClick={() => void cancel()}
+        disabled={busy !== null}
         className="modal-backdrop"
       />
     </dialog>

@@ -18,8 +18,8 @@ const seedRow: Record<string, string> = {
   rateLimits: `insert into "rateLimits" ("key", "tokenCount", "lastRefilledAt")
                values ('k', 4, now())`,
   verifications: `insert into "verifications"
-                    ("identifier", "codeHash", "attemptHash", "purpose")
-                  values ('a@example.test', 'x', 'y', 'signIn')`,
+                    ("verifyingAction", "emailAddress", "emailCodeHash", "emailCodeSalt")
+                  values ('signup', 'a@example.test', 'x', 'y')`,
   identitySecrets: `insert into "users" ("id") values (uuidv7());
     insert into "identities" ("id", "userId", "provider", "providerUserId")
       select uuidv7(), "id", 'github', 'p1' from "users" limit 1;

@@ -13,16 +13,19 @@ export function ConfirmDialog({
   confirmLabel: string
   danger?: boolean
   onConfirm: () => Promise<void>
-  onCancel: () => void
+  onCancel: () => void | Promise<void>
 }) {
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<"confirm" | "cancel" | null>(null)
 
-  const confirm = async () => {
-    setBusy(true)
+  const run = async (
+    name: "confirm" | "cancel",
+    action: () => void | Promise<void>
+  ) => {
+    setBusy(name)
     try {
-      await onConfirm()
+      await action()
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
@@ -34,19 +37,22 @@ export function ConfirmDialog({
         <div className="modal-action mt-0">
           <button
             type="button"
-            onClick={onCancel}
-            disabled={busy}
+            onClick={() => void run("cancel", onCancel)}
+            disabled={busy !== null}
             className="btn btn-ghost btn-sm"
           >
+            {busy === "cancel" ? (
+              <span className="loading loading-spinner loading-xs" />
+            ) : null}
             Cancel
           </button>
           <button
             type="button"
-            onClick={() => void confirm()}
-            disabled={busy}
+            onClick={() => void run("confirm", onConfirm)}
+            disabled={busy !== null}
             className={`btn btn-sm ${danger ? "btn-error" : "btn-primary"}`}
           >
-            {busy ? (
+            {busy === "confirm" ? (
               <span className="loading loading-spinner loading-xs" />
             ) : null}
             {confirmLabel}
@@ -56,7 +62,8 @@ export function ConfirmDialog({
       <button
         type="button"
         aria-label="Close"
-        onClick={onCancel}
+        onClick={() => void run("cancel", onCancel)}
+        disabled={busy !== null}
         className="modal-backdrop"
       />
     </dialog>

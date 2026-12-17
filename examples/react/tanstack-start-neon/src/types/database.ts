@@ -240,33 +240,90 @@ export type Database = {
       }
       verifications: {
         Row: {
-          attemptHash: string
-          codeHash: string
+          challenge: string | null
           createdAt: string
+          emailAddress: string | null
+          emailAddressVerified: boolean
+          emailCodeHash: string | null
+          emailCodeSalt: string | null
           id: string
-          identifier: string
-          purpose: string
-          updatedAt: string
+          identityVerified: boolean
+          passkeyCosePublicKey: string | null
+          passkeyId: string | null
+          passkeyVerificationChallenge: string | null
+          passkeyWebauthnAuthenticatorId: string | null
+          passkeyWebauthnCredentialId: string | null
+          phoneCodeHash: string | null
+          phoneCodeSalt: string | null
+          phoneNumber: string | null
+          secretHash: string | null
+          sessionId: string | null
+          userId: string | null
+          verifyingAction: string
+          verifyingActionId: string | null
         }
         Insert: {
-          attemptHash: string
-          codeHash: string
+          challenge?: string | null
           createdAt?: string
+          emailAddress?: string | null
+          emailAddressVerified?: boolean
+          emailCodeHash?: string | null
+          emailCodeSalt?: string | null
           id?: string
-          identifier: string
-          purpose?: string
-          updatedAt?: string
+          identityVerified?: boolean
+          passkeyCosePublicKey?: string | null
+          passkeyId?: string | null
+          passkeyVerificationChallenge?: string | null
+          passkeyWebauthnAuthenticatorId?: string | null
+          passkeyWebauthnCredentialId?: string | null
+          phoneCodeHash?: string | null
+          phoneCodeSalt?: string | null
+          phoneNumber?: string | null
+          secretHash?: string | null
+          sessionId?: string | null
+          userId?: string | null
+          verifyingAction: string
+          verifyingActionId?: string | null
         }
         Update: {
-          attemptHash?: string
-          codeHash?: string
+          challenge?: string | null
           createdAt?: string
+          emailAddress?: string | null
+          emailAddressVerified?: boolean
+          emailCodeHash?: string | null
+          emailCodeSalt?: string | null
           id?: string
-          identifier?: string
-          purpose?: string
-          updatedAt?: string
+          identityVerified?: boolean
+          passkeyCosePublicKey?: string | null
+          passkeyId?: string | null
+          passkeyVerificationChallenge?: string | null
+          passkeyWebauthnAuthenticatorId?: string | null
+          passkeyWebauthnCredentialId?: string | null
+          phoneCodeHash?: string | null
+          phoneCodeSalt?: string | null
+          phoneNumber?: string | null
+          secretHash?: string | null
+          sessionId?: string | null
+          userId?: string | null
+          verifyingAction?: string
+          verifyingActionId?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "verifications_sessionId_sessions_id_fkey"
+            columns: ["sessionId"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "verifications_userId_users_id_fkey"
+            columns: ["userId"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          }
+        ]
       }
     }
     Views: {

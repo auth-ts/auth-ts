@@ -28,7 +28,7 @@ reads the session row and returns `null` once it's gone. See
 [Your own API](/docs/data/server-routes).
 
 auth.ts's own account endpoints are the exception. Listing and switching
-users, updating the user and the "confirm it's you" actions read the session
+users, updating the user and the actions that verify identity read the session
 row, and answer `unauthenticated` as soon as it's gone. So does
 `getProviderToken`, because some provider tokens never expire.
 
@@ -50,4 +50,5 @@ JWT at a data API that checks only its signature and expiry.
 `signOut()` ends this browser's session. `signOut({ scope: "global" })` ends
 every session of the user. There's no "every device but this one": a stolen
 session would use it to lock the owner out. Signing out one other device needs
-a [confirmed identity](/docs/guides/account-page#confirming-its-you).
+a [verified identity](/docs/guides/account-page#verifying-identity), once per
+device.

@@ -7,28 +7,28 @@ description: Code emails, notifications, and translated error messages.
 
 `sendCode` gets a `purpose`, so each email can say what the code is for:
 
-| purpose | sent when |
-| --- | --- |
-| `signIn` | Someone signs in. |
-| `identity` | A signed-in user confirms it's them. |
-| `emailChange` | A user moves to a new email address. |
-| `phoneChange` | A user moves to a new phone number. |
+| purpose | sent when | sent to |
+| --- | --- | --- |
+| `signIn` | Someone signs in or signs up. | the address entered |
+| `identity` | A signed-in user verifies their identity before a sensitive action. | the current address |
+| `emailChange` | A user moves to a new email address. | the new address |
+| `phoneChange` | A user moves to a new phone number. | the new number |
 
 ```ts title="lib/auth.ts"
 const subjects = {
   signIn: "Your sign-in code",
-  identity: "Confirm it's you",
+  identity: "Verify your identity",
   emailChange: "Verify your new email address",
   phoneChange: "Verify your new phone number"
 }
 
 createAuth({
   email: {
-    sendCode: async ({ emailAddress, code, purpose }) => {
+    sendCode: async ({ emailAddress, formattedCode, purpose }) => {
       await yourEmailProvider.send({
         to: emailAddress,
         subject: subjects[purpose],
-        text: `Your code is ${code}. If you didn't ask for it, ignore this email.`
+        text: `Your code is ${formattedCode}. If you didn't ask for it, ignore this email.`
       })
     }
   }
@@ -36,8 +36,10 @@ createAuth({
 })
 ```
 
-`locale` is the request's language, and `headers` has the rest of the request,
-like `Host` for multi-tenant branding.
+`formattedCode` is the code grouped for reading, like `ABCD-EFGH`; `code` is
+the same code without the hyphen. Users may enter either. `locale` is the
+request's language, and `headers` has the rest of the request, like `Host` for
+multi-tenant branding.
 
 ## Notifications
 

@@ -41,7 +41,7 @@ connection can't see everything by accident.
 <Callout type="warn">
 Neon's Data API grants `authenticated` access to every table in `public`.
 Without the policies below, any signed-in user could read every account and
-every code.
+every flow in progress.
 </Callout>
 
 Row-level security is already on for all six tables if you used the
@@ -50,7 +50,7 @@ owner, and your server connects as the owner.
 
 Three tables get no policy, ever:
 
-- `verifications` holds codes
+- `verifications` holds flows in progress: addresses, token and code hashes
 - `rateLimits` holds addresses and IPs
 - `identitySecrets` holds provider tokens
 

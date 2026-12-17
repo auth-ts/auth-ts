@@ -35,7 +35,7 @@ describe.skipIf(!live)("Neon Data API", () => {
 
   afterAll(async () => {
     if (ids.length) await postgrest.from("todos").delete().in("id", ids)
-    if (userId) await authClient.deleteUser()
+    if (userId) await authClient.signOut()
   })
 
   it("inserts with camelCase keys and gets rows back as stored", async () => {

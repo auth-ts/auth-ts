@@ -109,6 +109,22 @@ function LoginPage() {
     }
   }
 
+  const cancelCode = async () => {
+    setNotice(null)
+    setPending("cancel")
+    try {
+      await authClient.cancelSignIn()
+    } catch (error) {
+      if (!(isAuthError(error) && error.code === "invalidCode")) {
+        report(error)
+        return
+      }
+    }
+    setPending(null)
+    setCode("")
+    setStage("email")
+  }
+
   const continueWithGitHub = async () => {
     setNotice(null)
     setPending("github")
@@ -146,7 +162,7 @@ function LoginPage() {
             <p className="text-sm text-base-content/60">
               {stage === "email"
                 ? "We'll email you a one-time code. No password to remember."
-                : `We sent a one-time code to ${emailAddress}.`}
+                : `We sent an 8-character one-time code to ${emailAddress}.`}
             </p>
             {user?.type === "guest" ? (
               <p className="mt-2 text-sm text-base-content/60">
@@ -204,7 +220,9 @@ function LoginPage() {
               }}
             >
               <fieldset className="fieldset">
-                <legend className="fieldset-legend">Code</legend>
+                <legend className="fieldset-legend">
+                  Code (hyphens and spaces are optional)
+                </legend>
                 <input
                   autoComplete="one-time-code"
                   autoCapitalize="characters"
@@ -212,13 +230,9 @@ function LoginPage() {
                   required
                   value={code}
                   onChange={(event) =>
-                    setCode(
-                      event.target.value
-                        .replaceAll(" ", "")
-                        .replaceAll("-", "")
-                        .toUpperCase()
-                    )
+                    setCode(event.target.value.toUpperCase())
                   }
+                  placeholder="ABCD-EFGH"
                   className="input w-full text-center font-mono text-lg tracking-[0.4em]"
                 />
               </fieldset>
@@ -240,10 +254,15 @@ function LoginPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setStage("email")}
+                onClick={() => void cancelCode()}
+                disabled={pending !== null}
                 className="btn btn-ghost btn-sm w-full"
               >
-                <ArrowLeftIcon className="size-4" />
+                {pending === "cancel" ? (
+                  <span className="loading loading-spinner loading-sm" />
+                ) : (
+                  <ArrowLeftIcon className="size-4" />
+                )}
                 Cancel
               </button>
             </form>

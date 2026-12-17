@@ -6,99 +6,95 @@ import { useReportError } from "../hooks/use-report-error"
 import { authClient } from "../lib/auth-client"
 import type { Notice } from "./notice"
 import { NoticeAlert } from "./notice"
-import type { VerifiedAction } from "./verify-identity-dialog"
 
 const RESEND_SECONDS = 30
 
 const TAKEN = "This email address is already linked to an existing account."
 
-/**
- * The author's two pages in one dialog: set the new address, then verify the
- * code sent to it. Both steps run through "confirm it's you".
- */
 export function UpdateEmailDialog({
-  runVerified,
-  onCancel,
+  onClose,
+  onExpired,
   onUpdated
 }: {
-  runVerified: (action: VerifiedAction) => Promise<void>
-  onCancel: () => void
+  onClose: () => void
+  onExpired: (error: unknown) => void
   onUpdated: () => Promise<void>
 }) {
   const [step, setStep] = useState<"set" | "verify">("set")
-  const [emailAddress, setEmailAddress] = useState("")
+  const [newEmailAddress, setNewEmailAddress] = useState("")
   const [code, setCode] = useState("")
   const [notice, setNotice] = useState<Notice | null>(null)
-  const [submitting, setSubmitting] = useState(false)
-  const [resending, setResending] = useState(false)
+  const [busy, setBusy] = useState<
+    "set" | "resend" | "verify" | "cancel" | null
+  >(null)
   const [cooldown, startCooldown] = useCountdown()
   const report = useReportError()
 
-  const fail = async (error: unknown) => {
-    if (isAuthError(error) && error.retryAfter) startCooldown(error.retryAfter)
-    if (isAuthError(error) && error.code === "emailTaken") {
-      setNotice({ text: TAKEN, tone: "error" })
-      return
-    }
-    await report(error, setNotice)
-  }
-
-  const send = async () => {
-    setSubmitting(true)
+  const run = async (name: typeof busy, action: () => Promise<void>) => {
+    setBusy(name)
     setNotice(null)
     try {
-      await runVerified(async () => {
-        const result = await authClient.sendEmailUpdateCode({ emailAddress })
-        if (result.status === "sent") {
-          setStep("verify")
-          startCooldown(RESEND_SECONDS)
-        }
-        return result
-      })
+      await action()
     } catch (error) {
-      await fail(error)
+      if (isAuthError(error) && error.code === "invalidCode") {
+        onExpired(error)
+        return
+      }
+      if (isAuthError(error) && error.retryAfter) {
+        startCooldown(error.retryAfter)
+      }
+      if (isAuthError(error) && error.code === "emailTaken") {
+        setNotice({ text: TAKEN, tone: "error" })
+        return
+      }
+      await report(error, setNotice)
     } finally {
-      setSubmitting(false)
+      setBusy(null)
     }
   }
 
-  const resend = async () => {
-    setResending(true)
-    setNotice(null)
-    try {
-      await runVerified(async () => {
-        const result = await authClient.sendEmailUpdateCode({ emailAddress })
-        if (result.status === "sent") {
-          startCooldown(RESEND_SECONDS)
-          setNotice({
-            text: "We've sent another email to your inbox.",
-            tone: "info"
-          })
-        }
-        return result
-      })
-    } catch (error) {
-      await fail(error)
-    } finally {
-      setResending(false)
-    }
-  }
+  const set = () =>
+    run("set", async () => {
+      await authClient.setNewEmailAddress({ newEmailAddress })
+      setStep("verify")
+      startCooldown(RESEND_SECONDS)
+    })
 
-  const verify = async () => {
-    setSubmitting(true)
-    setNotice(null)
-    try {
-      await runVerified(async () => {
-        const result = await authClient.verifyEmailUpdate({ code })
-        if (result.status === "updated") await onUpdated()
-        return result
+  const resend = () =>
+    run("resend", async () => {
+      await authClient.sendEmailUpdateCode()
+      startCooldown(RESEND_SECONDS)
+      setNotice({
+        text: "We've sent another email to your inbox.",
+        tone: "info"
       })
-    } catch (error) {
-      await fail(error)
-    } finally {
-      setSubmitting(false)
-    }
-  }
+    })
+
+  const verify = () =>
+    run("verify", async () => {
+      await authClient.verifyEmailUpdate({ code })
+      await onUpdated()
+    })
+
+  const cancel = () =>
+    run("cancel", async () => {
+      await authClient.cancelEmailUpdate()
+      onClose()
+    })
+
+  const cancelButton = (
+    <button
+      type="button"
+      onClick={() => void cancel()}
+      disabled={busy !== null}
+      className="btn btn-ghost btn-sm"
+    >
+      {busy === "cancel" ? (
+        <span className="loading loading-spinner loading-xs" />
+      ) : null}
+      Cancel
+    </button>
+  )
 
   return (
     <dialog open className="modal modal-open">
@@ -112,7 +108,7 @@ export function UpdateEmailDialog({
         <p className="text-sm text-base-content/70">
           {step === "set"
             ? "The email address must be lowercase and no more than 100 characters long."
-            : `We sent a verification code to ${emailAddress}. It may take up to 30 seconds to arrive. Check your spam or junk folder if you don't see it.`}
+            : `We sent an 8-character verification code to ${newEmailAddress}. It may take up to 30 seconds to arrive. Check your spam or junk folder if you don't see it.`}
         </p>
         {notice ? <NoticeAlert notice={notice} /> : null}
         {step === "set" ? (
@@ -120,7 +116,7 @@ export function UpdateEmailDialog({
             className="flex flex-col gap-3"
             onSubmit={(event) => {
               event.preventDefault()
-              void send()
+              void set()
             }}
           >
             <label className="flex flex-col gap-1 text-sm">
@@ -131,28 +127,24 @@ export function UpdateEmailDialog({
                 required
                 maxLength={100}
                 autoComplete="email"
-                value={emailAddress}
-                onChange={(event) => setEmailAddress(event.target.value)}
+                value={newEmailAddress}
+                onChange={(event) => setNewEmailAddress(event.target.value)}
                 className="input w-full"
               />
             </label>
             <div className="modal-action mt-0">
-              <button
-                type="button"
-                onClick={onCancel}
-                className="btn btn-ghost btn-sm"
-              >
-                Cancel
-              </button>
+              {cancelButton}
               <button
                 type="submit"
-                disabled={submitting || emailAddress.length === 0}
+                disabled={
+                  cooldown > 0 || busy !== null || newEmailAddress.length === 0
+                }
                 className="btn btn-primary btn-sm"
               >
-                {submitting ? (
+                {busy === "set" ? (
                   <span className="loading loading-spinner loading-xs" />
                 ) : null}
-                Continue
+                {cooldown > 0 ? `Try again in ${cooldown}s` : "Continue"}
               </button>
             </div>
           </form>
@@ -173,14 +165,7 @@ export function UpdateEmailDialog({
                 spellCheck={false}
                 required
                 value={code}
-                onChange={(event) =>
-                  setCode(
-                    event.target.value
-                      .replaceAll(" ", "")
-                      .replaceAll("-", "")
-                      .toUpperCase()
-                  )
-                }
+                onChange={(event) => setCode(event.target.value.toUpperCase())}
                 className="input w-full text-center font-mono text-lg tracking-[0.4em]"
               />
             </label>
@@ -188,26 +173,20 @@ export function UpdateEmailDialog({
               <button
                 type="button"
                 onClick={() => void resend()}
-                disabled={cooldown > 0 || resending || submitting}
+                disabled={cooldown > 0 || busy !== null}
                 className="btn btn-ghost btn-sm"
               >
                 {cooldown > 0
                   ? `Resend in ${cooldown}s`
                   : "Resend verification code"}
               </button>
-              <button
-                type="button"
-                onClick={onCancel}
-                className="btn btn-ghost btn-sm"
-              >
-                Cancel
-              </button>
+              {cancelButton}
               <button
                 type="submit"
-                disabled={submitting || resending || code.length === 0}
+                disabled={busy !== null || code.length === 0}
                 className="btn btn-primary btn-sm"
               >
-                {submitting ? (
+                {busy === "verify" ? (
                   <span className="loading loading-spinner loading-xs" />
                 ) : null}
                 Update email address
@@ -219,7 +198,8 @@ export function UpdateEmailDialog({
       <button
         type="button"
         aria-label="Close"
-        onClick={onCancel}
+        onClick={() => void cancel()}
+        disabled={busy !== null}
         className="modal-backdrop"
       />
     </dialog>

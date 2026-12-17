@@ -3,8 +3,8 @@ title: Email code
 description: Sign in with a one-time code sent by email.
 ---
 
-The user enters their email, you send a six-character code, and they enter it
-back. New addresses get an account on first sign-in.
+The user enters their email, you send an eight-character code, and they enter
+it back. New addresses get an account on first sign-in.
 
 ## Full example
 
@@ -25,21 +25,28 @@ export async function verifyCode(code: string) {
     throw error
   }
 }
+
+export async function cancel() {
+  await authClient.cancelSignIn()
+}
 ```
 
-The code is tied to the browser that asked for it, through a cookie. Calling
-`sendCode` again sends a fresh code.
+Each `sendSignInCode` starts a sign-in with its own code, tied to the browser
+that asked through an HttpOnly cookie. Calling it again starts a new one with a
+new code. `cancelSignIn` deletes the sign-in, and an unfinished one expires
+after an hour.
 
 ## Enable it
 
-Pass an `email.sendCode` function. `purpose` says why the code was sent, so each
-email can read differently:
+Pass an `email.sendCode` function. `formattedCode` is the code grouped for
+reading, like `ABCD-EFGH`. `purpose` says why the code was sent, so each email
+can read differently:
 
 ```ts title="lib/auth.ts"
 export const auth = createAuth({
   database: authDatabase,
   email: {
-    sendCode: async ({ emailAddress, code, purpose }) => {
+    sendCode: async ({ emailAddress, formattedCode, purpose }) => {
       const subject =
         purpose === "emailChange"
           ? "Verify your new email address"
@@ -48,7 +55,7 @@ export const auth = createAuth({
       await yourEmailProvider.send({
         to: emailAddress,
         subject,
-        text: `Your code is ${code}. If you didn't ask for it, ignore this email.`
+        text: `Your code is ${formattedCode}. If you didn't ask for it, ignore this email.`
       })
     }
   }
@@ -63,20 +70,24 @@ export const auth = createAuth({
 | --- | --- |
 | `invalidEmailAddress` | The address isn't lowercase, has no dotted domain, or is over 100 characters. |
 | `rateLimited` | Too many codes or guesses. `error.retryAfter` is in seconds. |
-| `invalidCode` | The code expired, was already used, or was sent to another browser. |
-| `incorrectCode` | The code is live but wrong. |
+| `invalidCode` | The sign-in expired, was cancelled or already used, or was started in another browser. |
+| `incorrectCode` | The code is wrong. |
+| `emailTaken` | An account was created for the address after the code was sent. Start again. |
 
 Messages come in English and can be [translated](/docs/guides/emails#translating-messages).
 Branch on `error.code`, never on the message.
 
 ## Code format
 
-Codes are six characters from `A`–`Z` and `2`–`9`, leaving out `I`, `O`, `0`
-and `1`. For phone autofill, use digits:
+Codes are eight characters from `A`–`Z` and `2`–`9`, leaving out `I`, `O`, `0`
+and `1`. Users may type them in either case, with or without the hyphen or
+spaces. For phone autofill, use digits:
 
 ```ts
 createAuth({ verificationCode: { alphabet: "numeric" } /* ... */ })
 ```
+
+`verificationCode.length` takes 6 to 12.
 
 Five wrong guesses per address are allowed, then one a minute. See
 [Rate limiting](/docs/concepts/rate-limiting) for the odds.

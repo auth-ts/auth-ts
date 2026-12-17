@@ -51,9 +51,9 @@ update "todos" set "userId" = u."primaryUserId"
    and u."primaryUserId" is not null;
 ```
 
-Guests can't change an email they don't have, or confirm their identity, so
-[account actions](/docs/guides/account-page) that need a code return
-`guestCannotReceiveCode`.
+Guests can't change an email they don't have, or verify their identity, so
+starting an [account action](/docs/guides/account-page#verifying-identity) that
+needs a code returns `guestCannotReceiveCode`.
 
 ## Rules
 

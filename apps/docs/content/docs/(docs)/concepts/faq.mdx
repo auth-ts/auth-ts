@@ -24,7 +24,8 @@ the browser queries your database directly.
 ## Does it run on edge runtimes?
 
 Yes. It uses Web Crypto and `jose`, with no `node:` imports except `scrypt` for
-hashing codes, which Node, Bun, Deno and Cloudflare Workers all provide.
+hashing codes, which Node, Bun, Deno and Cloudflare Workers all provide. Each
+hash uses 4 MiB, which fits the Workers free plan.
 
 ## Why JWTs and sessions?
 

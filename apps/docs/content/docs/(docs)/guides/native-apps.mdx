@@ -28,10 +28,12 @@ for each account. JWTs stay in memory. The SDK sends no cookies and does not rea
 
 ## Sign in and verify
 
-Email, SMS and guest sign-in use the same methods as the browser client. The SDK
-keeps verification attempt handles in memory and sends them explicitly. Identity
-verification handles are tied to the session that requested them. Switching
-accounts clears them; after restarting the app, request a new code when needed.
+Email, SMS and guest sign-in use the same methods as the browser client. Each
+flow has a token, such as `signInSessionToken`. Under bearer transport the
+server returns it in JSON instead of a cookie; the SDK keeps it in memory and
+sends it in the body of the flow's next step. Identity and action tokens are
+tied to the session that started them. Signing in, switching accounts and
+signing out clear them; after restarting the app, start the flow again.
 
 A native sign-in request carries `X-Auth-Transport: bearer`. Successful sign-in
 returns `sessionToken` and `multiUser` alongside `token` and `user`. The SDK saves

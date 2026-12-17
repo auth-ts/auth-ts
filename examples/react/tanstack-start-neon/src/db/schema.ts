@@ -1,4 +1,4 @@
-import type { UserType, VerificationPurpose } from "@auth-ts/core"
+import type { UserType, VerifyingAction } from "@auth-ts/core"
 import { sql } from "drizzle-orm"
 import { authenticatedRole } from "drizzle-orm/neon"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
@@ -92,33 +92,38 @@ export const verifications = pgTable.withRLS(
   "verifications",
   {
     id: uuid("id").primaryKey().default(sql`uuidv7()`),
-    identifier: text("identifier").notNull(),
-    codeHash: text("codeHash").notNull(),
-    attemptHash: text("attemptHash").notNull(),
-    purpose: text("purpose")
-      .$type<VerificationPurpose>()
-      .notNull()
-      .default("signIn"),
+    secretHash: text("secretHash"),
     createdAt: timestamp("createdAt", { withTimezone: true, mode: "string" })
       .notNull()
       .defaultNow(),
-    updatedAt: timestamp("updatedAt", { withTimezone: true, mode: "string" })
+    userId: uuid("userId").references(() => users.id, { onDelete: "cascade" }),
+    sessionId: uuid("sessionId").references(() => sessions.id, {
+      onDelete: "cascade"
+    }),
+    emailCodeHash: text("emailCodeHash"),
+    emailCodeSalt: text("emailCodeSalt"),
+    identityVerified: boolean("identityVerified").notNull().default(false),
+    verifyingAction: text("verifyingAction").$type<VerifyingAction>().notNull(),
+    verifyingActionId: uuid("verifyingActionId"),
+    emailAddress: text("emailAddress"),
+    emailAddressVerified: boolean("emailAddressVerified")
       .notNull()
-      .defaultNow()
-      .$onUpdate(() => new Date().toISOString())
+      .default(false),
+    challenge: text("challenge"),
+    passkeyVerificationChallenge: text("passkeyVerificationChallenge"),
+    passkeyWebauthnCredentialId: text("passkeyWebauthnCredentialId"),
+    passkeyCosePublicKey: text("passkeyCosePublicKey"),
+    passkeyWebauthnAuthenticatorId: text("passkeyWebauthnAuthenticatorId"),
+    passkeyId: uuid("passkeyId"),
+    phoneNumber: text("phoneNumber"),
+    phoneCodeHash: text("phoneCodeHash"),
+    phoneCodeSalt: text("phoneCodeSalt")
   },
   (table) => [
-    index("verificationsAttemptIndex").on(
-      table.identifier,
-      table.purpose,
-      table.attemptHash
-    ),
-    index("verificationsAttemptHashIndex").on(table.attemptHash),
-    index("verificationsUpdatedAtIndex").on(table.updatedAt),
-    check(
-      "verificationsPurposeCheck",
-      sql`"purpose" in ('signIn', 'identity', 'emailChange', 'phoneChange')`
-    )
+    index("verificationsUserIdIndex").on(table.userId),
+    index("verificationsSessionIdIndex").on(table.sessionId),
+    index("verificationsVerifyingActionIdIndex").on(table.verifyingActionId),
+    index("verificationsCreatedAtIndex").on(table.createdAt)
   ]
 )
 

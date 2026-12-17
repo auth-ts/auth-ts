@@ -3,27 +3,28 @@ title: Changing email or phone
 description: Move an account to a new email address or phone number.
 ---
 
-Changing an email takes up to two codes: one to prove identity at the current
-address, one to confirm the new address. The account keeps its old address
-until the new one is confirmed.
+Changing an email takes two codes: one sent to the current address to verify
+identity, one sent to the new address to confirm it. The account keeps its old
+address until the new one is confirmed.
 
 ```ts
-const sent = await authClient.sendEmailUpdateCode({ emailAddress: newEmail })
+await authClient.startEmailUpdate()
 
-if (sent.status === "verificationRequired") {
-  await authClient.sendIdentityCode()
-  await authClient.verifyIdentity({ code: await askForCode() })
-  await authClient.sendEmailUpdateCode({ emailAddress: newEmail })
-}
+await authClient.sendIdentityCode()
+await authClient.verifyIdentity({ code: await askForCode() })
 
-const result = await authClient.verifyEmailUpdate({ code: await askForCode() })
-if (result.status === "updated") {
-  result.user.emailAddress // the new address
-}
+await authClient.setNewEmailAddress({ newEmailAddress: newEmail })
+const user = await authClient.verifyEmailUpdate({ code: await askForCode() })
+
+user.emailAddress // the new address
 ```
 
-Your `sendCode` receives `purpose: "emailChange"` for the code sent to the new
-address, so that email can say what it's for.
+`setNewEmailAddress` sends the second code. `sendEmailUpdateCode()` sends a new
+one to the same address. The new address can be set once; to change it, cancel
+and start again. The update expires an hour after it starts.
+
+Your `sendCode` receives `purpose: "identity"` for the first code and
+`purpose: "emailChange"` for the second, so each email can say what it's for.
 
 After the change:
 
@@ -31,11 +32,20 @@ After the change:
 - The old address is told, if you set `email.sendEmailChangedNotification`.
 - Every session stays signed in.
 
+## Cancelling
+
+| method | when |
+| --- | --- |
+| `cancelIdentityVerification` | Before identity is verified. |
+| `cancelEmailUpdate`, `cancelPhoneUpdate` | After identity is verified. |
+
+Either one deletes the update, so its codes stop working.
+
 ## Phone numbers
 
-`sendPhoneUpdateCode` and `verifyPhoneUpdate` work the same way, through
-`sms.sendCode`, and `sms.sendPhoneNumberChangedNotification` tells the old
-number.
+`startPhoneUpdate`, `setNewPhoneNumber`, `sendPhoneUpdateCode` and
+`verifyPhoneUpdate` work the same way, through `sms.sendCode`, and
+`sms.sendPhoneNumberChangedNotification` tells the old number.
 
 ## Errors
 
@@ -43,5 +53,8 @@ number.
 | --- | --- |
 | `emailTaken`, `phoneNumberTaken` | Another account already uses it. |
 | `invalidEmailAddress`, `invalidField` | The new address or number isn't valid. |
-| `guestCannotReceiveCode` | Guests have no address to confirm with. |
-| `invalidCode`, `incorrectCode` | The code expired or is wrong. |
+| `guestCannotReceiveCode` | Guests have no address to verify with. |
+| `verificationRequired` | Identity isn't verified yet. |
+| `conflict` | The step doesn't fit: a new address is already set, or none is. |
+| `invalidCode` | The update expired, was cancelled or already used. |
+| `incorrectCode` | The code is wrong. |

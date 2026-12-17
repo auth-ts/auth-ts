@@ -26,13 +26,39 @@ Browser methods, except `getToken`, `refresh`, `setLocale`, `clearToken` and
 Native account listing and switching operate over securely stored sessions.
 The token exchange uses POST in both transports. See [Native apps](/docs/guides/native-apps).
 
+### Flows
+
+Sign-in and every sensitive action is a flow with its own token. The client
+carries the token for you: an HttpOnly cookie in browsers, memory under bearer
+transport. Each flow has a `cancel` method that ends it.
+
+| flow | methods, in order |
+| --- | --- |
+| Sign in | `sendSignInCode`, `signInWithCode` |
+| Identity check | `sendIdentityCode`, `verifyIdentity` |
+| Change email | `startEmailUpdate`, identity check, `setNewEmailAddress`, `verifyEmailUpdate` |
+| Change phone | `startPhoneUpdate`, identity check, `setNewPhoneNumber`, `verifyPhoneUpdate` |
+| Sign out a device | `startSessionRevocation`, identity check, `revokeSession` |
+| Delete the account | `startUserDeletion`, identity check, `deleteUser` |
+
+See [Account page](/docs/guides/account-page#verifying-identity) for the
+identity check.
+
 ## Inputs and results
 
 <auto-type-table path="client/methods/sign-in.ts" name="SignInWithCodeInput" />
 
 <auto-type-table path="client/methods/sign-in.ts" name="SignInResult" />
 
-<auto-type-table path="client/methods/sign-in.ts" name="SendCodeResult" />
+<auto-type-table path="client/methods/account.ts" name="VerifyCodeInput" />
+
+<auto-type-table path="endpoints/user/verify.ts" name="IdentityVerificationResult" />
+
+<auto-type-table path="client/methods/account.ts" name="SetNewEmailAddressInput" />
+
+<auto-type-table path="client/methods/account.ts" name="SetNewPhoneNumberInput" />
+
+<auto-type-table path="client/methods/account.ts" name="RevokeSessionInput" />
 
 <auto-type-table path="client/methods/oauth.ts" name="OAuthNavigationInput" />
 

@@ -19,19 +19,21 @@ with `retryAfter` in seconds. The limits can't be switched off.
 
 ## Guessing a code
 
-A code only works in the browser that requested it, so the only budget an
-attacker can spend against an address is `guesses`. At the default rate,
-nonstop guessing reaches a 50% chance after:
+A code only works with the flow token of the client that requested it, so the
+only budget an attacker can spend against an address is `guesses`. At the
+default rate, nonstop guessing reaches a 50% chance after:
 
 | code | possible values | time |
 | --- | --- | --- |
-| 6 letters and digits | 1.1 billion | about 1,000 years |
+| 8 letters and digits, the default | 1.1 trillion | about 1 million years |
 | 8 digits | 100 million | about 95 years |
+| 6 letters and digits | 1.1 billion | about 1,000 years |
 | 6 digits | 1 million | about 1 year |
 
-Codes expire after an hour, so the attacker must keep requesting new ones, and
-each one emails the target. The attack is never quiet. While under attack, the real user may wait a minute to guess; their
-own code is never affected.
+A code expires with its flow after an hour, so the attacker must keep
+requesting new ones, and each one emails the target. The attack is never
+quiet. While under attack, the real user may wait a minute to guess; their own
+code is never affected.
 
 ## Storage
 

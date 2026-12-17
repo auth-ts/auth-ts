@@ -14,8 +14,10 @@ joins, no `OR` and no expressions. For working implementations, see
 
 1. **`where` is a set of conditions that must all match.** Every column takes
    `{ eq }`. `createdAt` and `updatedAt` also take `{ lt }` and `{ gt }`, with
-   exclusive bounds. Only `primaryUserId` accepts `{ eq: null }`, which MUST
-   match SQL `IS NULL` semantics. Identifier conditions never accept `null`.
+   exclusive bounds. Three columns also accept `{ eq: null }`, which MUST
+   match SQL `IS NULL` semantics: `users.primaryUserId`,
+   `verifications.emailAddress` and `verifications.phoneNumber`. No other
+   condition is `null`.
 
    ```ts
    const where = { userId: { eq: id }, updatedAt: { gt: cutoff } }
@@ -31,11 +33,14 @@ joins, no `OR` and no expressions. For working implementations, see
    Its `values` are never empty.
 5. **`delete` returns the rows it removed, atomically.** Two callers deleting the
    same row must not both get it back; that is what makes a code single-use.
-6. **Nothing receives request headers.** For multiple tenants, create one
+6. **Nothing relies on cascade.** auth.ts deletes a user's or session's rows
+   itself, table by table. Foreign keys are optional.
+7. **Nothing receives request headers.** For multiple tenants, create one
    `auth` per tenant and close over the tenant in the functions.
 
 `createdAt` and `updatedAt` are written by auth.ts on every write, so your
-columns need no triggers for its own writes.
+columns need no triggers for its own writes. `verifications` has no
+`updatedAt`.
 
 ## Writing one
 
@@ -91,6 +96,10 @@ createAuth({ database: authDatabase, user: { additionalFields } })
 <auto-type-table path="core/auth-database.ts" name="CoreUserFields" />
 
 <auto-type-table path="core/auth-database.ts" name="AuthSession" />
+
+Each `verifications` row is one flow: a sign-in, an identity check, or an
+action waiting on one. `verifyingAction` names the flow. Hashes and salts are
+hex text, never bytes.
 
 <auto-type-table path="core/auth-database.ts" name="AuthVerification" />
 
