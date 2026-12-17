@@ -83,7 +83,9 @@ from your data API.
 Password sign-in and reset say when no account has the address, so anyone can
 learn whether an address is registered. A reset or a change leaves other
 sessions signed in, and `email.sendPasswordUpdatedNotification` tells the
-account.
+account. A reset doesn't outlive a change: a finished reset, a password
+change or an email address change ends the account's other resets, verified
+or not.
 
 </Accordion>
 <Accordion title="Passkeys">

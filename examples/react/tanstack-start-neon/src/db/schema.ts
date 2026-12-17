@@ -230,7 +230,8 @@ export const todos = pgTable.withRLS(
     id: uuid("id").primaryKey().default(sql`uuidv7()`),
     userId: uuid("userId")
       .notNull()
-      .default(sql`cast(auth.user_id() as uuid)`)
+      // drizzle-kit drops a default's trailing cast
+      .default(sql`auth.uid()`)
       .references(() => users.id, { onDelete: "cascade" }),
     title: text("title").notNull(),
     completed: boolean("completed").notNull().default(false),

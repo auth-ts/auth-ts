@@ -20,7 +20,7 @@ await client.exec(`
   create function auth.user_id() returns text as $$ select null::text $$ language sql;
 `)
 
-// Auth tables only; todos defaults to auth.user_id()
+// Auth tables only; todos defaults to auth.uid()
 const statements = await generateMigration(
   await generateDrizzleJson({}),
   await generateDrizzleJson({

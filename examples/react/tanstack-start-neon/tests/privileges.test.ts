@@ -81,6 +81,9 @@ beforeAll(async () => {
     create function auth.user_id() returns text as $$
       select nullif(current_setting('test.userId', true), '')
     $$ language sql;
+    create function auth.uid() returns uuid as $$
+      select cast(auth.user_id() as uuid)
+    $$ language sql;
   `)
   for (const statement of await generateMigration(
     await generateDrizzleJson({}),

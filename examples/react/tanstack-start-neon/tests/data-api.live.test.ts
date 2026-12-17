@@ -54,18 +54,32 @@ describe.skipIf(!live)("Neon Data API", () => {
     expect(data[0]?.userId).toBe(userId)
   })
 
+  it("defaults userId to the caller", async () => {
+    const { data } = await postgrest
+      .from("todos")
+      .insert({ title: "live default" })
+      .select("id, userId")
+      .single()
+      .throwOnError()
+
+    expect(data.userId).toBe(userId)
+    await postgrest.from("todos").delete().eq("id", data.id).throwOnError()
+  })
+
   it("embeds the owner and spreads its columns", async () => {
     const { data } = await postgrest
       .from("todos")
-      .select("id, title, createdAt, users(id, name), ...users(emailAddress)")
+      .select(
+        "id, title, createdAt, owner:users(id, name), ...users(emailAddress)"
+      )
       .in("id", ids)
-      .eq("users.id", userId)
+      .eq("owner.id", userId)
       .order("title", { ascending: false })
       .throwOnError()
 
     expect(data).toHaveLength(2)
     expect(data[0]?.title).toBe("live b")
-    expect(data[0]?.users).toEqual({ id: userId, name: null })
+    expect(data[0]?.owner).toEqual({ id: userId, name: null })
     expect(data[0]).toHaveProperty("emailAddress", null)
   })
 

@@ -75,8 +75,8 @@ await authClient.verifyIdentityWithPassword({ password })
 
 Offer the passkey when the user has one. Starting an action returns the
 `passkeyVerificationChallenge` the passkey signs; the client keeps it. Offer
-the password to every user with an email address: nothing says whether an
-account has one, and an account without one answers `incorrectPassword`.
+the password when `authClient.hasPassword()` answers `true`; an account
+without one answers `incorrectPassword`.
 
 One verification covers the one action it was started for, in this session.
 The next action needs its own. An action expires an hour after it starts.
@@ -111,6 +111,16 @@ hour by default. To sign out this device, use `signOut()`.
 
 ## Changing the password
 
+Your data API can't read the password columns, so ask auth.ts whether the
+account has one:
+
+```ts
+const hasPassword = await authClient.hasPassword()
+```
+
+Show "Change password" when it does, and "Set a password" when it doesn't.
+Both are the same flow:
+
 ```ts
 await authClient.startPasswordUpdate()
 
@@ -121,8 +131,8 @@ await authClient.setPasswordUpdateNewPassword({
 })
 ```
 
-An account with no password sets its first one the same way, verified by code
-or passkey. Every session stays signed in. See
+An account with no password verifies by code or passkey instead. Every session
+stays signed in, and the account's password resets stop working. See
 [Passwords](/docs/sign-in/passwords) for the rules a new password must meet.
 
 ## Passkeys

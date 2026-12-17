@@ -69,10 +69,15 @@ function AccountPage() {
       .order("createdAt", { ascending: true }),
     { enabled: Boolean(identifier) }
   )
+  const hasPassword = useReactQuery({
+    queryKey: ["hasPassword", user?.id],
+    queryFn: authClient.hasPassword,
+    enabled: Boolean(user?.emailAddress)
+  })
   const identity = useIdentityVerification(
     identifier ?? "your address",
     Boolean(passkeys.data?.length),
-    user?.emailAddress ?? null
+    hasPassword.data ? (user?.emailAddress ?? null) : null
   )
 
   const report = useReportError()
@@ -118,9 +123,10 @@ function AccountPage() {
         setNotice={setNotice}
         verifyIdentity={identity.verifyIdentity}
       />
-      {user.emailAddress ? (
+      {user.emailAddress && hasPassword.data !== undefined ? (
         <PasswordCard
           userName={user.emailAddress}
+          hasPassword={hasPassword.data}
           setNotice={setNotice}
           verifyIdentity={identity.verifyIdentity}
         />
@@ -259,14 +265,17 @@ function ProfileCard({
 
 function PasswordCard({
   userName,
+  hasPassword,
   setNotice,
   verifyIdentity
 }: {
   userName: string
+  hasPassword: boolean
   setNotice: SetNotice
   verifyIdentity: VerifyIdentity
 }) {
   const [update, setUpdate] = useState<"starting" | "verified" | null>(null)
+  const queryClient = useQueryClient()
   const report = useReportError()
 
   const startUpdate = async () => {
@@ -297,25 +306,29 @@ function PasswordCard({
             ) : (
               <LockClosedIcon className="size-4" />
             )}
-            Update password
+            {hasPassword ? "Change password" : "Set a password"}
           </button>
         </div>
-        <p className="text-sm text-base-content/60">
-          If your account has no password yet, verify with an email code or a
-          passkey to set one.
-        </p>
+        {hasPassword ? null : (
+          <p className="text-sm text-base-content/60">No password set.</p>
+        )}
       </div>
       {update === "verified" ? (
         <UpdatePasswordDialog
           userName={userName}
+          hasPassword={hasPassword}
           onClose={() => setUpdate(null)}
           onExpired={(error) => {
             setUpdate(null)
             void report(error, setNotice)
           }}
-          onUpdated={() => {
+          onUpdated={async () => {
             setUpdate(null)
-            setNotice({ text: "Password updated.", tone: "success" })
+            setNotice({
+              text: hasPassword ? "Password updated." : "Password set.",
+              tone: "success"
+            })
+            await queryClient.invalidateQueries({ queryKey: ["hasPassword"] })
           }}
         />
       ) : null}
