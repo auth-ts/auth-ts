@@ -33,6 +33,8 @@ database applies the same policies it does for the browser.
   default of `/`.
 - Server-side calls go straight to the function. No HTTP request is made to
   your own server.
+- `auth.getToken` sets no cookie. If the browser never calls the client,
+  [renew the cookies on the server](/docs/reference/server#renewing-cookies-on-the-server).
 
 ## Choosing the check
 

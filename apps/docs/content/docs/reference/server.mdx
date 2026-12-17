@@ -12,6 +12,36 @@ const claims = await auth.verifyToken(token)
 
 <auto-type-table path="core/create-auth.ts" type="Omit<Auth, keyof AuthCallables>" />
 
+## Renewing cookies on the server
+
+`auth.getToken({ headers })` returns the token and the user. It can't set
+cookies, so it doesn't renew them. That is fine while the browser client also
+refreshes, because `POST /token` renews them there.
+
+An app that never refreshes from the browser must renew them itself. Call the
+handler and forward its `Set-Cookie` headers on your page's response:
+
+```ts
+export async function load(request: Request) {
+  const response = await auth.handlers.getToken(
+    new Request(request.url, {
+      method: "POST",
+      headers: {
+        cookie: request.headers.get("cookie") ?? "",
+        origin: new URL(request.url).origin,
+        "content-type": "application/json"
+      }
+    })
+  )
+  const session = await response.json() // { token, user } or null
+
+  return { session, setCookie: response.headers.getSetCookie() }
+}
+```
+
+Without this the refresh cookie lapses 400 days after sign-in, or after
+`session.ttl` when that is longer, and the user is signed out.
+
 ## Endpoints
 
 Every endpoint is also a function on `auth` with the same name as the client

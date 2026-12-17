@@ -134,8 +134,15 @@ and a `__Host-` prefix. `Secure` and the prefix are dropped only on plain-HTTP
 this, never the request. When not set, each request's URL decides. Set
 `baseURL` in production, especially behind a reverse proxy, where a request
 can look like plain-HTTP `localhost`. The prefix is also dropped when
-`cookie.path` is narrowed. The session id alone proves nothing, so it can
-appear in device lists and logs.
+`cookie.path` is narrowed. Each session has its own cookie, named for its
+user and session. The name only selects the cookie: it counts when its token
+matches a live session with that id and user. The session id alone proves
+nothing, so it can appear in device lists and logs.
+
+The hint cookie, `auth-ts.hint.<stamp>`, is not `HttpOnly` and carries no
+credential. Only the server writes it. A hint planted from a sibling subdomain
+can't sign anyone in. At worst it makes the client ask the server, or makes
+another account already signed in to this browser the active one.
 
 </Accordion>
 <Accordion title="OAuth">
