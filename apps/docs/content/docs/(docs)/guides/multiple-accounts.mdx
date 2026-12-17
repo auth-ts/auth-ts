@@ -32,8 +32,8 @@ their refresh cookie.
 
 Call any sign-in method while signed in. The new user becomes active and the
 others stay signed in. Signing in again as a user who's already here replaces
-only that user's session. The exception is `signInAsGuest`, which answers
-`guestRequiresSignOut` while anyone is signed in.
+only that user's session, and a sign-in that fails keeps it. The exception is
+`signInAsGuest`, which answers `guestRequiresSignOut` while anyone is signed in.
 
 Without `multiUser`, a new sign-in signs everyone else in this browser out.
 
@@ -59,7 +59,11 @@ answers with another user still signed in to this browser.
 
 Native clients store one opaque session credential per account in secure storage.
 The server's `multiUser` setting controls whether accounts are retained.
-`listUsers` validates credentials individually without changing the active
-account. `switchUser` exchanges the selected credential before committing the
-switch. `signOut` revokes each targeted session before removing it from storage.
-No cookie jar or bulk credential header is used. See [Native apps](/docs/guides/native-apps).
+`listUsers` sends every stored credential in one `X-Auth-Sessions` header,
+comma-separated, with the active access token, in place of the refresh cookies a
+browser sends. The server checks them the way it checks those cookies, so
+listing doesn't count as use, and the SDK removes the credentials of accounts
+the answer leaves out. The header takes at most 50 credentials and 8192
+characters. `switchUser` exchanges the selected credential before committing
+the switch. `signOut` revokes each targeted session before removing it from
+storage. See [Native apps](/docs/guides/native-apps).

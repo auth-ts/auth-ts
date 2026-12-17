@@ -51,6 +51,10 @@ After the change:
 
 Either one deletes the update, so its codes stop working.
 
+When a verify stops partway and the update answers `verificationRequired`,
+`cancelEmailUpdate` and `cancelPhoneUpdate` still work, so you can start again.
+A verify that is still running finishes.
+
 ## Phone numbers
 
 `startPhoneUpdate`, `setNewPhoneNumber`, `sendPhoneUpdateCode` and
