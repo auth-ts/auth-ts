@@ -99,6 +99,20 @@ describe("findOrCreateUser", () => {
     ).toHaveLength(1)
   })
 
+  it("answers conflict when the user is deleted before the profile write", async () => {
+    const { internals, db } = await createTestInternals()
+    const existing = await insertUser(db, { emailAddress: ada.value })
+    const update = db.update.bind(db)
+    vi.spyOn(db, "update").mockImplementation(async (query) => {
+      await db.delete({ table: "users", where: { id: { eq: existing.id } } })
+      return update(query)
+    })
+
+    await expect(
+      findOrCreateUser(internals, { identifier: ada, name: "Ada" })
+    ).rejects.toMatchObject({ code: "conflict" })
+  })
+
   it("keys on the phone number when that is what was proven", async () => {
     const { internals } = await createTestInternals()
 

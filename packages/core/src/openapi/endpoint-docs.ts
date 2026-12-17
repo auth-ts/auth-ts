@@ -40,6 +40,7 @@ export interface EndpointDocs<
   auth: EndpointAuth
   params?: { [K in PathParam]: string }
   query?: Record<string, JsonSchema>
+  headers?: Record<string, { description: string; schema: JsonSchema }>
   additionalFields?: "nested" | "flat"
   // Omit over an index signature enforces nothing.
   body?: ObjectSchemaFor<
@@ -59,6 +60,7 @@ export interface AnyEndpointDocs {
   auth: EndpointAuth
   params?: Record<string, string>
   query?: Record<string, JsonSchema>
+  headers?: Record<string, { description: string; schema: JsonSchema }>
   additionalFields?: "nested" | "flat"
   body?: JsonSchema
   responses: Partial<Record<number, EndpointResponse | ComponentResponseName>>

@@ -4,23 +4,22 @@ import type { AuthInternals } from "../core/auth-internals"
 /** Columns core writes to a user row. */
 export type UserValues = Partial<Record<string, unknown>>
 
-/** Writes defined columns; skips an empty update. */
-export async function updateUser<T extends AuthUser>(
+/** Writes defined columns; none when the user is gone. */
+export async function updateUser(
   internals: AuthInternals,
-  user: T,
+  user: AuthUser,
   values: UserValues
-): Promise<T> {
+): Promise<AuthUser | undefined> {
   const defined = Object.fromEntries(
     Object.entries(values).filter(([, value]) => value !== undefined)
   )
   if (Object.keys(defined).length === 0) return user
 
-  const stamped = { ...defined, updatedAt: new Date() }
-  await internals.db.update({
+  const [updated] = await internals.db.update({
     table: "users",
     where: { id: { eq: user.id } },
-    values: stamped
+    values: { ...defined, updatedAt: new Date() }
   })
 
-  return { ...user, ...stamped }
+  return updated
 }

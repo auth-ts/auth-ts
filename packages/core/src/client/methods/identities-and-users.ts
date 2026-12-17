@@ -1,5 +1,6 @@
 import type { AuthUser } from "../../core/auth-database"
 import type { ProviderTokenResult } from "../../endpoints/identities/$id/token"
+import { SESSIONS_HEADER } from "../../shared/session-transport"
 import type { AuthClientInternals } from "../core/auth-client-internals"
 import { AuthError } from "../lib/auth-error"
 import { reviveUser } from "../lib/revive-user"
@@ -33,35 +34,29 @@ export async function getProviderToken(
 export async function listUsers(
   internals: AuthClientInternals
 ): Promise<AuthUser[]> {
-  if (internals.sessionStore) {
-    const stored = await internals.sessionStore.read()
-    if (!stored.multiUser)
-      throw new AuthError("notFound", 404, "Multiple accounts are not enabled.")
-    const users = await Promise.all(
-      Object.entries(stored.accounts).map(async ([id, credential]) => {
-        const result = await internals.exchangeSession(credential)
-        if (!result || result.user.id !== id) {
-          await internals.sessionStore?.remove(id, credential)
-          return null
+  const stored = await internals.sessionStore?.read()
+  if (stored && !stored.multiUser)
+    throw new AuthError("notFound", 404, "Multiple accounts are not enabled.")
+  const accounts = Object.entries(stored?.accounts ?? {})
+  const users = (
+    await internals.fetchJson<AuthUser[]>({
+      method: "GET",
+      path: "/users",
+      authenticated: true,
+      ...(stored && {
+        headers: {
+          [SESSIONS_HEADER]: accounts.map(([, token]) => token).join(", ")
         }
-        if (result.multiUser === false)
-          throw new AuthError(
-            "notFound",
-            404,
-            "Multiple accounts are not enabled."
-          )
-        return reviveUser(result.user)
       })
-    )
-    return users.filter((user): user is AuthUser => user !== null)
-  }
-  const users = await internals.fetchJson<AuthUser[]>({
-    method: "GET",
-    path: "/users",
-    authenticated: true
-  })
+    })
+  ).map(reviveUser)
+  await Promise.all(
+    accounts
+      .filter(([id]) => !users.some((user) => user.id === id))
+      .map(([id, token]) => internals.sessionStore?.remove(id, token))
+  )
 
-  return users.map(reviveUser)
+  return users
 }
 
 /** Input for switching users. */

@@ -1,4 +1,4 @@
-import { AuthApiError } from "../http/auth-api-error"
+import { AuthApiError, unauthenticated } from "../http/auth-api-error"
 import { defineEndpoint } from "../http/define-endpoint"
 import { readBody } from "../http/read-body"
 import { validateAdditionalFields } from "../http/validate-additional-fields"
@@ -108,6 +108,7 @@ export const updateUser = defineEndpoint({
       image,
       ...additionalFields
     })
+    if (!user) throw unauthenticated()
 
     return { data: user }
   }

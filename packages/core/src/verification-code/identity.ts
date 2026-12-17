@@ -74,7 +74,8 @@ export async function startAction(
 export async function requireVerifiedAction(
   internals: AuthInternals,
   input: ActionInput,
-  verifyingAction: VerifiedAction
+  verifyingAction: VerifiedAction,
+  cancelling = false
 ) {
   const { caller, user } = await authenticateUser(internals, input)
   const flow = await validateFlowToken(
@@ -85,7 +86,11 @@ export async function requireVerifiedAction(
   if (flow.sessionId !== caller.sessionId) {
     throw new AuthApiError("sessionMismatch")
   }
-  if (!flow.identityVerified) throw new AuthApiError("verificationRequired")
+  // A set identifier proves identity was verified
+  const locked = cancelling && (flow.emailAddress || flow.phoneNumber)
+  if (!flow.identityVerified && !locked) {
+    throw new AuthApiError("verificationRequired")
+  }
 
   return { caller, user, flow }
 }
@@ -130,7 +135,8 @@ export async function cancelAction(
   const { flow } = await requireVerifiedAction(
     internals,
     input,
-    verifyingAction
+    verifyingAction,
+    true
   )
   await deleteAction(internals, flow.id)
 

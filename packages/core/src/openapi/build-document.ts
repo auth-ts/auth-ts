@@ -226,6 +226,12 @@ function operation(
       description:
         "Bearer transport ignores cookies. Native sign-in returns a session credential; other authenticated routes still require an access JWT."
     },
+    ...Object.entries(docs.headers ?? {}).map(([name, header]) => ({
+      name,
+      in: "header",
+      required: false,
+      ...header
+    })),
     ...pathParameters(
       endpoint.path,
       docs,

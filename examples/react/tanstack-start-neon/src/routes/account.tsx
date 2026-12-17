@@ -147,6 +147,7 @@ function AccountPage() {
       />
       {user.emailAddress && hasPassword !== undefined ? (
         <PasswordCard
+          userId={user.id}
           userName={user.emailAddress}
           hasPassword={hasPassword}
           setNotice={setNotice}
@@ -292,12 +293,14 @@ function ProfileCard({
 }
 
 function PasswordCard({
+  userId,
   userName,
   hasPassword,
   setNotice,
   verifyIdentity,
   signOut
 }: {
+  userId: string
   userName: string
   hasPassword: boolean
   setNotice: SetNotice
@@ -371,7 +374,7 @@ function PasswordCard({
           confirmLabel="Sign out"
           cancelLabel="Stay signed in"
           onConfirm={async () => {
-            await signOut({ scope: "global" })
+            await signOut({ scope: "global", userId })
             setUpdate(null)
           }}
           onCancel={() => setUpdate(null)}

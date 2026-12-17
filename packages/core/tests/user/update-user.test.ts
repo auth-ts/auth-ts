@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest"
 import { updateUser } from "../../src/user/update-user"
 import { createTestInternals } from "../helpers/create-test-internals"
+import { createTestServer } from "../helpers/create-test-server"
+import { signInWithCode } from "../helpers/flows"
+import { request } from "../helpers/request"
+import { required } from "../helpers/required"
 import { insertUser, selectRow } from "../helpers/rows"
 
 describe("updateUser", () => {
@@ -10,7 +14,7 @@ describe("updateUser", () => {
 
     const updated = await updateUser(internals, user, { name: "Ada" })
 
-    expect(updated.name).toBe("Ada")
+    expect(updated?.name).toBe("Ada")
     expect((await selectRow(db, "users", { id: { eq: user.id } }))?.name).toBe(
       "Ada"
     )
@@ -28,7 +32,7 @@ describe("updateUser", () => {
       image: undefined
     })
 
-    expect(updated.image).toBe("https://img.example/a.png")
+    expect(updated?.image).toBe("https://img.example/a.png")
   })
 
   it("writes nothing when every field was undefined", async () => {
@@ -54,9 +58,70 @@ describe("updateUser", () => {
 
     const updated = await updateUser(internals, user, { name: null })
 
-    expect(updated.name).toBeNull()
+    expect(updated?.name).toBeNull()
     expect(
       (await selectRow(db, "users", { id: { eq: user.id } }))?.name
     ).toBeNull()
+  })
+
+  it("returns what the database stored, not what was asked for", async () => {
+    const { internals, db } = await createTestInternals()
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+    const stamped = new Date("2030-01-01T00:00:00Z")
+    const update = db.update.bind(db)
+    vi.spyOn(db, "update").mockImplementation((query) =>
+      update({
+        ...query,
+        values: {
+          ...query.values,
+          name: "ADA",
+          updatedAt: stamped
+        } as typeof query.values
+      })
+    )
+
+    const updated = required(
+      await updateUser(internals, user, { name: "Ada" }),
+      "updated user"
+    )
+
+    expect(updated.name).toBe("ADA")
+    expect(updated.updatedAt).toEqual(stamped)
+    expect(updated).toEqual(
+      await selectRow(db, "users", { id: { eq: user.id } })
+    )
+  })
+
+  it("returns nothing when the user was deleted first", async () => {
+    const { internals, db } = await createTestInternals()
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+    await db.delete({ table: "users", where: { id: { eq: user.id } } })
+
+    expect(await updateUser(internals, user, { name: "Ada" })).toBeUndefined()
+    expect(db.users()).toEqual([])
+  })
+
+  it("answers unauthenticated when the user is deleted mid-request", async () => {
+    const server = await createTestServer()
+    const { token, user } = await signInWithCode(server)
+    const update = server.db.update.bind(server.db)
+    vi.spyOn(server.db, "update").mockImplementation(async (query) => {
+      if (query.table === "users") {
+        await server.db.delete({
+          table: "users",
+          where: { id: { eq: user.id } }
+        })
+      }
+      return update(query)
+    })
+
+    const response = await server.auth.handler(
+      request("POST", "/api/auth/user", { token, body: { name: "Ada" } })
+    )
+
+    expect(response.status).toBe(401)
+    expect(((await response.json()) as { code: string }).code).toBe(
+      "unauthenticated"
+    )
   })
 })

@@ -250,6 +250,8 @@ export async function signInWithPasskey(
   internals: AuthClientInternals,
   input: SignInWithPasskeyInput = {}
 ): Promise<SignInResult> {
+  if (input.signal?.aborted)
+    throw input.signal.reason ?? new Error("The passkey prompt was aborted.")
   internals.passkeySignInCall?.abort()
   const call = new AbortController()
   internals.passkeySignInCall = call

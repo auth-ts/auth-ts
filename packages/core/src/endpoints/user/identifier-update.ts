@@ -1,6 +1,6 @@
 import type { AuthInternals } from "../../core/auth-internals"
 import type { ChangedNotificationContext } from "../../core/auth-options"
-import { AuthApiError } from "../../http/auth-api-error"
+import { AuthApiError, unauthenticated } from "../../http/auth-api-error"
 import { checkRateLimit } from "../../http/check-rate-limit"
 import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
@@ -248,13 +248,6 @@ async function verifyUpdate(
   )
 
   await availableIdentifier(internals, spec, value)
-  const id = { eq: flow.id }
-  const [claimed] = await internals.db.update({
-    table: "verifications",
-    where: { id, identityVerified: { eq: true }, ...checkedCode },
-    values: { identityVerified: false }
-  })
-  if (!claimed) throw new AuthApiError("conflict")
   const invalidateCodes = async () => {
     await internals.db.update({
       table: "verifications",
@@ -275,7 +268,15 @@ async function verifyUpdate(
       })
     }
   }
+  // Before claiming, so failing keeps the flow
   await invalidateCodes()
+  const id = { eq: flow.id }
+  const [claimed] = await internals.db.update({
+    table: "verifications",
+    where: { id, identityVerified: { eq: true }, ...checkedCode },
+    values: { identityVerified: false }
+  })
+  if (!claimed) throw new AuthApiError("conflict")
   const updated = await updateUser(internals, user, {
     [spec.kind]: value
   }).catch(async (error: unknown) => {
@@ -287,6 +288,7 @@ async function verifyUpdate(
     await availableIdentifier(internals, spec, value)
     throw error
   })
+  if (!updated) throw unauthenticated()
   await internals.db.delete({ table: "verifications", where: { id } })
   // A code issued during the update
   await invalidateCodes()

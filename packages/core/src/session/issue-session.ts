@@ -54,20 +54,26 @@ export async function issueSession(
   const bearer = isBearerTransport(headers)
   const { secret, secretHash } = await generateSessionSecret()
 
+  const inserted = insertRow(internals, "sessions", {
+    userId: user.id,
+    secretHash,
+    amr,
+    ...sessionStamp(internals, headers)
+  })
   // Retire sessions this cookie write orphans
-  const [session, , held] = await Promise.all([
-    insertRow(internals, "sessions", {
-      userId: user.id,
-      secretHash,
-      amr,
-      ...sessionStamp(internals, headers)
-    }),
+  const [token, , held] = await Promise.all([
+    inserted.then((session) => mintAccessToken(internals, user, session)),
     sweepExpired(internals, "sessions", sessionAge(internals).stale),
     presentedSessions(internals, readRefreshCookies(internals, headers), {
       live: false,
       read: config.multiUser
     })
-  ])
+  ]).catch(async (error: unknown) => {
+    const orphan = await inserted.catch(() => null)
+    if (orphan) await deleteSessions(internals, { id: { eq: orphan.id } })
+    throw error
+  })
+  const session = await inserted
   const rawToken = createSessionToken(session.id, secret)
   const stranded = held.filter(
     ({ session }) => !config.multiUser || session?.userId === user.id
@@ -87,15 +93,14 @@ export async function issueSession(
   // Only after the replacement exists
   superseded.delete(session.id)
 
-  const [token] = await Promise.all([
-    mintAccessToken(internals, user, session),
-    ...[...superseded].map(([id, secretHash]) =>
+  await Promise.all(
+    [...superseded].map(([id, secretHash]) =>
       deleteSessions(internals, {
         id: { eq: id },
         secretHash: { eq: secretHash }
       })
     )
-  ])
+  )
   if (superseded.size > 0) internals.log.debug("superseded sessions deleted")
 
   const responseHeaders = new Headers()

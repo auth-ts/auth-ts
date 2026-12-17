@@ -26,116 +26,121 @@ export function createGetToken(internals: AuthClientInternals): RefreshToken {
   const accepted = new WeakMap<TokenResult, number>()
   let refused: { hint: string; generation: number } | undefined
   const refresh = (): Promise<TokenResult | null> =>
-    internals.tokenStore.singleFlight(async () => {
-      if (!internals.sessionStore && !mayHaveSession(internals.config)) {
-        internals.tokenStore.clear()
-        return null
-      }
-      const started = internals.tokenStore.version()
-      const stored = await internals.sessionStore?.read()
-      const userId = stored?.active
-      const credential = userId && stored?.accounts[userId]
-      if (internals.sessionStore && !credential) {
-        if (internals.tokenStore.version() === started)
+    internals.tokenStore.singleFlight(
+      async function exchange(): Promise<TokenResult | null> {
+        if (!internals.sessionStore && !mayHaveSession(internals.config)) {
           internals.tokenStore.clear()
-        return null
-      }
-      const hinted = internals.sessionStore ? null : readHint()
-      const seen =
-        globalThis.document && hinted !== null
-          ? hinted
-            ? `${hinted.name}=${hinted.value}`
-            : ""
-          : null
-      // A Domain hint cannot be deleted here
-      if (
-        refused?.hint === seen &&
-        refused?.generation === internals.tokenStore.generation()
-      ) {
-        internals.tokenStore.clear()
-        return null
-      }
-      try {
-        const wire = await internals.fetchJson<TokenResult | null>({
-          method: "POST",
-          path: "/token",
-          body: {},
-          ...(credential ? { bearer: credential } : {})
-        })
-        const result = wire && { ...wire, user: reviveUser(wire.user) }
-        const current = await internals.sessionStore?.read()
-        if (
-          internals.tokenStore.version() !== started ||
-          (current &&
-            (current.active !== userId ||
-              current.accounts[userId ?? ""] !== credential))
-        )
-          return null
-        if (result && credential && result.user.id !== userId) {
-          internals.tokenStore.invalidate()
-          internals.tokenStore.clear()
-          if (userId) await internals.sessionStore?.remove(userId, credential)
           return null
         }
-        if (result) {
-          if (
-            userId &&
-            credential &&
-            result.multiUser !== undefined &&
-            result.multiUser !== stored?.multiUser
-          ) {
-            const committed = await internals.sessionStore?.put(
-              userId,
-              credential,
-              result.multiUser,
-              (data) =>
-                internals.tokenStore.version() === started &&
-                data.active === userId &&
-                data.accounts[userId] === credential
-            )
-            if (!committed) return null
-          }
-          if (internals.tokenStore.version() !== started) return null
-          internals.tokenStore.set(result.token)
-          accepted.set(result, internals.tokenStore.version())
-        } else {
-          if (internals.sessionStore) internals.tokenStore.invalidate()
-          internals.tokenStore.clear()
-          forgetHint(hinted)
-          // This answer covers a hint now gone
-          refused =
-            seen === null
-              ? undefined
-              : {
-                  hint: readHint() === undefined ? "" : seen,
-                  generation: internals.tokenStore.generation()
-                }
-          if (userId && credential)
-            await internals.sessionStore?.remove(userId, credential)
+        const started = internals.tokenStore.version()
+        const stored = await internals.sessionStore?.read()
+        const userId = stored?.active
+        const credential = userId && stored?.accounts[userId]
+        if (internals.sessionStore && !credential) {
+          if (internals.tokenStore.version() === started)
+            internals.tokenStore.clear()
+          return null
         }
-        return result
-      } catch (error) {
+        const hinted = internals.sessionStore ? null : readHint()
+        const seen =
+          globalThis.document && hinted !== null
+            ? hinted
+              ? `${hinted.name}=${hinted.value}`
+              : ""
+            : null
+        // A Domain hint cannot be deleted here
         if (
-          error instanceof AuthError &&
-          error.code === "unauthenticated" &&
-          internals.tokenStore.version() === started
+          refused?.hint === seen &&
+          refused?.generation === internals.tokenStore.generation()
         ) {
+          internals.tokenStore.clear()
+          return null
+        }
+        try {
+          const wire = await internals.fetchJson<TokenResult | null>({
+            method: "POST",
+            path: "/token",
+            body: {},
+            ...(credential ? { bearer: credential } : {})
+          })
+          const result = wire && { ...wire, user: reviveUser(wire.user) }
           const current = await internals.sessionStore?.read()
           if (
-            internals.tokenStore.version() === started &&
-            (!current ||
-              (current.active === userId &&
-                current.accounts[userId ?? ""] === credential))
-          ) {
+            internals.tokenStore.version() !== started ||
+            (current &&
+              (current.active !== userId ||
+                current.accounts[userId ?? ""] !== credential))
+          )
+            return null
+          if (result && credential && result.user.id !== userId) {
+            internals.tokenStore.invalidate()
+            internals.tokenStore.clear()
+            if (userId) await internals.sessionStore?.remove(userId, credential)
+            return null
+          }
+          if (result) {
+            if (
+              userId &&
+              credential &&
+              result.multiUser !== undefined &&
+              result.multiUser !== stored?.multiUser
+            ) {
+              const committed = await internals.sessionStore?.put(
+                userId,
+                credential,
+                result.multiUser,
+                (data) =>
+                  internals.tokenStore.version() === started &&
+                  data.active === userId &&
+                  data.accounts[userId] === credential
+              )
+              if (!committed) return null
+            }
+            if (internals.tokenStore.version() !== started) return null
+            internals.tokenStore.set(result.token)
+            accepted.set(result, internals.tokenStore.version())
+          } else {
             if (internals.sessionStore) internals.tokenStore.invalidate()
             internals.tokenStore.clear()
+            forgetHint(hinted)
+            // This answer covers a hint now gone
+            refused =
+              seen === null
+                ? undefined
+                : {
+                    hint: readHint() === undefined ? "" : seen,
+                    generation: internals.tokenStore.generation()
+                  }
             if (userId && credential)
               await internals.sessionStore?.remove(userId, credential)
           }
+          return result
+        } catch (error) {
+          if (
+            error instanceof AuthError &&
+            error.code === "unauthenticated" &&
+            internals.tokenStore.version() === started
+          ) {
+            const current = await internals.sessionStore?.read()
+            if (
+              internals.tokenStore.version() === started &&
+              (!current ||
+                (current.active === userId &&
+                  current.accounts[userId ?? ""] === credential))
+            ) {
+              if (internals.sessionStore) internals.tokenStore.invalidate()
+              internals.tokenStore.clear()
+              if (userId && credential) {
+                await internals.sessionStore?.remove(userId, credential)
+                if ((await internals.sessionStore?.read())?.active)
+                  return exchange()
+              }
+            }
+          }
+          throw error
         }
-        throw error
       }
-    })
+    )
 
   const requireToken = async (options?: GetTokenOptions) => {
     if (internals.sessionStore) {

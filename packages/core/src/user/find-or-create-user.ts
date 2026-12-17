@@ -1,5 +1,6 @@
 import type { AuthUser } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
+import { AuthApiError } from "../http/auth-api-error"
 import type { AdditionalFieldValues } from "../http/validate-additional-fields"
 import { insertRow } from "../lib/insert-row"
 import { selectOne } from "../lib/select-one"
@@ -34,10 +35,9 @@ export async function findOrCreateUser(
 
   const existing = await find()
   if (existing) {
-    return {
-      user: await updateUser(internals, existing, { name, image }),
-      created: false
-    }
+    const user = await updateUser(internals, existing, { name, image })
+    if (!user) throw new AuthApiError("conflict")
+    return { user, created: false }
   }
 
   try {

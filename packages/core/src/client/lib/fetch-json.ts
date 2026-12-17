@@ -12,6 +12,7 @@ export interface FetchJsonOptions {
   body?: unknown
   bearer?: string
   authenticated?: boolean
+  headers?: Record<string, string>
 }
 
 /** Sends a request and unwraps the response. */
@@ -59,7 +60,8 @@ export function createFetchJson(
     path,
     body,
     authenticated,
-    bearer: providedBearer
+    bearer: providedBearer,
+    headers: extraHeaders
   }: FetchJsonOptions) => {
     const generation = getGeneration()
     const send = async (bearer: string | undefined) => {
@@ -69,7 +71,7 @@ export function createFetchJson(
           401,
           "The account changed during the request."
         )
-      const headers = new Headers()
+      const headers = new Headers(extraHeaders)
       const locale = getLocale()
       if (locale) headers.set("accept-language", locale)
       if (method !== "GET") headers.set("content-type", "application/json")

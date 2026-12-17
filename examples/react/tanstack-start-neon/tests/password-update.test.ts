@@ -27,4 +27,32 @@ describe("signing out of all devices after a password change", () => {
     expect(await sessions()).toBe(0)
     expect(await authClient.getToken()).toBeNull()
   })
+
+  it("leaves the other accounts here signed in", async () => {
+    const browser = await openBrowser()
+    const { authClient, database } = browser
+    const ada = await browser.signUp("ada@example.test")
+    await database.query(
+      `insert into "sessions" ("userId", "secretHash") values ($1, 'another-device')`,
+      [ada]
+    )
+    const grace = await browser.signUp("grace@example.test")
+    await authClient.startPasswordUpdate()
+    await authClient.sendIdentityCode()
+    await authClient.verifyIdentity({ code: browser.code() })
+    await authClient.setPasswordUpdateNewPassword({
+      newPassword: "a different horse battery staple 7"
+    })
+    const sessions = (userId: string) =>
+      database
+        .query(`select "id" from "sessions" where "userId" = $1`, [userId])
+        .then(({ rows }) => rows.length)
+    expect(await sessions(ada)).toBe(2)
+
+    await authClient.signOut({ scope: "global", userId: grace })
+
+    expect(await sessions(grace)).toBe(0)
+    expect(await sessions(ada)).toBe(2)
+    expect(await browser.userId()).toBe(ada)
+  })
 })
