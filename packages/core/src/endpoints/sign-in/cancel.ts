@@ -5,6 +5,7 @@ import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import {
   clearFlowTokens,
   FLOW_TOKEN_SCHEMA,
+  LOST_CLAIM,
   readFlowToken,
   SIGN_IN_ACTIONS,
   validateFlowToken
@@ -30,7 +31,8 @@ export const cancelSignInDocs: EndpointDocs<CancelSignInInput> = {
     401: {
       description: "`invalidCode`: no such attempt.",
       schema: "AuthError"
-    }
+    },
+    409: LOST_CLAIM
   }
 }
 
@@ -55,7 +57,7 @@ export const cancelSignIn = defineEndpoint({
       table: "verifications",
       where: { id: { eq: flow.id } }
     })
-    if (!deleted) throw new AuthApiError("invalidCode")
+    if (!deleted) throw new AuthApiError("conflict")
 
     return {
       data: undefined,

@@ -9,7 +9,11 @@ import { clearedRefreshCookies } from "../session/session-cookies"
 // Aliased: this file owns the HTTP names `updateUser` and `deleteUser`.
 import { deleteUser as deleteUserAndRows } from "../user/delete-user"
 import { updateUser as updateUserFields } from "../user/update-user"
-import { clearFlowTokens, FLOW_TOKEN_SCHEMA } from "../verification-code/flow"
+import {
+  clearFlowTokens,
+  FLOW_TOKEN_SCHEMA,
+  LOST_CLAIM
+} from "../verification-code/flow"
 import {
   cancelAction,
   claimAction,
@@ -182,7 +186,8 @@ export const cancelUserDeletionDocs: EndpointDocs<DeleteUserInput> = {
   responses: {
     204: { description: "Cancelled.", setsCookie: "cleared" },
     401: "Unauthenticated",
-    403: "VerificationRequired"
+    403: "VerificationRequired",
+    409: LOST_CLAIM
   }
 }
 
@@ -215,7 +220,8 @@ export const deleteUserDocs: EndpointDocs<DeleteUserInput> = {
         "`invalidCode`: no live deletion; `unauthenticated` when not signed in.",
       schema: "AuthError"
     },
-    403: "VerificationRequired"
+    403: "VerificationRequired",
+    409: LOST_CLAIM
   }
 }
 

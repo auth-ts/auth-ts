@@ -8,7 +8,7 @@ export const ERROR_STATUS = {
   incorrectCode: 401,
   /** The action's identity check has not passed. */
   verificationRequired: 403,
-  /** The step does not fit the flow. */
+  /** A misplaced step, or a lost race. */
   conflict: 409,
   /** No session, or a session that no longer resolves. */
   unauthenticated: 401,

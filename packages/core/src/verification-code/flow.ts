@@ -44,6 +44,13 @@ export const FLOW_TOKEN_SCHEMA = {
   description: "Bearer transport only. Browsers use a cookie."
 } as const
 
+/** How a lost claim is documented. */
+export const LOST_CLAIM = {
+  description:
+    "`conflict`: another request finished or cancelled this at the same moment.",
+  schema: "AuthError"
+} as const
+
 /** The flows `/sign-in/send-code` starts. */
 export const SIGN_IN_ACTIONS = [
   "signup",

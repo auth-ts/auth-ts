@@ -16,7 +16,8 @@ import type { CallerInput } from "../../session/authenticate"
 import { authenticateUser } from "../../session/authenticate"
 import {
   clearFlowTokens,
-  FLOW_TOKEN_SCHEMA
+  FLOW_TOKEN_SCHEMA,
+  LOST_CLAIM
 } from "../../verification-code/flow"
 import {
   cancelAction,
@@ -256,7 +257,8 @@ export const cancelPasskeyRegistrationDocs: EndpointDocs<PasskeyRegistrationInpu
     responses: {
       204: { description: "Cancelled.", setsCookie: "cleared" },
       401: "Unauthenticated",
-      403: "VerificationRequired"
+      403: "VerificationRequired",
+      409: LOST_CLAIM
     }
   }
 
@@ -405,7 +407,7 @@ export const setPasskeyNameDocs: EndpointDocs<SetPasskeyNameInput> = {
     403: "VerificationRequired",
     409: {
       description:
-        "`webauthnCredentialNotSet` before the credential is set; `passkeyLimitReached` at 10 passkeys; `webauthnCredentialIdAlreadyUsed` or `conflict` when the credential was registered meanwhile.",
+        "`webauthnCredentialNotSet` before the credential is set; `passkeyLimitReached` at 10 passkeys; `webauthnCredentialIdAlreadyUsed` or `conflict` when the credential was registered meanwhile; `conflict` when another request finished or cancelled the registration at the same moment.",
       schema: "AuthError"
     }
   }
@@ -600,7 +602,8 @@ export const deletePasskeyDocs: EndpointDocs<DeletePasskeyInput, "id"> = {
       schema: "AuthError"
     },
     409: {
-      description: "`conflict`: the passkey is already gone.",
+      description:
+        "`conflict`: the passkey is already gone, or another request finished or cancelled the deletion at the same moment.",
       schema: "AuthError"
     }
   }

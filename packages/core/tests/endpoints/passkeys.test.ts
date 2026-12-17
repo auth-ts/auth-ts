@@ -5,6 +5,7 @@ import { createTestServer } from "../helpers/create-test-server"
 import { signInAgain, signInWithCode } from "../helpers/flows"
 import { readRefreshCookie, readSetCookies, request } from "../helpers/request"
 import { required } from "../helpers/required"
+import { loseClaim } from "../helpers/rows"
 import type { Authenticator } from "../helpers/webauthn"
 import {
   AUTHENTICATOR_FLAG,
@@ -1516,9 +1517,9 @@ describe("verifying identity with a passkey", () => {
       )
     )
 
-    expect(responses.map((response) => response.status).sort()).toEqual([
-      200, 401, 401, 401, 401, 401
-    ])
+    const statuses = responses.map((response) => response.status).sort()
+    expect(statuses.shift()).toBe(200)
+    expect([401, 409]).toEqual(expect.arrayContaining(statuses))
     expect(flows(server)).toHaveLength(1)
     expect(flows(server)[0]?.identityVerified).toBe(true)
   })
@@ -1861,12 +1862,28 @@ describe("deleting a passkey", () => {
       )
     )
 
-    expect(responses.map((response) => response.status).sort()).toEqual([
-      204, 401, 401, 401
-    ])
+    const statuses = responses.map((response) => response.status).sort()
+    expect(statuses.shift()).toBe(204)
+    expect([401, 409]).toEqual(expect.arrayContaining(statuses))
     expect(
       server.sentPasskeyChanges.filter(({ change }) => change === "deleted")
     ).toHaveLength(1)
+  })
+
+  it("answers conflict when the deletion is claimed between the read and the claim", async () => {
+    const { server, token, passkey } = await userWithPasskey()
+    await start(server, token, `${DELETE}/start`, { passkeyId: passkey.id })
+    await verifyWithCode(server, token)
+    loseClaim(server.db)
+
+    const response = await api(server, `/user/passkeys/${passkey.id}`, {
+      token,
+      method: "DELETE"
+    })
+
+    expect(response.status).toBe(409)
+    expect(await codeOf(response)).toBe("conflict")
+    expect(passkeys(server)).toHaveLength(1)
   })
 
   it("takes other pending deletions of the same passkey with it", async () => {

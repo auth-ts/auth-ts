@@ -85,7 +85,7 @@ export const signInWithCodeDocs: EndpointDocs<SignInWithCodeInput> = {
     },
     409: {
       description:
-        "`emailTaken` or `phoneNumberTaken`: an account was created for the address after this attempt started. Start again. `emailAddressAlreadyVerified`: set the password.",
+        "`emailTaken` or `phoneNumberTaken`: an account was created for the address after this attempt started. Start again. `emailAddressAlreadyVerified`: set the password. `conflict`: another request finished or cancelled this sign-in at the same moment, or the account is gone.",
       schema: "AuthError"
     },
     429: "RateLimited"
@@ -185,7 +185,9 @@ export const signInWithCode = defineEndpoint({
       table: "verifications",
       where: { id: { eq: flow.id } }
     })
-    if (!claimed) throw new AuthApiError("invalidCode")
+    if (!claimed) {
+      throw new AuthApiError(flow.userId ? "conflict" : "invalidCode")
+    }
     if (!flow.userId) internals.log.info(EVENTS[kind].signupVerified, tags)
 
     const guest = active?.user.type === "guest" ? active.user : null
@@ -194,7 +196,7 @@ export const signInWithCode = defineEndpoint({
       const existing = await selectOne(internals, "users", {
         id: { eq: flow.userId }
       })
-      if (!existing) throw new AuthApiError("invalidCode")
+      if (!existing) throw new AuthApiError("conflict")
       if (guest) await mergeGuestInto(internals, guest, existing)
       user = existing
     } else {

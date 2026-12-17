@@ -1,3 +1,4 @@
+import { vi } from "vitest"
 import type {
   AdditionalFieldsSchema,
   AuthRow,
@@ -8,6 +9,19 @@ import type {
 } from "../../src/core/auth-database"
 import type { MemoryDatabase } from "../../src/lib/memory-database"
 import { required } from "./required"
+
+/** A rival claims the next flow first. */
+export function loseClaim(db: MemoryDatabase) {
+  const remove = db.delete.bind(db)
+  let lost = false
+  vi.spyOn(db, "delete").mockImplementation(async (query) => {
+    if (!lost && query.table === "verifications") {
+      lost = true
+      await remove(query)
+    }
+    return remove(query)
+  })
+}
 
 /** Seeds a user, filling the columns core always writes so tests name only what they care about. */
 export async function insertUser(

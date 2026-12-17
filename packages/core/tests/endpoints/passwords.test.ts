@@ -12,7 +12,7 @@ import { signInWithCode, startVerifiedAction } from "../helpers/flows"
 import { generateTestKeys } from "../helpers/generate-test-keys"
 import { readRefreshCookie, request } from "../helpers/request"
 import { required } from "../helpers/required"
-import { insertUser } from "../helpers/rows"
+import { insertUser, loseClaim } from "../helpers/rows"
 import type { Argon2idInput } from "../helpers/stand-in-argon2id"
 import { standInArgon2id } from "../helpers/stand-in-argon2id"
 
@@ -2714,18 +2714,18 @@ describe("a database error that quotes its parameters", () => {
 describe("password flows that race, cross or go stale", () => {
   const NEW_EMAIL = "ada@new.example.com"
 
-  async function race(
-    submit: (password: string) => Promise<Response>,
-    lostWith: readonly [number, string] = [401, "invalidCode"]
-  ) {
+  async function race(submit: (password: string) => Promise<Response>) {
     const candidates = [NEW_PASSWORD, "battery staple correct"] as const
     const responses = await Promise.all(candidates.map(submit))
     const winner = responses.findIndex(({ status }) => status < 300)
 
     expect(responses.filter(({ status }) => status < 300)).toHaveLength(1)
-    expect(
+    expect([
+      [401, "invalidCode"],
+      [409, "conflict"]
+    ]).toContainEqual(
       await errorOf(required(responses[1 - winner], "losing response"))
-    ).toEqual(lostWith)
+    )
 
     return {
       won: required(candidates[winner], "winning password"),
@@ -2799,9 +2799,8 @@ describe("password flows that race, cross or go stale", () => {
     const server = await passwords()
     await verifySignup(server)
 
-    const { won, lost } = await race(
-      (password) => post(server, "/sign-in/set-password", { password }),
-      [409, "conflict"]
+    const { won, lost } = await race((password) =>
+      post(server, "/sign-in/set-password", { password })
     )
 
     expect(server.db.users()).toHaveLength(1)
@@ -2809,6 +2808,56 @@ describe("password flows that race, cross or go stale", () => {
     expect(server.db.rows("verifications")).toHaveLength(0)
     expect((await signIn(server, won)).status).toBe(200)
     expect((await signIn(server, lost)).status).toBe(401)
+  })
+
+  it("answers conflict when a sign-up is claimed between the read and the claim", async () => {
+    const server = await passwords()
+    await verifySignup(server)
+    loseClaim(server.db)
+
+    expect(
+      await errorOf(
+        await post(server, "/sign-in/set-password", { password: PASSWORD })
+      )
+    ).toEqual([409, "conflict"])
+    expect(server.db.users()).toHaveLength(0)
+  })
+
+  it("answers conflict when a reset is claimed between the read and the claim", async () => {
+    const server = await passwords()
+    await signUp(server)
+    await verifyReset(server)
+    loseClaim(server.db)
+
+    expect(
+      await errorOf(
+        await post(server, "/reset-password/set-new-password", {
+          newPassword: NEW_PASSWORD
+        })
+      )
+    ).toEqual([409, "conflict"])
+    expect((await signIn(server)).status).toBe(200)
+    expect(server.sentPasswordUpdates).toHaveLength(0)
+  })
+
+  it("answers conflict when an update is claimed between the read and the claim", async () => {
+    const server = await passwords({ rateLimit: ROOMY })
+    const { token } = await signUp(server)
+    await verifyWithPassword(server, token, "/user/update-password/start")
+    loseClaim(server.db)
+
+    expect(
+      await errorOf(
+        await post(
+          server,
+          "/user/update-password/set-new-password",
+          { newPassword: NEW_PASSWORD },
+          { token }
+        )
+      )
+    ).toEqual([409, "conflict"])
+    expect((await signIn(server)).status).toBe(200)
+    expect(server.sentPasswordUpdates).toHaveLength(0)
   })
 
   it("sets one password from a double-submitted reset", async () => {

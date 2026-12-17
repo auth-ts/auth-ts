@@ -8,7 +8,7 @@ import {
 } from "../helpers/flows"
 import { readSetCookies, request } from "../helpers/request"
 import { required } from "../helpers/required"
-import { insertFlow } from "../helpers/rows"
+import { insertFlow, loseClaim } from "../helpers/rows"
 
 const BEARER = { "x-auth-transport": "bearer" }
 const HOUR = 60 * 60 * 1000
@@ -592,8 +592,8 @@ describe("verifying identity", () => {
     const stale = await call(server, "/user/verify", token, { ...tokens, code })
 
     expect(raced).toBe(204)
-    expect(stale.status).toBe(401)
-    expect(await codeOf(stale)).toBe("invalidCode")
+    expect(stale.status).toBe(409)
+    expect(await codeOf(stale)).toBe("conflict")
     expect(flows(server)).toHaveLength(2)
     expect(flows(server)[0]?.identityVerified).toBe(false)
 
@@ -662,9 +662,9 @@ describe("verifying identity", () => {
       )
     )
 
-    expect(responses.map((response) => response.status).sort()).toEqual([
-      200, 401, 401, 401, 401, 401
-    ])
+    const statuses = responses.map((response) => response.status).sort()
+    expect(statuses.shift()).toBe(200)
+    expect([401, 409]).toEqual(expect.arrayContaining(statuses))
     expect(flows(server)).toHaveLength(1)
     expect(flows(server)[0]?.identityVerified).toBe(true)
   })
@@ -832,9 +832,9 @@ describe("a verified identity is spent by exactly one action", () => {
       )
     )
 
-    expect(responses.map((response) => response.status).sort()).toEqual([
-      204, 401
-    ])
+    const statuses = responses.map((response) => response.status).sort()
+    expect(statuses.shift()).toBe(204)
+    expect([401, 409]).toEqual(expect.arrayContaining(statuses))
     expect(server.db.sessions()).toHaveLength(2)
   })
 
@@ -953,9 +953,50 @@ describe("a verified identity is spent by exactly one action", () => {
       code: lastCode(server)
     })
 
-    expect(response.status).toBe(401)
-    expect(await codeOf(response)).toBe("invalidCode")
+    expect(response.status).toBe(409)
+    expect(await codeOf(response)).toBe("conflict")
     expect(flows(server).map((flow) => flow.userId)).toEqual([user.id])
+  })
+
+  it("answers conflict when the action is claimed between the read and the claim", async () => {
+    const server = await createTestServer()
+    const { token } = await signInWithCode(server)
+    const tokens = await start(server, token, "/user/delete/start")
+    await passIdentityCheck(server, token, tokens)
+    loseClaim(server.db)
+
+    const response = await call(server, "/user", token, tokens, "DELETE")
+
+    expect(response.status).toBe(409)
+    expect(await codeOf(response)).toBe("conflict")
+    expect(server.db.users()).toHaveLength(1)
+    const late = await call(server, "/user", token, tokens, "DELETE")
+    expect(late.status).toBe(401)
+    expect(await codeOf(late)).toBe("invalidCode")
+  })
+
+  it("answers conflict when the check is gone between the read and the revoke", async () => {
+    const server = await createTestServer()
+    const { token } = await signInWithCode(server)
+    const tokens = await start(server, token, "/user/delete/start")
+    await call(server, "/user/verify/send-code", token, tokens)
+
+    const update = server.db.update.bind(server.db)
+    vi.spyOn(server.db, "update").mockImplementation(async (query) => {
+      if (query.table === "verifications") {
+        await server.db.delete({ table: "verifications", where: query.where })
+      }
+      return update(query)
+    })
+    const response = await call(
+      server,
+      "/user/verify/revoke-code",
+      token,
+      tokens
+    )
+
+    expect(response.status).toBe(409)
+    expect(await codeOf(response)).toBe("conflict")
   })
 })
 
@@ -1007,6 +1048,27 @@ describe("cancelling", () => {
         readSetCookies(cancelled).get(action.cookie)?.attributes
       ).toContain("Max-Age=0")
       expect(flows(server)).toEqual([])
+    }
+  )
+
+  it.each([
+    ["an unverified", "/user/verify/cancel"],
+    ["a verified", "/user/delete/cancel"]
+  ])(
+    "answers conflict when %s action is gone between the read and the cancel",
+    async (_, path) => {
+      const server = await createTestServer()
+      const { token } = await signInWithCode(server)
+      const tokens = await start(server, token, "/user/delete/start")
+      if (path === "/user/delete/cancel") {
+        await passIdentityCheck(server, token, tokens)
+      }
+      loseClaim(server.db)
+
+      const response = await call(server, path, token, tokens)
+
+      expect(response.status).toBe(409)
+      expect(await codeOf(response)).toBe("conflict")
     }
   )
 

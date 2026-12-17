@@ -7,7 +7,8 @@ import type { CallerInput } from "../../session/authenticate"
 import { deleteSessions } from "../../session/delete-sessions"
 import {
   clearFlowTokens,
-  FLOW_TOKEN_SCHEMA
+  FLOW_TOKEN_SCHEMA,
+  LOST_CLAIM
 } from "../../verification-code/flow"
 import {
   claimAction,
@@ -40,7 +41,8 @@ export const revokeSessionDocs: EndpointDocs<RevokeSessionInput, "id"> = {
       schema: "AuthError"
     },
     403: "VerificationRequired",
-    404: "NotFound"
+    404: "NotFound",
+    409: LOST_CLAIM
   }
 }
 

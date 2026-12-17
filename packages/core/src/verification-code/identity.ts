@@ -96,7 +96,7 @@ export async function deleteAction(internals: AuthInternals, actionId: string) {
     table: "verifications",
     where: { id: { eq: actionId } }
   })
-  if (!deleted) throw new AuthApiError("invalidCode")
+  if (!deleted) throw new AuthApiError("conflict")
 
   await internals.db.delete({
     table: "verifications",
@@ -118,7 +118,7 @@ export async function claimAction(
       ...checkedCode
     }
   })
-  if (!claimed) throw new AuthApiError("invalidCode")
+  if (!claimed) throw new AuthApiError("conflict")
 }
 
 /** Cancels a verified action. */

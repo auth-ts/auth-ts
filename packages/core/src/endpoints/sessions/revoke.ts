@@ -2,7 +2,7 @@ import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import type { CallerInput } from "../../session/authenticate"
-import { FLOW_TOKEN_SCHEMA } from "../../verification-code/flow"
+import { FLOW_TOKEN_SCHEMA, LOST_CLAIM } from "../../verification-code/flow"
 import {
   cancelAction,
   PASSKEY_VERIFICATION_CHALLENGE_SCHEMA,
@@ -63,7 +63,8 @@ export const cancelSessionRevocationDocs: EndpointDocs<CancelSessionRevocationIn
     responses: {
       204: { description: "Cancelled.", setsCookie: "cleared" },
       401: "Unauthenticated",
-      403: "VerificationRequired"
+      403: "VerificationRequired",
+      409: LOST_CLAIM
     }
   }
 

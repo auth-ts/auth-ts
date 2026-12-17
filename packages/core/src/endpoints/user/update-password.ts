@@ -13,7 +13,8 @@ import {
 import type { CallerInput } from "../../session/authenticate"
 import {
   clearFlowTokens,
-  FLOW_TOKEN_SCHEMA
+  FLOW_TOKEN_SCHEMA,
+  LOST_CLAIM
 } from "../../verification-code/flow"
 import {
   cancelAction,
@@ -84,7 +85,8 @@ export const cancelPasswordUpdateDocs: EndpointDocs<PasswordUpdateInput> = {
   responses: {
     204: { description: "Cancelled.", setsCookie: "cleared" },
     401: "Unauthenticated",
-    403: "VerificationRequired"
+    403: "VerificationRequired",
+    409: LOST_CLAIM
   }
 }
 
@@ -132,6 +134,11 @@ export const setPasswordUpdateNewPasswordDocs: EndpointDocs<SetPasswordUpdateNew
         schema: "AuthError"
       },
       403: "VerificationRequired",
+      409: {
+        description:
+          "`conflict`: another request finished or cancelled the update at the same moment, or the account is gone.",
+        schema: "AuthError"
+      },
       429: "RateLimited"
     }
   }

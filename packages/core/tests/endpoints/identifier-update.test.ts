@@ -514,8 +514,8 @@ describe("changing the email address", () => {
     const response = await step(server, token, "verify", { code: stale })
 
     expect(raced).toBe(204)
-    expect(response.status).toBe(401)
-    expect(await codeOf(response)).toBe("invalidCode")
+    expect(response.status).toBe(409)
+    expect(await codeOf(response)).toBe("conflict")
     expect(server.db.users()[0]?.emailAddress).toBe(OLD)
     const fresh = await step(server, token, "verify", {
       code: lastCode(server)

@@ -20,7 +20,8 @@ import {
 import {
   clearFlowTokens,
   FLOW_TOKEN_SCHEMA,
-  flowName
+  flowName,
+  LOST_CLAIM
 } from "../../verification-code/flow"
 import type { ActionInput } from "../../verification-code/identity"
 import {
@@ -354,7 +355,8 @@ function cancelDocs(spec: UpdateSpec): AnyEndpointDocs {
     body: { type: "object", properties: tokenProperty(spec) },
     responses: {
       204: { description: "Cancelled.", setsCookie: "cleared" },
-      ...refused
+      ...refused,
+      409: LOST_CLAIM
     }
   }
 }
@@ -430,7 +432,7 @@ function verifyDocs(spec: UpdateSpec): AnyEndpointDocs {
       },
       403: "VerificationRequired",
       409: {
-        description: `\`${spec.taken}\` when the ${spec.noun} now belongs to an account, which leaves the update open; \`${spec.notSet}\` when none is set.`,
+        description: `\`${spec.taken}\` when the ${spec.noun} now belongs to an account, which leaves the update open; \`${spec.notSet}\` when none is set; \`conflict\` when another request finished or cancelled the update at the same moment.`,
         schema: "AuthError"
       },
       429: "RateLimited"

@@ -283,6 +283,7 @@ characters. An Android origin may use passkeys but can't make cookie requests.
 | `verificationRequired` | Identity isn't verified yet. |
 | `sessionMismatch` | The registration or deletion was started from another session. |
 | `invalidCode` | The registration or deletion expired, was cancelled or already used. |
+| `conflict` | Another request finished or cancelled the registration or deletion at the same moment. |
 
 The browser's own refusals are a `DOMException`: `NotAllowedError` when the
 user closes the prompt, `InvalidStateError` when the device already holds a

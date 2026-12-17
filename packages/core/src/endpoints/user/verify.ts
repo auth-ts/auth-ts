@@ -27,6 +27,7 @@ import {
   clearFlowTokens,
   FLOW_TOKEN_SCHEMA,
   flowName,
+  LOST_CLAIM,
   readFlowToken,
   validateFlowToken
 } from "../../verification-code/flow"
@@ -139,7 +140,7 @@ async function completeIdentityVerification(
     table: "verifications",
     where: { id: { eq: flow.id }, ...checkedCode }
   })
-  if (!claimed?.verifyingActionId) throw new AuthApiError("invalidCode")
+  if (!claimed?.verifyingActionId) throw new AuthApiError("conflict")
   const [verified] = await internals.db.update({
     table: "verifications",
     where: {
@@ -149,7 +150,7 @@ async function completeIdentityVerification(
     },
     values: { identityVerified: true }
   })
-  if (!verified) throw new AuthApiError("invalidCode")
+  if (!verified) throw new AuthApiError("conflict")
 
   const data: IdentityVerificationResult = {
     verifyingAction: flow.verifyingAction
@@ -242,7 +243,7 @@ export const revokeIdentityCodeDocs: EndpointDocs<IdentityVerificationInput> = {
     403: sessionMismatch,
     409: {
       description:
-        "`emailCodeNotIssued` or `phoneCodeNotIssued`: no code was sent.",
+        "`emailCodeNotIssued` or `phoneCodeNotIssued`: no code was sent. `conflict`: another request finished or cancelled the check at the same moment.",
       schema: "AuthError"
     }
   }
@@ -270,7 +271,7 @@ export const revokeIdentityCode = defineEndpoint({
       where: { id: { eq: flow.id } },
       values: NO_CODE
     })
-    if (!revoked) throw new AuthApiError("invalidCode")
+    if (!revoked) throw new AuthApiError("conflict")
 
     return { data: undefined, status: 204 }
   }
@@ -305,7 +306,7 @@ export const verifyIdentityDocs: EndpointDocs<VerifyIdentityInput> = {
     403: sessionMismatch,
     409: {
       description:
-        "`emailCodeNotIssued` or `phoneCodeNotIssued`: no code was sent.",
+        "`emailCodeNotIssued` or `phoneCodeNotIssued`: no code was sent. `conflict`: another request finished or cancelled the check at the same moment.",
       schema: "AuthError"
     },
     429: "RateLimited"
@@ -398,7 +399,8 @@ export const verifyIdentityWithPasskeyDocs: EndpointDocs<VerifyIdentityWithPassk
       404: {
         description: "`passkeyNotFound`: no passkey has that credential id.",
         schema: "AuthError"
-      }
+      },
+      409: LOST_CLAIM
     }
   }
 
@@ -475,6 +477,7 @@ export const verifyIdentityWithPasswordDocs: EndpointDocs<VerifyIdentityWithPass
         schema: "AuthError"
       },
       403: sessionMismatch,
+      409: LOST_CLAIM,
       429: "RateLimited"
     }
   }
@@ -528,7 +531,8 @@ export const cancelIdentityVerificationDocs: EndpointDocs<IdentityVerificationIn
         schema: verifyingActionSchema
       },
       401: invalidToken,
-      403: sessionMismatch
+      403: sessionMismatch,
+      409: LOST_CLAIM
     }
   }
 

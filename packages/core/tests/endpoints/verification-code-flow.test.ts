@@ -11,6 +11,7 @@ import {
   sessionIdOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
+import { loseClaim } from "../helpers/rows"
 
 const SIGN_IN_COOKIE = "__Host-auth-ts.sign-in"
 const BEARER = { "x-auth-transport": "bearer" }
@@ -597,9 +598,9 @@ describe("verification code sign-in over HTTP", () => {
         Array.from({ length: 6 }, () => verify(server.auth, attempt))
       )
 
-      expect(responses.map((response) => response.status).sort()).toEqual([
-        200, 401, 401, 401, 401, 401
-      ])
+      const statuses = responses.map((response) => response.status).sort()
+      expect(statuses.shift()).toBe(200)
+      expect([401, 409]).toEqual(expect.arrayContaining(statuses))
       expect(server.db.users()).toHaveLength(1)
       expect(server.db.sessions()).toHaveLength(sessions + 1)
       expect(server.db.rows("verifications")).toEqual([])
@@ -686,6 +687,60 @@ describe("verification code sign-in over HTTP", () => {
 
     expect((await verify(server.auth, first)).status).toBe(401)
     expect((await verify(server.auth, second)).status).toBe(200)
+  })
+
+  it.each([
+    ["sign-in", 409, "conflict"],
+    ["sign-up", 401, "invalidCode"]
+  ] as const)(
+    "answers a %s whose attempt is claimed between the read and the claim with %i",
+    async (kind, status, code) => {
+      const server = await createTestServer()
+      if (kind === "sign-in") await signInWithCode(server)
+      const sessions = server.db.sessions().length
+      const attempt = await startAttempt(server, "ada@example.com")
+      loseClaim(server.db)
+
+      const response = await verify(server.auth, attempt)
+
+      expect(response.status).toBe(status)
+      expect(((await response.json()) as { code: string }).code).toBe(code)
+      expect(server.db.sessions()).toHaveLength(sessions)
+    }
+  )
+
+  it("answers conflict when the account is deleted as the sign-in completes", async () => {
+    const server = await createTestServer()
+    const { user } = await signInWithCode(server)
+    const attempt = await startAttempt(server, "ada@example.com")
+
+    const remove = server.db.delete.bind(server.db)
+    vi.spyOn(server.db, "delete").mockImplementation(async (query) => {
+      if (query.table === "verifications") {
+        await remove({ table: "users", where: { id: { eq: user.id } } })
+      }
+      return remove(query)
+    })
+    const response = await verify(server.auth, attempt)
+
+    expect(response.status).toBe(409)
+    expect(((await response.json()) as { code: string }).code).toBe("conflict")
+    expect(server.db.rows("verifications")).toEqual([])
+  })
+
+  it("answers conflict when the attempt is gone between the read and the cancel", async () => {
+    const server = await createTestServer()
+    const attempt = await startAttempt(server, "ada@example.com")
+    loseClaim(server.db)
+
+    const response = await server.auth.handler(
+      request("POST", "/api/auth/sign-in/cancel", {
+        body: { signInSessionToken: attempt.signInSessionToken }
+      })
+    )
+
+    expect(response.status).toBe(409)
+    expect(((await response.json()) as { code: string }).code).toBe("conflict")
   })
 
   it("cancels an attempt by deleting its row", async () => {

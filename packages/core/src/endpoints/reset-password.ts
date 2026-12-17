@@ -309,7 +309,8 @@ export const setPasswordResetNewPasswordDocs: EndpointDocs<SetPasswordResetNewPa
         schema: "AuthError"
       },
       409: {
-        description: "`conflict`: the account is gone.",
+        description:
+          "`conflict`: the account is gone, or another request finished or cancelled the reset at the same moment.",
         schema: "AuthError"
       },
       429: "RateLimited"
@@ -354,7 +355,7 @@ export const setPasswordResetNewPassword = defineEndpoint({
       table: "verifications",
       where: { id: { eq: flow.id }, identityVerified: { eq: true } }
     })
-    if (!claimed) throw new AuthApiError("invalidCode")
+    if (!claimed) throw new AuthApiError("conflict")
     // Refuses an account deleted meanwhile
     const [updated] = await internals.db.update({
       table: "users",
