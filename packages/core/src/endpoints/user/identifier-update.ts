@@ -6,6 +6,7 @@ import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
 import { resolveLocale } from "../../http/resolve-locale"
 import { defer } from "../../lib/defer"
+import { errorName } from "../../lib/logger"
 import { selectOne } from "../../lib/select-one"
 import type { AnyEndpointDocs } from "../../openapi/endpoint-docs"
 import type { CallerInput } from "../../session/authenticate"
@@ -248,28 +249,30 @@ async function verifyUpdate(
   )
 
   await availableIdentifier(internals, spec, value)
-  const invalidateCodes = async () => {
-    await internals.db.update({
+  const invalidateCodes = () => [
+    internals.db.update({
       table: "verifications",
       where: { userId: { eq: user.id }, ...spec.unset },
       values: spec.noCode
-    })
-    await internals.db.delete({
+    }),
+    internals.db.delete({
       table: "verifications",
       where: { userId: { eq: user.id }, verifyingAction: { eq: spec.signIn } }
-    })
-    if (spec.kind === "emailAddress") {
-      await internals.db.delete({
-        table: "verifications",
-        where: {
-          userId: { eq: user.id },
-          verifyingAction: { eq: "password_reset" }
-        }
-      })
-    }
-  }
+    }),
+    ...(spec.kind === "emailAddress"
+      ? [
+          internals.db.delete({
+            table: "verifications",
+            where: {
+              userId: { eq: user.id },
+              verifyingAction: { eq: "password_reset" }
+            }
+          })
+        ]
+      : [])
+  ]
   // Before claiming, so failing keeps the flow
-  await invalidateCodes()
+  await Promise.all(invalidateCodes())
   const id = { eq: flow.id }
   const [claimed] = await internals.db.update({
     table: "verifications",
@@ -289,10 +292,20 @@ async function verifyUpdate(
     throw error
   })
   if (!updated) throw unauthenticated()
-  await internals.db.delete({ table: "verifications", where: { id } })
-  // A code issued during the update
-  await invalidateCodes()
   internals.log.info(`${name}Completed`, tags)
+  // The change stands even if these fail
+  const cleanup = await Promise.allSettled([
+    internals.db.delete({ table: "verifications", where: { id } }),
+    // A code issued during the update
+    ...invalidateCodes()
+  ])
+  for (const result of cleanup) {
+    if (result.status === "rejected") {
+      internals.log.error(`${name} cleanup failed`, {
+        errorName: errorName(result.reason)
+      })
+    }
+  }
 
   const previous = user[spec.kind]
   if (previous) {

@@ -12,7 +12,6 @@ import {
   setUserPassword,
   verifyNewUserPassword
 } from "../password/password"
-import { mergeGuestInto } from "../session/convert-guest"
 import { deleteSessions } from "../session/delete-sessions"
 import { issueSession } from "../session/issue-session"
 import { resolveCallerSession } from "../session/resolve-session"
@@ -382,9 +381,6 @@ export const setPasswordResetNewPassword = defineEndpoint({
     })
     await setUserPassword(internals, updated.id, password, replaced)
     await deleteSessions(internals, { userId: { eq: user.id } })
-    if (active?.user.type === "guest") {
-      await mergeGuestInto(internals, active.user, updated)
-    }
 
     const issued = await issueSession(internals, {
       user: updated,

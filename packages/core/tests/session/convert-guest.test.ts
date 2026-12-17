@@ -159,7 +159,7 @@ describe("convertGuest", () => {
     })
   })
 
-  it("recovers when another account claims the identifier before the upgrade", async () => {
+  it("returns the account that claims the identifier first, merging nothing yet", async () => {
     const { internals, db } = await createTestInternals()
     const guest = await insertUser(db, { type: "guest" })
     const update = db.update.bind(db)
@@ -185,7 +185,7 @@ describe("convertGuest", () => {
     ).toMatchObject({
       type: "guest",
       emailAddress: null,
-      primaryUserId: ownerId
+      primaryUserId: null
     })
   })
 

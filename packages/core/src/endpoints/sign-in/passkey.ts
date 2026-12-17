@@ -12,7 +12,6 @@ import {
   WEBAUTHN_ASSERTION_FIELDS,
   WEBAUTHN_ASSERTION_SCHEMA
 } from "../../passkey/webauthn"
-import { mergeGuestInto } from "../../session/convert-guest"
 import { issueSession } from "../../session/issue-session"
 import { notifySignedIn } from "../../session/notify-signed-in"
 import { resolveCallerSession } from "../../session/resolve-session"
@@ -244,9 +243,6 @@ export const signInWithPasskey = defineEndpoint({
       id: { eq: passkey.userId }
     })
     if (!claimed || !user) throw new AuthApiError("conflict")
-    if (active?.user.type === "guest") {
-      await mergeGuestInto(internals, active.user, user)
-    }
 
     const issued = await issueSession(internals, {
       user,

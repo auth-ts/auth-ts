@@ -313,6 +313,8 @@ export async function signInAsGuest(
   internals: AuthClientInternals,
   input: SignInAsGuestInput = {}
 ): Promise<SignInResult> {
+  // A cached token hides an ended session
+  if (internals.sessionStore) internals.tokenStore.clear()
   await refreshActiveToken(internals)
   return completeSignIn(internals, "/sign-in/guest", input)
 }

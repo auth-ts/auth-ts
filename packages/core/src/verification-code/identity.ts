@@ -86,6 +86,13 @@ export async function requireVerifiedAction(
   if (flow.sessionId !== caller.sessionId) {
     throw new AuthApiError("sessionMismatch")
   }
+  // The account already has it: used
+  if (
+    (flow.emailAddress && flow.emailAddress === user.emailAddress) ||
+    (flow.phoneNumber && flow.phoneNumber === user.phoneNumber)
+  ) {
+    throw new AuthApiError("invalidCode")
+  }
   // A set identifier proves identity was verified
   const locked = cancelling && (flow.emailAddress || flow.phoneNumber)
   if (!flow.identityVerified && !locked) {

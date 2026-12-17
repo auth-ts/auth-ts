@@ -4,10 +4,12 @@ import type { AuthInternals } from "../core/auth-internals"
 import { signToken } from "../jwt/sign-token"
 import { toHex } from "../lib/hash"
 import { insertRow } from "../lib/insert-row"
+import { errorName } from "../lib/logger"
 import { parseDuration } from "../lib/parse-duration"
 import { sweepExpired } from "../lib/sweep-expired"
 import { REFRESH_AHEAD_MS } from "../shared/refresh-ahead"
 import { isBearerTransport } from "../shared/session-transport"
+import { mergeGuestInto } from "./convert-guest"
 import { deleteSessions } from "./delete-sessions"
 import { presentedSessions } from "./presented-sessions"
 import type { ResolvedSession } from "./resolve-session"
@@ -41,14 +43,16 @@ export interface IssueSessionInput {
   headers: Headers
   /** Proof methods, as RFC 8176 values. */
   amr: string[]
-  /** The caller's session; a guest's is deleted. */
+  /** A guest caller is merged, then deleted. */
   caller?: ResolvedSession | null
+  /** Throwing removes the new session. */
+  confirm?: () => Promise<void>
 }
 
 /** Creates a session, minting its token. */
 export async function issueSession(
   internals: AuthInternals,
-  { user, headers, caller, amr }: IssueSessionInput
+  { user, headers, caller, amr, confirm }: IssueSessionInput
 ): Promise<IssueResult> {
   const { config } = internals
   const bearer = isBearerTransport(headers)
@@ -68,11 +72,19 @@ export async function issueSession(
       live: false,
       read: config.multiUser
     })
-  ]).catch(async (error: unknown) => {
-    const orphan = await inserted.catch(() => null)
-    if (orphan) await deleteSessions(internals, { id: { eq: orphan.id } })
-    throw error
-  })
+  ])
+    .then(async (issued) => {
+      await confirm?.()
+      if (caller?.user.type === "guest" && caller.user.id !== user.id) {
+        await mergeGuestInto(internals, caller.user, user)
+      }
+      return issued
+    })
+    .catch(async (error: unknown) => {
+      const orphan = await inserted.catch(() => null)
+      if (orphan) await deleteSessions(internals, { id: { eq: orphan.id } })
+      throw error
+    })
   const session = await inserted
   const rawToken = createSessionToken(session.id, secret)
   const stranded = held.filter(
@@ -93,6 +105,7 @@ export async function issueSession(
   // Only after the replacement exists
   superseded.delete(session.id)
 
+  // The sign-in stands even if this fails
   await Promise.all(
     [...superseded].map(([id, secretHash]) =>
       deleteSessions(internals, {
@@ -100,8 +113,18 @@ export async function issueSession(
         secretHash: { eq: secretHash }
       })
     )
+  ).then(
+    () => {
+      if (superseded.size > 0) {
+        internals.log.debug("superseded sessions deleted")
+      }
+    },
+    (error: unknown) => {
+      internals.log.error("superseded session cleanup failed", {
+        errorName: errorName(error)
+      })
+    }
   )
-  if (superseded.size > 0) internals.log.debug("superseded sessions deleted")
 
   const responseHeaders = new Headers()
 

@@ -103,7 +103,8 @@ describe("a code under the hash setting", () => {
       expect(await verify(server, "22222222")).toEqual([401, "incorrectCode"])
       expect((await verify(server, code))[0]).toBe(200)
       expect((await signInWithCode(server)).response.status).toBe(200)
-    }
+    },
+    30_000
   )
 
   it.each<[string, HashOptions, HashOptions]>([

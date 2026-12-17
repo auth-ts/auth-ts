@@ -6,7 +6,7 @@ import { readBody } from "../../http/read-body"
 import { validateAdditionalFields } from "../../http/validate-additional-fields"
 import { selectOne } from "../../lib/select-one"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
-import { convertGuest, mergeGuestInto } from "../../session/convert-guest"
+import { convertGuest } from "../../session/convert-guest"
 import { issueSession } from "../../session/issue-session"
 import { notifySignedIn } from "../../session/notify-signed-in"
 import { resolveCallerSession } from "../../session/resolve-session"
@@ -197,7 +197,6 @@ export const signInWithCode = defineEndpoint({
         id: { eq: flow.userId }
       })
       if (!existing) throw new AuthApiError("conflict")
-      if (guest) await mergeGuestInto(internals, guest, existing)
       user = existing
     } else {
       const taken = kind === "emailAddress" ? "emailTaken" : "phoneNumberTaken"

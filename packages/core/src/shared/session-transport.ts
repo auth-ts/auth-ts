@@ -8,3 +8,9 @@ export const SESSIONS_HEADER = "X-Auth-Sessions"
 export function isBearerTransport(headers?: Headers) {
   return headers?.get(SESSION_TRANSPORT_HEADER) === "bearer"
 }
+
+/** Most credentials one `SESSIONS_HEADER` carries. */
+export const MAX_SESSIONS = 50
+
+/** Longest `SESSIONS_HEADER` value, in characters. */
+export const MAX_SESSIONS_LENGTH = 8192

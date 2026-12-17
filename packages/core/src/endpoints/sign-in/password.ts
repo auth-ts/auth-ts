@@ -13,7 +13,7 @@ import {
   verifyNewUserPassword,
   verifyUserPassword
 } from "../../password/password"
-import { convertGuest, mergeGuestInto } from "../../session/convert-guest"
+import { convertGuest } from "../../session/convert-guest"
 import { issueSession } from "../../session/issue-session"
 import { notifySignedIn } from "../../session/notify-signed-in"
 import { resolveCallerSession } from "../../session/resolve-session"
@@ -113,34 +113,29 @@ export const signInWithPassword = defineEndpoint({
       id: { eq: checked.userId }
     })
     if (!user) throw new AuthApiError("userNotFound")
-    if (active?.user.type === "guest") {
-      await mergeGuestInto(internals, active.user, user)
-    }
 
     const issued = await issueSession(internals, {
       user,
       headers,
       amr: ["pwd"],
-      caller: active
+      caller: active,
+      // A password replaced meanwhile must still match
+      confirm: async () => {
+        const current = await selectUserPassword(internals, user.id)
+        if (
+          current?.passwordHash !== checked.passwordHash &&
+          !(
+            await verifyUserPassword(
+              internals,
+              { id: { eq: user.id } },
+              input.password
+            )
+          )?.correct
+        ) {
+          throw new AuthApiError("incorrectPassword")
+        }
+      }
     })
-    // A password replaced meanwhile must still match
-    const current = await selectUserPassword(internals, user.id)
-    if (
-      current?.passwordHash !== checked.passwordHash &&
-      !(
-        await verifyUserPassword(
-          internals,
-          { id: { eq: user.id } },
-          input.password
-        )
-      )?.correct
-    ) {
-      await internals.db.delete({
-        table: "sessions",
-        where: { id: { eq: issued.session.id } }
-      })
-      throw new AuthApiError("incorrectPassword")
-    }
     internals.log.info("signedIn", {
       userId: user.id,
       authSessionId: issued.session.id
@@ -267,16 +262,14 @@ export const setSignupPassword = defineEndpoint({
       user: signedUp.user,
       headers,
       amr: ["otp"],
-      caller: active
+      caller: active,
+      confirm: async () => {
+        const current = await selectUserPassword(internals, signedUp.user.id)
+        if (current?.passwordHash !== password.passwordHash) {
+          throw new AuthApiError("conflict")
+        }
+      }
     })
-    const current = await selectUserPassword(internals, signedUp.user.id)
-    if (current?.passwordHash !== password.passwordHash) {
-      await internals.db.delete({
-        table: "sessions",
-        where: { id: { eq: issued.session.id } }
-      })
-      throw new AuthApiError("conflict")
-    }
     internals.log.info("signupCompleted", {
       signupSessionId: flow.id,
       emailAddress,

@@ -2,7 +2,7 @@ import type { AuthUser } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
 import { AuthApiError } from "../http/auth-api-error"
 import { selectOne } from "../lib/select-one"
-import { convertGuest, mergeGuestInto } from "../session/convert-guest"
+import { convertGuest } from "../session/convert-guest"
 import { findOrCreateUser } from "../user/find-or-create-user"
 import { linkIdentity } from "./link-identity"
 import type { ProviderIdentity } from "./providers/oauth-provider"
@@ -33,14 +33,6 @@ export async function resolveOAuthUser(
     })
     if (linked) {
       await linkIdentity(internals, linked.id, provider, identity)
-
-      if (guest && guest.id !== linked.id) {
-        return {
-          user: (await mergeGuestInto(internals, guest, linked)).user,
-          created: false
-        }
-      }
-
       return { user: linked, created: false }
     }
   }

@@ -12,10 +12,12 @@ import {
 import type { RefreshCookie } from "../session/session-cookies"
 import { readRefreshCookies } from "../session/session-cookies"
 import { base64ToBytes } from "../shared/base64url"
-import { isBearerTransport, SESSIONS_HEADER } from "../shared/session-transport"
-
-const MAX_SESSIONS = 50
-const MAX_SESSIONS_LENGTH = 8192
+import {
+  isBearerTransport,
+  MAX_SESSIONS,
+  MAX_SESSIONS_LENGTH,
+  SESSIONS_HEADER
+} from "../shared/session-transport"
 
 /** OpenAPI metadata for `GET /users`. */
 export const listUsersDocs: EndpointDocs<never> = {
@@ -24,7 +26,7 @@ export const listUsersDocs: EndpointDocs<never> = {
   auth: "bearer",
   headers: {
     [SESSIONS_HEADER]: {
-      description: `Bearer transport only; ignored under cookie transport. The session credentials the app holds, comma-separated: at most ${MAX_SESSIONS}, ${MAX_SESSIONS_LENGTH} characters in all. Each session counts for the user its row names.`,
+      description: `Bearer transport only; ignored under cookie transport. The session credentials the app holds, each percent-encoded, comma-separated: at most ${MAX_SESSIONS}, ${MAX_SESSIONS_LENGTH} characters in all. Each session counts for the user its row names.`,
       schema: { type: "string" }
     }
   },
@@ -41,18 +43,24 @@ export const listUsersDocs: EndpointDocs<never> = {
 
 function headerSessions(headers: Headers): RefreshCookie[] {
   const value = headers.get(SESSIONS_HEADER) ?? ""
-  const tokens = value
+  const items = value
     .split(",")
-    .map((token) => token.trim())
+    .map((item) => item.trim())
     .filter(Boolean)
-  if (value.length > MAX_SESSIONS_LENGTH || tokens.length > MAX_SESSIONS)
+  if (value.length > MAX_SESSIONS_LENGTH || items.length > MAX_SESSIONS)
     throw new AuthApiError("invalidField")
 
-  return tokens.map((token) => {
+  return items.map((item) => {
+    let token: string
+    try {
+      token = decodeURIComponent(item)
+    } catch {
+      throw new AuthApiError("invalidField")
+    }
     const separator = token.lastIndexOf(".")
     if (
       separator < 1 ||
-      /\s/.test(token) ||
+      /\s/.test(item) ||
       base64ToBytes(token.slice(separator + 1))?.length !== 32
     )
       throw new AuthApiError("invalidField")

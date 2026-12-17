@@ -30,7 +30,7 @@ export async function convertGuest(
     if (existing.id === guest.id) {
       return findOrCreateUser(internals, input)
     }
-    return mergeGuestInto(internals, guest, existing)
+    return { user: existing, created: false }
   }
 
   const values = Object.fromEntries(
@@ -61,7 +61,7 @@ export async function convertGuest(
   } catch (error) {
     const raced = await find()
     if (!raced) throw error
-    return mergeGuestInto(internals, guest, raced)
+    return { user: raced, created: false }
   }
 
   return findOrCreateUser(internals, input)
@@ -73,15 +73,28 @@ export async function mergeGuestInto(
   guest: AuthUser,
   existing: AuthUser
 ): Promise<GuestConversion> {
-  await internals.db.update({
+  const values = { primaryUserId: existing.id, updatedAt: new Date() }
+  const [merged] = await internals.db.update({
     table: "users",
     where: {
       id: { eq: guest.id },
       type: { eq: "guest" },
       primaryUserId: { eq: null }
     },
-    values: { primaryUserId: existing.id, updatedAt: new Date() }
+    values
   })
+  // Setting it again reruns merge triggers
+  if (!merged) {
+    await internals.db.update({
+      table: "users",
+      where: {
+        id: { eq: guest.id },
+        type: { eq: "guest" },
+        primaryUserId: { eq: existing.id }
+      },
+      values
+    })
+  }
   internals.log.info("guestMerged", {
     guestUserId: guest.id,
     userId: existing.id

@@ -96,7 +96,7 @@ describe("native listUsers", () => {
       "/api/auth/users"
     ])
     const sent = required(seen[0], "request").headers.get(SESSIONS_HEADER)
-    expect(sent?.split(", ").sort()).toEqual(
+    expect(sent?.split(",").map(decodeURIComponent).sort()).toEqual(
       Object.values(await stored()).sort()
     )
   })
