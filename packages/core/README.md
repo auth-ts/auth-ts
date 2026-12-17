@@ -29,9 +29,23 @@ as one catch-all handler (`auth.handler`), or as individual handlers
 
 Passkeys need a `passkeys` table: `id`, `userId`, `webauthnCredentialId`
 (unique), `webauthnAuthenticatorId`, `cosePublicKey`, `name` and `createdAt`.
-Every WebAuthn value is stored and sent as base64url text. Nothing else is
-configured: the RP ID and the expected origin are the server's own origin,
-`baseURL` when set and the request's otherwise.
+Every WebAuthn value is stored and sent as base64url text.
+
+An app served from the server's own origin configures nothing else: the
+expected origin is `baseURL` when set and the request's otherwise, and the RP
+ID is its host. Set `baseURL` in production.
+
+An app at another address is listed in `trustedOrigins`, and the RP ID is then
+that app's host. To share passkeys across subdomains, set
+`passkey.relyingPartyId` on the server and on the client. A native Android app
+is listed as `android:apk-key-hash:<hash>` and needs `passkey.relyingPartyId`.
+
+```ts
+createAuth({
+  trustedOrigins: ["https://app.example.com"],
+  passkey: { relyingPartyId: "example.com" }
+})
+```
 
 ```ts
 import { createAuthClient } from "@auth-ts/core/client"
@@ -57,7 +71,8 @@ In a browser the client calls `navigator.credentials` itself. A native app
 passes `webauthn: { get, create }` to `createAuthClient`, wrapping its
 platform's passkey API. Both MUST require user verification, `create` MUST
 make a discoverable credential, and the assertion's origin MUST be the
-server's origin.
+server's origin or one in `trustedOrigins`. The adapter is handed the client's
+`passkey.relyingPartyId` when one is set.
 
 Check your own four functions against the contract — point it at the database
 you actually use, since each check cleans up after itself:

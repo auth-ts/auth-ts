@@ -16,6 +16,7 @@ import type {
   JwksOptions,
   JwtClaims,
   JwtOptions,
+  PasskeyOptions,
   ProviderCredentials,
   ProvidersOptions,
   RateLimitOptions,
@@ -63,6 +64,7 @@ export interface AuthConfig {
   }
   rateLimit: Required<RateLimitOptions>
   verificationCode: Required<VerificationCodeOptions>
+  passkey: PasskeyOptions
   multiUser: boolean
   localization?: LocalizationOptions
   ipAddressHeader: string
@@ -219,9 +221,50 @@ function requireOrigins(origins: string[] | undefined) {
         `trustedOrigins entries must be absolute origins such as https://app.example.com, not ${JSON.stringify(origin)}. A value with no scheme never equals an Origin header, so every state-changing request from it would be refused.`
       )
     }
+    if (
+      origin.startsWith("android:") &&
+      !/^android:apk-key-hash:[A-Za-z0-9_-]{43}$/.test(origin)
+    ) {
+      throw new AuthConfigError(
+        `trustedOrigins: an Android app is android:apk-key-hash: followed by the unpadded base64url SHA-256 of its signing certificate (43 characters), not ${JSON.stringify(origin)}.`
+      )
+    }
   }
 
   return origins ?? []
+}
+
+function requirePasskey(
+  options: PasskeyOptions | undefined,
+  baseURL: string | undefined,
+  trustedOrigins: string[]
+): PasskeyOptions {
+  const relyingPartyId = options?.relyingPartyId
+  if (relyingPartyId === undefined) return {}
+
+  const url = `https://${relyingPartyId}`
+  if (!URL.canParse(url) || new URL(url).hostname !== relyingPartyId) {
+    throw new AuthConfigError(
+      `passkey.relyingPartyId must be a lowercase domain such as example.com, with no scheme, port or path, not ${JSON.stringify(relyingPartyId)}.`
+    )
+  }
+  if (
+    baseURL &&
+    ![baseURL, ...trustedOrigins].some((origin) => {
+      const { protocol, hostname } = new URL(origin)
+      return (
+        !/^https?:$/.test(protocol) ||
+        hostname === relyingPartyId ||
+        hostname.endsWith(`.${relyingPartyId}`)
+      )
+    })
+  ) {
+    throw new AuthConfigError(
+      `passkey.relyingPartyId ${JSON.stringify(relyingPartyId)} covers neither baseURL nor any trustedOrigins entry, so no passkey could be used. A web origin's host must be the RP ID or a subdomain of it.`
+    )
+  }
+
+  return { relyingPartyId }
 }
 
 /**
@@ -340,6 +383,8 @@ export function resolveAuthConfig(options: AuthOptions): AuthConfig {
     )
   }
 
+  const trustedOrigins = requireOrigins(options.trustedOrigins)
+
   const additionalFields = options.user?.additionalFields ?? {}
   assertNoReservedFields(additionalFields, RESERVED_USER_FIELDS)
 
@@ -379,12 +424,13 @@ export function resolveAuthConfig(options: AuthOptions): AuthConfig {
     user: { additionalFields },
     rateLimit: resolveRateLimit(options.rateLimit),
     verificationCode: resolveVerificationCode(options.verificationCode),
+    passkey: requirePasskey(options.passkey, baseURL, trustedOrigins),
     multiUser: options.multiUser ?? false,
     ...(options.localization ? { localization: options.localization } : {}),
     ipAddressHeader: (
       options.ipAddressHeader ?? "cf-connecting-ip"
     ).toLowerCase(),
-    trustedOrigins: requireOrigins(options.trustedOrigins),
+    trustedOrigins,
     ...(options.requestIdHeader
       ? { requestIdHeader: options.requestIdHeader.toLowerCase() }
       : {}),

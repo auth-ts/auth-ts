@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { hexToBytes } from "../../src/lib/hash"
 import { base64urlToBytes } from "../../src/shared/base64url"
 import {
@@ -179,6 +179,32 @@ describe("verifyAssertionSignatureWithCosePublicKey", () => {
     signature[3] = required(signature[3], "byte") ^ 1
     expect(await verify(cose, signature)).toBe(false)
   })
+
+  it("answers false for a stored RSA key with an even modulus", async () => {
+    const cose = bytes(RS256)
+    cose[266] = required(cose[266], "byte") & 0xfe
+
+    expect(await verify(cose, new Uint8Array(256))).toBe(false)
+  })
+
+  it.each([
+    ["Ed25519", ED25519, new Uint8Array(64)],
+    ["ES256", ES256, derSignature(new Uint8Array(64).fill(1))],
+    ["RS256", RS256, new Uint8Array(256)]
+  ])(
+    "answers false when a stored %s key cannot be imported or used",
+    async (_, hex, signature) => {
+      for (const method of ["importKey", "verify"] as const) {
+        const failing = vi
+          .spyOn(crypto.subtle, method)
+          .mockRejectedValueOnce(new DOMException("Invalid key", "DataError"))
+
+        expect(await verify(bytes(hex), signature)).toBe(false)
+        expect(failing).toHaveBeenCalledOnce()
+        failing.mockRestore()
+      }
+    }
+  )
 
   it("throws for a stored key with bytes after it", async () => {
     const { cose, signature } = await es256()

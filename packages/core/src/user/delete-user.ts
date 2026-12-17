@@ -5,16 +5,17 @@ const PAGE_SIZE = 100
 
 /** Deletes a user and their rows. */
 export async function deleteUser(internals: AuthInternals, user: AuthUser) {
-  await internals.db.delete({
-    table: "sessions",
-    where: { userId: { eq: user.id } }
-  })
+  // A racing sign-in must find neither
   await internals.db.delete({
     table: "passkeys",
     where: { userId: { eq: user.id } }
   })
   await internals.db.delete({
     table: "verifications",
+    where: { userId: { eq: user.id } }
+  })
+  await internals.db.delete({
+    table: "sessions",
     where: { userId: { eq: user.id } }
   })
 

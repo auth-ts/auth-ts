@@ -1,3 +1,4 @@
+import type { PasskeyOptions } from "../../core/auth-options"
 import { normalizeBasePath } from "../../shared/base-path"
 import type { Logger, LogLevel } from "../lib/logger"
 import type { SessionStorage } from "../lib/session-storage"
@@ -18,6 +19,7 @@ export interface AuthClientConfig {
   locale?: string
   sessionStorage?: SessionStorage
   webauthn?: WebauthnAdapter
+  passkey: PasskeyOptions
   logLevel: LogLevel
   logger?: Logger
 }
@@ -58,6 +60,9 @@ export function resolveAuthClientConfig(
       ? { sessionStorage: options.sessionStorage }
       : {}),
     ...(options.webauthn ? { webauthn: options.webauthn } : {}),
+    passkey: options.passkey?.relyingPartyId
+      ? { relyingPartyId: options.passkey.relyingPartyId }
+      : {},
     logLevel: options.logLevel ?? "error",
     ...(options.logger ? { logger: options.logger } : {})
   }

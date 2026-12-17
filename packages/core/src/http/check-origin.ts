@@ -38,14 +38,14 @@ function isAllowedOrigin(config: AuthConfig, request: Request, origin: string) {
         request.headers,
         config.trustedProxyHeaders
       ) ||
-    configuredOrigins(config).has(origin)
+    (configuredOrigins(config).has(origin) && !origin.startsWith("android:"))
   )
 }
 
 const configuredOriginsByConfig = new WeakMap<AuthConfig, Set<string>>()
 
 /** The origins fixed by configuration, built once per server. */
-function configuredOrigins(config: AuthConfig) {
+export function configuredOrigins(config: AuthConfig) {
   const cached = configuredOriginsByConfig.get(config)
   if (cached) return cached
 
@@ -55,7 +55,8 @@ function configuredOrigins(config: AuthConfig) {
   for (const trusted of config.trustedOrigins) {
     origins.add(trusted)
     const parsed = originOf(trusted)
-    if (parsed) origins.add(parsed)
+    // Opaque origins serialize to "null"
+    if (parsed && parsed !== "null") origins.add(parsed)
   }
   configuredOriginsByConfig.set(config, origins)
   return origins

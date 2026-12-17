@@ -33,7 +33,7 @@ export interface AuthClientInternals {
   /** Flow tokens held under bearer transport. */
   flowTokens: FlowTokens
   /** The passkey sign-in attempt in progress. */
-  passkeySignIn?: PasskeySignInAttempt & { refreshAt: number }
+  passkeySignIn?: PasskeySignInAttempt & { createdAt: number }
   /** What a passkey signs to verify identity. */
   passkeyVerificationChallenge?: string
   /** The pending passkey ceremony. */

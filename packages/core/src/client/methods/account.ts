@@ -80,6 +80,7 @@ export async function signOut(
     ) {
       internals.tokenStore.clear()
       internals.flowTokens = {}
+      delete internals.passkeyVerificationChallenge
     }
     return
   }
@@ -101,6 +102,7 @@ export async function signOut(
   if (internals.tokenStore.generation() === generation) {
     internals.tokenStore.invalidate()
     internals.tokenStore.clear()
+    delete internals.passkeyVerificationChallenge
   }
 }
 
@@ -229,6 +231,7 @@ export async function verifyIdentityWithPasskey(
         allowCredentialIds: passkeys.map(
           (passkey) => passkey.webauthnCredentialId
         ),
+        ...internals.config.passkey,
         signal
       })
   )
@@ -413,6 +416,7 @@ export async function deleteUser(
     internals.tokenStore.invalidate()
     internals.tokenStore.clear()
     internals.flowTokens = {}
+    delete internals.passkeyVerificationChallenge
   }
 }
 
@@ -539,6 +543,7 @@ export async function setPasskeyWebauthnCredential(
         ...(input.relyingPartyName
           ? { relyingPartyName: input.relyingPartyName }
           : {}),
+        ...internals.config.passkey,
         excludeCredentialIds: passkeys.map(
           (passkey) => passkey.webauthnCredentialId
         ),

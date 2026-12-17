@@ -37,8 +37,11 @@ function memoryStorage(): SessionStorage {
 }
 
 /** A native client against the real server. */
-async function nativeClient() {
-  const server = await createTestServer()
+async function nativeClient(
+  options: Parameters<typeof createTestServer>[0] = {},
+  passkey?: { relyingPartyId: string }
+) {
+  const server = await createTestServer(options)
   vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
     server.auth.handler(new Request(input as string, init))
   )
@@ -58,7 +61,8 @@ async function nativeClient() {
   const client = createAuthClient({
     baseURL: ORIGIN,
     sessionStorage: memoryStorage(),
-    webauthn
+    webauthn,
+    ...(passkey ? { passkey } : {})
   })
   const lastCode = () => required(server.sentCodes.at(-1), "code").code
   await client.sendSignInCode({ emailAddress: "ada@example.com" })
@@ -183,6 +187,69 @@ describe("passkeys against the real server, through a native adapter", () => {
   })
 })
 
+describe("passkey state on a native client", () => {
+  it("hands the adapter the configured RP ID for every ceremony", async () => {
+    const { client, gets, creates, lastCode } = await nativeClient(
+      {},
+      { relyingPartyId: "example.com" }
+    )
+
+    await client.startPasskeyRegistration()
+    await client.sendIdentityCode()
+    await client.verifyIdentity({ code: lastCode() })
+    await client.setPasskeyWebauthnCredential({ userName: "ada" })
+    await client.setPasskeyName({ passkeyName: "Phone" })
+    await client.startUserDeletion()
+    await client.verifyIdentityWithPasskey()
+    await client.signOut()
+    await client.signInWithPasskey()
+
+    expect(creates.map((options) => options.relyingPartyId)).toEqual([
+      "example.com"
+    ])
+    expect(gets.map((options) => options.relyingPartyId)).toEqual([
+      "example.com",
+      "example.com"
+    ])
+  })
+
+  it("leaves the RP ID to the adapter when none is configured", async () => {
+    const { client, gets } = await nativeClient()
+    await client.signInWithPasskey().catch(() => {})
+
+    expect(gets).toHaveLength(1)
+    expect(gets[0]).not.toHaveProperty("relyingPartyId")
+  })
+
+  it("forgets the identity challenge on sign-out", async () => {
+    const { client, gets } = await nativeClient()
+    await client.startUserDeletion()
+
+    await client.signOut()
+
+    await expect(client.verifyIdentityWithPasskey()).rejects.toMatchObject({
+      code: "invalidCode"
+    })
+    expect(gets).toEqual([])
+  })
+
+  it("forgets the identity challenge on a switch to another account", async () => {
+    const { client, user, gets, lastCode } = await nativeClient({
+      multiUser: true
+    })
+    await client.sendSignInCode({ emailAddress: "grace@example.com" })
+    await client.signInWithCode({ code: lastCode() })
+    await client.startUserDeletion()
+
+    await client.switchUser({ userId: user.id })
+
+    await expect(client.verifyIdentityWithPasskey()).rejects.toMatchObject({
+      code: "invalidCode"
+    })
+    expect(gets).toEqual([])
+  })
+})
+
 const buffer = (text: string) => new TextEncoder().encode(text).buffer
 
 /** A browser recording its `navigator.credentials` calls. */
@@ -217,6 +284,16 @@ const stored = {
   name: "Laptop",
   createdAt: "2026-01-02T03:04:05.000Z"
 }
+
+/** A prompt open until aborted. */
+const pending = (options: CredentialRequestOptions) =>
+  new Promise<never>((_, reject) => {
+    options.signal?.addEventListener("abort", () =>
+      reject(new DOMException("Aborted", "AbortError"))
+    )
+  })
+
+const MINUTE = 60 * 1000
 
 function signInStubs(server: ReturnType<typeof fakeAuthServer>) {
   let attempts = 0
@@ -319,16 +396,104 @@ describe("passkeys in a browser", () => {
     server.restore()
   })
 
+  it("aborts an autofill prompt when its attempt expires, not an hour after the prompt", async () => {
+    vi.useFakeTimers()
+    const server = fakeAuthServer()
+    signInStubs(server)
+    const { get } = browserCredentials()
+    get.mockImplementationOnce(pending)
+    const client = createAuthClient()
+    await client.startPasskeySignIn()
+    await vi.advanceTimersByTimeAsync(40 * MINUTE)
+
+    let outcome: string | undefined
+    const prompt = client
+      .signInWithPasskey({ mediation: "conditional" })
+      .catch((error: Error) => {
+        outcome = error.name
+      })
+    await vi.advanceTimersByTimeAsync(20 * MINUTE - 1000)
+    expect(get).toHaveBeenCalledOnce()
+    expect(outcome).toBeUndefined()
+
+    await vi.advanceTimersByTimeAsync(1000)
+    await prompt
+
+    expect(outcome).toBe("AbortError")
+    expect(
+      server.requests.filter(
+        (request) => request.path === "/api/auth/sign-in/passkey/start"
+      )
+    ).toHaveLength(1)
+    server.restore()
+  })
+
+  it("names the configured RP ID to the browser", async () => {
+    const server = fakeAuthServer()
+    signInStubs(server)
+    server.on("GET", "/api/auth/user/passkeys", { body: [] })
+    server.on(
+      "POST",
+      "/api/auth/user/passkeys/register/set-passkey-webauthn-credential",
+      { body: { passkeyNameSuggestion: null } }
+    )
+    const { get, create } = browserCredentials()
+    const client = createAuthClient({
+      passkey: { relyingPartyId: "example.com" }
+    })
+
+    await client.signInWithPasskey()
+    await client.setPasskeyWebauthnCredential({ userName: "ada@example.com" })
+
+    const [request] = required(get.mock.calls[0], "get call")
+    const [creation] = required(create.mock.calls[0], "create call")
+    expect(request.publicKey?.rpId).toBe("example.com")
+    expect(creation.publicKey?.rp).toEqual({
+      name: "example.com",
+      id: "example.com"
+    })
+    server.restore()
+  })
+
+  it.each<[string, (client: ReturnType<typeof createAuthClient>) => unknown]>([
+    ["sign-out", (client) => client.signOut()],
+    ["another sign-in", (client) => client.signInWithCode({ code: "123456" })],
+    ["a switch of user", (client) => client.switchUser({ userId: "user-2" })],
+    ["deleting the user", (client) => client.deleteUser()]
+  ])("forgets the identity challenge on %s", async (_, change) => {
+    const server = fakeAuthServer()
+    server.on("POST", "/api/auth/sign-in/code", {
+      body: { user },
+      token: fakeAccessToken()
+    })
+    server.on("POST", "/api/auth/user/delete/start", {
+      body: { passkeyVerificationChallenge: challenge }
+    })
+    server.on("POST", "/api/auth/sign-out", { status: 204 })
+    server.on("POST", "/api/auth/users/switch", {
+      body: { user: { ...user, id: "user-2" } },
+      token: fakeAccessToken({ userId: "user-2" })
+    })
+    server.on("DELETE", "/api/auth/user", { status: 204 })
+    server.on("GET", "/api/auth/user/passkeys", { body: [stored] })
+    const { get } = browserCredentials()
+    const client = createAuthClient()
+    await client.signInWithCode({ code: "123456" })
+    await client.startUserDeletion()
+
+    await change(client)
+
+    await expect(client.verifyIdentityWithPasskey()).rejects.toMatchObject({
+      code: "invalidCode"
+    })
+    expect(get).not.toHaveBeenCalled()
+    server.restore()
+  })
+
   it("aborts a pending prompt when another starts, or on the caller's signal", async () => {
     const server = fakeAuthServer()
     signInStubs(server)
     const { get } = browserCredentials()
-    const pending = (options: CredentialRequestOptions) =>
-      new Promise<never>((_, reject) => {
-        options.signal?.addEventListener("abort", () =>
-          reject(new DOMException("Aborted", "AbortError"))
-        )
-      })
     get.mockImplementationOnce(pending)
     get.mockImplementationOnce(pending)
     const client = createAuthClient()
@@ -343,6 +508,62 @@ describe("passkeys in a browser", () => {
     controller.abort()
 
     await expect(withSignal).rejects.toMatchObject({ name: "AbortError" })
+    server.restore()
+  })
+
+  it("leaves a pending prompt alone when a call arrives already aborted", async () => {
+    const server = fakeAuthServer()
+    signInStubs(server)
+    const { get } = browserCredentials()
+    get.mockImplementationOnce(pending)
+    const client = createAuthClient()
+    const open = new AbortController()
+    const autofill = client.signInWithPasskey({
+      mediation: "conditional",
+      signal: open.signal
+    })
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(1))
+
+    await expect(
+      client.signInWithPasskey({
+        mediation: "conditional",
+        signal: AbortSignal.abort()
+      })
+    ).rejects.toMatchObject({ name: "AbortError" })
+
+    const [options] = required(get.mock.calls[0], "get call")
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(options.signal?.aborted).toBe(false)
+    open.abort()
+    await expect(autofill).rejects.toMatchObject({ name: "AbortError" })
+    server.restore()
+  })
+
+  it("opens no prompt for a call aborted while its attempt was starting", async () => {
+    const server = fakeAuthServer()
+    signInStubs(server)
+    const { get } = browserCredentials()
+    get.mockImplementationOnce(pending)
+    const client = createAuthClient()
+    const unmounted = new AbortController()
+    const mounted = new AbortController()
+
+    const first = client
+      .signInWithPasskey({ mediation: "conditional", signal: unmounted.signal })
+      .catch((error: Error) => error.name)
+    unmounted.abort()
+    const second = client.signInWithPasskey({
+      mediation: "conditional",
+      signal: mounted.signal
+    })
+
+    expect(await first).toBe("AbortError")
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(1))
+    const [options] = required(get.mock.calls[0], "get call")
+    expect(options.signal?.aborted).toBe(false)
+    mounted.abort()
+    await expect(second).rejects.toMatchObject({ name: "AbortError" })
+    expect(get).toHaveBeenCalledTimes(1)
     server.restore()
   })
 

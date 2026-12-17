@@ -100,6 +100,7 @@ export async function switchUser(
     if (internals.tokenStore.generation() !== generation)
       throw new Error("The account switch was superseded.")
     internals.flowTokens = {}
+    delete internals.passkeyVerificationChallenge
     internals.tokenStore.set(result.token)
     return reviveUser(result.user)
   }
@@ -114,6 +115,7 @@ export async function switchUser(
   })
   if (internals.tokenStore.generation() !== generation)
     throw new Error("The account switch was superseded.")
+  delete internals.passkeyVerificationChallenge
   internals.tokenStore.set(result.token)
 
   return reviveUser(result.user)

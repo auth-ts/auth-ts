@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { Passkey } from "../../src/endpoints/user/passkeys"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
@@ -10,6 +10,8 @@ import {
   AUTHENTICATOR_FLAG,
   createAuthenticator,
   credProtect,
+  ORIGIN,
+  RP_ID,
   VERIFIED
 } from "../helpers/webauthn"
 
@@ -44,6 +46,8 @@ const flows = (server: TestServer) => server.db.rows("verifications")
 const passkeys = (server: TestServer) => server.db.rows("passkeys")
 const events = (server: TestServer, message: string) =>
   server.logCalls.filter((call) => call.message === message)
+const originWarnings = (server: TestServer) =>
+  server.logCalls.filter((call) => call.message.startsWith("passkey origin"))
 
 /** Starts an action; returns its passkey challenge. */
 async function start(
@@ -75,13 +79,16 @@ async function registerPasskey(
   server: TestServer,
   token: string,
   authenticator: Authenticator,
-  passkeyName = "Laptop"
+  passkeyName = "Laptop",
+  rpId = RP_ID
 ) {
   await start(server, token, `${REGISTER}/start`)
   await verifyWithCode(server, token)
   const set = await api(server, `${REGISTER}/set-passkey-webauthn-credential`, {
     token,
-    body: { webauthnAuthenticatorData: await authenticator.registration() }
+    body: {
+      webauthnAuthenticatorData: await authenticator.registration({ rpId })
+    }
   })
   expect(set.status, "set credential").toBe(200)
   const named = await api(server, `${REGISTER}/set-passkey-name`, {
@@ -91,6 +98,74 @@ async function registerPasskey(
   expect(named.status, "set name").toBe(200)
 
   return (await named.json()) as Passkey
+}
+
+/** A verified registration holding a credential. */
+async function prepareRegistration(
+  server: TestServer,
+  token: string,
+  authenticator: Authenticator
+) {
+  const started = await api(server, `${REGISTER}/start`, {
+    token,
+    bearer: true
+  })
+  const tokens = (await started.json()) as Record<string, string>
+  const { identityVerificationSessionToken } = tokens
+  await api(server, "/user/verify/send-code", {
+    token,
+    bearer: true,
+    body: { identityVerificationSessionToken }
+  })
+  await api(server, "/user/verify", {
+    token,
+    bearer: true,
+    body: {
+      identityVerificationSessionToken,
+      code: required(server.sentCodes.at(-1), "code").code
+    }
+  })
+  const registration = required(
+    tokens.passkeyRegistrationSessionToken,
+    "registration token"
+  )
+  const set = await api(server, `${REGISTER}/set-passkey-webauthn-credential`, {
+    token,
+    bearer: true,
+    body: {
+      passkeyRegistrationSessionToken: registration,
+      webauthnAuthenticatorData: await authenticator.registration()
+    }
+  })
+  expect(set.status).toBe(200)
+
+  return registration
+}
+
+const setPasskeyName = (
+  server: TestServer,
+  token: string,
+  registration: string,
+  passkeyName: string
+) =>
+  api(server, `${REGISTER}/set-passkey-name`, {
+    token,
+    bearer: true,
+    body: { passkeyRegistrationSessionToken: registration, passkeyName }
+  })
+
+/** Opens once `count` callers wait. */
+function barrier(count: number) {
+  let waiting = 0
+  let release = () => {}
+  const open = new Promise<void>((resolve) => {
+    release = resolve
+  })
+
+  return () => {
+    if (++waiting === count) release()
+    return open
+  }
 }
 
 /** A signed-in user holding one registered passkey. */
@@ -508,58 +583,15 @@ describe("registering a passkey", () => {
     const authenticator = await createAuthenticator()
     const prepared: Array<{ token: string; registration: string }> = []
     for (const { token } of [ada, grace]) {
-      const started = await api(server, `${REGISTER}/start`, {
+      prepared.push({
         token,
-        bearer: true
+        registration: await prepareRegistration(server, token, authenticator)
       })
-      const tokens = (await started.json()) as Record<string, string>
-      await api(server, "/user/verify/send-code", {
-        token,
-        bearer: true,
-        body: {
-          identityVerificationSessionToken:
-            tokens.identityVerificationSessionToken
-        }
-      })
-      await api(server, "/user/verify", {
-        token,
-        bearer: true,
-        body: {
-          identityVerificationSessionToken:
-            tokens.identityVerificationSessionToken,
-          code: required(server.sentCodes.at(-1), "code").code
-        }
-      })
-      const registration = required(
-        tokens.passkeyRegistrationSessionToken,
-        "registration token"
-      )
-      const set = await api(
-        server,
-        `${REGISTER}/set-passkey-webauthn-credential`,
-        {
-          token,
-          bearer: true,
-          body: {
-            passkeyRegistrationSessionToken: registration,
-            webauthnAuthenticatorData: await authenticator.registration()
-          }
-        }
-      )
-      expect(set.status).toBe(200)
-      prepared.push({ token, registration })
     }
 
     const named = await Promise.all(
       prepared.map(({ token, registration }) =>
-        api(server, `${REGISTER}/set-passkey-name`, {
-          token,
-          bearer: true,
-          body: {
-            passkeyRegistrationSessionToken: registration,
-            passkeyName: "Shared"
-          }
-        })
+        setPasskeyName(server, token, registration, "Shared")
       )
     )
 
@@ -627,6 +659,63 @@ describe("registering a passkey", () => {
       expect(await codeOf(response)).toBe("passkeyLimitReached")
     }
     expect(passkeys(server)).toHaveLength(10)
+  })
+
+  it("keeps 10 passkeys when two registrations complete at once", async () => {
+    const server = await createTestServer()
+    const first = await signInWithCode(server)
+    const second = await signInAgain(server, "ada@example.com")
+    const prepared: Array<{ token: string; registration: string }> = []
+    for (const { token } of [first, second]) {
+      prepared.push({
+        token,
+        registration: await prepareRegistration(
+          server,
+          token,
+          await createAuthenticator()
+        )
+      })
+    }
+    for (let index = 0; index < 9; index++) {
+      await server.db.insert({
+        table: "passkeys",
+        values: {
+          userId: first.user.id,
+          webauthnCredentialId: `credential-${index}`,
+          webauthnAuthenticatorId: "AAAAAAAAAAAAAAAAAAAAAA",
+          cosePublicKey: "key",
+          name: `Key ${index}`,
+          createdAt: new Date(Date.now() - HOUR)
+        }
+      })
+    }
+    // Both count 9, then both insert
+    const counted = barrier(2)
+    const stored = barrier(2)
+    const insert = server.db.insert.bind(server.db)
+    server.db.insert = async (input) => {
+      if (input.table !== "passkeys") return insert(input)
+      await counted()
+      const row = await insert(input)
+      await stored()
+      return row
+    }
+
+    const named = await Promise.all(
+      prepared.map(({ token, registration }, index) =>
+        setPasskeyName(server, token, registration, `Racing ${index}`)
+      )
+    )
+
+    expect(named.map((response) => response.status).sort()).toEqual([200, 409])
+    const refused = required(
+      named.find((response) => response.status === 409),
+      "refused"
+    )
+    expect(await codeOf(refused)).toBe("passkeyLimitReached")
+    expect(passkeys(server)).toHaveLength(10)
+    expect(server.sentPasskeyChanges).toHaveLength(1)
+    expect(flows(server)).toEqual([])
   })
 
   it("refuses a guest, who has no way to verify identity", async () => {
@@ -1056,8 +1145,10 @@ describe("signing in with a passkey", () => {
     expect(response.status).toBe(200)
   })
 
-  it("works on localhost with nothing configured", async () => {
-    const server = await createTestServer()
+  it("works on localhost with nothing configured, without a warning", async () => {
+    vi.resetModules()
+    const fresh = await import("../helpers/create-test-server")
+    const server = await fresh.createTestServer()
     const origin = "http://localhost:3000"
     const local = (path: string, token?: string, body?: Body) =>
       server.auth.handler(
@@ -1112,6 +1203,233 @@ describe("signing in with a passkey", () => {
     })
 
     expect(response.status).toBe(200)
+    expect(originWarnings(server)).toEqual([])
+  })
+})
+
+describe("an app at another address than the server", () => {
+  const API = "https://api.example.com"
+  const ANDROID = `android:apk-key-hash:${"A".repeat(43)}`
+
+  async function serverWithPasskey(
+    options: Parameters<typeof createTestServer>[0],
+    rpId = RP_ID
+  ) {
+    const server = await createTestServer(options)
+    const { token } = await signInWithCode(server)
+    const authenticator = await createAuthenticator()
+    const set = async () => {
+      await start(server, token, `${REGISTER}/start`)
+      await verifyWithCode(server, token)
+      return api(server, `${REGISTER}/set-passkey-webauthn-credential`, {
+        token,
+        body: {
+          webauthnAuthenticatorData: await authenticator.registration({ rpId })
+        }
+      })
+    }
+
+    return { server, token, authenticator, set }
+  }
+
+  async function expectRefused(response: Response) {
+    expect(response.status).toBe(400)
+    expect(await codeOf(response)).toBe("invalidWebauthnAuthenticatorData")
+  }
+
+  it("accepts a front end in trustedOrigins, under the front end's host", async () => {
+    const { server, token, authenticator } = await serverWithPasskey({
+      baseURL: API,
+      trustedOrigins: [ORIGIN]
+    })
+    await registerPasskey(server, token, authenticator)
+
+    const signedIn = await signInWithPasskey(server, authenticator)
+    const challenge = await start(server, token, "/user/delete/start")
+    const verified = await api(server, "/user/verify/passkey", {
+      token,
+      body: await authenticator.assertion(challenge)
+    })
+
+    expect(signedIn.status).toBe(200)
+    expect(verified.status).toBe(200)
+    await expectRefused(
+      await signInWithPasskey(server, authenticator, {
+        rpId: "api.example.com"
+      })
+    )
+  })
+
+  it("still accepts the server's own origin beside a trusted one", async () => {
+    const { server, token, authenticator } = await serverWithPasskey({
+      baseURL: API,
+      trustedOrigins: [ORIGIN]
+    })
+    await registerPasskey(
+      server,
+      token,
+      authenticator,
+      "Own",
+      "api.example.com"
+    )
+
+    const response = await signInWithPasskey(server, authenticator, {
+      origin: API,
+      rpId: "api.example.com"
+    })
+
+    expect(response.status).toBe(200)
+  })
+
+  it("refuses an origin that is not listed", async () => {
+    const unlisted = await serverWithPasskey({ baseURL: API })
+    await expectRefused(await unlisted.set())
+
+    const { server, token, authenticator } = await serverWithPasskey({
+      baseURL: API
+    })
+    await registerPasskey(
+      server,
+      token,
+      authenticator,
+      "Own",
+      "api.example.com"
+    )
+    await expectRefused(await signInWithPasskey(server, authenticator))
+    expect(server.db.sessions()).toHaveLength(1)
+  })
+
+  it("refuses a passkey asserted under another RP ID than its own", async () => {
+    const { server, token, authenticator } = await serverWithPasskey({
+      baseURL: API,
+      trustedOrigins: [ORIGIN]
+    })
+    await registerPasskey(server, token, authenticator)
+
+    await expectRefused(
+      await signInWithPasskey(server, authenticator, { origin: API })
+    )
+    await expectRefused(
+      await signInWithPasskey(server, authenticator, {
+        rpId: "api.example.com"
+      })
+    )
+    expect(server.db.sessions()).toHaveLength(1)
+  })
+
+  it("accepts the fixed RP ID from its own host and its subdomains only", async () => {
+    const { server, token, authenticator } = await serverWithPasskey({
+      baseURL: API,
+      trustedOrigins: [
+        ORIGIN,
+        "https://example.com",
+        "https://app.example.org",
+        "https://notexample.com"
+      ],
+      passkey: { relyingPartyId: "example.com" }
+    })
+    await registerPasskey(server, token, authenticator, "Fixed", "example.com")
+    const from = (origin: string, rpId = "example.com") =>
+      signInWithPasskey(server, authenticator, { origin, rpId })
+
+    for (const origin of [ORIGIN, API, "https://example.com"]) {
+      expect((await from(origin)).status, origin).toBe(200)
+    }
+    await expectRefused(await from("https://app.example.org"))
+    await expectRefused(await from("https://notexample.com"))
+    await expectRefused(await from("https://unlisted.example.com"))
+    await expectRefused(await from(ORIGIN, RP_ID))
+  })
+
+  it("registers only under the fixed RP ID when one is set", async () => {
+    const { set } = await serverWithPasskey({
+      baseURL: API,
+      trustedOrigins: [ORIGIN],
+      passkey: { relyingPartyId: "example.com" }
+    })
+
+    await expectRefused(await set())
+  })
+
+  it("accepts an Android app only when listed and an RP ID is set", async () => {
+    const android = { origin: ANDROID, rpId: "example.com" }
+    const listed = await serverWithPasskey({
+      trustedOrigins: [ANDROID],
+      passkey: { relyingPartyId: "example.com" }
+    })
+    await registerPasskey(
+      listed.server,
+      listed.token,
+      listed.authenticator,
+      "Phone",
+      "example.com"
+    )
+    expect(
+      (await signInWithPasskey(listed.server, listed.authenticator, android))
+        .status
+    ).toBe(200)
+
+    const unlisted = await serverWithPasskey({
+      passkey: { relyingPartyId: "example.com" }
+    })
+    await registerPasskey(
+      unlisted.server,
+      unlisted.token,
+      unlisted.authenticator,
+      "Phone",
+      "example.com"
+    )
+    await expectRefused(
+      await signInWithPasskey(unlisted.server, unlisted.authenticator, android)
+    )
+
+    const noRelyingPartyId = await serverWithPasskey({
+      trustedOrigins: [ANDROID]
+    })
+    await registerPasskey(
+      noRelyingPartyId.server,
+      noRelyingPartyId.token,
+      noRelyingPartyId.authenticator
+    )
+    for (const rpId of [RP_ID, "example.com"]) {
+      await expectRefused(
+        await signInWithPasskey(
+          noRelyingPartyId.server,
+          noRelyingPartyId.authenticator,
+          { origin: ANDROID, rpId }
+        )
+      )
+    }
+  })
+
+  it("warns once per process when the origin comes from the request", async () => {
+    vi.resetModules()
+    const fresh = await import("../helpers/create-test-server")
+    const signIn = async (options: Parameters<typeof createTestServer>[0]) => {
+      const server = await fresh.createTestServer(options)
+      const { token } = await signInWithCode(server)
+      const authenticator = await createAuthenticator()
+      await registerPasskey(server, token, authenticator)
+      expect((await signInWithPasskey(server, authenticator)).status).toBe(200)
+
+      return server
+    }
+
+    const pinned = await signIn({ baseURL: ORIGIN })
+    const listed = await signIn({ baseURL: API, trustedOrigins: [ORIGIN] })
+    const first = await signIn({})
+    const second = await signIn({})
+
+    expect(originWarnings(pinned)).toEqual([])
+    expect(originWarnings(listed)).toEqual([])
+    expect(originWarnings(first)).toEqual([
+      {
+        level: "warn",
+        message: "passkey origin taken from the request; set baseURL to pin it",
+        data: expect.objectContaining({ origin: ORIGIN })
+      }
+    ])
+    expect(originWarnings(second)).toEqual([])
   })
 })
 

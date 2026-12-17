@@ -94,14 +94,12 @@ const PASSKEY_SIGN_IN_LIFETIME = 60 * 60 * 1000
 export async function startPasskeySignIn(
   internals: AuthClientInternals
 ): Promise<void> {
+  const createdAt = Date.now()
   const attempt = await internals.fetchJson<PasskeySignInAttempt>({
     method: "POST",
     path: "/sign-in/passkey/start"
   })
-  internals.passkeySignIn = {
-    ...attempt,
-    refreshAt: Date.now() + PASSKEY_SIGN_IN_REFRESH
-  }
+  internals.passkeySignIn = { ...attempt, createdAt }
 }
 
 /** `POST /sign-in/passkey/cancel`, and aborts the prompt. */
@@ -125,7 +123,7 @@ export async function signInWithPasskey(
 ): Promise<SignInResult> {
   if (
     !internals.passkeySignIn ||
-    Date.now() >= internals.passkeySignIn.refreshAt
+    Date.now() >= internals.passkeySignIn.createdAt + PASSKEY_SIGN_IN_REFRESH
   ) {
     await startPasskeySignIn(internals)
   }
@@ -139,9 +137,12 @@ export async function signInWithPasskey(
       webauthn.get({
         challenge: attempt.webauthnChallenge,
         ...(input.mediation ? { mediation: input.mediation } : {}),
+        ...internals.config.passkey,
         signal
       }),
-    input.mediation ? PASSKEY_SIGN_IN_LIFETIME : undefined
+    input.mediation
+      ? attempt.createdAt + PASSKEY_SIGN_IN_LIFETIME - Date.now()
+      : undefined
   )
   if (internals.sessionStore && (await internals.sessionStore.read()).active) {
     try {
@@ -252,6 +253,7 @@ async function completeSignIn(
   if (internals.tokenStore.generation() !== generation)
     throw new Error("The sign-in was superseded by an account change.")
   internals.flowTokens = {}
+  delete internals.passkeyVerificationChallenge
   if (!internals.sessionStore) internals.tokenStore.set(result.token)
   return { user, token: internals.tokenStore.get()?.token ?? result.token }
 }

@@ -1,3 +1,4 @@
+import type { PasskeyOptions } from "../../core/auth-options"
 import type { Logger, LogLevel } from "../lib/logger"
 import type { SessionStorage } from "../lib/session-storage"
 import type { WebauthnAdapter } from "../lib/webauthn"
@@ -17,6 +18,8 @@ export interface AuthClientOptions {
   sessionStorage?: SessionStorage
   /** Native passkey API; omit in browsers. */
   webauthn?: WebauthnAdapter
+  /** Match the server's `passkey` option. */
+  passkey?: PasskeyOptions
   /**
    * Minimum level logged.
    * @default "error"

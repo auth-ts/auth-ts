@@ -374,6 +374,78 @@ describe("construction failures", () => {
     ).not.toThrow()
   })
 
+  it("takes an Android app's origin only in its exact form", () => {
+    const android = `android:apk-key-hash:${"A".repeat(43)}`
+
+    expect(
+      createAuth({ ...baseOptions(), trustedOrigins: [android] }).config
+        .trustedOrigins
+    ).toEqual([android])
+    for (const origin of [
+      "android:apk-key-hash:",
+      `${android}=`,
+      "android:apk-key-hash:AA:BB:CC",
+      `android:${"A".repeat(43)}`
+    ]) {
+      expect(
+        () => createAuth({ ...baseOptions(), trustedOrigins: [origin] }),
+        origin
+      ).toThrow(/android:apk-key-hash:/)
+    }
+  })
+
+  it("takes a passkey RP ID that is a bare lowercase domain", () => {
+    const withRelyingPartyId = (relyingPartyId: string) =>
+      createAuth({ ...baseOptions(), passkey: { relyingPartyId } }).config
+        .passkey
+
+    expect(createAuth(baseOptions()).config.passkey).toEqual({})
+    expect(withRelyingPartyId("example.com")).toEqual({
+      relyingPartyId: "example.com"
+    })
+    expect(withRelyingPartyId("localhost")).toEqual({
+      relyingPartyId: "localhost"
+    })
+    for (const relyingPartyId of [
+      "",
+      "https://example.com",
+      "example.com:8443",
+      "example.com/app",
+      "Example.com"
+    ]) {
+      expect(() => withRelyingPartyId(relyingPartyId), relyingPartyId).toThrow(
+        /passkey\.relyingPartyId must be a lowercase domain/
+      )
+    }
+  })
+
+  it("rejects a passkey RP ID that no configured origin could use", () => {
+    const withOrigins = (baseURL: string, trustedOrigins: string[] = []) =>
+      createAuth({
+        ...baseOptions(),
+        baseURL,
+        trustedOrigins,
+        passkey: { relyingPartyId: "example.com" }
+      })
+
+    expect(() => withOrigins("https://api.example.org")).toThrow(
+      /covers neither baseURL nor any trustedOrigins entry/
+    )
+    expect(() =>
+      withOrigins("https://api.example.org", ["https://notexample.com"])
+    ).toThrow(AuthConfigError)
+    expect(() => withOrigins("https://api.example.com")).not.toThrow()
+    expect(() => withOrigins("https://example.com")).not.toThrow()
+    expect(() =>
+      withOrigins("https://api.example.org", ["https://app.example.com"])
+    ).not.toThrow()
+    expect(() =>
+      withOrigins("https://api.example.org", [
+        `android:apk-key-hash:${"A".repeat(43)}`
+      ])
+    ).not.toThrow()
+  })
+
   it("treats an explicit undefined override as absent, keeping the default", () => {
     // Regression: a spread copied `undefined` over the default, so the limiter
     // read `.max` off `undefined` and every send failed with internalError.

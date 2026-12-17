@@ -269,6 +269,15 @@ export interface VerificationCodeOptions {
   length?: number
 }
 
+/** Where passkeys are used. */
+export interface PasskeyOptions {
+  /**
+   * The WebAuthn RP ID.
+   * @default The origin's host.
+   */
+  relyingPartyId?: string
+}
+
 /** Options accepted by `createAuth`. */
 export interface AuthOptions<
   S extends AdditionalFieldsSchema = AdditionalFieldsSchema
@@ -325,6 +334,8 @@ export interface AuthOptions<
   rateLimit?: RateLimitOptions
   /** Code alphabet and length. */
   verificationCode?: VerificationCodeOptions
+  /** The passkey relying party. */
+  passkey?: PasskeyOptions
   /**
    * Several users signed in to one browser, with account switching.
    * @default false
@@ -337,7 +348,7 @@ export interface AuthOptions<
    * @default "cf-connecting-ip"
    */
   ipAddressHeader?: string
-  /** Exact origins, besides this one, allowed to make state-changing requests. Never `*`. */
+  /** Exact origins, besides this one, allowed to make state-changing requests and use passkeys. Never `*`. */
   trustedOrigins?: string[]
   /** Your platform's request id header, like `cf-ray`. */
   requestIdHeader?: string

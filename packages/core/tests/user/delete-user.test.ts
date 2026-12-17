@@ -71,12 +71,14 @@ describe("deleteUser", () => {
 
     await deleteUser(internals, user)
 
-    // Sessions first: a failure part-way through then leaves an account with no
-    // live token rather than a live token with no account.
-    expect(tables[0]).toBe("sessions")
+    // What can sign in goes first
+    expect(tables.slice(0, 3)).toEqual([
+      "passkeys",
+      "verifications",
+      "sessions"
+    ])
     expect(tables.at(-1)).toBe("users")
     expect(tables).toContain("identities")
-    expect(tables).toContain("verifications")
   })
 
   it("deletes the user's flows in one delete by userId", async () => {

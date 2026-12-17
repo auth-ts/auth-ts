@@ -142,49 +142,58 @@ export async function verifyAssertionSignatureWithCosePublicKey(
     throw new InvalidOrUnknownCosePublicKeyError("invalid public key size")
   }
 
-  if (key.algorithm === "Ed25519") {
+  try {
+    if (key.algorithm === "Ed25519") {
+      const publicKey = await crypto.subtle.importKey(
+        "raw",
+        key.x,
+        "Ed25519",
+        false,
+        ["verify"]
+      )
+
+      return await crypto.subtle.verify(
+        "Ed25519",
+        publicKey,
+        signature,
+        message
+      )
+    }
+
+    if (key.algorithm === "ES256") {
+      const rawSignature = ecdsaSignatureFromAsn1(signature)
+      if (!rawSignature) return false
+      const publicKey = await crypto.subtle.importKey(
+        "raw",
+        new Uint8Array([0x04, ...key.x, ...key.y]),
+        { name: "ECDSA", namedCurve: "P-256" },
+        false,
+        ["verify"]
+      )
+
+      return await crypto.subtle.verify(
+        { name: "ECDSA", hash: "SHA-256" },
+        publicKey,
+        rawSignature,
+        message
+      )
+    }
+
     const publicKey = await crypto.subtle.importKey(
-      "raw",
-      key.x,
-      "Ed25519",
+      "jwk",
+      { kty: "RSA", n: bytesToBase64url(key.n), e: "AQAB" },
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
       false,
       ["verify"]
     )
 
-    return crypto.subtle.verify("Ed25519", publicKey, signature, message)
-  }
-
-  if (key.algorithm === "ES256") {
-    const rawSignature = ecdsaSignatureFromAsn1(signature)
-    if (!rawSignature) return false
-    const publicKey = await crypto.subtle.importKey(
-      "raw",
-      new Uint8Array([0x04, ...key.x, ...key.y]),
-      { name: "ECDSA", namedCurve: "P-256" },
-      false,
-      ["verify"]
-    )
-
-    return crypto.subtle.verify(
-      { name: "ECDSA", hash: "SHA-256" },
+    return await crypto.subtle.verify(
+      "RSASSA-PKCS1-v1_5",
       publicKey,
-      rawSignature,
+      signature,
       message
     )
+  } catch {
+    return false
   }
-
-  const publicKey = await crypto.subtle.importKey(
-    "jwk",
-    { kty: "RSA", n: bytesToBase64url(key.n), e: "AQAB" },
-    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-    false,
-    ["verify"]
-  )
-
-  return crypto.subtle.verify(
-    "RSASSA-PKCS1-v1_5",
-    publicKey,
-    signature,
-    message
-  )
 }

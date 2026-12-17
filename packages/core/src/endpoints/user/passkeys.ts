@@ -459,6 +459,21 @@ export const setPasskeyName = defineEndpoint({
       await requireUnusedCredentialId(internals, webauthnCredentialId)
       throw error
     })
+    const stored = await selectPasskeys(internals, caller.userId)
+    const kept = stored
+      .sort(
+        (left, right) =>
+          left.createdAt.getTime() - right.createdAt.getTime() ||
+          (left.id < right.id ? -1 : 1)
+      )
+      .slice(0, MAX_PASSKEY_COUNT)
+    if (!kept.some((row) => row.id === passkey.id)) {
+      await internals.db.delete({
+        table: "passkeys",
+        where: { id: { eq: passkey.id } }
+      })
+      throw new AuthApiError("passkeyLimitReached")
+    }
     internals.log.info("passkeyRegistrationCompleted", {
       authSessionId: caller.sessionId,
       userId: caller.userId,

@@ -20,6 +20,8 @@ export interface WebauthnGetOptions {
   allowCredentialIds?: string[]
   /** Offers passkeys in a field's autofill. */
   mediation?: "conditional"
+  /** The client's `passkey.relyingPartyId`, when set. */
+  relyingPartyId?: string
   signal: AbortSignal
 }
 
@@ -31,6 +33,8 @@ export interface WebauthnCreateOptions {
   userName: string
   /** Shown by the authenticator. */
   relyingPartyName?: string
+  /** The client's `passkey.relyingPartyId`, when set. */
+  relyingPartyId?: string
   /** Base64url credential ids the user already has. */
   excludeCredentialIds: string[]
   signal: AbortSignal
@@ -55,7 +59,13 @@ const descriptors = (ids: string[]) =>
 
 /** `navigator.credentials`, with the options the server expects. */
 export const browserWebauthn: WebauthnAdapter = {
-  async get({ challenge, allowCredentialIds, mediation, signal }) {
+  async get({
+    challenge,
+    allowCredentialIds,
+    mediation,
+    relyingPartyId,
+    signal
+  }) {
     if (
       mediation === "conditional" &&
       !(await PublicKeyCredential.isConditionalMediationAvailable?.())
@@ -69,6 +79,7 @@ export const browserWebauthn: WebauthnAdapter = {
     const credential = (await navigator.credentials.get({
       publicKey: {
         challenge: decode(challenge),
+        ...(relyingPartyId ? { rpId: relyingPartyId } : {}),
         userVerification: "required",
         ...(mediation ? {} : { timeout: 5 * 60 * 1000 }),
         ...(allowCredentialIds
@@ -96,15 +107,16 @@ export const browserWebauthn: WebauthnAdapter = {
     userId,
     userName,
     relyingPartyName,
+    relyingPartyId,
     excludeCredentialIds,
     signal
   }) {
-    const { hostname } = new URL(window.location.href)
+    const id = relyingPartyId ?? new URL(window.location.href).hostname
     const credential = (await navigator.credentials.create({
       publicKey: {
         // Identity was verified; no challenge is checked
         challenge: new Uint8Array(0),
-        rp: { name: relyingPartyName ?? hostname, id: hostname },
+        rp: { name: relyingPartyName ?? id, id },
         user: {
           id: new TextEncoder().encode(userId),
           name: userName,
@@ -157,12 +169,16 @@ export async function runWebauthn<Result>(
     )
   }
 
+  // An aborted caller must not cancel another's
+  if (signal?.aborted) {
+    throw signal.reason ?? new Error("The passkey prompt was aborted.")
+  }
+
   // Browsers refuse a second pending request
   state.webauthnRequest?.abort()
   const controller = new AbortController()
   state.webauthnRequest = controller
   const abort = () => controller.abort(signal?.reason)
-  if (signal?.aborted) abort()
   signal?.addEventListener("abort", abort)
   const timer =
     timeout === undefined

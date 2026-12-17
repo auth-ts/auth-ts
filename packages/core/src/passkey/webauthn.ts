@@ -1,6 +1,7 @@
 import type { AuthPasskey } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
 import { AuthApiError } from "../http/auth-api-error"
+import { configuredOrigins } from "../http/check-origin"
 import { getBaseURL } from "../lib/get-base-url"
 import { constantTimeEqual } from "../lib/hash"
 import { selectOne } from "../lib/select-one"
@@ -83,36 +84,86 @@ export function requireWebauthnBytes(value: unknown, field: string) {
   return bytes
 }
 
-/** A passkey's expected origin and RP ID. */
-export function webauthnRelyingParty(
+const isWeb = (url: URL) =>
+  url.protocol === "https:" || url.protocol === "http:"
+
+let warnedRequestOrigin = false
+
+function assertionRelyingPartyId(
+  internals: AuthInternals,
+  input: WebauthnRequestInput,
+  origin: string
+) {
+  const { config } = internals
+  if (!configuredOrigins(config).has(origin)) {
+    const own = new URL(getBaseURL(config, input.requestURL, input.headers))
+    if (origin !== own.origin) return null
+    if (
+      !warnedRequestOrigin &&
+      !/^(.+\.)?localhost$|^127\.0\.0\.1$|^\[::1\]$/.test(own.hostname)
+    ) {
+      warnedRequestOrigin = true
+      internals.log.warn(
+        "passkey origin taken from the request; set baseURL to pin it",
+        { origin }
+      )
+    }
+  }
+
+  const url = new URL(origin)
+  const { relyingPartyId } = config.passkey
+  if (relyingPartyId === undefined) return isWeb(url) ? url.hostname : null
+
+  return !isWeb(url) ||
+    url.hostname === relyingPartyId ||
+    url.hostname.endsWith(`.${relyingPartyId}`)
+    ? relyingPartyId
+    : null
+}
+
+function registrationRelyingPartyIds(
   internals: AuthInternals,
   input: WebauthnRequestInput
 ) {
-  const { origin, hostname } = new URL(
-    getBaseURL(internals.config, input.requestURL, input.headers)
-  )
+  const { config } = internals
+  if (config.passkey.relyingPartyId) return [config.passkey.relyingPartyId]
 
-  return { origin, id: hostname }
+  return [
+    ...configuredOrigins(config),
+    getBaseURL(config, input.requestURL, input.headers)
+  ]
+    .map((origin) => new URL(origin))
+    .filter(isWeb)
+    .map((url) => url.hostname)
 }
 
 async function sharedAuthenticatorChecks(
   authenticator: WebauthnAuthenticator,
-  relyingPartyId: string
+  relyingPartyIds: string[]
 ) {
-  const relyingPartyIdHash = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(relyingPartyId)
-  )
-
-  return (
-    authenticator.userPresent &&
-    authenticator.userVerified &&
-    (authenticator.backupEligible || !authenticator.backedUp) &&
-    constantTimeEqual(
-      authenticator.relyingPartyIdHash,
-      new Uint8Array(relyingPartyIdHash)
+  if (
+    !authenticator.userPresent ||
+    !authenticator.userVerified ||
+    (!authenticator.backupEligible && authenticator.backedUp)
+  ) {
+    return false
+  }
+  for (const relyingPartyId of new Set(relyingPartyIds)) {
+    const relyingPartyIdHash = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(relyingPartyId)
     )
-  )
+    if (
+      constantTimeEqual(
+        authenticator.relyingPartyIdHash,
+        new Uint8Array(relyingPartyIdHash)
+      )
+    ) {
+      return true
+    }
+  }
+
+  return false
 }
 
 /** The credential in a registration's authenticator data. */
@@ -140,7 +191,7 @@ export async function parsePasskeyRegistration(
     !attestedCredential ||
     !(await sharedAuthenticatorChecks(
       authenticator,
-      webauthnRelyingParty(internals, input).id
+      registrationRelyingPartyIds(internals, input)
     )) ||
     (credentialProtectionPolicy !== CREDENTIAL_PROTECTION_POLICY_UNDEFINED &&
       credentialProtectionPolicy !==
@@ -182,7 +233,6 @@ export async function verifyPasskeyAssertion(
   if (!cosePublicKey || !expectedChallenge) {
     throw new Error("a stored WebAuthn value is not base64url")
   }
-  const relyingParty = webauthnRelyingParty(internals, input)
 
   let authenticator: WebauthnAuthenticator
   try {
@@ -190,24 +240,25 @@ export async function verifyPasskeyAssertion(
   } catch {
     throw new AuthApiError("invalidWebauthnAuthenticatorData")
   }
-  if (
-    authenticator.attestedCredential ||
-    !(await sharedAuthenticatorChecks(authenticator, relyingParty.id)) ||
-    authenticator.credentialProtectionPolicy !==
-      CREDENTIAL_PROTECTION_POLICY_UNDEFINED
-  ) {
-    throw new AuthApiError("invalidWebauthnAuthenticatorData")
-  }
-
   let client: ReturnType<typeof parseClientDataJSON>
   try {
     client = parseClientDataJSON(clientDataJSON)
   } catch {
     throw new AuthApiError("invalidWebauthnClientDataJSON")
   }
+
+  const relyingPartyId = assertionRelyingPartyId(
+    internals,
+    input,
+    client.origin
+  )
   if (
+    relyingPartyId === null ||
+    authenticator.attestedCredential ||
+    !(await sharedAuthenticatorChecks(authenticator, [relyingPartyId])) ||
+    authenticator.credentialProtectionPolicy !==
+      CREDENTIAL_PROTECTION_POLICY_UNDEFINED ||
     client.type !== "webauthn.get" ||
-    client.origin !== relyingParty.origin ||
     !constantTimeEqual(client.challenge, expectedChallenge) ||
     client.crossOrigin
   ) {

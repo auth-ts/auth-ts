@@ -41,6 +41,7 @@ export type {
   JwtClaims,
   JwtOptions,
   PasskeyNotificationContext,
+  PasskeyOptions,
   PhoneNumberChangedNotificationContext,
   ProviderCredentials,
   ProvidersOptions,

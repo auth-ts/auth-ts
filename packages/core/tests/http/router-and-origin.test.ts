@@ -308,6 +308,27 @@ describe("origin check", () => {
     ).toBe(403)
   })
 
+  it("never lets an app origin in trustedOrigins stand in for a browser's", async () => {
+    const android = `android:apk-key-hash:${"A".repeat(43)}`
+    const { auth } = await createTestServer({
+      guest: true,
+      trustedOrigins: [android, "myapp://callback", "https://spa.example.com"]
+    })
+    const from = async (origin: string, headers: Record<string, string> = {}) =>
+      (
+        await auth.handler(
+          guest({ "sec-fetch-site": "cross-site", origin, ...headers })
+        )
+      ).status
+
+    expect(await from("https://spa.example.com")).toBe(200)
+    // Non-web entries parse to "null"
+    expect(await from("null")).toBe(403)
+    expect(await from(android)).toBe(403)
+    expect(await from(android, { "x-auth-transport": "bearer" })).toBe(403)
+    expect(await from("https://other.example.com")).toBe(403)
+  })
+
   it("ignores a forwarded origin unless the proxy headers are trusted", async () => {
     const { auth } = await createTestServer({ guest: true })
 
