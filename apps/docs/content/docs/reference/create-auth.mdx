@@ -39,6 +39,12 @@ need `email`. `true` takes the defaults below.
 
 <auto-type-table path="core/auth-options.ts" name="PasswordUpdatedNotificationContext" />
 
+[`hash`](/docs/sign-in/passwords#hash) covers codes and passwords alike. A
+setting for the other algorithm is refused, and `argon2id` needs
+`hash.argon2id` on a runtime without it built in.
+
+<auto-type-table path="core/auth-options.ts" name="HashOptions" />
+
 [Passkeys](/docs/sign-in/passkeys) need no option. Their two notification
 emails are on `email`, and `passkey` sets the
 [RP ID](/docs/sign-in/passkeys#origin-and-rp-id).

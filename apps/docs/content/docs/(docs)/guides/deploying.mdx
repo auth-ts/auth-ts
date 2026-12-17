@@ -52,6 +52,12 @@ createAuth({ rateLimit: { storage: "database" } /* ... */ })
 To delete expired rows from a Cron Trigger instead of during requests, see
 [Cleanup](/docs/database#cleanup).
 
+Codes and passwords are hashed with scrypt at 4 MiB by default, which runs on
+the free plan. Workers has no built-in Argon2id, and the free plan can't run
+it: one hash at 16 MiB and 3 passes needs more than its 10 ms of CPU time. On
+a paid plan, set `hash` to Argon2id and pass `hash.argon2id` with a
+[library](/docs/sign-in/passwords#where-argon2id-runs).
+
 ## Your origin
 
 auth.ts reads its origin from each request. Set `baseURL` to fix it, which also

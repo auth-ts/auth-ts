@@ -43,9 +43,11 @@ on `identities`. Never grant `verifications` or `rateLimits`. See
 [Row-level security](/docs/data/row-level-security).
 
 A [password](/docs/sign-in/passwords) is one `identities` row: `provider` is
-`password` and `providerUserId` is the user's id. `identities.passwordHash`
-and `identities.passwordSalt` hold its scrypt hash and salt, as text. Both are
-empty on every other row.
+`password` and `providerUserId` is the user's id. `identities.passwordSalt`
+holds its salt and `identities.passwordHash` its hash, both as text. The hash
+starts with its [algorithm and parameters](/docs/sign-in/passwords#changing-it),
+like `scrypt$12$` or `argon2id$m=16384,t=3,p=1$`. Both columns are empty on
+every other row.
 
 `identities.accessToken` and `identities.refreshToken` hold a provider's
 tokens, encrypted with `AUTH_SECRET`. `passkeys` holds each

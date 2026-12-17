@@ -30,9 +30,11 @@ the browser queries your database directly.
 
 ## Does it run on edge runtimes?
 
-Yes. It uses Web Crypto and `jose`, with no `node:` imports except `scrypt` for
-hashing codes and passwords, which Node, Bun, Deno and Cloudflare Workers all
-provide. Each hash uses 4 MiB, which fits the Workers free plan.
+Yes. It uses Web Crypto and `jose`, with no `node:` imports except
+`node:crypto` for hashing codes and passwords. Its `scrypt`, the default, is in
+Node, Bun, Deno and Cloudflare Workers, and each hash uses 4 MiB, which fits
+the Workers free plan. Argon2id is an option; see
+[where it runs](/docs/sign-in/passwords#where-argon2id-runs).
 
 ## Why JWTs and sessions?
 
