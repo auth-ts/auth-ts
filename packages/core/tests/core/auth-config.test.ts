@@ -1,10 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AdditionalFieldsSchema } from "../../src/core/auth-database"
 import type { AuthOptions } from "../../src/core/auth-options"
 import { createAuth } from "../../src/core/create-auth"
 import { AuthConfigError } from "../../src/http/auth-config-error"
+import { hasBuiltinArgon2id } from "../../src/lib/hash"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
 import { generateTestKeys } from "../helpers/generate-test-keys"
+import { standInArgon2id } from "../helpers/stand-in-argon2id"
 
 const keys = await generateTestKeys("RS256")
 const SECRET = "auth-ts-test-secret-0123456789abcdefghij"
@@ -32,6 +34,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   for (const key of SECRET_ENVIRONMENT_KEYS) {
     const previous = previousEnvironment[key]
     if (previous === undefined) delete process.env[key]
@@ -201,16 +204,164 @@ describe("construction failures", () => {
     ).toThrow(/password needs email/)
   })
 
-  it("rejects a password cost below the default, above 20 or fractional", () => {
-    for (const cost of [11, 21, 12.5, Number.NaN]) {
-      expect(() =>
-        createAuth({ ...baseOptions(), password: { cost } })
-      ).toThrow(/password\.cost must be an integer from 12 to 20/)
-    }
-    for (const password of [true, {}, { cost: 12 }, { cost: 20 }]) {
-      expect(() => createAuth({ ...baseOptions(), password })).not.toThrow()
+  it("hashes with scrypt at cost 12 by default", () => {
+    for (const hash of [undefined, {}, { algorithm: "scrypt" } as const]) {
+      expect(
+        createAuth({ ...baseOptions(), ...(hash ? { hash } : {}) }).config.hash
+      ).toEqual({ algorithm: "scrypt", cost: 12 })
     }
   })
+
+  it("rejects a hash cost below the default, above 20 or fractional", () => {
+    for (const cost of [11, 21, 12.5, Number.NaN]) {
+      expect(() => createAuth({ ...baseOptions(), hash: { cost } })).toThrow(
+        /hash\.cost must be an integer from 12 to 20/
+      )
+    }
+    for (const cost of [12, 20]) {
+      expect(
+        createAuth({ ...baseOptions(), hash: { cost } }).config.hash
+      ).toEqual({ algorithm: "scrypt", cost })
+    }
+  })
+
+  it("rejects a hash algorithm it does not have", () => {
+    for (const algorithm of ["bcrypt", "argon2i", "Argon2id", ""]) {
+      expect(() =>
+        createAuth({
+          ...baseOptions(),
+          hash: { algorithm } as AuthOptions["hash"]
+        })
+      ).toThrow(/hash\.algorithm must be "scrypt" or "argon2id"/)
+    }
+  })
+
+  it("rejects a hash setting that belongs to the other algorithm", () => {
+    for (const hash of [
+      { memory: 16384 },
+      { passes: 3 },
+      { algorithm: "scrypt", memory: 16384, passes: 3 } as const,
+      { cost: 12, memory: 16384 }
+    ]) {
+      expect(() => createAuth({ ...baseOptions(), hash })).toThrow(
+        /hash\.memory and hash\.passes belong to argon2id/
+      )
+    }
+    for (const cost of [12, 14]) {
+      expect(() =>
+        createAuth({
+          ...baseOptions(),
+          hash: { algorithm: "argon2id", cost, argon2id: standInArgon2id }
+        })
+      ).toThrow(/hash\.cost belongs to scrypt/)
+    }
+  })
+
+  it("rejects argon2id memory below 16 MiB, above 1 GiB or fractional", () => {
+    for (const memory of [16383, 1048577, 16384.5, Number.NaN, 0]) {
+      expect(() =>
+        createAuth({
+          ...baseOptions(),
+          hash: { algorithm: "argon2id", memory, argon2id: standInArgon2id }
+        })
+      ).toThrow(/hash\.memory must be an integer from 16384 to 1048576/)
+    }
+  })
+
+  it("rejects argon2id passes below 3, above 10 or fractional", () => {
+    for (const passes of [2, 11, 3.5, Number.NaN, 0]) {
+      expect(() =>
+        createAuth({
+          ...baseOptions(),
+          hash: { algorithm: "argon2id", passes, argon2id: standInArgon2id }
+        })
+      ).toThrow(/hash\.passes must be an integer from 3 to 10/)
+    }
+  })
+
+  it("hashes with argon2id at 16 MiB and 3 passes by default, up to the bounds", () => {
+    const argon2id = standInArgon2id
+
+    expect(
+      createAuth({
+        ...baseOptions(),
+        hash: { algorithm: "argon2id", argon2id }
+      }).config.hash
+    ).toEqual({ algorithm: "argon2id", memory: 16384, passes: 3, argon2id })
+    expect(
+      createAuth({
+        ...baseOptions(),
+        hash: { algorithm: "argon2id", memory: 1048576, passes: 10, argon2id }
+      }).config.hash
+    ).toEqual({ algorithm: "argon2id", memory: 1048576, passes: 10, argon2id })
+  })
+
+  it("keeps hash.argon2id beside scrypt", () => {
+    expect(
+      createAuth({
+        ...baseOptions(),
+        hash: { cost: 13, argon2id: standInArgon2id }
+      }).config.hash
+    ).toEqual({ algorithm: "scrypt", cost: 13, argon2id: standInArgon2id })
+  })
+
+  it("rejects hash.argon2id that is not a function", () => {
+    for (const argon2id of ["argon2id", {}, true, null]) {
+      expect(() =>
+        createAuth({
+          ...baseOptions(),
+          hash: { argon2id } as unknown as AuthOptions["hash"]
+        })
+      ).toThrow(/hash\.argon2id must be a function/)
+    }
+  })
+
+  it("rejects argon2id where the runtime has none and no function is given", () => {
+    const argon2id = () =>
+      createAuth({ ...baseOptions(), hash: { algorithm: "argon2id" } })
+
+    for (const crypto of [
+      {},
+      {
+        argon2Sync: () => {
+          throw new Error("ERR_CRYPTO_ARGON2_NOT_SUPPORTED")
+        }
+      }
+    ]) {
+      vi.spyOn(process, "getBuiltinModule").mockReturnValue(crypto)
+
+      expect(argon2id).toThrow(AuthConfigError)
+      expect(argon2id).toThrow(/no built-in Argon2id\. Set hash\.argon2id/)
+      expect(() =>
+        createAuth({
+          ...baseOptions(),
+          hash: { algorithm: "argon2id", argon2id: standInArgon2id }
+        })
+      ).not.toThrow()
+      expect(() => createAuth(baseOptions())).not.toThrow()
+    }
+  })
+
+  it("never looks for the built-in when a function is given, or for scrypt", () => {
+    const getBuiltinModule = vi.spyOn(process, "getBuiltinModule")
+
+    createAuth({
+      ...baseOptions(),
+      hash: { algorithm: "argon2id", argon2id: standInArgon2id }
+    })
+    createAuth({ ...baseOptions(), hash: { cost: 13 } })
+    expect(getBuiltinModule).not.toHaveBeenCalled()
+  })
+
+  it.runIf(hasBuiltinArgon2id())(
+    "takes argon2id with no function on a runtime that has it",
+    () => {
+      expect(
+        createAuth({ ...baseOptions(), hash: { algorithm: "argon2id" } }).config
+          .hash
+      ).toEqual({ algorithm: "argon2id", memory: 16384, passes: 3 })
+    }
+  )
 
   it("rejects a reserved key declared as an additional field", () => {
     for (const reserved of [

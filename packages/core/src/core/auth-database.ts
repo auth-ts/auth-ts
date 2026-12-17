@@ -124,7 +124,7 @@ export interface AuthVerification {
   userId: string | null
   /** The session that started the flow. */
   sessionId: string | null
-  /** The emailed code under scrypt, as hex. */
+  /** The emailed code under `hash`, as hex. */
   emailCodeHash: string | null
   /** That hash's salt, as hex. */
   emailCodeSalt: string | null
@@ -152,7 +152,7 @@ export interface AuthVerification {
   passkeyId: string | null
   /** A number being added. */
   phoneNumber: string | null
-  /** The texted code under scrypt, as hex. */
+  /** The texted code under `hash`, as hex. */
   phoneCodeHash: string | null
   /** That hash's salt, as hex. */
   phoneCodeSalt: string | null
@@ -214,7 +214,7 @@ export interface AuthIdentity {
   refreshToken?: string | null
   /** When `refreshToken` expires, if the provider says. */
   refreshTokenExpiresAt?: Date | null
-  /** A password's `<cost>$<hex>` scrypt hash. Never returned. */
+  /** A password's `<algorithm>$<parameters>$<hex>` hash. Never returned. */
   passwordHash?: string | null
   /** That hash's salt, as hex. Never returned. */
   passwordSalt?: string | null

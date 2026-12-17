@@ -22,7 +22,7 @@ export async function generateCode(
   const { alphabet, length } = internals.config.verificationCode
   const code = randomCode(alphabet, length)
   const salt = generateHashingSalt()
-  const hash = toHex(await hashCode(code, salt))
+  const hash = toHex(await hashCode(internals.config.hash, code, salt))
 
   return {
     code,
@@ -60,7 +60,7 @@ export async function verifyCode(
 
   const code = input.replaceAll(" ", "").replaceAll("-", "").toUpperCase()
   const correct = constantTimeEqual(
-    await hashCode(code, hexToBytes(salt)),
+    await hashCode(internals.config.hash, code, hexToBytes(salt)),
     hexToBytes(hash)
   )
   if (!correct) {

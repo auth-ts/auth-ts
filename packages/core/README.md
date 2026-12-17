@@ -125,11 +125,15 @@ characters of its SHA-1 hash leave the server. Setting a password fails when
 that API cannot be reached; pass `password.verifyPasswordStrength` to check
 another way.
 
-Passwords are hashed with scrypt at 4 MiB, which fits Cloudflare Workers free.
-`password.cost` raises it: 12 to 20, the base-2 logarithm of scrypt's N.
-`passwordHash` holds `<cost>$<hex>`, so each password is checked at the cost it
-was hashed with. After you raise the cost, a password is rehashed the next time
-it is entered correctly.
+Codes and passwords are hashed with scrypt at 4 MiB, which runs on the
+Cloudflare Workers free plan. `hash: { algorithm: "argon2id" }` gives the
+advised setting instead: Argon2id with 16 MiB, 3 passes and 1 thread. Node 24.7
+and Bun 1.4.1 have it built in; on Node 22, Deno and Workers, pass
+`hash.argon2id`, a function that computes it with a library. `passwordHash`
+holds the algorithm and its parameters, like `scrypt$12$<hex>` or
+`argon2id$m=16384,t=3,p=1$<hex>`, so each password is checked the way it was
+hashed. After the algorithm changes or a parameter is raised, a password is
+rehashed the next time it is entered correctly.
 
 `signInWithPassword()` throws `userNotFound` for an address with no account and
 `incorrectPassword` for a wrong password. `startPasswordReset()` throws

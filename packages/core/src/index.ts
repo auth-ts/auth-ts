@@ -37,6 +37,7 @@ export type {
   CookieOptions,
   EmailChangedNotificationContext,
   EmailOptions,
+  HashOptions,
   JwksOptions,
   JwtClaims,
   JwtOptions,

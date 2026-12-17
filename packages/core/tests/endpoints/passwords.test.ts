@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto"
+import nodeCrypto, { createHash } from "node:crypto"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AuthUser } from "../../src/core/auth-database"
-import type { AuthOptions } from "../../src/core/auth-options"
-import { hashCode } from "../../src/lib/hash"
+import type { AuthOptions, HashOptions } from "../../src/core/auth-options"
+import { hasBuiltinArgon2id, hashCode, toHex } from "../../src/lib/hash"
 import type { MemoryDatabase } from "../../src/lib/memory-database"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
 import { createTestInternals } from "../helpers/create-test-internals"
@@ -13,12 +13,17 @@ import { generateTestKeys } from "../helpers/generate-test-keys"
 import { readRefreshCookie, request } from "../helpers/request"
 import { required } from "../helpers/required"
 import { insertUser } from "../helpers/rows"
+import type { Argon2idInput } from "../helpers/stand-in-argon2id"
+import { standInArgon2id } from "../helpers/stand-in-argon2id"
 
 vi.mock("../../src/lib/hash", { spy: true })
+
+const builtin = hasBuiltinArgon2id()
 
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 const EMAIL = "ada@example.com"
@@ -69,6 +74,15 @@ const storedPassword = (server: TestServer, emailAddress = EMAIL) =>
       ),
     "stored password"
   )
+
+const settings = () =>
+  vi
+    .mocked(hashCode)
+    .mock.calls.map(([hash, , , parameters = hash]) =>
+      parameters.algorithm === "scrypt"
+        ? `scrypt ${parameters.cost}`
+        : `argon2id ${parameters.memory} ${parameters.passes}`
+    )
 
 const passwordRows = (server: TestServer) =>
   server.db.rows("identities").filter(({ provider }) => provider === "password")
@@ -141,7 +155,9 @@ function failing(table: "users" | "identities") {
   const state = { down: false, secrets: [] as string[] }
   const fail = (input: { values: object; where?: object }) => {
     const parameters = JSON.stringify([input.values, input.where])
-    state.secrets.push(...(parameters.match(/(\d\d\$)?[0-9a-f]{64}/g) ?? []))
+    state.secrets.push(
+      ...(parameters.match(/([a-z0-9]+\$[^$"]+\$)?[0-9a-f]{64}/g) ?? [])
+    )
 
     return Promise.reject(
       new Error(`the database is down: ${parameters}`, {
@@ -218,7 +234,7 @@ describe("password sign-up", () => {
         accessTokenExpiresAt: null,
         refreshToken: null,
         refreshTokenExpiresAt: null,
-        passwordHash: expect.stringMatching(/^12\$[0-9a-f]{64}$/),
+        passwordHash: expect.stringMatching(/^scrypt\$12\$[0-9a-f]{64}$/),
         passwordSalt: expect.stringMatching(/^[0-9a-f]{64}$/),
         createdAt: expect.any(Date),
         updatedAt: expect.any(Date)
@@ -472,8 +488,13 @@ describe("password sign-in", () => {
     expect(response.headers.getSetCookie()).toEqual([])
     expect(await errorOf(response)).toEqual([401, "incorrectPassword"])
     expect(
-      vi.mocked(hashCode).mock.calls.map(([, salt, N]) => [salt.byteLength, N])
-    ).toEqual([[32, 4096]])
+      vi
+        .mocked(hashCode)
+        .mock.calls.map(([, , salt, parameters]) => [
+          salt.byteLength,
+          parameters
+        ])
+    ).toEqual([[32, { algorithm: "scrypt", cost: 12 }]])
     expect(logged(server, "signinPasswordVerificationFailed")).toEqual(
       expect.objectContaining({ userId: user.id })
     )
@@ -580,45 +601,41 @@ describe("password sign-in", () => {
   })
 
   it("hashes at the configured cost", async () => {
-    const server = await passwords({
-      password: { cost: 13, verifyPasswordStrength: () => true }
-    })
+    const server = await passwords({ hash: { cost: 13 } })
     await signUp(server)
 
     vi.mocked(hashCode).mockClear()
     expect((await signIn(server)).status).toBe(200)
-    expect(vi.mocked(hashCode).mock.calls.map(([, , N]) => N)).toEqual([8192])
-    expect(storedPassword(server).passwordHash).toMatch(/^13\$[0-9a-f]{64}$/)
+    expect(settings()).toEqual(["scrypt 13"])
+    expect(storedPassword(server).passwordHash).toMatch(
+      /^scrypt\$13\$[0-9a-f]{64}$/
+    )
   })
 })
 
-describe("the password cost", () => {
+describe("the scrypt cost", () => {
   const at = (cost: number, database: MemoryDatabase) =>
-    passwords({
-      database,
-      password: { cost, verifyPasswordStrength: () => true }
-    })
-  const costs = () => vi.mocked(hashCode).mock.calls.map(([, , N]) => N)
+    passwords({ database, hash: { cost } })
 
   it("rehashes at the next sign-in once raised, and not again", async () => {
     const database = createMemoryDatabase()
     await signUp(await passwords({ database }))
     const server = await at(13, database)
     const before = { ...storedPassword(server) }
-    expect(before.passwordHash).toMatch(/^12\$[0-9a-f]{64}$/)
+    expect(before.passwordHash).toMatch(/^scrypt\$12\$[0-9a-f]{64}$/)
 
     vi.mocked(hashCode).mockClear()
     expect((await signIn(server)).status).toBe(200)
-    expect(costs()).toEqual([4096, 8192])
+    expect(settings()).toEqual(["scrypt 12", "scrypt 13"])
     const after = { ...storedPassword(server) }
-    expect(after.passwordHash).toMatch(/^13\$[0-9a-f]{64}$/)
+    expect(after.passwordHash).toMatch(/^scrypt\$13\$[0-9a-f]{64}$/)
     expect(after.passwordSalt).toMatch(/^[0-9a-f]{64}$/)
     expect(after.passwordSalt).not.toBe(before.passwordSalt)
     expect(after.updatedAt).toEqual(before.updatedAt)
 
     vi.mocked(hashCode).mockClear()
     expect((await signIn(server)).status).toBe(200)
-    expect(costs()).toEqual([8192])
+    expect(settings()).toEqual(["scrypt 13"])
     expect(storedPassword(server)).toEqual(after)
     expect(await errorOf(await signIn(server, NEW_PASSWORD))).toEqual([
       401,
@@ -641,7 +658,7 @@ describe("the password cost", () => {
     expect(
       (await verifyWithPassword(server, token, "/user/delete/start")).status
     ).toBe(200)
-    expect(storedPassword(server).passwordHash).toMatch(/^13\$/)
+    expect(storedPassword(server).passwordHash).toMatch(/^scrypt\$13\$/)
   })
 
   it("keeps a wrong password from rehashing", async () => {
@@ -652,7 +669,7 @@ describe("the password cost", () => {
 
     vi.mocked(hashCode).mockClear()
     expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
-    expect(costs()).toEqual([4096])
+    expect(settings()).toEqual(["scrypt 12"])
     expect(storedPassword(server)).toEqual(before)
   })
 
@@ -661,51 +678,488 @@ describe("the password cost", () => {
     await signUp(await at(14, database))
     const server = await at(13, database)
     const before = { ...storedPassword(server) }
-    expect(before.passwordHash).toMatch(/^14\$/)
+    expect(before.passwordHash).toMatch(/^scrypt\$14\$/)
 
     vi.mocked(hashCode).mockClear()
     expect((await signIn(server)).status).toBe(200)
-    expect(costs()).toEqual([16384])
+    expect(settings()).toEqual(["scrypt 14"])
     expect(storedPassword(server)).toEqual(before)
   })
 
   it("lets a password change made during the rehash win", async () => {
-    const db = createMemoryDatabase()
-    const changed = { passwordHash: "13$changed", passwordSalt: "changed" }
-    const database: MemoryDatabase = {
-      ...db,
-      update: async (input) => {
-        if (input.table === "identities" && "passwordHash" in input.where) {
-          await db.update({
-            table: "identities",
-            where: { provider: { eq: "password" } },
-            values: changed
-          })
-        }
-        return db.update(input)
-      }
-    }
+    const { changed, database } = changingDuringRehash()
     await signUp(await passwords({ database }))
     const server = await at(13, database)
 
     expect((await signIn(server)).status).toBe(200)
     expect(storedPassword(server)).toMatchObject(changed)
   })
+})
+
+function changingDuringRehash() {
+  const db = createMemoryDatabase()
+  const changed = { passwordHash: "scrypt$13$changed", passwordSalt: "changed" }
+  const database: MemoryDatabase = {
+    ...db,
+    update: async (input) => {
+      if (input.table === "identities" && "passwordHash" in input.where) {
+        await db.update({
+          table: "identities",
+          where: { provider: { eq: "password" } },
+          values: changed
+        })
+      }
+      return db.update(input)
+    }
+  }
+
+  return { changed, database }
+}
+
+const argon2idInput = (
+  password: string,
+  passwordSalt: string,
+  memory = 16384,
+  passes = 3
+): Argon2idInput => ({
+  message: new TextEncoder().encode(password),
+  nonce: Uint8Array.from(Buffer.from(passwordSalt, "hex")),
+  memory,
+  passes,
+  parallelism: 1,
+  tagLength: 32
+})
+
+const standInHash = (memory: number, passes: number, password = PASSWORD) =>
+  `argon2id$m=${memory},t=${passes},p=1$${toHex(
+    standInArgon2id(argon2idInput(password, "09".repeat(32), memory, passes))
+  )}`
+
+describe("argon2id with a supplied function", () => {
+  const argon2id = standInArgon2id
+  const at = (hash: HashOptions, database: MemoryDatabase) =>
+    passwords({ database, hash: { argon2id, ...hash } })
+
+  it("stores the algorithm and every parameter, and checks the password", async () => {
+    const supplied = vi.fn(standInArgon2id)
+    const server = await passwords({
+      hash: { algorithm: "argon2id", argon2id: supplied }
+    })
+    await signUp(server)
+    const { passwordHash, passwordSalt } = storedPassword(server)
+
+    expect(passwordSalt).toMatch(/^[0-9a-f]{64}$/)
+    expect(passwordHash).toBe(
+      `argon2id$m=16384,t=3,p=1$${toHex(
+        standInArgon2id(argon2idInput(PASSWORD, required(passwordSalt, "salt")))
+      )}`
+    )
+    expect(supplied.mock.calls.at(-1)).toEqual([
+      argon2idInput(PASSWORD, required(passwordSalt, "salt"))
+    ])
+
+    vi.mocked(hashCode).mockClear()
+    expect((await signIn(server)).status).toBe(200)
+    expect(await errorOf(await signIn(server, NEW_PASSWORD))).toEqual([
+      401,
+      "incorrectPassword"
+    ])
+    expect(settings()).toEqual(["argon2id 16384 3", "argon2id 16384 3"])
+    expect(storedPassword(server).passwordHash).toBe(passwordHash)
+  })
+
+  it("stores the configured memory and passes", async () => {
+    const server = await at(
+      { algorithm: "argon2id", memory: 32768, passes: 4 },
+      createMemoryDatabase()
+    )
+    await signUp(server)
+
+    expect(storedPassword(server).passwordHash).toMatch(
+      /^argon2id\$m=32768,t=4,p=1\$[0-9a-f]{64}$/
+    )
+    expect((await signIn(server)).status).toBe(200)
+  })
+
+  it("rehashes a scrypt password at the next sign-in, and not again", async () => {
+    const database = createMemoryDatabase()
+    await signUp(await passwords({ database }))
+    const server = await at({ algorithm: "argon2id" }, database)
+    const before = { ...storedPassword(server) }
+
+    vi.mocked(hashCode).mockClear()
+    expect((await signIn(server)).status).toBe(200)
+    expect(settings()).toEqual(["scrypt 12", "argon2id 16384 3"])
+    const after = { ...storedPassword(server) }
+    expect(after.passwordHash).toMatch(
+      /^argon2id\$m=16384,t=3,p=1\$[0-9a-f]{64}$/
+    )
+    expect(after.passwordSalt).not.toBe(before.passwordSalt)
+    expect(after.updatedAt).toEqual(before.updatedAt)
+
+    vi.mocked(hashCode).mockClear()
+    expect((await signIn(server)).status).toBe(200)
+    expect(settings()).toEqual(["argon2id 16384 3"])
+    expect(storedPassword(server)).toEqual(after)
+    expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
+  })
+
+  it("keeps a wrong password from changing the algorithm", async () => {
+    const database = createMemoryDatabase()
+    await signUp(await passwords({ database }))
+    const server = await at({ algorithm: "argon2id" }, database)
+    const before = { ...storedPassword(server) }
+
+    vi.mocked(hashCode).mockClear()
+    expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
+    expect(settings()).toEqual(["scrypt 12"])
+    expect(storedPassword(server)).toEqual(before)
+  })
+
+  it("rehashes an argon2id password as scrypt while the function stays", async () => {
+    const database = createMemoryDatabase()
+    await signUp(await at({ algorithm: "argon2id" }, database))
+    const server = await at({ cost: 13 }, database)
+
+    vi.mocked(hashCode).mockClear()
+    expect((await signIn(server)).status).toBe(200)
+    expect(settings()).toEqual(["argon2id 16384 3", "scrypt 13"])
+    expect(storedPassword(server).passwordHash).toMatch(
+      /^scrypt\$13\$[0-9a-f]{64}$/
+    )
+
+    vi.mocked(hashCode).mockClear()
+    expect((await signIn(server)).status).toBe(200)
+    expect(settings()).toEqual(["scrypt 13"])
+  })
 
   it.each([
-    ["no cost", "ab".repeat(32), "cd".repeat(32)],
-    ["a cost below 12", `11$${"ab".repeat(32)}`, "cd".repeat(32)],
-    ["a cost above 20", `21$${"ab".repeat(32)}`, "cd".repeat(32)],
-    ["a short hash", `12$${"ab".repeat(31)}`, "cd".repeat(32)],
-    ["a long hash", `12$${"ab".repeat(33)}`, "cd".repeat(32)],
-    ["a hash that is not hex", `12$${"zz".repeat(32)}`, "cd".repeat(32)],
-    ["an empty hash", "", "cd".repeat(32)],
-    ["no salt", `12$${"ab".repeat(32)}`, null],
-    ["an empty salt", `12$${"ab".repeat(32)}`, ""]
+    ["more memory", [16384, 3], [32768, 3]],
+    ["more passes", [16384, 3], [16384, 4]],
+    ["more passes and less memory", [65536, 3], [16384, 4]],
+    ["more memory and fewer passes", [16384, 5], [32768, 3]]
+  ] as const)(
+    "rehashes once the setting has %s",
+    async (_, [storedMemory, storedPasses], [memory, passes]) => {
+      const server = await at(
+        { algorithm: "argon2id", memory, passes },
+        createMemoryDatabase()
+      )
+      await insertUserWithPassword(
+        server,
+        standInHash(storedMemory, storedPasses),
+        "09".repeat(32)
+      )
+
+      vi.mocked(hashCode).mockClear()
+      expect((await signIn(server)).status).toBe(200)
+      expect(settings()).toEqual([
+        `argon2id ${storedMemory} ${storedPasses}`,
+        `argon2id ${memory} ${passes}`
+      ])
+      expect(storedPassword(server).passwordHash).toMatch(
+        new RegExp(`^argon2id\\$m=${memory},t=${passes},p=1\\$[0-9a-f]{64}$`)
+      )
+      expect((await signIn(server)).status).toBe(200)
+    }
+  )
+
+  it.each([
+    ["the same", [16384, 3]],
+    ["more memory", [32768, 3]],
+    ["more passes", [16384, 4]],
+    ["the most a row may ask for", [1048576, 10]]
+  ] as const)(
+    "leaves a password stored with %s",
+    async (_, [storedMemory, storedPasses]) => {
+      const server = await at({ algorithm: "argon2id" }, createMemoryDatabase())
+      const passwordHash = standInHash(storedMemory, storedPasses)
+      await insertUserWithPassword(server, passwordHash, "09".repeat(32))
+
+      vi.mocked(hashCode).mockClear()
+      expect((await signIn(server)).status).toBe(200)
+      expect(settings()).toEqual([`argon2id ${storedMemory} ${storedPasses}`])
+      expect(storedPassword(server).passwordHash).toBe(passwordHash)
+      expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
+    }
+  )
+
+  it("lets a password change made during the rehash win", async () => {
+    const { changed, database } = changingDuringRehash()
+    await signUp(await passwords({ database }))
+    const server = await at({ algorithm: "argon2id" }, database)
+
+    expect((await signIn(server)).status).toBe(200)
+    expect(storedPassword(server)).toMatchObject(changed)
+  })
+
+  it("signs in when only the rehash fails", async () => {
+    const { database, state } = failing("identities")
+    const { user } = await signUp(await passwords({ database }))
+    const server = await at({ algorithm: "argon2id" }, database)
+    const before = { ...storedPassword(server) }
+
+    state.down = true
+    const response = await signIn(server)
+    state.down = false
+
+    expect(response.status).toBe(200)
+    expect(storedPassword(server)).toEqual(before)
+    expect(logged(server, "password rehash failed")).toMatchObject({
+      userId: user.id
+    })
+  })
+
+  it("refuses a function that computes something else, storing nothing", async () => {
+    const server = await passwords({
+      hash: { algorithm: "argon2id", argon2id: () => new Uint8Array(32) }
+    })
+
+    expect(
+      (await post(server, "/sign-in/send-code", { emailAddress: EMAIL })).status
+    ).toBe(500)
+    expect(JSON.stringify(logged(server, "requestError"))).toContain(
+      "hash.argon2id returned the wrong hash for a known input"
+    )
+    expect(server.sentCodes).toHaveLength(0)
+    expect(server.db.rows("verifications")).toHaveLength(0)
+  })
+})
+
+describe("an argon2id password nothing here can compute", () => {
+  it("answers incorrectPassword, logs the algorithm alone, and a reset recovers it", async () => {
+    const database = createMemoryDatabase()
+    const { user } = await signUp(
+      await passwords({
+        database,
+        hash: { algorithm: "argon2id", argon2id: standInArgon2id }
+      })
+    )
+    const server = await passwords({ database })
+    const before = { ...storedPassword(server) }
+    vi.spyOn(process, "getBuiltinModule").mockReturnValue({})
+
+    vi.mocked(hashCode).mockClear()
+    expect(await errorOf(await signIn(server))).toEqual([
+      401,
+      "incorrectPassword"
+    ])
+    expect(hashCode).not.toHaveBeenCalled()
+    expect(storedPassword(server)).toEqual(before)
+    expect(
+      server.logCalls.filter(
+        ({ message }) => message === "password hash unusable"
+      )
+    ).toEqual([
+      {
+        level: "error",
+        message: "password hash unusable",
+        data: expect.objectContaining({
+          userId: user.id,
+          algorithm: "argon2id"
+        })
+      }
+    ])
+    const lines = JSON.stringify(server.logCalls)
+    expect(lines).not.toContain(before.passwordHash?.slice(-64))
+    expect(lines).not.toContain(before.passwordSalt)
+
+    expect((await verifyReset(server)).status).toBe(204)
+    expect(
+      (
+        await post(server, "/reset-password/set-new-password", {
+          newPassword: NEW_PASSWORD
+        })
+      ).status
+    ).toBe(200)
+    expect(storedPassword(server).passwordHash).toMatch(/^scrypt\$12\$/)
+    expect((await signIn(server, NEW_PASSWORD)).status).toBe(200)
+  })
+
+  it("does the same where the built-in is there and throws", async () => {
+    const server = await passwords()
+    await insertUserWithPassword(server, standInHash(16384, 3), "09".repeat(32))
+    vi.spyOn(process, "getBuiltinModule").mockReturnValue({
+      argon2Sync: () => {
+        throw new Error("ERR_CRYPTO_ARGON2_NOT_SUPPORTED")
+      }
+    })
+
+    vi.mocked(hashCode).mockClear()
+    expect(await errorOf(await signIn(server))).toEqual([
+      401,
+      "incorrectPassword"
+    ])
+    expect(hashCode).not.toHaveBeenCalled()
+    expect(logged(server, "password hash unusable")).toMatchObject({
+      algorithm: "argon2id"
+    })
+  })
+})
+
+describe.runIf(builtin)("argon2id built into the runtime", () => {
+  const derive = (password: string, passwordSalt: string) =>
+    toHex(
+      nodeCrypto.argon2Sync("argon2id", argon2idInput(password, passwordSalt))
+    )
+
+  it("hashes at 16 MiB, 3 passes and 1 thread with no function given", async () => {
+    const server = await passwords({ hash: { algorithm: "argon2id" } })
+    await signUp(server)
+    const { passwordHash, passwordSalt } = storedPassword(server)
+
+    expect(passwordHash).toBe(
+      `argon2id$m=16384,t=3,p=1$${derive(PASSWORD, required(passwordSalt, "salt"))}`
+    )
+    expect((await signIn(server)).status).toBe(200)
+    expect(await errorOf(await signIn(server, NEW_PASSWORD))).toEqual([
+      401,
+      "incorrectPassword"
+    ])
+  })
+
+  it("checks an argon2id password while scrypt is configured, and rehashes it", async () => {
+    const database = createMemoryDatabase()
+    await signUp(await passwords({ database, hash: { algorithm: "argon2id" } }))
+    const server = await passwords({ database })
+
+    vi.mocked(hashCode).mockClear()
+    expect((await signIn(server)).status).toBe(200)
+    expect(settings()).toEqual(["argon2id 16384 3", "scrypt 12"])
+    expect(storedPassword(server).passwordHash).toMatch(
+      /^scrypt\$12\$[0-9a-f]{64}$/
+    )
+    expect((await signIn(server)).status).toBe(200)
+  })
+
+  it("rehashes a scrypt password with the built-in", async () => {
+    const database = createMemoryDatabase()
+    await signUp(await passwords({ database }))
+    const server = await passwords({
+      database,
+      hash: { algorithm: "argon2id" }
+    })
+
+    expect((await signIn(server)).status).toBe(200)
+    const { passwordHash, passwordSalt } = storedPassword(server)
+    expect(passwordHash).toBe(
+      `argon2id$m=16384,t=3,p=1$${derive(PASSWORD, required(passwordSalt, "salt"))}`
+    )
+    expect((await signIn(server)).status).toBe(200)
+  })
+})
+
+describe("a stored password hash", () => {
+  const HEX = "ab".repeat(32)
+  const SALT = "cd".repeat(32)
+
+  it.each([
+    ["no algorithm", HEX, SALT, "unknown"],
+    ["a cost and no algorithm", `12$${HEX}`, SALT, "unknown"],
+    ["an algorithm it does not have", `bcrypt$12$${HEX}`, SALT, "unknown"],
+    ["argon2i", `argon2i$m=16384,t=3,p=1$${HEX}`, SALT, "unknown"],
+    ["a capitalised algorithm", `Scrypt$12$${HEX}`, SALT, "unknown"],
+    ["an empty hash", "", SALT, "unknown"],
+    ["a scrypt cost below 12", `scrypt$11$${HEX}`, SALT, "scrypt"],
+    ["a scrypt cost above 20", `scrypt$21$${HEX}`, SALT, "scrypt"],
+    ["a scrypt cost that is not a number", `scrypt$1e$${HEX}`, SALT, "scrypt"],
+    ["no scrypt cost", `scrypt$${HEX}`, SALT, "scrypt"],
+    [
+      "scrypt given argon2id parameters",
+      `scrypt$m=16384,t=3,p=1$${HEX}`,
+      SALT,
+      "scrypt"
+    ],
+    ["a short hash", `scrypt$12$${"ab".repeat(31)}`, SALT, "scrypt"],
+    ["a long hash", `scrypt$12$${"ab".repeat(33)}`, SALT, "scrypt"],
+    ["a hash that is not hex", `scrypt$12$${"zz".repeat(32)}`, SALT, "scrypt"],
+    ["a hash in capitals", `scrypt$12$${"AB".repeat(32)}`, SALT, "scrypt"],
+    ["a trailing line break", `scrypt$12$${HEX}\n`, SALT, "scrypt"],
+    ["no salt", `scrypt$12$${HEX}`, null, "scrypt"],
+    ["an empty salt", `scrypt$12$${HEX}`, "", "scrypt"],
+    [
+      "argon2id memory below 16 MiB",
+      `argon2id$m=16383,t=3,p=1$${HEX}`,
+      SALT,
+      "argon2id"
+    ],
+    [
+      "argon2id memory above 1 GiB",
+      `argon2id$m=1048577,t=3,p=1$${HEX}`,
+      SALT,
+      "argon2id"
+    ],
+    [
+      "argon2id memory of eight digits",
+      `argon2id$m=16777216,t=3,p=1$${HEX}`,
+      SALT,
+      "argon2id"
+    ],
+    [
+      "argon2id memory with a leading zero",
+      `argon2id$m=016384,t=3,p=1$${HEX}`,
+      SALT,
+      "argon2id"
+    ],
+    [
+      "argon2id memory that is not a number",
+      `argon2id$m=1e5,t=3,p=1$${HEX}`,
+      SALT,
+      "argon2id"
+    ],
+    [
+      "argon2id passes below 3",
+      `argon2id$m=16384,t=2,p=1$${HEX}`,
+      SALT,
+      "argon2id"
+    ],
+    [
+      "argon2id passes above 10",
+      `argon2id$m=16384,t=11,p=1$${HEX}`,
+      SALT,
+      "argon2id"
+    ],
+    [
+      "argon2id passes with a leading zero",
+      `argon2id$m=16384,t=03,p=1$${HEX}`,
+      SALT,
+      "argon2id"
+    ],
+    [
+      "argon2id on two threads",
+      `argon2id$m=16384,t=3,p=2$${HEX}`,
+      SALT,
+      "argon2id"
+    ],
+    [
+      "argon2id parameters out of order",
+      `argon2id$t=3,m=16384,p=1$${HEX}`,
+      SALT,
+      "argon2id"
+    ],
+    [
+      "an argon2id parameter missing",
+      `argon2id$m=16384,t=3$${HEX}`,
+      SALT,
+      "argon2id"
+    ],
+    [
+      "an argon2id parameter too many",
+      `argon2id$m=16384,t=3,p=1,v=19$${HEX}`,
+      SALT,
+      "argon2id"
+    ],
+    ["argon2id given a scrypt cost", `argon2id$12$${HEX}`, SALT, "argon2id"],
+    [
+      "argon2id with no salt",
+      `argon2id$m=16384,t=3,p=1$${HEX}`,
+      null,
+      "argon2id"
+    ]
   ])(
-    "never matches a stored value with %s",
-    async (_, passwordHash, passwordSalt) => {
-      const server = await passwords()
+    "never matches %s, and logs the algorithm alone",
+    async (_, passwordHash, passwordSalt, algorithm) => {
+      const server = await passwords({ hash: { argon2id: standInArgon2id } })
       await insertUserWithPassword(server, passwordHash, passwordSalt)
 
       vi.mocked(hashCode).mockClear()
@@ -714,17 +1168,47 @@ describe("the password cost", () => {
         "incorrectPassword"
       ])
       expect(hashCode).not.toHaveBeenCalled()
+      expect(
+        server.logCalls.filter(
+          ({ message }) => message === "password hash unusable"
+        )
+      ).toEqual([
+        {
+          level: "error",
+          message: "password hash unusable",
+          data: expect.objectContaining({
+            userId: stored(server).id,
+            algorithm
+          })
+        }
+      ])
+      const lines = JSON.stringify(server.logCalls)
+      expect(lines).not.toContain(HEX.slice(0, 16))
+      expect(lines).not.toContain(SALT.slice(0, 16))
+      expect(lines).not.toContain("zzzz")
     }
   )
 
   it("survives a salt that is not hex", async () => {
     const server = await passwords()
-    await insertUserWithPassword(server, `12$${"ab".repeat(32)}`, "not hex")
+    await insertUserWithPassword(server, `scrypt$12$${HEX}`, "not hex")
 
     expect(await errorOf(await signIn(server))).toEqual([
       401,
       "incorrectPassword"
     ])
+    expect(logged(server, "password hash unusable")).toBeUndefined()
+  })
+
+  it("logs nothing for an account with no password", async () => {
+    const server = await passwords()
+    await insertUser(server.db, { emailAddress: EMAIL })
+
+    expect(await errorOf(await signIn(server))).toEqual([
+      401,
+      "incorrectPassword"
+    ])
+    expect(logged(server, "password hash unusable")).toBeUndefined()
   })
 })
 
@@ -1075,7 +1559,9 @@ describe("password reset", () => {
     expect(response.status).toBe(200)
     expect(raced).toBe(true)
     expect(passwordRows(server)).toHaveLength(1)
-    expect(storedPassword(server).passwordHash).toMatch(/^12\$[0-9a-f]{64}$/)
+    expect(storedPassword(server).passwordHash).toMatch(
+      /^scrypt\$12\$[0-9a-f]{64}$/
+    )
     expect((await signIn(server)).status).toBe(200)
   })
 
@@ -1986,10 +2472,7 @@ describe("a database error that quotes its parameters", () => {
   it("signs in when only the rehash fails, and logs no value", async () => {
     const { database, state } = failing("identities")
     const { user } = await signUp(await passwords({ database }))
-    const server = await passwords({
-      database,
-      password: { cost: 13, verifyPasswordStrength: () => true }
-    })
+    const server = await passwords({ database, hash: { cost: 13 } })
     const before = { ...storedPassword(server) }
 
     state.down = true
@@ -2007,7 +2490,7 @@ describe("a database error that quotes its parameters", () => {
     await expectNoSecret(server, state.secrets, response)
 
     expect((await signIn(server)).status).toBe(200)
-    expect(storedPassword(server).passwordHash).toMatch(/^13\$/)
+    expect(storedPassword(server).passwordHash).toMatch(/^scrypt\$13\$/)
   })
 
   it("scrubs the whole cause chain, and only for the password columns", async () => {
@@ -2422,7 +2905,9 @@ describe("password flows that race, cross or go stale", () => {
     expect(await errorOf(response)).toEqual([404, "userNotFound"])
     expect(server.sentCodes).toHaveLength(sent)
     expect(server.db.rows("verifications")).toHaveLength(0)
-    expect(storedPassword(server, NEW_EMAIL).passwordHash).toMatch(/^12\$/)
+    expect(storedPassword(server, NEW_EMAIL).passwordHash).toMatch(
+      /^scrypt\$12\$/
+    )
   })
 
   it("cannot finish a reset for an account deleted meanwhile", async () => {

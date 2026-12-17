@@ -331,13 +331,44 @@ export interface PasskeyOptions {
   relyingPartyId?: string
 }
 
-/** How passwords are hashed and checked. */
-export interface PasswordOptions {
+/** How codes and passwords are hashed. */
+export interface HashOptions {
   /**
-   * log2 of scrypt's N. Raising it rehashes at sign-in.
+   * Changing it rehashes each password at sign-in.
+   * @default "scrypt"
+   */
+  algorithm?: "scrypt" | "argon2id"
+  /**
+   * scrypt: log2 of N, 12 to 20.
    * @default 12
    */
   cost?: number
+  /**
+   * argon2id: KiB, 16384 to 1048576.
+   * @default 16384
+   */
+  memory?: number
+  /**
+   * argon2id: passes, 3 to 10.
+   * @default 3
+   */
+  passes?: number
+  /**
+   * Computes Argon2id where the runtime cannot.
+   * @default `node:crypto`'s `argon2`
+   */
+  argon2id?: (parameters: {
+    message: Uint8Array
+    nonce: Uint8Array
+    memory: number
+    passes: number
+    parallelism: number
+    tagLength: number
+  }) => Promise<Uint8Array> | Uint8Array
+}
+
+/** How passwords are checked. */
+export interface PasswordOptions {
   /**
    * Whether to accept a new password.
    * @default Pwned Passwords range API
@@ -406,6 +437,8 @@ export interface AuthOptions<
   rateLimit?: RateLimitOptions
   /** Code alphabet and length. */
   verificationCode?: VerificationCodeOptions
+  /** How codes and passwords are hashed. */
+  hash?: HashOptions
   /** The passkey relying party. */
   passkey?: PasskeyOptions
   /**

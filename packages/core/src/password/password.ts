@@ -8,9 +8,11 @@ import { AuthApiError } from "../http/auth-api-error"
 import { checkRateLimit } from "../http/check-rate-limit"
 import { resolveLocale } from "../http/resolve-locale"
 import { defer } from "../lib/defer"
+import type { HashParameters } from "../lib/hash"
 import {
   constantTimeEqual,
   generateHashingSalt,
+  hasBuiltinArgon2id,
   hashCode,
   hexToBytes,
   toHex
@@ -80,14 +82,21 @@ export async function hashUserPassword(
   internals: AuthInternals,
   password: string
 ) {
-  const { cost } = internals.config.password
+  const { hash } = internals.config
   const salt = generateHashingSalt()
+  const parameters =
+    hash.algorithm === "scrypt"
+      ? `scrypt$${hash.cost}`
+      : `argon2id$m=${hash.memory},t=${hash.passes},p=1`
 
   return {
-    passwordHash: `${cost}$${toHex(await hashCode(password, salt, 2 ** cost))}`,
+    passwordHash: `${parameters}$${toHex(await hashCode(hash, password, salt))}`,
     passwordSalt: toHex(salt)
   }
 }
+
+const STORED_HASH =
+  /^(?:scrypt\$(?<cost>1[2-9]|20)|argon2id\$m=(?<memory>[1-9]\d{4,6}),t=(?<passes>[3-9]|10),p=1)\$(?<hash>[0-9a-f]{64})$/
 
 const passwordRow = (userId: string) => ({
   userId: { eq: userId },
@@ -158,20 +167,42 @@ export async function verifyUserPassword(
     limit: 1,
     orderBy: { id: "asc" }
   })
-  const [passwordHash, cost, hash] =
-    stored?.passwordHash?.match(/^(1[2-9]|20)\$([0-9a-f]{64})$/) ?? []
-  if (!stored?.passwordSalt || !passwordHash || !cost || !hash) {
+  if (!stored) return { userId: user.id, correct: false }
+
+  const { hash } = internals.config
+  const passwordHash = stored.passwordHash ?? ""
+  const groups = STORED_HASH.exec(passwordHash)?.groups
+  const memory = Number(groups?.memory)
+  const parameters: HashParameters | undefined = groups?.cost
+    ? { algorithm: "scrypt", cost: Number(groups.cost) }
+    : memory >= 16384 && memory <= 1048576
+      ? { algorithm: "argon2id", memory, passes: Number(groups?.passes) }
+      : undefined
+  if (
+    !stored.passwordSalt ||
+    !groups?.hash ||
+    !parameters ||
+    (parameters.algorithm === "argon2id" &&
+      !hash.argon2id &&
+      !hasBuiltinArgon2id())
+  ) {
+    internals.log.error("password hash unusable", {
+      userId: user.id,
+      algorithm: /^(scrypt|argon2id)\$/.exec(passwordHash)?.[1] ?? "unknown"
+    })
     return { userId: user.id, correct: false }
   }
   const correct = constantTimeEqual(
-    await hashCode(
-      password,
-      hexToBytes(stored.passwordSalt),
-      2 ** Number(cost)
-    ),
-    hexToBytes(hash)
+    await hashCode(hash, password, hexToBytes(stored.passwordSalt), parameters),
+    hexToBytes(groups.hash)
   )
-  if (correct && Number(cost) < internals.config.password.cost) {
+  const weaker =
+    parameters.algorithm === "scrypt"
+      ? hash.algorithm !== "scrypt" || parameters.cost < hash.cost
+      : hash.algorithm !== "argon2id" ||
+        parameters.memory < hash.memory ||
+        parameters.passes < hash.passes
+  if (correct && weaker) {
     try {
       await internals.db.update({
         table: "identities",

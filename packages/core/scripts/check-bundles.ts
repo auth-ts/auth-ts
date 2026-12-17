@@ -45,8 +45,8 @@ const IMPORT_PATTERNS = [
 const BUILTIN_MODULES = new Set(builtinModules)
 
 /**
- * Built-ins a server entry may reach: scrypt has no Web Crypto equivalent,
- * and Node, Bun, Deno and Workers all provide this one. Each entry rule below
+ * Built-ins a server entry may reach: scrypt and Argon2id have no Web Crypto
+ * equivalent, and Node, Bun, Deno and Workers all provide this one. Each entry rule below
  * still says whether it is allowed to, so the client bundle cannot pick it up.
  */
 const ALLOWED_BUILTINS = new Set(["node:crypto"])

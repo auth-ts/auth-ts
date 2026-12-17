@@ -1,3 +1,6 @@
+import type { AuthConfig } from "../core/auth-config"
+import { AuthConfigError } from "../http/auth-config-error"
+
 const textEncoder = new TextEncoder()
 
 /** Lowercase hex of a digest, the form every hash column stores. */
@@ -14,8 +17,15 @@ export function hexToBytes(hex: string) {
   )
 }
 
-// 4 MiB, within Workers free
-const SCRYPT = { N: 2 ** 12, r: 8, p: 1 }
+/** One algorithm and its parameters. */
+export type HashParameters =
+  | { algorithm: "scrypt"; cost: number }
+  | { algorithm: "argon2id"; memory: number; passes: number }
+
+const KNOWN_ANSWER =
+  "5b83956135427d78c6e0bb6a9e1b4e6b051b031d7db2b5bac47a7b74aa727076"
+
+const checked = new WeakSet<object>()
 
 const cpus =
   globalThis.navigator?.hardwareConcurrency ?? Number.POSITIVE_INFINITY
@@ -26,14 +36,33 @@ export function generateHashingSalt() {
   return crypto.getRandomValues(new Uint8Array(32))
 }
 
-/** Hashes a code or password with scrypt. */
+/** Whether this runtime computes Argon2id itself. */
+export function hasBuiltinArgon2id() {
+  try {
+    // Bun 1.4.0 has it and throws
+    process.getBuiltinModule("node:crypto").argon2Sync("argon2id", {
+      message: new Uint8Array(1),
+      nonce: new Uint8Array(8),
+      memory: 8,
+      passes: 1,
+      parallelism: 1,
+      tagLength: 4
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Hashes a code or password. */
 export async function hashCode(
+  hash: AuthConfig["hash"],
   code: string,
   salt: Uint8Array,
-  N = SCRYPT.N
+  parameters: HashParameters = hash
 ): Promise<Uint8Array> {
   // Lazy, so Web Crypto-only runtimes still load
-  const { scrypt } = await import("node:crypto")
+  const { argon2, scrypt } = await import("node:crypto")
 
   // Workers hangs on another request's promise
   while (hashing >= cpus) {
@@ -42,15 +71,52 @@ export async function hashCode(
   hashing++
 
   try {
-    return await new Promise((resolve, reject) => {
-      scrypt(
-        textEncoder.encode(code),
-        salt,
-        32,
-        { ...SCRYPT, N, maxmem: 256 * N * SCRYPT.r },
-        (error, key) => (error ? reject(error) : resolve(new Uint8Array(key)))
-      )
-    })
+    if (parameters.algorithm === "scrypt") {
+      const N = 2 ** parameters.cost
+      return await new Promise((resolve, reject) => {
+        scrypt(
+          textEncoder.encode(code),
+          salt,
+          32,
+          { N, r: 8, p: 1, maxmem: 256 * N * 8 },
+          (error, key) => (error ? reject(error) : resolve(new Uint8Array(key)))
+        )
+      })
+    }
+
+    const input = {
+      message: textEncoder.encode(code),
+      nonce: salt,
+      memory: parameters.memory,
+      passes: parameters.passes,
+      parallelism: 1,
+      tagLength: 32
+    }
+    if (!hash.argon2id) {
+      return await new Promise((resolve, reject) => {
+        argon2("argon2id", input, (error, tag) =>
+          error ? reject(error) : resolve(new Uint8Array(tag))
+        )
+      })
+    }
+    if (!checked.has(hash.argon2id)) {
+      const tag = await hash.argon2id({
+        message: textEncoder.encode("password"),
+        nonce: new Uint8Array(16).fill(2),
+        memory: 32,
+        passes: 3,
+        parallelism: 1,
+        tagLength: 32
+      })
+      if (toHex(tag) !== KNOWN_ANSWER) {
+        throw new AuthConfigError(
+          "hash.argon2id returned the wrong hash for a known input. It must compute Argon2id version 1.3 from message, nonce, memory in KiB, passes, parallelism and tagLength."
+        )
+      }
+      checked.add(hash.argon2id)
+    }
+
+    return new Uint8Array(await hash.argon2id(input))
   } finally {
     hashing--
   }

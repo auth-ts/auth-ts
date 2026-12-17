@@ -1,6 +1,8 @@
 import { AuthConfigError } from "../http/auth-config-error"
 import type { LocalizationOptions } from "../http/get-error-message"
 import { assertNoReservedFields } from "../http/validate-additional-fields"
+import type { HashParameters } from "../lib/hash"
+import { hasBuiltinArgon2id } from "../lib/hash"
 import type { Logger, LogLevel } from "../lib/logger"
 import type { Duration } from "../lib/parse-duration"
 import { parseDuration } from "../lib/parse-duration"
@@ -14,6 +16,7 @@ import type {
 import type {
   AuthOptions,
   EmailOptions,
+  HashOptions,
   JwksOptions,
   JwtClaims,
   JwtOptions,
@@ -70,6 +73,7 @@ export interface AuthConfig {
   rateLimit: Required<Omit<RateLimitOptions, "customStorage">> &
     Pick<RateLimitOptions, "customStorage">
   verificationCode: Required<VerificationCodeOptions>
+  hash: HashParameters & Pick<HashOptions, "argon2id">
   passkey: PasskeyOptions
   multiUser: boolean
   localization?: LocalizationOptions
@@ -139,7 +143,7 @@ function resolvePassword(
   options: AuthOptions["password"],
   email: EmailOptions | undefined
 ): AuthConfig["password"] {
-  const { cost = 12, verifyPasswordStrength = verifyUserPasswordStrength } =
+  const { verifyPasswordStrength = verifyUserPasswordStrength } =
     typeof options === "object" ? options : {}
 
   if (options && !email) {
@@ -147,11 +151,55 @@ function resolvePassword(
       "password needs email: a code verifies the address at sign-up and resets a forgotten password."
     )
   }
-  if (!Number.isInteger(cost) || cost < 12 || cost > 20) {
-    throw new AuthConfigError("password.cost must be an integer from 12 to 20.")
+
+  return { enabled: Boolean(options), verifyPasswordStrength }
+}
+
+function resolveHash(options: HashOptions = {}): AuthConfig["hash"] {
+  const { algorithm = "scrypt", argon2id } = options
+  const supplied = argon2id ? { argon2id } : {}
+
+  if (argon2id !== undefined && typeof argon2id !== "function") {
+    throw new AuthConfigError("hash.argon2id must be a function.")
+  }
+  if (algorithm === "scrypt") {
+    if (options.memory !== undefined || options.passes !== undefined) {
+      throw new AuthConfigError(
+        "hash.memory and hash.passes belong to argon2id. With scrypt, set hash.cost."
+      )
+    }
+    const cost = options.cost ?? 12
+    if (!Number.isInteger(cost) || cost < 12 || cost > 20) {
+      throw new AuthConfigError("hash.cost must be an integer from 12 to 20.")
+    }
+
+    return { algorithm, cost, ...supplied }
+  }
+  if (algorithm !== "argon2id") {
+    throw new AuthConfigError(`hash.algorithm must be "scrypt" or "argon2id".`)
+  }
+  if (options.cost !== undefined) {
+    throw new AuthConfigError(
+      "hash.cost belongs to scrypt. With argon2id, set hash.memory and hash.passes."
+    )
+  }
+  const memory = options.memory ?? 16384
+  const passes = options.passes ?? 3
+  if (!Number.isInteger(memory) || memory < 16384 || memory > 1048576) {
+    throw new AuthConfigError(
+      "hash.memory must be an integer from 16384 to 1048576, in KiB."
+    )
+  }
+  if (!Number.isInteger(passes) || passes < 3 || passes > 10) {
+    throw new AuthConfigError("hash.passes must be an integer from 3 to 10.")
+  }
+  if (!argon2id && !hasBuiltinArgon2id()) {
+    throw new AuthConfigError(
+      "This runtime has no built-in Argon2id. Set hash.argon2id to a function that computes it."
+    )
   }
 
-  return { enabled: Boolean(options), cost, verifyPasswordStrength }
+  return { algorithm, memory, passes, ...supplied }
 }
 
 /** What a missing `AUTH_SECRET` is told. */
@@ -479,6 +527,7 @@ export function resolveAuthConfig(options: AuthOptions): AuthConfig {
     user: { additionalFields },
     rateLimit: resolveRateLimit(options.rateLimit),
     verificationCode: resolveVerificationCode(options.verificationCode),
+    hash: resolveHash(options.hash),
     passkey: requirePasskey(options.passkey, baseURL, trustedOrigins),
     multiUser: options.multiUser ?? false,
     ...(options.localization ? { localization: options.localization } : {}),

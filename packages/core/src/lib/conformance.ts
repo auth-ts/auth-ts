@@ -743,7 +743,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
           })
           expect(
             stale.length === 0 && (await stored())?.passwordHash === "new hash",
-            "update matched an identities.passwordHash the row no longer holds. Raising password.cost rehashes a password only while its old hash is still stored; matching anyway would undo a password change made in between."
+            "update matched an identities.passwordHash the row no longer holds. A stronger hash setting rehashes a password only while its old hash is still stored; matching anyway would undo a password change made in between."
           )
         } finally {
           await db.delete({ table: "identities", where })
