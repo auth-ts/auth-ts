@@ -104,7 +104,7 @@ function resolveVerificationCode(
   options: VerificationCodeOptions | undefined
 ): Required<VerificationCodeOptions> {
   const alphabet = options?.alphabet ?? "alphanumeric"
-  const length = options?.length ?? 6
+  const length = options?.length ?? 8
 
   if (alphabet !== "alphanumeric" && alphabet !== "numeric") {
     throw new AuthConfigError(

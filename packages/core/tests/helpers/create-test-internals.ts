@@ -1,8 +1,7 @@
 import { resolveAuthConfig } from "../../src/core/auth-config"
-import type { VerificationPurpose } from "../../src/core/auth-database"
 import type { AuthInternals } from "../../src/core/auth-internals"
 import { createAuthInternals } from "../../src/core/auth-internals"
-import type { AuthOptions } from "../../src/core/auth-options"
+import type { AuthOptions, SendCodeContext } from "../../src/core/auth-options"
 import type { LogLevel } from "../../src/lib/logger"
 import type { MemoryDatabase } from "../../src/lib/memory-database"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
@@ -14,7 +13,7 @@ export interface CapturedCode {
   destination: string
   code: string
   locale: string
-  purpose: VerificationPurpose
+  purpose: SendCodeContext["purpose"]
   headers: Headers
 }
 

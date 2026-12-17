@@ -179,7 +179,7 @@ describe("native session storage", () => {
       })
       const pending = client.refresh()
       await started
-      await client.signInWithCode({ code: "123456", attempt: "attempt" })
+      await client.signInWithCode({ code: "123456" })
       release()
       expect(await pending).toBeNull()
       expect(await client.getToken()).toBe(bJwt)

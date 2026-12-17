@@ -1,41 +1,46 @@
+import type { AuthUser } from "../../core/auth-database"
 import { AuthApiError } from "../../http/auth-api-error"
 import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
 import { validateAdditionalFields } from "../../http/validate-additional-fields"
-import { clearCookie } from "../../lib/serialize-cookie"
+import { selectOne } from "../../lib/select-one"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
-import { convertGuest } from "../../session/convert-guest"
+import { convertGuest, mergeGuestInto } from "../../session/convert-guest"
 import { issueSession } from "../../session/issue-session"
 import { notifySignedIn } from "../../session/notify-signed-in"
 import { resolveCallerSession } from "../../session/resolve-session"
-import type { AttemptInput } from "../../shared/attempt-cookie"
-import { attemptCookieName, readAttempt } from "../../shared/attempt-cookie"
 import { findOrCreateUser } from "../../user/find-or-create-user"
-import { consumeVerificationCode } from "../../verification-code/consume-verification-code"
+import { requireCode, verifyCode } from "../../verification-code/code"
+import {
+  clearFlowTokens,
+  FLOW_TOKEN_SCHEMA,
+  readFlowToken,
+  SIGN_IN_ACTIONS,
+  validateFlowToken
+} from "../../verification-code/flow"
 import type { CodeIdentifier } from "../../verification-code/resolve-code-identifier"
 
-/** Body accepted by `POST /sign-in/code`. */
-export interface SignInWithCodeInput extends AttemptInput {
+/** Body of `POST /sign-in/code`. */
+export interface SignInWithCodeInput {
   code: string
-  /** Values for fields declared in `user.additionalFields`, applied on creation only. */
+  signInSessionToken?: string
+  /** Applied only when this creates the account. */
   additionalFields?: Record<string, unknown>
+  headers?: Headers
 }
 
-/** How `POST /sign-in/code` appears in the OpenAPI document. */
+/** OpenAPI metadata for `POST /sign-in/code`. */
 export const signInWithCodeDocs: EndpointDocs<SignInWithCodeInput> = {
-  description: "A rejected body does not use up the code.",
+  description:
+    "Signs in, creating the account when the address is new. A rejected body does not use up the code.",
   tag: "Sign in",
   auth: "none",
   additionalFields: "nested",
   body: {
     type: "object",
     properties: {
-      code: { type: "string" },
-      attempt: {
-        type: "string",
-        description:
-          "The token `/sign-in/send-code` returned. Browsers send it as a cookie instead."
-      }
+      code: { type: "string", description: "Spaces and hyphens are ignored." },
+      signInSessionToken: FLOW_TOKEN_SCHEMA
     },
     required: ["code"]
   },
@@ -48,30 +53,26 @@ export const signInWithCodeDocs: EndpointDocs<SignInWithCodeInput> = {
     400: "InvalidField",
     401: {
       description:
-        "`incorrectCode` for a wrong code; `invalidCode` when it expired, was used, or was requested elsewhere.",
+        "`incorrectCode` for a wrong code; `invalidCode` when the attempt is missing, expired, cancelled or already used.",
+      schema: "AuthError"
+    },
+    409: {
+      description:
+        "`emailTaken` or `phoneNumberTaken`: an account was created for the address after this attempt started. Start again.",
       schema: "AuthError"
     },
     429: "RateLimited"
   }
 }
 
-/**
- * Sign in with a code.
- *
- * Creating the user happens here rather than at send time, which is what makes
- * `sign-in/send-code` safe to answer identically for everyone.
- *
- * If the caller is currently a guest, this completes their conversion — either
- * upgrading the guest row in place or attaching it to the account that already
- * owns the identifier.
- */
+/** Sign in with a code. */
 export const signInWithCode = defineEndpoint({
   method: "POST",
   path: "/sign-in/code",
   parse: async ({ request }): Promise<SignInWithCodeInput> => {
     const body = await readBody<SignInWithCodeInput>(request, [
       "code",
-      "attempt",
+      "signInSessionToken",
       "additionalFields"
     ])
 
@@ -79,57 +80,68 @@ export const signInWithCode = defineEndpoint({
   },
   run: async (internals, input: SignInWithCodeInput) => {
     const headers = input.headers ?? new Headers()
-    if (typeof input.code !== "string" || input.code.length === 0) {
-      throw new AuthApiError("invalidField", {
-        message: "A code is required."
-      })
-    }
-
-    // Validate the whole body before the code is spent. The code is a one-shot
-    // credential, so a 400 here must be free to retry; burning it on a typo in
-    // additionalFields would force the user to request another code.
+    const code = requireCode(input.code)
     const additionalFields = validateAdditionalFields(
       internals.config.user.additionalFields,
       input.additionalFields
     )
 
-    const [stored, active] = await Promise.all([
-      consumeVerificationCode(internals, {
-        code: input.code,
-        purpose: "signIn",
-        attempt: readAttempt(input, "signIn")
-      }),
+    const [flow, active] = await Promise.all([
+      validateFlowToken(
+        internals,
+        readFlowToken(input, "signInSessionToken"),
+        SIGN_IN_ACTIONS
+      ),
       resolveCallerSession(internals, input)
     ])
-    // Stored numbers are E.164, which has no @
-    const identifier: CodeIdentifier = {
-      kind: stored.identifier.includes("@") ? "emailAddress" : "phoneNumber",
-      value: stored.identifier
+    const kind: CodeIdentifier["kind"] = flow.emailCodeHash
+      ? "emailAddress"
+      : "phoneNumber"
+    const address = flow[kind]
+    const guessKey = flow.userId ?? address
+    if (!guessKey) throw new AuthApiError("invalidCode")
+    await verifyCode(internals, flow, code, guessKey)
+
+    const [claimed] = await internals.db.delete({
+      table: "verifications",
+      where: { id: { eq: flow.id } }
+    })
+    if (!claimed) throw new AuthApiError("invalidCode")
+
+    const guest = active?.user.type === "guest" ? active.user : null
+    let user: AuthUser
+    if (flow.userId) {
+      const existing = await selectOne(internals, "users", {
+        id: { eq: flow.userId }
+      })
+      if (!existing) throw new AuthApiError("invalidCode")
+      if (guest) await mergeGuestInto(internals, guest, existing)
+      user = existing
+    } else {
+      const taken = kind === "emailAddress" ? "emailTaken" : "phoneNumberTaken"
+      if (!address) throw new AuthApiError("invalidCode")
+      if (await selectOne(internals, "users", { [kind]: { eq: address } })) {
+        throw new AuthApiError(taken)
+      }
+      const identity = {
+        identifier: { kind, value: address },
+        additionalFields
+      }
+      const signedUp = guest
+        ? await convertGuest(internals, guest, identity)
+        : await findOrCreateUser(internals, identity)
+      if (!signedUp.created) throw new AuthApiError(taken)
+      user = signedUp.user
     }
-    const { user, created } =
-      active?.user.type === "guest"
-        ? await convertGuest(internals, active.user, {
-            identifier,
-            additionalFields
-          })
-        : await findOrCreateUser(internals, { identifier, additionalFields })
 
     const issued = await issueSession(internals, {
       user,
       headers,
-      amr: [identifier.kind === "emailAddress" ? "otp" : "sms"],
+      amr: [kind === "emailAddress" ? "otp" : "sms"],
       caller: active
     })
-    if (!created) await notifySignedIn(internals, { ...issued, headers })
+    if (flow.userId) await notifySignedIn(internals, { ...issued, headers })
 
-    issued.headers.append(
-      "set-cookie",
-      clearCookie(
-        attemptCookieName("signIn"),
-        internals.config.basePath,
-        internals.secureCookies
-      )
-    )
     return {
       data: {
         user: issued.user,
@@ -138,7 +150,11 @@ export const signInWithCode = defineEndpoint({
           ? { sessionToken: issued.sessionToken, multiUser: issued.multiUser }
           : {})
       },
-      headers: issued.headers
+      headers: clearFlowTokens(
+        internals,
+        ["signInSessionToken"],
+        issued.headers
+      )
     }
   }
 })

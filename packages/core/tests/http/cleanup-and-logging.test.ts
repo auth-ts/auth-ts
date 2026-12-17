@@ -7,6 +7,7 @@ import {
   request
 } from "../helpers/request"
 import { required } from "../helpers/required"
+import { insertFlow } from "../helpers/rows"
 
 /** Lets any work a request scheduled after its response settle. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -61,23 +62,16 @@ describe("sweeping", () => {
 
   it("sending a code sweeps expired verification rows", async () => {
     const context = await createTestServer()
-    await context.db.insert({
-      table: "verifications",
-      values: {
-        identifier: "grace@example.com",
-        codeHash: "stale-code",
-        attemptHash: "stale-attempt",
-        purpose: "signIn",
-        createdAt: new Date(0),
-        updatedAt: new Date(0)
-      }
+    await insertFlow(context.db, {
+      emailAddress: "grace@example.com",
+      createdAt: new Date(0)
     })
 
     await context.auth.handler(sendCode())
 
     const remaining = context.db.rows("verifications")
     expect(remaining).toHaveLength(1)
-    expect(required(remaining[0], "code").identifier).toBe("ada@example.com")
+    expect(required(remaining[0], "flow").emailAddress).toBe("ada@example.com")
   })
 
   it("hands the sweep to waitUntil instead of making the request wait", async () => {
@@ -230,7 +224,7 @@ describe("security events", () => {
       })
     )
     const code = required(context.sentCodes.at(-1), "code").code
-    const wrong = code === "AAAAAA" ? "BBBBBB" : "AAAAAA"
+    const wrong = code === "AAAAAAAA" ? "BBBBBBBB" : "AAAAAAAA"
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/code", { body: { code: wrong } })
     )
@@ -240,7 +234,7 @@ describe("security events", () => {
 
     expect(find(context.logCalls, "verification code rejected")).toMatchObject({
       level: "info",
-      data: { purpose: "signIn" }
+      data: { verifyingAction: "signup" }
     })
     expect(find(context.logCalls, "session issued")).toMatchObject({
       level: "info",

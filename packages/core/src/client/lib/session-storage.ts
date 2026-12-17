@@ -1,44 +1,10 @@
 import { encodeBase64url } from "../../shared/base64url"
-import type { AuthClientInternals } from "../core/auth-client-internals"
-import { decodeToken } from "./decode-token"
 
 /** Use platform-protected storage for persistent credentials. */
 export interface SessionStorage {
   getItem(key: string): string | null | Promise<string | null>
   setItem(key: string, value: string): void | Promise<void>
   removeItem(key: string): void | Promise<void>
-}
-
-/** Verification handles expire and remain session-bound. */
-export function rememberAttempt(
-  internals: AuthClientInternals,
-  purpose: keyof AuthClientInternals["attempts"],
-  token: string,
-  verified = false
-) {
-  if (!internals.sessionStore) return
-  const sessionId = decodeToken(internals.tokenStore.get()?.token ?? "")?.claims
-    .sid
-  internals.attempts[purpose] = {
-    token,
-    expiresAt: Date.now() + (verified ? 60 * 60_000 : 10 * 60_000),
-    ...(purpose !== "signIn" && typeof sessionId === "string"
-      ? { sessionId }
-      : {})
-  }
-}
-
-/** Verification must stay on its initiating session. */
-export function currentAttempt(
-  internals: AuthClientInternals,
-  purpose: keyof AuthClientInternals["attempts"]
-) {
-  const value = internals.attempts[purpose]
-  if (!value || value.expiresAt <= Date.now()) return undefined
-  const sessionId = decodeToken(internals.tokenStore.get()?.token ?? "")?.claims
-    .sid
-  if (purpose !== "signIn" && value.sessionId !== sessionId) return undefined
-  return value.token
 }
 
 /** Credentials remain isolated by backend and account. */

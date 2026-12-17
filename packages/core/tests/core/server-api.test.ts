@@ -185,26 +185,33 @@ describe("getToken as a function", () => {
 
     for (const call of [
       () => context.auth.updateUser({ headers, name: "Ada" }),
+      () => context.auth.startUserDeletion({ headers }),
+      () => context.auth.cancelUserDeletion({ headers }),
       () => context.auth.deleteUser({ headers }),
       () => context.auth.sendIdentityCode({ headers }),
-      () => context.auth.verifyIdentity({ headers, code: "ABCDEF" }),
+      () => context.auth.revokeIdentityCode({ headers }),
+      () => context.auth.verifyIdentity({ headers, code: "ABCD2345" }),
+      () => context.auth.cancelIdentityVerification({ headers }),
+      () => context.auth.startEmailUpdate({ headers }),
+      () => context.auth.cancelEmailUpdate({ headers }),
       () =>
-        context.auth.sendEmailUpdateCode({
+        context.auth.setNewEmailAddress({
           headers,
-          emailAddress: "b@example.com"
+          newEmailAddress: "b@example.com"
         }),
+      () => context.auth.sendEmailUpdateCode({ headers }),
+      () => context.auth.verifyEmailUpdate({ headers, code: "ABCD2345" }),
+      () => context.auth.startPhoneUpdate({ headers }),
+      () => context.auth.cancelPhoneUpdate({ headers }),
       () =>
-        context.auth.verifyEmailUpdate({
+        context.auth.setNewPhoneNumber({
           headers,
-          code: "ABCDEF"
+          newPhoneNumber: "+15550100"
         }),
-      () =>
-        context.auth.sendPhoneUpdateCode({ headers, phoneNumber: "+15550100" }),
-      () =>
-        context.auth.verifyPhoneUpdate({
-          headers,
-          code: "ABCDEF"
-        }),
+      () => context.auth.sendPhoneUpdateCode({ headers }),
+      () => context.auth.verifyPhoneUpdate({ headers, code: "ABCD2345" }),
+      () => context.auth.startSessionRevocation({ headers }),
+      () => context.auth.cancelSessionRevocation({ headers }),
       () => context.auth.revokeSession({ headers, id: "any" })
     ]) {
       await expect(call()).rejects.toMatchObject({
@@ -462,6 +469,10 @@ describe("callables and handlers agree", () => {
   })
 })
 
+const identityOf = (tokens: { identityVerificationSessionToken?: string }) => ({
+  identityVerificationSessionToken: tokens.identityVerificationSessionToken
+})
+
 describe("calling with a token instead of a request", () => {
   it("authenticates from a token alone, with no headers at all", async () => {
     const context = await createTestServer()
@@ -498,34 +509,60 @@ describe("calling with a token instead of a request", () => {
     expect(updated.name).toBe("Ada")
     expect(updated.emailAddress).toBe("ada@example.com")
 
-    // No cookie jar in-process: the attempt token rides in the result and back.
-    const { attempt } = await auth.sendIdentityCode({ token })
-    const code = required(context.sentCodes.at(-1), "identity code").code
-    await auth.verifyIdentity({ token, code, attempt })
+    // Bearer transport hands the flow tokens back.
+    const headers = new Headers({ "x-auth-transport": "bearer" })
+    const lastCode = () => required(context.sentCodes.at(-1), "code").code
+    const update = await auth.startEmailUpdate({ token, headers })
+    const { identityVerificationSessionToken } = update
+    await auth.sendIdentityCode({ token, identityVerificationSessionToken })
+    expect(
+      await auth.verifyIdentity({
+        token,
+        code: lastCode(),
+        identityVerificationSessionToken
+      })
+    ).toEqual({ verifyingAction: "email_address_update" })
 
-    // Two tokens in flight: the marker's, and the new address's own.
-    const sent = await auth.sendEmailUpdateCode({
+    const { emailAddressUpdateSessionToken } = update
+    await auth.setNewEmailAddress({
       token,
-      attempt,
-      emailAddress: "ada@lovelace.example"
+      emailAddressUpdateSessionToken,
+      newEmailAddress: "ada@lovelace.example"
     })
     const changed = await auth.verifyEmailUpdate({
       token,
-      code: required(context.sentCodes.at(-1), "email code").code,
-      attempt: sent.attempt,
-      identityAttempt: attempt
+      code: lastCode(),
+      emailAddressUpdateSessionToken
     })
     expect(changed.emailAddress).toBe("ada@lovelace.example")
 
-    // The change took the marker with it, so the deletion asks again.
-    const again = await auth.sendIdentityCode({ token })
+    // Deletion needs its own identity check.
+    await expect(auth.deleteUser({ token })).rejects.toMatchObject({
+      code: "invalidCode"
+    })
+    const deletion = await auth.startUserDeletion({ token, headers })
+    await auth.sendIdentityCode({ token, ...identityOf(deletion) })
     await auth.verifyIdentity({
       token,
-      code: required(context.sentCodes.at(-1), "identity code").code,
-      attempt: again.attempt
+      code: lastCode(),
+      ...identityOf(deletion)
     })
-    await auth.deleteUser({ token, attempt: again.attempt })
+    await auth.deleteUser({
+      token,
+      accountDeletionSessionToken: deletion.accountDeletionSessionToken
+    })
     expect(context.db.sessions()).toHaveLength(0)
+    expect(context.db.rows("verifications")).toEqual([])
+  })
+
+  it("hands in-process callers no flow token without bearer transport", async () => {
+    const context = await createTestServer()
+    const { token } = await signIn(context)
+
+    expect(await context.auth.startUserDeletion({ token })).toEqual({})
+    expect(
+      await context.auth.sendSignInCode({ emailAddress: "ada@example.com" })
+    ).toEqual({})
   })
 
   it("names the session in the token, so bearer-only sign-out ends that session", async () => {

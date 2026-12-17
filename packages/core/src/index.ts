@@ -27,7 +27,7 @@ export type {
   AuthWhere,
   CoreUserFields,
   UserType,
-  VerificationPurpose
+  VerifyingAction
 } from "./core/auth-database"
 export { authTables, defineAuthDatabase } from "./core/auth-database"
 export type {
@@ -64,6 +64,8 @@ export type {
 } from "./endpoints/identities/$id/token"
 export type { ConnectProviderInput } from "./endpoints/identities/connect/$provider"
 export type { RevokeSessionInput } from "./endpoints/sessions/$id"
+export type { CancelSessionRevocationInput } from "./endpoints/sessions/revoke"
+export type { CancelSignInInput } from "./endpoints/sign-in/cancel"
 export type { SignInWithCodeInput } from "./endpoints/sign-in/code"
 export type { SignInAsGuestInput } from "./endpoints/sign-in/guest"
 export type {
@@ -78,7 +80,16 @@ export type {
 export type { TokenInput, TokenResult } from "./endpoints/token"
 export type { DeleteUserInput, UpdateUserInput } from "./endpoints/user"
 export type {
-  SendIdentityCodeInput,
+  EmailUpdateInput,
+  PhoneUpdateInput,
+  SetNewEmailAddressInput,
+  SetNewPhoneNumberInput,
+  VerifyEmailUpdateInput,
+  VerifyPhoneUpdateInput
+} from "./endpoints/user/identifier-update"
+export type {
+  IdentityVerificationInput,
+  IdentityVerificationResult,
   VerifyIdentityInput
 } from "./endpoints/user/verify"
 export type { SwitchUserInput } from "./endpoints/users/switch"

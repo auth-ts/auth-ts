@@ -1,27 +1,34 @@
 import type { AuthUser } from "../../core/auth-database"
 import type { ProviderTokenResult } from "../../endpoints/identities/$id/token"
+import type { IdentityVerificationResult } from "../../endpoints/user/verify"
 import { decodeToken } from "../lib/decode-token"
 import type {
-  DeleteUserInput,
-  DeleteUserResult,
   RevokeSessionInput,
-  RevokeSessionResult,
-  SendEmailUpdateCodeInput,
-  SendPhoneUpdateCodeInput,
-  SendUpdateCodeResult,
+  SetNewEmailAddressInput,
+  SetNewPhoneNumberInput,
   SignOutInput,
   UpdateUserInput,
-  VerifyIdentityInput,
-  VerifyUpdateInput,
-  VerifyUpdateResult
+  VerifyCodeInput
 } from "../methods/account"
 import {
+  cancelEmailUpdate,
+  cancelIdentityVerification,
+  cancelPhoneUpdate,
+  cancelSessionRevocation,
+  cancelUserDeletion,
   deleteUser,
+  revokeIdentityCode,
   revokeSession,
   sendEmailUpdateCode,
   sendIdentityCode,
   sendPhoneUpdateCode,
+  setNewEmailAddress,
+  setNewPhoneNumber,
   signOut,
+  startEmailUpdate,
+  startPhoneUpdate,
+  startSessionRevocation,
+  startUserDeletion,
   updateUser,
   verifyEmailUpdate,
   verifyIdentity,
@@ -41,13 +48,13 @@ import {
 import type { OAuthNavigationInput } from "../methods/oauth"
 import { connectProvider, signInWithProvider } from "../methods/oauth"
 import type {
-  SendCodeResult,
   SendSignInCodeInput,
   SignInAsGuestInput,
   SignInResult,
   SignInWithCodeInput
 } from "../methods/sign-in"
 import {
+  cancelSignIn,
   sendSignInCode,
   signInAsGuest,
   signInWithCode
@@ -61,11 +68,10 @@ export interface AuthClient {
   getToken: (options?: GetTokenOptions) => Promise<string | null>
   /** Fetches a new token and its user now, or `null` when signed out. */
   refresh: RefreshToken["refresh"]
-  /**
-   * Sends a sign-in code to an email or phone number.
-   * @throws {AuthError} `rateLimited`, with `retryAfter` in seconds.
-   */
-  sendSignInCode: (input: SendSignInCodeInput) => Promise<SendCodeResult>
+  /** Starts a sign-in and sends its code. */
+  sendSignInCode: (input: SendSignInCodeInput) => Promise<void>
+  /** Cancels the sign-in `sendSignInCode` started. */
+  cancelSignIn: () => Promise<void>
   /** Verifies a code and signs in, creating the account if new. */
   signInWithCode: (input: SignInWithCodeInput) => Promise<SignInResult>
   /** Signs in as a guest. Needs `guest: true` on the server. */
@@ -87,26 +93,48 @@ export interface AuthClient {
   switchUser: (input: SwitchUserInput) => Promise<AuthUser>
   /** Updates `name`, `image` or additional fields, and returns the user. */
   updateUser: (input: UpdateUserInput) => Promise<AuthUser>
-  /** Deletes the account. Returns `verificationRequired` until identity is confirmed. */
-  deleteUser: (input?: DeleteUserInput) => Promise<DeleteUserResult>
-  /** Signs out another device. Returns `verificationRequired` until identity is confirmed. */
-  revokeSession: (input: RevokeSessionInput) => Promise<RevokeSessionResult>
-  /** Sends a code to the account's own email or phone to confirm identity. */
-  sendIdentityCode: () => Promise<SendCodeResult>
-  /** Verifies that code. Sensitive actions then work for an hour. */
-  verifyIdentity: (input: VerifyIdentityInput) => Promise<void>
-  /** Sends a code to a new email address. Needs confirmed identity. */
-  sendEmailUpdateCode: (
-    input: SendEmailUpdateCodeInput
-  ) => Promise<SendUpdateCodeResult>
+  /** Starts deleting the account. */
+  startUserDeletion: () => Promise<void>
+  /** Cancels a deletion whose identity is verified. */
+  cancelUserDeletion: () => Promise<void>
+  /** Deletes the account, once identity is verified. */
+  deleteUser: () => Promise<void>
+  /** Starts revoking one session. */
+  startSessionRevocation: () => Promise<void>
+  /** Cancels a revocation whose identity is verified. */
+  cancelSessionRevocation: () => Promise<void>
+  /** Signs out another device, once verified. */
+  revokeSession: (input: RevokeSessionInput) => Promise<void>
+  /** Sends the identity code. */
+  sendIdentityCode: () => Promise<void>
+  /** Stops the last identity code from working. */
+  revokeIdentityCode: () => Promise<void>
+  /** Verifies the code for the started action. */
+  verifyIdentity: (
+    input: VerifyCodeInput
+  ) => Promise<IdentityVerificationResult>
+  /** Cancels the identity check and its action. */
+  cancelIdentityVerification: () => Promise<IdentityVerificationResult>
+  /** Starts changing the email address. */
+  startEmailUpdate: () => Promise<void>
+  /** Cancels a verified email update. */
+  cancelEmailUpdate: () => Promise<void>
+  /** Sets the new email address, once. */
+  setNewEmailAddress: (input: SetNewEmailAddressInput) => Promise<void>
+  /** Sends the new email address another code. */
+  sendEmailUpdateCode: () => Promise<void>
   /** Verifies that code and changes the account's email. */
-  verifyEmailUpdate: (input: VerifyUpdateInput) => Promise<VerifyUpdateResult>
-  /** Sends a code to a new phone number. Needs confirmed identity. */
-  sendPhoneUpdateCode: (
-    input: SendPhoneUpdateCodeInput
-  ) => Promise<SendUpdateCodeResult>
+  verifyEmailUpdate: (input: VerifyCodeInput) => Promise<AuthUser>
+  /** Starts changing the phone number. */
+  startPhoneUpdate: () => Promise<void>
+  /** Cancels a verified phone update. */
+  cancelPhoneUpdate: () => Promise<void>
+  /** Sets the new phone number, once. */
+  setNewPhoneNumber: (input: SetNewPhoneNumberInput) => Promise<void>
+  /** Sends the new phone number another code. */
+  sendPhoneUpdateCode: () => Promise<void>
   /** Verifies that code and changes the account's phone number. */
-  verifyPhoneUpdate: (input: VerifyUpdateInput) => Promise<VerifyUpdateResult>
+  verifyPhoneUpdate: (input: VerifyCodeInput) => Promise<AuthUser>
   /** Signs out this browser, one user or all, locally or everywhere. */
   signOut: (input?: SignOutInput) => Promise<void>
   /** Sets the locale sent as `Accept-Language`. */
@@ -137,6 +165,7 @@ export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
     getToken,
     refresh,
     sendSignInCode: (input) => sendSignInCode(internals, input),
+    cancelSignIn: () => cancelSignIn(internals),
     signInWithCode: (input) => signInWithCode(internals, input),
     signInAsGuest: (input) => signInAsGuest(internals, input),
     signInWithProvider: (input) => signInWithProvider(internals, input),
@@ -145,13 +174,25 @@ export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
     listUsers: () => listUsers(internals),
     switchUser: (input) => switchUser(internals, input),
     updateUser: (input) => updateUser(internals, input),
-    deleteUser: (input) => deleteUser(internals, input),
+    startUserDeletion: () => startUserDeletion(internals),
+    cancelUserDeletion: () => cancelUserDeletion(internals),
+    deleteUser: () => deleteUser(internals),
+    startSessionRevocation: () => startSessionRevocation(internals),
+    cancelSessionRevocation: () => cancelSessionRevocation(internals),
     revokeSession: (input) => revokeSession(internals, input),
     sendIdentityCode: () => sendIdentityCode(internals),
+    revokeIdentityCode: () => revokeIdentityCode(internals),
     verifyIdentity: (input) => verifyIdentity(internals, input),
-    sendEmailUpdateCode: (input) => sendEmailUpdateCode(internals, input),
+    cancelIdentityVerification: () => cancelIdentityVerification(internals),
+    startEmailUpdate: () => startEmailUpdate(internals),
+    cancelEmailUpdate: () => cancelEmailUpdate(internals),
+    setNewEmailAddress: (input) => setNewEmailAddress(internals, input),
+    sendEmailUpdateCode: () => sendEmailUpdateCode(internals),
     verifyEmailUpdate: (input) => verifyEmailUpdate(internals, input),
-    sendPhoneUpdateCode: (input) => sendPhoneUpdateCode(internals, input),
+    startPhoneUpdate: () => startPhoneUpdate(internals),
+    cancelPhoneUpdate: () => cancelPhoneUpdate(internals),
+    setNewPhoneNumber: (input) => setNewPhoneNumber(internals, input),
+    sendPhoneUpdateCode: () => sendPhoneUpdateCode(internals),
     verifyPhoneUpdate: (input) => verifyPhoneUpdate(internals, input),
     signOut: (input) => signOut(internals, input),
     setLocale: (locale) => {

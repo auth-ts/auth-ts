@@ -6,13 +6,16 @@ import type { EndpointDocs } from "../openapi/endpoint-docs"
 import type { CallerInput } from "../session/authenticate"
 import { authenticateUser } from "../session/authenticate"
 import { clearedRefreshCookies } from "../session/session-cookies"
-import type { AttemptInput } from "../shared/attempt-cookie"
-import { readAttempt } from "../shared/attempt-cookie"
 // Aliased: this file owns the HTTP names `updateUser` and `deleteUser`.
 import { deleteUser as deleteUserAndRows } from "../user/delete-user"
 import { updateUser as updateUserFields } from "../user/update-user"
-import { requireVerifiedIdentity } from "../verification-code/identity"
-import { accountIdentifier } from "../verification-code/resolve-code-identifier"
+import { clearFlowTokens, FLOW_TOKEN_SCHEMA } from "../verification-code/flow"
+import {
+  cancelAction,
+  claimAction,
+  requireVerifiedAction,
+  startAction
+} from "../verification-code/identity"
 
 /**
  * The flat body accepted by `POST /user`.
@@ -123,70 +126,119 @@ export const updateUser = defineEndpoint({
   }
 })
 
-/** Body accepted by `DELETE /user`. */
-export interface DeleteUserInput extends CallerInput, AttemptInput {}
+/** Body of the account deletion steps. */
+export interface DeleteUserInput extends CallerInput {
+  accountDeletionSessionToken?: string
+}
 
-/** How `DELETE /user` appears in the OpenAPI document. */
-export const deleteUserDocs: EndpointDocs<DeleteUserInput> = {
+const deletionToken = {
+  type: "object",
+  properties: { accountDeletionSessionToken: FLOW_TOKEN_SCHEMA }
+} as const
+
+/** OpenAPI metadata for `POST /user/delete/start`. */
+export const startUserDeletionDocs: EndpointDocs<CallerInput> = {
   description:
-    "Verify identity first with /user/verify. Only 204 means deleted.",
+    "Starts the deletion and its identity check. Continue with /user/verify/send-code and /user/verify, then DELETE /user.",
   tag: "User",
   auth: "bearer",
-  body: {
-    type: "object",
-    properties: {
-      attempt: {
-        type: "string",
-        description:
-          "The token `/user/verify/send-code` returned. Browsers send it as a cookie instead."
-      }
-    }
-  },
   responses: {
-    204: { description: "Deleted.", setsCookie: "cleared" },
+    200: {
+      description: "Started. Carries both flow tokens.",
+      setsCookie: "flow",
+      schema: {
+        type: "object",
+        properties: {
+          accountDeletionSessionToken: FLOW_TOKEN_SCHEMA,
+          identityVerificationSessionToken: FLOW_TOKEN_SCHEMA
+        }
+      }
+    },
     401: "Unauthenticated",
-    403: "VerificationRequired",
     409: "GuestCannotReceiveCode"
   }
 }
 
-/**
- * Delete the current user.
- *
- * Behind a verified identity, like revoking a device: a call without one
- * answers the challenge, the caller verifies with `/user/verify`, and
- * retries. There is no "signed in recently enough" bypass — a hijacked
- * session is exactly the one that is recent.
- *
- * The challenge deliberately answers 403 rather than 202: **204 must be the only
- * success shape**, or a client that treats any 2xx as done will clear its state
- * and tell the user their account is gone while it very much is not.
- */
+/** Start deleting the current user. */
+export const startUserDeletion = defineEndpoint({
+  method: "POST",
+  path: "/user/delete/start",
+  parse: ({ request }): CallerInput => ({ headers: request.headers }),
+  run: (internals, input: CallerInput) =>
+    startAction(internals, input, "account_deletion")
+})
+
+/** OpenAPI metadata for `POST /user/delete/cancel`. */
+export const cancelUserDeletionDocs: EndpointDocs<DeleteUserInput> = {
+  description:
+    "For a deletion whose identity is verified. Before that, cancel with /user/verify/cancel.",
+  tag: "User",
+  auth: "bearer",
+  body: deletionToken,
+  responses: {
+    204: { description: "Cancelled.", setsCookie: "cleared" },
+    401: "Unauthenticated",
+    403: "VerificationRequired"
+  }
+}
+
+/** Cancel deleting the current user. */
+export const cancelUserDeletion = defineEndpoint({
+  method: "POST",
+  path: "/user/delete/cancel",
+  parse: async ({ request }): Promise<DeleteUserInput> => {
+    const body = await readBody<DeleteUserInput>(request, [
+      "accountDeletionSessionToken"
+    ])
+
+    return { ...body, headers: request.headers }
+  },
+  run: (internals, input: DeleteUserInput) =>
+    cancelAction(internals, input, "account_deletion")
+})
+
+/** OpenAPI metadata for `DELETE /user`. */
+export const deleteUserDocs: EndpointDocs<DeleteUserInput> = {
+  description:
+    "Confirms a deletion started with /user/delete/start, once its identity is verified. Only 204 means deleted.",
+  tag: "User",
+  auth: "bearer",
+  body: deletionToken,
+  responses: {
+    204: { description: "Deleted.", setsCookie: "cleared" },
+    401: {
+      description:
+        "`invalidCode`: no live deletion for this session; `unauthenticated` when not signed in.",
+      schema: "AuthError"
+    },
+    403: "VerificationRequired"
+  }
+}
+
+/** Delete the current user. */
 export const deleteUser = defineEndpoint({
   method: "DELETE",
   path: "/user",
   parse: async ({ request }): Promise<DeleteUserInput> => {
-    const body = await readBody<{ attempt?: string }>(request, ["attempt"])
+    const body = await readBody<DeleteUserInput>(request, [
+      "accountDeletionSessionToken"
+    ])
 
     return { ...body, headers: request.headers }
   },
   run: async (internals, input: DeleteUserInput) => {
     const headers = input.headers ?? new Headers()
-    const { caller, user } = await authenticateUser(internals, input)
-
-    // A guest with no identifier cannot be challenged at all.
-    if (!accountIdentifier(user)) {
-      throw new AuthApiError("guestCannotReceiveCode")
-    }
-    await requireVerifiedIdentity(
+    const { user, flow } = await requireVerifiedAction(
       internals,
-      caller.sessionId,
-      readAttempt(input, "identity")
+      input,
+      "account_deletion"
     )
-
+    await claimAction(internals, flow.id)
     await deleteUserAndRows(internals, user)
 
-    const responseHeaders = new Headers()
+    const responseHeaders = clearFlowTokens(internals, [
+      "accountDeletionSessionToken"
+    ])
     for (const cookie of clearedRefreshCookies(internals, {
       headers,
       userIds: [user.id]

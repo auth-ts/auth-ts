@@ -11,11 +11,13 @@ import type { CapturedCode } from "./create-test-internals"
 import { generateTestKeys } from "./generate-test-keys"
 import { readSetCookies } from "./request"
 
-const ATTEMPT_COOKIES = [
-  "auth-ts.attempt",
-  "auth-ts.attempt.identity",
-  "auth-ts.attempt.email",
-  "auth-ts.attempt.phone"
+const FLOW_COOKIES = [
+  "auth-ts.sign-in",
+  "auth-ts.identity-verification",
+  "auth-ts.email-address-update",
+  "auth-ts.phone-number-update",
+  "auth-ts.account-deletion",
+  "auth-ts.session-revocation"
 ]
 
 /** A real server wired to in-memory storage, with sends and logs captured. */
@@ -47,9 +49,9 @@ function testKeys() {
  * Tests drive the same object consumers do, so the wiring itself — the registry,
  * the middleware, the router — is exercised rather than stubbed.
  *
- * The handler keeps the cookies a browser would: an attempt cookie a send sets
+ * The handler keeps the cookies a browser would: a flow cookie a step sets
  * rides on every later request that does not carry its own, so a test reads as
- * one client asking for a code and then presenting it. A test that wants to be
+ * one client starting a flow and then continuing it. A test that wants to be
  * a different client passes the cookie explicitly.
  */
 export async function createTestServer(
@@ -105,7 +107,9 @@ export async function createTestServer(
     }
     const response = await auth.handler(request)
     for (const [name, { value }] of readSetCookies(response)) {
-      if (ATTEMPT_COOKIES.includes(name)) jar.set(name, value)
+      if (!FLOW_COOKIES.includes(name)) continue
+      if (value === "") jar.delete(name)
+      else jar.set(name, value)
     }
     return response
   }

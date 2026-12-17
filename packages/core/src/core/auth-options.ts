@@ -17,6 +17,8 @@ import type {
 export interface SendCodeContext {
   /** The code in plain text. Deliver it; never store it. */
   code: string
+  /** The code grouped for reading, e.g. `ABCD-EFGH`. */
+  formattedCode: string
   /** The locale this request resolved to, matching its error messages. */
   locale: string
   /** The request's headers, e.g. `Host` for branding or `User-Agent`. */
@@ -241,7 +243,7 @@ export interface VerificationCodeOptions {
   alphabet?: "alphanumeric" | "numeric"
   /**
    * Symbols per code, 6 to 12.
-   * @default 6
+   * @default 8
    */
   length?: number
 }

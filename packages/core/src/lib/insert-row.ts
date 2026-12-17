@@ -30,7 +30,10 @@ export async function insertRow<T extends AuthTable>(
 ): Promise<AuthRow<"date", AdditionalFieldsSchema, T>> {
   const id = await internals.config.generateId?.(table)
   const now = new Date()
-  const stamped = { ...values, createdAt: now, updatedAt: now }
+  const stamped =
+    table === "verifications"
+      ? { ...values, createdAt: now }
+      : { ...values, createdAt: now, updatedAt: now }
 
   const row = await internals.db.insert({
     table,

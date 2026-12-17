@@ -1,7 +1,7 @@
 import type { AdditionalFieldsSchema, AuthWhere } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
 
-/** Deletes sessions and the codes filed under them, as `ON DELETE CASCADE` would. */
+/** Deletes sessions and their flows. */
 export async function deleteSessions(
   internals: AuthInternals,
   where: AuthWhere<"date", AdditionalFieldsSchema, "sessions">
@@ -11,7 +11,7 @@ export async function deleteSessions(
     deleted.map((session) =>
       internals.db.delete({
         table: "verifications",
-        where: { identifier: { eq: session.id } }
+        where: { sessionId: { eq: session.id } }
       })
     )
   )

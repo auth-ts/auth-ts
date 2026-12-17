@@ -261,38 +261,47 @@ describe("native bearer sessions", () => {
     expect(await second.refresh()).toBeNull()
   })
 
-  it("carries identity and identifier attempts without cookies", async () => {
+  it("carries flow tokens without cookies", async () => {
     const context = await createTestServer({ multiUser: true })
-    connect(context)
+    const seen = connect(context)
     const client = createAuthClient({
       baseURL: origin,
       sessionStorage: memory().storage
     })
+    const verifyIdentity = async () => {
+      await client.sendIdentityCode()
+      return client.verifyIdentity({ code: code(context) })
+    }
     const ada = await signIn(context, client, "ada@example.com")
-    expect(await client.deleteUser()).toEqual({
-      status: "verificationRequired"
+    expect(context.db.rows("verifications")).toEqual([])
+    await expect(client.deleteUser()).rejects.toMatchObject({
+      code: "invalidCode"
     })
-    await client.sendIdentityCode()
-    await client.verifyIdentity({ code: code(context) })
-    expect(
-      await client.sendEmailUpdateCode({ emailAddress: "new@example.com" })
-    ).toMatchObject({ status: "sent" })
+    await client.startUserDeletion()
+    await expect(client.deleteUser()).rejects.toMatchObject({
+      code: "verificationRequired"
+    })
+    expect(await client.cancelIdentityVerification()).toEqual({
+      verifyingAction: "account_deletion"
+    })
+    expect(context.db.rows("verifications")).toEqual([])
+
+    await client.startEmailUpdate()
+    expect(await verifyIdentity()).toEqual({
+      verifyingAction: "email_address_update"
+    })
+    await client.setNewEmailAddress({ newEmailAddress: "new@example.com" })
+    await client.sendEmailUpdateCode()
     expect(
       await client.verifyEmailUpdate({ code: code(context) })
-    ).toMatchObject({
-      status: "updated",
-      user: { emailAddress: "new@example.com" }
-    })
+    ).toMatchObject({ emailAddress: "new@example.com" })
+
     await signIn(context, client, "bob@example.com")
-    expect(await client.deleteUser()).toEqual({
-      status: "verificationRequired"
-    })
+    await client.startUserDeletion()
     await client.switchUser({ userId: ada.user.id })
-    expect(await client.deleteUser()).toEqual({
-      status: "verificationRequired"
+    await expect(client.deleteUser()).rejects.toMatchObject({
+      code: "invalidCode"
     })
-    await client.sendIdentityCode()
-    await client.verifyIdentity({ code: code(context) })
     const other = createAuthClient({
       baseURL: origin,
       sessionStorage: memory().storage
@@ -304,16 +313,40 @@ describe("native bearer sessions", () => {
       .sessions()
       .find((row) => row.userId === ada.user.id && row.id !== currentSession)
     if (!session) throw new Error("No second session")
-    expect(await client.revokeSession({ id: session.id })).toEqual({
-      status: "revoked"
+    await client.startSessionRevocation()
+    expect(await verifyIdentity()).toEqual({
+      verifyingAction: "session_revocation"
     })
+    await client.revokeSession({ id: session.id })
     expect(await other.refresh()).toBeNull()
-    expect(await client.deleteUser()).toEqual({ status: "deleted" })
+
+    await client.startUserDeletion()
+    await verifyIdentity()
+    await client.deleteUser()
     expect(context.db.users().some((user) => user.id === ada.user.id)).toBe(
       false
     )
     expect((await client.listUsers()).map((user) => user.emailAddress)).toEqual(
       ["bob@example.com"]
     )
+    expect(seen.some((sent) => sent.headers.has("cookie"))).toBe(false)
+  })
+
+  it("cancels a sign-in with the token it was handed", async () => {
+    const context = await createTestServer()
+    connect(context)
+    const client = createAuthClient({
+      baseURL: origin,
+      sessionStorage: memory().storage
+    })
+
+    await client.sendSignInCode({ emailAddress: "ada@example.com" })
+    expect(context.db.rows("verifications")).toHaveLength(1)
+    await client.cancelSignIn()
+
+    expect(context.db.rows("verifications")).toEqual([])
+    await expect(
+      client.signInWithCode({ code: code(context) })
+    ).rejects.toMatchObject({ code: "invalidCode" })
   })
 })

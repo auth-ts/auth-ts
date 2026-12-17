@@ -5,20 +5,38 @@ import { getProviderTokenDocs } from "../endpoints/identities/$id/token"
 import { connectProviderDocs } from "../endpoints/identities/connect/$provider"
 import { getJwksDocs } from "../endpoints/jwks"
 import { revokeSessionDocs } from "../endpoints/sessions/$id"
+import {
+  cancelSessionRevocationDocs,
+  startSessionRevocationDocs
+} from "../endpoints/sessions/revoke"
+import { cancelSignInDocs } from "../endpoints/sign-in/cancel"
 import { signInWithCodeDocs } from "../endpoints/sign-in/code"
 import { signInAsGuestDocs } from "../endpoints/sign-in/guest"
 import { signInWithProviderDocs } from "../endpoints/sign-in/provider/$provider"
 import { sendSignInCodeDocs } from "../endpoints/sign-in/send-code"
 import { signOutDocs } from "../endpoints/sign-out"
 import { getTokenDocs } from "../endpoints/token"
-import { deleteUserDocs, updateUserDocs } from "../endpoints/user"
 import {
+  cancelUserDeletionDocs,
+  deleteUserDocs,
+  startUserDeletionDocs,
+  updateUserDocs
+} from "../endpoints/user"
+import {
+  cancelEmailUpdateDocs,
+  cancelPhoneUpdateDocs,
   sendEmailUpdateCodeDocs,
   sendPhoneUpdateCodeDocs,
+  setNewEmailAddressDocs,
+  setNewPhoneNumberDocs,
+  startEmailUpdateDocs,
+  startPhoneUpdateDocs,
   verifyEmailUpdateDocs,
   verifyPhoneUpdateDocs
 } from "../endpoints/user/identifier-update"
 import {
+  cancelIdentityVerificationDocs,
+  revokeIdentityCodeDocs,
   sendIdentityCodeDocs,
   verifyIdentityDocs
 } from "../endpoints/user/verify"
@@ -59,15 +77,28 @@ export const endpointDocs: {
   sendSignInCode: sendSignInCodeDocs,
   getToken: getTokenDocs,
   signInWithCode: signInWithCodeDocs,
+  cancelSignIn: cancelSignInDocs,
   signOut: signOutDocs,
   updateUser: updateUserDocs,
+  startUserDeletion: startUserDeletionDocs,
+  cancelUserDeletion: cancelUserDeletionDocs,
   deleteUser: deleteUserDocs,
   sendIdentityCode: sendIdentityCodeDocs,
+  revokeIdentityCode: revokeIdentityCodeDocs,
   verifyIdentity: verifyIdentityDocs,
+  cancelIdentityVerification: cancelIdentityVerificationDocs,
+  startEmailUpdate: startEmailUpdateDocs,
+  cancelEmailUpdate: cancelEmailUpdateDocs,
+  setNewEmailAddress: setNewEmailAddressDocs,
   sendEmailUpdateCode: sendEmailUpdateCodeDocs,
   verifyEmailUpdate: verifyEmailUpdateDocs,
+  startPhoneUpdate: startPhoneUpdateDocs,
+  cancelPhoneUpdate: cancelPhoneUpdateDocs,
+  setNewPhoneNumber: setNewPhoneNumberDocs,
   sendPhoneUpdateCode: sendPhoneUpdateCodeDocs,
   verifyPhoneUpdate: verifyPhoneUpdateDocs,
+  startSessionRevocation: startSessionRevocationDocs,
+  cancelSessionRevocation: cancelSessionRevocationDocs,
   revokeSession: revokeSessionDocs,
   listUsers: listUsersDocs,
   switchUser: switchUserDocs,
@@ -94,15 +125,28 @@ export const summaries: { [Name in keyof EndpointRegistry]: string } = {
   sendSignInCode: "Send a sign in code",
   getToken: "Get an access token",
   signInWithCode: "Sign in with a code",
+  cancelSignIn: "Cancel a sign in",
   signOut: "Sign out",
   updateUser: "Update the current user",
+  startUserDeletion: "Start deleting the current user",
+  cancelUserDeletion: "Cancel deleting the current user",
   deleteUser: "Delete the current user",
   sendIdentityCode: "Send an identity code",
+  revokeIdentityCode: "Revoke an identity code",
   verifyIdentity: "Verify identity",
+  cancelIdentityVerification: "Cancel an identity verification",
+  startEmailUpdate: "Start an email update",
+  cancelEmailUpdate: "Cancel an email update",
+  setNewEmailAddress: "Set the new email address",
   sendEmailUpdateCode: "Send an email update code",
   verifyEmailUpdate: "Verify an email update",
+  startPhoneUpdate: "Start a phone update",
+  cancelPhoneUpdate: "Cancel a phone update",
+  setNewPhoneNumber: "Set the new phone number",
   sendPhoneUpdateCode: "Send a phone update code",
   verifyPhoneUpdate: "Verify a phone update",
+  startSessionRevocation: "Start revoking a session",
+  cancelSessionRevocation: "Cancel revoking a session",
   revokeSession: "Revoke a session",
   listUsers: "List the signed in users",
   switchUser: "Switch to another signed in user",

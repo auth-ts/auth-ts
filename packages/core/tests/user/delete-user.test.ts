@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import { deleteUser } from "../../src/user/delete-user"
 import { createTestInternals } from "../helpers/create-test-internals"
 import { required } from "../helpers/required"
-import { insertUser, selectRows } from "../helpers/rows"
+import { insertFlow, insertUser, selectRows } from "../helpers/rows"
 
 /** A user with one of everything core owns hanging off them. */
 async function seed() {
@@ -35,19 +35,15 @@ async function seed() {
       updatedAt: new Date()
     }
   })
-  for (const identifier of ["ada@example.com", "+15550100"]) {
-    await db.insert({
-      table: "verifications",
-      values: {
-        identifier,
-        codeHash: `code-${identifier}`,
-        attemptHash: `attempt-${identifier}`,
-        purpose: "signIn",
-        createdAt: new Date(),
-        updatedAt: new Date()
-      }
-    })
-  }
+  await insertFlow(db, {
+    userId: user.id,
+    verifyingAction: "email_code_signin"
+  })
+  await insertFlow(db, {
+    userId: user.id,
+    sessionId: "a-session",
+    verifyingAction: "account_deletion"
+  })
 
   return { ...context, user }
 }
@@ -83,14 +79,36 @@ describe("deleteUser", () => {
     expect(tables).toContain("verifications")
   })
 
-  it("takes an outstanding code with it, for each identifier the user had", async () => {
+  it("deletes the user's flows in one delete by userId", async () => {
     const { internals, db, user } = await seed()
+    const other = await insertFlow(db, { userId: "someone-else" })
+    const remove = vi.spyOn(db, "delete")
 
     await deleteUser(internals, user)
 
-    // A code left behind for a freed address would sign its next owner into an
-    // account that no longer exists.
-    expect(await selectRows(db, "verifications")).toEqual([])
+    expect(
+      remove.mock.calls
+        .map(([input]) => input)
+        .filter((input) => input.table === "verifications")
+    ).toEqual([{ table: "verifications", where: { userId: { eq: user.id } } }])
+    expect(await selectRows(db, "verifications")).toEqual([other])
+  })
+
+  it("deletes the user's sessions in one delete, without listing them", async () => {
+    const { internals, db, user } = await seed()
+    const read = vi.spyOn(db, "select")
+    const remove = vi.spyOn(db, "delete")
+
+    await deleteUser(internals, user)
+
+    expect(read.mock.calls.some(([input]) => input.table === "sessions")).toBe(
+      false
+    )
+    expect(
+      remove.mock.calls
+        .map(([input]) => input)
+        .filter((input) => input.table === "sessions")
+    ).toEqual([{ table: "sessions", where: { userId: { eq: user.id } } }])
   })
 
   it("leaves other people's rows alone", async () => {
@@ -174,18 +192,8 @@ describe("deleteUser", () => {
         )
       )
     }
-    for (const session of sessions) {
-      await db.insert({
-        table: "verifications",
-        values: {
-          identifier: session.id,
-          codeHash: "code",
-          attemptHash: `attempt-${session.id}`,
-          purpose: "identity",
-          createdAt: new Date(),
-          updatedAt: new Date()
-        }
-      })
+    for (const guest of [merged, other]) {
+      await insertFlow(db, { userId: guest.id })
     }
 
     await deleteUser(internals, user)
@@ -195,19 +203,7 @@ describe("deleteUser", () => {
       [other.id]
     )
     expect(
-      (await selectRows(db, "verifications")).map((row) => row.identifier)
-    ).toEqual([sessions[1]?.id])
-  })
-
-  it("does not need a verification-code delete when the user is a guest", async () => {
-    const { internals, db } = await createTestInternals()
-    const guest = await insertUser(db, { type: "guest" })
-    const remove = vi.spyOn(db, "delete")
-
-    await deleteUser(internals, guest)
-
-    expect(
-      remove.mock.calls.some(([input]) => input.table === "verifications")
-    ).toBe(false)
+      (await selectRows(db, "verifications")).map((row) => row.userId)
+    ).toEqual([other.id])
   })
 })

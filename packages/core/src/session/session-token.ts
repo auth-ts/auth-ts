@@ -1,17 +1,33 @@
 import type { AuthSession } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
 import { defer } from "../lib/defer"
-import { constantTimeEqual, hexToBytes } from "../lib/hash"
+import { constantTimeEqual, hexToBytes, toHex } from "../lib/hash"
 import { getIpAddress } from "../lib/ip-address"
 import { parseDuration } from "../lib/parse-duration"
 import { selectOne } from "../lib/select-one"
-import { base64ToBytes } from "../shared/base64url"
+import { base64ToBytes, bytesToBase64 } from "../shared/base64url"
 
 // Lucia's auth_session.ts, 0BSD
 /** The two halves of a session token: the row's id, and SHA-256 of its secret. */
 export interface SessionCredential {
   id: string
   secretHash: Uint8Array
+}
+
+/** A random secret and its SHA-256 hex. */
+export async function generateSessionSecret() {
+  const secret = crypto.getRandomValues(new Uint8Array(32))
+  const secretHash = toHex(await crypto.subtle.digest("SHA-256", secret))
+
+  return { secret, secretHash }
+}
+
+/** Joins an id and its secret. */
+export function createSessionToken(
+  sessionId: string,
+  sessionSecret: Uint8Array
+) {
+  return `${sessionId}.${bytesToBase64(sessionSecret)}`
 }
 
 /** Splits `id.secret` and hashes the secret; `null` otherwise. */

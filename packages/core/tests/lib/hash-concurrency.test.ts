@@ -21,9 +21,8 @@ async function deriveWith(cpus: number | undefined, scrypt: Scrypt) {
     "navigator",
     cpus === undefined ? undefined : { hardwareConcurrency: cpus }
   )
-  const { scryptDerive } = await import("../../src/lib/hash")
-  return () =>
-    scryptDerive("code", new Uint8Array(32), { ln: 10, r: 8, p: 1 }, 32)
+  const { hashCode } = await import("../../src/lib/hash")
+  return () => hashCode("code", new Uint8Array(32))
 }
 
 async function peakOf(cpus: number | undefined, calls: number) {

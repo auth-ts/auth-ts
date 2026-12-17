@@ -284,10 +284,10 @@ describe("construction failures", () => {
     ).toThrow(/rateLimit\.guesses\.refill must be a positive duration/)
   })
 
-  it("defaults the verification code to six alphanumeric symbols and bounds the length", () => {
+  it("defaults the verification code to eight alphanumeric symbols and bounds the length", () => {
     expect(createAuth(baseOptions()).config.verificationCode).toEqual({
       alphabet: "alphanumeric",
-      length: 6
+      length: 8
     })
     expect(
       createAuth({

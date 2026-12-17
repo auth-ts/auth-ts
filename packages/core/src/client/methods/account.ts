@@ -1,9 +1,9 @@
 import type { AuthUser } from "../../core/auth-database"
+import type { IdentityVerificationResult } from "../../endpoints/user/verify"
+import type { FlowTokenField, FlowTokens } from "../../verification-code/flow"
 import type { AuthClientInternals } from "../core/auth-client-internals"
 import { AuthError } from "../lib/auth-error"
 import { reviveUser } from "../lib/revive-user"
-import { currentAttempt, rememberAttempt } from "../lib/session-storage"
-import type { SendCodeResult } from "./sign-in"
 
 /** The flat body accepted by profile updates. */
 export type UpdateUserInput = {
@@ -71,7 +71,7 @@ export async function signOut(
       (input.userId === undefined || input.userId === stored.active)
     ) {
       internals.tokenStore.clear()
-      internals.attempts = {}
+      internals.flowTokens = {}
     }
     return
   }
@@ -96,67 +96,263 @@ export async function signOut(
   }
 }
 
-/** Where no cookie carries it, the attempt token `sendIdentityCode` returned. */
-export interface IdentityAttemptInput {
-  attempt?: string
-}
-
-/** What a verified action resolved to. */
-export interface VerifiedActionResult<Done extends string> {
-  /** `"verificationRequired"` means call `sendIdentityCode`, then `verifyIdentity`, and retry. */
-  status: Done | "verificationRequired"
-}
-
-/** Input for account deletion. */
-export type DeleteUserInput = IdentityAttemptInput
-
-/** What a deletion attempt resolved to. */
-export type DeleteUserResult = VerifiedActionResult<"deleted">
-
 /** Input for revoking one of the user's sessions. */
-export interface RevokeSessionInput extends IdentityAttemptInput {
+export interface RevokeSessionInput {
   /** The session's id, from your `sessions` table. */
   id: string
 }
 
-/** What a revocation attempt resolved to. */
-export type RevokeSessionResult = VerifiedActionResult<"revoked">
-
-/** Input for verifying identity. */
-export interface VerifyIdentityInput extends IdentityAttemptInput {
+/** Input for a step taking a code. */
+export interface VerifyCodeInput {
+  /** The code the user entered. */
   code: string
 }
 
-/** Runs a verified action, reporting the challenge as a result rather than an error. */
-async function verifiedAction(run: () => Promise<unknown>): Promise<boolean> {
-  try {
-    await run()
-    return true
-  } catch (error) {
-    if (error instanceof AuthError && error.code === "verificationRequired")
-      return false
-    throw error
-  }
+/** Input for setting the new email address. */
+export interface SetNewEmailAddressInput {
+  newEmailAddress: string
 }
 
-/** `DELETE /user`; the verification challenge is reported as a result, not thrown. */
-export async function deleteUser(
+/** Input for setting the new phone number. */
+export interface SetNewPhoneNumberInput {
+  /** E.164. */
+  newPhoneNumber: string
+}
+
+async function post(
   internals: AuthClientInternals,
-  input: DeleteUserInput = {}
-): Promise<DeleteUserResult> {
-  if (internals.sessionStore) await internals.requireToken()
-  const identity = input.attempt ?? currentAttempt(internals, "identity")
+  path: string,
+  field: FlowTokenField,
+  body: object = {}
+) {
+  const generation = internals.tokenStore.generation()
+  const result = await internals.fetchJson<unknown>({
+    method: "POST",
+    path: `${path}`,
+    body: { ...body, [field]: internals.flowTokens[field] },
+    authenticated: true
+  })
+  if (internals.tokenStore.generation() !== generation)
+    throw new AuthError(
+      "unauthenticated",
+      401,
+      "The account changed during the request."
+    )
+
+  return result
+}
+
+async function start(internals: AuthClientInternals, path: string) {
+  const generation = internals.tokenStore.generation()
+  const tokens = await internals.fetchJson<FlowTokens>({
+    method: "POST",
+    path: `${path}`,
+    authenticated: true
+  })
+  if (internals.tokenStore.generation() === generation)
+    Object.assign(internals.flowTokens, tokens)
+}
+
+/** `POST /user/verify/send-code`. */
+export async function sendIdentityCode(
+  internals: AuthClientInternals
+): Promise<void> {
+  await post(
+    internals,
+    "/user/verify/send-code",
+    "identityVerificationSessionToken"
+  )
+}
+
+/** `POST /user/verify/revoke-code`. */
+export async function revokeIdentityCode(
+  internals: AuthClientInternals
+): Promise<void> {
+  await post(
+    internals,
+    "/user/verify/revoke-code",
+    "identityVerificationSessionToken"
+  )
+}
+
+/** `POST /user/verify`. */
+export async function verifyIdentity(
+  internals: AuthClientInternals,
+  input: VerifyCodeInput
+): Promise<IdentityVerificationResult> {
+  const result = await post(
+    internals,
+    "/user/verify",
+    "identityVerificationSessionToken",
+    input
+  )
+  delete internals.flowTokens.identityVerificationSessionToken
+
+  return result as IdentityVerificationResult
+}
+
+/** `POST /user/verify/cancel`. */
+export async function cancelIdentityVerification(
+  internals: AuthClientInternals
+): Promise<IdentityVerificationResult> {
+  const result = await post(
+    internals,
+    "/user/verify/cancel",
+    "identityVerificationSessionToken"
+  )
+  internals.flowTokens = {
+    signInSessionToken: internals.flowTokens.signInSessionToken
+  }
+
+  return result as IdentityVerificationResult
+}
+
+/** `POST /user/update-email/start`. */
+export async function startEmailUpdate(
+  internals: AuthClientInternals
+): Promise<void> {
+  await start(internals, "/user/update-email/start")
+}
+
+/** `POST /user/update-email/cancel`. */
+export async function cancelEmailUpdate(
+  internals: AuthClientInternals
+): Promise<void> {
+  await post(
+    internals,
+    "/user/update-email/cancel",
+    "emailAddressUpdateSessionToken"
+  )
+  delete internals.flowTokens.emailAddressUpdateSessionToken
+}
+
+/** `POST /user/update-email/set-new-email-address`. */
+export async function setNewEmailAddress(
+  internals: AuthClientInternals,
+  input: SetNewEmailAddressInput
+): Promise<void> {
+  await post(
+    internals,
+    "/user/update-email/set-new-email-address",
+    "emailAddressUpdateSessionToken",
+    input
+  )
+}
+
+/** `POST /user/update-email/send-code`. */
+export async function sendEmailUpdateCode(
+  internals: AuthClientInternals
+): Promise<void> {
+  await post(
+    internals,
+    "/user/update-email/send-code",
+    "emailAddressUpdateSessionToken"
+  )
+}
+
+/** `POST /user/update-email/verify`. */
+export async function verifyEmailUpdate(
+  internals: AuthClientInternals,
+  input: VerifyCodeInput
+): Promise<AuthUser> {
+  const user = await post(
+    internals,
+    "/user/update-email/verify",
+    "emailAddressUpdateSessionToken",
+    input
+  )
+  delete internals.flowTokens.emailAddressUpdateSessionToken
+
+  return reviveUser(user as AuthUser)
+}
+
+/** `POST /user/update-phone/start`. */
+export async function startPhoneUpdate(
+  internals: AuthClientInternals
+): Promise<void> {
+  await start(internals, "/user/update-phone/start")
+}
+
+/** `POST /user/update-phone/cancel`. */
+export async function cancelPhoneUpdate(
+  internals: AuthClientInternals
+): Promise<void> {
+  await post(
+    internals,
+    "/user/update-phone/cancel",
+    "phoneNumberUpdateSessionToken"
+  )
+  delete internals.flowTokens.phoneNumberUpdateSessionToken
+}
+
+/** `POST /user/update-phone/set-new-phone-number`. */
+export async function setNewPhoneNumber(
+  internals: AuthClientInternals,
+  input: SetNewPhoneNumberInput
+): Promise<void> {
+  await post(
+    internals,
+    "/user/update-phone/set-new-phone-number",
+    "phoneNumberUpdateSessionToken",
+    input
+  )
+}
+
+/** `POST /user/update-phone/send-code`. */
+export async function sendPhoneUpdateCode(
+  internals: AuthClientInternals
+): Promise<void> {
+  await post(
+    internals,
+    "/user/update-phone/send-code",
+    "phoneNumberUpdateSessionToken"
+  )
+}
+
+/** `POST /user/update-phone/verify`. */
+export async function verifyPhoneUpdate(
+  internals: AuthClientInternals,
+  input: VerifyCodeInput
+): Promise<AuthUser> {
+  const user = await post(
+    internals,
+    "/user/update-phone/verify",
+    "phoneNumberUpdateSessionToken",
+    input
+  )
+  delete internals.flowTokens.phoneNumberUpdateSessionToken
+
+  return reviveUser(user as AuthUser)
+}
+
+/** `POST /user/delete/start`. */
+export async function startUserDeletion(
+  internals: AuthClientInternals
+): Promise<void> {
+  await start(internals, "/user/delete/start")
+}
+
+/** `POST /user/delete/cancel`. */
+export async function cancelUserDeletion(
+  internals: AuthClientInternals
+): Promise<void> {
+  await post(internals, "/user/delete/cancel", "accountDeletionSessionToken")
+  delete internals.flowTokens.accountDeletionSessionToken
+}
+
+/** `DELETE /user`, then forgets the session. */
+export async function deleteUser(
+  internals: AuthClientInternals
+): Promise<void> {
   const stored = await internals.sessionStore?.read()
   const generation = internals.tokenStore.generation()
-  const deleted = await verifiedAction(() =>
-    internals.fetchJson({
-      method: "DELETE",
-      path: "/user",
-      body: { ...input, ...(identity ? { attempt: identity } : {}) },
-      authenticated: true
-    })
-  )
-  if (!deleted) return { status: "verificationRequired" }
+  const { accountDeletionSessionToken } = internals.flowTokens
+  await internals.fetchJson({
+    method: "DELETE",
+    path: "/user",
+    body: { accountDeletionSessionToken },
+    authenticated: true
+  })
 
   const credential = stored?.active && stored.accounts[stored.active]
   if (stored?.active && credential)
@@ -164,176 +360,40 @@ export async function deleteUser(
   if (internals.tokenStore.generation() === generation) {
     internals.tokenStore.invalidate()
     internals.tokenStore.clear()
-    internals.attempts = {}
+    internals.flowTokens = {}
   }
-
-  return { status: "deleted" }
 }
 
-/** `DELETE /sessions/:id`; the verification challenge is reported as a result, not thrown. */
+/** `POST /sessions/revoke/start`. */
+export async function startSessionRevocation(
+  internals: AuthClientInternals
+): Promise<void> {
+  await start(internals, "/sessions/revoke/start")
+}
+
+/** `POST /sessions/revoke/cancel`. */
+export async function cancelSessionRevocation(
+  internals: AuthClientInternals
+): Promise<void> {
+  await post(
+    internals,
+    "/sessions/revoke/cancel",
+    "sessionRevocationSessionToken"
+  )
+  delete internals.flowTokens.sessionRevocationSessionToken
+}
+
+/** `DELETE /sessions/:id`. */
 export async function revokeSession(
   internals: AuthClientInternals,
-  { id, ...body }: RevokeSessionInput
-): Promise<RevokeSessionResult> {
-  if (internals.sessionStore) await internals.requireToken()
-  const attempt = body.attempt ?? currentAttempt(internals, "identity")
-  const revoked = await verifiedAction(() =>
-    internals.fetchJson({
-      method: "DELETE",
-      path: `/sessions/${encodeURIComponent(id)}`,
-      body: { ...body, ...(attempt ? { attempt } : {}) },
-      authenticated: true
-    })
-  )
-
-  return { status: revoked ? "revoked" : "verificationRequired" }
-}
-
-/** Input for sending a code to a new email address. */
-export interface SendEmailUpdateCodeInput extends IdentityAttemptInput {
-  /** The new address. */
-  emailAddress: string
-}
-
-/** Input for sending a code to a new phone number. */
-export interface SendPhoneUpdateCodeInput extends IdentityAttemptInput {
-  /** The new number, E.164. */
-  phoneNumber: string
-}
-
-/** What sending the code resolved to; `attempt` rides along once sent. */
-export type SendUpdateCodeResult =
-  | { status: "sent"; attempt: string }
-  | { status: "verificationRequired" }
-
-/** The tokens a verify carries where no cookie does. */
-export interface VerifyUpdateInput {
-  code: string
-  /** The attempt token the send returned. */
-  attempt?: string
-  /** The attempt token `sendIdentityCode` returned. */
-  identityAttempt?: string
-}
-
-/** What the change resolved to; the user carries the new identifier once updated. */
-export type VerifyUpdateResult =
-  | { status: "updated"; user: AuthUser }
-  | { status: "verificationRequired" }
-
-async function sendUpdateCode(
-  internals: AuthClientInternals,
-  route: string,
-  body: unknown
-): Promise<SendUpdateCodeResult> {
-  if (internals.sessionStore) await internals.requireToken()
-  const input = body as { attempt?: string }
-  const identity = input.attempt ?? currentAttempt(internals, "identity")
-  const generation = internals.tokenStore.generation()
-  let attempt = ""
-  const sent = await verifiedAction(async () => {
-    ;({ attempt } = await internals.fetchJson<SendCodeResult>({
-      method: "POST",
-      path: `/user/${route}/send-code`,
-      body: { ...input, ...(identity ? { attempt: identity } : {}) },
-      authenticated: true
-    }))
-  })
-
-  if (sent && internals.tokenStore.generation() === generation)
-    rememberAttempt(
-      internals,
-      route === "update-email" ? "emailChange" : "phoneChange",
-      attempt
-    )
-  return sent ? { status: "sent", attempt } : { status: "verificationRequired" }
-}
-
-async function verifyUpdate(
-  internals: AuthClientInternals,
-  route: string,
-  body: unknown
-): Promise<VerifyUpdateResult> {
-  if (internals.sessionStore) await internals.requireToken()
-  const input = body as VerifyUpdateInput
-  const purpose = route === "update-email" ? "emailChange" : "phoneChange"
-  const attempt = input.attempt ?? currentAttempt(internals, purpose)
-  const identityAttempt =
-    input.identityAttempt ?? currentAttempt(internals, "identity")
-  let user: AuthUser | undefined
-  const updated = await verifiedAction(async () => {
-    user = await internals.fetchJson<AuthUser>({
-      method: "POST",
-      path: `/user/${route}/verify`,
-      body: {
-        ...input,
-        ...(attempt ? { attempt } : {}),
-        ...(identityAttempt ? { identityAttempt } : {})
-      },
-      authenticated: true
-    })
-  })
-
-  if (updated) delete internals.attempts[purpose]
-  return updated && user
-    ? { status: "updated", user: reviveUser(user) }
-    : { status: "verificationRequired" }
-}
-
-/** `POST /user/update-email/send-code`; the verification challenge is reported as a result, not thrown. */
-export const sendEmailUpdateCode = (
-  internals: AuthClientInternals,
-  input: SendEmailUpdateCodeInput
-) => sendUpdateCode(internals, "update-email", input)
-
-/** `POST /user/update-email/verify`; the verification challenge is reported as a result, not thrown. */
-export const verifyEmailUpdate = (
-  internals: AuthClientInternals,
-  input: VerifyUpdateInput
-) => verifyUpdate(internals, "update-email", input)
-
-/** `POST /user/update-phone/send-code`; the verification challenge is reported as a result, not thrown. */
-export const sendPhoneUpdateCode = (
-  internals: AuthClientInternals,
-  input: SendPhoneUpdateCodeInput
-) => sendUpdateCode(internals, "update-phone", input)
-
-/** `POST /user/update-phone/verify`; the verification challenge is reported as a result, not thrown. */
-export const verifyPhoneUpdate = (
-  internals: AuthClientInternals,
-  input: VerifyUpdateInput
-) => verifyUpdate(internals, "update-phone", input)
-
-/** `POST /user/verify/send-code`. */
-export async function sendIdentityCode(
-  internals: AuthClientInternals
-): Promise<SendCodeResult> {
-  if (internals.sessionStore) await internals.requireToken()
-  const generation = internals.tokenStore.generation()
-  const { attempt } = await internals.fetchJson<SendCodeResult>({
-    method: "POST",
-    path: "/user/verify/send-code",
-    authenticated: true
-  })
-
-  if (internals.tokenStore.generation() === generation)
-    rememberAttempt(internals, "identity", attempt)
-  return { attempt }
-}
-
-/** `POST /user/verify`. */
-export async function verifyIdentity(
-  internals: AuthClientInternals,
-  input: VerifyIdentityInput
+  { id }: RevokeSessionInput
 ): Promise<void> {
-  if (internals.sessionStore) await internals.requireToken()
-  const attempt = input.attempt ?? currentAttempt(internals, "identity")
-  const generation = internals.tokenStore.generation()
+  const { sessionRevocationSessionToken } = internals.flowTokens
   await internals.fetchJson({
-    method: "POST",
-    path: "/user/verify",
-    body: { ...input, ...(attempt ? { attempt } : {}) },
+    method: "DELETE",
+    path: `/sessions/${encodeURIComponent(id)}`,
+    body: { sessionRevocationSessionToken },
     authenticated: true
   })
-  if (attempt && internals.tokenStore.generation() === generation)
-    rememberAttempt(internals, "identity", attempt, true)
+  delete internals.flowTokens.sessionRevocationSessionToken
 }

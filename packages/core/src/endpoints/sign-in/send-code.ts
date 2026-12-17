@@ -1,21 +1,26 @@
+import { checkRateLimit } from "../../http/check-rate-limit"
 import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
-import { resolveLocale } from "../../http/resolve-locale"
+import { selectOne } from "../../lib/select-one"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
-import { attemptCookie } from "../../shared/attempt-cookie"
+import { generateCode, sendCode } from "../../verification-code/code"
+import {
+  createFlow,
+  FLOW_TOKEN_SCHEMA,
+  issueFlowTokens
+} from "../../verification-code/flow"
 import type { IdentifierBody } from "../../verification-code/resolve-code-identifier"
 import { resolveCodeIdentifier } from "../../verification-code/resolve-code-identifier"
-import { sendVerificationCode } from "../../verification-code/send-verification-code"
 
-/** Body accepted by `POST /sign-in/send-code`: exactly one identifier. */
+/** Body of `POST /sign-in/send-code`. */
 export interface SendSignInCodeInput extends IdentifierBody {
-  /** Request headers, filled in from the request when over HTTP. */
   headers?: Headers
 }
 
-/** How `POST /sign-in/send-code` appears in the OpenAPI document. */
+/** OpenAPI metadata for `POST /sign-in/send-code`. */
 export const sendSignInCodeDocs: EndpointDocs<SendSignInCodeInput> = {
-  description: "Send either an email address or a phone number, not both.",
+  description:
+    "Send either an email address or a phone number, not both. Each call starts a new attempt with its own code.",
   tag: "Sign in",
   auth: "none",
   body: {
@@ -36,19 +41,11 @@ export const sendSignInCodeDocs: EndpointDocs<SendSignInCodeInput> = {
   responses: {
     200: {
       description:
-        "Accepted for delivery. The code can only be verified by the client that requested it: browsers carry the attempt cookie, other callers present `attempt`.",
-      setsCookie: "attempt",
+        "Accepted for delivery, the same for a known and an unknown address. The code can only be verified with this attempt's token.",
+      setsCookie: "flow",
       schema: {
         type: "object",
-        properties: {
-          sent: { type: "boolean" },
-          attempt: {
-            type: "string",
-            description:
-              "Present it as `attempt` on `/sign-in/code` when no cookie jar carries it."
-          }
-        },
-        required: ["sent", "attempt"]
+        properties: { signInSessionToken: FLOW_TOKEN_SCHEMA }
       }
     },
     400: "InvalidField",
@@ -56,14 +53,7 @@ export const sendSignInCodeDocs: EndpointDocs<SendSignInCodeInput> = {
   }
 }
 
-/**
- * Send a sign in code.
- *
- * Always answers 200, even for an address that has never been seen. The user is
- * created when the code is verified, not here, so there is genuinely nothing to
- * enumerate — a different status for unknown addresses would turn this endpoint
- * into a "does this person have an account" oracle.
- */
+/** Send a sign in code. */
 export const sendSignInCode = defineEndpoint({
   method: "POST",
   path: "/sign-in/send-code",
@@ -79,23 +69,35 @@ export const sendSignInCode = defineEndpoint({
     const identifier = resolveCodeIdentifier(internals, input)
     const headers = input.headers ?? new Headers()
 
-    const attempt = await sendVerificationCode(internals, {
-      deliverTo: identifier,
-      key: identifier.value,
-      purpose: "signIn",
-      limit: { key: `send:${identifier.value}`, bucket: "sends" },
-      locale: resolveLocale(
-        headers.get("accept-language"),
-        internals.config.localization
-      ),
-      headers
+    const user = await selectOne(internals, "users", {
+      [identifier.kind]: { eq: identifier.value }
     })
+    await checkRateLimit(
+      internals,
+      `send:${identifier.value}`,
+      internals.config.rateLimit.sends
+    )
 
-    return {
-      data: { sent: true, attempt },
-      headers: new Headers({
-        "set-cookie": attemptCookie(internals, "signIn", attempt)
-      })
-    }
+    const { code, stored } = await generateCode(internals, identifier.kind)
+    const { token } = await createFlow(
+      internals,
+      user
+        ? {
+            verifyingAction:
+              identifier.kind === "emailAddress"
+                ? "email_code_signin"
+                : "phone_code_signin",
+            userId: user.id,
+            ...stored
+          }
+        : {
+            verifyingAction: "signup",
+            [identifier.kind]: identifier.value,
+            ...stored
+          }
+    )
+    await sendCode(internals, identifier, code, "signIn", headers)
+
+    return issueFlowTokens(internals, headers, { signInSessionToken: token })
   }
 })

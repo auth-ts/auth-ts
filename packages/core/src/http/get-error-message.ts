@@ -17,6 +17,7 @@ export const builtInErrorMessages: Record<AuthErrorCode, string> = {
   invalidCode: "That code is not valid. Request a new one and try again.",
   incorrectCode: "Incorrect code.",
   verificationRequired: "Confirm it's you to continue.",
+  conflict: "That step is not available right now.",
   unauthenticated: "You are not signed in.",
   providerConflict: "That account is already connected to a different user.",
   providerDenied: "That sign-in was cancelled.",

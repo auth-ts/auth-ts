@@ -6,13 +6,17 @@ import { toHex } from "../lib/hash"
 import { insertRow } from "../lib/insert-row"
 import { clearCookie } from "../lib/serialize-cookie"
 import { sweepExpired } from "../lib/sweep-expired"
-import { bytesToBase64 } from "../shared/base64url"
 import { isBearerTransport } from "../shared/session-transport"
 import { deleteSessions } from "./delete-sessions"
 import { presentedSessions } from "./presented-sessions"
 import type { ResolvedSession } from "./resolve-session"
 import { refreshCookieName, refreshCookies } from "./session-cookies"
-import { sessionAge, sessionStamp } from "./session-token"
+import {
+  createSessionToken,
+  generateSessionSecret,
+  sessionAge,
+  sessionStamp
+} from "./session-token"
 
 /** What issuing a session produced. */
 export interface IssueResult {
@@ -42,17 +46,13 @@ export async function issueSession(
 ): Promise<IssueResult> {
   const { config } = internals
   const bearer = isBearerTransport(headers)
-  const secret = new Uint8Array(32)
-  crypto.getRandomValues(secret)
-  const secretHash = new Uint8Array(
-    await crypto.subtle.digest("SHA-256", secret)
-  )
+  const { secret, secretHash } = await generateSessionSecret()
 
   // Retire sessions this cookie write orphans
   const [session, , held] = await Promise.all([
     insertRow(internals, "sessions", {
       userId: user.id,
-      secretHash: toHex(secretHash),
+      secretHash,
       amr,
       ...sessionStamp(internals, headers)
     }),
@@ -62,7 +62,7 @@ export async function issueSession(
       read: config.multiUser
     })
   ])
-  const rawToken = `${session.id}.${bytesToBase64(secret)}`
+  const rawToken = createSessionToken(session.id, secret)
   const stranded = held.filter(
     ({ session }) => !config.multiUser || session?.userId === user.id
   )

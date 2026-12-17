@@ -1,8 +1,8 @@
 import type { AuthUser } from "../../core/auth-database"
+import type { FlowTokens } from "../../verification-code/flow"
 import type { AuthClientInternals } from "../core/auth-client-internals"
 import { AuthError } from "../lib/auth-error"
 import { reviveUser } from "../lib/revive-user"
-import { currentAttempt, rememberAttempt } from "../lib/session-storage"
 
 /** Exactly one identifier: whichever you pass selects the channel. */
 export type SendSignInCodeInput =
@@ -13,16 +13,8 @@ export type SendSignInCodeInput =
 export interface SignInWithCodeInput {
   /** The code the user entered. */
   code: string
-  /** The `attempt` from `sendSignInCode`. Only needed where there are no cookies. */
-  attempt?: string
   /** Applied only if this verification creates the account. */
   additionalFields?: Record<string, string | number | boolean>
-}
-
-/** What a send returns: the attempt token the code is bound to. */
-export interface SendCodeResult {
-  /** Identifies this request's code. Sent as a cookie too. */
-  attempt: string
 }
 
 /** What a completed sign-in returns. */
@@ -37,17 +29,29 @@ export interface SignInResult {
 export async function sendSignInCode(
   internals: AuthClientInternals,
   input: SendSignInCodeInput
-): Promise<SendCodeResult> {
+): Promise<void> {
   const generation = internals.tokenStore.generation()
-  const { attempt } = await internals.fetchJson<SendCodeResult>({
+  const tokens = await internals.fetchJson<FlowTokens>({
     method: "POST",
     path: "/sign-in/send-code",
     body: input
   })
 
   if (internals.tokenStore.generation() === generation)
-    rememberAttempt(internals, "signIn", attempt)
-  return { attempt }
+    Object.assign(internals.flowTokens, tokens)
+}
+
+/** `POST /sign-in/cancel`. */
+export async function cancelSignIn(
+  internals: AuthClientInternals
+): Promise<void> {
+  const { signInSessionToken } = internals.flowTokens
+  await internals.fetchJson({
+    method: "POST",
+    path: "/sign-in/cancel",
+    body: { signInSessionToken }
+  })
+  delete internals.flowTokens.signInSessionToken
 }
 
 /** `POST /sign-in/code`; the token it returns is stored for every call after. */
@@ -65,7 +69,7 @@ export async function signInWithCode(
   }
   return completeSignIn(internals, "/sign-in/code", {
     ...input,
-    ...(input.attempt ? {} : { attempt: currentAttempt(internals, "signIn") })
+    signInSessionToken: internals.flowTokens.signInSessionToken
   })
 }
 
@@ -147,7 +151,7 @@ async function completeSignIn(
   }
   if (internals.tokenStore.generation() !== generation)
     throw new Error("The sign-in was superseded by an account change.")
-  internals.attempts = {}
+  internals.flowTokens = {}
   if (!internals.sessionStore) internals.tokenStore.set(result.token)
   return { user, token: internals.tokenStore.get()?.token ?? result.token }
 }

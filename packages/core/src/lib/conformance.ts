@@ -45,14 +45,28 @@ async function refuses(attempt: () => Promise<unknown>, message: string) {
 const future = () => new Date(Date.now() + 60_000)
 const past = () => new Date(Date.now() - 60_000)
 
-/** A verification row that only varies in when it was created. */
-const code = (identifier: string, createdAt = new Date()) => ({
-  identifier,
-  codeHash: unique(),
-  attemptHash: unique(),
-  purpose: "signIn" as const,
+/** A sign-up flow row. */
+const flow = (emailAddress: string | null, createdAt = new Date()) => ({
+  secretHash: unique(),
   createdAt,
-  updatedAt: new Date()
+  userId: null,
+  sessionId: null,
+  emailCodeHash: unique(),
+  emailCodeSalt: unique(),
+  identityVerified: false,
+  verifyingAction: "signup" as const,
+  verifyingActionId: null,
+  emailAddress,
+  emailAddressVerified: false,
+  challenge: null,
+  passkeyVerificationChallenge: null,
+  passkeyWebauthnCredentialId: null,
+  passkeyCosePublicKey: null,
+  passkeyWebauthnAuthenticatorId: null,
+  passkeyId: null,
+  phoneNumber: null,
+  phoneCodeHash: null,
+  phoneCodeSalt: null
 })
 
 /** A rate-limit bucket with one token spent. */
@@ -208,13 +222,13 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
         (minutes) => new Date(Date.now() + minutes * 60_000)
       )
       for (const createdAt of times) {
-        await create(db, "verifications", code(identifier, createdAt))
+        await create(db, "verifications", flow(identifier, createdAt))
       }
       try {
         const page = (direction: "asc" | "desc", limit: number) =>
           db.select({
             table: "verifications",
-            where: { identifier: { eq: identifier } },
+            where: { emailAddress: { eq: identifier } },
             limit,
             orderBy: { createdAt: direction }
           })
@@ -223,7 +237,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
 
         expect(
           ordered(await page("asc", 10), ascending),
-          "orderBy asc did not sort by the column it was given. Core reads the live verification code as the newest row, so an ordering that is ignored hands back a stale one."
+          "orderBy asc did not sort by the column it was given"
         )
         expect(
           ordered(await page("desc", 10), [...ascending].reverse()),
@@ -240,7 +254,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
       } finally {
         await db.delete({
           table: "verifications",
-          where: { identifier: { eq: identifier } }
+          where: { emailAddress: { eq: identifier } }
         })
       }
     }
@@ -349,6 +363,45 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
       )
   },
   {
+    name: "a flow sets its new address once, matching null",
+    async run(db) {
+      const secretHash = unique()
+      const pending = await create(db, "verifications", {
+        ...flow(null),
+        secretHash
+      })
+      try {
+        const sets = await Promise.all(
+          [unique(), unique()].map((emailAddress) =>
+            db.update({
+              table: "verifications",
+              where: { id: { eq: pending.id }, emailAddress: { eq: null } },
+              values: { emailAddress }
+            })
+          )
+        )
+        expect(
+          sets.flat().length === 1,
+          "competing sets on a null emailAddress MUST change exactly one row"
+        )
+        const cleared = await db.update({
+          table: "verifications",
+          where: { secretHash: { eq: secretHash } },
+          values: { emailCodeHash: null, emailCodeSalt: null }
+        })
+        expect(
+          cleared[0]?.emailCodeHash === null,
+          "update MUST write null, which is how a code is revoked"
+        )
+      } finally {
+        await db.delete({
+          table: "verifications",
+          where: { id: { eq: pending.id } }
+        })
+      }
+    }
+  },
+  {
     name: "a range matches on order, and only within its bounds",
     async run(db) {
       const identifier = `${unique()}@example.test`
@@ -356,7 +409,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
         (minutes) => new Date(Date.now() + minutes * 60_000)
       )
       for (const createdAt of times) {
-        await create(db, "verifications", code(identifier, createdAt))
+        await create(db, "verifications", flow(identifier, createdAt))
       }
       const [first, second, third] = times as [Date, Date, Date]
       try {
@@ -374,35 +427,35 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
 
         expect(
           (await count({
-            identifier: { eq: identifier },
+            emailAddress: { eq: identifier },
             createdAt: { gt: second }
           })) === 1,
           "gt must exclude its own bound and everything below it"
         )
         expect(
           (await count({
-            identifier: { eq: identifier },
+            emailAddress: { eq: identifier },
             createdAt: { lt: second }
           })) === 1,
           "lt must exclude its own bound and everything above it"
         )
         expect(
           (await count({
-            identifier: { eq: identifier },
+            emailAddress: { eq: identifier },
             createdAt: { gt: first, lt: third }
           })) === 1,
           "lt and gt together must bound both ends"
         )
         expect(
           (await count({
-            identifier: { eq: identifier },
+            emailAddress: { eq: identifier },
             createdAt: { gt: third }
           })) === 0,
           "a range past every row must match nothing"
         )
         expect(
           (await count({
-            identifier: { eq: identifier },
+            emailAddress: { eq: identifier },
             createdAt: { eq: second }
           })) === 1,
           "eq on createdAt must still compare for equality, not order"
@@ -410,7 +463,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
       } finally {
         await db.delete({
           table: "verifications",
-          where: { identifier: { eq: identifier } }
+          where: { emailAddress: { eq: identifier } }
         })
       }
     }
@@ -643,48 +696,41 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
     name: "delete honours a range, removing what has expired and keeping what has not",
     async run(db) {
       const identifier = `${unique()}@example.test`
-      for (const updatedAt of [past(), future()]) {
-        await create(db, "verifications", {
-          identifier,
-          codeHash: `${unique()}`,
-          attemptHash: `${unique()}`,
-          purpose: "signIn",
-          createdAt: new Date(),
-          updatedAt
-        })
+      for (const createdAt of [past(), future()]) {
+        await create(db, "verifications", flow(identifier, createdAt))
       }
       try {
         const removed = await db.delete({
           table: "verifications",
           where: {
-            identifier: { eq: identifier },
-            updatedAt: { lt: new Date() }
+            emailAddress: { eq: identifier },
+            createdAt: { lt: new Date() }
           }
         })
 
         expect(
           removed.length === 1 &&
             removed[0] !== undefined &&
-            removed[0].updatedAt.getTime() < Date.now(),
-          "deleting where updatedAt is past a bound must remove exactly the old row. The sweep that keeps sessions, codes, and rate-limit buckets from accumulating is this one delete."
+            removed[0].createdAt.getTime() < Date.now(),
+          "deleting where createdAt is past a bound must remove exactly the old row. The sweep that keeps sessions, flows, and rate-limit buckets from accumulating is this one delete."
         )
 
         const left = await db.select({
           table: "verifications",
-          where: { identifier: { eq: identifier } },
+          where: { emailAddress: { eq: identifier } },
           limit: 10,
           orderBy: { id: "asc" }
         })
         expect(
           left.length === 1 &&
             left[0] !== undefined &&
-            left[0].updatedAt.getTime() > Date.now(),
+            left[0].createdAt.getTime() > Date.now(),
           "the delete removed the row that had not expired yet, signing people out early"
         )
       } finally {
         await db.delete({
           table: "verifications",
-          where: { identifier: { eq: identifier } }
+          where: { emailAddress: { eq: identifier } }
         })
       }
     }

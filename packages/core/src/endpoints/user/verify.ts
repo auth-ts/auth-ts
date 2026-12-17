@@ -1,162 +1,297 @@
+import type { AuthInternals } from "../../core/auth-internals"
 import { AuthApiError } from "../../http/auth-api-error"
+import { checkRateLimit } from "../../http/check-rate-limit"
 import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
-import { resolveLocale } from "../../http/resolve-locale"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import type { CallerInput } from "../../session/authenticate"
 import { authenticateUser } from "../../session/authenticate"
-import type { AttemptInput } from "../../shared/attempt-cookie"
-import { attemptCookie, readAttempt } from "../../shared/attempt-cookie"
-import { markIdentityVerified } from "../../verification-code/identity"
+import {
+  generateCode,
+  requireCode,
+  sendCode,
+  verifyCode
+} from "../../verification-code/code"
+import {
+  clearFlowTokens,
+  FLOW_TOKEN_SCHEMA,
+  readFlowToken,
+  validateFlowToken
+} from "../../verification-code/flow"
+import type { VerifiedAction } from "../../verification-code/identity"
+import {
+  ACTION_TOKEN_FIELDS,
+  deleteAction
+} from "../../verification-code/identity"
 import { accountIdentifier } from "../../verification-code/resolve-code-identifier"
-import { sendVerificationCode } from "../../verification-code/send-verification-code"
 
-/** What `POST /user/verify/send-code` is called with. */
-export type SendIdentityCodeInput = CallerInput
+/** Body of every identity verification step. */
+export interface IdentityVerificationInput extends CallerInput {
+  identityVerificationSessionToken?: string
+}
 
-/** How `POST /user/verify/send-code` appears in the OpenAPI document. */
-export const sendIdentityCodeDocs: EndpointDocs<SendIdentityCodeInput> = {
+/** Body of `POST /user/verify`. */
+export interface VerifyIdentityInput extends IdentityVerificationInput {
+  code: string
+}
+
+/** Which action an identity check belonged to. */
+export interface IdentityVerificationResult {
+  verifyingAction: VerifiedAction
+}
+
+const VERIFIED_ACTIONS = Object.keys(ACTION_TOKEN_FIELDS) as VerifiedAction[]
+
+const tokenBody = {
+  type: "object",
+  properties: { identityVerificationSessionToken: FLOW_TOKEN_SCHEMA }
+} as const
+
+const verifyingActionSchema = {
+  type: "object",
+  properties: {
+    verifyingAction: { type: "string", enum: VERIFIED_ACTIONS }
+  },
+  required: ["verifyingAction"]
+} as const
+
+const invalidToken = {
   description:
-    "Sent to whichever address is already on the account. There is nothing to choose, so there is nothing to post.",
+    "`invalidCode`: no live identity check for this session; `unauthenticated` when not signed in.",
+  schema: "AuthError"
+} as const
+
+async function identityCheck(
+  internals: AuthInternals,
+  input: IdentityVerificationInput
+) {
+  const { caller, user } = await authenticateUser(internals, input)
+  const flow = await validateFlowToken(
+    internals,
+    readFlowToken(input, "identityVerificationSessionToken"),
+    VERIFIED_ACTIONS,
+    true
+  )
+  if (!flow.verifyingActionId || flow.sessionId !== caller.sessionId) {
+    throw new AuthApiError("invalidCode")
+  }
+
+  return { caller, user, flow, actionId: flow.verifyingActionId }
+}
+
+/** OpenAPI metadata for `POST /user/verify/send-code`. */
+export const sendIdentityCodeDocs: EndpointDocs<IdentityVerificationInput> = {
+  description:
+    "Start the action first. The code goes to the address already on the account and replaces any earlier code for this identity check.",
   tag: "User",
   auth: "bearer",
+  body: tokenBody,
   responses: {
-    200: {
-      description:
-        "Accepted for delivery. Browsers carry the attempt cookie to `/user/verify`; other callers present `attempt`.",
-      setsCookie: "attempt",
-      schema: {
-        type: "object",
-        properties: {
-          sent: { type: "boolean" },
-          attempt: { type: "string" }
-        },
-        required: ["sent", "attempt"]
-      }
-    },
-    401: "Unauthenticated",
+    204: { description: "Accepted for delivery." },
+    401: invalidToken,
     409: "GuestCannotReceiveCode",
     429: "RateLimited"
   }
 }
 
-/**
- * Send an identity code.
- *
- * The first half of "confirm it's you". The code is filed under the session
- * that asked, so no other session of the same user can redeem it, and bound
- * to this browser by the attempt cookie.
- */
+/** Send an identity code. */
 export const sendIdentityCode = defineEndpoint({
   method: "POST",
   path: "/user/verify/send-code",
-  parse: ({ request }): SendIdentityCodeInput => ({
-    headers: request.headers
-  }),
-  run: async (internals, input: SendIdentityCodeInput) => {
-    const headers = input.headers ?? new Headers()
-    const { caller, user } = await authenticateUser(internals, input)
+  parse: async ({ request }): Promise<IdentityVerificationInput> => {
+    const body = await readBody<IdentityVerificationInput>(request, [
+      "identityVerificationSessionToken"
+    ])
 
+    return { ...body, headers: request.headers }
+  },
+  run: async (internals, input: IdentityVerificationInput) => {
+    const headers = input.headers ?? new Headers()
+    const { caller, user, flow } = await identityCheck(internals, input)
     const identifier = accountIdentifier(user)
     if (!identifier) throw new AuthApiError("guestCannotReceiveCode")
 
-    const attempt = await sendVerificationCode(internals, {
-      deliverTo: identifier,
-      key: caller.sessionId,
-      purpose: "identity",
-      limit: { key: `identity:${caller.userId}`, bucket: "identitySends" },
-      locale: resolveLocale(
-        headers.get("accept-language"),
-        internals.config.localization
-      ),
-      headers
+    await checkRateLimit(
+      internals,
+      `identity:${caller.userId}`,
+      internals.config.rateLimit.identitySends
+    )
+    const { code, stored } = await generateCode(internals, identifier.kind)
+    const [issued] = await internals.db.update({
+      table: "verifications",
+      where: { id: { eq: flow.id } },
+      values: stored
     })
+    if (!issued) throw new AuthApiError("invalidCode")
+    await sendCode(internals, identifier, code, "identity", headers)
 
-    return {
-      data: { sent: true, attempt },
-      headers: new Headers({
-        "set-cookie": attemptCookie(internals, "identity", attempt)
-      })
-    }
+    return { data: undefined, status: 204 }
   }
 })
 
-/** Body accepted by `POST /user/verify`. */
-export interface VerifyIdentityInput extends CallerInput, AttemptInput {
-  code: string
+/** OpenAPI metadata for `POST /user/verify/revoke-code`. */
+export const revokeIdentityCodeDocs: EndpointDocs<IdentityVerificationInput> = {
+  description: "The identity check stays open for a new code.",
+  tag: "User",
+  auth: "bearer",
+  body: tokenBody,
+  responses: {
+    204: { description: "The code no longer works." },
+    401: invalidToken,
+    409: { description: "`conflict`: no code was sent.", schema: "AuthError" }
+  }
 }
 
-/** How `POST /user/verify` appears in the OpenAPI document. */
+/** Revoke an identity code. */
+export const revokeIdentityCode = defineEndpoint({
+  method: "POST",
+  path: "/user/verify/revoke-code",
+  parse: async ({ request }): Promise<IdentityVerificationInput> => {
+    const body = await readBody<IdentityVerificationInput>(request, [
+      "identityVerificationSessionToken"
+    ])
+
+    return { ...body, headers: request.headers }
+  },
+  run: async (internals, input: IdentityVerificationInput) => {
+    const { flow } = await identityCheck(internals, input)
+    if (!flow.emailCodeHash && !flow.phoneCodeHash) {
+      throw new AuthApiError("conflict")
+    }
+
+    const [revoked] = await internals.db.update({
+      table: "verifications",
+      where: { id: { eq: flow.id } },
+      values: {
+        emailCodeHash: null,
+        emailCodeSalt: null,
+        phoneCodeHash: null,
+        phoneCodeSalt: null
+      }
+    })
+    if (!revoked) throw new AuthApiError("invalidCode")
+
+    return { data: undefined, status: 204 }
+  }
+})
+
+/** OpenAPI metadata for `POST /user/verify`. */
 export const verifyIdentityDocs: EndpointDocs<VerifyIdentityInput> = {
   description:
-    "Lets this session, in this browser, revoke devices and delete the account for the next hour.",
+    "Marks the one action this identity check was started for as verified, and ends the check. It authorises nothing else.",
   tag: "User",
   auth: "bearer",
   body: {
     type: "object",
     properties: {
-      code: { type: "string" },
-      attempt: {
-        type: "string",
-        description:
-          "The token `/user/verify/send-code` returned. Browsers send it as a cookie instead."
-      }
+      code: { type: "string", description: "Spaces and hyphens are ignored." },
+      identityVerificationSessionToken: FLOW_TOKEN_SCHEMA
     },
     required: ["code"]
   },
   responses: {
-    204: { description: "Verified.", setsCookie: "attempt" },
+    200: {
+      description: "Verified. Names the action to continue.",
+      setsCookie: "cleared",
+      schema: verifyingActionSchema
+    },
+    400: "InvalidField",
     401: {
       description:
-        "`incorrectCode` for a wrong code; `invalidCode` when it expired, was used, or was requested elsewhere.",
+        "`incorrectCode` for a wrong code; `invalidCode` when no code was sent or the check is missing, expired or used; `unauthenticated` when not signed in.",
       schema: "AuthError"
     },
     429: "RateLimited"
   }
 }
 
-/**
- * Verify identity.
- *
- * The second half of "confirm it's you". What it leaves behind is the marker
- * `DELETE /sessions/$id` and `DELETE /user` check: bound to this session and
- * this browser, good for an hour, and not spent by the actions it allows.
- */
+/** Verify identity. */
 export const verifyIdentity = defineEndpoint({
   method: "POST",
   path: "/user/verify",
   parse: async ({ request }): Promise<VerifyIdentityInput> => {
-    const body = await readBody<{ code: string; attempt?: string }>(request, [
+    const body = await readBody<VerifyIdentityInput>(request, [
       "code",
-      "attempt"
+      "identityVerificationSessionToken"
     ])
 
     return { ...body, headers: request.headers }
   },
   run: async (internals, input: VerifyIdentityInput) => {
-    const { caller } = await authenticateUser(internals, input)
-    if (typeof input.code !== "string" || input.code.length === 0) {
-      throw new AuthApiError("invalidField", {
-        message: "A code is required."
-      })
-    }
+    const { caller, flow, actionId } = await identityCheck(internals, input)
+    await verifyCode(internals, flow, requireCode(input.code), caller.userId)
 
-    const attempt = readAttempt(input, "identity")
-    if (!attempt) throw new AuthApiError("invalidCode")
-    await markIdentityVerified(internals, {
-      sessionId: caller.sessionId,
-      userId: caller.userId,
-      code: input.code,
-      attempt
+    const [claimed] = await internals.db.delete({
+      table: "verifications",
+      where: { id: { eq: flow.id } }
+    })
+    if (!claimed) throw new AuthApiError("invalidCode")
+    const [verified] = await internals.db.update({
+      table: "verifications",
+      where: {
+        id: { eq: actionId },
+        verifyingAction: { eq: flow.verifyingAction },
+        identityVerified: { eq: false }
+      },
+      values: { identityVerified: true }
+    })
+    if (!verified) throw new AuthApiError("invalidCode")
+    internals.log.info("identity verified", {
+      verifyingAction: flow.verifyingAction
     })
 
-    // Re-sent so the browser keeps the attempt as long as the marker lives.
+    const data: IdentityVerificationResult = {
+      verifyingAction: flow.verifyingAction
+    }
     return {
-      data: undefined,
-      status: 204,
-      headers: new Headers({
-        "set-cookie": attemptCookie(internals, "identity", attempt)
-      })
+      data,
+      headers: clearFlowTokens(internals, ["identityVerificationSessionToken"])
+    }
+  }
+})
+
+/** OpenAPI metadata for `POST /user/verify/cancel`. */
+export const cancelIdentityVerificationDocs: EndpointDocs<IdentityVerificationInput> =
+  {
+    description:
+      "Deletes the identity check and the action it was started for.",
+    tag: "User",
+    auth: "bearer",
+    body: tokenBody,
+    responses: {
+      200: {
+        description: "Cancelled. Names the action that was dropped.",
+        setsCookie: "cleared",
+        schema: verifyingActionSchema
+      },
+      401: invalidToken
+    }
+  }
+
+/** Cancel an identity verification. */
+export const cancelIdentityVerification = defineEndpoint({
+  method: "POST",
+  path: "/user/verify/cancel",
+  parse: async ({ request }): Promise<IdentityVerificationInput> => {
+    const body = await readBody<IdentityVerificationInput>(request, [
+      "identityVerificationSessionToken"
+    ])
+
+    return { ...body, headers: request.headers }
+  },
+  run: async (internals, input: IdentityVerificationInput) => {
+    const { flow, actionId } = await identityCheck(internals, input)
+    await deleteAction(internals, actionId)
+
+    const data: IdentityVerificationResult = {
+      verifyingAction: flow.verifyingAction
+    }
+    return {
+      data,
+      headers: clearFlowTokens(internals, [
+        "identityVerificationSessionToken",
+        ACTION_TOKEN_FIELDS[flow.verifyingAction]
+      ])
     }
   }
 })

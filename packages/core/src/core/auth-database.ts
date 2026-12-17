@@ -97,29 +97,60 @@ export interface AuthSession {
   updatedAt: Date
 }
 
-/** What a verification code is for. Checked on every verify. */
-export type VerificationPurpose =
-  | "signIn"
-  | "identity"
-  | "emailChange"
-  | "phoneChange"
+/** Which flow a verifications row belongs to. */
+export type VerifyingAction =
+  | "signup"
+  | "email_code_signin"
+  | "phone_code_signin"
+  | "email_address_update"
+  | "phone_number_update"
+  | "account_deletion"
+  | "session_revocation"
 
-/** A verification code, bound to the client that requested it. */
+/** One flow's session. The token is `id.secret`. */
 export interface AuthVerification {
-  /** Primary key. */
+  /** Primary key, and the token's id. */
   id: string
-  /** Email address or E.164 phone number. */
-  identifier: string
-  /** The code under scrypt: `$scrypt$ln=14,r=8,p=1$<salt>$<key>`. */
-  codeHash: string
-  /** SHA-256 of the requesting client's attempt token. */
-  attemptHash: string
-  /** What the code is for. */
-  purpose: VerificationPurpose
-  /** Written by core on insert. */
+  /** SHA-256 of the token's secret, as hex. */
+  secretHash: string | null
+  /** Written by core on insert. Never updated. */
   createdAt: Date
-  /** Written by core on every write. */
-  updatedAt: Date
+  /** The user the flow belongs to. */
+  userId: string | null
+  /** The session that started the flow. */
+  sessionId: string | null
+  /** The emailed code under scrypt, as hex. */
+  emailCodeHash: string | null
+  /** That hash's salt, as hex. */
+  emailCodeSalt: string | null
+  /** Whether the action's identity check passed. */
+  identityVerified: boolean
+  /** The flow, or the action checked. */
+  verifyingAction: VerifyingAction
+  /** On an identity check, its action row. */
+  verifyingActionId: string | null
+  /** An address being added. */
+  emailAddress: string | null
+  /** Reserved for password sign-up. */
+  emailAddressVerified: boolean
+  /** Reserved for passkey sign-in. */
+  challenge: string | null
+  /** Reserved for passkeys. */
+  passkeyVerificationChallenge: string | null
+  /** Reserved for passkeys. */
+  passkeyWebauthnCredentialId: string | null
+  /** Reserved for passkeys. */
+  passkeyCosePublicKey: string | null
+  /** Reserved for passkeys. */
+  passkeyWebauthnAuthenticatorId: string | null
+  /** Reserved for passkeys. */
+  passkeyId: string | null
+  /** A number being added. */
+  phoneNumber: string | null
+  /** The texted code under scrypt, as hex. */
+  phoneCodeHash: string | null
+  /** That hash's salt, as hex. */
+  phoneCodeSalt: string | null
 }
 
 /** One rate-limit token bucket. */
@@ -257,7 +288,13 @@ export type AuthCondition<V> =
   | { gt: V }
   | { lt: V; gt: V }
 
-/** Conditions MUST match together; primaryUserId permits null. */
+type NullableColumn<T extends AuthTable> = T extends "users"
+  ? "primaryUserId"
+  : T extends "verifications"
+    ? "emailAddress" | "phoneNumber"
+    : never
+
+/** Conditions MUST match together; some permit null. */
 export type AuthWhere<
   M extends AuthTimestampMode = "date",
   S extends AdditionalFieldsSchema = AdditionalFieldsSchema,
@@ -269,7 +306,7 @@ export type AuthWhere<
         | "createdAt"
         | "updatedAt"
         ? AuthCondition<NonNullable<AuthRow<M, S, T>[K]>>
-        : K extends "primaryUserId"
+        : K extends NullableColumn<T>
           ? { eq: NonNullable<AuthRow<M, S, T>[K]> | null }
           : { eq: NonNullable<AuthRow<M, S, T>[K]> }
     }
@@ -482,7 +519,7 @@ type Loose = Record<string, unknown>
 const timestampColumns: Record<AuthTable, string[]> = {
   users: ["createdAt", "updatedAt"],
   sessions: ["createdAt", "updatedAt"],
-  verifications: ["createdAt", "updatedAt"],
+  verifications: ["createdAt"],
   rateLimits: ["createdAt", "updatedAt", "lastRefilledAt"],
   identities: ["createdAt", "updatedAt"],
   identitySecrets: [

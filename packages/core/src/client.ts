@@ -10,16 +10,13 @@ export {
 export type { Logger, LogLevel } from "./client/lib/logger"
 export type { SessionStorage } from "./client/lib/session-storage"
 export type {
-  DeleteUserInput,
-  DeleteUserResult,
-  IdentityAttemptInput,
   RevokeSessionInput,
-  RevokeSessionResult,
+  SetNewEmailAddressInput,
+  SetNewPhoneNumberInput,
   SignOutInput,
   SignOutScope,
   UpdateUserInput,
-  VerifiedActionResult,
-  VerifyIdentityInput
+  VerifyCodeInput
 } from "./client/methods/account"
 export type { GetTokenOptions, RefreshToken } from "./client/methods/get-token"
 export type {
@@ -28,7 +25,6 @@ export type {
 } from "./client/methods/identities-and-users"
 export type { OAuthNavigationInput } from "./client/methods/oauth"
 export type {
-  SendCodeResult,
   SendSignInCodeInput,
   SignInAsGuestInput,
   SignInResult,
@@ -36,4 +32,5 @@ export type {
 } from "./client/methods/sign-in"
 export type { AuthUser } from "./core/auth-database"
 export type { TokenResult } from "./endpoints/token"
+export type { IdentityVerificationResult } from "./endpoints/user/verify"
 export type { AuthErrorCode } from "./http/error-response"

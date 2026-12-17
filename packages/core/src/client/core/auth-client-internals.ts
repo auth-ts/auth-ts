@@ -1,4 +1,5 @@
 import type { TokenResult } from "../../endpoints/token"
+import type { FlowTokens } from "../../verification-code/flow"
 import { AuthError } from "../lib/auth-error"
 import type { FetchJson } from "../lib/fetch-json"
 import { createFetchJson } from "../lib/fetch-json"
@@ -28,12 +29,8 @@ export interface AuthClientInternals {
   requireToken: () => Promise<string>
   sessionStore: SessionStore | undefined
   exchangeSession: (token: string) => Promise<TokenResult | null>
-  attempts: Partial<
-    Record<
-      "signIn" | "identity" | "emailChange" | "phoneChange",
-      { token: string; expiresAt: number; sessionId?: string }
-    >
-  >
+  /** Flow tokens held under bearer transport. */
+  flowTokens: FlowTokens
   log: LeveledLogger
   /** The current locale, which `setLocale` replaces at runtime. */
   locale: string | undefined
@@ -81,7 +78,7 @@ export function createAuthClientInternals(
         throw error
       }
     },
-    attempts: {},
+    flowTokens: {},
     log,
     locale: config.locale
   }

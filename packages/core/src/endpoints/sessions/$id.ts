@@ -1,79 +1,81 @@
 import { notFound } from "../../http/auth-api-error"
 import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
+import { selectOne } from "../../lib/select-one"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import type { CallerInput } from "../../session/authenticate"
-import { authenticateUser } from "../../session/authenticate"
 import { deleteSessions } from "../../session/delete-sessions"
-import type { AttemptInput } from "../../shared/attempt-cookie"
-import { readAttempt } from "../../shared/attempt-cookie"
-import { requireVerifiedIdentity } from "../../verification-code/identity"
+import {
+  clearFlowTokens,
+  FLOW_TOKEN_SCHEMA
+} from "../../verification-code/flow"
+import {
+  claimAction,
+  requireVerifiedAction
+} from "../../verification-code/identity"
 
-/** Input for revoking one of the caller's sessions. */
-export interface RevokeSessionInput extends CallerInput, AttemptInput {
-  /** The session's own id, from your `sessions` table. */
+/** Input for revoking one session. */
+export interface RevokeSessionInput extends CallerInput {
+  /** The session's id, from your `sessions` table. */
   id: string
+  sessionRevocationSessionToken?: string
 }
 
-/** How `DELETE /sessions/$id` appears in the OpenAPI document. */
+/** OpenAPI metadata for `DELETE /sessions/$id`. */
 export const revokeSessionDocs: EndpointDocs<RevokeSessionInput, "id"> = {
   description:
-    "Verify identity first with /user/verify. To sign this device out, call /sign-out instead: only that clears the cookie.",
+    "Confirms a revocation started with /sessions/revoke/start, once its identity is verified. One verified revocation revokes one session. To sign this device out, call /sign-out instead: only that clears the cookie.",
   tag: "User",
   auth: "bearer",
   params: { id: "The session's id, from your `sessions` table." },
   body: {
     type: "object",
-    properties: {
-      attempt: {
-        type: "string",
-        description:
-          "The token `/user/verify/send-code` returned. Browsers send it as a cookie instead."
-      }
-    }
+    properties: { sessionRevocationSessionToken: FLOW_TOKEN_SCHEMA }
   },
   responses: {
-    204: { description: "Revoked." },
-    401: "Unauthenticated",
+    204: { description: "Revoked.", setsCookie: "cleared" },
+    401: {
+      description:
+        "`invalidCode`: no live revocation for this session; `unauthenticated` when not signed in.",
+      schema: "AuthError"
+    },
     403: "VerificationRequired",
     404: "NotFound"
   }
 }
 
-/**
- * Revoke a session.
- *
- * Signing out one other device is the action a hijacker would use to keep
- * the owner out, so it needs a verified identity rather than a bearer token
- * alone. The device it names stops refreshing at once and its current access
- * token runs out within `jwt.ttl`.
- *
- * @throws {AuthApiError} `verificationRequired` without a live marker, and
- * `notFound` for a session that is not the caller's.
- */
+/** Revoke a session. */
 export const revokeSession = defineEndpoint({
   method: "DELETE",
   path: "/sessions/$id",
   parse: async ({ request, params }): Promise<RevokeSessionInput> => {
-    const body = await readBody<{ attempt?: string }>(request, ["attempt"])
+    const body = await readBody<{ sessionRevocationSessionToken?: string }>(
+      request,
+      ["sessionRevocationSessionToken"]
+    )
 
     return { ...body, id: params.id ?? "", headers: request.headers }
   },
   run: async (internals, input: RevokeSessionInput) => {
-    const { caller } = await authenticateUser(internals, input)
-
-    await requireVerifiedIdentity(
+    const { caller, flow } = await requireVerifiedAction(
       internals,
-      caller.sessionId,
-      readAttempt(input, "identity")
+      input,
+      "session_revocation"
     )
-
-    const [revoked] = await deleteSessions(internals, {
+    const target = {
       id: { eq: input.id },
       userId: { eq: caller.userId }
-    })
+    }
+    if (!(await selectOne(internals, "sessions", target))) throw notFound()
+
+    await claimAction(internals, flow.id)
+    const [revoked] = await deleteSessions(internals, target)
     if (!revoked) throw notFound()
 
-    return { data: undefined, status: 204 }
+    return {
+      data: undefined,
+      status: 204,
+      headers: clearFlowTokens(internals, ["sessionRevocationSessionToken"])
+    }
   }
 })

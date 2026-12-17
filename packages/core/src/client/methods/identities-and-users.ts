@@ -99,7 +99,7 @@ export async function switchUser(
       throw new Error("The account switch was superseded.")
     if (internals.tokenStore.generation() !== generation)
       throw new Error("The account switch was superseded.")
-    internals.attempts = {}
+    internals.flowTokens = {}
     internals.tokenStore.set(result.token)
     return reviveUser(result.user)
   }

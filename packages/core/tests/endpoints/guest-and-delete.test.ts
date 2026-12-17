@@ -2,8 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AuthUser } from "../../src/core/auth-database"
 import { createTestServer } from "../helpers/create-test-server"
 import {
-  mintToken,
+  signInAgain,
+  signInWithCode,
+  startVerifiedAction
+} from "../helpers/flows"
+import {
   readRefreshCookie,
+  readSetCookies,
   refreshCookieFor,
   refreshCookies,
   request,
@@ -198,7 +203,6 @@ describe("guest conversion", () => {
   it.each([
     { name: "different emails", second: { emailAddress: "grace@example.com" } },
     { name: "email and phone", second: { phoneNumber: "+15551234567" } },
-    { name: "the same email", second: { emailAddress: "ada@example.com" } },
     {
       name: "an upgrade and a merge",
       second: { emailAddress: "grace@example.com" },
@@ -232,21 +236,26 @@ describe("guest conversion", () => {
       : undefined
     const { refreshToken, user: guest, token } = await signInGuest(context)
     const cookies = refreshCookieFor(refreshToken)
-    const attempts: Array<{ attempt: string; code: string }> = []
+    const attempts: Array<{ signInSessionToken: string; code: string }> = []
     for (const identifier of [
       { emailAddress: "ada@example.com" },
       scenario.second
     ]) {
       const response = await context.auth.handler(
-        request("POST", "/api/auth/sign-in/send-code", { body: identifier })
+        request("POST", "/api/auth/sign-in/send-code", {
+          body: identifier,
+          headers: { "x-auth-transport": "bearer" }
+        })
       )
       expect(response.status).toBe(200)
-      const { attempt } = (await response.json()) as { attempt: string }
+      const { signInSessionToken } = (await response.json()) as {
+        signInSessionToken: string
+      }
       const code =
         "phoneNumber" in identifier
           ? required(smsCodes.at(-1), "sms code")
           : required(context.sentCodes.at(-1), "email code").code
-      attempts.push({ attempt, code })
+      attempts.push({ signInSessionToken, code })
     }
 
     let release = () => {}
@@ -284,12 +293,7 @@ describe("guest conversion", () => {
     const second = required(bodies[1], "second result")
     expect(first.user.emailAddress).toBe("ada@example.com")
     expect(second.user).toMatchObject(scenario.second)
-    const sameIdentifier = scenario.second.emailAddress === "ada@example.com"
-    if (sameIdentifier) {
-      expect(first.user.id).toBe(second.user.id)
-    } else {
-      expect(first.user.id).not.toBe(second.user.id)
-    }
+    expect(first.user.id).not.toBe(second.user.id)
     if (existingFirst) expect(first.user.id).toBe(existingFirst.id)
     if (existingSecond) expect(second.user.id).toBe(existingSecond.id)
     for (const [index, body] of bodies.entries()) {
@@ -311,12 +315,7 @@ describe("guest conversion", () => {
         })
       ).toMatchObject({ userId: body.user.id })
       const existing = index === 0 ? existingFirst : existingSecond
-      if (sameIdentifier) {
-        expect(body.user.plan).toBe(first.user.plan)
-        expect(body.user.plan).toMatch(/^request-[01]$/)
-      } else {
-        expect(body.user.plan).toBe(existing ? "existing" : `request-${index}`)
-      }
+      expect(body.user.plan).toBe(existing ? "existing" : `request-${index}`)
     }
     expect(context.db.sessions()).toHaveLength(2)
     expect(
@@ -325,9 +324,7 @@ describe("guest conversion", () => {
       })
     ).toBeNull()
     expect(context.sentNotifications).toHaveLength(
-      sameIdentifier
-        ? 1
-        : Number(Boolean(existingFirst)) + Number(Boolean(existingSecond))
+      Number(Boolean(existingFirst)) + Number(Boolean(existingSecond))
     )
     const storedGuest = required(
       await selectRow(context.db, "users", {
@@ -350,6 +347,66 @@ describe("guest conversion", () => {
       )
       expect(storedGuest.emailAddress).toBeNull()
     }
+  })
+
+  it("signs one of two concurrent sign-ups for the same email up, and tells the other it is taken", async () => {
+    const context = await createTestServer(guestOptions)
+    const { refreshToken, user: guest, token } = await signInGuest(context)
+    const attempts: Array<{ signInSessionToken: string; code: string }> = []
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await context.auth.handler(
+        request("POST", "/api/auth/sign-in/send-code", {
+          body: { emailAddress: "ada@example.com" },
+          headers: { "x-auth-transport": "bearer" }
+        })
+      )
+      attempts.push({
+        ...((await response.json()) as { signInSessionToken: string }),
+        code: required(context.sentCodes.at(-1), "email code").code
+      })
+    }
+
+    let release = () => {}
+    const ready = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let arrived = 0
+    const update = context.db.update.bind(context.db)
+    vi.spyOn(context.db, "update").mockImplementation(async (input) => {
+      if (input.table === "users" && input.where.id?.eq === guest.id) {
+        arrived += 1
+        if (arrived === 2) release()
+        await ready
+      }
+      return (await update(input)) as never
+    })
+    const responses = await Promise.all(
+      attempts.map((attempt) =>
+        context.auth.handler(
+          request("POST", "/api/auth/sign-in/code", {
+            cookies: refreshCookieFor(refreshToken),
+            token,
+            body: attempt
+          })
+        )
+      )
+    )
+
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      200, 409
+    ])
+    const refused = required(
+      responses.find((response) => response.status === 409),
+      "refused"
+    )
+    expect(((await refused.json()) as { code: string }).code).toBe("emailTaken")
+    expect(context.db.users()).toHaveLength(1)
+    expect(context.db.users()[0]).toMatchObject({
+      id: guest.id,
+      type: "user",
+      emailAddress: "ada@example.com"
+    })
+    expect(context.db.rows("verifications")).toEqual([])
   })
 
   it("upgrades the guest in place when the identifier is new, keeping every row they own", async () => {
@@ -548,217 +605,83 @@ describe("guest conversion", () => {
   })
 })
 
-describe("identity verification, revoking a device, deleting the account", () => {
-  const signIn = async (
-    context: Awaited<ReturnType<typeof createTestServer>>
-  ) => {
-    await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
-      })
-    )
-    const response = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: {
-          code: required(context.sentCodes.at(-1), "code").code
-        }
-      })
-    )
-
-    const { token } = (await response.json()) as { token: string }
-
-    return {
-      refreshToken: required(readRefreshCookie(response), "refresh").value,
-      token
-    }
-  }
-
+describe("revoking a device, deleting the account", () => {
   type Context = Awaited<ReturnType<typeof createTestServer>>
-  type Session = { refreshToken: string; token: string }
 
-  /** "Confirm it's you": send the identity code, then verify it. */
-  const verify = async (context: Context, session: Session) => {
-    const cookies = refreshCookieFor(session.refreshToken)
-    await context.auth.handler(
-      request("POST", "/api/auth/user/verify/send-code", {
-        cookies,
-        token: session.token
-      })
-    )
-    return context.auth.handler(
-      request("POST", "/api/auth/user/verify", {
-        cookies,
-        token: session.token,
-        body: { code: required(context.sentCodes.at(-1), "identity code").code }
-      })
-    )
-  }
+  const deleteAccount = (context: Context, token: string) =>
+    context.auth.handler(request("DELETE", "/api/auth/user", { token }))
 
-  const deleteAccount = (context: Context, session: Session) =>
+  const revoke = (context: Context, token: string, id: string) =>
     context.auth.handler(
-      request("DELETE", "/api/auth/user", {
-        cookies: refreshCookieFor(session.refreshToken),
-        token: session.token
-      })
+      request("DELETE", `/api/auth/sessions/${id}`, { token })
     )
 
-  const revoke = (context: Context, session: Session, id: string) =>
-    context.auth.handler(
-      request("DELETE", `/api/auth/sessions/${id}`, {
-        cookies: refreshCookieFor(session.refreshToken),
-        token: session.token
-      })
-    )
-
-  /** The session row a sign-in created, found by its token. */
-  const rowOf = async (context: Context, session: Session) =>
-    required(
-      await selectRow(context.db, "sessions", {
-        id: { eq: sessionIdOf(session.refreshToken) }
-      }),
-      "session row"
-    )
-
-  it("refuses to verify from a session revoked since its token was minted", async () => {
+  it("deletes the account and clears the cookies once its deletion is verified", async () => {
     const context = await createTestServer()
-    const session = await signIn(context)
-    const cookies = refreshCookieFor(session.refreshToken)
-    await context.auth.handler(
-      request("POST", "/api/auth/user/verify/send-code", {
-        cookies,
-        token: session.token
-      })
-    )
-    const code = required(context.sentCodes.at(-1), "identity code").code
-    await context.db.delete({
-      table: "sessions",
-      where: { id: { eq: sessionIdOf(session.refreshToken) } }
-    })
+    const { token } = await signInWithCode(context)
 
-    const response = await context.auth.handler(
-      request("POST", "/api/auth/user/verify", {
-        cookies,
-        token: session.token,
-        body: { code }
-      })
-    )
-
-    expect(response.status).toBe(401)
-    expect(((await response.json()) as { code: string }).code).toBe(
-      "unauthenticated"
-    )
-  })
-
-  it("deletes the account and clears the cookie once identity is verified", async () => {
-    const context = await createTestServer()
-    const session = await signIn(context)
-
-    expect((await verify(context, session)).status).toBe(204)
-    const response = await deleteAccount(context, session)
+    await startVerifiedAction(context, token, "/user/delete/start")
+    const response = await deleteAccount(context, token)
 
     expect(response.status).toBe(204)
     expect(context.db.users()).toHaveLength(0)
     expect(context.db.sessions()).toHaveLength(0)
+    expect(context.db.rows("verifications")).toEqual([])
     expect(
       required(readRefreshCookie(response), "cleared").attributes
     ).toContain("Max-Age=0")
+    expect(
+      readSetCookies(response).get("auth-ts.account-deletion")?.attributes
+    ).toContain("Max-Age=0")
   })
 
-  it("answers the challenge outright, never a 2xx and never a side effect", async () => {
+  it("refuses outright without a verified deletion, never a 2xx and never a side effect", async () => {
     const context = await createTestServer()
-    const session = await signIn(context)
+    const { token } = await signInWithCode(context)
     const before = context.sentCodes.length
 
-    const response = await deleteAccount(context, session)
+    const bare = await deleteAccount(context, token)
+    expect(bare.status).toBe(401)
+    expect(((await bare.json()) as { code: string }).code).toBe("invalidCode")
 
-    expect(response.status).toBe(403)
-    expect(((await response.json()) as { code: string }).code).toBe(
+    await context.auth.handler(
+      request("POST", "/api/auth/user/delete/start", { token })
+    )
+    const unverified = await deleteAccount(context, token)
+    expect(unverified.status).toBe(403)
+    expect(((await unverified.json()) as { code: string }).code).toBe(
       "verificationRequired"
     )
     expect(context.db.users()).toHaveLength(1)
     expect(context.sentCodes.length).toBe(before)
   })
 
-  it("takes a revoked session's codes and marker with it, and no one else's", async () => {
+  it("takes every session's flows under a global sign-out", async () => {
     const context = await createTestServer()
-    const first = await signIn(context)
-    const second = await signIn(context)
-    // The harness keeps the last attempt cookie; the revoker's must be it.
-    await verify(context, second)
-    await verify(context, first)
-    const kept = (await rowOf(context, first)).id
-    const gone = (await rowOf(context, second)).id
+    const first = await signInWithCode(context)
+    const second = await signInAgain(context, "ada@example.com")
+    const grace = await signInAgain(context, "grace@example.com")
+    for (const { token } of [first, second, grace]) {
+      await startVerifiedAction(context, token, "/user/update-email/start")
+    }
 
-    expect((await revoke(context, first, gone)).status).toBe(204)
-    expect(
-      await selectRows(context.db, "verifications", {
-        identifier: { eq: gone }
-      })
-    ).toEqual([])
-    expect(
-      await selectRows(context.db, "verifications", {
-        identifier: { eq: kept }
-      })
-    ).toHaveLength(1)
-  })
-
-  it("takes a signed-out session's codes with it, and every session's under global", async () => {
-    const context = await createTestServer()
-    const first = await signIn(context)
-    const second = await signIn(context)
-    await verify(context, first)
-    await verify(context, second)
-    const markers = () => selectRows(context.db, "verifications", {})
-    const signOut = (session: Session, scope: "local" | "global") =>
-      context.auth.handler(
-        request("POST", "/api/auth/sign-out", {
-          cookies: refreshCookieFor(session.refreshToken),
-          token: session.token,
-          body: { scope }
-        })
-      )
-
-    await signOut(first, "local")
-    expect((await markers()).map((row) => row.identifier)).toEqual([
-      (await rowOf(context, second)).id
-    ])
-
-    await signOut(second, "global")
-    expect(await markers()).toEqual([])
-  })
-
-  it("takes the user's codes and identity markers with them", async () => {
-    // Core deletes the children itself rather than requiring ON DELETE CASCADE,
-    // and a code left behind would sign the address's next owner into nothing.
-    const context = await createTestServer()
-    const session = await signIn(context)
-    await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+    const response = await context.auth.handler(
+      request("POST", "/api/auth/sign-out", {
+        cookies: refreshCookieFor(second.refreshToken),
+        token: second.token,
+        body: { scope: "global" }
       })
     )
-    await verify(context, session)
-    const { id } = await rowOf(context, session)
 
-    expect((await deleteAccount(context, session)).status).toBe(204)
-    for (const identifier of ["ada@example.com", id]) {
-      expect(
-        await selectRows(context.db, "verifications", {
-          identifier: { eq: identifier }
-        })
-      ).toEqual([])
-    }
+    expect(response.status).toBe(204)
+    expect(context.db.rows("verifications").map((flow) => flow.userId)).toEqual(
+      [grace.user.id]
+    )
   })
 
   it("takes every session of theirs, on every device, and nobody else's", async () => {
     const context = await createTestServer()
-    const session = await signIn(context)
-    const ada = required(
-      await selectRow(context.db, "users", {
-        emailAddress: { eq: "ada@example.com" }
-      }),
-      "ada"
-    )
+    const { token, user: ada } = await signInWithCode(context)
     const insertSession = (userId: string, secretHash: string) =>
       context.db.insert({
         table: "sessions",
@@ -777,8 +700,8 @@ describe("identity verification, revoking a device, deleting the account", () =>
     })
     await insertSession(grace.id, "grace-laptop")
 
-    await verify(context, session)
-    expect((await deleteAccount(context, session)).status).toBe(204)
+    await startVerifiedAction(context, token, "/user/delete/start")
+    expect((await deleteAccount(context, token)).status).toBe(204)
 
     expect(
       await selectRows(context.db, "sessions", { userId: { eq: ada.id } })
@@ -795,23 +718,27 @@ describe("identity verification, revoking a device, deleting the account", () =>
       const context = await createTestServer({
         session: { ttl: "1s", sliding: false }
       })
-      const { token } = await signIn(context)
+      const { token } = await signInWithCode(context)
 
       vi.advanceTimersByTime(2000)
       const response = await context.auth.handler(
-        request("DELETE", "/api/auth/user", { token })
+        request("POST", "/api/auth/user/delete/start", { token })
       )
 
       expect(response.status).toBe(401)
       expect(context.db.users()).toHaveLength(1)
+      expect(context.db.rows("verifications")).toEqual([])
     } finally {
       vi.useRealTimers()
     }
   })
 
-  it("sends nothing for a token whose session is already revoked", async () => {
+  it("starts and sends nothing for a token whose session is already revoked", async () => {
     const context = await createTestServer()
-    const { refreshToken, token } = await signIn(context)
+    const { refreshToken, token } = await signInWithCode(context)
+    await context.auth.handler(
+      request("POST", "/api/auth/user/delete/start", { token })
+    )
     await context.auth.handler(
       request("POST", "/api/auth/sign-out", {
         cookies: refreshCookieFor(refreshToken),
@@ -820,182 +747,51 @@ describe("identity verification, revoking a device, deleting the account", () =>
     )
     const before = context.sentCodes.length
 
-    const response = await context.auth.handler(
-      request("POST", "/api/auth/user/verify/send-code", { token })
-    )
-
-    expect(response.status).toBe(401)
+    for (const path of ["/user/delete/start", "/user/verify/send-code"]) {
+      const response = await context.auth.handler(
+        request("POST", `/api/auth${path}`, { token })
+      )
+      expect(response.status).toBe(401)
+    }
     expect(context.sentCodes.length).toBe(before)
+    expect(context.db.rows("verifications")).toEqual([])
   })
 
-  it("binds the verification to the session that asked for it", async () => {
-    // Two sessions of one user. A hijacked session elsewhere cannot borrow
-    // the owner's verification, and cannot spend a code the owner asked for.
+  it("revokes another of the user's sessions once its revocation is verified", async () => {
     const context = await createTestServer()
-    const owner = await signIn(context)
-    const other = await signIn(context)
+    const owner = await signInWithCode(context)
+    const other = await signInAgain(context, "ada@example.com")
+    const id = sessionIdOf(other.refreshToken)
 
+    expect((await revoke(context, owner.token, id)).status).toBe(401)
     await context.auth.handler(
-      request("POST", "/api/auth/user/verify/send-code", {
-        cookies: refreshCookieFor(owner.refreshToken),
+      request("POST", "/api/auth/sessions/revoke/start", {
         token: owner.token
       })
     )
-    const code = required(context.sentCodes.at(-1), "identity code").code
-    const elsewhere = await context.auth.handler(
-      request("POST", "/api/auth/user/verify", {
-        cookies: refreshCookieFor(other.refreshToken),
-        token: other.token,
-        body: { code }
-      })
-    )
-    expect(elsewhere.status).toBe(401)
-
-    await context.auth.handler(
-      request("POST", "/api/auth/user/verify", {
-        cookies: refreshCookieFor(owner.refreshToken),
-        token: owner.token,
-        body: { code }
-      })
-    )
-    expect((await deleteAccount(context, other)).status).toBe(403)
-    expect((await deleteAccount(context, owner)).status).toBe(204)
-  })
-
-  it("binds the verification to the browser that holds the attempt", async () => {
-    const context = await createTestServer()
-    const session = await signIn(context)
-    await verify(context, session)
-
-    const anotherBrowser = await context.auth.handler(
-      request("DELETE", "/api/auth/user", {
-        cookies: {
-          ...refreshCookieFor(session.refreshToken),
-          "auth-ts.attempt.identity": "a-different-browser"
-        },
-        token: session.token
-      })
-    )
-
-    expect(anotherBrowser.status).toBe(403)
-    expect(context.db.users()).toHaveLength(1)
-  })
-
-  it("keeps the verification for an hour and no longer", async () => {
-    vi.useFakeTimers()
-    try {
-      const context = await createTestServer({ session: { ttl: "10d" } })
-      const session = await signIn(context)
-      await verify(context, session)
-      const refreshed = async () => ({
-        ...session,
-        token: await mintToken(context.auth, session.refreshToken)
-      })
-
-      vi.advanceTimersByTime(59 * 60_000)
-      const other = required(
-        await context.db.insert({
-          table: "sessions",
-          values: {
-            userId: (await rowOf(context, session)).userId,
-            secretHash: "another-device",
-            createdAt: new Date(),
-            updatedAt: new Date()
-          }
-        }),
-        "session"
-      )
-      expect((await revoke(context, await refreshed(), other.id)).status).toBe(
-        204
-      )
-
-      vi.advanceTimersByTime(2 * 60_000)
-      expect((await deleteAccount(context, await refreshed())).status).toBe(403)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it("refuses a wrong code and leaves no verification behind", async () => {
-    const context = await createTestServer()
-    const session = await signIn(context)
-    await context.auth.handler(
-      request("POST", "/api/auth/user/verify/send-code", {
-        cookies: refreshCookieFor(session.refreshToken),
-        token: session.token
-      })
-    )
-
-    const wrong = await context.auth.handler(
-      request("POST", "/api/auth/user/verify", {
-        cookies: refreshCookieFor(session.refreshToken),
-        token: session.token,
-        body: { code: "??????" }
-      })
-    )
-
-    expect(wrong.status).toBe(401)
-    expect((await deleteAccount(context, session)).status).toBe(403)
-  })
-
-  it("refuses a sign-in code as an identity code", async () => {
-    const context = await createTestServer()
-    const session = await signIn(context)
-    await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
-      })
-    )
-    const signInCode = required(context.sentCodes.at(-1), "sign-in code")
-    expect(signInCode.purpose).toBe("signIn")
-
-    const response = await context.auth.handler(
-      request("POST", "/api/auth/user/verify", {
-        cookies: refreshCookieFor(session.refreshToken),
-        token: session.token,
-        body: { code: signInCode.code }
-      })
-    )
-
-    expect(response.status).toBe(401)
-    expect((await deleteAccount(context, session)).status).toBe(403)
-  })
-
-  it("revokes another of the user's sessions once verified", async () => {
-    const context = await createTestServer()
-    const owner = await signIn(context)
-    const other = await signIn(context)
-    const { id } = await rowOf(context, other)
-
-    expect((await revoke(context, owner, id)).status).toBe(403)
+    expect((await revoke(context, owner.token, id)).status).toBe(403)
     expect(context.db.sessions()).toHaveLength(2)
 
-    await verify(context, owner)
-    expect((await revoke(context, owner, id)).status).toBe(204)
+    await startVerifiedAction(context, owner.token, "/sessions/revoke/start")
+    const revoked = await revoke(context, owner.token, id)
+    expect(revoked.status).toBe(204)
+    expect(
+      readSetCookies(revoked).get("auth-ts.session-revocation")?.attributes
+    ).toContain("Max-Age=0")
     expect(context.db.sessions()).toHaveLength(1)
-    expect(
-      (
-        await context.auth.handler(
-          request("POST", "/api/auth/token", {
-            cookies: refreshCookieFor(other.refreshToken)
-          })
-        )
-      ).status
-    ).toBe(200)
-    expect(
-      await (
-        await context.auth.handler(
-          request("POST", "/api/auth/token", {
-            cookies: refreshCookieFor(other.refreshToken)
-          })
-        )
-      ).json()
-    ).toBeNull()
+    const refreshed = await context.auth.handler(
+      request("POST", "/api/auth/token", {
+        cookies: refreshCookieFor(other.refreshToken)
+      })
+    )
+    expect(refreshed.status).toBe(200)
+    expect(await refreshed.json()).toBeNull()
   })
 
-  it("404s on a session that is not the caller's", async () => {
+  it("404s on a session that is not the caller's, and keeps the revocation", async () => {
     const context = await createTestServer()
-    const ada = await signIn(context)
+    const ada = await signInWithCode(context)
+    const other = await signInAgain(context, "ada@example.com")
     const grace = await insertUser(context.db, {
       emailAddress: "grace@example.com"
     })
@@ -1011,61 +807,28 @@ describe("identity verification, revoking a device, deleting the account", () =>
       }),
       "session"
     )
-    await verify(context, ada)
+    await startVerifiedAction(context, ada.token, "/sessions/revoke/start")
 
-    expect((await revoke(context, ada, hers.id)).status).toBe(404)
-    expect(context.db.sessions()).toHaveLength(2)
+    expect((await revoke(context, ada.token, hers.id)).status).toBe(404)
+    expect(context.db.sessions()).toHaveLength(3)
+    expect(context.db.rows("verifications")).toHaveLength(1)
+    expect(
+      (await revoke(context, ada.token, sessionIdOf(other.refreshToken))).status
+    ).toBe(204)
   })
 
-  it("limits identity codes per user, apart from the address's sign-in sends", async () => {
-    const context = await createTestServer({
-      rateLimit: {
-        sends: { capacity: 1, refill: "30m" },
-        identitySends: { capacity: 2, refill: "1m" }
-      }
-    })
-    const session = await signIn(context)
-    // A stranger asking for sign-in codes to the address cannot block this.
-    const stranger = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
-      })
-    )
-    expect(stranger.status).toBe(429)
-    const before = context.sentCodes.length
-    const send = () =>
-      context.auth.handler(
-        request("POST", "/api/auth/user/verify/send-code", {
-          cookies: refreshCookieFor(session.refreshToken),
-          token: session.token
-        })
-      )
-
-    expect((await send()).status).toBe(200)
-    expect((await send()).status).toBe(200)
-    expect((await send()).status).toBe(429)
-    expect(context.sentCodes.length - before).toBe(2)
-  })
-
-  it("refuses to delete a guest who has no way to verify", async () => {
+  it("refuses a guest, who has no way to verify", async () => {
     const context = await createTestServer({ guest: true })
-    const { refreshToken, token } = await signInGuest(context)
+    const { token } = await signInGuest(context)
 
-    for (const [method, path] of [
-      ["DELETE", "/api/auth/user"],
-      ["POST", "/api/auth/user/verify/send-code"]
-    ] as const) {
-      const response = await context.auth.handler(
-        request(method, path, {
-          cookies: refreshCookieFor(refreshToken),
-          token
-        })
-      )
-
-      expect(response.status).toBe(409)
-      expect(((await response.json()) as { code: string }).code).toBe(
-        "guestCannotReceiveCode"
-      )
-    }
+    const started = await context.auth.handler(
+      request("POST", "/api/auth/user/delete/start", { token })
+    )
+    expect(started.status).toBe(409)
+    expect(((await started.json()) as { code: string }).code).toBe(
+      "guestCannotReceiveCode"
+    )
+    expect((await deleteAccount(context, token)).status).toBe(401)
+    expect(context.db.users()).toHaveLength(1)
   })
 })

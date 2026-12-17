@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest"
 import type { MemoryDatabase } from "../../src/lib/memory-database"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
 import { required } from "../helpers/required"
+import { insertFlow } from "../helpers/rows"
 
 let db: MemoryDatabase
 
@@ -40,18 +41,7 @@ const bucket = (key: string) =>
     }
   })
 
-const code = (identifier: string) =>
-  db.insert({
-    table: "verifications",
-    values: {
-      identifier,
-      codeHash: `code-${Math.random()}`,
-      attemptHash: `attempt-${Math.random()}`,
-      purpose: "signIn",
-      createdAt: new Date(),
-      updatedAt: new Date()
-    }
-  })
+const code = (emailAddress: string) => insertFlow(db, { emailAddress })
 
 const read = <T extends "users" | "sessions" | "verifications" | "rateLimits">(
   table: T,
@@ -172,37 +162,25 @@ describe("select", () => {
     const identifier = "ada@example.com"
     const older = new Date("2026-01-01T00:00:00Z")
     const newer = new Date("2026-06-01T00:00:00Z")
-    await db.insert({
-      table: "verifications",
-      values: {
-        identifier,
-        codeHash: "old",
-        attemptHash: "old",
-        purpose: "signIn",
-        createdAt: older,
-        updatedAt: new Date()
-      }
+    await insertFlow(db, {
+      emailAddress: identifier,
+      emailCodeHash: "old",
+      createdAt: older
     })
-    await db.insert({
-      table: "verifications",
-      values: {
-        identifier,
-        codeHash: "new",
-        attemptHash: "new",
-        purpose: "signIn",
-        createdAt: newer,
-        updatedAt: new Date()
-      }
+    await insertFlow(db, {
+      emailAddress: identifier,
+      emailCodeHash: "new",
+      createdAt: newer
     })
 
     const [newest] = await db.select({
       table: "verifications",
-      where: { identifier: { eq: identifier } },
+      where: { emailAddress: { eq: identifier } },
       limit: 1,
       orderBy: { createdAt: "desc" }
     })
 
-    expect(newest?.codeHash).toBe("new")
+    expect(newest?.emailCodeHash).toBe("new")
   })
 
   it("hands back copies, so a caller cannot edit the table by mutating a row", async () => {
@@ -287,7 +265,7 @@ describe("delete", () => {
 
     const removed = await db.delete({
       table: "verifications",
-      where: { identifier: { eq: "ada@example.com" } }
+      where: { emailAddress: { eq: "ada@example.com" } }
     })
 
     expect(removed).toHaveLength(2)

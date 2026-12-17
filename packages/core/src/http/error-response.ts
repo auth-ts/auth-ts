@@ -2,12 +2,14 @@
 export const ERROR_STATUS = {
   /** A rate-limit bucket ran out of tokens. */
   rateLimited: 429,
-  /** Expired, already used, for another purpose, or requested by another client. */
+  /** The flow token is missing or spent. */
   invalidCode: 401,
   /** The code is live and this client's, but not the one that was sent. */
   incorrectCode: 401,
-  /** Confirm identity with `sendIdentityCode` and `verifyIdentity`, then retry. */
+  /** The action's identity check has not passed. */
   verificationRequired: 403,
+  /** The step does not fit the flow. */
+  conflict: 409,
   /** No session, or a session that no longer resolves. */
   unauthenticated: 401,
   /** That provider identity is already linked to a different user. */

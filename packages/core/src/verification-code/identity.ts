@@ -1,79 +1,115 @@
 import type { AuthInternals } from "../core/auth-internals"
 import { AuthApiError } from "../http/auth-api-error"
-import { sha256Hex } from "../lib/hash"
-import { parseDuration } from "../lib/parse-duration"
-import { selectOne } from "../lib/select-one"
-import { matchVerificationCode } from "./consume-verification-code"
-import { liveCode } from "./send-verification-code"
+import type { CallerInput } from "../session/authenticate"
+import { authenticateUser } from "../session/authenticate"
+import type { FlowTokens } from "./flow"
+import {
+  clearFlowTokens,
+  createFlow,
+  issueFlowTokens,
+  readFlowToken,
+  validateFlowToken
+} from "./flow"
+import { accountIdentifier } from "./resolve-code-identifier"
 
-/** How long a verified identity lets its session act without asking again. */
-export const IDENTITY_TTL = "1h"
+/** Each verified action's token field. */
+export const ACTION_TOKEN_FIELDS = {
+  email_address_update: "emailAddressUpdateSessionToken",
+  phone_number_update: "phoneNumberUpdateSessionToken",
+  account_deletion: "accountDeletionSessionToken",
+  session_revocation: "sessionRevocationSessionToken"
+} as const
 
-/** What a spent identity code's `codeHash` becomes. Never a scrypt string, so no code matches it. */
-const VERIFIED = "verified"
+/** An action that needs an identity check. */
+export type VerifiedAction = keyof typeof ACTION_TOKEN_FIELDS
 
-/** What verifying an identity code needs to know. */
-export interface VerifyIdentityCodeInput {
-  sessionId: string
-  /** Whose guess budget this spends. */
-  userId: string
-  code: string
-  attempt: string | null
+/** What every action step is called with. */
+export type ActionInput = CallerInput & FlowTokens
+
+/** Starts an action and its identity check. */
+export async function startAction(
+  internals: AuthInternals,
+  input: CallerInput,
+  verifyingAction: VerifiedAction
+) {
+  const { caller, user } = await authenticateUser(internals, input)
+  if (!accountIdentifier(user)) throw new AuthApiError("guestCannotReceiveCode")
+
+  const owner = {
+    userId: caller.userId,
+    sessionId: caller.sessionId,
+    verifyingAction
+  }
+  const action = await createFlow(internals, owner)
+  const identity = await createFlow(internals, {
+    ...owner,
+    verifyingActionId: action.flow.id
+  })
+  internals.log.info("action started", { verifyingAction })
+
+  return issueFlowTokens(internals, input.headers, {
+    [ACTION_TOKEN_FIELDS[verifyingAction]]: action.token,
+    identityVerificationSessionToken: identity.token
+  })
 }
 
-/**
- * Checks an identity code and keeps its row as the marker, for an hour.
- *
- * The row is re-filed rather than deleted: its identifier is the session that
- * asked, its attempt hash is the browser that holds the cookie, so the marker
- * is bound to both without a table of its own. Overwriting `codeHash` is what
- * makes the code single-use — nothing matches `"verified"`.
- *
- * @throws {AuthApiError} `rateLimited` past the guess budget, `incorrectCode` for a wrong code, `invalidCode` on any other failure.
- */
-export async function markIdentityVerified(
+/** The caller's action, once identity is verified. */
+export async function requireVerifiedAction(
   internals: AuthInternals,
-  input: VerifyIdentityCodeInput
+  input: ActionInput,
+  verifyingAction: VerifiedAction
 ) {
-  const stored = await matchVerificationCode(internals, {
-    identifier: input.sessionId,
-    code: input.code,
-    purpose: "identity",
-    attempt: input.attempt,
-    guessKey: input.userId
-  })
+  const { caller, user } = await authenticateUser(internals, input)
+  const flow = await validateFlowToken(
+    internals,
+    readFlowToken(input, ACTION_TOKEN_FIELDS[verifyingAction]),
+    [verifyingAction]
+  )
+  if (flow.sessionId !== caller.sessionId) throw new AuthApiError("invalidCode")
+  if (!flow.identityVerified) throw new AuthApiError("verificationRequired")
 
-  const [marked] = await internals.db.update({
+  return { caller, user, flow }
+}
+
+/** Deletes an action and its identity checks. */
+export async function deleteAction(internals: AuthInternals, actionId: string) {
+  const [deleted] = await internals.db.delete({
     table: "verifications",
-    where: { id: { eq: stored.id }, ...liveCode() },
-    values: { codeHash: VERIFIED, updatedAt: new Date() }
+    where: { id: { eq: actionId } }
   })
-  if (!marked) throw new AuthApiError("invalidCode")
+  if (!deleted) throw new AuthApiError("invalidCode")
+
+  await internals.db.delete({
+    table: "verifications",
+    where: { verifyingActionId: { eq: actionId } }
+  })
 }
 
-/**
- * Refuses unless this session, in this browser, verified its identity within the hour.
- *
- * There is no "signed in recently enough" alternative. A hijacked session is
- * exactly the one that is recent; what it cannot produce is a code from the
- * owner's inbox.
- *
- * @throws {AuthApiError} `verificationRequired` when there is no live marker.
- */
-export async function requireVerifiedIdentity(
-  internals: AuthInternals,
-  sessionId: string,
-  attempt: string | null
-) {
-  if (!attempt) throw new AuthApiError("verificationRequired")
-
-  const marker = await selectOne(internals, "verifications", {
-    identifier: { eq: sessionId },
-    purpose: { eq: "identity" },
-    attemptHash: { eq: await sha256Hex(attempt) },
-    updatedAt: { gt: new Date(Date.now() - parseDuration(IDENTITY_TTL)) }
+/** Spends a verified action, once. */
+export async function claimAction(internals: AuthInternals, actionId: string) {
+  const [claimed] = await internals.db.delete({
+    table: "verifications",
+    where: { id: { eq: actionId }, identityVerified: { eq: true } }
   })
-  if (marker?.codeHash !== VERIFIED) {
-    throw new AuthApiError("verificationRequired")
+  if (!claimed) throw new AuthApiError("invalidCode")
+}
+
+/** Cancels a verified action. */
+export async function cancelAction(
+  internals: AuthInternals,
+  input: ActionInput,
+  verifyingAction: VerifiedAction
+) {
+  const { flow } = await requireVerifiedAction(
+    internals,
+    input,
+    verifyingAction
+  )
+  await deleteAction(internals, flow.id)
+
+  return {
+    data: undefined,
+    status: 204,
+    headers: clearFlowTokens(internals, [ACTION_TOKEN_FIELDS[verifyingAction]])
   }
 }

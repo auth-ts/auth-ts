@@ -109,7 +109,7 @@ describe("timestamps on the wire", () => {
 describe("sendSignInCode", () => {
   it("passes the identifier through and reports a rate limit with its countdown", async () => {
     server.on("POST", "/api/auth/sign-in/send-code", {
-      body: { sent: true, attempt: "attempt-1" }
+      body: {}
     })
     server.on("POST", "/api/auth/sign-in/send-code", {
       status: 429,
@@ -266,7 +266,7 @@ describe("signOut", () => {
 })
 
 describe("deleteUser", () => {
-  it("reports the verification challenge as a value, not an error", async () => {
+  it("throws the verification challenge, like every other refusal", async () => {
     server.on("DELETE", "/api/auth/user", {
       status: 403,
       body: {
@@ -276,112 +276,140 @@ describe("deleteUser", () => {
     })
     const client = await signedIn()
 
-    expect(await client.deleteUser()).toEqual({
-      status: "verificationRequired"
+    await expect(client.deleteUser()).rejects.toMatchObject({
+      code: "verificationRequired",
+      status: 403
     })
+    expect(await client.getToken()).not.toBeNull()
   })
 
-  it("clears everything once the account is gone", async () => {
+  it("starts, then clears everything once the account is gone", async () => {
+    server.on("POST", "/api/auth/user/delete/start", { body: {} })
     server.on("DELETE", "/api/auth/user", { status: 204 })
+    server.on("POST", "/api/auth/token", { body: null })
     const client = await signedIn()
 
-    expect(await client.deleteUser()).toEqual({ status: "deleted" })
+    await client.startUserDeletion()
+    expect(await client.deleteUser()).toBeUndefined()
+
+    expect(await client.getToken()).toBeNull()
+  })
+
+  it("cancels through its own route", async () => {
+    server.on("POST", "/api/auth/user/delete/cancel", { status: 204 })
+    const client = await signedIn()
+
+    await client.cancelUserDeletion()
+
+    expect(server.requests.at(-1)?.path).toBe("/api/auth/user/delete/cancel")
   })
 })
 
-describe("sendEmailUpdateCode and verifyEmailUpdate", () => {
-  it("reports the challenge on both as a value, not an error", async () => {
-    const challenge = {
+describe("the email and phone updates", () => {
+  it("walks the email update one route per step", async () => {
+    server.on("POST", "/api/auth/user/update-email/start", { body: {} })
+    server.on("POST", "/api/auth/user/update-email/set-new-email-address", {
+      status: 204
+    })
+    server.on("POST", "/api/auth/user/update-email/send-code", { status: 204 })
+    server.on("POST", "/api/auth/user/update-email/verify", {
+      body: { ...user, emailAddress: "ada@lovelace.example" }
+    })
+    server.on("POST", "/api/auth/user/update-email/cancel", { status: 204 })
+    const client = await signedIn()
+
+    await client.startEmailUpdate()
+    await client.setNewEmailAddress({
+      newEmailAddress: "ada@lovelace.example"
+    })
+    expect(server.requests.at(-1)?.body).toEqual({
+      newEmailAddress: "ada@lovelace.example"
+    })
+    await client.sendEmailUpdateCode()
+    const changed = await client.verifyEmailUpdate({ code: "ABCD2345" })
+    expect(changed.emailAddress).toBe("ada@lovelace.example")
+    expect(server.requests.at(-1)?.body).toEqual({ code: "ABCD2345" })
+    await client.cancelEmailUpdate()
+    expect(server.requests.at(-1)?.path).toBe(
+      "/api/auth/user/update-email/cancel"
+    )
+  })
+
+  it("routes the phone update the same way", async () => {
+    server.on("POST", "/api/auth/user/update-phone/start", { body: {} })
+    server.on("POST", "/api/auth/user/update-phone/set-new-phone-number", {
+      status: 204
+    })
+    server.on("POST", "/api/auth/user/update-phone/send-code", { status: 204 })
+    server.on("POST", "/api/auth/user/update-phone/verify", {
+      body: { ...user, phoneNumber: "+15550100" }
+    })
+    server.on("POST", "/api/auth/user/update-phone/cancel", { status: 204 })
+    const client = await signedIn()
+
+    await client.startPhoneUpdate()
+    await client.setNewPhoneNumber({ newPhoneNumber: "+15550100" })
+    expect(server.requests.at(-1)?.body).toEqual({
+      newPhoneNumber: "+15550100"
+    })
+    await client.sendPhoneUpdateCode()
+    const changed = await client.verifyPhoneUpdate({ code: "ABCD2345" })
+    expect(changed.phoneNumber).toBe("+15550100")
+    await client.cancelPhoneUpdate()
+    expect(server.requests.at(-1)?.path).toBe(
+      "/api/auth/user/update-phone/cancel"
+    )
+  })
+
+  it("throws the challenge and a taken address alike", async () => {
+    server.on("POST", "/api/auth/user/update-email/set-new-email-address", {
       status: 403,
       body: {
         code: "verificationRequired",
         message: "Confirm it's you to continue."
       }
-    }
-    server.on("POST", "/api/auth/user/update-email/send-code", challenge)
-    server.on("POST", "/api/auth/user/update-email/verify", challenge)
-    const client = await signedIn()
-
-    expect(
-      await client.sendEmailUpdateCode({ emailAddress: "ada@lovelace.example" })
-    ).toEqual({ status: "verificationRequired" })
-    expect(
-      await client.verifyEmailUpdate({
-        code: "ABCDEF"
-      })
-    ).toEqual({ status: "verificationRequired" })
-  })
-
-  it("carries the attempt out of the send and the user out of the verify", async () => {
-    server.on("POST", "/api/auth/user/update-email/send-code", {
-      body: { sent: true, attempt: "attempt-2" }
     })
-    server.on("POST", "/api/auth/user/update-email/verify", {
-      body: { ...user, emailAddress: "ada@lovelace.example" }
-    })
-    const client = await signedIn()
-
-    expect(
-      await client.sendEmailUpdateCode({ emailAddress: "ada@lovelace.example" })
-    ).toEqual({ status: "sent", attempt: "attempt-2" })
-    const changed = await client.verifyEmailUpdate({
-      code: "ABCDEF"
-    })
-    expect(changed.status).toBe("updated")
-    expect(changed.status === "updated" && changed.user.emailAddress).toBe(
-      "ada@lovelace.example"
-    )
-    expect(server.requests.at(-1)?.body).toEqual({ code: "ABCDEF" })
-  })
-
-  it("routes the phone pair the same way", async () => {
-    server.on("POST", "/api/auth/user/update-phone/send-code", {
-      body: { sent: true, attempt: "attempt-3" }
-    })
-    server.on("POST", "/api/auth/user/update-phone/verify", {
-      body: { ...user, phoneNumber: "+15550100" }
-    })
-    const client = await signedIn()
-
-    expect(
-      await client.sendPhoneUpdateCode({ phoneNumber: "+15550100" })
-    ).toEqual({ status: "sent", attempt: "attempt-3" })
-    const changed = await client.verifyPhoneUpdate({
-      code: "ABCDEF"
-    })
-    expect(changed.status === "updated" && changed.user.phoneNumber).toBe(
-      "+15550100"
-    )
-  })
-
-  it("still throws for a taken address", async () => {
-    server.on("POST", "/api/auth/user/update-email/send-code", {
+    server.on("POST", "/api/auth/user/update-email/set-new-email-address", {
       status: 409,
       body: { code: "emailTaken", message: "Taken." }
     })
     const client = await signedIn()
+    const set = () =>
+      client.setNewEmailAddress({ newEmailAddress: "grace@example.com" })
 
-    await expect(
-      client.sendEmailUpdateCode({ emailAddress: "grace@example.com" })
-    ).rejects.toMatchObject({ code: "emailTaken" })
+    await expect(set()).rejects.toMatchObject({ code: "verificationRequired" })
+    await expect(set()).rejects.toMatchObject({ code: "emailTaken" })
   })
 })
 
-describe("verifyIdentity and revokeSession", () => {
-  it("sends and verifies an identity code", async () => {
-    server.on("POST", "/api/auth/user/verify/send-code", {
-      body: { sent: true, attempt: "attempt-1" }
+describe("the identity check and revokeSession", () => {
+  it("sends, revokes, verifies and cancels through the cookie, with no token in the body", async () => {
+    server.on("POST", "/api/auth/user/verify/send-code", { status: 204 })
+    server.on("POST", "/api/auth/user/verify/revoke-code", { status: 204 })
+    server.on("POST", "/api/auth/user/verify", {
+      body: { verifyingAction: "account_deletion" }
     })
-    server.on("POST", "/api/auth/user/verify", { status: 204 })
+    server.on("POST", "/api/auth/user/verify/cancel", {
+      body: { verifyingAction: "account_deletion" }
+    })
     const client = await signedIn()
 
-    expect(await client.sendIdentityCode()).toEqual({ attempt: "attempt-1" })
+    await client.sendIdentityCode()
     expect(server.requests.at(-1)).toMatchObject({
-      body: undefined,
+      body: {},
       contentType: "application/json"
     })
-    await client.verifyIdentity({ code: "ABCDEF" })
-    expect(server.requests.at(-1)?.body).toEqual({ code: "ABCDEF" })
+    await client.revokeIdentityCode()
+    expect(server.requests.at(-1)?.path).toBe(
+      "/api/auth/user/verify/revoke-code"
+    )
+    expect(await client.verifyIdentity({ code: "ABCD2345" })).toEqual({
+      verifyingAction: "account_deletion"
+    })
+    expect(server.requests.at(-1)?.body).toEqual({ code: "ABCD2345" })
+    expect(await client.cancelIdentityVerification()).toEqual({
+      verifyingAction: "account_deletion"
+    })
   })
 
   it("still throws for a wrong code, without refreshing the token", async () => {
@@ -394,14 +422,16 @@ describe("verifyIdentity and revokeSession", () => {
     // Not retried: a wrong code is a verdict on the request, not on the
     // credential, so the call is sent once and no token is refreshed.
     await expect(
-      client.verifyIdentity({ code: "000000" })
+      client.verifyIdentity({ code: "00000000" })
     ).rejects.toMatchObject({ code: "invalidCode" })
     expect(
       server.requests.filter((entry) => entry.path === "/api/auth/token")
     ).toHaveLength(0)
   })
 
-  it("reports the challenge on revoke as a value, then revokes", async () => {
+  it("starts, cancels and confirms a revocation", async () => {
+    server.on("POST", "/api/auth/sessions/revoke/start", { body: {} })
+    server.on("POST", "/api/auth/sessions/revoke/cancel", { status: 204 })
     server.on("DELETE", "/api/auth/sessions/session-2", {
       status: 403,
       body: {
@@ -412,12 +442,178 @@ describe("verifyIdentity and revokeSession", () => {
     server.on("DELETE", "/api/auth/sessions/session-2", { status: 204 })
     const client = await signedIn()
 
-    expect(await client.revokeSession({ id: "session-2" })).toEqual({
-      status: "verificationRequired"
+    await client.startSessionRevocation()
+    await client.cancelSessionRevocation()
+    await expect(
+      client.revokeSession({ id: "session-2" })
+    ).rejects.toMatchObject({ code: "verificationRequired" })
+    expect(await client.revokeSession({ id: "session-2" })).toBeUndefined()
+  })
+})
+
+describe("flow tokens under bearer transport", () => {
+  const baseURL = "https://auth.example.com"
+  const memory = () => {
+    const items = new Map<string, string>()
+    return {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => void items.set(key, value),
+      removeItem: (key: string) => void items.delete(key)
+    }
+  }
+
+  /** A signed-in client storing its own session. */
+  const nativeClient = async () => {
+    const session = {
+      body: {
+        user,
+        sessionToken: `session-1.${btoa("s".repeat(32))}`,
+        multiUser: false
+      },
+      token: fakeAccessToken()
+    }
+    server.on("POST", "/api/auth/sign-in/code", session)
+    const client = createAuthClient({ baseURL, sessionStorage: memory() })
+    await client.signInWithCode({ code: "ABCD2345" })
+
+    return client
+  }
+
+  it("holds the sign-in token in memory and sends it with the code", async () => {
+    server.on("POST", "/api/auth/sign-in/send-code", {
+      body: { signInSessionToken: "flow.one" }
     })
-    expect(await client.revokeSession({ id: "session-2" })).toEqual({
-      status: "revoked"
+    server.on("POST", "/api/auth/sign-in/code", {
+      body: {
+        user,
+        sessionToken: `session-1.${btoa("s".repeat(32))}`,
+        multiUser: false
+      },
+      token: fakeAccessToken()
     })
+    const storage = memory()
+    const client = createAuthClient({ baseURL, sessionStorage: storage })
+
+    expect(
+      await client.sendSignInCode({ emailAddress: "ada@example.com" })
+    ).toBeUndefined()
+    await client.signInWithCode({ code: "ABCD2345" })
+
+    expect(server.requests.at(-1)?.body).toEqual({
+      code: "ABCD2345",
+      signInSessionToken: "flow.one"
+    })
+  })
+
+  it("sends the cancel with the sign-in token, then forgets it", async () => {
+    server.on("POST", "/api/auth/sign-in/send-code", {
+      body: { signInSessionToken: "flow.one" }
+    })
+    server.on("POST", "/api/auth/sign-in/cancel", { status: 204 })
+    server.on("POST", "/api/auth/sign-in/cancel", { status: 204 })
+    const client = createAuthClient({ baseURL, sessionStorage: memory() })
+
+    await client.sendSignInCode({ emailAddress: "ada@example.com" })
+    await client.cancelSignIn()
+    expect(server.requests.at(-1)?.body).toEqual({
+      signInSessionToken: "flow.one"
+    })
+
+    await client.cancelSignIn()
+    expect(server.requests.at(-1)?.body).toEqual({})
+  })
+
+  it("sends each step the token of its own flow", async () => {
+    server.on("POST", "/api/auth/user/update-email/start", {
+      body: {
+        emailAddressUpdateSessionToken: "update.one",
+        identityVerificationSessionToken: "identity.one"
+      }
+    })
+    server.on("POST", "/api/auth/user/verify/send-code", { status: 204 })
+    server.on("POST", "/api/auth/user/verify", {
+      body: { verifyingAction: "email_address_update" }
+    })
+    server.on("POST", "/api/auth/user/verify/send-code", { status: 204 })
+    server.on("POST", "/api/auth/user/update-email/set-new-email-address", {
+      status: 204
+    })
+    server.on("POST", "/api/auth/user/update-email/verify", { body: user })
+    server.on("POST", "/api/auth/user/update-email/send-code", { status: 204 })
+    const client = await nativeClient()
+
+    await client.startEmailUpdate()
+    await client.sendIdentityCode()
+    expect(server.requests.at(-1)?.body).toEqual({
+      identityVerificationSessionToken: "identity.one"
+    })
+    await client.verifyIdentity({ code: "ABCD2345" })
+    expect(server.requests.at(-1)?.body).toEqual({
+      code: "ABCD2345",
+      identityVerificationSessionToken: "identity.one"
+    })
+    await client.sendIdentityCode()
+    expect(server.requests.at(-1)?.body).toEqual({})
+
+    await client.setNewEmailAddress({ newEmailAddress: "new@example.com" })
+    expect(server.requests.at(-1)?.body).toEqual({
+      newEmailAddress: "new@example.com",
+      emailAddressUpdateSessionToken: "update.one"
+    })
+    await client.verifyEmailUpdate({ code: "ABCD2345" })
+    expect(server.requests.at(-1)?.body).toEqual({
+      code: "ABCD2345",
+      emailAddressUpdateSessionToken: "update.one"
+    })
+    await client.sendEmailUpdateCode()
+    expect(server.requests.at(-1)?.body).toEqual({})
+  })
+
+  it("sends the deletion and revocation tokens with their DELETE", async () => {
+    server.on("POST", "/api/auth/sessions/revoke/start", {
+      body: {
+        sessionRevocationSessionToken: "revoke.one",
+        identityVerificationSessionToken: "identity.one"
+      }
+    })
+    server.on("DELETE", "/api/auth/sessions/session-2", { status: 204 })
+    server.on("POST", "/api/auth/user/delete/start", {
+      body: {
+        accountDeletionSessionToken: "delete.one",
+        identityVerificationSessionToken: "identity.two"
+      }
+    })
+    server.on("DELETE", "/api/auth/user", { status: 204 })
+    const client = await nativeClient()
+
+    await client.startSessionRevocation()
+    await client.revokeSession({ id: "session-2" })
+    expect(server.requests.at(-1)?.body).toEqual({
+      sessionRevocationSessionToken: "revoke.one"
+    })
+
+    await client.startUserDeletion()
+    await client.deleteUser()
+    expect(server.requests.at(-1)?.body).toEqual({
+      accountDeletionSessionToken: "delete.one"
+    })
+  })
+
+  it("forgets every flow token on a new sign-in", async () => {
+    server.on("POST", "/api/auth/user/delete/start", {
+      body: {
+        accountDeletionSessionToken: "delete.one",
+        identityVerificationSessionToken: "identity.one"
+      }
+    })
+    server.on("DELETE", "/api/auth/user", { status: 204 })
+    const client = await nativeClient()
+    await client.startUserDeletion()
+
+    await client.signInWithCode({ code: "ABCD2345" })
+    await client.deleteUser()
+
+    expect(server.requests.at(-1)?.body).toEqual({})
   })
 })
 
@@ -555,7 +751,7 @@ describe("connected accounts", () => {
 describe("locale", () => {
   it("sends Accept-Language and updates it at runtime", async () => {
     server.on("POST", "/api/auth/sign-in/send-code", {
-      body: { sent: true, attempt: "attempt-1" }
+      body: {}
     })
     const client = createAuthClient({ locale: "de" })
 
@@ -571,7 +767,7 @@ describe("locale", () => {
 describe("baseURL", () => {
   it("targets a different origin when configured", async () => {
     server.on("POST", "/api/auth/sign-in/send-code", {
-      body: { sent: true, attempt: "attempt-1" }
+      body: {}
     })
 
     await createAuthClient({

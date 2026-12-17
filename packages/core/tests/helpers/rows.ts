@@ -3,6 +3,7 @@ import type {
   AuthRow,
   AuthTable,
   AuthUser,
+  AuthVerification,
   AuthWhere
 } from "../../src/core/auth-database"
 import type { MemoryDatabase } from "../../src/lib/memory-database"
@@ -29,6 +30,41 @@ export async function insertUser(
   })
 
   return required(user, "inserted user")
+}
+
+/** Seeds a flow row, every column filled. */
+export async function insertFlow(
+  db: MemoryDatabase,
+  fields: Partial<AuthVerification> = {}
+): Promise<AuthVerification> {
+  const flow = await db.insert({
+    table: "verifications",
+    values: {
+      secretHash: "secret-hash",
+      createdAt: new Date(),
+      userId: null,
+      sessionId: null,
+      emailCodeHash: null,
+      emailCodeSalt: null,
+      identityVerified: false,
+      verifyingAction: "signup",
+      verifyingActionId: null,
+      emailAddress: null,
+      emailAddressVerified: false,
+      challenge: null,
+      passkeyVerificationChallenge: null,
+      passkeyWebauthnCredentialId: null,
+      passkeyCosePublicKey: null,
+      passkeyWebauthnAuthenticatorId: null,
+      passkeyId: null,
+      phoneNumber: null,
+      phoneCodeHash: null,
+      phoneCodeSalt: null,
+      ...fields
+    }
+  })
+
+  return required(flow, "inserted flow")
 }
 
 /** Reads matching rows, unbounded enough for a test and ordered by insertion. */
