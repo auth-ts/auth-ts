@@ -5,8 +5,10 @@ import type { AuthOptions } from "../../src/core/auth-options"
 import { hashCode } from "../../src/lib/hash"
 import type { MemoryDatabase } from "../../src/lib/memory-database"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
+import { createTestInternals } from "../helpers/create-test-internals"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
+import { signInWithCode, startVerifiedAction } from "../helpers/flows"
 import { generateTestKeys } from "../helpers/generate-test-keys"
 import { readRefreshCookie, request } from "../helpers/request"
 import { required } from "../helpers/required"
@@ -98,20 +100,49 @@ async function verifyWithPassword(
   return post(server, "/user/verify/password", { password }, { token })
 }
 
-/** A store whose writes can fail. */
+/** A store whose writes can fail, quoting their parameters. */
 function failing(table: "users") {
   const db = createMemoryDatabase()
-  const state = { down: false }
-  const fail = () => Promise.reject(new Error("the database is down"))
+  const state = { down: false, secrets: [] as string[] }
+  const fail = (input: { values: object; where?: object }) => {
+    const parameters = JSON.stringify([input.values, input.where])
+    state.secrets.push(...(parameters.match(/(\d\d\$)?[0-9a-f]{64}/g) ?? []))
+
+    return Promise.reject(
+      new Error(`the database is down: ${parameters}`, {
+        cause: new Error(`the driver said: ${parameters}`)
+      })
+    )
+  }
   const database: MemoryDatabase = {
     ...db,
     insert: (input) =>
-      state.down && input.table === table ? fail() : db.insert(input),
+      state.down && input.table === table ? fail(input) : db.insert(input),
     update: (input) =>
-      state.down && input.table === table ? fail() : db.update(input)
+      state.down && input.table === table ? fail(input) : db.update(input)
   }
 
   return { database, state }
+}
+
+async function startBearerSignup(server: TestServer, emailAddress = EMAIL) {
+  const sent = await post(
+    server,
+    "/sign-in/send-code",
+    { emailAddress },
+    { headers: BEARER }
+  )
+  const { signInSessionToken } = (await sent.json()) as {
+    signInSessionToken: string
+  }
+  await post(
+    server,
+    "/sign-in/code",
+    { code: lastCode(server), signInSessionToken },
+    { headers: BEARER }
+  )
+
+  return signInSessionToken
 }
 
 describe("password sign-up", () => {
@@ -234,6 +265,43 @@ describe("password sign-up", () => {
       )
     ).toEqual([409, "emailTaken"])
     expect(stored(server).passwordHash).toBeUndefined()
+  })
+
+  it("ends a verified sign-up whose address was taken, without hashing", async () => {
+    const verifyPasswordStrength = vi.fn(() => true)
+    const server = await passwords({ password: { verifyPasswordStrength } })
+    const first = await startBearerSignup(server)
+    const second = await startBearerSignup(server)
+    const setPassword = (signInSessionToken: string, password: string) =>
+      post(
+        server,
+        "/sign-in/set-password",
+        { password, signInSessionToken },
+        { headers: BEARER }
+      )
+    expect((await setPassword(first, PASSWORD)).status).toBe(200)
+    expect(server.db.rows("verifications")).toHaveLength(1)
+
+    vi.mocked(hashCode).mockClear()
+    verifyPasswordStrength.mockClear()
+    expect(await errorOf(await setPassword(second, NEW_PASSWORD))).toEqual([
+      409,
+      "emailTaken"
+    ])
+    expect(server.db.rows("verifications")).toHaveLength(0)
+    expect(await errorOf(await setPassword(second, NEW_PASSWORD))).toEqual([
+      401,
+      "invalidCode"
+    ])
+    expect(await errorOf(await setPassword(second, "short"))).toEqual([
+      401,
+      "invalidCode"
+    ])
+    expect(hashCode).not.toHaveBeenCalled()
+    expect(verifyPasswordStrength).not.toHaveBeenCalled()
+    expect(server.db.users()).toHaveLength(1)
+    expect((await signIn(server)).status).toBe(200)
+    expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
   })
 
   it("upgrades a guest in place", async () => {
@@ -910,6 +978,125 @@ describe("password reset", () => {
     expect(logged(server, "passwordResetCodeVerificationFailed")).toBeDefined()
   })
 
+  it("counts wrong reset codes apart from the account's other codes", async () => {
+    const server = await passwords()
+    const { token, user } = await signUp(server)
+    await post(server, "/reset-password/start", { emailAddress: EMAIL })
+    const resetCode = lastCode(server)
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await post(server, "/reset-password/verify", { code: "ABCD2345" })
+    }
+    expect(
+      await errorOf(
+        await post(server, "/reset-password/verify", { code: resetCode })
+      )
+    ).toEqual([429, "rateLimited"])
+
+    expect((await verifySignup(server)).status).toBe(200)
+    await post(server, "/user/delete/start", {}, { token })
+    await post(server, "/user/verify/send-code", {}, { token })
+    expect(
+      (
+        await post(
+          server,
+          "/user/verify",
+          { code: lastCode(server) },
+          { token }
+        )
+      ).status
+    ).toBe(200)
+    expect(server.db.rows("rateLimits")).toContainEqual(
+      expect.objectContaining({ key: `reset:${user.id}`, tokenCount: 0 })
+    )
+  })
+
+  it("keeps wrong sign-in and identity codes from blocking a reset", async () => {
+    const server = await passwords()
+    const { token } = await signUp(server)
+    await post(server, "/reset-password/start", { emailAddress: EMAIL })
+    const resetCode = lastCode(server)
+    await post(server, "/sign-in/send-code", { emailAddress: EMAIL })
+    await post(server, "/user/delete/start", {}, { token })
+    await post(server, "/user/verify/send-code", {}, { token })
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await post(server, "/sign-in/code", { code: "ABCD2345" })
+    }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await post(server, "/user/verify", { code: "ABCD2345" }, { token })
+    }
+    expect(
+      await errorOf(await post(server, "/sign-in/code", { code: "ABCD2345" }))
+    ).toEqual([429, "rateLimited"])
+    expect(
+      await errorOf(
+        await post(server, "/user/verify", { code: "ABCD2345" }, { token })
+      )
+    ).toEqual([429, "rateLimited"])
+
+    expect(
+      (await post(server, "/reset-password/verify", { code: resetCode })).status
+    ).toBe(204)
+  })
+
+  it("has its own configurable limit on wrong codes", async () => {
+    const server = await passwords({
+      rateLimit: { resetGuesses: { capacity: 1, refill: "1m" } }
+    })
+    await signUp(server)
+    await post(server, "/reset-password/start", { emailAddress: EMAIL })
+
+    expect(
+      await errorOf(
+        await post(server, "/reset-password/verify", { code: "ABCD2345" })
+      )
+    ).toEqual([401, "incorrectCode"])
+    expect(
+      await errorOf(
+        await post(server, "/reset-password/verify", { code: lastCode(server) })
+      )
+    ).toEqual([429, "rateLimited"])
+  })
+
+  it.each([[{}], [5], [true], [["a.b"]]])(
+    "answers a flow token of %j like a missing one",
+    async (flowToken) => {
+      const server = await passwords()
+      const { token } = await signUp(server)
+      await verifySignup(server, "grace@example.com")
+      await verifyReset(server)
+      await verifyWithPassword(server, token, "/user/update-password/start")
+
+      for (const [path, body] of [
+        ["/reset-password/verify", { code: "ABCD2345" }],
+        ["/reset-password/cancel", {}],
+        ["/reset-password/set-new-password", { newPassword: NEW_PASSWORD }],
+        ["/sign-in/set-password", { password: NEW_PASSWORD }],
+        [
+          "/user/update-password/set-new-password",
+          { newPassword: NEW_PASSWORD }
+        ],
+        ["/user/update-password/cancel", {}]
+      ] as const) {
+        const field = path.startsWith("/reset")
+          ? "passwordResetSessionToken"
+          : path.startsWith("/sign-in")
+            ? "signInSessionToken"
+            : "passwordUpdateSessionToken"
+        expect(
+          await errorOf(
+            await post(server, path, { ...body, [field]: flowToken }, { token })
+          ),
+          path
+        ).toEqual([401, "invalidCode"])
+      }
+      expect(server.db.rows("verifications")).toHaveLength(3)
+      expect(server.db.users()).toHaveLength(1)
+      expect((await signIn(server)).status).toBe(200)
+    }
+  )
+
   it("stops working once cancelled", async () => {
     const server = await passwords()
     await signUp(server)
@@ -1196,10 +1383,11 @@ describe("identity verification by password", () => {
 })
 
 describe("the password columns", () => {
-  it("never leave the server in a response, a token, a notification or a log", async () => {
+  it("never leave the server in a response, a cookie, a token, a notification or a log", async () => {
     const claimed: unknown[] = []
     const { privateKeyPem } = await generateTestKeys("ES256")
     const server = await passwords({
+      multiUser: true,
       jwt: {
         privateKey: privateKeyPem,
         claims: (user, session) => {
@@ -1218,53 +1406,100 @@ describe("the password columns", () => {
       )
       return response
     }
-
-    const { token } = await signUp(server)
     const secrets = [PASSWORD, NEW_PASSWORD]
-    const remember = () => {
-      const user = stored(server)
+    const remember = (emailAddress = EMAIL) => {
+      const user = stored(server, emailAddress)
       secrets.push(
         required(user.passwordHash, "hash"),
         required(user.passwordSalt, "salt")
       )
     }
-    remember()
 
-    await signIn(server)
-    await signIn(server, "not the password")
-    await verifyWithPassword(server, token, "/user/update-password/start")
-    await post(
-      server,
+    const { token, refreshToken, user } = await signUp(server)
+    remember()
+    const cookies = { [`__Host-auth-ts.refresh.${user.id}`]: refreshToken }
+    const ok = async (
+      path: string,
+      body: unknown = {},
+      options: Parameters<typeof request>[2] = {}
+    ) => {
+      const response = await post(server, path, body, options)
+      expect(response.ok, `${path} answered ${response.status}`).toBe(true)
+
+      return response
+    }
+    const returnsUser = async (...step: Parameters<typeof ok>) => {
+      const response = await ok(...step)
+      expect(await response.text(), step[0]).toContain(user.id)
+    }
+
+    await returnsUser("/sign-in/password", {
+      emailAddress: EMAIL,
+      password: PASSWORD
+    })
+    expect((await signIn(server, "not the password")).status).toBe(401)
+    await returnsUser("/token", {}, { cookies })
+    const listed = await server.auth.handler(
+      request("GET", "/api/auth/users", { cookies, token })
+    )
+    expect(listed.status).toBe(200)
+    expect(await listed.json()).toMatchObject([{ id: user.id }])
+    await returnsUser("/users/switch", { userId: user.id }, { cookies, token })
+    await returnsUser("/user", { name: "Ada" }, { token })
+    await ok("/sign-in/send-code", { emailAddress: EMAIL })
+    await returnsUser("/sign-in/code", { code: lastCode(server) })
+
+    await ok("/user/update-password/start", {}, { token })
+    await ok("/user/verify/password", { password: PASSWORD }, { token })
+    await ok(
       "/user/update-password/set-new-password",
       { newPassword: NEW_PASSWORD },
       { token }
     )
     remember()
-    await verifyReset(server)
-    await post(server, "/reset-password/set-new-password", {
+
+    await ok("/user/delete/start", {}, { token })
+    await ok("/user/verify/send-code", {}, { token })
+    await ok("/user/verify", { code: lastCode(server) }, { token })
+    await ok("/user/delete/cancel", {}, { token })
+
+    await ok("/reset-password/start", { emailAddress: EMAIL })
+    await ok("/reset-password/verify", { code: lastCode(server) })
+    await returnsUser("/reset-password/set-new-password", {
       newPassword: PASSWORD
     })
     remember()
-    for (const path of ["/user", "/users", "/sessions"]) {
-      await server.auth.handler(request("GET", `/api/auth${path}`, { token }))
-    }
-    await server.auth.handler(
-      request("PATCH", "/api/auth/user", { token, body: { name: "Ada" } })
+
+    await ok("/user/update-email/start", {}, { token })
+    await ok("/user/verify/password", { password: PASSWORD }, { token })
+    await ok(
+      "/user/update-email/set-new-email-address",
+      { newEmailAddress: "ada@new.example.com" },
+      { token }
+    )
+    await returnsUser(
+      "/user/update-email/verify",
+      { code: lastCode(server) },
+      { token }
     )
     await vi.waitFor(() => expect(server.sentPasswordUpdates).toHaveLength(2))
+    await vi.waitFor(() => expect(server.sentEmailChanges).toHaveLength(1))
 
     const tokens = seen.flatMap((text) =>
       [...text.matchAll(/eyJ[\w-]+\.([\w-]+)\.[\w-]+/g)].map(([, payload]) =>
         Buffer.from(payload ?? "", "base64url").toString()
       )
     )
-    expect(tokens.length).toBeGreaterThan(0)
+    expect(tokens.length).toBeGreaterThan(5)
+    expect(tokens.join()).toContain(user.id)
+    expect(seen.join()).toContain("auth-ts.refresh")
     const output = JSON.stringify([
       seen,
       tokens,
       claimed,
       server.sentNotifications,
       server.sentPasswordUpdates,
+      server.sentEmailChanges,
       server.sentCodes.map(({ code, ...context }) => context)
     ])
     for (const secret of [...secrets, "passwordHash", "passwordSalt"]) {
@@ -1280,8 +1515,9 @@ describe("the password columns", () => {
     ]) {
       expect(logs).not.toContain(secret)
     }
-    expect(secrets).toHaveLength(8)
+    expect(new Set(secrets).size).toBe(8)
     expect(claimed.length).toBeGreaterThan(0)
+    expect(server.logCalls.length).toBeGreaterThan(20)
   })
 })
 
@@ -1436,5 +1672,529 @@ describe("a database failure after the claim", () => {
     ).toEqual([401, "invalidCode"])
     expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
     expect((await signIn(server)).status).toBe(200)
+  })
+})
+
+describe("a database error that quotes its parameters", () => {
+  const expectNoSecret = async (
+    server: TestServer,
+    secrets: string[],
+    response: Response
+  ) => {
+    const output = JSON.stringify([
+      await response.text(),
+      response.headers.getSetCookie(),
+      server.logCalls
+    ])
+    for (const secret of secrets) expect(output).not.toContain(secret)
+    expect(output).toContain("the database is down")
+    expect(output).toContain("[redacted]")
+  }
+
+  it("keeps the hash and salt of a failed insert out of the log and the answer", async () => {
+    const { database, state } = failing("users")
+    const server = await passwords({ database })
+    await verifySignup(server)
+
+    state.down = true
+    const failed = await post(server, "/sign-in/set-password", {
+      password: PASSWORD
+    })
+
+    expect(failed.status).toBe(500)
+    expect(state.secrets).toHaveLength(2)
+    await expectNoSecret(server, state.secrets, failed)
+  })
+
+  it("keeps them out for a failed update, by reset, update and guest upgrade", async () => {
+    const { database, state } = failing("users")
+    const server = await passwords({ database, guest: true })
+    const { token } = await signUp(server)
+    await verifyReset(server)
+    await verifyWithPassword(server, token, "/user/update-password/start")
+    const guest = await post(server, "/sign-in/guest")
+    const { user } = (await guest.json()) as { user: AuthUser }
+    const cookies = {
+      [`__Host-auth-ts.refresh.${user.id}`]: required(
+        readRefreshCookie(guest),
+        "guest cookie"
+      ).value
+    }
+    await post(server, "/sign-in/send-code", {
+      emailAddress: "grace@example.com"
+    })
+    await post(server, "/sign-in/code", { code: lastCode(server) }, { cookies })
+
+    state.down = true
+    const failures = [
+      await post(server, "/reset-password/set-new-password", {
+        newPassword: NEW_PASSWORD
+      }),
+      await post(
+        server,
+        "/user/update-password/set-new-password",
+        { newPassword: NEW_PASSWORD },
+        { token }
+      ),
+      await post(
+        server,
+        "/sign-in/set-password",
+        { password: NEW_PASSWORD },
+        { cookies }
+      )
+    ]
+
+    expect(state.secrets).toHaveLength(6)
+    for (const failed of failures) {
+      expect(failed.status).toBe(500)
+      await expectNoSecret(server, state.secrets, failed)
+    }
+  })
+
+  it("signs in when only the rehash fails, and logs no value", async () => {
+    const { database, state } = failing("users")
+    const { user } = await signUp(await passwords({ database }))
+    const server = await passwords({
+      database,
+      password: { cost: 13, verifyPasswordStrength: () => true }
+    })
+    const before = { ...stored(server) }
+
+    state.down = true
+    const response = await signIn(server)
+    state.down = false
+
+    expect(response.status).toBe(200)
+    expect(stored(server)).toEqual(before)
+    expect(logged(server, "password rehash failed")).toMatchObject({
+      userId: user.id
+    })
+    expect(logged(server, "requestError")).toBeUndefined()
+    expect(state.secrets).toHaveLength(3)
+    expect(state.secrets).toContain(before.passwordHash)
+    await expectNoSecret(server, state.secrets, response)
+
+    expect((await signIn(server)).status).toBe(200)
+    expect(stored(server).passwordHash).toMatch(/^13\$/)
+  })
+
+  it("scrubs the whole cause chain, and only for the password columns", async () => {
+    const { database, state } = failing("users")
+    const { internals } = await createTestInternals({ database })
+    const passwordHash = `12$${"ab".repeat(32)}`
+    const passwordSalt = "cd".repeat(32)
+    const values = {
+      emailAddress: EMAIL,
+      type: "user" as const,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    }
+    state.down = true
+
+    const failures = [
+      await internals.db
+        .insert({
+          table: "users",
+          values: { ...values, passwordHash, passwordSalt }
+        })
+        .catch((error: unknown) => error),
+      await internals.db
+        .update({
+          table: "users",
+          where: { emailAddress: { eq: EMAIL } },
+          values: { passwordHash: `13$${"ef".repeat(32)}`, passwordSalt }
+        })
+        .catch((error: unknown) => error),
+      await internals.db
+        .update({
+          table: "users",
+          where: { passwordHash: { eq: passwordHash } },
+          values: { name: "Ada" }
+        })
+        .catch((error: unknown) => error)
+    ] as Error[]
+
+    expect(state.secrets).toHaveLength(5)
+    for (const error of failures) {
+      const chain = [error, error.cause as Error]
+      expect(chain.map(({ message }) => message)).toEqual([
+        expect.stringMatching(/^the database is down: .*\[redacted\]/),
+        expect.stringMatching(/^the driver said: .*\[redacted\]/)
+      ])
+      const output = JSON.stringify(
+        chain.map(({ message, stack }) => [message, stack, String(error)])
+      )
+      for (const secret of state.secrets) expect(output).not.toContain(secret)
+    }
+
+    const parameters = JSON.stringify([
+      { name: "Ada" },
+      { emailAddress: { eq: EMAIL } }
+    ])
+    await expect(
+      internals.db.update({
+        table: "users",
+        where: { emailAddress: { eq: EMAIL } },
+        values: { name: "Ada" }
+      })
+    ).rejects.toThrow(`the database is down: ${parameters}`)
+  })
+})
+
+describe("password flows that race, cross or go stale", () => {
+  const NEW_EMAIL = "ada@new.example.com"
+
+  async function race(submit: (password: string) => Promise<Response>) {
+    const candidates = [NEW_PASSWORD, "battery staple correct"] as const
+    const responses = await Promise.all(candidates.map(submit))
+    const winner = responses.findIndex(({ status }) => status < 300)
+
+    expect(responses.filter(({ status }) => status < 300)).toHaveLength(1)
+    expect(
+      await errorOf(required(responses[1 - winner], "losing response"))
+    ).toEqual([401, "invalidCode"])
+
+    return {
+      won: required(candidates[winner], "winning password"),
+      lost: required(candidates[1 - winner], "losing password")
+    }
+  }
+
+  async function changeEmailAddress(server: TestServer, token: string) {
+    await verifyWithPassword(server, token, "/user/update-email/start")
+    await post(
+      server,
+      "/user/update-email/set-new-email-address",
+      { newEmailAddress: NEW_EMAIL },
+      { token }
+    )
+    const changed = await post(
+      server,
+      "/user/update-email/verify",
+      { code: lastCode(server) },
+      { token }
+    )
+    expect(changed.status).toBe(200)
+  }
+
+  it("creates one account from a double-submitted sign-up", async () => {
+    const server = await passwords()
+    await verifySignup(server)
+
+    const { won, lost } = await race((password) =>
+      post(server, "/sign-in/set-password", { password })
+    )
+
+    expect(server.db.users()).toHaveLength(1)
+    expect(server.db.sessions()).toHaveLength(1)
+    expect(server.db.rows("verifications")).toHaveLength(0)
+    expect((await signIn(server, won)).status).toBe(200)
+    expect((await signIn(server, lost)).status).toBe(401)
+  })
+
+  it("sets one password from a double-submitted reset", async () => {
+    const server = await passwords()
+    await signUp(server)
+    await verifyReset(server)
+
+    const { won, lost } = await race((newPassword) =>
+      post(server, "/reset-password/set-new-password", { newPassword })
+    )
+
+    expect(server.db.users()).toHaveLength(1)
+    expect(server.db.sessions()).toHaveLength(2)
+    await vi.waitFor(() => expect(server.sentPasswordUpdates).toHaveLength(1))
+    expect((await signIn(server, won)).status).toBe(200)
+    expect((await signIn(server, lost)).status).toBe(401)
+    expect((await signIn(server)).status).toBe(401)
+  })
+
+  it("sets one password from a double-submitted update", async () => {
+    const server = await passwords()
+    const { token } = await signUp(server)
+    await verifyWithPassword(server, token, "/user/update-password/start")
+
+    const { won, lost } = await race((newPassword) =>
+      post(
+        server,
+        "/user/update-password/set-new-password",
+        { newPassword },
+        { token }
+      )
+    )
+
+    expect(server.db.users()).toHaveLength(1)
+    expect(server.db.sessions()).toHaveLength(1)
+    await vi.waitFor(() => expect(server.sentPasswordUpdates).toHaveLength(1))
+    expect((await signIn(server, won)).status).toBe(200)
+    expect((await signIn(server, lost)).status).toBe(401)
+    expect((await signIn(server)).status).toBe(401)
+  })
+
+  it("refuses a token from another password flow", async () => {
+    const server = await passwords()
+    const { token } = await signUp(server)
+    const signedIn = { token, headers: BEARER }
+    const signup = await startBearerSignup(server, "grace@example.com")
+    const startedReset = await post(
+      server,
+      "/reset-password/start",
+      { emailAddress: EMAIL },
+      { headers: BEARER }
+    )
+    const { passwordResetSessionToken: reset } =
+      (await startedReset.json()) as { passwordResetSessionToken: string }
+    await post(
+      server,
+      "/reset-password/verify",
+      { code: lastCode(server), passwordResetSessionToken: reset },
+      { headers: BEARER }
+    )
+    const startedUpdate = await post(
+      server,
+      "/user/update-password/start",
+      {},
+      signedIn
+    )
+    const { passwordUpdateSessionToken: update, ...identity } =
+      (await startedUpdate.json()) as {
+        passwordUpdateSessionToken: string
+        identityVerificationSessionToken: string
+      }
+    await post(
+      server,
+      "/user/verify/password",
+      {
+        password: PASSWORD,
+        identityVerificationSessionToken:
+          identity.identityVerificationSessionToken
+      },
+      signedIn
+    )
+    const before = { ...stored(server) }
+
+    const tokens = { signup, reset, update }
+    const steps = {
+      signup: (signInSessionToken: string) =>
+        post(
+          server,
+          "/sign-in/set-password",
+          { password: NEW_PASSWORD, signInSessionToken },
+          { headers: BEARER }
+        ),
+      reset: (passwordResetSessionToken: string) =>
+        post(
+          server,
+          "/reset-password/set-new-password",
+          { newPassword: NEW_PASSWORD, passwordResetSessionToken },
+          { headers: BEARER }
+        ),
+      update: (passwordUpdateSessionToken: string) =>
+        post(
+          server,
+          "/user/update-password/set-new-password",
+          { newPassword: NEW_PASSWORD, passwordUpdateSessionToken },
+          signedIn
+        )
+    }
+    const flows = ["signup", "reset", "update"] as const
+    for (const step of flows) {
+      for (const flow of flows.filter((name) => name !== step)) {
+        expect(
+          await errorOf(await steps[step](tokens[flow])),
+          `${flow} token at the ${step} step`
+        ).toEqual([401, "invalidCode"])
+      }
+    }
+    expect(stored(server)).toEqual(before)
+    expect(server.db.users()).toHaveLength(1)
+    expect(server.db.rows("verifications")).toHaveLength(3)
+
+    expect((await steps.update(update)).status).toBe(204)
+    expect((await steps.reset(reset)).status).toBe(200)
+    expect((await steps.signup(signup)).status).toBe(200)
+  })
+
+  it("completes a verified reset after the account's address changed", async () => {
+    const server = await passwords()
+    const { token, user } = await signUp(server)
+    await verifyReset(server)
+    await changeEmailAddress(server, token)
+
+    const response = await post(server, "/reset-password/set-new-password", {
+      newPassword: NEW_PASSWORD
+    })
+
+    expect(response.status).toBe(200)
+    expect(((await response.json()) as { user: AuthUser }).user).toMatchObject({
+      id: user.id,
+      emailAddress: NEW_EMAIL
+    })
+    await vi.waitFor(() =>
+      expect(server.sentPasswordUpdates).toMatchObject([
+        { emailAddress: NEW_EMAIL }
+      ])
+    )
+    expect((await signIn(server, NEW_PASSWORD, NEW_EMAIL)).status).toBe(200)
+    expect((await signIn(server, PASSWORD, NEW_EMAIL)).status).toBe(401)
+  })
+
+  it("starts no reset for an address that changes meanwhile", async () => {
+    const db = createMemoryDatabase()
+    const database: MemoryDatabase = {
+      ...db,
+      insert: async (input) => {
+        if (
+          "verifyingAction" in input.values &&
+          input.values.verifyingAction === "password_reset"
+        ) {
+          await db.update({
+            table: "users",
+            where: { emailAddress: { eq: EMAIL } },
+            values: { emailAddress: NEW_EMAIL }
+          })
+        }
+        return db.insert(input)
+      }
+    }
+    const server = await passwords({ database })
+    await signUp(server)
+    const sent = server.sentCodes.length
+
+    const response = await post(server, "/reset-password/start", {
+      emailAddress: EMAIL
+    })
+
+    expect(response.headers.getSetCookie()).toEqual([])
+    expect(await errorOf(response)).toEqual([404, "userNotFound"])
+    expect(server.sentCodes).toHaveLength(sent)
+    expect(server.db.rows("verifications")).toHaveLength(0)
+    expect(stored(server, NEW_EMAIL).passwordHash).toMatch(/^12\$/)
+  })
+
+  it("cannot finish a reset for an account deleted meanwhile", async () => {
+    const server = await passwords()
+    const { token } = await signUp(server)
+    await verifyReset(server)
+    await verifyWithPassword(server, token, "/user/delete/start")
+    const deleted = await server.auth.handler(
+      request("DELETE", "/api/auth/user", { token })
+    )
+    expect(deleted.status).toBe(204)
+
+    expect(
+      await errorOf(
+        await post(server, "/reset-password/set-new-password", {
+          newPassword: NEW_PASSWORD
+        })
+      )
+    ).toEqual([401, "invalidCode"])
+    expect(server.db.users()).toHaveLength(0)
+    expect(server.db.sessions()).toHaveLength(0)
+  })
+
+  it("answers conflict for a reset whose user row is gone", async () => {
+    const server = await passwords()
+    const { user } = await signUp(server)
+    await post(server, "/reset-password/start", { emailAddress: EMAIL })
+    const code = lastCode(server)
+    const gone = () =>
+      server.db.delete({ table: "users", where: { id: { eq: user.id } } })
+    const [row] = await gone()
+
+    expect(
+      await errorOf(await post(server, "/reset-password/verify", { code }))
+    ).toEqual([409, "conflict"])
+
+    await server.db.insert({ table: "users", values: required(row, "user") })
+    expect(
+      (await post(server, "/reset-password/verify", { code })).status
+    ).toBe(204)
+    await gone()
+    expect(
+      await errorOf(
+        await post(server, "/reset-password/set-new-password", {
+          newPassword: NEW_PASSWORD
+        })
+      )
+    ).toEqual([409, "conflict"])
+    expect(server.db.users()).toHaveLength(0)
+    expect(server.db.sessions()).toHaveLength(1)
+  })
+
+  it("expires a verified flow an hour after it started", async () => {
+    const server = await passwords()
+    const { refreshToken, user } = await signUp(server)
+    const before = { ...stored(server) }
+    await verifySignup(server, "grace@example.com")
+    await verifyReset(server)
+    const cookies = { [`__Host-auth-ts.refresh.${user.id}`]: refreshToken }
+    const signedIn = async () => {
+      const refreshed = await post(server, "/token", {}, { cookies })
+      return { token: ((await refreshed.json()) as { token: string }).token }
+    }
+    await verifyWithPassword(
+      server,
+      (await signedIn()).token,
+      "/user/update-password/start"
+    )
+
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(Date.now() + 60 * 60_000)
+
+    expect(
+      await errorOf(
+        await post(server, "/sign-in/set-password", { password: NEW_PASSWORD })
+      )
+    ).toEqual([401, "invalidCode"])
+    expect(
+      await errorOf(
+        await post(server, "/reset-password/set-new-password", {
+          newPassword: NEW_PASSWORD
+        })
+      )
+    ).toEqual([401, "invalidCode"])
+    expect(
+      await errorOf(
+        await post(
+          server,
+          "/user/update-password/set-new-password",
+          { newPassword: NEW_PASSWORD },
+          await signedIn()
+        )
+      )
+    ).toEqual([401, "invalidCode"])
+    expect(server.db.users()).toHaveLength(1)
+    expect(stored(server)).toEqual(before)
+  })
+
+  it("sets no password when the breach lookup cannot be reached", async () => {
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("fetch failed")))
+    const server = await createTestServer({ password: true })
+    await insertUser(server.db, { emailAddress: "grace@example.com" })
+    const { token } = await signInWithCode(server, "grace@example.com")
+    await verifySignup(server)
+    await verifyReset(server, "grace@example.com")
+    await startVerifiedAction(server, token, "/user/update-password/start")
+
+    for (const failed of [
+      await post(server, "/sign-in/set-password", { password: PASSWORD }),
+      await post(server, "/reset-password/set-new-password", {
+        newPassword: PASSWORD
+      }),
+      await post(
+        server,
+        "/user/update-password/set-new-password",
+        { newPassword: PASSWORD },
+        { token }
+      )
+    ]) {
+      expect(failed.status).toBe(500)
+      expect(readRefreshCookie(failed)).toBeUndefined()
+    }
+    expect(server.db.users()).toHaveLength(1)
+    expect(stored(server, "grace@example.com").passwordHash).toBeUndefined()
+    expect(server.db.rows("verifications")).toHaveLength(3)
+    expect(server.sentPasswordUpdates).toHaveLength(0)
   })
 })

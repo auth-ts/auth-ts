@@ -13,8 +13,10 @@ import { shouldUseSecureCookies } from "../lib/serialize-cookie"
 import type { AuthConfig } from "./auth-config"
 import { MISSING_SECRET } from "./auth-config"
 import type {
+  AdditionalFieldsSchema,
   AuthDatabase,
   AuthTable,
+  AuthWhere,
   UserPasswordFields
 } from "./auth-database"
 
@@ -67,6 +69,44 @@ function hidePasswordColumns<Row>(table: AuthTable, row: Row) {
   return user as Row
 }
 
+// Driver errors can quote query parameters
+async function guardPasswordWrite<Result>(
+  input: { table: AuthTable; values: object; where?: object },
+  write: () => Promise<Result>
+) {
+  try {
+    return await write()
+  } catch (error) {
+    if (input.table !== "users") throw error
+    const { passwordHash, passwordSalt } = input.values as UserPasswordFields
+    const where = input.where as
+      | AuthWhere<"date", AdditionalFieldsSchema, "users">
+      | undefined
+    const secrets = [passwordHash, passwordSalt, where?.passwordHash?.eq]
+    if (!secrets.some(Boolean)) throw error
+
+    // A cause chain can be cyclic
+    const chain: unknown[] = []
+    for (
+      let link: unknown = error;
+      link !== undefined && chain.length < 8;
+      link = link instanceof Error ? link.cause : undefined
+    ) {
+      chain.push(link)
+    }
+    throw chain.reduceRight<Error | undefined>((cause, link) => {
+      let message = link instanceof Error ? link.message : String(link)
+      for (const secret of secrets) {
+        if (secret) message = message.replaceAll(secret, "[redacted]")
+      }
+      const clean = new Error(message, { cause })
+      if (link instanceof Error) clean.name = link.name
+
+      return clean
+    }, undefined)
+  }
+}
+
 /** Builds the internals struct from the resolved configuration. */
 export function createAuthInternals(config: AuthConfig): AuthInternals {
   const log = createLogger(config.logLevel, config.logger)
@@ -98,10 +138,13 @@ export function createAuthInternals(config: AuthConfig): AuthInternals {
           hidePasswordColumns(input.table, row)
         ),
       insert: async (input) =>
-        hidePasswordColumns(input.table, await config.db.insert(input)),
+        hidePasswordColumns(
+          input.table,
+          await guardPasswordWrite(input, () => config.db.insert(input))
+        ),
       update: async (input) =>
-        (await config.db.update(input)).map((row) =>
-          hidePasswordColumns(input.table, row)
+        (await guardPasswordWrite(input, () => config.db.update(input))).map(
+          (row) => hidePasswordColumns(input.table, row)
         ),
       delete: async (input) =>
         (await config.db.delete(input)).map((row) =>

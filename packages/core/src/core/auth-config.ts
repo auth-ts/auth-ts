@@ -101,6 +101,7 @@ const RESERVED_USER_FIELDS = [
 
 const DEFAULT_RATE_LIMIT: Required<RateLimitOptions> = {
   guesses: { capacity: 5, refill: "1m" },
+  resetGuesses: { capacity: 5, refill: "1m" },
   sends: { capacity: 5, refill: "30m" },
   identitySends: { capacity: 5, refill: "1m" },
   passwords: { capacity: 5, refill: "1m" },

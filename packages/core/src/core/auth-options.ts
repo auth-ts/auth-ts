@@ -260,6 +260,11 @@ export interface RateLimitOptions {
    */
   guesses?: RateLimitBucket
   /**
+   * Wrong password reset codes per user, separate from `guesses`.
+   * @default { capacity: 5, refill: "1m" }
+   */
+  resetGuesses?: RateLimitBucket
+  /**
    * Codes sent to one address, from anyone.
    * @default { capacity: 5, refill: "30m" }
    */

@@ -571,6 +571,7 @@ describe("resolved defaults", () => {
 
     expect(config.rateLimit).toMatchObject({
       guesses: { capacity: 9, refill: "1h" },
+      resetGuesses: { capacity: 5, refill: "1m" },
       sends: { capacity: 5, refill: "30m" },
       identitySends: { capacity: 5, refill: "1m" },
       requests: { capacity: 100, refill: "1s" }

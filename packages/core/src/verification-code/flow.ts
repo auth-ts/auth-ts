@@ -109,11 +109,12 @@ export async function createFlow(
 /** The live flow a token names. */
 export async function validateFlowToken<Action extends VerifyingAction>(
   internals: AuthInternals,
-  token: string | undefined,
+  token: unknown,
   verifyingActions: readonly Action[],
   identityCheck = false
 ) {
-  const credential = token ? await parseSessionToken(token) : null
+  const credential =
+    typeof token === "string" ? await parseSessionToken(token) : null
   if (!credential) throw new AuthApiError("invalidCode")
 
   const flow = await selectOne(internals, "verifications", {

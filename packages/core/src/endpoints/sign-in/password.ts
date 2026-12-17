@@ -175,7 +175,7 @@ export const setSignupPasswordDocs: EndpointDocs<SetSignupPasswordInput> = {
     },
     409: {
       description:
-        "`emailTaken`: an account was created for the address after this sign-up started.",
+        "`emailTaken`: an account was created for the address after this sign-up started. The sign-up is deleted.",
       schema: "AuthError"
     }
   }
@@ -213,14 +213,18 @@ export const setSignupPassword = defineEndpoint({
     if (!flow.emailAddressVerified || !emailAddress) {
       throw new AuthApiError("emailAddressNotVerified")
     }
-    const password = await createUserPassword(internals, input.password)
     if (
       await selectOne(internals, "users", {
         emailAddress: { eq: emailAddress }
       })
     ) {
+      await internals.db.delete({
+        table: "verifications",
+        where: { id: { eq: flow.id } }
+      })
       throw new AuthApiError("emailTaken")
     }
+    const password = await createUserPassword(internals, input.password)
 
     const [claimed] = await internals.db.delete({
       table: "verifications",

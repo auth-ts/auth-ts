@@ -454,6 +454,43 @@ describe("verification code sign-in over HTTP", () => {
     expect(server.db.users()).toHaveLength(0)
   })
 
+  it("answers a flow token that is not a string like a missing one", async () => {
+    const server = await createTestServer()
+    const { code, signInSessionToken } = await startAttempt(
+      server,
+      "ada@example.com"
+    )
+    const { token } = await signInWithCode(server, "grace@example.com")
+    await server.auth.handler(
+      request("POST", "/api/auth/user/delete/start", { token })
+    )
+
+    for (const flowToken of [{}, 5, true, [signInSessionToken], null]) {
+      for (const [path, body] of [
+        ["/sign-in/code", { code, signInSessionToken: flowToken }],
+        ["/sign-in/cancel", { signInSessionToken: flowToken }],
+        ["/user/verify", { code, identityVerificationSessionToken: flowToken }],
+        ["/user/delete/cancel", { accountDeletionSessionToken: flowToken }]
+      ] as const) {
+        const response = await server.auth.handler(
+          request("POST", `/api/auth${path}`, {
+            body,
+            token,
+            headers: BEARER
+          })
+        )
+        expect(response.status, path).toBe(401)
+        expect(((await response.json()) as { code: string }).code, path).toBe(
+          "invalidCode"
+        )
+      }
+    }
+    expect(server.db.rows("verifications")).toHaveLength(3)
+    expect(
+      (await verify(server.auth, { code, signInSessionToken })).status
+    ).toBe(200)
+  })
+
   it("refuses the right id with the wrong secret", async () => {
     const server = await createTestServer()
     const { code, signInSessionToken } = await startAttempt(

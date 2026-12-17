@@ -307,7 +307,7 @@ export const verifyIdentity = defineEndpoint({
       internals,
       flow,
       requireCode(input.code),
-      caller.userId,
+      `guess:${caller.userId}`,
       flow.emailCodeHash
         ? "identityVerificationEmailCodeVerificationFailed"
         : "identityVerificationPhoneCodeVerificationFailed",

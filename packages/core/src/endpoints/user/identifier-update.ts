@@ -245,7 +245,7 @@ async function verifyUpdate(
     internals,
     flow,
     code,
-    value,
+    `guess:${value}`,
     spec.failed,
     tags
   )

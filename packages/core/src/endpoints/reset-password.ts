@@ -257,9 +257,10 @@ export const verifyPasswordReset = defineEndpoint({
       internals,
       flow,
       code,
-      user.id,
+      `reset:${user.id}`,
       "passwordResetCodeVerificationFailed",
-      tags
+      tags,
+      internals.config.rateLimit.resetGuesses
     )
 
     const [verified] = await internals.db.update({

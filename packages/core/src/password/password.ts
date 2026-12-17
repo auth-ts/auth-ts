@@ -121,11 +121,18 @@ export async function verifyUserPassword(
     hexToBytes(hash)
   )
   if (correct && Number(cost) < internals.config.password.cost) {
-    await internals.config.db.update({
-      table: "users",
-      where: { id: { eq: stored.id }, passwordHash: { eq: passwordHash } },
-      values: await hashUserPassword(password, internals.config.password.cost)
-    })
+    try {
+      await internals.db.update({
+        table: "users",
+        where: { id: { eq: stored.id }, passwordHash: { eq: passwordHash } },
+        values: await hashUserPassword(password, internals.config.password.cost)
+      })
+    } catch (error) {
+      internals.log.error("password rehash failed", {
+        userId: stored.id,
+        error: String(error)
+      })
+    }
   }
 
   return { userId: stored.id, correct }
