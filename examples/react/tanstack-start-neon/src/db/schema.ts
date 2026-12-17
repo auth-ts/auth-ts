@@ -39,7 +39,6 @@ export const users = pgTable.withRLS(
     updatedAt: timestamp("updatedAt", { withTimezone: true, mode: "string" })
       .notNull()
       .defaultNow()
-      .$onUpdate(() => new Date().toISOString())
   },
   (table) => [
     index("usersPrimaryUserIdIndex").on(table.primaryUserId),
@@ -75,7 +74,6 @@ export const sessions = pgTable.withRLS(
     updatedAt: timestamp("updatedAt", { withTimezone: true, mode: "string" })
       .notNull()
       .defaultNow()
-      .$onUpdate(() => new Date().toISOString())
   },
   (table) => [
     index("sessionsUserIdIndex").on(table.userId),
@@ -171,7 +169,6 @@ export const rateLimits = pgTable.withRLS(
     updatedAt: timestamp("updatedAt", { withTimezone: true, mode: "string" })
       .notNull()
       .defaultNow()
-      .$onUpdate(() => new Date().toISOString())
   },
   (table) => [index("rateLimitsUpdatedAtIndex").on(table.updatedAt)]
 )
@@ -205,7 +202,6 @@ export const identities = pgTable.withRLS(
     updatedAt: timestamp("updatedAt", { withTimezone: true, mode: "string" })
       .notNull()
       .defaultNow()
-      .$onUpdate(() => new Date().toISOString())
   },
   (table) => [
     index("identitiesUserIdIndex").on(table.userId),

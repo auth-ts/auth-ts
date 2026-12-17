@@ -357,6 +357,38 @@ describe("the session hint", () => {
     expect(server.requests).toHaveLength(1)
   })
 
+  it("deletes the hint it asked about once the server answers null", async () => {
+    server.on("POST", "/api/auth/token", { body: null })
+    setSessionHint(user.id)
+
+    expect(await createAuthClient().getToken()).toBeNull()
+    expect(globalThis.document.cookie).not.toContain(user.id)
+    expect(await createAuthClient().getToken()).toBeNull()
+    expect(server.requests).toHaveLength(1)
+  })
+
+  it("leaves a hint another sign-in wrote while the null was on its way", async () => {
+    server.on("POST", "/api/auth/token", () => {
+      setSessionHint("user-2")
+      return { body: null }
+    })
+    setSessionHint(user.id)
+
+    expect(await createAuthClient().getToken()).toBeNull()
+    expect(globalThis.document.cookie).toContain("auth-ts.hint=user-2")
+  })
+
+  it("leaves an out the server wrote with the null", async () => {
+    server.on("POST", "/api/auth/token", () => {
+      setSessionHint("out")
+      return { body: null }
+    })
+    setSessionHint(user.id)
+
+    expect(await createAuthClient().getToken()).toBeNull()
+    expect(globalThis.document.cookie).toContain("auth-ts.hint=out")
+  })
+
   it("asks anyway when the auth server is on another origin", async () => {
     // There the hint may simply never have been delivered, and a wrong "signed
     // out" is worse than a wasted request.

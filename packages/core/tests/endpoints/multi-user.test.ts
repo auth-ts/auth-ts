@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
+import { hintedUser } from "../../src/shared/hint-cookie"
 import { createTestServer } from "../helpers/create-test-server"
 import {
   REFRESH_COOKIE,
@@ -165,10 +166,12 @@ describe("multiUser enabled", () => {
     const body = (await response.clone().json()) as { user: { id: string } }
     expect(body.user.id).toBe(ada.user.id)
 
+    expect([...readSetCookies(response).keys()]).toEqual(["auth-ts.hint"])
+
     // The hint names the new active user, so the next bare `/token` resolves
     // to them without being told which cookie to spend.
     const after = applyCookies(grace.cookies, response)
-    expect(after["auth-ts.hint"]).toBe(ada.user.id)
+    expect(hintedUser(after["auth-ts.hint"])).toBe(ada.user.id)
 
     const whoami = await context.auth.handler(
       request("POST", "/api/auth/token", { cookies: after })
@@ -311,7 +314,7 @@ describe("multiUser enabled", () => {
     )
 
     const after = applyCookies(grace.cookies, response)
-    expect(after["auth-ts.hint"]).toBe(ada.user.id)
+    expect(hintedUser(after["auth-ts.hint"])).toBe(ada.user.id)
     expect(usersInCookies(after)).toEqual([ada.user.id])
     expect(
       await selectRows(context.db, "sessions", { userId: { eq: ada.user.id } })
@@ -344,7 +347,7 @@ describe("multiUser enabled", () => {
         jar[refreshCookie(carol.user.id)],
         "carol refresh cookie"
       ),
-      "auth-ts.hint": ada.user.id
+      "auth-ts.hint": `${ada.user.id}.stamp`
     }
 
     const response = await context.auth.handler(
@@ -356,9 +359,7 @@ describe("multiUser enabled", () => {
     )
 
     expect(response.status).toBe(204)
-    expect(
-      required(readSetCookies(response).get("auth-ts.hint"), "hint").value
-    ).toBe(ada.user.id)
+    expect(readSetCookies(response).has("auth-ts.hint")).toBe(false)
     const after = applyCookies(cookies, response)
     expect(usersInCookies(after).sort()).toEqual(
       [ada.user.id, grace.user.id].sort()
@@ -539,7 +540,7 @@ describe("a refresh cookie carrying somebody else's name", () => {
 })
 
 describe("retiring a browser's cookies", () => {
-  it("keeps a live cookie when the hinted one is dead, and hands it the hint", async () => {
+  it("answers for a live cookie when the hinted one is dead", async () => {
     const context = await createTestServer({ multiUser: true })
     const ada = await signIn(context, "ada@example.com")
     const grace = await signIn(context, "grace@example.com", ada.cookies)
@@ -553,25 +554,17 @@ describe("retiring a browser's cookies", () => {
     const response = await context.auth.handler(
       request("POST", "/api/auth/token", { cookies: grace.cookies })
     )
-    expect(await response.clone().json()).toBeNull()
 
-    const after = applyCookies(grace.cookies, response)
-    expect(usersInCookies(after)).toEqual([ada.user.id])
-    expect(after["auth-ts.hint"]).toBe(ada.user.id)
-
-    // Ada's session was never touched, so the next call resolves to her.
+    expect(((await response.json()) as { user: { id: string } }).user.id).toBe(
+      ada.user.id
+    )
+    expect(response.headers.getSetCookie()).toEqual([])
     expect(
       await selectRows(context.db, "sessions", { userId: { eq: ada.user.id } })
     ).toHaveLength(1)
-    const whoami = await context.auth.handler(
-      request("POST", "/api/auth/token", { cookies: after })
-    )
-    expect(((await whoami.json()) as { user: { id: string } }).user.id).toBe(
-      ada.user.id
-    )
   })
 
-  it("retires every cookie when none of them resolves", async () => {
+  it("writes no cookie when none of them resolves", async () => {
     const context = await createTestServer({ multiUser: true })
     const ada = await signIn(context, "ada@example.com")
     const grace = await signIn(context, "grace@example.com", ada.cookies)
@@ -582,10 +575,10 @@ describe("retiring a browser's cookies", () => {
     )
 
     expect(await response.clone().json()).toBeNull()
-    expect(usersInCookies(applyCookies(grace.cookies, response))).toEqual([])
+    expect(response.headers.getSetCookie()).toEqual([])
   })
 
-  it("answers for the token's own owner and relabels a mislabelled cookie", async () => {
+  it("answers for the token's own owner under a mislabelled cookie", async () => {
     const context = await createTestServer({ multiUser: true })
     const ada = await signIn(context, "ada@example.com")
     const own = required(
@@ -602,10 +595,10 @@ describe("retiring a browser's cookies", () => {
     )
 
     // Possession of the token is the proof, so the name it arrived under
-    // decides nothing: it resolves to Ada and is written back as hers.
+    // decides nothing.
     const body = (await response.clone().json()) as { user: { id: string } }
     expect(body.user.id).toBe(ada.user.id)
-    expect(usersInCookies(applyCookies({}, response))).toEqual([ada.user.id])
+    expect(response.headers.getSetCookie()).toEqual([])
   })
 })
 

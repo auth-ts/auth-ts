@@ -1,5 +1,6 @@
 import type { AuthConfig } from "../core/auth-config"
 import type { AuthInternals } from "../core/auth-internals"
+import { randomBytesBase64url } from "../lib/generate-random"
 import { readCookie, requestCookies } from "../lib/parse-cookies"
 import { parseDuration } from "../lib/parse-duration"
 import {
@@ -9,7 +10,7 @@ import {
   serializeCookie,
   serializeHintCookie
 } from "../lib/serialize-cookie"
-import { HINT_COOKIE_NAME } from "../shared/hint-cookie"
+import { HINT_COOKIE_NAME, hintedUser } from "../shared/hint-cookie"
 
 /**
  * The cookie one user's refresh token lives in.
@@ -84,42 +85,39 @@ function hintCookieDomain(internals: AuthInternals) {
   return internals.config.cookie.hintDomain
 }
 
-// Refreshes never renew the hint
-function hintMaxAge({ session }: AuthConfig) {
+// Refreshes renew neither cookie
+function cookieMaxAge({ session }: AuthConfig) {
   return parseDuration(session.ttl) > parseDuration("400d")
     ? session.ttl
     : "400d"
 }
 
-/** Renews one user's cookie; never the hint. */
-export function refreshCookie(
-  internals: AuthInternals,
-  { rawToken, userId }: { rawToken: string; userId: string }
-) {
-  const { config } = internals
-
-  return serializeCookie({
-    name: refreshCookieName(config, userId),
-    value: rawToken,
-    path: config.cookie.path,
-    maxAge: config.session.ttl,
-    secure: internals.secureCookies
+/** Names the active user, freshly stamped. */
+export function activeHint(internals: AuthInternals, userId: string) {
+  return serializeHintCookie({
+    value: `${userId}.${randomBytesBase64url(6)}`,
+    maxAge: cookieMaxAge(internals.config),
+    secure: internals.secureCookies,
+    domain: hintCookieDomain(internals)
   })
 }
 
 /** Makes one user the browser's active account. */
 export function refreshCookies(
   internals: AuthInternals,
-  session: { rawToken: string; userId: string }
+  { rawToken, userId }: { rawToken: string; userId: string }
 ) {
+  const { config } = internals
+
   return [
-    refreshCookie(internals, session),
-    serializeHintCookie({
-      value: session.userId,
-      maxAge: hintMaxAge(internals.config),
-      secure: internals.secureCookies,
-      domain: hintCookieDomain(internals)
-    })
+    serializeCookie({
+      name: refreshCookieName(config, userId),
+      value: rawToken,
+      path: config.cookie.path,
+      maxAge: cookieMaxAge(config),
+      secure: internals.secureCookies
+    }),
+    activeHint(internals, userId)
   ]
 }
 
@@ -129,6 +127,7 @@ export function refreshCookies(
  *
  * `userIds` retires those alone and points the hint at whoever is left,
  * because signing one user out of a shared browser must not sign out the rest.
+ * A hint that already names a survivor is not written again.
  * Omitting it retires everything this browser presented, which is only correct
  * where the caller has established that none of it resolves to a live session.
  *
@@ -153,26 +152,23 @@ export function clearedRefreshCookies(
     clearCookie(refreshCookieName(config, id), config.cookie.path, secure)
   )
 
-  // An active survivor keeps the hint
   const remaining = [...presented.keys()].filter((id) => !retiring.includes(id))
-  const hinted = headers ? readCookie(headers, HINT_COOKIE_NAME) : undefined
-  const survivor = hinted && remaining.includes(hinted) ? hinted : remaining[0]
+  const hinted = hintedUser(headers && readCookie(headers, HINT_COOKIE_NAME))
+  // An active survivor keeps the hint
+  if (hinted !== undefined && remaining.includes(hinted)) return cookies
+
+  const [survivor] = remaining
   cookies.push(
     survivor !== undefined
-      ? serializeHintCookie({
-          value: survivor,
-          maxAge: hintMaxAge(config),
-          secure,
-          domain
-        })
-      : config.cookie.hintDomain
+      ? activeHint(internals, survivor)
+      : domain
         ? serializeHintCookie({
             value: "out",
             maxAge: config.session.ttl,
             secure,
             domain
           })
-        : clearHintCookie({ secure, domain })
+        : clearHintCookie({ secure })
   )
 
   return cookies

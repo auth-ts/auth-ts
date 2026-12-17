@@ -298,10 +298,7 @@ export type AuthDatabaseOperator = "eq" | "lt" | "gt"
  * columns to think about instead of the whole row.
  */
 export type AuthCondition<V> =
-  | { eq: V }
-  | { lt: V }
-  | { gt: V }
-  | { lt: V; gt: V }
+  { eq: V } | { lt: V } | { gt: V } | { lt: V; gt: V }
 
 type NullableColumn<T extends AuthTable> = T extends "users"
   ? "primaryUserId"

@@ -3,7 +3,7 @@ import type { AuthClientInternals } from "../core/auth-client-internals"
 import { AuthError } from "../lib/auth-error"
 import { decodeToken } from "../lib/decode-token"
 import { reviveUser } from "../lib/revive-user"
-import { mayHaveSession } from "../lib/session-hint"
+import { forgetHint, mayHaveSession, readHint } from "../lib/session-hint"
 
 /** A token refresh, and the three ways of asking for its result. */
 export interface RefreshToken {
@@ -24,6 +24,7 @@ export interface GetTokenOptions {
 /** Builds the token refresh and the cached read over it. */
 export function createGetToken(internals: AuthClientInternals): RefreshToken {
   const accepted = new WeakMap<TokenResult, number>()
+  let refused: { hint: string; generation: number } | undefined
   const refresh = (): Promise<TokenResult | null> =>
     internals.tokenStore.singleFlight(async () => {
       if (!internals.sessionStore && !mayHaveSession(internals.config)) {
@@ -37,6 +38,17 @@ export function createGetToken(internals: AuthClientInternals): RefreshToken {
       if (internals.sessionStore && !credential) {
         if (internals.tokenStore.version() === started)
           internals.tokenStore.clear()
+        return null
+      }
+      const hinted = internals.sessionStore ? null : readHint()
+      const seen =
+        globalThis.document && hinted !== null ? (hinted ?? "") : null
+      // A Domain hint cannot be deleted here
+      if (
+        refused?.hint === seen &&
+        refused?.generation === internals.tokenStore.generation()
+      ) {
+        internals.tokenStore.clear()
         return null
       }
       try {
@@ -85,6 +97,11 @@ export function createGetToken(internals: AuthClientInternals): RefreshToken {
         } else {
           if (internals.sessionStore) internals.tokenStore.invalidate()
           internals.tokenStore.clear()
+          forgetHint(hinted)
+          refused =
+            seen === null
+              ? undefined
+              : { hint: seen, generation: internals.tokenStore.generation() }
           if (userId && credential)
             await internals.sessionStore?.remove(userId, credential)
         }
@@ -121,13 +138,14 @@ export function createGetToken(internals: AuthClientInternals): RefreshToken {
         internals.config.sessionStorage &&
         decodeToken(held.token)?.claims
       const credential = stored.active && stored.accounts[stored.active]
+      const sameUser = credential && claims && claims.sub === stored.active
       if (
         held &&
-        (!credential ||
-          claims?.sub !== stored.active ||
+        (!sameUser ||
           claims?.sid !== credential.slice(0, credential.lastIndexOf(".")))
       ) {
-        internals.tokenStore.invalidate()
+        // Same user signing in again: no change
+        if (!sameUser) internals.tokenStore.invalidate()
         internals.tokenStore.clear()
       }
     }

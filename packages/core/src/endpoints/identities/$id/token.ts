@@ -7,6 +7,7 @@ import {
 } from "../../../http/auth-api-error"
 import { defineEndpoint } from "../../../http/define-endpoint"
 import { decrypt } from "../../../lib/encrypt"
+import { stampAfter, unchangedSince } from "../../../lib/row-stamp"
 import { selectOne } from "../../../lib/select-one"
 import { encryptTokens } from "../../../oauth/link-identity"
 import { getProvider } from "../../../oauth/providers/get-provider"
@@ -153,7 +154,11 @@ async function refreshProviderToken(
     identity.refreshToken
   )
   const id = { eq: identity.id }
-  const grant = { id, refreshToken: { eq: identity.refreshToken } }
+  const grant = {
+    id,
+    updatedAt: unchangedSince(identity.updatedAt),
+    refreshToken: { eq: identity.refreshToken }
+  }
 
   let tokens: ProviderTokens
   try {
@@ -176,7 +181,7 @@ async function refreshProviderToken(
           accessTokenExpiresAt: null,
           refreshToken: null,
           refreshTokenExpiresAt: null,
-          updatedAt: new Date()
+          updatedAt: stampAfter(identity.updatedAt)
         }
       })
       if (cleared.length > 0) {
@@ -198,7 +203,7 @@ async function refreshProviderToken(
 
   const values = {
     ...(await encryptTokens(internals, tokens)),
-    updatedAt: new Date()
+    updatedAt: stampAfter(identity.updatedAt)
   }
   const written = await internals.db.update({
     table: "identities",
@@ -216,8 +221,12 @@ async function refreshProviderToken(
       // where cannot match a null token
       await internals.db.update({
         table: "identities",
-        where: { id, updatedAt: { eq: current.updatedAt } },
-        values: { scope: identity.scope ?? null, ...values }
+        where: { id, updatedAt: unchangedSince(current.updatedAt) },
+        values: {
+          scope: identity.scope ?? null,
+          ...values,
+          updatedAt: stampAfter(current.updatedAt)
+        }
       })
     }
   }

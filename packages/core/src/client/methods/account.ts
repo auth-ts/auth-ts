@@ -57,32 +57,44 @@ export async function signOut(
     ? internals.tokenStore.invalidate()
     : internals.tokenStore.generation()
   if (internals.sessionStore) {
-    await internals.revokeReplaced()
     const stored = await internals.sessionStore.read()
-    const targets = Object.entries(stored.accounts).filter(
-      ([id]) => input.userId === undefined || id === input.userId
+    const targeted = (id: string) =>
+      input.userId === undefined || id === input.userId
+    const targets = Object.entries(stored.accounts).filter(([id]) =>
+      targeted(id)
     )
-    if (input.userId !== undefined && !targets.length)
-      throw new AuthError("notFound", 404, "No such signed-in account.")
-    for (const [id, credential] of targets) {
-      const result = await internals.exchangeSession(credential)
-      if (result)
-        await internals.fetchJson({
-          method: "POST",
-          path: "/sign-out",
-          body: { scope },
-          bearer: result.token
-        })
-      await internals.sessionStore.remove(id, credential)
-    }
     if (
-      internals.tokenStore.generation() === generation &&
-      (input.userId === undefined || input.userId === stored.active)
-    ) {
+      !targets.length &&
+      input.userId !== undefined &&
+      !stored.replaced.some(({ userId }) => userId === input.userId)
+    )
+      throw new AuthError("notFound", 404, "No such signed-in account.")
+    const failures = (await internals.revokeReplaced())
+      .filter(({ userId }) => targeted(userId))
+      .map(({ error }) => error)
+    let activeEnded = targeted(stored.active ?? "")
+    for (const [id, credential] of targets) {
+      try {
+        const result = await internals.exchangeSession(credential)
+        if (result)
+          await internals.fetchJson({
+            method: "POST",
+            path: "/sign-out",
+            body: { scope },
+            bearer: result.token
+          })
+        await internals.sessionStore.remove(id, credential)
+      } catch (error) {
+        failures.push(error)
+        if (id === stored.active) activeEnded = false
+      }
+    }
+    if (internals.tokenStore.generation() === generation && activeEnded) {
       internals.tokenStore.clear()
       internals.flowTokens = {}
       delete internals.passkeyVerificationChallenge
     }
+    if (failures.length) throw failures[0]
     return
   }
   try {

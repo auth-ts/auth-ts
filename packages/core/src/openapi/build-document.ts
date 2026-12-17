@@ -104,6 +104,8 @@ function cookieDescription(
   switch (kind) {
     case "refresh":
       return `Writes \`${name}\`, HttpOnly and SameSite=Lax.`
+    case "hint":
+      return "Writes `auth-ts.hint` to name the active user. No refresh cookie is written."
     case "accounts":
       return `Writes \`${name}\` for the added account beside the others.`
     case "state":

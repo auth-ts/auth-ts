@@ -1234,7 +1234,7 @@ describe("jwks and discovery", () => {
 })
 
 describe("POST /token", () => {
-  it("answers null and retires the credential a stranger presented", async () => {
+  it("answers null to a credential a stranger presented, and writes no cookie", async () => {
     const { auth } = await createTestServer({ multiUser: true })
 
     const response = await auth.handler(
@@ -1242,30 +1242,16 @@ describe("POST /token", () => {
         cookies: refreshCookieFor("a token no session was ever issued for")
       })
     )
-    const cookies = readSetCookies(response)
 
-    // 200, not 401: nobody signed in is the answer to this question, and only
-    // an answer may carry the cookies that stop it being asked again.
+    // 200, not 401: nobody signed in is the answer to this question.
     expect(response.status).toBe(200)
     expect(await response.json()).toBeNull()
-    expect(required(refreshEntryOf(cookies), "refresh").attributes).toContain(
-      "Max-Age=0"
-    )
-    expect(required(cookies.get("auth-ts.hint"), "hint").attributes).toContain(
-      "Max-Age=0"
-    )
-    // The accounts cookie is not this endpoint's to retire: the sessions it
-    // lists are live, and none of them is what was just refused.
-    expect(cookies.get("__Host-auth-ts.refresh.accounts")).toBeUndefined()
+    expect(response.headers.getSetCookie()).toEqual([])
   })
 
-  it("says out rather than nothing when the app is on another origin", async () => {
-    // Cross-origin, a hint that never arrived is indistinguishable from one
-    // that says no — so the refusal has to be stated, not implied by absence.
+  it("writes no cookie for a null answer when the app is on another origin", async () => {
     const { auth } = await createTestServer({
       trustedOrigins: ["https://app.example.com"],
-      // Named rather than derived: the hint has to be readable where it was
-      // asked from, and only the deployment knows where that is.
       cookie: { hintDomain: "example.com" }
     })
 
@@ -1275,11 +1261,9 @@ describe("POST /token", () => {
         headers: { origin: "https://app.example.com" }
       })
     )
-    const hint = required(readSetCookies(response).get("auth-ts.hint"), "hint")
 
-    expect(hint.value).toBe("out")
-    expect(hint.attributes).toContain("Domain=example.com")
-    expect(hint.attributes).not.toContain("Max-Age=0")
+    expect(await response.json()).toBeNull()
+    expect(response.headers.getSetCookie()).toEqual([])
   })
 
   it("slides the session it read through", async () => {
@@ -1324,7 +1308,7 @@ describe("POST /token", () => {
     expect(after.createdAt.getTime()).toBe(before.createdAt.getTime())
   })
 
-  it("retires a cookie whose session outlived its user, and the session with it", async () => {
+  it("deletes a session that outlived its user", async () => {
     const { auth, sentCodes, db } = await createTestServer()
 
     await auth.handler(
@@ -1353,9 +1337,7 @@ describe("POST /token", () => {
 
     expect(response.status).toBe(200)
     expect(await response.json()).toBeNull()
-    expect(
-      required(refreshEntryOf(readSetCookies(response)), "refresh").attributes
-    ).toContain("Max-Age=0")
+    expect(response.headers.getSetCookie()).toEqual([])
     expect(db.sessions()).toHaveLength(0)
   })
 })

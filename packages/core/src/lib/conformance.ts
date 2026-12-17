@@ -751,6 +751,60 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
       })
   },
   {
+    name: "update honours a range on identities.updatedAt, one millisecond either side",
+    run: (db) =>
+      withUser(db, async (owner) => {
+        const providerUserId = unique()
+        try {
+          const linked = await create(
+            db,
+            "identities",
+            identity(owner.id, providerUserId)
+          )
+          const read = linked.updatedAt.getTime()
+          const where = {
+            id: { eq: linked.id },
+            updatedAt: { gt: new Date(read - 1), lt: new Date(read + 1) }
+          }
+          const later = new Date(read + 1)
+
+          const written = await db.update({
+            table: "identities",
+            where,
+            values: { scope: "first", updatedAt: later }
+          })
+          expect(
+            written.length === 1 &&
+              written[0]?.updatedAt.getTime() === later.getTime(),
+            "update did not match identities.updatedAt between bounds one millisecond either side of the value insert returned, or did not store the new one. Core writes a refreshed provider token only while the row is as it read it; without this the token is never stored."
+          )
+          const stale = await db.update({
+            table: "identities",
+            where,
+            values: { scope: "stale" }
+          })
+          expect(
+            stale.length === 0,
+            "update matched an identities.updatedAt one millisecond older than the stored one. A slower refresh would replace or clear a provider grant written after it read the row."
+          )
+          const guarded = await db.update({
+            table: "identities",
+            where: { id: { eq: linked.id }, updatedAt: { lt: later } },
+            values: { scope: "guarded" }
+          })
+          expect(
+            guarded.length === 0,
+            "lt on identities.updatedAt matched its own bound. A reconnect stamps the row later than every earlier write, and this is what tells it one landed first."
+          )
+        } finally {
+          await db.delete({
+            table: "identities",
+            where: { providerUserId: { eq: providerUserId } }
+          })
+        }
+      })
+  },
+  {
     name: "delete honours a range, removing what has expired and keeping what has not",
     async run(db) {
       const identifier = `${unique()}@example.test`

@@ -23,6 +23,18 @@ export interface FetchJsonOptions {
 /** Issues authenticated requests to the auth server and unwraps its responses. */
 export type FetchJson = <Result>(options: FetchJsonOptions) => Promise<Result>
 
+function subject(token: string | undefined) {
+  return token && decodeToken(token)?.claims.sub
+}
+
+function userMismatch() {
+  return new AuthError(
+    "userMismatch",
+    403,
+    "The account changed during the request."
+  )
+}
+
 /** Explicit credentials cannot fall back to cookies. */
 export function createFetchJson(
   config: AuthClientConfig,
@@ -88,6 +100,7 @@ export function createFetchJson(
       }
     }
 
+    const holder = authenticated && subject(getHeldToken())
     const sent =
       providedBearer ??
       (path === "/token"
@@ -95,6 +108,7 @@ export function createFetchJson(
         : authenticated
           ? await ensureToken()
           : getHeldToken())
+    if (holder && subject(sent) !== holder) throw userMismatch()
     let response = await send(sent)
     let failure = await readError(response)
 
@@ -117,15 +131,7 @@ export function createFetchJson(
       clearToken()
       // A refusal here throws, so there is no third attempt.
       const renewed = await ensureToken()
-      if (
-        !sent ||
-        decodeToken(renewed)?.claims.sub !== decodeToken(sent)?.claims.sub
-      )
-        throw new AuthError(
-          "userMismatch",
-          403,
-          "The account changed during the request."
-        )
+      if (!sent || subject(renewed) !== subject(sent)) throw userMismatch()
       response = await send(renewed)
       failure = await readError(response)
     }

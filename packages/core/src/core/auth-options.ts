@@ -182,7 +182,7 @@ export interface JwtOptions {
    */
   alg?: JwtAlgorithm
   /**
-   * Access-token lifetime, which is also the revocation delay.
+   * Access-token lifetime, which is also the revocation delay. A sliding session caps it at half of `session.ttl` plus a minute.
    * @default "1h"
    */
   ttl?: Duration
@@ -214,7 +214,7 @@ export interface SessionOptions {
    */
   ttl?: Duration
   /**
-   * Extends expiry on use, so `ttl` measures inactivity. Written hourly, or every half `ttl` if shorter.
+   * Extends expiry on use, so `ttl` measures inactivity. Written hourly, or every half `ttl` if shorter. Access tokens expire by half `ttl` plus a minute after the last write.
    * @default true
    */
   sliding?: boolean

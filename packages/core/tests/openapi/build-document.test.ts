@@ -255,7 +255,10 @@ describe("buildOpenAPIDocument", () => {
 
     expect(setCookie("/sign-in/provider/{provider}", "post")).toContain("state")
     expect(setCookie("/sign-out", "post")).toContain("Clears")
-    expect(setCookie("/token", "post")).toContain("Writes `auth-ts.refresh`")
+    expect(setCookie("/users/switch", "post")).toBe(
+      "Writes `auth-ts.hint` to name the active user. No refresh cookie is written."
+    )
+    expect(setCookie("/token", "post")).toBeUndefined()
   })
 
   it("documents the failures each route actually answers", () => {

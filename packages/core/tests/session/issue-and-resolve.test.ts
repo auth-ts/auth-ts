@@ -6,6 +6,7 @@ import {
   resolveCallerSession,
   resolveSession
 } from "../../src/session/resolve-session"
+import { hintedUser } from "../../src/shared/hint-cookie"
 import { createTestInternals } from "../helpers/create-test-internals"
 import {
   readRefreshCookie,
@@ -43,7 +44,7 @@ describe("issueSession", () => {
     expect(cookie?.attributes.toLowerCase()).not.toContain("domain")
   })
 
-  it("writes the readable hint beside the cookie, outliving any refresh", async () => {
+  it("writes the readable hint beside the cookie, both for 400 days", async () => {
     const { internals, db } = await createTestInternals()
     const user = await insertUser(db, { emailAddress: "ada@example.com" })
 
@@ -55,13 +56,14 @@ describe("issueSession", () => {
     const cookies = readSetCookies(issued)
     const hint = required(cookies.get("auth-ts.hint"), "hint cookie")
 
-    expect(hint.value).toBe(issued.user.id)
+    expect(hint.value).toMatch(/^.+\.[\w-]{8}$/)
+    expect(hintedUser(hint.value)).toBe(issued.user.id)
     // The one cookie script may read, because it is the one that is not a
     // credential — and useless if a page cannot see it.
     expect(hint.attributes).not.toContain("HttpOnly")
     expect(hint.attributes).toContain("Path=/")
     expect(hint.attributes.toLowerCase()).not.toContain("domain")
-    expect(refreshEntryOf(cookies)?.attributes).toContain("Max-Age=864000")
+    expect(refreshEntryOf(cookies)?.attributes).toContain("Max-Age=34560000")
     expect(hint.attributes).toContain("Max-Age=34560000")
   })
 

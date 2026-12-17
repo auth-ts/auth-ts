@@ -12,9 +12,11 @@ import {
   shouldUseSecureCookies
 } from "../../src/lib/serialize-cookie"
 import {
+  activeHint,
   readRefreshCookies,
   refreshCookieName
 } from "../../src/session/session-cookies"
+import { hintedUser } from "../../src/shared/hint-cookie"
 
 describe("parseCookies", () => {
   it("parses a multi-cookie header", () => {
@@ -294,5 +296,30 @@ describe("a user id inside a cookie", () => {
         "auth-ts.hint"
       )
     ).toBe(hostile)
+  })
+
+  it("is read back from a stamped hint, dots and all", () => {
+    const internals = { config: { session: { ttl: "30d" }, cookie: {} } }
+    const written = (userId: string) =>
+      readCookie(
+        new Headers({
+          cookie: activeHint(internals as never, userId).split(";")[0] as string
+        }),
+        "auth-ts.hint"
+      )
+
+    expect(hintedUser(written("ada.lovelace@example.com"))).toBe(
+      "ada.lovelace@example.com"
+    )
+    expect(hintedUser(written(hostile))).toBe(hostile)
+    expect(written("ada")).not.toBe(written("ada"))
+    expect(written("out")).not.toBe("out")
+  })
+
+  it("names nobody without a stamp", () => {
+    expect(hintedUser("out")).toBeUndefined()
+    expect(hintedUser("ada")).toBeUndefined()
+    expect(hintedUser(".stamp")).toBeUndefined()
+    expect(hintedUser(undefined)).toBeUndefined()
   })
 })

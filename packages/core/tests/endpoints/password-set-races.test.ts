@@ -4,10 +4,11 @@ import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
 import { request } from "../helpers/request"
 import { required } from "../helpers/required"
-import { insertUser } from "../helpers/rows"
+import { holdMicroseconds, insertUser } from "../helpers/rows"
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 
 const EMAIL = "ada@example.com"
@@ -255,6 +256,66 @@ describe("two password writes for one account at once", () => {
     ).toHaveLength(1)
     await expectOnePassword(server)
   })
+
+  async function hashless(server: TestServer) {
+    const user = await insertUser(server.db, { emailAddress: EMAIL })
+    await server.db.insert({
+      table: "identities",
+      values: {
+        userId: user.id,
+        provider: "password",
+        providerUserId: user.id,
+        label: null,
+        scope: null,
+        accessToken: null,
+        accessTokenExpiresAt: null,
+        refreshToken: null,
+        refreshTokenExpiresAt: null,
+        passwordHash: null,
+        passwordSalt: null,
+        createdAt: new Date(),
+        updatedAt: new Date()
+      }
+    })
+  }
+
+  it.each([false, true])(
+    "lets one of two resets fill a password row holding no hash, clock frozen %s",
+    async (frozen) => {
+      if (frozen) vi.setSystemTime(new Date())
+      const server = await passwords()
+      await hashless(server)
+      const first = await verifiedReset(server)
+      const second = await verifiedReset(server)
+
+      const [won, lost] = await claimBothThenFinishInTurn(
+        server.db,
+        first,
+        second
+      )
+
+      expect(won.status).toBe(200)
+      expect(await errorOf(lost)).toEqual([409, "conflict"])
+      expect(server.db.sessions()).toHaveLength(1)
+      expect(server.db.rows("identities")).toHaveLength(1)
+      await expectOnePassword(server)
+    }
+  )
+
+  it.each([false, true])(
+    "lets a single reset fill a password row holding no hash, stamped in microseconds %s",
+    async (microseconds) => {
+      const server = await passwords()
+      await hashless(server)
+      if (microseconds) holdMicroseconds(server.db)
+      const reset = await verifiedReset(server)
+
+      expect((await reset(FIRST)).status).toBe(200)
+      expect(server.db.sessions()).toHaveLength(1)
+      expect(server.db.rows("identities")).toHaveLength(1)
+      expect((await signIn(server, FIRST)).status).toBe(200)
+    }
+  )
 
   it("ends the account's other resets before it sets the password", async () => {
     const server = await passwords()

@@ -3,10 +3,8 @@ import { AuthConfigError } from "../../src/http/auth-config-error"
 import { createTestServer } from "../helpers/create-test-server"
 import {
   readRefreshCookie,
-  readSetCookies,
   refreshCookie,
   refreshCookieFor,
-  refreshEntryOf,
   request
 } from "../helpers/request"
 import { required } from "../helpers/required"
@@ -244,7 +242,7 @@ describe("getToken as a function", () => {
     ).toBe(true)
   })
 
-  it("re-sends the refresh cookie over HTTP, so its Max-Age slides with the session", async () => {
+  it("sets no cookie when a refresh over HTTP succeeds", async () => {
     const context = await createTestServer()
     const { refreshToken } = await signIn(context)
 
@@ -253,13 +251,9 @@ describe("getToken as a function", () => {
         cookies: refreshCookieFor(refreshToken)
       })
     )
-    const cookies = readSetCookies(response)
 
-    expect(required(refreshEntryOf(cookies), "refresh").value).toBe(
-      refreshToken
-    )
-    expect(refreshEntryOf(cookies)?.attributes).toMatch(/Max-Age/)
-    expect(cookies.has("auth-ts.hint")).toBe(false)
+    expect(await response.json()).not.toBeNull()
+    expect(response.headers.getSetCookie()).toEqual([])
   })
 
   it("sets no cookies on success when sliding is off", async () => {

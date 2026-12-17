@@ -13,7 +13,7 @@ export interface StoredSessions {
   multiUser: boolean
   accounts: Record<string, string>
   /** Overwritten credentials whose sessions still need revoking. */
-  replaced: string[]
+  replaced: Array<{ userId: string; token: string }>
 }
 
 /** Mutations serialize across clients sharing storage. */
@@ -69,7 +69,11 @@ export function createSessionStore(
               accounts,
               multiUser: data.multiUser === true,
               replaced: Array.isArray(data.replaced)
-                ? data.replaced.filter((token) => typeof token === "string")
+                ? data.replaced.filter(
+                    (held) =>
+                      typeof held?.userId === "string" &&
+                      typeof held.token === "string"
+                  )
                 : [],
               ...(typeof data.active === "string" &&
               Object.hasOwn(accounts, data.active)
@@ -112,7 +116,7 @@ export function createSessionStore(
         const held = Object.hasOwn(data.accounts, userId)
           ? data.accounts[userId]
           : undefined
-        if (held && held !== token) data.replaced.push(held)
+        if (held && held !== token) data.replaced.push({ userId, token: held })
         Object.defineProperty(data.accounts, userId, {
           value: token,
           enumerable: true,
@@ -143,7 +147,7 @@ export function createSessionStore(
     },
     forget(token) {
       return mutate((data) => {
-        data.replaced = data.replaced.filter((held) => held !== token)
+        data.replaced = data.replaced.filter((held) => held.token !== token)
       })
     }
   }

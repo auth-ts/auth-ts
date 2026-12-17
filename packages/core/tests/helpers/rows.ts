@@ -104,3 +104,31 @@ export async function selectRow<T extends AuthTable>(
   const [row] = await selectRows(db, table, where)
   return row ?? null
 }
+
+/** Stores identity stamps in microseconds. */
+export function holdMicroseconds(db: MemoryDatabase) {
+  const update = db.update.bind(db)
+  let held = true
+  vi.spyOn(db, "update").mockImplementation(async (query) => {
+    const stamp =
+      held && query.table === "identities" && "updatedAt" in query.where
+        ? query.where.updatedAt
+        : undefined
+    if (stamp && "eq" in stamp) return []
+
+    const rows = await update(
+      stamp && "gt" in stamp
+        ? {
+            ...query,
+            where: {
+              ...query.where,
+              updatedAt: { ...stamp, gt: new Date(stamp.gt.getTime() - 1) }
+            }
+          }
+        : query
+    )
+    if (query.table === "identities" && rows.length > 0) held = false
+
+    return rows
+  })
+}

@@ -3,7 +3,7 @@ import type { AuthInternals } from "../core/auth-internals"
 import { readCookie } from "../lib/parse-cookies"
 import { selectOne } from "../lib/select-one"
 import { base64ToBytes } from "../shared/base64url"
-import { HINT_COOKIE_NAME } from "../shared/hint-cookie"
+import { HINT_COOKIE_NAME, hintedUser } from "../shared/hint-cookie"
 import { isBearerTransport } from "../shared/session-transport"
 import type { CallerInput } from "./authenticate"
 import { verifyBearer } from "./authenticate"
@@ -52,7 +52,7 @@ export function readRefreshToken(
     return token === undefined ? undefined : { userId, token }
   }
 
-  const hinted = readCookie(headers, HINT_COOKIE_NAME)
+  const hinted = hintedUser(readCookie(headers, HINT_COOKIE_NAME))
   if (hinted) {
     const token = presented.get(hinted)
     if (token) return { userId: hinted, token }

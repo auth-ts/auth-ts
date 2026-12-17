@@ -6,11 +6,8 @@ import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import type { CallerInput } from "../../session/authenticate"
 import { authenticateUser } from "../../session/authenticate"
 import { mintAccessToken } from "../../session/issue-session"
-import {
-  readRefreshToken,
-  resolveSessionRowForUser
-} from "../../session/resolve-session"
-import { refreshCookies } from "../../session/session-cookies"
+import { resolveSessionRowForUser } from "../../session/resolve-session"
+import { activeHint } from "../../session/session-cookies"
 
 /** Body accepted by `POST /users/switch`. */
 export interface SwitchUserInput extends CallerInput {
@@ -34,7 +31,7 @@ export const switchUserDocs: EndpointDocs<SwitchUserInput> = {
   responses: {
     200: {
       description: "Switched. The new active user and its token.",
-      setsCookie: "refresh",
+      setsCookie: "hint",
       schema: "TokenResult"
     },
     401: "Unauthenticated",
@@ -68,9 +65,6 @@ export const switchUser = defineEndpoint({
     const headers = input.headers ?? new Headers()
     await authenticateUser(internals, input)
 
-    const rawToken = readRefreshToken(internals, headers, input.userId)?.token
-    if (!rawToken) throw notFound()
-
     // Resolved through the same path as any other request, so a cookie whose
     // session has expired or been revoked is a 404 rather than a switch onto
     // nothing. The hint cookie written below is what makes it the active one.
@@ -89,16 +83,9 @@ export const switchUser = defineEndpoint({
     if (!user) throw notFound()
 
     const token = await mintAccessToken(internals, user, session)
-    const responseHeaders = new Headers()
-    // Re-sent unchanged: the value is the same cookie the browser already has,
-    // and writing it is how the hint comes to name this user.
-    for (const cookie of refreshCookies(internals, {
-      rawToken,
-      userId: user.id
-    })) {
-      responseHeaders.append("set-cookie", cookie)
+    return {
+      data: { user, token },
+      headers: new Headers({ "set-cookie": activeHint(internals, user.id) })
     }
-
-    return { data: { user, token }, headers: responseHeaders }
   }
 })

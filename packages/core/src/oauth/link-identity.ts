@@ -3,6 +3,7 @@ import type { AuthInternals } from "../core/auth-internals"
 import { AuthApiError } from "../http/auth-api-error"
 import { encrypt } from "../lib/encrypt"
 import { insertRow } from "../lib/insert-row"
+import { stampAfter } from "../lib/row-stamp"
 import { selectOne } from "../lib/select-one"
 import type {
   ProviderIdentity,
@@ -85,18 +86,31 @@ export async function linkIdentity(
       if (!existing) throw error
     }
   }
-  if (existing.userId !== userId) throw new AuthApiError("providerConflict")
+  // A broken range comparison MUST NOT spin
+  for (
+    let attempt = 0;
+    existing?.userId === userId && attempt < 3;
+    attempt += 1
+  ) {
+    const values = {
+      ...(label && label !== existing.label ? { label } : {}),
+      ...stored
+    }
+    if (Object.keys(values).length === 0) return
 
-  const values = {
-    ...(label && label !== existing.label ? { label } : {}),
-    ...stored
+    const updatedAt = stampAfter(existing.updatedAt)
+    const updated = await internals.db.update({
+      table: "identities",
+      where: {
+        id: { eq: existing.id },
+        userId: { eq: userId },
+        updatedAt: { lt: updatedAt }
+      },
+      values: { ...values, updatedAt }
+    })
+    if (updated.length > 0) return
+
+    existing = await selectOne(internals, "identities", where)
   }
-  if (Object.keys(values).length === 0) return
-
-  const updated = await internals.db.update({
-    table: "identities",
-    where: { id: { eq: existing.id }, userId: { eq: userId } },
-    values: { ...values, updatedAt: new Date() }
-  })
-  if (updated.length === 0) throw new AuthApiError("providerConflict")
+  throw new AuthApiError("providerConflict")
 }

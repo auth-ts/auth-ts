@@ -19,6 +19,7 @@ import {
 } from "../lib/hash"
 import { insertRow } from "../lib/insert-row"
 import { errorName } from "../lib/logger"
+import { stampAfter, unchangedSince } from "../lib/row-stamp"
 import { selectOne } from "../lib/select-one"
 
 /** OpenAPI schema of a password being set. */
@@ -156,9 +157,9 @@ export async function setUserPassword(
         // A hand-made row may lack one
         ...(replaced.passwordHash
           ? { passwordHash: { eq: replaced.passwordHash } }
-          : {})
+          : { updatedAt: unchangedSince(replaced.updatedAt) })
       },
-      values: { ...password, updatedAt: new Date() }
+      values: { ...password, updatedAt: stampAfter(replaced.updatedAt) }
     })
     if (!updated) throw new AuthApiError("conflict")
 

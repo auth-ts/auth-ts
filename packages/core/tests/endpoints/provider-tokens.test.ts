@@ -12,7 +12,7 @@ import {
   STATE_COOKIE
 } from "../helpers/request"
 import { required } from "../helpers/required"
-import { selectRow } from "../helpers/rows"
+import { holdMicroseconds, selectRow } from "../helpers/rows"
 import { decodeState } from "../helpers/state-cookie"
 import { stubGitHub } from "../helpers/stub-provider-network"
 
@@ -29,9 +29,19 @@ const verifiedEmails = (email: string) => [
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 
 type TestContext = Awaited<ReturnType<typeof createTestServer>>
+
+function gate() {
+  let open = () => {}
+  const opened = new Promise<void>((resolve) => {
+    open = resolve
+  })
+
+  return { open, opened }
+}
 
 /** A stored token, decrypted. */
 async function plain(stored: string | null | undefined) {
@@ -41,8 +51,7 @@ async function plain(stored: string | null | undefined) {
   )
 }
 
-/** Signs in through GitHub, returning the refresh cookie and the identity row. */
-async function signInWithGitHub(
+async function callbackFromGitHub(
   context: TestContext,
   identity: Parameters<typeof stubGitHub>[0]
 ) {
@@ -62,6 +71,16 @@ async function signInWithGitHub(
     })
   )
   vi.restoreAllMocks()
+
+  return callbackResponse
+}
+
+/** Signs in through GitHub, returning the refresh cookie and the identity row. */
+async function signInWithGitHub(
+  context: TestContext,
+  identity: Parameters<typeof stubGitHub>[0]
+) {
+  const callbackResponse = await callbackFromGitHub(context, identity)
 
   const refreshToken = required(
     readRefreshCookie(callbackResponse),
@@ -137,6 +156,42 @@ describe("storing a provider grant", () => {
     expect(await plain(second.identity.refreshToken)).toBe(
       "second-refresh-token"
     )
+  })
+
+  it("gives up a reconnect after three tries when lt on updatedAt never matches", async () => {
+    const context = await createTestServer(OAUTH_OPTIONS)
+    const { identity } = await signInWithGitHub(context, GRANT)
+    let attempts = 0
+    const broken = await createTestServer({
+      ...OAUTH_OPTIONS,
+      database: {
+        ...context.db,
+        update: async (query) => {
+          if (query.table !== "identities" || !("updatedAt" in query.where)) {
+            return context.db.update(query)
+          }
+          attempts += 1
+
+          return []
+        }
+      }
+    })
+
+    const response = await callbackFromGitHub(broken, {
+      ...GRANT,
+      token: "reconnected-access-token"
+    })
+
+    expect(response.status).toBe(302)
+    expect(
+      new URL(
+        required(response.headers.get("location"), "location")
+      ).searchParams.get("error")
+    ).toBe("providerConflict")
+    expect(attempts).toBe(3)
+    expect(
+      await selectRow(context.db, "identities", { id: { eq: identity.id } })
+    ).toEqual(identity)
   })
 
   it.each([false, true])(
@@ -352,6 +407,32 @@ describe("GET /identities/:id/token", () => {
     expect(await plain(stored.accessToken)).toBe("refreshed-access-token")
   })
 
+  it("stores a refreshed grant on a row stamped in microseconds", async () => {
+    const context = await createTestServer(OAUTH_OPTIONS)
+    const { refreshToken, identity } = await signInWithGitHub(context, {
+      ...GRANT,
+      grant: { ...GRANT.grant, expires_in: 1 }
+    })
+    holdMicroseconds(context.db)
+    stubGitHub({
+      ...GRANT,
+      refreshed: {
+        access_token: "refreshed-access-token",
+        refresh_token: "rotated-refresh-token",
+        expires_in: 3600
+      }
+    })
+
+    await tokenRequest(context, refreshToken, identity.id)
+
+    const stored = required(
+      await selectRow(context.db, "identities", { id: { eq: identity.id } }),
+      "identity"
+    )
+    expect(await plain(stored.accessToken)).toBe("refreshed-access-token")
+    expect(await plain(stored.refreshToken)).toBe("rotated-refresh-token")
+  })
+
   it("stores a rotated refresh token, so the next refresh still works", async () => {
     const context = await createTestServer(OAUTH_OPTIONS)
     const { refreshToken, identity } = await signInWithGitHub(context, {
@@ -406,196 +487,285 @@ describe("GET /identities/:id/token", () => {
     })
   })
 
-  describe("concurrent refreshes", () => {
-    const ROTATED = {
-      access_token: "fresh-access-token",
-      refresh_token: "rotated-refresh-token",
-      expires_in: 3600
-    }
-
-    async function expiredGrant() {
-      const context = await createTestServer(OAUTH_OPTIONS)
-      const { refreshToken, identity } = await signInWithGitHub(context, {
-        ...GRANT,
-        grant: { ...GRANT.grant, expires_in: 1 }
-      })
-      const token = await mintToken(context.auth, refreshToken)
-      const stored = async () =>
-        required(
-          await selectRow(context.db, "identities", {
-            id: { eq: identity.id }
-          }),
-          "identity"
-        )
-      const answers: Array<(body: object) => void> = []
-      const hold = () =>
-        vi.spyOn(globalThis, "fetch").mockImplementation(
-          () =>
-            new Promise((resolve) => {
-              answers.push((body) => resolve(Response.json(body)))
-            })
-        )
-      const read = async () => {
-        const response = context.auth.handler(
-          request("GET", `/api/auth/identities/${identity.id}/token`, {
-            token
-          })
-        )
-        const asked = answers.length
-        await vi.waitFor(() => expect(answers).toHaveLength(asked + 1))
-
-        return { response }
-      }
-      const answer = (index: number, body: object) =>
-        required(answers[index], "pending refresh")(body)
-
-      return { context, identity, stored, hold, read, answer }
-    }
-
-    const body = async (read: { response: Promise<Response> }) => {
-      const settled = await read.response
-      return {
-        status: settled.status,
-        ...((await settled.json()) as { token?: string; code?: string })
-      }
-    }
-
-    it("keeps a rotated grant when the other refresh is refused afterwards", async () => {
-      const { stored, hold, read, answer } = await expiredGrant()
-      hold()
-      const first = await read()
-      const second = await read()
-
-      answer(0, ROTATED)
-      expect(await body(first)).toMatchObject({
-        status: 200,
-        token: "fresh-access-token"
-      })
-      answer(1, {})
-
-      expect(await body(second)).toMatchObject({
-        status: 200,
-        token: "fresh-access-token"
-      })
-      expect(await plain((await stored()).accessToken)).toBe(
-        "fresh-access-token"
-      )
-      expect(await plain((await stored()).refreshToken)).toBe(
-        "rotated-refresh-token"
-      )
-    })
-
-    it("keeps a rotated grant when the other refresh was refused first", async () => {
-      const { stored, hold, read, answer } = await expiredGrant()
-      hold()
-      const first = await read()
-      const second = await read()
-
-      answer(0, {})
-      expect(await body(first)).toMatchObject({
-        status: 403,
-        code: "providerReconnectRequired"
-      })
-      expect((await stored()).refreshToken).toBeNull()
-      answer(1, ROTATED)
-
-      expect(await body(second)).toMatchObject({
-        status: 200,
-        token: "fresh-access-token"
-      })
-      expect((await stored()).scope).toBe(GRANT.grant.scope)
-      expect(await plain((await stored()).accessToken)).toBe(
-        "fresh-access-token"
-      )
-      expect(await plain((await stored()).refreshToken)).toBe(
-        "rotated-refresh-token"
-      )
-    })
-
-    it("answers a second rotation with the grant already stored", async () => {
-      const { stored, hold, read, answer } = await expiredGrant()
-      hold()
-      const first = await read()
-      const second = await read()
-
-      answer(0, ROTATED)
-      await first.response
-      const winner = await stored()
-      answer(1, {
-        access_token: "later-access-token",
-        refresh_token: "later-refresh-token",
+  describe.each([false, true])(
+    "concurrent refreshes, clock frozen %s",
+    (frozen) => {
+      const ROTATED = {
+        access_token: "fresh-access-token",
+        refresh_token: "rotated-refresh-token",
         expires_in: 3600
-      })
+      }
 
-      expect(await body(second)).toMatchObject({
-        status: 200,
-        token: "fresh-access-token"
-      })
-      expect(await stored()).toEqual(winner)
-    })
+      async function expiredGrant() {
+        if (frozen) vi.setSystemTime(new Date())
+        const context = await createTestServer(OAUTH_OPTIONS)
+        const { refreshToken, identity } = await signInWithGitHub(context, {
+          ...GRANT,
+          grant: { ...GRANT.grant, expires_in: 1 }
+        })
+        const token = await mintToken(context.auth, refreshToken)
+        const stored = async () =>
+          required(
+            await selectRow(context.db, "identities", {
+              id: { eq: identity.id }
+            }),
+            "identity"
+          )
+        const answers: Array<(body: object) => void> = []
+        const hold = () =>
+          vi.spyOn(globalThis, "fetch").mockImplementation(
+            () =>
+              new Promise((resolve) => {
+                answers.push((body) => resolve(Response.json(body)))
+              })
+          )
+        const read = async () => {
+          const response = context.auth.handler(
+            request("GET", `/api/auth/identities/${identity.id}/token`, {
+              token
+            })
+          )
+          const asked = answers.length
+          await vi.waitFor(() => expect(answers).toHaveLength(asked + 1))
 
-    it.each([
-      { verdict: "refused", refreshed: {} },
-      { verdict: "answered", refreshed: ROTATED }
-    ])(
-      "leaves a reconnected grant alone when a stale refresh is $verdict",
-      async ({ refreshed }) => {
-        const { context, stored, hold, read, answer } = await expiredGrant()
+          return { response }
+        }
+        const answer = (index: number, body: object) =>
+          required(answers[index], "pending refresh")(body)
+
+        return { context, identity, stored, hold, read, answer }
+      }
+
+      const body = async (read: { response: Promise<Response> }) => {
+        const settled = await read.response
+        return {
+          status: settled.status,
+          ...((await settled.json()) as { token?: string; code?: string })
+        }
+      }
+
+      it("keeps a rotated grant when the other refresh is refused afterwards", async () => {
+        const { stored, hold, read, answer } = await expiredGrant()
         hold()
-        const stale = await read()
-        await signInWithGitHub(context, {
+        const first = await read()
+        const second = await read()
+
+        answer(0, ROTATED)
+        expect(await body(first)).toMatchObject({
+          status: 200,
+          token: "fresh-access-token"
+        })
+        answer(1, {})
+
+        expect(await body(second)).toMatchObject({
+          status: 200,
+          token: "fresh-access-token"
+        })
+        expect(await plain((await stored()).accessToken)).toBe(
+          "fresh-access-token"
+        )
+        expect(await plain((await stored()).refreshToken)).toBe(
+          "rotated-refresh-token"
+        )
+      })
+
+      it("keeps a rotated grant when the other refresh was refused first", async () => {
+        const { stored, hold, read, answer } = await expiredGrant()
+        hold()
+        const first = await read()
+        const second = await read()
+
+        answer(0, {})
+        expect(await body(first)).toMatchObject({
+          status: 403,
+          code: "providerReconnectRequired"
+        })
+        expect((await stored()).refreshToken).toBeNull()
+        answer(1, ROTATED)
+
+        expect(await body(second)).toMatchObject({
+          status: 200,
+          token: "fresh-access-token"
+        })
+        expect((await stored()).scope).toBe(GRANT.grant.scope)
+        expect(await plain((await stored()).accessToken)).toBe(
+          "fresh-access-token"
+        )
+        expect(await plain((await stored()).refreshToken)).toBe(
+          "rotated-refresh-token"
+        )
+      })
+
+      it("answers a second rotation with the grant already stored", async () => {
+        const { stored, hold, read, answer } = await expiredGrant()
+        hold()
+        const first = await read()
+        const second = await read()
+
+        answer(0, ROTATED)
+        await first.response
+        const winner = await stored()
+        answer(1, {
+          access_token: "later-access-token",
+          refresh_token: "later-refresh-token",
+          expires_in: 3600
+        })
+
+        expect(await body(second)).toMatchObject({
+          status: 200,
+          token: "fresh-access-token"
+        })
+        expect(await stored()).toEqual(winner)
+      })
+
+      const STALE = [false, true].flatMap((rotated) => [
+        { rotated, verdict: "refused", refreshed: {} },
+        { rotated, verdict: "answered", refreshed: ROTATED }
+      ])
+
+      it.each(STALE)(
+        "leaves a reconnected grant alone when a stale refresh is $verdict, refresh token rotated $rotated",
+        async ({ rotated, refreshed }) => {
+          const { context, stored, hold, read, answer } = await expiredGrant()
+          hold()
+          const stale = await read()
+          const { refresh_token, ...kept } = GRANT.grant
+          await signInWithGitHub(context, {
+            ...GRANT,
+            token: "reconnected-access-token",
+            grant: rotated
+              ? { ...kept, refresh_token: "reconnected-refresh-token" }
+              : kept
+          })
+          const reconnected = await stored()
+          expect(await plain(reconnected.refreshToken)).toBe(
+            rotated ? "reconnected-refresh-token" : refresh_token
+          )
+
+          answer(0, refreshed)
+
+          expect(await body(stale)).toMatchObject({
+            status: 200,
+            token: "reconnected-access-token"
+          })
+          expect(await stored()).toEqual(reconnected)
+        }
+      )
+
+      it.each(STALE)(
+        "leaves a refreshed grant alone when a stale refresh is $verdict, refresh token rotated $rotated",
+        async ({ rotated, verdict }) => {
+          const { stored, hold, read, answer } = await expiredGrant()
+          hold()
+          const first = await read()
+          const stale = await read()
+
+          const { refresh_token, ...kept } = ROTATED
+          answer(0, rotated ? ROTATED : kept)
+          await first.response
+          const winner = await stored()
+          expect(await plain(winner.refreshToken)).toBe(
+            rotated ? refresh_token : GRANT.grant.refresh_token
+          )
+          answer(
+            1,
+            verdict === "refused"
+              ? {}
+              : { ...ROTATED, access_token: "later-access-token" }
+          )
+
+          expect(await body(stale)).toMatchObject({
+            status: 200,
+            token: "fresh-access-token"
+          })
+          expect(await stored()).toEqual(winner)
+        }
+      )
+
+      it("leaves a reconnect alone when a refresh was written while it linked", async () => {
+        const { context, stored, hold, read, answer } = await expiredGrant()
+        const update = context.db.update.bind(context.db)
+        const linking = gate()
+        const refreshed = gate()
+        let held = false
+        vi.spyOn(context.db, "update").mockImplementation(async (query) => {
+          if (query.table === "identities" && !held) {
+            held = true
+            linking.open()
+            await refreshed.opened
+          }
+
+          return update(query)
+        })
+        const { refresh_token, ...kept } = GRANT.grant
+        const reconnect = signInWithGitHub(context, {
           ...GRANT,
           token: "reconnected-access-token",
-          grant: { ...GRANT.grant, refresh_token: "reconnected-refresh-token" }
+          grant: kept
         })
+        await linking.opened
+        hold()
+        const first = await read()
+        answer(0, { access_token: "fresh-access-token", expires_in: 1 })
+        expect(await body(first)).toMatchObject({
+          status: 200,
+          token: "fresh-access-token"
+        })
+        const stale = await read()
+        refreshed.open()
+        await reconnect
         const reconnected = await stored()
+        expect(await plain(reconnected.accessToken)).toBe(
+          "reconnected-access-token"
+        )
+        expect(await plain(reconnected.refreshToken)).toBe(refresh_token)
 
-        answer(0, refreshed)
+        answer(1, {})
 
         expect(await body(stale)).toMatchObject({
           status: 200,
           token: "reconnected-access-token"
         })
         expect(await stored()).toEqual(reconnected)
-      }
-    )
-
-    it("answers notFound when the identity went away mid-refresh", async () => {
-      const { context, identity, hold, read, answer } = await expiredGrant()
-      hold()
-      const stale = await read()
-      await context.db.delete({
-        table: "identities",
-        where: { id: { eq: identity.id } }
       })
 
-      answer(0, ROTATED)
-
-      expect(await body(stale)).toMatchObject({ status: 404 })
-      expect(context.db.rows("identities")).toEqual([])
-    })
-
-    it("asks both for a reconnect when the grant is dead", async () => {
-      const { stored, hold, read, answer } = await expiredGrant()
-      hold()
-      const first = await read()
-      const second = await read()
-
-      answer(0, {})
-      answer(1, {})
-
-      for (const response of [first, second]) {
-        expect(await body(response)).toMatchObject({
-          status: 403,
-          code: "providerReconnectRequired"
+      it("answers notFound when the identity went away mid-refresh", async () => {
+        const { context, identity, hold, read, answer } = await expiredGrant()
+        hold()
+        const stale = await read()
+        await context.db.delete({
+          table: "identities",
+          where: { id: { eq: identity.id } }
         })
-      }
-      expect(await stored()).toMatchObject({
-        accessToken: null,
-        refreshToken: null
+
+        answer(0, ROTATED)
+
+        expect(await body(stale)).toMatchObject({ status: 404 })
+        expect(context.db.rows("identities")).toEqual([])
       })
-    })
-  })
+
+      it("asks both for a reconnect when the grant is dead", async () => {
+        const { stored, hold, read, answer } = await expiredGrant()
+        hold()
+        const first = await read()
+        const second = await read()
+
+        answer(0, {})
+        answer(1, {})
+
+        for (const response of [first, second]) {
+          expect(await body(response)).toMatchObject({
+            status: 403,
+            code: "providerReconnectRequired"
+          })
+        }
+        expect(await stored()).toMatchObject({
+          accessToken: null,
+          refreshToken: null
+        })
+      })
+    }
+  )
 
   it("asks for a reconnect when there was never a refresh token", async () => {
     // A classic OAuth App: one non-expiring access token and nothing to refresh

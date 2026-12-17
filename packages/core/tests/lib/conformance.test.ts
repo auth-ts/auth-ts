@@ -199,6 +199,27 @@ describe("authDatabaseChecks", () => {
     )
   })
 
+  it("catches an update that ignores a range on identities.updatedAt", async () => {
+    const db = createMemoryDatabase()
+    const failed = await failures(
+      defineAuthDatabase({
+        ...db,
+        update: (input) => {
+          const where = Object.fromEntries(
+            Object.entries(input.where).filter(([, condition]) =>
+              Object.hasOwn(condition, "eq")
+            )
+          )
+          return db.update({ ...input, where } as typeof input)
+        }
+      })
+    )
+
+    expect(failed).toEqual([
+      "update honours a range on identities.updatedAt, one millisecond either side"
+    ])
+  })
+
   it("catches a delete that ignores a range and removes every match", async () => {
     const db = createMemoryDatabase()
     const failed = await failures(

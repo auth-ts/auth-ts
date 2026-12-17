@@ -4,8 +4,10 @@ import type { AuthInternals } from "../core/auth-internals"
 import { signToken } from "../jwt/sign-token"
 import { toHex } from "../lib/hash"
 import { insertRow } from "../lib/insert-row"
+import { parseDuration } from "../lib/parse-duration"
 import { clearCookie } from "../lib/serialize-cookie"
 import { sweepExpired } from "../lib/sweep-expired"
+import { REFRESH_AHEAD_MS } from "../shared/refresh-ahead"
 import { isBearerTransport } from "../shared/session-transport"
 import { deleteSessions } from "./delete-sessions"
 import { presentedSessions } from "./presented-sessions"
@@ -147,13 +149,23 @@ export async function mintAccessToken(
     typeof config.jwt.claims === "function"
       ? requireOwnedClaimsAbsent(await config.jwt.claims(user, session))
       : config.jwt.claims
+  // Stale tokens slide the session
+  const halfLife = parseDuration(config.session.ttl) / 2
+  const slideDue =
+    session.updatedAt.getTime() +
+    halfLife +
+    Math.min(halfLife, REFRESH_AHEAD_MS) -
+    Date.now()
 
   return signToken(
     {
       signingKey,
       algorithm: config.jwt.alg,
       kid,
-      ttl: config.jwt.ttl,
+      ttl:
+        config.session.sliding && slideDue < parseDuration(config.jwt.ttl)
+          ? `${Math.ceil(slideDue / 1000)}s`
+          : config.jwt.ttl,
       claims,
       ...(config.issuer ? { issuer: config.issuer } : {}),
       ...(config.jwt.audience ? { audience: config.jwt.audience } : {})

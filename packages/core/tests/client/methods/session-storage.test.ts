@@ -44,13 +44,14 @@ afterEach(() => {
 describe("native session storage", () => {
   it("persists the session, sends JWTs normally, and renews after restart", async () => {
     const { items, storage } = memory()
+    const token = jwt()
     server.on("POST", "/api/auth/sign-in/guest", {
-      token: jwt(),
+      token,
       body: { user, sessionToken: credential, multiUser: true },
       setCookies: ["unrelated=ignored"]
     })
     server.on("POST", "/api/auth/token", {
-      token: jwt(),
+      token,
       body: { user, multiUser: true }
     })
     server.on("POST", "/api/auth/user", { body: user })
@@ -60,7 +61,7 @@ describe("native session storage", () => {
     })
     await client.signInAsGuest()
     await client.updateUser({ name: "Ada" })
-    expect(server.requests.at(-1)?.authorization).toBe(`Bearer ${jwt()}`)
+    expect(server.requests.at(-1)?.authorization).toBe(`Bearer ${token}`)
     expect(
       await createAuthClient({
         baseURL: origin,
@@ -69,7 +70,7 @@ describe("native session storage", () => {
     ).toBeTruthy()
     expect(server.requests.at(-1)?.authorization).toBe(`Bearer ${credential}`)
     expect(server.requests.at(-1)?.method).toBe("POST")
-    expect([...items.values()].join()).not.toContain(jwt())
+    expect([...items.values()].join()).not.toContain(token)
     expect([...items.keys()][0]).toMatch(/^[A-Za-z0-9_.-]+$/)
     for (const request of server.requests) {
       expect(request.cookie).toBeNull()

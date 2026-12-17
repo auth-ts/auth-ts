@@ -29,11 +29,16 @@ async function connect(multiUser = true) {
   }
   const paths: string[] = []
   const offline = new Set<string>()
+  const unreachable = new Set<string>()
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const incoming = new Request(input as string, init)
     const path = new URL(incoming.url).pathname.replace("/api/auth", "")
     paths.push(path)
-    if (offline.has(path)) throw new TypeError("Failed to fetch")
+    if (
+      offline.has(path) ||
+      unreachable.has(incoming.headers.get("authorization")?.slice(7) ?? "")
+    )
+      throw new TypeError("Failed to fetch")
 
     return server.auth.handler(incoming)
   })
@@ -46,6 +51,7 @@ async function connect(multiUser = true) {
     store,
     paths,
     offline,
+    unreachable,
     signIn: async (emailAddress: string, auth: AuthClient = client) => {
       await auth.sendSignInCode({ emailAddress })
       return auth.signInWithCode({
@@ -111,7 +117,9 @@ describe("signing in again as a user native storage already holds", () => {
         .sub
     ).toBe(ada.user.id)
     expect(device.sessionsOf(ada.user.id)).toHaveLength(2)
-    expect((await device.store.read()).replaced).toEqual([replaced])
+    expect((await device.store.read()).replaced).toEqual([
+      { userId: ada.user.id, token: replaced }
+    ])
 
     device.offline.clear()
     await device.signIn("grace@example.com")
@@ -157,7 +165,7 @@ describe("signing in again as a user native storage already holds", () => {
     const [replaced] = (await device.store.read()).replaced
     await device.server.db.delete({
       table: "sessions",
-      where: { id: { eq: sessionIdOf(required(replaced, "replaced")) } }
+      where: { id: { eq: sessionIdOf(required(replaced, "replaced").token) } }
     })
 
     await device.signIn("lin@example.com")
@@ -173,5 +181,107 @@ describe("signing in again as a user native storage already holds", () => {
 
     expect(device.server.db.sessions()).toHaveLength(1)
     expect((await device.store.read()).replaced).toEqual([])
+  })
+})
+
+describe("signing out while a replaced session cannot be revoked", () => {
+  async function parked() {
+    const device = await connect()
+    const ada = await device.signIn("ada@example.com")
+    const grace = await device.signIn("grace@example.com")
+    const replaced = required(
+      (await device.store.read()).accounts[ada.user.id],
+      "credential"
+    )
+    device.unreachable.add(replaced)
+    const again = await device.signIn("ada@example.com")
+
+    return { device, ada, grace, replaced, again }
+  }
+
+  it("still signs in", async () => {
+    const { device, ada, replaced, again } = await parked()
+
+    expect(again.user.id).toBe(ada.user.id)
+    expect(device.sessionsOf(ada.user.id)).toHaveLength(2)
+    expect((await device.store.read()).replaced).toEqual([
+      { userId: ada.user.id, token: replaced }
+    ])
+  })
+
+  it("rejects after ending every other session, and retries on the next sign-out", async () => {
+    const { device, ada, replaced } = await parked()
+
+    await expect(device.client.signOut()).rejects.toMatchObject({
+      name: "AuthNetworkError"
+    })
+
+    expect(device.server.db.sessions().map((session) => session.id)).toEqual([
+      sessionIdOf(replaced)
+    ])
+    expect(await device.store.read()).toEqual({
+      accounts: {},
+      multiUser: true,
+      replaced: [{ userId: ada.user.id, token: replaced }]
+    })
+    expect(await device.client.getToken()).toBeNull()
+
+    device.unreachable.clear()
+    await device.client.signOut()
+
+    expect(device.server.db.sessions()).toEqual([])
+    expect((await device.store.read()).replaced).toEqual([])
+  })
+
+  it("resolves for another user, leaving the credential queued", async () => {
+    const { device, ada, grace, replaced } = await parked()
+
+    await device.client.signOut({ userId: grace.user.id })
+
+    expect(device.sessionsOf(grace.user.id)).toEqual([])
+    expect(device.sessionsOf(ada.user.id)).toHaveLength(2)
+    expect((await device.store.read()).replaced).toEqual([
+      { userId: ada.user.id, token: replaced }
+    ])
+  })
+
+  it("rejects for the user it belongs to, then retries without their account", async () => {
+    const { device, ada, grace, replaced } = await parked()
+
+    await expect(
+      device.client.signOut({ userId: ada.user.id })
+    ).rejects.toMatchObject({ name: "AuthNetworkError" })
+
+    expect(device.sessionsOf(ada.user.id)).toEqual([sessionIdOf(replaced)])
+    expect(Object.keys((await device.store.read()).accounts)).toEqual([
+      grace.user.id
+    ])
+
+    device.unreachable.clear()
+    await device.client.signOut({ userId: ada.user.id })
+
+    expect(device.sessionsOf(ada.user.id)).toEqual([])
+    expect(device.sessionsOf(grace.user.id)).toHaveLength(1)
+    await expect(
+      device.client.signOut({ userId: ada.user.id })
+    ).rejects.toMatchObject({ code: "notFound" })
+  })
+
+  it("ends the sessions it can reach when one account's sign-out fails", async () => {
+    const device = await connect()
+    const ada = await device.signIn("ada@example.com")
+    const grace = await device.signIn("grace@example.com")
+    const stored = await device.store.read()
+    device.unreachable.add(required(stored.accounts[ada.user.id], "credential"))
+
+    await expect(device.client.signOut()).rejects.toMatchObject({
+      name: "AuthNetworkError"
+    })
+
+    expect(device.sessionsOf(grace.user.id)).toEqual([])
+    expect(device.sessionsOf(ada.user.id)).toHaveLength(1)
+    expect(Object.keys((await device.store.read()).accounts)).toEqual([
+      ada.user.id
+    ])
   })
 })
