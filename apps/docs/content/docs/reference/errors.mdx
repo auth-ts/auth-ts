@@ -16,6 +16,10 @@ while messages can be [translated](/docs/guides/emails#translating-messages).
 [server's logs](/docs/guides/deploying#logs), so show it where users report
 problems.
 
+The password errors say which part was wrong: `userNotFound` when no account
+has the address, `incorrectPassword` when the password doesn't match. See
+[Passwords](/docs/sign-in/passwords#errors).
+
 A passkey prompt that the user closes, or that the browser refuses, never
 reaches the server. The client rejects with the browser's `DOMException`
 instead.

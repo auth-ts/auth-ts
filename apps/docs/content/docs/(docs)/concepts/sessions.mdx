@@ -17,8 +17,8 @@ createAuth({ session: { ttl: "12h", sliding: false } /* ... */ })
 ## How a session signed in
 
 Each session records its sign-in method in `amr`: `otp` for an email code,
-`sms` for a texted code, `pop` for a passkey, `fed` for a provider and
-`anonymous` for a guest. Every token the session gets carries it, so a policy
+`sms` for a texted code, `pwd` for a password, `pop` for a passkey, `fed` for
+a provider and `anonymous` for a guest. Every token the session gets carries it, so a policy
 or route can require one. See [Token claims](/docs/reference/claims).
 
 ## Revocation takes up to an hour
@@ -58,4 +58,7 @@ JWT at a data API that checks only its signature and expiry.
 every session of the user. There's no "every device but this one": a stolen
 session would use it to lock the owner out. Signing out one other device needs
 a [verified identity](/docs/guides/account-page#verifying-identity), by
-emailed code or passkey, once per device.
+emailed code, passkey or password, once per device.
+
+Resetting or changing a [password](/docs/sign-in/passwords) signs no session
+out. Offer `signOut({ scope: "global" })` beside it.

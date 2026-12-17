@@ -47,7 +47,10 @@ export function useUser() {
       : async () => {
           if (!token) return null
 
-          const { data } = await postgrest.from("users").select().single()
+          const { data } = await postgrest
+            .from("users")
+            .select("id, emailAddress, phoneNumber, name, image, type")
+            .single()
           return data
         }
   })

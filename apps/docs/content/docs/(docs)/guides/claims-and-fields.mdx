@@ -52,9 +52,12 @@ await authClient.updateUser({ plan: "pro" })
 
 - Types are `"string"`, `"number"` or `"boolean"`.
 - Undeclared fields or wrong types are rejected with `invalidField`.
-- Sign-up values apply only when the account is created.
+- Sign-up values apply only when the account is created. With
+  [passwords](/docs/sign-in/passwords) on, pass them to `setSignupPassword`,
+  which creates it.
 - The server's user objects are typed with your fields.
 
-Add the columns to your `users` table, and see
+Add the columns to your `users` table, grant them to your data API's role if
+it [reads `users`](/docs/data/row-level-security#hide-the-passwords), and see
 [AuthDatabase](/docs/reference/auth-database#additional-fields) to type your
 database functions with them.

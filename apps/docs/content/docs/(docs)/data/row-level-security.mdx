@@ -82,18 +82,35 @@ deleting a passkey each need a verified identity, so they go through auth.ts.
 Don't `force` row-level security on the auth tables. The server must still read
 every row.
 
+### Hide the passwords
+
+Policies pick rows, not columns. `users` holds each
+[password](/docs/sign-in/passwords)'s hash and salt, and nothing outside
+auth.ts needs them. Grant every column but those two:
+
+```sql
+revoke select on "users" from authenticated;
+grant select ("id", "emailAddress", "phoneNumber", "name", "image", "type", "primaryUserId", "createdAt", "updatedAt") on "users" to authenticated;
+```
+
+A query must now name its columns. `select *` on `users` is refused, and so is
+filtering or sorting by a password column. A column you add to `users` needs
+its own grant.
+
+Do this even with `password` off, so turning it on later exposes nothing.
+
 ### Hide the provider tokens
 
-Policies pick rows, not columns. `identities` holds each provider's tokens,
-encrypted, and no user needs them: the server hands out a live access token
-through `getProviderToken`. Grant every column but those four:
+`identities` holds each provider's tokens, encrypted, and no user needs them:
+the server hands out a live access token through `getProviderToken`. Grant
+every column but those four:
 
 ```sql
 revoke select on "identities" from authenticated;
 grant select ("id", "userId", "provider", "providerUserId", "label", "scope", "createdAt", "updatedAt") on "identities" to authenticated;
 ```
 
-A query must now name its columns. `select *` on `identities` is refused.
+`select *` on `identities` is refused too.
 
 ### Hide the passkey public keys
 
@@ -108,8 +125,8 @@ grant select ("id", "userId", "webauthnCredentialId", "webauthnAuthenticatorId",
 
 ### Limit which user columns can change
 
-Without this, a user could set their own `type` to `admin` or change
-`emailAddress`:
+Without this, a user could set their own `type` to `admin`, or change
+`emailAddress` or `passwordHash`:
 
 ```sql
 revoke update on table "users" from authenticated;
@@ -121,6 +138,11 @@ grant update ("name", "image", "updatedAt") on table "users" to authenticated;
 ```sql
 set local role authenticated;
 select count(*) from "verifications"; -- must be 0
+```
+
+```sql
+set local role authenticated;
+select "passwordHash" from "users"; -- must fail: permission denied
 ```
 
 ```sql

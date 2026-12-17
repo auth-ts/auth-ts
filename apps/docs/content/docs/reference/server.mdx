@@ -27,6 +27,12 @@ prompt.
 | `sendSignInCode` | `POST /sign-in/send-code` | `email` or `sms` |
 | `signInWithCode` | `POST /sign-in/code` | |
 | `cancelSignIn` | `POST /sign-in/cancel` | |
+| `signInWithPassword` | `POST /sign-in/password` | `password` |
+| `setSignupPassword` | `POST /sign-in/set-password` | `password` |
+| `startPasswordReset` | `POST /reset-password/start` | `password` |
+| `cancelPasswordReset` | `POST /reset-password/cancel` | `password` |
+| `verifyPasswordReset` | `POST /reset-password/verify` | `password` |
+| `setPasswordResetNewPassword` | `POST /reset-password/set-new-password` | `password` |
 | `startPasskeySignIn` | `POST /sign-in/passkey/start` | |
 | `cancelPasskeySignIn` | `POST /sign-in/passkey/cancel` | |
 | `signInWithPasskey` | `POST /sign-in/passkey` | |
@@ -44,6 +50,7 @@ prompt.
 | `revokeIdentityCode` | `POST /user/verify/revoke-code` | |
 | `verifyIdentity` | `POST /user/verify` | |
 | `verifyIdentityWithPasskey` | `POST /user/verify/passkey` | |
+| `verifyIdentityWithPassword` | `POST /user/verify/password` | `password` |
 | `cancelIdentityVerification` | `POST /user/verify/cancel` | |
 | `startEmailUpdate` | `POST /user/update-email/start` | |
 | `cancelEmailUpdate` | `POST /user/update-email/cancel` | |
@@ -55,6 +62,9 @@ prompt.
 | `setNewPhoneNumber` | `POST /user/update-phone/set-new-phone-number` | |
 | `sendPhoneUpdateCode` | `POST /user/update-phone/send-code` | |
 | `verifyPhoneUpdate` | `POST /user/update-phone/verify` | |
+| `startPasswordUpdate` | `POST /user/update-password/start` | `password` |
+| `cancelPasswordUpdate` | `POST /user/update-password/cancel` | `password` |
+| `setPasswordUpdateNewPassword` | `POST /user/update-password/set-new-password` | `password` |
 | `listPasskeys` | `GET /user/passkeys` | |
 | `startPasskeyRegistration` | `POST /user/passkeys/register/start` | |
 | `cancelPasskeyRegistration` | `POST /user/passkeys/register/cancel` | |
@@ -72,6 +82,10 @@ prompt.
 | `getDiscovery` | `GET /.well-known/openid-configuration` | `baseURL` |
 | `getOpenAPIDocument` | `GET /openapi.json` | `openapi` |
 | `getReference` | `GET /reference` | `openapi` |
+
+With `password` on, `signInWithCode` answers `{ passwordRequired: true }` for
+a new email address, and `setSignupPassword` creates the account. See
+[Passwords](/docs/sign-in/passwords).
 
 Routes are relative to `basePath`. Each one's request and response are in the
 [HTTP API](/docs/reference/http-api/session/post/token) reference. An endpoint whose option isn't

@@ -13,13 +13,15 @@ description: Code emails, notifications, and translated error messages.
 | `identity` | A signed-in user verifies their identity by code before a sensitive action. | the current address |
 | `emailChange` | A user moves to a new email address. | the new address |
 | `phoneChange` | A user moves to a new phone number. | the new number |
+| `passwordReset` | Someone resets a forgotten [password](/docs/sign-in/passwords). | the account's address |
 
 ```ts title="lib/auth.ts"
 const subjects = {
   signIn: "Your sign-in code",
   identity: "Verify your identity",
   emailChange: "Verify your new email address",
-  phoneChange: "Verify your new phone number"
+  phoneChange: "Verify your new phone number",
+  passwordReset: "Reset your password"
 }
 
 createAuth({
@@ -45,8 +47,9 @@ multi-tenant branding.
 
 | function | sent when |
 | --- | --- |
-| `email.sendSignedInNotification` | An existing account signs in, by code, passkey or provider. |
+| `email.sendSignedInNotification` | An existing account signs in, by code, password, passkey or provider. |
 | `email.sendEmailChangedNotification` | To the old address, after an email change. |
+| `email.sendPasswordUpdatedNotification` | The account's [password](/docs/sign-in/passwords#notification) is reset or changed. |
 | `email.sendPasskeyRegisteredNotification` | A [passkey](/docs/sign-in/passkeys#notifications) is added to the account. |
 | `email.sendPasskeyDeletedNotification` | A passkey is deleted from the account. |
 | `sms.sendPhoneNumberChangedNotification` | To the old number, after a phone change. |
@@ -68,8 +71,9 @@ createAuth({
 ```
 
 A failed notification is logged and never fails the request. Set `waitUntil`
-and they're sent after the response. The passkey notifications go to the
-account's email address, and are skipped for an account without one.
+and they're sent after the response. The password and passkey notifications
+go to the account's email address, and are skipped for an account without
+one.
 
 ## Translating messages
 

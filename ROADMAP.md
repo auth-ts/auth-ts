@@ -248,12 +248,6 @@ Codes were chosen for v1 because they survive the common case where the link
 opens in a different browser than the one you started in. Links need one-time
 URLs, a different email template, and their own expiry semantics.
 
-### Password authentication
-
-A different threat model with its own permanent obligations: breach lists, reset
-flows, rotation policies, and slow hashing. That is the weight to pick up
-deliberately, rather than the reason not to.
-
 ### Two-factor
 
 A real feature and a real subsystem; it is not a v1 omission that gets quietly

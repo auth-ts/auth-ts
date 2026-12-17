@@ -10,7 +10,8 @@ Every defense below has a test. Most follow
 | --- | --- | --- |
 | Guessing a code | Codes bound to one flow token, five guesses then one a minute, scrypt-hashed | none |
 | Flooding an inbox | Five codes per address, then one every 30 minutes | none |
-| A leaked database | Session secrets, flow tokens and codes stored only as hashes; provider tokens encrypted | `AUTH_SECRET` |
+| Guessing a password | Five attempts per account, then one a minute; passwords found in a breach refused | none |
+| A leaked database | Session secrets, flow tokens, codes and passwords stored only as hashes, passwords and codes under salted scrypt; provider tokens encrypted | `AUTH_SECRET`, and a higher [`password.cost`](/docs/sign-in/passwords#hash-cost) off the Workers free plan |
 | Cross-site scripting | Refresh token in an `HttpOnly` cookie, which scripts can't read or export; the short-lived access token can still be taken | sanitized input and a CSP |
 | A phished or replayed passkey response | The browser binds a passkey to your origin; each challenge is random, single-use and an hour old at most | `baseURL` set in production |
 | An intercepted text message | Texted codes are lower assurance than emailed ones; SMS is off unless you configure it | leaving `sms` unset, or accepting the risk |
@@ -19,9 +20,9 @@ Every defense below has a test. Most follow
 | OAuth code injection | State cookie, PKCE on every exchange, a nonce for Google | none |
 | Taking over an account with an unverified email | Only verified provider emails are accepted | none |
 | Open redirects | Only same-site paths are followed | none |
-| A hijacked session locking the owner out | Signing out other devices, changing email or phone, changing passkeys and deleting the account each need a fresh code or a passkey | none |
+| A hijacked session locking the owner out | Signing out other devices, changing email, phone or password, changing passkeys and deleting the account each need a fresh code, a passkey or the password | none |
 | Users promoting themselves | `type` never changes through an endpoint | the [column grant](/docs/data/row-level-security) |
-| Reading auth tables through your data API | Codes and rate limits in tables with no policy; provider tokens in columns with no grant | the [policies and grants](/docs/data/row-level-security) |
+| Reading auth tables through your data API | Codes and rate limits in tables with no policy; password hashes and provider tokens in columns with no grant | the [policies and grants](/docs/data/row-level-security) |
 | A spoofed client IP | Read from the one header your host sets, and only when it's an IP address | `ipAddressHeader` |
 
 ## Details
@@ -57,6 +58,32 @@ account whose only identifier is that number.
 SMS is off unless you set `sms.sendCode`. Without it, a request to text a code
 answers `channelNotConfigured`. Texted codes are stored and limited exactly
 like emailed ones.
+
+</Accordion>
+<Accordion title="Passwords">
+
+Passwords are off unless you set `password`. A password is 10 to 100 printable
+ASCII characters with no space at either end, and is never trimmed or changed.
+There are no complexity rules. A new password is refused when the Pwned
+Passwords range API lists it; only the first five characters of its SHA-1 hash
+are sent. When the API can't be reached, no password can be set.
+
+Each password is stored under scrypt with its own 32-byte salt, and compared in
+constant time. The default cost uses 4 MiB, which fits the Workers free plan
+and is below the 16 MiB or more advised for password hashing. Raise
+[`password.cost`](/docs/sign-in/passwords#hash-cost) where you can; the cost is
+stored beside each hash, and a password is hashed again at the next sign-in.
+
+Each account gets five attempts, then one a minute, for sign-in and identity
+checks together. There are no lockouts, which would let anyone lock a user
+out. The hash and salt are never returned by an endpoint, and the
+[column grant](/docs/data/row-level-security#hide-the-passwords) keeps them
+from your data API.
+
+Password sign-in and reset say when no account has the address, so anyone can
+learn whether an address is registered. A reset or a change leaves other
+sessions signed in, and `email.sendPasswordUpdatedNotification` tells the
+account.
 
 </Accordion>
 <Accordion title="Passkeys">
@@ -123,10 +150,10 @@ value that doesn't decrypt is an error, never returned as it is.
 </Accordion>
 <Accordion title="Sensitive actions">
 
-Signing out another device, changing email or phone, registering or deleting a
-passkey, and deleting the account each start a flow that needs the user's
-identity verified: by a code sent to the current address, or by one of their
-passkeys. Every start returns a `passkeyVerificationChallenge` for the passkey
+Signing out another device, changing email, phone or password, registering or
+deleting a passkey, and deleting the account each start a flow that needs the
+user's identity verified: by a code sent to the current address, by one of
+their passkeys, or by their current password. Every start returns a `passkeyVerificationChallenge` for the passkey
 to sign. The verification covers that one action, in the session that started
 it, and is spent when the action finishes. There's no "signed in recently" shortcut,
 because a hijacked session is always recent.

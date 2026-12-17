@@ -11,7 +11,8 @@ export type VerifyIdentity = () => Promise<boolean>
 
 export function useIdentityVerification(
   destination: string,
-  hasPasskey: boolean
+  hasPasskey: boolean,
+  passwordUserName: string | null
 ) {
   const [settle, setSettle] = useState<{
     resolve: (verified: boolean) => void
@@ -25,6 +26,7 @@ export function useIdentityVerification(
     <VerifyIdentityDialog
       destination={destination}
       hasPasskey={hasPasskey}
+      passwordUserName={passwordUserName}
       onSettled={(verified) => {
         setSettle(null)
         settle.resolve(verified)
@@ -42,19 +44,22 @@ export function useIdentityVerification(
 function VerifyIdentityDialog({
   destination,
   hasPasskey,
+  passwordUserName,
   onSettled,
   onExpired
 }: {
   destination: string
   hasPasskey: boolean
+  passwordUserName: string | null
   onSettled: (verified: boolean) => void
   onExpired: (error: unknown) => void
 }) {
-  const [step, setStep] = useState<"start" | "code">("start")
+  const [step, setStep] = useState<"start" | "code" | "password">("start")
   const [code, setCode] = useState("")
+  const [password, setPassword] = useState("")
   const [notice, setNotice] = useState<Notice | null>(null)
   const [busy, setBusy] = useState<
-    "send" | "passkey" | "verify" | "cancel" | null
+    "send" | "passkey" | "password" | "verify" | "cancel" | null
   >(null)
   const [cooldown, startCooldown] = useCountdown()
   const report = useReportError()
@@ -98,6 +103,12 @@ function VerifyIdentityDialog({
       onSettled(true)
     })
 
+  const verifyWithPassword = () =>
+    run("password", async () => {
+      await authClient.verifyIdentityWithPassword({ password })
+      onSettled(true)
+    })
+
   const revokeCode = () =>
     run("cancel", async () => {
       await authClient.revokeIdentityCode()
@@ -118,12 +129,16 @@ function VerifyIdentityDialog({
           <ShieldCheckIcon className="size-5" />
           {step === "start"
             ? "Verify your identity"
-            : "Verify identity with email code"}
+            : step === "code"
+              ? "Verify identity with email code"
+              : "Verify your password"}
         </h3>
         <p className="text-sm text-base-content/70">
           {step === "start"
             ? "Verify your identity to continue."
-            : `We sent a one-time code to ${destination}.`}
+            : step === "code"
+              ? `We sent a one-time code to ${destination}.`
+              : "Enter your current password."}
         </p>
         {notice ? <NoticeAlert notice={notice} /> : null}
         {step === "start" ? (
@@ -143,7 +158,7 @@ function VerifyIdentityDialog({
               type="button"
               onClick={() => void send()}
               disabled={cooldown > 0 || busy !== null}
-              className={`btn btn-sm ${hasPasskey ? "btn-outline" : "btn-primary"}`}
+              className={`btn btn-sm ${hasPasskey || passwordUserName ? "btn-outline" : "btn-primary"}`}
             >
               {busy === "send" ? (
                 <span className="loading loading-spinner loading-xs" />
@@ -152,6 +167,19 @@ function VerifyIdentityDialog({
                 ? `Try again in ${cooldown}s`
                 : "Verify with email code"}
             </button>
+            {passwordUserName ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setNotice(null)
+                  setStep("password")
+                }}
+                disabled={busy !== null}
+                className={`btn btn-sm ${hasPasskey ? "btn-outline" : "btn-primary"}`}
+              >
+                Verify with password
+              </button>
+            ) : null}
             {hasPasskey ? (
               <button
                 type="button"
@@ -166,6 +194,60 @@ function VerifyIdentityDialog({
               </button>
             ) : null}
           </div>
+        ) : step === "password" ? (
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void verifyWithPassword()
+            }}
+          >
+            <input
+              name="emailAddress"
+              autoComplete="username"
+              value={passwordUserName ?? ""}
+              readOnly
+              hidden
+            />
+            <label className="flex flex-col gap-1 text-sm">
+              Password
+              <input
+                autoFocus
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                className="input w-full"
+              />
+            </label>
+            <div className="modal-action mt-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setNotice(null)
+                  setPassword("")
+                  setStep("start")
+                }}
+                disabled={busy !== null}
+                className="btn btn-ghost btn-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  cooldown > 0 || busy !== null || password.length === 0
+                }
+                className="btn btn-primary btn-sm"
+              >
+                {busy === "password" ? (
+                  <span className="loading loading-spinner loading-xs" />
+                ) : null}
+                {cooldown > 0 ? `Try again in ${cooldown}s` : "Continue"}
+              </button>
+            </div>
+          </form>
         ) : (
           <form
             className="flex flex-col gap-3"

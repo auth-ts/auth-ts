@@ -59,6 +59,10 @@ function CodePage() {
   }
 
   const report = async (error: unknown) => {
+    if (isAuthError(error) && error.code === "emailAddressAlreadyVerified") {
+      await navigate({ to: "/login/set-password" })
+      return
+    }
     if (isAuthError(error) && error.code === "invalidCode") {
       await leave({
         error: "signInExpired",
@@ -80,7 +84,11 @@ function CodePage() {
     setNotice(null)
     setPending("code")
     try {
-      await authClient.signInWithCode({ code })
+      const result = await authClient.signInWithCode({ code })
+      if ("passwordRequired" in result) {
+        await navigate({ to: "/login/set-password" })
+        return
+      }
       sessionStorage.removeItem(SIGN_IN_EMAIL_KEY)
       await queryClient.invalidateQueries()
       await navigate({ to: "/todos" })

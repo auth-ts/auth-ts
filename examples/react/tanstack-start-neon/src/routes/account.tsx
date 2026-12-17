@@ -6,6 +6,7 @@ import {
   EnvelopeIcon,
   KeyIcon,
   LinkSlashIcon,
+  LockClosedIcon,
   TrashIcon,
   XMarkIcon
 } from "@heroicons/react/24/outline"
@@ -28,6 +29,7 @@ import { NoticeAlert } from "../components/notice"
 import { PendingSpinner } from "../components/pending-spinner"
 import { RegisterPasskeyDialog } from "../components/register-passkey-dialog"
 import { UpdateEmailDialog } from "../components/update-email-dialog"
+import { UpdatePasswordDialog } from "../components/update-password-dialog"
 import type { VerifyIdentity } from "../components/verify-identity-dialog"
 import { useIdentityVerification } from "../components/verify-identity-dialog"
 import { UNEXPECTED, useReportError } from "../hooks/use-report-error"
@@ -42,7 +44,7 @@ export const Route = createFileRoute("/account")({
       {
         name: "description",
         content:
-          "Manage your profile, passkeys, connected providers, sessions and account."
+          "Manage your profile, password, passkeys, connected providers, sessions and account."
       }
     ]
   }),
@@ -69,7 +71,8 @@ function AccountPage() {
   )
   const identity = useIdentityVerification(
     identifier ?? "your address",
-    Boolean(passkeys.data?.length)
+    Boolean(passkeys.data?.length),
+    user?.emailAddress ?? null
   )
 
   const report = useReportError()
@@ -115,6 +118,13 @@ function AccountPage() {
         setNotice={setNotice}
         verifyIdentity={identity.verifyIdentity}
       />
+      {user.emailAddress ? (
+        <PasswordCard
+          userName={user.emailAddress}
+          setNotice={setNotice}
+          verifyIdentity={identity.verifyIdentity}
+        />
+      ) : null}
       {identifier ? (
         <PasskeysCard
           passkeys={passkeys.data ?? []}
@@ -243,6 +253,72 @@ function ProfileCard({
           />
         ) : null}
       </div>
+    </div>
+  )
+}
+
+function PasswordCard({
+  userName,
+  setNotice,
+  verifyIdentity
+}: {
+  userName: string
+  setNotice: SetNotice
+  verifyIdentity: VerifyIdentity
+}) {
+  const [update, setUpdate] = useState<"starting" | "verified" | null>(null)
+  const report = useReportError()
+
+  const startUpdate = async () => {
+    setNotice(null)
+    setUpdate("starting")
+    try {
+      await authClient.startPasswordUpdate()
+      setUpdate((await verifyIdentity()) ? "verified" : null)
+    } catch (error) {
+      setUpdate(null)
+      await report(error, setNotice)
+    }
+  }
+
+  return (
+    <div className="card bg-base-100 shadow-sm">
+      <div className="card-body gap-4">
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="card-title">Password</h2>
+          <button
+            type="button"
+            onClick={() => void startUpdate()}
+            disabled={update !== null}
+            className="btn btn-outline btn-sm"
+          >
+            {update === "starting" ? (
+              <span className="loading loading-spinner loading-xs" />
+            ) : (
+              <LockClosedIcon className="size-4" />
+            )}
+            Update password
+          </button>
+        </div>
+        <p className="text-sm text-base-content/60">
+          If your account has no password yet, verify with an email code or a
+          passkey to set one.
+        </p>
+      </div>
+      {update === "verified" ? (
+        <UpdatePasswordDialog
+          userName={userName}
+          onClose={() => setUpdate(null)}
+          onExpired={(error) => {
+            setUpdate(null)
+            void report(error, setNotice)
+          }}
+          onUpdated={() => {
+            setUpdate(null)
+            setNotice({ text: "Password updated.", tone: "success" })
+          }}
+        />
+      ) : null}
     </div>
   )
 }

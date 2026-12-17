@@ -1,12 +1,13 @@
 ---
 title: Account page
-description: Show and change a user's profile, devices, passkeys and connected accounts.
+description: Show and change a user's profile, password, devices, passkeys and connected accounts.
 ---
 
-Most of an account page is reading your own tables. `users`, `sessions`,
-`passkeys` and `identities` hold nothing that can sign anyone in, so row-level
-security lets each user read their own rows. Only actions involving a cookie,
-a code, a passkey or a provider go through auth.ts.
+Most of an account page is reading your own tables. Row-level security lets
+each user read their own rows of `users`, `sessions`, `passkeys` and
+`identities`, and column grants keep back what could sign anyone in. Only
+actions involving a cookie, a code, a password, a passkey or a provider go
+through auth.ts.
 
 The examples use a PostgREST client. See
 [Row-level security](/docs/data/row-level-security) for the policies they rely on.
@@ -14,10 +15,15 @@ The examples use a PostgREST client. See
 ## The user
 
 ```ts
-const { data: user } = await postgrest.from("users").select().single()
+const { data: user } = await postgrest
+  .from("users")
+  .select("id, emailAddress, phoneNumber, name, image")
+  .single()
 ```
 
-No filter is needed; the policy returns only the signed-in user.
+No filter is needed; the policy returns only the signed-in user. Name the
+columns: the [password columns](/docs/data/row-level-security#hide-the-passwords)
+aren't granted, so `select()` alone is refused.
 
 ## Renaming
 
@@ -43,9 +49,9 @@ const currentSessionId = authClient.decodeToken(token)?.claims.sid
 
 ## Verifying identity
 
-Signing out another device, changing email or phone, registering or deleting a
-passkey, and deleting the account each need the user to verify their identity
-first. Start the action, verify, then finish it. The middle step is the same
+Signing out another device, changing email, phone or password, registering or
+deleting a passkey, and deleting the account each need the user to verify
+their identity first. Start the action, verify, then finish it. The middle step is the same
 for each: a code sent to the address already on the account,
 
 ```ts
@@ -60,8 +66,17 @@ or, for a user who has one, a [passkey](/docs/sign-in/passkeys):
 await authClient.verifyIdentityWithPasskey()
 ```
 
-Offer both when the user has a passkey. Starting an action returns the
-`passkeyVerificationChallenge` the passkey signs; the client keeps it.
+or, with [passwords](/docs/sign-in/passwords) on, the account's current
+password:
+
+```ts
+await authClient.verifyIdentityWithPassword({ password })
+```
+
+Offer the passkey when the user has one. Starting an action returns the
+`passkeyVerificationChallenge` the passkey signs; the client keeps it. Offer
+the password to every user with an email address: nothing says whether an
+account has one, and an account without one answers `incorrectPassword`.
 
 One verification covers the one action it was started for, in this session.
 The next action needs its own. An action expires an hour after it starts.
@@ -75,7 +90,7 @@ Calling `sendIdentityCode` again replaces the code. To back out:
 | --- | --- |
 | `revokeIdentityCode` | The code stops working. The check stays open for a new one. |
 | `cancelIdentityVerification` | Before identity is verified: drops the check and its action. |
-| `cancelSessionRevocation`, `cancelUserDeletion`, `cancelPasskeyRegistration`, `cancelPasskeyDeletion` | After identity is verified: drops the action. |
+| `cancelSessionRevocation`, `cancelUserDeletion`, `cancelPasswordUpdate`, `cancelPasskeyRegistration`, `cancelPasskeyDeletion` | After identity is verified: drops the action. |
 
 ## Signing out a device
 
@@ -93,6 +108,22 @@ One verified revocation signs out one session.
 The device can't get new tokens, and auth.ts refuses its account requests at
 once. Its current token still works against your data API until it expires, an
 hour by default. To sign out this device, use `signOut()`.
+
+## Changing the password
+
+```ts
+await authClient.startPasswordUpdate()
+
+await authClient.verifyIdentityWithPassword({ password })
+
+await authClient.setPasswordUpdateNewPassword({
+  newPassword: await askForPassword()
+})
+```
+
+An account with no password sets its first one the same way, verified by code
+or passkey. Every session stays signed in. See
+[Passwords](/docs/sign-in/passwords) for the rules a new password must meet.
 
 ## Passkeys
 

@@ -60,6 +60,7 @@ declare global {
   const session: TokenResult
   const token: string
   const code: string
+  const password: string
   const emailAddress: string
   const newEmail: string
   const phoneNumber: string
@@ -75,6 +76,7 @@ declare global {
   const SUPABASE_PUBLISHABLE_KEY: string
 
   function askForCode(): Promise<string>
+  function askForPassword(): Promise<string>
   function askForName(suggestion: string | null): Promise<string>
   function showCountdown(seconds: number | undefined): void
   function organizationIdsFor(userId: string): Promise<string[]>

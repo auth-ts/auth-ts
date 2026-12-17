@@ -14,6 +14,9 @@ import { Route as AccountRouteImport } from './routes/account'
 import { Route as TodosRouteImport } from './routes/todos'
 import { Route as LoginIndexRouteImport } from './routes/login/index'
 import { Route as LoginCodeRouteImport } from './routes/login/code'
+import { Route as LoginPasswordRouteImport } from './routes/login/password'
+import { Route as LoginResetPasswordRouteImport } from './routes/login/reset-password'
+import { Route as LoginSetPasswordRouteImport } from './routes/login/set-password'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 
 const IndexRoute = IndexRouteImport.update({
@@ -41,6 +44,21 @@ const LoginCodeRoute = LoginCodeRouteImport.update({
   path: '/login/code',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LoginPasswordRoute = LoginPasswordRouteImport.update({
+  id: '/login/password',
+  path: '/login/password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginResetPasswordRoute = LoginResetPasswordRouteImport.update({
+  id: '/login/reset-password',
+  path: '/login/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginSetPasswordRoute = LoginSetPasswordRouteImport.update({
+  id: '/login/set-password',
+  path: '/login/set-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -52,6 +70,9 @@ export interface FileRoutesByFullPath {
   '/account': typeof AccountRoute
   '/todos': typeof TodosRoute
   '/login/code': typeof LoginCodeRoute
+  '/login/password': typeof LoginPasswordRoute
+  '/login/reset-password': typeof LoginResetPasswordRoute
+  '/login/set-password': typeof LoginSetPasswordRoute
   '/login/': typeof LoginIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
@@ -60,6 +81,9 @@ export interface FileRoutesByTo {
   '/account': typeof AccountRoute
   '/todos': typeof TodosRoute
   '/login/code': typeof LoginCodeRoute
+  '/login/password': typeof LoginPasswordRoute
+  '/login/reset-password': typeof LoginResetPasswordRoute
+  '/login/set-password': typeof LoginSetPasswordRoute
   '/login': typeof LoginIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
@@ -69,21 +93,44 @@ export interface FileRoutesById {
   '/account': typeof AccountRoute
   '/todos': typeof TodosRoute
   '/login/code': typeof LoginCodeRoute
+  '/login/password': typeof LoginPasswordRoute
+  '/login/reset-password': typeof LoginResetPasswordRoute
+  '/login/set-password': typeof LoginSetPasswordRoute
   '/login/': typeof LoginIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/account' | '/todos' | '/login/code' | '/login/' | '/api/auth/$'
+    | '/'
+    | '/account'
+    | '/todos'
+    | '/login/code'
+    | '/login/password'
+    | '/login/reset-password'
+    | '/login/set-password'
+    | '/login/'
+    | '/api/auth/$'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/account' | '/todos' | '/login/code' | '/login' | '/api/auth/$'
+  to:
+    | '/'
+    | '/account'
+    | '/todos'
+    | '/login/code'
+    | '/login/password'
+    | '/login/reset-password'
+    | '/login/set-password'
+    | '/login'
+    | '/api/auth/$'
   id:
     | '__root__'
     | '/'
     | '/account'
     | '/todos'
     | '/login/code'
+    | '/login/password'
+    | '/login/reset-password'
+    | '/login/set-password'
     | '/login/'
     | '/api/auth/$'
   fileRoutesById: FileRoutesById
@@ -93,6 +140,9 @@ export interface RootRouteChildren {
   AccountRoute: typeof AccountRoute
   TodosRoute: typeof TodosRoute
   LoginCodeRoute: typeof LoginCodeRoute
+  LoginPasswordRoute: typeof LoginPasswordRoute
+  LoginResetPasswordRoute: typeof LoginResetPasswordRoute
+  LoginSetPasswordRoute: typeof LoginSetPasswordRoute
   LoginIndexRoute: typeof LoginIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
@@ -134,6 +184,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/login/password': {
+      id: '/login/password'
+      path: '/login/password'
+      fullPath: '/login/password'
+      preLoaderRoute: typeof LoginPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login/reset-password': {
+      id: '/login/reset-password'
+      path: '/login/reset-password'
+      fullPath: '/login/reset-password'
+      preLoaderRoute: typeof LoginResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login/set-password': {
+      id: '/login/set-password'
+      path: '/login/set-password'
+      fullPath: '/login/set-password'
+      preLoaderRoute: typeof LoginSetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -149,6 +220,9 @@ const rootRouteChildren: RootRouteChildren = {
   AccountRoute: AccountRoute,
   TodosRoute: TodosRoute,
   LoginCodeRoute: LoginCodeRoute,
+  LoginPasswordRoute: LoginPasswordRoute,
+  LoginResetPasswordRoute: LoginResetPasswordRoute,
+  LoginSetPasswordRoute: LoginSetPasswordRoute,
   LoginIndexRoute: LoginIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
 }

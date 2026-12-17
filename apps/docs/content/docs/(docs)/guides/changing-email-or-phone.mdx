@@ -20,7 +20,8 @@ user.emailAddress // the new address
 ```
 
 A user with a [passkey](/docs/sign-in/passkeys) can verify with
-`verifyIdentityWithPasskey()` in place of the first code.
+`verifyIdentityWithPasskey()` in place of the first code. So can a user with a
+[password](/docs/sign-in/passwords), with `verifyIdentityWithPassword()`.
 
 `setNewEmailAddress` sends the second code. `sendEmailUpdateCode()` sends a new
 one to the same address. The new address can be set once; to change it, cancel
@@ -32,6 +33,8 @@ Your `sendCode` receives `purpose: "identity"` for the first code and
 After the change:
 
 - Codes sent to the old address stop working, in every session of the user.
+- Password resets sent to the old address stop working, unless their code is
+  already verified.
 - The old address is told, if you set `email.sendEmailChangedNotification`.
 - Every session stays signed in.
 

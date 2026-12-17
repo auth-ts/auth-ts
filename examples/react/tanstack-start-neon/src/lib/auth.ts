@@ -15,7 +15,9 @@ export const auth = createAuth({
               "Verify your new account email address",
               "Your email address verification code is"
             ]
-          : ["Sign in to your account", "Your sign-in code is"]
+          : purpose === "passwordReset"
+            ? ["Reset your account password", "Your password reset code is"]
+            : ["Sign in to your account", "Your sign-in code is"]
       if (process.env.NODE_ENV === "development") {
         console.log(
           `To ${emailAddress}: ${subject}\n${intro}: ${formattedCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
@@ -29,6 +31,13 @@ export const auth = createAuth({
         )
       }
     },
+    sendPasswordUpdatedNotification: ({ emailAddress }) => {
+      if (process.env.NODE_ENV === "development") {
+        console.log(
+          `Your account password was recently updated (${emailAddress}): If you did not make this change, please secure your account by resetting your password immediately.`
+        )
+      }
+    },
     sendSignedInNotification: ({ emailAddress, session }) => {
       if (process.env.NODE_ENV === "development") {
         console.log(
@@ -37,6 +46,7 @@ export const auth = createAuth({
       }
     }
   },
+  password: true,
   guest: true,
   multiUser: true,
   openapi: true,

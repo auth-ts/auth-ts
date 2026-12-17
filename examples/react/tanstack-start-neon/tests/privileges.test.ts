@@ -23,7 +23,22 @@ const seedRow: Record<string, string> = {
 }
 
 /** No column here is a secret. */
-const READABLE = ["users", "sessions"]
+const READABLE = ["sessions"]
+
+/** Every users column but the password. */
+const USER_COLUMNS = [
+  "id",
+  "emailAddress",
+  "phoneNumber",
+  "name",
+  "image",
+  "type",
+  "primaryUserId",
+  "createdAt",
+  "updatedAt"
+]
+
+const PASSWORD_COLUMNS = ["passwordHash", "passwordSalt"]
 
 /** Every identities column but the tokens. */
 const IDENTITY_COLUMNS = [
@@ -79,7 +94,7 @@ beforeAll(async () => {
   await client.exec(sql("triggers.sql"))
 
   // A grant is unreachable without a policy
-  for (const table of [...READABLE, "identities", "passkeys"]) {
+  for (const table of [...READABLE, "users", "identities", "passkeys"]) {
     await client.exec(
       `create policy "read" on "${table}" for select to authenticated using (true)`
     )
@@ -99,6 +114,7 @@ describe("privileges.sql", () => {
   })
 
   it.each([
+    ["users", USER_COLUMNS, PASSWORD_COLUMNS],
     ["identities", IDENTITY_COLUMNS, TOKEN_COLUMNS],
     ["passkeys", PASSKEY_COLUMNS, ["cosePublicKey"]]
   ])(
@@ -124,6 +140,50 @@ describe("privileges.sql", () => {
       )
     }
   )
+
+  it("keeps password hashes from the Data API role", async () => {
+    await client.exec(`
+      insert into "users" ("emailAddress", "passwordHash", "passwordSalt")
+      values ('password@example.test', '12$secret-hash', 'secret-salt')`)
+
+    await client.exec("set role authenticated")
+    try {
+      const visible = await client.query(
+        `select ${USER_COLUMNS.map((column) => `"${column}"`).join(", ")}
+           from "users" where "emailAddress" = 'password@example.test'`
+      )
+      expect(visible.rows).toHaveLength(1)
+      expect(JSON.stringify(visible.rows)).not.toContain("secret-")
+
+      await expect(client.exec(`select * from "users"`)).rejects.toThrow(
+        /permission denied/
+      )
+      for (const column of PASSWORD_COLUMNS) {
+        await expect(
+          client.exec(`select "${column}" from "users"`),
+          column
+        ).rejects.toThrow(/permission denied/)
+        await expect(
+          client.exec(`select "id" from "users" where "${column}" is not null`),
+          column
+        ).rejects.toThrow(/permission denied/)
+        await expect(
+          client.exec(`select "id" from "users" order by "${column}"`),
+          column
+        ).rejects.toThrow(/permission denied/)
+        await expect(
+          client.exec(`update "users" set "name" = 'x' returning "${column}"`),
+          column
+        ).rejects.toThrow(/permission denied/)
+        await expect(
+          client.exec(`update "users" set "${column}" = 'x'`),
+          column
+        ).rejects.toThrow(/permission denied/)
+      }
+    } finally {
+      await client.exec("reset role")
+    }
+  })
 
   it("keeps passkey public keys from the Data API role", async () => {
     await client.exec(`

@@ -28,8 +28,9 @@ for each account. JWTs stay in memory. The SDK sends no cookies and does not rea
 
 ## Sign in and verify
 
-Email, SMS, passkey and guest sign-in use the same methods as the browser
-client. Each flow has a token, such as `signInSessionToken`. Under bearer
+Email, SMS, password, passkey and guest sign-in use the same methods as the
+browser client. With [passwords](/docs/sign-in/passwords) on, pass
+`password: true` to `createAuthClient` here too. Each flow has a token, such as `signInSessionToken`. Under bearer
 transport the server returns it in JSON instead of a cookie; the SDK keeps it
 in memory and sends it in the body of the flow's next step. Identity and action tokens are
 tied to the session that started them. Signing in, switching accounts and

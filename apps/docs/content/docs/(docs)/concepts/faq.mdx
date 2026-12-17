@@ -15,6 +15,13 @@ unique constraints, and a `delete` that returns what it removed.
 A code works when the email opens in a different browser from the one that
 asked, which is common on phones. Links may come later.
 
+## Why are passwords off by default?
+
+A code or a passkey leaves nothing in your database worth guessing.
+[Passwords](/docs/sign-in/passwords) add hashes to protect, a reset flow and a
+breach check. Turn them on when your users expect them; codes and passkeys
+keep working beside them.
+
 ## Do I need PostgREST or row-level security?
 
 No. Most apps check the token in their own API routes with `verifyToken`. See
@@ -24,8 +31,8 @@ the browser queries your database directly.
 ## Does it run on edge runtimes?
 
 Yes. It uses Web Crypto and `jose`, with no `node:` imports except `scrypt` for
-hashing codes, which Node, Bun, Deno and Cloudflare Workers all provide. Each
-hash uses 4 MiB, which fits the Workers free plan.
+hashing codes and passwords, which Node, Bun, Deno and Cloudflare Workers all
+provide. Each hash uses 4 MiB, which fits the Workers free plan.
 
 ## Why JWTs and sessions?
 

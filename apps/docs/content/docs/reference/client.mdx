@@ -35,10 +35,14 @@ transport. Each flow has a `cancel` method that ends it.
 | flow | methods, in order |
 | --- | --- |
 | Sign in | `sendSignInCode`, `signInWithCode` |
+| Sign up with a password | `sendSignInCode`, `signInWithCode`, `setSignupPassword` |
+| Sign in with a password | `signInWithPassword` |
+| Reset a password | `startPasswordReset`, `verifyPasswordReset`, `setPasswordResetNewPassword` |
 | Sign in with a passkey | `signInWithPasskey` |
-| Identity check | `sendIdentityCode`, `verifyIdentity`; or `verifyIdentityWithPasskey` alone |
+| Identity check | `sendIdentityCode`, `verifyIdentity`; or `verifyIdentityWithPasskey` alone; or `verifyIdentityWithPassword` alone |
 | Change email | `startEmailUpdate`, identity check, `setNewEmailAddress`, `verifyEmailUpdate` |
 | Change phone | `startPhoneUpdate`, identity check, `setNewPhoneNumber`, `verifyPhoneUpdate` |
+| Change password | `startPasswordUpdate`, identity check, `setPasswordUpdateNewPassword` |
 | Sign out a device | `startSessionRevocation`, identity check, `revokeSession` |
 | Delete the account | `startUserDeletion`, identity check, `deleteUser` |
 | Register a passkey | `startPasskeyRegistration`, identity check, `setPasskeyWebauthnCredential`, `setPasskeyName` |
@@ -46,6 +50,24 @@ transport. Each flow has a `cancel` method that ends it.
 
 See [Account page](/docs/guides/account-page#verifying-identity) for the
 identity check.
+
+### Passwords
+
+The password methods need `password` on the server, and answer `notFound`
+without it. Set `password: true` here too: `signInWithCode` then returns
+`SignInResult | PasswordRequiredResult`, since a new address must set a
+password before it has an account. Without it, the client throws when the
+server asks for one. See [Passwords](/docs/sign-in/passwords).
+
+```ts
+const authClient = createAuthClient({ password: true })
+
+const result = await authClient.signInWithCode({ code })
+
+if ("passwordRequired" in result) {
+  await authClient.setSignupPassword({ password })
+}
+```
 
 ### Passkeys
 
@@ -62,11 +84,25 @@ also returns a `passkeyVerificationChallenge`, which the client keeps for
 
 <auto-type-table path="client/methods/sign-in.ts" name="SignInResult" />
 
+<auto-type-table path="endpoints/sign-in/code.ts" name="PasswordRequiredResult" />
+
+<auto-type-table path="client/methods/sign-in.ts" name="SetSignupPasswordInput" />
+
+<auto-type-table path="client/methods/sign-in.ts" name="SignInWithPasswordInput" />
+
+<auto-type-table path="client/methods/sign-in.ts" name="StartPasswordResetInput" />
+
+<auto-type-table path="client/methods/sign-in.ts" name="VerifyPasswordResetInput" />
+
+<auto-type-table path="client/methods/sign-in.ts" name="SetNewPasswordInput" />
+
 <auto-type-table path="client/methods/sign-in.ts" name="SignInWithPasskeyInput" />
 
 <auto-type-table path="client/methods/sign-in.ts" name="PasskeyPromptInput" />
 
 <auto-type-table path="client/methods/account.ts" name="VerifyCodeInput" />
+
+<auto-type-table path="client/methods/account.ts" name="VerifyIdentityWithPasswordInput" />
 
 <auto-type-table path="endpoints/user/verify.ts" name="IdentityVerificationResult" />
 

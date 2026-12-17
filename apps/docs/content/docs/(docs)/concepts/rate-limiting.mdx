@@ -1,16 +1,18 @@
 ---
 title: Rate limiting
-description: The built-in limits, and how long guessing a code takes.
+description: The built-in limits, and how long guessing a code or a password takes.
 ---
 
-auth.ts limits sending codes and guessing them, and limits the requests one
-client IP makes to its own endpoints. It doesn't limit the rest of your app.
+auth.ts limits sending codes, guessing codes and passwords, and the requests
+one client IP makes to its own endpoints. It doesn't limit the rest of your app.
 
 | bucket | keyed on | default |
 | --- | --- | --- |
 | `guesses` | the address or user | 5, then 1 a minute |
+| `resetGuesses` | the user | 5, then 1 a minute |
 | `sends` | the address | 5, then 1 every 30 minutes |
 | `identitySends` | the user | 5, then 1 a minute |
+| `passwords` | the user | 5, then 1 a minute |
 | `requests` | the client IP | 100, then 1 a second |
 
 Each is a token bucket: it starts full, each request takes one token, and
@@ -41,6 +43,21 @@ A code expires with its flow after an hour, so the attacker must keep
 requesting new ones, and each one emails the target. The attack is never
 quiet. While under attack, the real user may wait a minute to guess; their own
 code is never affected.
+
+## Guessing a password
+
+`passwords` is taken from on every [password](/docs/sign-in/passwords)
+sign-in and every identity check by password, right or wrong, whoever sends
+it. At the default rate that is about 500,000 guesses a year against one
+account. Passwords found in a breach are refused when they're set, so the
+common guesses are already ruled out.
+
+There are no lockouts. While an account is under attack, its owner may wait a
+minute to use the password, and can still sign in with an emailed code or a
+passkey.
+
+Wrong password reset codes count against `resetGuesses`, apart from
+`guesses`, so guessing at a reset doesn't slow the owner's sign-in codes.
 
 ## Storage
 

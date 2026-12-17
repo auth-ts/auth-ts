@@ -37,7 +37,8 @@ endpoint.
 When a guest signs in with a code or a provider, one of two things happens:
 
 - **The email is new.** The guest row becomes a normal user with the same id.
-  Nothing else changes.
+  Nothing else changes. With [passwords](/docs/sign-in/passwords) on, this
+  happens when they set the password.
 - **The email already has an account.** They're signed in to that account
   instead. The guest row gets `primaryUserId` set to that account's id, and the
   guest's session ends.

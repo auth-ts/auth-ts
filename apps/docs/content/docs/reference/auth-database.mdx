@@ -98,6 +98,12 @@ createAuth({ database: authDatabase, user: { additionalFields } })
 
 <auto-type-table path="core/auth-database.ts" name="CoreUserFields" />
 
+`users` also has two [password](/docs/sign-in/passwords) columns. Your
+functions read and write them like any other column. auth.ts never returns
+them from an endpoint.
+
+<auto-type-table path="core/auth-database.ts" name="UserPasswordFields" />
+
 <auto-type-table path="core/auth-database.ts" name="AuthSession" />
 
 Each `verifications` row is one flow: a sign-in, an identity check, or an

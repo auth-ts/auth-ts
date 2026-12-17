@@ -1,5 +1,10 @@
 import { isAuthError } from "@auth-ts/core/client"
-import { EnvelopeIcon, KeyIcon, UserIcon } from "@heroicons/react/24/outline"
+import {
+  EnvelopeIcon,
+  KeyIcon,
+  LockClosedIcon,
+  UserIcon
+} from "@heroicons/react/24/outline"
 import { useQueryClient } from "@tanstack/react-query"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { useCallback, useEffect, useState } from "react"
@@ -18,7 +23,8 @@ export const Route = createFileRoute("/login/")({
       { title: "Sign in · auth.ts Demo" },
       {
         name: "description",
-        content: "Sign in with an email code, a passkey, GitHub, or as a guest."
+        content:
+          "Sign in with an email code, a password, a passkey, GitHub, or as a guest."
       }
     ]
   }),
@@ -45,7 +51,9 @@ const signInFailures: Record<string, string> = {
   sessionExpired: "Your session has expired.",
   signInExpired:
     "That code expired or was already used. Enter your email address to get a new one.",
-  signInNotFound: "Enter your email address to get a sign-in code."
+  signInNotFound: "Enter your email address to get a sign-in code.",
+  passwordResetExpired:
+    "That password reset expired or was already used. Please start again."
 }
 
 function LoginPage() {
@@ -170,7 +178,8 @@ function LoginPage() {
           <div>
             <h1 className="card-title text-2xl">Sign in</h1>
             <p className="text-sm text-base-content/60">
-              We'll email you a one-time code. No password to remember.
+              We'll email you a one-time code. A new address then sets a
+              password.
             </p>
             {user?.type === "guest" ? (
               <p className="mt-2 text-sm text-base-content/60">
@@ -224,6 +233,15 @@ function LoginPage() {
           <div className="divider my-0 text-xs">or</div>
 
           <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={() => void navigate({ to: "/login/password" })}
+              disabled={pending !== null}
+              className="btn btn-outline w-full"
+            >
+              <LockClosedIcon className="size-4" />
+              Sign in with password
+            </button>
             <button
               type="button"
               onClick={() => void continueWithPasskey()}

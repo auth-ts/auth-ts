@@ -82,7 +82,7 @@ const FEATURES = [
   {
     icon: KeyRound,
     title: "Every common sign-in",
-    body: "Email and SMS codes, passkeys, GitHub, Google, and guests who keep their data when they sign in."
+    body: "Email and SMS codes, passwords, passkeys, GitHub, Google, and guests who keep their data when they sign in."
   },
   {
     icon: MonitorSmartphone,
