@@ -7,7 +7,7 @@ export const auth = createAuth({
   database: authDatabase,
   waitUntil,
   rateLimit: { storage: "database" },
-  // The key in .env predates the ES256 default
+  // The .env key is RSA
   jwt: { alg: "RS256" },
   email: {
     sendCode: ({ emailAddress, formattedCode, purpose }) => {

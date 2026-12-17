@@ -16,7 +16,7 @@ export interface SignInAsGuestInput {
   headers?: Headers
 }
 
-/** How `POST /sign-in/guest` appears in the OpenAPI document. */
+/** OpenAPI metadata for `POST /sign-in/guest`. */
 export const signInAsGuestDocs: EndpointDocs<SignInAsGuestInput> = {
   description: "Fails if this browser is already signed in.",
   tag: "Sign in",
@@ -33,17 +33,7 @@ export const signInAsGuestDocs: EndpointDocs<SignInAsGuestInput> = {
   }
 }
 
-/**
- * Sign in as a guest.
- *
- * A guest is a full user — real id, real session, real rows under row-level
- * security — which is what makes conversion later a rename rather than a
- * migration.
- *
- * Disabled unless `guest: true`. Worth telling users: a guest who loses the
- * cookie loses the account, until they connect a provider or verify an
- * identifier.
- */
+/** Sign in as a guest. */
 export const signInAsGuest = defineEndpoint({
   method: "POST",
   path: "/sign-in/guest",
@@ -60,9 +50,7 @@ export const signInAsGuest = defineEndpoint({
 
     const headers = input.headers ?? new Headers()
 
-    // A browser that is signed in never becomes a guest on top of it: the
-    // guest would displace or park a real account, and a guest parked behind
-    // one is a row nothing will ever convert. A dead cookie does not count.
+    // Guests behind real accounts never convert.
     const presented = await presentedSessions(
       internals,
       readRefreshCookies(internals, headers)
@@ -80,8 +68,6 @@ export const signInAsGuest = defineEndpoint({
       input.additionalFields
     )
 
-    // A brand new row every time, never a lookup: an anonymous account has no
-    // identifier to find it by, which is exactly what makes it anonymous.
     const user = await insertRow(internals, "users", {
       emailAddress: null,
       phoneNumber: null,

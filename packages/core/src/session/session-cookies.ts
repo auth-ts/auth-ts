@@ -116,7 +116,7 @@ export function hintCookie(
   return `${name}=${value ?? ""}; ${attributes.join("; ")}`
 }
 
-/** Names who is active under a new stamp. */
+/** Names the active user, newly stamped. */
 export function activeHint(
   internals: AuthInternals,
   headers: Headers | undefined,

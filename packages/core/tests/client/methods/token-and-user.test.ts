@@ -87,10 +87,8 @@ describe("getToken", () => {
     await client.getToken({ onRefresh: (result) => minted.push(result.user) })
     expect(minted).toHaveLength(1)
     expect(minted[0]).toMatchObject({ id: user.id })
-    // Dates survive the wire as Dates, since the row's type says they are.
     expect((minted[0] as { createdAt: Date }).createdAt).toBeInstanceOf(Date)
 
-    // Served from memory: nothing was read, so there is no user to report.
     await client.getToken({ onRefresh: (result) => minted.push(result.user) })
     expect(minted).toHaveLength(1)
   })
@@ -147,13 +145,10 @@ describe("getToken", () => {
 
     await client.getToken()
 
-    // 8 minutes in: still comfortably valid.
     vi.advanceTimersByTime(8 * 60_000)
     await client.getToken()
     expect(server.requests).toHaveLength(1)
 
-    // 9 minutes 10 seconds in: inside the refresh-ahead window, so it renews
-    // rather than handing out a token that could die mid-request.
     vi.advanceTimersByTime(70_000)
     await client.getToken()
     expect(server.requests).toHaveLength(2)
@@ -176,7 +171,6 @@ describe("getToken", () => {
     client.clearToken()
 
     expect(await client.getToken()).toBeNull()
-    // The refused token is forgotten with it, so nothing presents it again.
     expect(await client.getToken()).toBeNull()
   })
 
@@ -190,7 +184,6 @@ describe("getToken", () => {
 
     server.restore()
     server = fakeAuthServer()
-    // 200 with a null body: the answer to "who is here", not a failure.
     server.on("POST", "/api/auth/token", { body: null })
     client.clearToken()
 
@@ -205,7 +198,6 @@ describe("getToken", () => {
     })
     const client = createAuthClient()
 
-    // Asking who is here and asking to act as them are different questions.
     expect(await client.getToken()).toBeNull()
     await expect(client.listUsers()).rejects.toMatchObject({
       code: "unauthenticated"
@@ -220,14 +212,11 @@ describe("getToken", () => {
     const client = createAuthClient()
     await client.getToken()
 
-    // Every non-2xx becomes an AuthError; only unauthenticated means the
-    // session is gone. Before this, a deploy-time 500 blanked every tab.
     for (const reply of [
       {
         status: 500,
         body: { code: "internalError", message: "Something broke." }
       },
-      // A proxy answering for the server, with no JSON envelope at all.
       { status: 502, body: "Bad Gateway" },
       {
         status: 429,
@@ -286,7 +275,6 @@ describe("the session hint", () => {
 
     expect(await client.getToken()).toBeNull()
     await expect(client.refresh()).resolves.toBeNull()
-    // The point of the whole mechanism: no 401 on load, none on tab focus.
     expect(server.requests).toHaveLength(0)
   })
 
@@ -390,7 +378,6 @@ describe("the session hint", () => {
   })
 
   it("forgets a token it is still holding when the hint has gone", async () => {
-    // Another tab signed out; this one must not keep serving from its cache.
     server.on("POST", "/api/auth/token", {
       body: { user },
       token: fakeAccessToken()
@@ -440,8 +427,6 @@ describe("the session hint", () => {
   })
 
   it("asks anyway when the auth server is on another origin", async () => {
-    // There the hint may simply never have been delivered, and a wrong "signed
-    // out" is worse than a wasted request.
     setSessionHint(undefined)
     const client = createAuthClient({ baseURL: "https://api.example.test" })
     server.on("POST", "/api/auth/token", { body: null })
@@ -470,9 +455,6 @@ describe("the session hint", () => {
 
 describe("a refused token", () => {
   it("retries once with a fresh one, because refresh-ahead can still lose", async () => {
-    // A key rotated between mint and use, or a device clock far enough off that
-    // the refresh-ahead window never fired. Both look like a 401 on a token the
-    // client believed in.
     server.on("POST", "/api/auth/sign-in/code", {
       body: { user },
       token: fakeAccessToken()
@@ -528,7 +510,6 @@ describe("a network failure", () => {
     const client = createAuthClient()
     const held = await client.getToken()
 
-    // The tunnel is not a verdict on the session.
     await expect(client.refresh()).rejects.toBeInstanceOf(AuthNetworkError)
     expect(await client.getToken()).toBe(held)
     expect(server.requests).toHaveLength(2)
@@ -596,8 +577,7 @@ describe("refresh", () => {
   })
 
   it("returns a token nearing expiry at once, refreshing behind the caller", async () => {
-    // The store measures a token's life from when it arrived, not from `iat`,
-    // so the clock has to move rather than the token being backdated.
+    // Lifetime counts from arrival, not iat.
     vi.useFakeTimers()
     try {
       const first = fakeAccessToken()
@@ -614,12 +594,9 @@ describe("refresh", () => {
 
       expect(await client.getToken()).toBe(first)
 
-      // 55 seconds left: inside the refresh-ahead window, outside the one that
-      // makes a caller wait.
       vi.setSystemTime(Date.now() + 545_000)
       expect(await client.getToken()).toBe(first)
 
-      // It did not wait, but it did start the refresh.
       for (let tick = 0; tick < 10; tick++) await Promise.resolve()
       expect(
         server.requests.filter((request) => request.path === "/api/auth/token")
@@ -668,7 +645,6 @@ describe("refresh", () => {
         code: "123456"
       })
       const onRefresh = vi.fn()
-      // 55 seconds left: refreshing behind the caller
       vi.setSystemTime(Date.now() + 545_000)
       expect(await client.getToken({ onRefresh })).toBe(nearingExpiry.token)
 
@@ -704,7 +680,6 @@ describe("refresh", () => {
 
       expect(await client.getToken()).toBe(spent)
 
-      // Five seconds left — not enough to outlive the request it would be used for.
       vi.setSystemTime(Date.now() + 595_000)
       expect(await client.getToken()).toBe(fresh)
     } finally {
@@ -719,8 +694,6 @@ describe("refresh", () => {
     })
     const client = createAuthClient()
 
-    // getToken deduplicates; getUser deliberately does not, because its whole
-    // job is to go and look.
     await Promise.all(Array.from({ length: 5 }, () => client.getToken()))
 
     expect(

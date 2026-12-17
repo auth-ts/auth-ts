@@ -14,13 +14,10 @@ import { readRefreshCookies } from "./session-cookies"
 import { sessionAge, slideSession, validateSessionToken } from "./session-token"
 
 /**
- * The minimal carrier for anything that reads the refresh cookie.
+ * Request headers to read the refresh cookie from.
  *
- * A `Request` satisfies this structurally, so `getToken(request)` compiles; and
- * headers-only contexts — Next's `headers()`, a TanStack server function, tRPC's
- * context, middleware — need no fake `Request`. It is `Headers` rather than a
- * plain record deliberately: `Headers` normalizes casing, so `Cookie` and
- * `cookie` cannot become a bug.
+ * A `Request` satisfies this, and so does `{ headers }` from a headers-only
+ * context such as a server function or middleware.
  */
 export interface HeadersInput {
   headers: Headers
@@ -54,12 +51,9 @@ export async function resolveSessionRowForUser(
     )
   )
 
-  return held
-    ? {
-        ...held,
-        session: await slideSession(internals, held.session, headers)
-      }
-    : null
+  const session = held && (await slideSession(internals, held.session, headers))
+
+  return held && session ? { ...held, session } : null
 }
 
 /** Hinted user's session first, else the newest. */
@@ -81,14 +75,11 @@ export async function resolveSession(
       const user =
         named ??
         (await selectOne(internals, "users", { id: { eq: cookie.userId } }))
-      if (user)
-        return {
-          session: await slideSession(internals, session, headers),
-          user,
-          cookie
-        }
+      const slid = user && (await slideSession(internals, session, headers))
+      if (slid) return { session: slid, user, cookie }
       // Orphaned session: its user row is gone
-      await deleteSessions(internals, { id: { eq: session.id } })
+      if (!user) await deleteSessions(internals, { id: { eq: session.id } })
+      gone.push(cookie)
     }
 
     return null
@@ -112,19 +103,7 @@ export async function resolveSession(
   return { resolved, gone }
 }
 
-/**
- * Resolves the session the caller is acting from, by token where it can.
- *
- * For the two endpoints that need the *session* rather than just who is
- * calling — verifying a sign-in code, and the OAuth callback — because both may
- * be converting a guest whose session is about to be replaced. A live token
- * names the session outright, and reading that row costs no write. Anything
- * else — no token, a spent one, or one naming a session since revoked — falls
- * through to the cookie, which is what makes the callback work at all: it
- * arrives as a top-level navigation that can carry no `Authorization` header.
- *
- * @returns The session and user, or `null` when neither credential resolves.
- */
+/** Token's session first, else the cookie's. */
 export async function resolveCallerSession(
   internals: AuthInternals,
   input: CallerInput
@@ -138,19 +117,7 @@ export async function resolveCallerSession(
   )
 }
 
-/**
- * Resolves the session a live token names, and never the cookie.
- *
- * The half of {@link resolveCallerSession} that reads only what the token
- * says, for callers that need the answer to be about *this* token: a cookie
- * fallback would answer with whichever session the browser happens to hold,
- * which is a different question, and would slide it on the way past.
- *
- * The expiry check has to be here as well as in `validateSessionToken`: `selectOne` by
- * id would happily return a row whose lifetime has run out.
- *
- * @returns The session and user, or `null` when no live token named a live one.
- */
+/** A token's live session, ignoring cookies. */
 export async function resolveTokenSession(
   internals: AuthInternals,
   input: CallerInput
@@ -158,8 +125,7 @@ export async function resolveTokenSession(
   const { caller } = await verifyBearer(internals, input)
   if (!caller) return null
 
-  // The user is read beside the session, keyed by the token's `sub`; the
-  // row's own `userId` settles a mismatch.
+  // The session row's `userId` settles a mismatch.
   const [session, named] = await Promise.all([
     selectOne(internals, "sessions", {
       id: { eq: caller.sessionId },

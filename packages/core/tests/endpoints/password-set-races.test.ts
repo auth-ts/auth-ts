@@ -175,7 +175,7 @@ describe("two password writes for one account at once", () => {
 
     expect(won.status).toBe(200)
     expect(await errorOf(lost)).toEqual([409, "conflict"])
-    expect(server.db.sessions()).toHaveLength(2)
+    expect(server.db.sessions()).toMatchObject([{ amr: ["otp"] }])
     await expectOnePassword(server)
   })
 
@@ -193,7 +193,7 @@ describe("two password writes for one account at once", () => {
 
     expect(won.status).toBe(200)
     expect(await errorOf(lost)).toEqual([409, "conflict"])
-    expect(server.db.sessions()).toHaveLength(2)
+    expect(server.db.sessions()).toMatchObject([{ amr: ["otp"] }])
     await expectOnePassword(server)
   })
 
@@ -342,7 +342,7 @@ describe("two password writes for one account at once", () => {
       401,
       "invalidCode"
     ])
-    expect(server.db.sessions()).toHaveLength(2)
+    expect(server.db.sessions()).toMatchObject([{ amr: ["otp"] }])
     await expectOnePassword(server)
   })
 })

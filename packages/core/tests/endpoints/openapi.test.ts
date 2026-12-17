@@ -7,7 +7,6 @@ vi.mock("../../src/openapi/build-document", { spy: true })
 
 describe("the OpenAPI endpoints", () => {
   it("404s both routes unless openapi is enabled", async () => {
-    // Publishing providers and fields is opt-in.
     const { auth } = await createTestServer()
 
     for (const path of ["/api/auth/openapi.json", "/api/auth/reference"]) {

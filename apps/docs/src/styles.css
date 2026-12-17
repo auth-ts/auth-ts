@@ -4,20 +4,7 @@
 @import "fumadocs-openapi/css/preset.css";
 @import "fumadocs-twoslash/twoslash.css";
 
-/**
- * Indigo accent over the neutral preset. Only the primary tokens move — the
- * background, foreground, and muted greys stay as `neutral.css` set them, so
- * body copy is unchanged.
- *
- * The fill lightens in dark mode so it stays legible either way — as a solid
- * fill (the hero and closing buttons) and as text (active sidebar and TOC
- * markers, the logo, highlighted code lines).
- *
- * Its label is the page background, which is the inverse of the foreground the
- * rest of the page is drawn in. One declaration covers both themes: `.dark`
- * lands on `<html>`, the same element as `:root`, so the `var()` resolves
- * against whichever background is in play rather than needing a second copy.
- */
+/* One declaration: .dark shares :root's element. */
 :root {
   --color-fd-primary: oklch(58.5% 0.233 277.117); /* indigo-500 */
   --color-fd-primary-foreground: var(--color-fd-background);
@@ -29,15 +16,7 @@
   --color-fd-ring: oklch(67.3% 0.182 276.935);
 }
 
-/**
- * Tailwind v4's Preflight gives buttons `cursor: default`, matching the browser
- * rather than v3. This restores the pointer, which is what every control on the
- * site is built to expect. Disabled controls keep the default cursor — both
- * the native `disabled` attribute and `aria-disabled="true"`, which is how a
- * non-button element with `role="button"` says it is unavailable.
- *
- * https://tailwindcss.com/docs/upgrade-guide#buttons-use-the-default-cursor
- */
+/* Tailwind v4 buttons default to cursor: default. */
 @layer base {
   button:not(:disabled, [aria-disabled="true"]),
   [role="button"]:not(:disabled, [aria-disabled="true"]) {
@@ -45,25 +24,7 @@
   }
 }
 
-/**
- * Hero backdrop.
- *
- * Two drifting glows and two parallax star layers, all painted with
- * `background-image` and moved with `transform` only — no blur filter and no
- * canvas, so the whole thing composites on the GPU and costs nothing on the
- * main thread. The glows are radial gradients with a soft falloff, which is
- * what a `filter: blur()` would have been faking anyway.
- *
- * Each star layer drifts by exactly one tile over its cycle, so the loop is
- * seamless rather than snapping back at the end.
- *
- * The glows carry six stops on an eased falloff rather than two. A two-stop
- * ramp this wide and this faint changes by less than one 8-bit step per several
- * pixels, which is what makes a gradient show concentric rings; the extra stops
- * put the change where the eye expects it and mix in oklab so the ramp is even.
- * `.hero-noise` finishes the job — a static grain that dithers whatever banding
- * survives, the same trick print uses to hide a coarse screen.
- */
+/* Six eased stops in oklab avoid banding. */
 :root {
   --hero-glow-near: oklch(58.5% 0.233 277.117 / 0.16); /* indigo-500 */
   --hero-glow-far: oklch(62% 0.2 305 / 0.11);
@@ -77,7 +38,7 @@
 }
 
 .hero-backdrop {
-  /* Fades out before the content so nothing competes with the heading. */
+  /* Fades out before the heading. */
   mask-image: linear-gradient(to bottom, #000 0%, #000 45%, transparent 92%);
 }
 
@@ -145,7 +106,7 @@
     radial-gradient(1px 1px at 27% 63%, var(--hero-star), transparent 100%),
     radial-gradient(1.2px 1.2px at 84% 82%, var(--hero-star), transparent 100%);
   background-size: 540px 540px;
-  /* Slower and dimmer, so the two layers read as different depths. */
+  /* Slower and dimmer: reads as farther. */
   opacity: 0.6;
   animation:
     hero-stars-far 260s linear infinite,

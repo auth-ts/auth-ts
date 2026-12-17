@@ -5,11 +5,7 @@ import { decodeBase64url } from "../../shared/base64url"
 /**
  * Decodes a token **without verifying its signature**.
  *
- * The browser has no key to verify with and no need for one: what it does with
- * the claims — keep the token until near `exp`, mark which session row is this
- * device by `sid` — is display and bookkeeping, where a wrong answer costs a
- * refresh or a badge on the wrong row and never any authority. The same
- * function on the server carries the same rule. **Never authorize with this.**
+ * Use the claims for display only. **Never authorize with this.**
  *
  * @returns The claims and whether they have expired, or `null` if the input is
  * not a well-formed JWT.

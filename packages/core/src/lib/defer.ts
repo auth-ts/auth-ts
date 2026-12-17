@@ -1,14 +1,7 @@
 import type { AuthInternals } from "../core/auth-internals"
 import { errorName } from "./logger"
 
-/**
- * Runs work behind `waitUntil` where there is one, awaited otherwise.
- *
- * A failure is logged under `label`, never thrown: this is for hygiene and
- * bookkeeping that must not fail the request it rides on. Without `waitUntil`
- * the returned promise must be awaited, because an unawaited promise is not
- * guaranteed to run on Cloudflare Workers once the response has been returned.
- */
+/** Logs failures; await it without `waitUntil`. */
 export function defer(
   internals: AuthInternals,
   label: string,

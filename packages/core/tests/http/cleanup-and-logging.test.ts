@@ -9,10 +9,9 @@ import {
 import { required } from "../helpers/required"
 import { insertFlow, insertUser } from "../helpers/rows"
 
-/** Lets any work a request scheduled after its response settle. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-/** Whether a delete is the sweep — the only delete keyed on an age bound. */
+// Only the sweep deletes by age.
 const isSweep = ({ where }: { where: object }) =>
   Object.values(where as Record<string, AuthCondition<Date>>).some(
     (condition) => "lt" in condition
@@ -495,7 +494,6 @@ describe("an unhandled throw", () => {
         .filter((call) => JSON.stringify(call).includes("relay access denied"))
         .map((call) => call.level)
     ).toEqual(["debug"])
-    // Named by route pattern, so no ids or query strings reach the log.
     expect(
       context.logCalls.find((call) => call.message === "requestError")?.data
     ).toMatchObject({ action: "POST /sign-in/send-code" })

@@ -142,8 +142,9 @@ rehashed the next time it is entered correctly.
 A known address still signs in by emailed code, and an account with no password
 gets its first one by a reset, or by an update verified by code or passkey.
 `verifyIdentityWithPassword()` passes any identity check, as a code or a passkey
-does. A reset or an update leaves the account's other sessions signed in, and
-ends the account's other resets. So does an email address change.
+does. A reset signs out every device but the one that reset it. An update
+leaves the account's other sessions signed in. Both end the account's other
+resets, and so does an email address change.
 `email.sendPasswordUpdatedNotification` tells the account when its password
 changes.
 

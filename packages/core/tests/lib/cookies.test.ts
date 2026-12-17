@@ -59,21 +59,17 @@ describe("parseCookies", () => {
   })
 
   it("drops a name sent twice with different values rather than guessing", () => {
-    // A tossed cookie from a sibling subdomain arrives beside the real one, and
-    // the header says nothing about which is which.
     const cookies = parseCookies(
       "auth-ts.refresh=mine; a=1; auth-ts.refresh=theirs"
     )
     expect(cookies.has("auth-ts.refresh")).toBe(false)
     expect(cookies.get("a")).toBe("1")
 
-    // Three copies, and the name stays gone — a later copy cannot resurrect it.
     expect(parseCookies("s=one; s=two; s=one").has("s")).toBe(false)
   })
 
   it("keeps a name repeated with the same value, which is unambiguous", () => {
     expect(parseCookies("s=same; s=same").get("s")).toBe("same")
-    // Equality is on the decoded value, since that is what the caller reads.
     expect(parseCookies("s=a%20b; s=a b").get("s")).toBe("a b")
   })
 
@@ -171,7 +167,7 @@ describe("hintCookie", () => {
 
   it("is readable by script and rooted at the site, unlike every other cookie here", () => {
     expect(hintCookie(internals(), "auth-ts.hint.7", "out")).toBe(
-      // Not cookie.path: document.cookie only exposes cookies covering the page.
+      // document.cookie only sees the page's cookies.
       "auth-ts.hint.7=out; Path=/; SameSite=Lax; Secure; Max-Age=34560000"
     )
   })
@@ -416,7 +412,6 @@ describe("readRefreshCookies", () => {
     "auth-ts.refresh.ada.s1=s1.planted; __Host-auth-ts.refresh.ada.s1=s1.real; auth-ts.refresh.grace.s2=s2.planted"
 
   it("ignores plain names where the server writes __Host- ones", () => {
-    // A sibling subdomain can set the plain name; only this host can set __Host-.
     expect(read("/", true, both)).toEqual([
       { userId: "ada", sessionId: "s1", token: "s1.real" }
     ])
@@ -465,7 +460,7 @@ describe("readRefreshCookies", () => {
 })
 
 describe("ids inside a cookie name", () => {
-  // `generateId` is the consumer's, so an id is not guaranteed to be a UUID.
+  // Ids need not be UUIDs.
   const config = {
     cookie: { name: "auth-ts.refresh", path: "/api/auth" }
   } as Parameters<typeof refreshCookieName>[0]

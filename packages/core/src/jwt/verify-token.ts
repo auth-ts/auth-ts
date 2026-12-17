@@ -6,9 +6,7 @@ import type { JwtAlgorithm } from "./import-signing-key"
 /**
  * Claims as a token states them, before anything has been checked.
  *
- * Every field is optional because a well-formed JWT may omit any of them — this
- * is what {@link decodeToken} returns, and it promises nothing more than "this
- * is what the token says".
+ * Every field is optional because a well-formed JWT may omit any of them.
  */
 export interface UnverifiedClaims {
   /** The user id, absent on service tokens minted without one. */
@@ -24,35 +22,21 @@ export interface UnverifiedClaims {
   [claim: string]: unknown
 }
 
-/**
- * A verified token's claims.
- *
- * `iat` and `exp` are required here because {@link verifyToken} requires them:
- * a token without an expiry never expires, and a signature alone does not make
- * that acceptable. Narrowing the type is honest only because verification
- * enforces it.
- */
+/** A verified token's claims. Verification requires `iat` and `exp`. */
 export interface TokenClaims extends UnverifiedClaims {
   iat: number
   exp: number
 }
 
-/**
- * Resolves a token's header to the published public key.
- *
- * This is the local twin of what a remote verifier does against `jwks.json`:
- * the key is picked by the header's `kid` and `alg` from the published set, so
- * a token a remote verifier would refuse — one naming a `kid` the key set does
- * not carry — is refused here too, rather than verified by signature alone.
- */
+/** Picks the key by `kid` and `alg`. */
 export type VerificationKeySet = JWTVerifyGetKey
 
-/** Builds a {@link VerificationKeySet} from the public JWK `jwks.json` publishes. */
+/** Builds a key set from one JWK. */
 export function createVerificationKeySet(publicJwk: JWK): VerificationKeySet {
   return createLocalJWKSet({ keys: [publicJwk] })
 }
 
-/** What {@link verifyToken} needs, resolved from the server options. */
+/** Resolved inputs for {@link verifyToken}. */
 export interface VerifyTokenContext {
   /** The published public key, selected by `kid`. */
   keys: VerificationKeySet
@@ -61,31 +45,7 @@ export interface VerifyTokenContext {
   audience?: string
 }
 
-/**
- * Verifies a token locally — no database, no network.
- *
- * The algorithm allowlist is exactly the configured algorithm, which is what
- * closes algorithm confusion: a token whose header claims `HS256`, signed using
- * the public key as an HMAC secret, is rejected before its signature is even
- * considered. `iss` and `aud` are enforced only when configured, so a deployment
- * that sets neither is not silently accepting tokens meant for somewhere else —
- * it simply has no such constraint to check.
- *
- * A 60 second clock tolerance absorbs skew between machines. It does not accept
- * expired tokens: it acknowledges that two servers rarely agree on the second,
- * and without it a valid token fails on whichever host is running slightly fast.
- *
- * `iat` and `exp` are required, not merely checked when present. jose validates
- * an expiry it finds and says nothing about one it does not, so without this a
- * token minted elsewhere with the same key that simply omits `exp` would verify
- * and never expire. Core's own tokens always carry both, so nothing it signs is
- * affected.
- *
- * @returns The claims, or `null` for any failure at all — bad signature, unknown
- * `kid`, wrong algorithm, wrong audience or issuer, expired, or malformed.
- * Callers get one thing to check rather than a taxonomy of ways to be
- * unauthenticated.
- */
+/** Verifies locally; `null` on any failure. */
 export async function verifyToken(
   context: VerifyTokenContext,
   token: string
@@ -95,19 +55,13 @@ export async function verifyToken(
   return verdict.status === "valid" ? verdict.claims : null
 }
 
-/** Why a token was not accepted, for callers that treat the reasons differently. */
+/** Why a token was not accepted. */
 export type TokenVerdict =
   | { status: "valid"; claims: TokenClaims }
   | { status: "expired" }
   | { status: "invalid" }
 
-/**
- * Verifies a token and says which way it failed.
- *
- * Expiry is the ordinary failure — it happens to every token eventually — and
- * is told apart from the rest so a caller can log it as routine rather than as
- * a token this server never issued.
- */
+/** Verifies and reports how a token failed. */
 export async function inspectToken(
   context: VerifyTokenContext,
   token: string

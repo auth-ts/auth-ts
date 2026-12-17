@@ -16,7 +16,6 @@ const STORAGES = ["memory", "database"] as const
 const limited = (rateLimit: AuthOptions["rateLimit"]) =>
   createTestInternals({ rateLimit: { sends: BUCKET, ...rateLimit } })
 
-/** `null` when allowed, else the `retryAfter`. */
 const consume = (internals: AuthInternals, key = KEY) =>
   checkRateLimit(internals, "sends", key).then(
     () => null,

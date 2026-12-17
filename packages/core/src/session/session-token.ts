@@ -1,6 +1,5 @@
 import type { AuthSession } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
-import { defer } from "../lib/defer"
 import { constantTimeEqual, hexToBytes, toHex } from "../lib/hash"
 import { getIpAddress } from "../lib/ip-address"
 import { parseDuration } from "../lib/parse-duration"
@@ -8,7 +7,7 @@ import { selectOne } from "../lib/select-one"
 import { base64ToBytes, bytesToBase64 } from "../shared/base64url"
 
 // Lucia's auth_session.ts, 0BSD
-/** The two halves of a session token: the row's id, and SHA-256 of its secret. */
+/** Session id and SHA-256 of secret. */
 export interface SessionCredential {
   id: string
   secretHash: Uint8Array
@@ -30,11 +29,11 @@ export function createSessionToken(
   return `${sessionId}.${bytesToBase64(sessionSecret)}`
 }
 
-/** Splits `id.secret` and hashes the secret; `null` otherwise. */
+/** Parses `id.secret`, hashing the secret. */
 export async function parseSessionToken(
   authSessionToken: string
 ): Promise<SessionCredential | null> {
-  // Base64 has no dot, so any id works
+  // Base64 has no dot; ids may.
   const separator = authSessionToken.lastIndexOf(".")
   if (separator === -1) {
     return null
@@ -58,7 +57,7 @@ export async function parseSessionToken(
   }
 }
 
-/** Where-conditions for live and stale sessions under `session.ttl`. */
+/** Filters for live and stale sessions. */
 export function sessionAge(internals: AuthInternals) {
   const { sliding, ttl } = internals.config.session
   const cutoff = new Date(Date.now() - parseDuration(ttl))
@@ -74,7 +73,7 @@ export function sessionAge(internals: AuthInternals) {
       }
 }
 
-/** The session a credential names, or `null` on a wrong id or secret. */
+/** The session a valid credential names. */
 export async function findSession(
   internals: AuthInternals,
   { id, secretHash }: SessionCredential,
@@ -99,7 +98,7 @@ export async function findSession(
   return authSession
 }
 
-/** User-agent and validated client IP for a session row, from the request headers. */
+/** Session user agent and client IP. */
 export function sessionStamp(internals: AuthInternals, headers: Headers) {
   const userAgent = headers.get("user-agent")
   const ipAddress = getIpAddress(headers, internals.config.ipAddressHeader)
@@ -110,7 +109,7 @@ export function sessionStamp(internals: AuthInternals, headers: Headers) {
   }
 }
 
-/** The live session a token names, stamped each hour or half lifetime; `null` otherwise. */
+/** Resolves a token's live session, restamping it. */
 export async function validateSessionToken(
   internals: AuthInternals,
   authSessionToken: string | undefined,
@@ -131,12 +130,12 @@ export async function validateSessionToken(
   return slideSession(internals, authSession, headers)
 }
 
-/** Slides a session that is due. */
+/** Slides a due session, unless revoked. */
 export async function slideSession(
   internals: AuthInternals,
   authSession: AuthSession,
   headers: Headers
-): Promise<AuthSession> {
+): Promise<AuthSession | null> {
   const now = new Date()
   const writeAfter = Math.min(
     parseDuration(internals.config.session.ttl) / 2,
@@ -146,15 +145,12 @@ export async function slideSession(
     return authSession
   }
 
-  const written = { updatedAt: now, ...sessionStamp(internals, headers) }
-  const write = internals.db.update({
+  const [slid] = await internals.db.update({
     table: "sessions",
     // Never revives a session revoked meanwhile
     where: { id: { eq: authSession.id }, ...sessionAge(internals).live },
-    values: written
+    values: { updatedAt: now, ...sessionStamp(internals, headers) }
   })
-  if (internals.config.waitUntil) defer(internals, "session slide", write)
-  else await write
 
-  return { ...authSession, ...written }
+  return slid ?? null
 }

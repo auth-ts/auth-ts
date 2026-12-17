@@ -7,7 +7,6 @@ import { authClient } from "../lib/auth-client"
 import type { Notice } from "./notice"
 import { NoticeAlert } from "./notice"
 
-/** Messages for the browser's refusals. */
 const promptFailures: Record<string, string> = {
   NotAllowedError: "Request cancelled. Please try again.",
   NotSupportedError:

@@ -5,20 +5,16 @@ import type { AuthClientInternals } from "../core/auth-client-internals"
 export interface OAuthNavigationInput {
   /** `github` or `google`. */
   provider: string
-  /** Same-origin path to return to after the flow; anything else falls back to `/`. */
+  /**
+   * Path on this page's origin to return to after the flow, or a URL on one of
+   * the server's `trustedOrigins`. Anything else falls back to `/`.
+   */
   redirect?: string
-  /** Same-origin path a failed flow returns to, with `?error=<code>`. */
+  /** Where a failed flow returns to, with `?error=<code>`; as `redirect`. */
   errorRedirect?: string
 }
 
-/**
- * Asks the server for a provider's authorize URL and goes there.
- *
- * The server answers with the URL rather than a redirect, because only the
- * caller knows how to navigate: a browser assigns `location`, and a desktop or
- * mobile shell has to open the system browser instead of its own webview. The
- * fetch is what sets the state cookie, so it must land before the navigation.
- */
+// The fetch sets the state cookie first.
 async function startFlow(
   internals: AuthClientInternals,
   path: string,
@@ -29,12 +25,20 @@ async function startFlow(
     throw new Error(
       "Native provider sign-in requires an OAuth handoff and is not supported yet."
     )
+  const page = new URL(globalThis.location.href)
+  // The server resolves paths on its origin
+  const away =
+    new URL(`${internals.config.baseURL}/`, page).origin !== page.origin
+  const onPage = (target: string | undefined) =>
+    away && target?.startsWith("/") ? new URL(target, page.origin).href : target
+  const redirect = onPage(input.redirect ?? (away ? "/" : undefined))
+  const errorRedirect = onPage(input.errorRedirect ?? (away ? "/" : undefined))
   const { url } = await internals.fetchJson<AuthorizeURLResult>({
     method: "POST",
     path: `${path}/${encodeURIComponent(input.provider)}`,
     body: {
-      ...(input.redirect ? { redirect: input.redirect } : {}),
-      ...(input.errorRedirect ? { errorRedirect: input.errorRedirect } : {})
+      ...(redirect ? { redirect } : {}),
+      ...(errorRedirect ? { errorRedirect } : {})
     },
     authenticated
   })

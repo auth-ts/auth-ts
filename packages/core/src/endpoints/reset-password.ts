@@ -13,6 +13,7 @@ import {
   verifyNewUserPassword
 } from "../password/password"
 import { mergeGuestInto } from "../session/convert-guest"
+import { deleteSessions } from "../session/delete-sessions"
 import { issueSession } from "../session/issue-session"
 import { resolveCallerSession } from "../session/resolve-session"
 import {
@@ -282,7 +283,7 @@ export const verifyPasswordReset = defineEndpoint({
 export const setPasswordResetNewPasswordDocs: EndpointDocs<SetPasswordResetNewPasswordInput> =
   {
     description:
-      "Sets the account's password and signs in. A refused password leaves the reset open. Attempts are limited per account, together with password sign-in. Other sessions stay signed in. The account's other resets end.",
+      "Sets the account's password and signs in. A refused password leaves the reset open. Attempts are limited per account, together with password sign-in. Every other session of the account is signed out, and its other resets end.",
     tag: "Sign in",
     auth: "none",
     body: {
@@ -374,6 +375,8 @@ export const setPasswordResetNewPassword = defineEndpoint({
       }
     })
     await setUserPassword(internals, updated.id, password, replaced)
+    // Only the winning write signs devices out
+    await deleteSessions(internals, { userId: { eq: user.id } })
     if (active?.user.type === "guest") {
       await mergeGuestInto(internals, active.user, updated)
     }

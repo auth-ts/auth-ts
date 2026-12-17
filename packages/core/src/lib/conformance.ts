@@ -7,18 +7,16 @@ import type {
   AuthWhere
 } from "../core/auth-database"
 
-/** One requirement of the contract, and a way to find out whether it holds. */
+/** One contract requirement and its check. */
 export interface AuthDatabaseCheck {
   name: string
   run(db: AuthDatabase): Promise<void>
 }
 
-/** Fails the check, saying what the contract asked for and why it matters. */
 function expect(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
 }
 
-/** Inserts, and holds the store to its side of the bargain: it returns the row. */
 async function create<T extends AuthTable>(
   db: AuthDatabase,
   table: T,
@@ -32,7 +30,6 @@ async function create<T extends AuthTable>(
   return row
 }
 
-/** Requires `attempt` to reject. */
 async function refuses(attempt: () => Promise<unknown>, message: string) {
   try {
     await attempt()
@@ -45,7 +42,6 @@ async function refuses(attempt: () => Promise<unknown>, message: string) {
 const future = () => new Date(Date.now() + 60_000)
 const past = () => new Date(Date.now() - 60_000)
 
-/** A sign-up flow row. */
 const flow = (emailAddress: string | null, createdAt = new Date()) => ({
   secretHash: unique(),
   createdAt,
@@ -69,7 +65,6 @@ const flow = (emailAddress: string | null, createdAt = new Date()) => ({
   phoneCodeSalt: null
 })
 
-/** A rate-limit bucket with one token spent. */
 const bucket = (key: string) => ({
   key,
   tokenCount: 4,
@@ -78,7 +73,6 @@ const bucket = (key: string) => ({
   updatedAt: new Date()
 })
 
-/** Every column core writes on a users row, so a check varies only what it means to. */
 const person = (fields: Record<string, unknown> = {}) => ({
   createdAt: new Date(),
   updatedAt: new Date(),
@@ -91,11 +85,9 @@ const person = (fields: Record<string, unknown> = {}) => ({
   ...fields
 })
 
-/** Marks each run's rows, so two runs at once cannot see each other's. */
 const unique = () =>
   `conformance-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 
-/** Runs a check against a fresh user, removed afterwards whatever happens. */
 async function withUser(
   db: AuthDatabase,
   run: (
@@ -140,7 +132,6 @@ const identity = (userId: string, providerUserId: string) => ({
   updatedAt: new Date()
 })
 
-/** Whether these rows came back at exactly these times, in exactly this order. */
 function ordered(rows: { createdAt: Date }[], times: number[]) {
   return (
     rows.length === times.length &&
@@ -149,15 +140,11 @@ function ordered(rows: { createdAt: Date }[], times: number[]) {
 }
 
 /**
- * What the contract asks of a store, as checks you can run against your own.
+ * What the contract asks of a store, as checks to run against yours.
  *
- * Every check cleans up after itself, so point it at a real database — which is
- * the point. The parts that matter most are the ones an in-memory fixture
- * cannot tell you: whether your unique constraints are really there, and
- * whether your `delete` really returns what it removed.
- *
- * Each check throws on failure and resolves on success, so it fits any runner
- * rather than dragging a test framework into your dependencies:
+ * Each check cleans up after itself, so point it at a real database: only a
+ * real one shows whether your unique constraints exist and whether `delete`
+ * returns what it removed. Each throws on failure, so it fits any runner:
  *
  * ```ts
  * import { authDatabaseChecks } from "@auth-ts/core/testing"

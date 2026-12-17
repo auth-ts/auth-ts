@@ -10,7 +10,7 @@ export interface GetProviderTokenInput {
   id: string
 }
 
-/** `GET /identities/:id/token`, with `expiresAt` revived to a `Date`. */
+/** `GET /identities/:id/token`, reviving `expiresAt`. */
 export async function getProviderToken(
   internals: AuthClientInternals,
   input: GetProviderTokenInput
@@ -29,7 +29,7 @@ export async function getProviderToken(
   }
 }
 
-/** `GET /users`: every account signed in to this browser. */
+/** `GET /users`: accounts signed in here. */
 export async function listUsers(
   internals: AuthClientInternals
 ): Promise<AuthUser[]> {
@@ -69,7 +69,7 @@ export interface SwitchUserInput {
   userId: string
 }
 
-/** `POST /users/switch`; the token it returns replaces the stored one. */
+/** `POST /users/switch`; stores the token it returns. */
 export async function switchUser(
   internals: AuthClientInternals,
   input: SwitchUserInput

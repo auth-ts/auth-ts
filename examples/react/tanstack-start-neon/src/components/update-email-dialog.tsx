@@ -22,6 +22,7 @@ export function UpdateEmailDialog({
 }) {
   const [step, setStep] = useState<"set" | "verify">("set")
   const [newEmailAddress, setNewEmailAddress] = useState("")
+  const [sentTo, setSentTo] = useState<string | null>(null)
   const [code, setCode] = useState("")
   const [notice, setNotice] = useState<Notice | null>(null)
   const [busy, setBusy] = useState<
@@ -50,6 +51,10 @@ export function UpdateEmailDialog({
         setNotice({ text: TAKEN, tone: "error" })
         return
       }
+      if (isAuthError(error) && error.code === "newEmailAddressAlreadySet") {
+        setStep("verify")
+        return
+      }
       await report(error, setNotice)
     } finally {
       setBusy(null)
@@ -59,6 +64,7 @@ export function UpdateEmailDialog({
   const set = () =>
     run("set", async () => {
       await authClient.setNewEmailAddress({ newEmailAddress })
+      setSentTo(newEmailAddress)
       setStep("verify")
       startCooldown(RESEND_SECONDS)
     })
@@ -111,7 +117,9 @@ export function UpdateEmailDialog({
         <p className="text-sm text-base-content/70">
           {step === "set"
             ? "The email address must be lowercase and no more than 100 characters long."
-            : `We sent an 8-character verification code to ${newEmailAddress}. It may take up to 30 seconds to arrive. Check your spam or junk folder if you don't see it.`}
+            : sentTo
+              ? `We sent an 8-character verification code to ${sentTo}. It may take up to 30 seconds to arrive. Check your spam or junk folder if you don't see it.`
+              : "A new email address is already set for this update, but its verification code may not have been sent. Resend the code, or cancel and start again to use a different address."}
         </p>
         {notice ? <NoticeAlert notice={notice} /> : null}
         {step === "set" ? (

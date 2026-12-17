@@ -7,7 +7,6 @@ export const ORIGIN = "https://app.example.com"
 
 const FLAG = { UP: 0x01, UV: 0x04, BE: 0x08, BS: 0x10, AT: 0x40, ED: 0x80 }
 
-/** User present and verified. */
 export const VERIFIED = FLAG.UP | FLAG.UV
 
 function concat(...parts: (Uint8Array | number[])[]) {
@@ -27,7 +26,6 @@ function derInteger(bytes: Uint8Array) {
   return [0x02, padded.length, ...padded]
 }
 
-/** WebCrypto's r||s as an authenticator's ASN.1. */
 export function derSignature(raw: Uint8Array) {
   const body = [
     ...derInteger(raw.subarray(0, 32)),
@@ -37,7 +35,6 @@ export function derSignature(raw: Uint8Array) {
   return Uint8Array.from([0x30, body.length, ...body])
 }
 
-/** A COSE ES256 key from its coordinates. */
 export const coseEs256 = (x: Uint8Array, y: Uint8Array) =>
   concat(
     [0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20],
@@ -46,7 +43,6 @@ export const coseEs256 = (x: Uint8Array, y: Uint8Array) =>
     y
   )
 
-/** `credProtect`, as authenticator extension data. */
 export const credProtect = (policy: number) =>
   concat([0xa1, 0x6b], encoder.encode("credProtect"), [policy])
 
@@ -62,15 +58,11 @@ interface AssertionOptions extends AuthenticatorDataOptions {
   origin?: string
   type?: string
   crossOrigin?: boolean
-  /** Replaces the client data JSON outright. */
   clientData?: string
-  /** Flips a bit of the signature. */
   tamper?: boolean
-  /** Sends r||s where ASN.1 is expected. */
   rawSignature?: boolean
 }
 
-/** A software authenticator holding one P-256 credential. */
 export async function createAuthenticator(
   aaguid: Uint8Array = new Uint8Array(16)
 ) {
@@ -110,7 +102,6 @@ export async function createAuthenticator(
     cosePublicKey: bytesToBase64url(cosePublicKey),
     webauthnAuthenticatorId: bytesToBase64url(aaguid),
 
-    /** `getAuthenticatorData()` of a `create()`. */
     async registration(
       options: AuthenticatorDataOptions & {
         credentialId?: Uint8Array
@@ -130,7 +121,6 @@ export async function createAuthenticator(
       )
     },
 
-    /** What `get()` returns for a challenge. */
     async assertion(challenge: string, options: AssertionOptions = {}) {
       const data = await authenticatorData(null, options, VERIFIED)
       const clientDataJSON = encoder.encode(
@@ -165,7 +155,6 @@ export async function createAuthenticator(
   }
 }
 
-/** A software authenticator. */
 export type Authenticator = Awaited<ReturnType<typeof createAuthenticator>>
 
 export const AUTHENTICATOR_FLAG = FLAG

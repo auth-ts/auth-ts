@@ -76,8 +76,7 @@ import { listUsersDocs } from "../endpoints/users"
 import { switchUserDocs } from "../endpoints/users/switch"
 import type { AnyEndpointDocs } from "./endpoint-docs"
 
-// Declared here rather than beside their endpoints: both serve this document,
-// so a docs const in their own file would close an import cycle.
+// Declared here to avoid an import cycle.
 const getOpenAPIDocumentDocs: AnyEndpointDocs = {
   description: "Matches this server's own configuration.",
   tag: "Discovery",
@@ -95,14 +94,7 @@ const getReferenceDocs: AnyEndpointDocs = {
   }
 }
 
-/**
- * Each endpoint's OpenAPI metadata, keyed the way the registry is.
- *
- * A separate table rather than a field on the endpoint, so the metadata is a
- * distinct export a bundler can drop for consumers who never serve the
- * document. It still lives beside `run`, in the endpoint's own file. The mapped
- * type is what makes a forgotten endpoint a build error rather than a gap.
- */
+/** OpenAPI metadata for each registered endpoint. */
 export const endpointDocs: {
   [Name in keyof EndpointRegistry]: AnyEndpointDocs
 } = {
@@ -167,14 +159,7 @@ export const endpointDocs: {
   getReference: getReferenceDocs
 }
 
-/**
- * Each operation's one-line summary.
- *
- * The first line of the endpoint's own doc comment, less its full stop — a
- * summary is a label in a sidebar rather than a sentence. A test holds the two
- * together. It is copied rather than read because reading it means reading
- * source files, and no edge runtime can do that.
- */
+/** Each endpoint's doc summary, without the period. */
 export const summaries: { [Name in keyof EndpointRegistry]: string } = {
   sendSignInCode: "Send a sign in code",
   getToken: "Get an access token",

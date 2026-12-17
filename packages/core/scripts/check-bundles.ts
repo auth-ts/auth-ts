@@ -4,35 +4,16 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { codeMask } from "../../../tools/build/code-mask"
 
-/**
- * Fails the build if anything Node-only reached the bundle, or if the browser
- * entry reached anything server-side.
- *
- * The package targets edge runtimes as well as Node, which is a promise that is
- * easy to break by accident: a single `node:crypto` import somewhere deep in a
- * helper would still pass every test on Node and only fail once someone deployed
- * to Cloudflare Workers. This turns that into a build error instead.
- *
- * Only import statements count — the source comments explaining *why* there is
- * no `node:crypto` fallback are not violations.
- */
 const distributionRoot = resolve(
   dirname(fileURLToPath(import.meta.url)),
   "../dist"
 )
 
-// Every specifier is captured, not just `node:`-prefixed ones, because the bare
-// form is a Node built-in too: `import x from "fs"` breaks an edge deploy in
-// exactly the same way. isNodeBuiltin decides which captures count, so these
-// patterns stay simple and ordinary package imports fall out there.
+// Bare "fs" breaks edge deploys too.
 
-/** `import x from "fs"`, and the `export ... from` form. */
 const IMPORT_FROM = /(?:^|\s)(?:import|export)[^;]*?from\s*["']([^"']+)["']/gm
-/** `import "fs"` — no bindings, so no `from` for the pattern above to find. */
 const SIDE_EFFECT_IMPORT = /(?:^|\s)import\s*["']([^"']+)["']/gm
-/** `import("fs")` — evaluated at runtime, so just as fatal on an edge runtime. */
 const DYNAMIC_IMPORT = /\bimport\(\s*["']([^"']+)["']\s*\)/g
-/** `require("fs")` in any CommonJS output. */
 const REQUIRE = /require\(\s*["']([^"']+)["']\s*\)/g
 
 const IMPORT_PATTERNS = [
@@ -44,25 +25,10 @@ const IMPORT_PATTERNS = [
 
 const BUILTIN_MODULES = new Set(builtinModules)
 
-/**
- * Built-ins a server entry may reach: scrypt and Argon2id have no Web Crypto
- * equivalent, and Node, Bun, Deno and Workers all provide this one. Each entry rule below
- * still says whether it is allowed to, so the client bundle cannot pick it up.
- */
+// scrypt has no Web Crypto equivalent.
 const ALLOWED_BUILTINS = new Set(["node:crypto"])
 
-/**
- * Whether an import specifier resolves to a Node built-in.
- *
- * A `node:` prefix settles it on its own: the prefix means exactly that, and
- * relying on it covers the built-ins `builtinModules` leaves out because they
- * are reachable only when prefixed — `node:test` and `node:sqlite` among them.
- *
- * A bare specifier has to be looked up instead, which is what keeps ordinary
- * dependencies out of the report: `fs` is in the list, `fastify` is not. A
- * package that shares a built-in's name resolves to the built-in anyway, so
- * flagging it is right rather than a false positive.
- */
+// Some built-ins exist only with node: prefix.
 function isNodeBuiltin(specifier: string) {
   return specifier.startsWith("node:") || BUILTIN_MODULES.has(specifier)
 }
@@ -99,29 +65,17 @@ for (const filePath of javascriptFiles(distributionRoot)) {
   }
 }
 
-/**
- * Rolldown labels each inlined module with the source it came from.
- *
- * This is the only provenance the output carries, and it survives because the
- * build sets `minify: false`.
- */
+// Requires minify: false in the build.
 const REGION = /^\/\/ (\S+)$/gm
 
-/**
- * A module every build must report, so a format change fails here.
- *
- * If rolldown stops writing these banners the scan below finds nothing and
- * passes, which is the one way this check can be wrong without anyone noticing.
- */
+// Without banners the scan passes silently.
 const PROVENANCE_SENTINEL = "src/core/create-auth.ts"
 
 interface EntryRule {
   entry: string
-  /** Source prefixes this entry may be built from; `null` allows any. */
+  // null allows any source.
   sources: string[] | null
-  /** Source prefixes this entry must never be built from. */
   forbidden: string[]
-  /** Bare specifiers this entry may ask a consumer to resolve. */
   dependencies: string[]
 }
 
@@ -147,8 +101,7 @@ const ENTRY_RULES: EntryRule[] = [
 ]
 
 function specifiersIn(contents: string) {
-  // The bundle keeps its source comments, and a doc comment's example import is
-  // prose rather than an edge this walk should follow.
+  // Source comments contain example imports too.
   const isCode = codeMask(contents)
   const found: string[] = []
 
@@ -163,7 +116,6 @@ function specifiersIn(contents: string) {
   return found
 }
 
-/** Every dist file an entry pulls in, and every package it leaves to the consumer. */
 function reachableFrom(entry: string) {
   const files = new Set<string>()
   const dependencies = new Set<string>()
@@ -180,9 +132,7 @@ function reachableFrom(entry: string) {
         continue
       }
 
-      // The bundle keeps its source comments, and those contain example
-      // imports. Only a specifier that names a file the bundler emitted is a
-      // real edge.
+      // Source comments contain example imports too.
       const target = resolve(dirname(filePath), specifier)
       if (existsSync(target)) queue.push(target)
     }
@@ -191,7 +141,6 @@ function reachableFrom(entry: string) {
   return { files: [...files], dependencies: [...dependencies] }
 }
 
-/** The sources a set of bundled files was built from. */
 function regionsIn(files: string[]) {
   const regions = new Set<string>()
   for (const filePath of files) {

@@ -39,7 +39,6 @@ export const Route = createFileRoute("/login/")({
   })
 })
 
-/** Messages for `?error=` codes. */
 const signInFailures: Record<string, string> = {
   providerDenied: "That sign-in was cancelled.",
   providerRejected: "That sign-in could not be completed. Please try again.",
@@ -74,7 +73,7 @@ function LoginPage() {
   const [cooldown, startCooldown] = useCountdown()
   const [pending, setPending] = useState<string | null>(null)
 
-  // Back from GitHub restores this page with the spinner still on.
+  // bfcache restores the GitHub spinner; clear it.
   useEffect(() => {
     const reset = (event: PageTransitionEvent) => {
       if (event.persisted) setPending(null)

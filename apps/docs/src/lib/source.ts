@@ -17,19 +17,11 @@ function rankOf(node: Node) {
   return tag ? tagOrder.indexOf(tag) : Number.MAX_SAFE_INTEGER
 }
 
-/** Every page beneath a node, however many folder levels it takes to reach one. */
 function leaves(node: Node): Node[] {
   return node.type === "folder" ? node.children.flatMap(leaves) : [node]
 }
 
-/**
- * Titles the OpenAPI folder and its tag folders, and orders both by tag.
- *
- * The URL nests one level per path segment below the tag, method included, so
- * it reads the way the rendered reference's own anchors do. Those levels are
- * flattened back out of the sidebar here, so a tag's entry is a flat list
- * rather than a fold for every method and every path segment to sit behind.
- */
+// Sidebar flattens the URL's per-segment levels.
 function openAPIFolder(node: Folder, folderPath: string) {
   if (folderPath === BASE_DIR) {
     const children = [...node.children].sort(
@@ -54,12 +46,7 @@ export const source = loader({
     openapi: await openapi.staticSource({
       baseDir: BASE_DIR,
       per: "custom",
-      // The default titles each page by its summary, which reads as a sentence
-      // in a sidebar and repeats what the page already says. The route is the
-      // thing a reader is scanning for, so it is the title; the summary moves
-      // to the description, and the method badge is rendered alongside.
-      // One folder per tag, and the file itself named after the method and
-      // route — the same shape the rendered reference's own anchors use.
+      // Route as title: summaries read as sentences.
       toPages(builder) {
         for (const operation of builder.extract().operations) {
           const resolved = builder.fromExtractedOperation(operation)
@@ -92,11 +79,6 @@ export const source = loader({
   pageTree: {
     transformers: [{ folder: openAPIFolder }]
   },
-  /**
-   * Resolves the `icon` name a page's frontmatter or a folder's `meta.json`
-   * declares into the Lucide component of that name. An unknown name renders
-   * nothing rather than throwing, so a typo costs an icon, not the page.
-   */
   icon(icon) {
     if (icon && icon in icons) {
       return createElement(icons[icon as keyof typeof icons])
@@ -144,20 +126,116 @@ export const pageIndex = {
   pages
 }
 
-/**
- * One page rendered as the Markdown an LLM should read.
- *
- * The processed text is used rather than the raw file so the output carries no
- * frontmatter or JSX — an `<auto-type-table />` in the source becomes the
- * generated table here, which is the part worth reading. An API page has no
- * prose at all, so it contributes its schema instead.
- */
-export async function getLLMText(page: (typeof source)["$inferPage"]) {
-  if (page.type === "openapi") {
-    return `# ${page.data.title} (${page.url})\n\n${JSON.stringify(page.data.getSchema().bundled, null, 2)}`
+type Page = (typeof source)["$inferPage"]
+type Definitions = Record<string, Record<string, unknown>>
+
+function collectDefinitions(
+  value: unknown,
+  components: Definitions,
+  definitions: Definitions
+) {
+  if (value === null || typeof value !== "object") return
+
+  for (const [key, nested] of Object.entries(value)) {
+    const pointers =
+      key === "$ref" && typeof nested === "string"
+        ? [nested]
+        : key === "security" && Array.isArray(nested)
+          ? nested.flatMap((requirement: object) =>
+              Object.keys(requirement).map(
+                (name) => `#/components/securitySchemes/${name}`
+              )
+            )
+          : []
+    if (pointers.length === 0) {
+      collectDefinitions(nested, components, definitions)
+      continue
+    }
+
+    for (const pointer of pointers) {
+      const [, , section = "", name = ""] = pointer.split("/")
+      const definition = components[section]?.[name]
+      if (definition === undefined || definitions[section]?.[name]) continue
+
+      definitions[section] = { ...definitions[section], [name]: definition }
+      collectDefinitions(definition, components, definitions)
+    }
+  }
+}
+
+function operationDocument(page: Extract<Page, { type: "openapi" }>) {
+  const { bundled } = page.data.getSchema()
+  const paths: Record<string, Record<string, unknown>> = {}
+  for (const { path, method } of page.data.getOpenAPIPageProps().operations ??
+    []) {
+    paths[path] = { ...paths[path], [method]: bundled.paths?.[path]?.[method] }
   }
 
-  const processed = await page.data.getText("processed")
+  const components: Definitions = {}
+  collectDefinitions(
+    paths,
+    (bundled.components ?? {}) as Definitions,
+    components
+  )
 
-  return `# ${page.data.title} (${page.url})\n\n${processed}`
+  return { paths, components }
+}
+
+function titled(page: Page, text: string) {
+  return `# ${page.data.title} (${page.url})\n\n${text}`
+}
+
+// Processed text renders auto-type-tables, drops JSX.
+export async function getLLMText(page: Page) {
+  return titled(
+    page,
+    page.type === "openapi"
+      ? JSON.stringify(operationDocument(page), null, 2)
+      : await page.data.getText("processed")
+  )
+}
+
+const MAX_FULL_TEXT_BYTES = 1_000_000
+
+// Throws on a repeat, failing the build.
+export async function getLLMFullText() {
+  const components: Definitions = {}
+  const pages = await Promise.all(
+    source.getPages().map(async (page) => {
+      if (page.type !== "openapi") return getLLMText(page)
+
+      const document = operationDocument(page)
+      for (const [section, definitions] of Object.entries(
+        document.components
+      )) {
+        components[section] = { ...components[section], ...definitions }
+      }
+
+      return titled(page, JSON.stringify({ paths: document.paths }, null, 2))
+    })
+  )
+  const text = [
+    ...pages,
+    `# Shared definitions (/openapi.json)\n\n${JSON.stringify({ components }, null, 2)}`
+  ].join("\n\n")
+
+  const compact = text.replace(/\s+/g, "")
+  const repeated = Object.values(documents)
+    .flatMap(({ bundled }) => Object.values(bundled?.components ?? {}))
+    .flatMap((section) => Object.entries(section))
+    .filter(
+      ([name, definition]) =>
+        compact.split(
+          `${JSON.stringify(name)}:${JSON.stringify(definition).replace(/\s+/g, "")}`
+        ).length > 2
+    )
+    .map(([name]) => name)
+  const bytes = new TextEncoder().encode(text).byteLength
+  if (repeated.length > 0 || bytes > MAX_FULL_TEXT_BYTES) {
+    throw new Error(
+      `llms-full.txt is ${bytes} bytes (limit ${MAX_FULL_TEXT_BYTES}) and repeats: ${repeated.join(", ") || "nothing"}`
+    )
+  }
+
+  return text
 }

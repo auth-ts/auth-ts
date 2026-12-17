@@ -21,13 +21,7 @@ import { isBearerTransport } from "../shared/session-transport"
 export interface TokenResult {
   token: string
   multiUser?: boolean
-  /**
-   * The user the token was minted for.
-   *
-   * Minting reads this row for the `type` claim, so returning it costs nothing
-   * and saves the caller a second request on the one call every client and
-   * every server-rendered page starts from.
-   */
+  /** The user the token was minted for. */
   user: AuthUser
 }
 

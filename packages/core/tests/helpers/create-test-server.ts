@@ -27,7 +27,6 @@ const FLOW_COOKIES = [
   "auth-ts.password-reset"
 ]
 
-/** A real server wired to in-memory storage, with sends and logs captured. */
 export interface TestServer {
   auth: Auth
   db: MemoryDatabase
@@ -54,17 +53,6 @@ function testKeys() {
   return cachedKeys
 }
 
-/**
- * Builds a server through the real `createAuth`.
- *
- * Tests drive the same object consumers do, so the wiring itself — the registry,
- * the middleware, the router — is exercised rather than stubbed.
- *
- * The handler keeps the cookies a browser would: a flow cookie a step sets
- * rides on every later request that does not carry its own, so a test reads as
- * one client starting a flow and then continuing it. A test that wants to be
- * a different client passes the cookie explicitly.
- */
 export async function createTestServer(
   overrides: Partial<AuthOptions> = {}
 ): Promise<TestServer> {

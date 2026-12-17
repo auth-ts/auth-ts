@@ -76,17 +76,7 @@ import {
 import { listUsers } from "../endpoints/users"
 import { switchUser } from "../endpoints/users/switch"
 
-/**
- * Every endpoint, keyed by the name it is exposed under.
- *
- * One table, three consumers: the callables on `auth`, the handlers in
- * `auth.handlers`, and the dispatch table behind `auth.handler`.
- * Adding an endpoint here adds it to all three, which is the point — there is no
- * second list to forget.
- *
- * Keyed to match each endpoint's own exported const, so this file and the
- * endpoint's own file agree with no cross-reference needed.
- */
+/** Every endpoint, keyed by its exposed name. */
 export const endpointRegistry = {
   sendSignInCode,
   getToken,
@@ -149,5 +139,5 @@ export const endpointRegistry = {
   getReference
 } as const
 
-/** The registry's shape, used to type the derived surfaces. */
+/** The registry's shape. */
 export type EndpointRegistry = typeof endpointRegistry

@@ -13,7 +13,7 @@ export interface ConnectProviderInput
   extends SignInWithProviderInput,
     CallerInput {}
 
-/** How `POST /identities/connect/$provider` appears in the OpenAPI document. */
+/** OpenAPI metadata for `POST /identities/connect/$provider`. */
 export const connectProviderDocs: EndpointDocs<
   ConnectProviderInput,
   "provider"
@@ -29,12 +29,12 @@ export const connectProviderDocs: EndpointDocs<
       redirect: {
         type: "string",
         description:
-          "Same-origin path to return to; anything else falls back to `/`."
+          "Path, or URL on a trusted origin, to return to; anything else falls back to `/`."
       },
       errorRedirect: {
         type: "string",
         description:
-          "Same-origin path a failed flow returns to, with the code in `?error=`. Falls back to `baseURL`."
+          "Path, or URL on a trusted origin, a failed flow returns to, with the code in `?error=`. Falls back to `/`."
       }
     }
   },
@@ -50,23 +50,7 @@ export const connectProviderDocs: EndpointDocs<
   }
 }
 
-/**
- * Connect a provider.
- *
- * Answers with the authorize URL rather than a redirect, for the reason
- * `/sign-in/provider/:provider` does — and because it is a POST it
- * authenticates from the access token like every other authenticated endpoint.
- * As a navigation it could not: a top-level `location.assign` carries no
- * `Authorization` header, so this route was the one place a cookie was still a
- * credential.
- *
- * Requires a session up front, and records that user's id in the state so the
- * callback can insist the same person is still signed in when they come back.
- *
- * For a guest this is a sign-in wearing a different URL: there is no account to
- * link to yet, so the callback upgrades or merges them exactly as
- * `/sign-in/provider/:provider` would.
- */
+/** Connect a provider. */
 export const connectProvider = defineEndpoint({
   method: "POST",
   path: "/identities/connect/$provider",

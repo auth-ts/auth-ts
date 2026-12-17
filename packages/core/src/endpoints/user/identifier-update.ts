@@ -26,7 +26,6 @@ import {
 import type { ActionInput } from "../../verification-code/identity"
 import {
   cancelAction,
-  claimAction,
   PASSKEY_VERIFICATION_CHALLENGE_SCHEMA,
   requireVerifiedAction,
   startAction
@@ -249,7 +248,13 @@ async function verifyUpdate(
   )
 
   await availableIdentifier(internals, spec, value)
-  await claimAction(internals, flow.id, checkedCode)
+  const id = { eq: flow.id }
+  const [claimed] = await internals.db.update({
+    table: "verifications",
+    where: { id, identityVerified: { eq: true }, ...checkedCode },
+    values: { identityVerified: false }
+  })
+  if (!claimed) throw new AuthApiError("conflict")
   const invalidateCodes = async () => {
     await internals.db.update({
       table: "verifications",
@@ -274,9 +279,15 @@ async function verifyUpdate(
   const updated = await updateUser(internals, user, {
     [spec.kind]: value
   }).catch(async (error: unknown) => {
+    await internals.db.update({
+      table: "verifications",
+      where: { id, identityVerified: { eq: false } },
+      values: { identityVerified: true }
+    })
     await availableIdentifier(internals, spec, value)
     throw error
   })
+  await internals.db.delete({ table: "verifications", where: { id } })
   // A code issued during the update
   await invalidateCodes()
   internals.log.info(`${name}Completed`, tags)

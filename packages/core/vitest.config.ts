@@ -1,7 +1,6 @@
 import { defaultExclude, defineConfig } from "vitest/config"
 
-// Exclude replaces vitest's defaults rather than extending them, so dropping
-// the spread would put dist back in scope.
+// exclude replaces the defaults, not extends.
 const SERVER_ONLY = [...defaultExclude, "tests/client/**"]
 
 export default defineConfig({

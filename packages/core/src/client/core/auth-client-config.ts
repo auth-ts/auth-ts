@@ -5,14 +5,7 @@ import type { SessionStorage } from "../lib/session-storage"
 import type { WebauthnAdapter } from "../lib/webauthn"
 import type { AuthClientOptions } from "./auth-client-options"
 
-/**
- * The configuration the client runs on: {@link AuthClientOptions} after
- * defaults.
- *
- * Options are what you pass; this is what resolving them produces. Every field
- * that is optional here is optional because it is genuinely absent — no locale,
- * no custom sink — never because a default is still pending.
- */
+/** {@link AuthClientOptions} with defaults applied. */
 export interface AuthClientConfig {
   basePath: string
   baseURL: string

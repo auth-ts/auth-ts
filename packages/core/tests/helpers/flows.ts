@@ -4,7 +4,6 @@ import type { TestServer } from "./create-test-server"
 import { mintToken, readRefreshCookie, request } from "./request"
 import { required } from "./required"
 
-/** Signs in through the code flow. */
 export async function signInWithCode(
   server: TestServer,
   emailAddress = "ada@example.com"
@@ -27,7 +26,6 @@ export async function signInWithCode(
   }
 }
 
-/** Another device signed in to the account. */
 export async function signInAgain(server: TestServer, emailAddress: string) {
   const { refreshToken, user } = await signInWithCode(server, emailAddress)
 
@@ -38,7 +36,6 @@ export async function signInAgain(server: TestServer, emailAddress: string) {
   }
 }
 
-/** Starts an action and verifies identity. */
 export async function startVerifiedAction(
   server: TestServer,
   token: string,

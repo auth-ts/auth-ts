@@ -17,7 +17,6 @@ const NEW = "ada@lovelace.example"
 const UPDATE_COOKIE = "__Host-auth-ts.email-address-update"
 const HOUR = 60 * 60 * 1000
 
-/** One browser: the flow cookies ride along. */
 const step = (
   server: TestServer,
   token: string,
@@ -39,7 +38,6 @@ const codeOf = async (response: Response) =>
 
 const flows = (server: TestServer) => server.db.rows("verifications")
 
-/** Signed in, with a verified email update. */
 async function verifiedUpdate(
   overrides: Parameters<typeof createTestServer>[0] = {}
 ) {
@@ -222,7 +220,6 @@ describe("changing the email address", () => {
     await setNew(server, token)
     const code = lastCode(server)
 
-    // The other account lands between the re-check and this write.
     const update = server.db.update.bind(server.db)
     vi.spyOn(server.db, "update").mockImplementation(async (query) => {
       if (query.table === "users" && "emailAddress" in query.values) {
@@ -235,7 +232,7 @@ describe("changing the email address", () => {
     expect(response.status).toBe(409)
     expect(await codeOf(response)).toBe("emailTaken")
     expect(server.db.users()[0]?.emailAddress).toBe(OLD)
-    expect(flows(server)).toEqual([])
+    expect(flows(server)).toMatchObject([{ identityVerified: true }])
   })
 
   it("limits guesses per new address, five then 429", async () => {
@@ -464,6 +461,7 @@ describe("changing the email address", () => {
     })
     expect(moved.status).toBe(200)
     expect(beforeMove).toEqual([
+      ["email_address_update", expect.any(String)],
       ["account_deletion", null],
       ["account_deletion", null]
     ])
@@ -502,14 +500,14 @@ describe("changing the email address", () => {
     await setNew(server, token)
     const stale = lastCode(server)
 
-    const remove = server.db.delete.bind(server.db)
+    const update = server.db.update.bind(server.db)
     let raced: number | undefined
-    vi.spyOn(server.db, "delete").mockImplementation(async (query) => {
+    vi.spyOn(server.db, "update").mockImplementation(async (query) => {
       if (raced === undefined && query.table === "verifications") {
         raced = 0
         raced = (await step(server, token, "send-code")).status
       }
-      return remove(query)
+      return update(query)
     })
     const response = await step(server, token, "verify", { code: stale })
 
@@ -794,7 +792,6 @@ describe("changing the phone number", () => {
     expect(done.status).toBe(200)
     expect(server.db.users()[0]?.phoneNumber).toBe("+15550100100")
     expect(server.db.users()[0]?.emailAddress).toBe(OLD)
-    // Nothing to tell: the account had no number before.
     expect(told).toEqual([])
     expect(
       readSetCookies(done).get("__Host-auth-ts.phone-number-update")?.attributes

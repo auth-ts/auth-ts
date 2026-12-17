@@ -36,7 +36,7 @@ export function HeaderActions() {
   )
 }
 
-// Same layout as the docs header.
+// Mirrors the docs header; change both.
 export function SiteHeader() {
   return (
     <header className="bg-fd-background/80 sticky top-0 z-40 border-b backdrop-blur-sm">

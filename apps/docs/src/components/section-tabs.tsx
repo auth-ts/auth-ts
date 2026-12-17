@@ -19,7 +19,6 @@ function firstPageUrl(folder: PageTree.Folder): string | undefined {
   }
 }
 
-/** The page tree's root folders, as tabs beside the logo. */
 export function SectionTabs({ className }: { className: string }) {
   const { full } = useTreeContext()
   const active = useTreePath().find(

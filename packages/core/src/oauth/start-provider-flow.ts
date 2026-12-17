@@ -1,12 +1,13 @@
 import type { AuthInternals } from "../core/auth-internals"
 import type { AuthorizeURLResult } from "../endpoints/sign-in/provider/$provider"
+import { configuredOrigins } from "../http/check-origin"
 import { validateRedirect } from "../lib/validate-redirect"
 import { getCallbackURL } from "./callback-url"
 import type { getProvider } from "./providers/get-provider"
 import type { OAuthStatePayload } from "./state-cookie"
 import { createStateCookie } from "./state-cookie"
 
-/** What a flow starts from, beyond the checks its endpoint makes first. */
+/** Input for {@link startProviderFlow}. */
 export interface StartProviderFlowInput {
   provider: string
   redirect?: string
@@ -15,13 +16,7 @@ export interface StartProviderFlowInput {
   requestURL?: string
 }
 
-/**
- * Writes the state cookie and answers with the provider's authorize URL.
- *
- * Shared by sign-in and connect, which differ only in what the state records.
- * The caller resolves the provider and authenticates first, so each endpoint
- * keeps its own order of refusals.
- */
+/** Sets the state cookie; returns authorize URL. */
 export async function startProviderFlow(
   internals: AuthInternals,
   configured: NonNullable<ReturnType<typeof getProvider>>,
@@ -35,14 +30,15 @@ export async function startProviderFlow(
     input.headers
   )
 
+  const origins = configuredOrigins(internals.config)
   const { state, codeChallenge, nonce, setCookie } = await createStateCookie(
     internals,
     input.provider,
     {
       ...payload,
-      redirect: validateRedirect(input.redirect),
+      redirect: validateRedirect(input.redirect, origins),
       ...(input.errorRedirect
-        ? { errorRedirect: validateRedirect(input.errorRedirect) }
+        ? { errorRedirect: validateRedirect(input.errorRedirect, origins) }
         : {})
     },
     internals.secureCookies

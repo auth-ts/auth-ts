@@ -10,7 +10,6 @@ describe("matchRoute", () => {
       jwks: { json: { keys: [] } }
     })
 
-    // Unauthenticated is fine here — what matters is that none of these 404.
     const probes: Array<[string, string]> = [
       ["POST", "/api/auth/sign-in/send-code"],
       ["POST", "/api/auth/token"],
@@ -56,8 +55,6 @@ describe("matchRoute", () => {
   })
 
   it("refuses the wrong method on a directly mounted handler before parsing", async () => {
-    // The router is not in front of `auth.handlers.*`, so the handler has
-    // to enforce its own method. Without this a GET fell into `parse` and `run`.
     const { auth } = await createTestServer()
     const response = await auth.handlers.sendSignInCode(
       request("GET", "/api/auth/sign-in/send-code")
@@ -85,13 +82,48 @@ describe("matchRoute", () => {
   })
 
   it("keeps the router's 404 for an unknown path, whatever the method", async () => {
-    // Regression guard for the handler's method check: the fallback endpoint
-    // behind the catch-all must not turn a routing 404 into a 405.
     const { auth } = await createTestServer()
     for (const method of ["GET", "POST", "DELETE"]) {
       const response = await auth.handler(request(method, "/api/auth/nope"))
       expect(response.status, method).toBe(404)
     }
+  })
+
+  it("answers a routing error before the origin and body checks", async () => {
+    const { auth } = await createTestServer()
+    const form = await auth.handler(
+      new Request("https://app.example.com/api/auth/nope", {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "sec-fetch-site": "same-origin"
+        },
+        body: "a=b"
+      })
+    )
+    const foreign = await auth.handler(
+      request("PUT", "/api/auth/jwks", {
+        headers: {
+          origin: "https://evil.example",
+          "sec-fetch-site": "cross-site"
+        }
+      })
+    )
+
+    expect(form.status).toBe(404)
+    expect(await form.json()).toMatchObject({
+      code: "notFound",
+      requestId: expect.any(String)
+    })
+    expect(foreign.status).toBe(405)
+    expect(foreign.headers.get("allow")).toBe("GET")
+    expect(foreign.headers.get("cache-control")).toBe(
+      "no-cache, no-store, must-revalidate"
+    )
+    expect(await foreign.json()).toMatchObject({
+      code: "methodNotAllowed",
+      requestId: expect.any(String)
+    })
   })
 
   it("404s anything outside the mount", async () => {
@@ -103,10 +135,6 @@ describe("matchRoute", () => {
   })
 
   it("keeps a provider name from ever shadowing a literal sign-in route", async () => {
-    // Providers sit one level down, under /sign-in/provider/:provider, so a
-    // provider called `guest` or `code` reaches its own path and the literal
-    // routes keep theirs. That is what replaced the reserved-names list: a
-    // collision that cannot be expressed rather than one that is forbidden.
     const { auth } = await createTestServer({
       guest: true,
       baseURL: "https://app.example.com",
@@ -116,8 +144,6 @@ describe("matchRoute", () => {
     expect(
       (await auth.handler(request("POST", "/api/auth/sign-in/guest"))).status
     ).toBe(200)
-    // The literal path answers only its own method; nothing dynamic is mounted
-    // beside it to pick the request up.
     expect(
       (await auth.handler(request("GET", "/api/auth/sign-in/guest"))).status
     ).toBe(405)
@@ -130,7 +156,6 @@ describe("matchRoute", () => {
   it("keeps a percent-encoded slash inside one segment", async () => {
     const { auth } = await createTestServer()
 
-    // %2F must not split into two segments, or an id could smuggle a path.
     const response = await auth.handler(
       request("GET", "/api/auth/identities/abc%2Fdef/token")
     )
@@ -138,9 +163,6 @@ describe("matchRoute", () => {
   })
 
   it("answers 404 for malformed percent-encoding instead of throwing or 500ing", async () => {
-    // decodeURIComponent throws URIError on these. Before the guard, the
-    // catch-all re-threw it out of auth.handler entirely, and a directly
-    // mounted handler turned it into a 500.
     const { auth } = await createTestServer()
 
     for (const path of [
@@ -173,10 +195,6 @@ describe("matchRoute", () => {
 })
 
 describe("origin check", () => {
-  // The book's check: every non-GET request must say Sec-Fetch-Site:
-  // same-origin. The browser sets the header and forbids a page from touching
-  // it, so a cross-site page cannot forge it. Origin is consulted only as the
-  // allowlist for the requests that cannot say same-origin.
   const guest = (headers: Record<string, string>, origin?: string) =>
     request("POST", "/api/auth/sign-in/guest", { headers, origin })
 
@@ -197,7 +215,6 @@ describe("origin check", () => {
       "forbiddenOrigin"
     )
 
-    // A sandboxed or redirected context sends the literal string "null".
     expect(
       (
         await auth.handler(
@@ -206,7 +223,6 @@ describe("origin check", () => {
       ).status
     ).toBe(403)
 
-    // Reads are not state-changing and are left to CORS.
     expect(
       (
         await auth.handler(
@@ -222,8 +238,6 @@ describe("origin check", () => {
   })
 
   it("refuses a request with no Sec-Fetch-Site and no Origin", async () => {
-    // A browser too old for the header is refused rather than trusted; a
-    // client that is not a browser says the header itself.
     const { auth } = await createTestServer({ guest: true })
     const bare = (headers: Record<string, string>) =>
       new Request("https://app.example.com/api/auth/sign-in/guest", {
@@ -252,7 +266,6 @@ describe("origin check", () => {
   })
 
   it("falls back to an allowlisted Origin for an older browser or a sibling origin", async () => {
-    // No header at all, own origin: the browser predates Sec-Fetch-Site.
     const sameOrigin = await createTestServer({ guest: true })
     expect(
       (
@@ -262,8 +275,6 @@ describe("origin check", () => {
       ).status
     ).toBe(200)
 
-    // Behind a proxy the runtime sees an internal URL; the browser names the
-    // public one, which is what baseURL is for.
     const proxied = await createTestServer({
       guest: true,
       baseURL: "https://auth.example.com"
@@ -322,7 +333,6 @@ describe("origin check", () => {
       ).status
 
     expect(await from("https://spa.example.com")).toBe(200)
-    // Non-web entries parse to "null"
     expect(await from("null")).toBe(403)
     expect(await from(android)).toBe(403)
     expect(await from(android, { "x-auth-transport": "bearer" })).toBe(403)
@@ -332,8 +342,6 @@ describe("origin check", () => {
   it("ignores a forwarded origin unless the proxy headers are trusted", async () => {
     const { auth } = await createTestServer({ guest: true })
 
-    // Nothing marks these as a proxy's rather than the sender's, so off by
-    // default they buy an origin nothing: the request is judged on its own.
     expect(
       (
         await auth.handler(
@@ -352,9 +360,6 @@ describe("origin check", () => {
   })
 
   it("allows the forwarded origin once the proxy headers are trusted", async () => {
-    // The runtime sees the internal URL and the browser stamps the public one.
-    // Without this the same deployment that derives its redirect URI from these
-    // headers would refuse every request the browser makes to it.
     const { auth } = await createTestServer({
       guest: true,
       trustedProxyHeaders: true
@@ -376,7 +381,6 @@ describe("origin check", () => {
       ).status
     ).toBe(200)
 
-    // The forwarded host is the site's, not a free pass for any origin.
     expect(
       (
         await auth.handler(
@@ -395,9 +399,6 @@ describe("origin check", () => {
   })
 
   it("requires a JSON utf-8 content type on every non-GET request, body or not", async () => {
-    // A page can send text/plain, a form encoding, or a typeless Blob without
-    // a preflight; it cannot send application/json without one. So the browser
-    // enforces this layer itself.
     const { auth } = await createTestServer({ guest: true })
     const post = (headers: Record<string, string>, body: string) =>
       auth.handler(
@@ -422,11 +423,9 @@ describe("origin check", () => {
         )
       ).status
     ).toBe(415)
-    // A typeless body still has a length; the missing type is not a pass.
     expect(
       (await post({ "content-length": String(payload.length) }, payload)).status
     ).toBe(415)
-    // The one charset a parameter may name is utf-8.
     expect(
       (
         await post(
@@ -436,7 +435,6 @@ describe("origin check", () => {
       ).status
     ).toBe(415)
 
-    // JSON — with or without the utf-8 charset — reaches the endpoint.
     expect(
       (await post({ "content-type": "application/json" }, payload)).status
     ).toBe(401)

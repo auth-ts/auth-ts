@@ -6,37 +6,19 @@ import {
   verifyAccountIdentifierEmailAddressPattern
 } from "../lib/normalize-identifiers"
 
-/**
- * A sign-in identifier as it will be stored, tagged with the channel it arrived on.
- *
- * Tagged rather than a bare string because the channel decides which sender runs
- * and which limits apply; carrying it alongside the value means no downstream
- * step has to re-derive it by guessing at the format.
- */
+/** A stored identifier, tagged with its channel. */
 export interface CodeIdentifier {
   kind: "emailAddress" | "phoneNumber"
   value: string
 }
 
-/** The body shape shared by `sign-in/send-code` and `sign-in/code`. */
+/** Body shared by send-code and code. */
 export interface IdentifierBody {
   emailAddress?: unknown
   phoneNumber?: unknown
 }
 
-/**
- * Turns a request body into exactly one deliverable identifier.
- *
- * The shape of the body *is* the channel selector, so this is the single place
- * that rule is enforced — for both sending and verifying, which is why it lives
- * here rather than inline in either endpoint. An email address is the book's
- * account identifier: checked against its rules and never modified, so what
- * the user typed is what is stored, sent to and shown.
- *
- * @throws {AuthApiError} `invalidField` unless exactly one identifier is present,
- * `invalidEmailAddress` for an address the book's rules refuse, `channelNotConfigured`
- * when this server has no sender for it.
- */
+/** Exactly one deliverable identifier from a body. */
 export function resolveCodeIdentifier(
   internals: AuthInternals,
   body: IdentifierBody
@@ -75,7 +57,7 @@ export function resolveCodeIdentifier(
   }
 }
 
-/** The channel a code can reach this user on, or `null` for a guest with neither. */
+/** The user's code channel; `null` for guests. */
 export function accountIdentifier(
   user: Pick<AuthUser, "emailAddress" | "phoneNumber">
 ): CodeIdentifier | null {

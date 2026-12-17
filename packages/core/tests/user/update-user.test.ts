@@ -32,8 +32,6 @@ describe("updateUser", () => {
   })
 
   it("writes nothing when every field was undefined", async () => {
-    // The rule that lets every implementation skip a guard against the empty
-    // `SET` most query builders refuse: core never sends one.
     const { internals, db } = await createTestInternals()
     const user = await insertUser(db, { emailAddress: "ada@example.com" })
     const update = vi.spyOn(db, "update")

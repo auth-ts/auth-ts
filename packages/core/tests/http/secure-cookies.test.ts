@@ -59,6 +59,11 @@ const RELAXED: Array<Case & { label: string }> = [
   { label: "no baseURL at http://127.0.0.1", origin: "http://127.0.0.1:3000" },
   { label: "no baseURL at http://[::1]", origin: "http://[::1]:3000" },
   {
+    label: "no baseURL at http://localhost, named by the browser",
+    origin: "http://localhost:3000",
+    headers: { origin: "http://localhost:3000" }
+  },
+  {
     label: "an http://localhost baseURL, whatever the request",
     baseURL: "http://localhost:3000",
     origin: "https://app.example.com"
@@ -79,6 +84,16 @@ const SECURE: Array<Case & { label: string }> = [
     label: "an https baseURL behind a proxy to http://localhost",
     baseURL: "https://app.example.com",
     origin: "http://localhost:3000"
+  },
+  {
+    label: "no baseURL behind a proxy to http://localhost that drops the host",
+    origin: "http://localhost:3000",
+    headers: { origin: "https://app.example.com" }
+  },
+  {
+    label: "no baseURL at http://localhost, called from another site",
+    origin: "http://localhost:3000",
+    headers: { origin: "null" }
   },
   {
     label: "no baseURL behind a trusted proxy forwarding https",

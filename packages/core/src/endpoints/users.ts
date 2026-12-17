@@ -10,7 +10,7 @@ import {
 } from "../session/presented-sessions"
 import { readRefreshCookies } from "../session/session-cookies"
 
-/** How `GET /users` appears in the OpenAPI document. */
+/** OpenAPI metadata for `GET /users`. */
 export const listUsersDocs: EndpointDocs<never> = {
   description:
     "Read from this browser's refresh cookies, so parked accounts are listed too, not only the active one.",
@@ -35,11 +35,7 @@ export const listUsers = defineEndpoint({
     const headers = input.headers ?? new Headers()
     await authenticateUser(internals, input)
 
-    // Concurrently: this is one round trip per signed-in user, bounded by how
-    // many cookies a browser will hold for one host.
-    // The row is read by the session's own owner, never by the name on the
-    // cookie: a name is written by whoever sent it, so trusting one would
-    // hand back any user's row to anybody holding a token of their own.
+    // Read by session owner, not cookie name.
     const presented = await presentedSessions(
       internals,
       readRefreshCookies(internals, headers)

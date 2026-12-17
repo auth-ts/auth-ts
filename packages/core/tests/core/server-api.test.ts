@@ -42,7 +42,6 @@ describe("getToken as a function", () => {
   it("returns the token and the user, and slides the session it read", async () => {
     const context = await createTestServer({ session: { ttl: "30d" } })
     const { refreshToken } = await signIn(context)
-    // Last used over an hour ago, so the slide is due.
     const stale = new Date(Date.now() - 2 * 60 * 60_000)
     await context.db.update({
       table: "sessions",
@@ -78,7 +77,6 @@ describe("getToken as a function", () => {
       vi.advanceTimersByTime(61 * 60_000)
       expect(await context.auth.getToken({ headers: headers() })).toBeTruthy()
 
-      // Used an hour ago, but two hours old: a fixed interval does not care.
       vi.advanceTimersByTime(61 * 60_000)
       expect(await context.auth.getToken({ headers: headers() })).toBeNull()
     } finally {
@@ -100,8 +98,6 @@ describe("getToken as a function", () => {
   })
 
   it("answers null for a revoked session, matching the endpoint", async () => {
-    // A loader asking who is here gets an answer, not an exception: "nobody" is
-    // the ordinary case on a public page.
     const context = await createTestServer()
     const { refreshToken } = await signIn(context)
     await context.db.delete({
@@ -123,8 +119,6 @@ describe("getToken as a function", () => {
   })
 
   it("explains a narrowed cookie.path instead of silently returning null", async () => {
-    // Only reachable by opting into mount scoping: the default path is "/",
-    // which is exactly why a server-side read works without configuration.
     const context = await createTestServer({ cookie: { path: "/api/auth" } })
 
     await expect(
@@ -157,14 +151,9 @@ describe("getToken as a function", () => {
   })
 
   it("throws real Errors: instanceof, name, and a human message", async () => {
-    // Compile-time: the wire body is a structural `Error`, so a raw fetch
-    // caller can throw the parsed JSON into anything typed `Error`.
     const wireBodyIsAnError: Error = {} as import("../../src").AuthErrorBody
     void wireBodyIsAnError
 
-    // What an error boundary renders is `.message`, and it cannot switch on
-    // `code` first — so the default message is the built-in text, never the
-    // bare code.
     const context = await createTestServer()
 
     const thrown = await context.auth
@@ -225,8 +214,6 @@ describe("getToken as a function", () => {
   })
 
   it("serves a whole render from one exchange, touching one session", async () => {
-    // The shape server-side rendering is meant to have: buy a token once, then
-    // spend it. Anything else would slide the session on every call.
     const context = await createTestServer()
     const { refreshToken } = await signIn(context)
     const { token } = required(
@@ -240,8 +227,6 @@ describe("getToken as a function", () => {
     const updated = await context.auth.updateUser({ token, name: "Ada" })
 
     expect(updated.emailAddress).toBe("ada@example.com")
-    // The user row is written, the session is not: spending a token never
-    // slides it, however many calls the render makes.
     expect(
       update.mock.calls.every(([input]) => input.table !== "sessions")
     ).toBe(true)
@@ -280,7 +265,6 @@ describe("a token whose session is gone", () => {
       where: { id: { eq: session.id } }
     })
 
-    // The token still verifies — it is the row its `sid` names that is gone.
     await expect(context.auth.deleteUser({ token })).rejects.toMatchObject({
       code: "unauthenticated",
       status: 401
@@ -327,14 +311,12 @@ describe("verifySession", () => {
     await context.auth.signOut({ token, scope: "global" })
 
     expect(await context.auth.verifySession({ token })).toBeNull()
-    // The distinction the two calls exist to draw.
     expect(await context.auth.verifyToken(token)).not.toBeNull()
   })
 
   it("never answers from the cookie, so it cannot resolve another session", async () => {
     const context = await createTestServer()
     const stale = await signIn(context)
-    // A second sign-in presenting no cookie leaves the first session alone.
     const live = await signIn(context)
     await context.auth.signOut({ token: stale.token })
 
@@ -401,7 +383,6 @@ describe("signToken and decodeToken", () => {
   it("performs no database work", async () => {
     const context = await createTestServer()
     const calls: string[] = []
-    // The whole contract, not a sample of it: signing reaches for no table at all.
     for (const method of ["select", "insert", "update", "delete"] as const) {
       const original = context.db[method].bind(context.db)
       // biome-ignore lint/suspicious/noExplicitAny: test spy over a heterogeneous method set
@@ -464,7 +445,6 @@ describe("calling with a token instead of a request", () => {
   it("authenticates from a token alone, with no headers at all", async () => {
     const context = await createTestServer()
     const { refreshToken } = await signIn(context)
-    // How a caller holding only the cookie gets a token to pass along.
     const minted = await context.auth.handler(
       request("POST", "/api/auth/token", {
         cookies: refreshCookieFor(refreshToken)
@@ -472,8 +452,6 @@ describe("calling with a token instead of a request", () => {
     )
     const { token } = (await minted.json()) as { token: string }
 
-    // No cookie, no request — the shape a custom API has after reading its own
-    // Authorization header, or a service handed a token some other way.
     const updated = await context.auth.updateUser({ token, name: "Ada" })
 
     expect(updated.name).toBe("Ada")
@@ -496,7 +474,6 @@ describe("calling with a token instead of a request", () => {
     expect(updated.name).toBe("Ada")
     expect(updated.emailAddress).toBe("ada@example.com")
 
-    // Bearer transport hands the flow tokens back.
     const headers = new Headers({ "x-auth-transport": "bearer" })
     const lastCode = () => required(context.sentCodes.at(-1), "code").code
     const update = await auth.startEmailUpdate({ token, headers })
@@ -523,7 +500,6 @@ describe("calling with a token instead of a request", () => {
     })
     expect(changed.emailAddress).toBe("ada@lovelace.example")
 
-    // Deletion needs its own identity check.
     await expect(auth.deleteUser({ token })).rejects.toMatchObject({
       code: "invalidCode"
     })

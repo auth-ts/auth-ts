@@ -10,7 +10,7 @@ import * as schema from "../src/db/schema"
 
 const client = new PGlite()
 
-/** Policies scope rows; privileges.test.ts scopes tables. */
+// Policies scope rows; privileges.test.ts scopes tables.
 const asUser = async <Result>(
   userId: string,
   run: () => Promise<Result>
@@ -119,8 +119,7 @@ describe("row ownership", () => {
   })
 
   it("deletes no session row, not even the caller's own", async () => {
-    // Revoking a device needs a verified identity, so it goes through the
-    // auth server. A policy here would be a second, unverified way in.
+    // Revocation needs a verified identity: server only.
     const mine = await client.query<{ id: string }>(
       `select "id" from "sessions" where "userId" = $1`,
       [ada]

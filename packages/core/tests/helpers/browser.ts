@@ -13,7 +13,6 @@ import { required } from "./required"
 export const APP_ORIGIN = "https://app.example.com"
 const DAY = 24 * 60 * 60
 
-/** A deployment: its label, server options and auth origin. */
 export type Deployment = [string, Partial<AuthOptions>, string]
 
 const split = { trustedOrigins: [APP_ORIGIN] }
@@ -30,7 +29,6 @@ export const OTHER_ORIGIN: Deployment[] = [
   ]
 ]
 export const DEPLOYMENTS = [...SAME_ORIGIN, ...OTHER_ORIGIN]
-/** The three origins' layouts, each with `multiUser`. */
 export const MULTI_USER = DEPLOYMENTS.slice(1).map(
   ([label, options, auth]): Deployment => [
     label,
@@ -39,13 +37,6 @@ export const MULTI_USER = DEPLOYMENTS.slice(1).map(
   ]
 )
 
-/**
- * A browser on the app's origin, talking to a real server.
- *
- * Its jar honours `Max-Age`, `Domain` and `HttpOnly`. A held response reaches
- * the jar only when released, so responses can be applied out of order.
- * `capScriptCookies` keeps a cookie a script wrote for seven days at most.
- */
 export async function openBrowser(
   options: Partial<AuthOptions> = {},
   auth = APP_ORIGIN,
@@ -137,22 +128,15 @@ export async function openBrowser(
     server,
     asked,
     tab,
-    /** Names of the cookies a script wrote, deletes aside. */
     scriptWritten,
-    /** The hint a page on the app's origin goes by. */
     hint: () => winningHint(readHints(globalThis.document.cookie)),
-    /** Every hint cookie the auth server would be sent. */
     hints: () => readHints(cookieHeader(auth)),
-    /** The user the auth server would take as active. */
     hintedUser: () => winningHint(readHints(cookieHeader(auth)))?.userId,
-    /** Stores a cookie as if `from` had set it. */
     receive: (setCookie: string, from = auth) => write(setCookie, from),
-    /** The user of each refresh cookie the auth server would be sent. */
     refreshCookies: () =>
       visible(auth)
         .filter(({ name }) => !name.startsWith(HINT_COOKIE_NAME))
         .map(({ name }) => refreshCookieUser(name)),
-    /** A page request to the app, answered by its own server. */
     async navigate(page: (request: Request) => Promise<Response>) {
       const response = await page(
         new Request(`${APP_ORIGIN}/`, {
@@ -164,7 +148,20 @@ export async function openBrowser(
 
       return response
     },
-    /** Whoever a fresh page load finds signed in. */
+    async visit(url: string) {
+      const response = await server.auth.handler(
+        new Request(url, {
+          headers: {
+            cookie: cookieHeader(new URL(url).origin),
+            "sec-fetch-site": "cross-site"
+          }
+        })
+      )
+      for (const setCookie of response.headers.getSetCookie())
+        write(setCookie, new URL(url).origin)
+
+      return response
+    },
     async load() {
       const page = tab()
       const token = await page.getToken()
@@ -176,7 +173,6 @@ export async function openBrowser(
         code: required(server.sentCodes.at(-1), "code").code
       })
     },
-    /** Holds the next response for `path` until the returned function runs. */
     hold(path: string) {
       let release = () => {}
       const entry = {
@@ -189,7 +185,6 @@ export async function openBrowser(
       held.push(entry)
 
       return {
-        /** Resolves once the server has answered. */
         answered: () => vi.waitFor(() => expect(entry.reached).toBe(true)),
         release
       }

@@ -5,22 +5,14 @@ import { getErrorMessage } from "./get-error-message"
 /**
  * The error every endpoint throws when it cannot complete.
  *
- * It exists so the logic never has to know whether it is being called over HTTP
- * or in-process. `createHandler` catches it and serializes the standard
- * envelope; a direct caller catches it and switches on `code`. Either way there
- * is one definition of what went wrong.
- *
- * A real `Error` subclass on a modern target, so `instanceof Error`, `.name`,
- * `.message`, and `.stack` all hold wherever it surfaces. `.message` defaults
- * to the built-in English text for the code — never the bare code — because an
- * error boundary rendering `.message` is the one consumer that cannot switch
- * on `code` first. Localization stays an HTTP concern: the handler re-derives
- * the message in the request's locale and ignores this one.
+ * Over HTTP, the handler sends it as the error envelope in the request's
+ * locale. In-process, catch it and switch on `code`. `.message` defaults to
+ * the English text for the code.
  */
 export class AuthApiError extends Error {
   /** The stable, machine-readable reason. */
   readonly code: AuthErrorCode
-  /** HTTP status the handler should use, derived from the code unless overridden. */
+  /** HTTP status, derived from the code unless overridden. */
   readonly status: number
   /** Seconds to wait, for the throttling codes. */
   readonly retryAfter?: number
@@ -55,12 +47,12 @@ export class AuthApiError extends Error {
   }
 }
 
-/** Narrows an unknown caught value to {@link AuthApiError}. */
+/** Narrows an unknown value to `AuthApiError`. */
 export function isAuthApiError(error: unknown): error is AuthApiError {
   return error instanceof AuthApiError
 }
 
-/** 401 with the `unauthenticated` code — the most common failure by far. */
+/** 401 with the `unauthenticated` code. */
 export function unauthenticated() {
   return new AuthApiError("unauthenticated")
 }

@@ -6,7 +6,7 @@ import type { EndpointDocs } from "../openapi/endpoint-docs"
 import type { CallerInput } from "../session/authenticate"
 import { authenticateUser } from "../session/authenticate"
 import { clearedRefreshCookies } from "../session/session-cookies"
-// Aliased: this file owns the HTTP names `updateUser` and `deleteUser`.
+// Aliased: this file exports `updateUser` and `deleteUser`.
 import { deleteUser as deleteUserAndRows } from "../user/delete-user"
 import { updateUser as updateUserFields } from "../user/update-user"
 import {
@@ -22,20 +22,14 @@ import {
   startAction
 } from "../verification-code/identity"
 
-/**
- * The flat body accepted by `POST /user`.
- *
- * Flat because for this endpoint the whole payload *is* user fields — there are
- * no credentials mixed in, unlike sign-up, which is why sign-up keeps
- * `additionalFields` nested and this does not.
- */
+/** Body of `POST /user`. Additional fields go at the top level. */
 export interface UpdateUserInput extends CallerInput {
   name?: string
   image?: string
   [field: string]: unknown
 }
 
-/** How `POST /user` appears in the OpenAPI document. */
+/** OpenAPI metadata for `POST /user`. */
 export const updateUserDocs: EndpointDocs<UpdateUserInput> = {
   description:
     "Additional fields go at the top level. Email and phone cannot be changed here.",
@@ -53,15 +47,7 @@ export const updateUserDocs: EndpointDocs<UpdateUserInput> = {
   }
 }
 
-/**
- * Update the current user.
- *
- * `emailAddress` and `phoneNumber` are rejected rather than updated. An identifier is
- * the anchor every sign-in resolves to, so changing one re-keys the account —
- * that is a ceremony with a code verified at the *new* address, not a field you
- * can post. `type` is rejected for the obvious reason: it would be
- * self-promotion to admin.
- */
+/** Update the current user. */
 export const updateUser = defineEndpoint({
   method: "POST",
   path: "/user",
@@ -107,10 +93,6 @@ export const updateUser = defineEndpoint({
       rest
     )
 
-    // An update that changes nothing is a client mistake, and saying so beats a
-    // 200 that looks like success. Core would skip the write rather than send
-    // an empty `SET`, so this is about answering the caller honestly rather
-    // than about protecting the database.
     if (
       name === undefined &&
       image === undefined &&

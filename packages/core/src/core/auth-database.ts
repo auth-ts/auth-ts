@@ -1,50 +1,23 @@
-/**
- * What a user is to this library.
- *
- * `admin` is vocabulary the library carries into the JWT but never assigns —
- * promoting someone is your own SQL. Core only ever writes `guest` or `user`.
- */
+/** A user's type. Core writes only `guest` and `user`; `admin` is yours to set. */
 export type UserType = "guest" | "user" | "admin"
 
 /** The primitive types an additional field may hold. */
 export type AdditionalFieldType = "string" | "number" | "boolean"
 
-/**
- * Declared additional fields, as a name → type map: `{ plan: "string" }`.
- *
- * This is the source of truth twice over. At runtime it is the allowlist a
- * request's fields are validated against; at compile time it is what
- * {@link AuthUser} and {@link AuthInsert} are typed from, so declaring `plan` is
- * what makes `user.plan` exist.
- */
+/** Declared additional fields, e.g. `{ plan: "string" }`. Validates requests and types {@link AuthUser}. */
 export type AdditionalFieldsSchema = Record<string, AdditionalFieldType>
 
 /** The TypeScript type a declared field type stands for. */
 export type AdditionalFieldValue<T extends AdditionalFieldType> =
   T extends "string" ? string : T extends "number" ? number : boolean
 
-/**
- * Declared fields as they come **out** of your table — each optional and
- * nullable, because nothing guarantees a row has set them.
- *
- * A schema with no statically known keys — the bare `AuthDatabase`, the client —
- * declares nothing about the row, so the row is an open map: your columns
- * are there, whatever they are, and TypeScript is not told otherwise.
- */
+/** Declared fields as read from your table: optional and nullable. Open when no keys are known. */
 export type AdditionalFields<S extends AdditionalFieldsSchema> =
   string extends keyof S
     ? { [field: string]: unknown }
     : { [K in keyof S]?: AdditionalFieldValue<S[K]> | null }
 
-/**
- * Declared fields as core passes them **in** — each optional, never null, since
- * core only writes a value that validated against its declared type.
- *
- * A schema with no statically known keys is an open map here too, for the same
- * reason it is on the way out: nothing has been declared, so nothing can be
- * said about the columns, and a closed type would only be a lie that rejects
- * the row core is actually writing.
- */
+/** Declared fields as core writes them: optional, never null. Open when no keys are known. */
 export type AdditionalFieldsInput<S extends AdditionalFieldsSchema> =
   string extends keyof S
     ? { [field: string]: unknown }
@@ -250,16 +223,8 @@ export interface AuthTables<
 }
 
 /**
- * How your store holds a timestamp.
- *
- * Core thinks in `Date`. A driver that types `timestamptz` as text — drizzle
- * with `mode: "string"`, PostgREST, a document store — thinks in ISO 8601.
- * Name `"string"` on {@link defineAuthDatabase} and the helper converts at the
- * boundary: the implementation is typed in strings, and core still reads
- * `Date`s. `"date"` is the default and converts nothing.
- *
- * Every type on this page that carries a timestamp takes the mode as its first
- * parameter, so `AuthWhere<"string">` is the shape a string-mode helper reads.
+ * How your store holds a timestamp. With `"string"`, {@link defineAuthDatabase} converts ISO 8601 strings to and from `Date`.
+ * Types that carry a timestamp take the mode first, e.g. `AuthWhere<"string">`.
  */
 export type AuthTimestampMode = "date" | "string"
 
@@ -283,20 +248,7 @@ export type AuthRow<
 /** The operators a condition may name. */
 export type AuthDatabaseOperator = "eq" | "lt" | "gt"
 
-/**
- * `{ eq }` on any column; `{ lt }`, `{ gt }`, or both on `createdAt` and `updatedAt`.
- *
- * Every condition names its operator, so an implementation maps keys to
- * operators and never has to tell a value from a range by looking at it. The
- * members are required rather than optional: a key that is present has a value,
- * and `{}` is not a condition, so `Object.entries` is the whole of a `where`.
- *
- * Order is the only comparison the contract has beyond equality, and it exists
- * because age is the one question core cannot ask with `eq`. Both bounds are
- * exclusive. {@link AuthWhere} confines it to the two timestamps core writes
- * rather than offering it on every column, so an implementation has two
- * columns to think about instead of the whole row.
- */
+/** `{ eq }` on any column; `{ lt }`, `{ gt }`, or both on `createdAt` and `updatedAt`. Bounds are exclusive. */
 export type AuthCondition<V> =
   { eq: V } | { lt: V } | { gt: V } | { lt: V; gt: V }
 
@@ -318,7 +270,7 @@ export type AuthWhere<
   T extends AuthTable = AuthTable
 > = T extends AuthTable
   ? {
-      // Index signatures make Object.entries infer any.
+      // Drops index signatures; they make entries `any`.
       [K in keyof AuthRow<M, S, T> as string extends K ? never : K]?: K extends
         | "createdAt"
         | "updatedAt"
@@ -333,23 +285,8 @@ export type AuthWhere<
 export type AuthDirection = "asc" | "desc"
 
 /**
- * `{ column: "asc" | "desc" }` — one column, Prisma's shape.
- *
- * One column and a direction is enough for "newest" and for paging, and it is
- * the smallest ordering every store can express. The mapped type strips
- * optionality (`-?`) so an optional column is still a valid key; an empty
- * object and an unknown column are both type errors.
- *
- * The conditional distributes over `T`, so `AuthOrderBy` with no table named
- * means "an ordering for any one of the tables" rather than "an ordering over
- * the columns they all share" — `keyof` of a union is the intersection.
- *
- * Core always passes exactly one key, and an implementation should read one:
- * `const [[column, direction]] = Object.entries(orderBy)`. Forbidding a second
- * key in the type is possible — intersect each member with the others as
- * optional `never` — but it costs every implementation its types, because
- * `Object.entries` then widens the direction to `any`. The guarantee is worth
- * less than the types it takes to state.
+ * `{ column: "asc" | "desc" }`. Core always passes exactly one key:
+ * read it with `const [[column, direction]] = Object.entries(orderBy)`.
  */
 export type AuthOrderBy<
   S extends AdditionalFieldsSchema = AdditionalFieldsSchema,
@@ -361,13 +298,8 @@ export type AuthOrderBy<
   : never
 
 /**
- * A row as core writes it: every column it owns, with `null` written out rather
- * than left undefined.
- *
- * `id` is present only when `generateId` is configured on the server; otherwise
- * it is omitted and your column default (`uuidv7()`, a `$defaultFn`, an
- * identity column) fills it. Either way {@link AuthDatabase.insert} returns the
- * stored row, which is how core learns the id.
+ * A row as core writes it, with `null` written out. `id` is set only with `generateId`;
+ * otherwise your column default fills it.
  */
 export type AuthInsert<
   M extends AuthTimestampMode = "date",
@@ -379,7 +311,7 @@ export type AuthInsert<
     } & AdditionalFieldsInput<S>
   : Omit<AuthRow<M, S, T>, "id"> & { id?: string }
 
-/** {@link AuthDatabase.select}'s input as a union over the tables — see `defineAuthDatabase`. */
+/** {@link AuthDatabase.select}'s input, as a union over tables. */
 export type AuthSelectInput<
   M extends AuthTimestampMode = "date",
   S extends AdditionalFieldsSchema = AdditionalFieldsSchema
@@ -392,13 +324,13 @@ export type AuthSelectInput<
   }
 }[AuthTable]
 
-/** {@link AuthDatabase.insert}'s input as a union over the tables — see `defineAuthDatabase`. */
+/** {@link AuthDatabase.insert}'s input, as a union over tables. */
 export type AuthInsertInput<
   M extends AuthTimestampMode = "date",
   S extends AdditionalFieldsSchema = AdditionalFieldsSchema
 > = { [K in AuthTable]: { table: K; values: AuthInsert<M, S, K> } }[AuthTable]
 
-/** {@link AuthDatabase.update}'s input as a union over the tables — see `defineAuthDatabase`. */
+/** {@link AuthDatabase.update}'s input, as a union over tables. */
 export type AuthUpdateInput<
   M extends AuthTimestampMode = "date",
   S extends AdditionalFieldsSchema = AdditionalFieldsSchema
@@ -410,7 +342,7 @@ export type AuthUpdateInput<
   }
 }[AuthTable]
 
-/** {@link AuthDatabase.delete}'s input as a union over the tables — see `defineAuthDatabase`. */
+/** {@link AuthDatabase.delete}'s input, as a union over tables. */
 export type AuthDeleteInput<
   M extends AuthTimestampMode = "date",
   S extends AdditionalFieldsSchema = AdditionalFieldsSchema
@@ -457,20 +389,7 @@ export interface AuthDatabase<
   }): Promise<AuthRow<"date", S, T>[]>
 
   /**
-   * Pins `S` so a schema mismatch is caught.
-   *
-   * `S` appears only inside generic methods, and TypeScript measures a type
-   * parameter used that way as unused — which would let
-   * `AuthDatabase<{ plan: "string" }>` satisfy `AuthDatabase<{ plan: "number" }>`. One
-   * parameter position is enough to make it count. It has to be a method
-   * rather than a property, and no `in`/`out` annotation would do instead:
-   * both are strict, and what is wanted here is the bivariance a method
-   * parameter gives — refuse two schemas that disagree, while a server
-   * declaring one still accepts an implementation written against the bare
-   * contract.
-   *
-   * Never implemented, never called.
-   *
+   * Makes `S` checked; a method for bivariance.
    * @internal
    */
   __schema?(schema: S): void
@@ -559,7 +478,7 @@ const mapTimestamps = (
   return mapped
 }
 
-// A condition wraps its Date in an operator
+// Recurses: conditions wrap Dates in operators.
 const stored = (value: unknown): unknown => {
   if (value instanceof Date) return value.toISOString()
   if (value === null || typeof value !== "object") return value

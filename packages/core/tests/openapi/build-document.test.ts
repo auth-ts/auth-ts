@@ -37,6 +37,11 @@ function responsesOf(path: string, method: string) {
   return paths[path]?.[method]?.responses ?? {}
 }
 
+type Operation = {
+  operationId: string
+  requestBody?: { content: { "application/json": { schema: JsonSchema } } }
+}
+
 function operations(document: typeof reference) {
   return Object.values(document.paths).flatMap((item) => Object.keys(item))
 }
@@ -121,8 +126,6 @@ describe("buildOpenAPIDocument", () => {
   })
 
   it("keeps the mount out of the paths", async () => {
-    // `servers` already carries it. A path that repeats it resolves to
-    // /api/auth/api/auth/session, which is what a playground actually sends.
     const { auth } = await createTestServer({ basePath: "/auth" })
     const document = buildOpenAPIDocument(auth.config)
 
@@ -142,9 +145,6 @@ describe("buildOpenAPIDocument", () => {
   })
 
   it("publishes no schema that nothing references", () => {
-    // The other direction, and the one nothing else catches: removing the last
-    // operation that used a schema leaves it shipping in `/openapi.json`
-    // forever, described by no route.
     const referenced = new Set(
       refs(reference).map((ref) => ref.replace("#/components/schemas/", ""))
     )
@@ -280,8 +280,6 @@ describe("buildOpenAPIDocument", () => {
   })
 
   it("gives every operation a summary", () => {
-    // A description is optional on purpose: where the summary and the schemas
-    // already say it, a paraphrase reads as a second, competing answer.
     const unnamed = Object.entries(reference.paths).flatMap(([path, item]) =>
       Object.entries(item as Record<string, { summary?: string }>)
         .filter(([, operation]) => !operation.summary)
@@ -404,6 +402,143 @@ describe("buildOpenAPIDocument, given a real config", () => {
 
     expect(user.User?.properties).toHaveProperty("plan")
   })
+
+  it("adds the declared additional fields to every request body that takes them", async () => {
+    const context = await createTestServer({
+      guest: true,
+      password: { verifyPasswordStrength: () => true },
+      providers: { github: { clientId: "a", clientSecret: "b" } },
+      user: { additionalFields: { plan: "string", seats: "number" } }
+    })
+    const document = buildOpenAPIDocument(context.auth.config)
+    const bodies = new Map(
+      Object.values(document.paths)
+        .flatMap((item) => Object.values(item) as Operation[])
+        .map((operation) => [
+          operation.operationId,
+          operation.requestBody?.content["application/json"].schema
+        ])
+    )
+    const fields = { plan: { type: "string" }, seats: { type: "number" } }
+    const placements = Object.fromEntries(
+      Object.entries(endpointDocs).flatMap(([name, docs]) =>
+        docs.additionalFields ? [[name, docs.additionalFields]] : []
+      )
+    )
+
+    expect(placements).toEqual({
+      updateUser: "flat",
+      signInAsGuest: "nested",
+      signInWithCode: "nested",
+      signInWithProvider: "nested",
+      setSignupPassword: "nested"
+    })
+    for (const [name, placement] of Object.entries(placements)) {
+      const body = required(bodies.get(name), `${name} body`)
+      const declared = endpointDocs[name as keyof typeof endpointDocs].body
+      expect(body.properties, name).toMatchObject(
+        placement === "flat"
+          ? fields
+          : {
+              additionalFields: {
+                type: "object",
+                properties: fields,
+                additionalProperties: false
+              }
+            }
+      )
+      expect(Object.keys(body.properties ?? {}), name).toEqual([
+        ...Object.keys(declared?.properties ?? {}),
+        ...(placement === "flat" ? Object.keys(fields) : ["additionalFields"])
+      ])
+      expect(body.required, name).toEqual(declared?.required)
+    }
+    expect(
+      [...bodies].filter(
+        ([name, body]) =>
+          !(name in placements) &&
+          JSON.stringify(body ?? {}).match(/additionalFields|plan|seats/)
+      )
+    ).toEqual([])
+
+    const send = (path: string, body: unknown, token?: string) =>
+      context.auth.handler(
+        request("POST", `/api/auth${path}`, { body, ...(token && { token }) })
+      )
+    const guest = await send("/sign-in/guest", {
+      additionalFields: { plan: "pro", seats: 3 }
+    })
+    const signedIn = (await guest.json()) as {
+      token: string
+      user: Record<string, unknown>
+    }
+    expect(signedIn.user).toMatchObject({ plan: "pro", seats: 3 })
+    const updated = await send("/user", { seats: 4 }, signedIn.token)
+    expect(((await updated.json()) as { seats: number }).seats).toBe(4)
+
+    for (const additionalFields of [
+      { plan: 1 },
+      { seats: "3" },
+      { plan: null },
+      { beta: true }
+    ]) {
+      const refusals = await Promise.all([
+        send("/user", additionalFields, signedIn.token),
+        send("/sign-in/guest", { additionalFields }),
+        send("/sign-in/code", { code: "ABCDEFGH", additionalFields }),
+        send("/sign-in/provider/github", { additionalFields }),
+        send("/sign-in/set-password", {
+          password: "correct horse battery staple",
+          additionalFields
+        })
+      ])
+      expect(
+        refusals.map(({ status }) => status),
+        JSON.stringify(additionalFields)
+      ).toEqual([400, 400, 400, 400, 400])
+    }
+    for (const response of [
+      await send("/sign-in/provider/github", {}),
+      await send("/sign-in/provider/github", {
+        additionalFields: { plan: "pro" }
+      })
+    ]) {
+      expect(response.status).toBe(200)
+    }
+  })
+
+  it("leaves the request bodies alone when no field is declared", async () => {
+    const { auth } = await createTestServer({ guest: true })
+    const document = buildOpenAPIDocument(auth.config)
+
+    expect(JSON.stringify(document.paths)).not.toContain("additionalFields")
+    expect(document.paths["/user"]).toEqual(reference.paths["/user"])
+  })
+
+  it.each([
+    [undefined, undefined, "/api/auth"],
+    [undefined, "https://app.example.com", "https://app.example.com/api/auth"],
+    ["/", undefined, ""],
+    ["/", "https://app.example.com", "https://app.example.com"],
+    ["/v1/auth", undefined, "/v1/auth"],
+    ["/v1/auth", "https://app.example.com", "https://app.example.com/v1/auth"]
+  ])(
+    "joins the mount %s and baseURL %s into the server %s",
+    async (basePath, baseURL, server) => {
+      const { auth } = await createTestServer({
+        ...(basePath && { basePath }),
+        ...(baseURL && { baseURL })
+      })
+      const document = buildOpenAPIDocument(auth.config)
+
+      expect(document.servers).toEqual([{ url: server }])
+      expect(
+        Object.keys(document.paths)
+          .map((path) => `${server}${path}`.replace(/^https:\/\//, ""))
+          .filter((url) => url.includes("//"))
+      ).toEqual([])
+    }
+  )
 
   it("names the configured cookie in the security scheme", async () => {
     const { auth } = await createTestServer({

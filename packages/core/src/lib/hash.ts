@@ -3,7 +3,7 @@ import { AuthConfigError } from "../http/auth-config-error"
 
 const textEncoder = new TextEncoder()
 
-/** Lowercase hex of a digest, the form every hash column stores. */
+/** Lowercase hex, the stored hash form. */
 export function toHex(buffer: ArrayBuffer | Uint8Array) {
   return Array.from(new Uint8Array(buffer))
     .map((byte) => byte.toString(16).padStart(2, "0"))

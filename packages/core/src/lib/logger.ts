@@ -8,7 +8,7 @@ export type Logger = (
   data?: Record<string, unknown>
 ) => void
 
-/** The logging surface handed to internals — one method per level, already filtered. */
+/** One method per level, already filtered. */
 export interface LeveledLogger {
   error(message: string, data?: Record<string, unknown>): void
   warn(message: string, data?: Record<string, unknown>): void

@@ -36,6 +36,7 @@ import { UNEXPECTED, useReportError } from "../hooks/use-report-error"
 import { useUser } from "../hooks/use-user"
 import { authClient } from "../lib/auth-client"
 import { client } from "../lib/client"
+import { CONNECT_GITHUB, connectFailures } from "../lib/connect-github"
 
 export const Route = createFileRoute("/account")({
   head: () => ({
@@ -48,7 +49,15 @@ export const Route = createFileRoute("/account")({
       }
     ]
   }),
-  component: AccountPage
+  component: AccountPage,
+  validateSearch: (
+    search: Record<string, unknown>
+  ): { error?: string; requestId?: string } => ({
+    ...(typeof search.error === "string" ? { error: search.error } : {}),
+    ...(typeof search.requestId === "string"
+      ? { requestId: search.requestId }
+      : {})
+  })
 })
 
 type SetNotice = (notice: Notice | null) => void
@@ -60,7 +69,16 @@ function AccountPage() {
   const { data: user, isPending } = useUser()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const [notice, setNotice] = useState<Notice | null>(null)
+  const { error, requestId } = Route.useSearch()
+  const [notice, setNotice] = useState<Notice | null>(
+    error
+      ? {
+          text: connectFailures[error] ?? "GitHub could not be linked.",
+          tone: "error",
+          ...(requestId ? { requestId } : {})
+        }
+      : null
+  )
   const identifier = user?.emailAddress ?? user?.phoneNumber
   const passkeys = useQuery(
     client
@@ -133,6 +151,7 @@ function AccountPage() {
           hasPassword={hasPassword}
           setNotice={setNotice}
           verifyIdentity={identity.verifyIdentity}
+          signOut={signOut}
         />
       ) : null}
       {identifier ? (
@@ -276,14 +295,18 @@ function PasswordCard({
   userName,
   hasPassword,
   setNotice,
-  verifyIdentity
+  verifyIdentity,
+  signOut
 }: {
   userName: string
   hasPassword: boolean
   setNotice: SetNotice
   verifyIdentity: VerifyIdentity
+  signOut: SignOut
 }) {
-  const [update, setUpdate] = useState<"starting" | "verified" | null>(null)
+  const [update, setUpdate] = useState<
+    "starting" | "verified" | "updated" | null
+  >(null)
   const revalidateIdentities = useRevalidateTables([{ table: "identities" }])
   const report = useReportError()
 
@@ -332,13 +355,26 @@ function PasswordCard({
             void report(error, setNotice)
           }}
           onUpdated={async () => {
-            setUpdate(null)
+            setUpdate(hasPassword ? "updated" : null)
             setNotice({
               text: hasPassword ? "Password updated." : "Password set.",
               tone: "success"
             })
             await revalidateIdentities()
           }}
+        />
+      ) : null}
+      {update === "updated" ? (
+        <ConfirmDialog
+          title="Sign out of all devices"
+          body="Your password was updated. Do you want to sign out of all devices? This device will be signed out too."
+          confirmLabel="Sign out"
+          cancelLabel="Stay signed in"
+          onConfirm={async () => {
+            await signOut({ scope: "global" })
+            setUpdate(null)
+          }}
+          onCancel={() => setUpdate(null)}
         />
       ) : null}
     </div>
@@ -522,10 +558,7 @@ function ProvidersCard({
     setNotice(null)
     setLinking(true)
     try {
-      await authClient.connectProvider({
-        provider: "github",
-        redirect: "/account"
-      })
+      await authClient.connectProvider(CONNECT_GITHUB)
     } catch (error) {
       await report(error, setNotice)
     } finally {

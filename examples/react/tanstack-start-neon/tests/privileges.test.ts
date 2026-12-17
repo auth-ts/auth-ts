@@ -10,10 +10,10 @@ import * as schema from "../src/db/schema"
 
 const client = new PGlite()
 
-/** RLS with no policy denies everything. */
+// RLS with no policy denies everything.
 const SERVER_ONLY = ["verifications", "rateLimits"]
 
-/** Denial needs a row to deny. */
+// Denial needs a row to deny.
 const seedRow: Record<string, string> = {
   rateLimits: `insert into "rateLimits" ("key", "tokenCount", "lastRefilledAt")
                values ('k', 4, now())`,
@@ -22,12 +22,12 @@ const seedRow: Record<string, string> = {
                   values ('signup', 'a@example.test', 'x', 'y')`
 }
 
-/** No column here is a secret. */
+// No column here is a secret.
 const READABLE = ["users", "sessions"]
 
 const PASSWORD_COLUMNS = ["passwordHash", "passwordSalt"]
 
-/** Every identities column but the tokens and the password. */
+// All but the tokens and password.
 const IDENTITY_COLUMNS = [
   "id",
   "userId",
@@ -46,7 +46,7 @@ const TOKEN_COLUMNS = [
   "refreshTokenExpiresAt"
 ]
 
-/** Every passkeys column but the public key. */
+// Every passkeys column but the public key.
 const PASSKEY_COLUMNS = [
   "id",
   "userId",
@@ -56,7 +56,7 @@ const PASSKEY_COLUMNS = [
   "createdAt"
 ]
 
-/** Exact: new columns are granted by default. */
+// Exact: new columns are granted by default.
 const WRITABLE: Record<string, string[]> = {
   users: ["name", "image", "updatedAt"]
 }

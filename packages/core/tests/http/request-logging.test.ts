@@ -36,7 +36,6 @@ const dataOf = (server: TestServer, message: string) =>
     message
   ).data
 
-/** One account, from sign-up to deletion. */
 async function fullRun(server: TestServer) {
   const first = await signInWithCode(server, OLD)
   await server.auth.handler(
@@ -487,7 +486,6 @@ describe("secrets", () => {
     const keep = (value: unknown) => {
       if (typeof value !== "string" || value === "") return
       secrets.add(value)
-      // Ids may be logged, secrets never
       if (/^[^.]+\.[^.]+$/.test(value))
         secrets.add(value.split(".")[1] ?? value)
     }
@@ -503,7 +501,6 @@ describe("secrets", () => {
     const handler = server.auth.handler
     server.auth.handler = async (incoming) => {
       const response = await handler(incoming)
-      // A hint carries a user id
       for (const [name, { value }] of readSetCookies(response)) {
         if (!isHint(name) && value.includes(".")) keep(value)
       }

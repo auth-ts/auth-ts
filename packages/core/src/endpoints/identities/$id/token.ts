@@ -18,13 +18,7 @@ import type { CallerInput } from "../../../session/authenticate"
 import { authenticate } from "../../../session/authenticate"
 import { sessionAge } from "../../../session/session-token"
 
-/**
- * How much of an access token's remaining life is treated as already spent.
- *
- * A token that expires in ten seconds is no use to a caller who still has to
- * make a request with it, so it is refreshed early rather than handed over to
- * fail somewhere the failure is harder to read.
- */
+// Tokens this close to expiry are refreshed.
 const EXPIRY_SKEW_MS = 60_000
 
 /** Input for reading a live provider access token. */
@@ -42,7 +36,7 @@ export interface ProviderTokenResult {
   scope: string | null
 }
 
-/** How `GET /identities/$id/token` appears in the OpenAPI document. */
+/** OpenAPI metadata for `GET /identities/$id/token`. */
 export const getProviderTokenDocs: EndpointDocs<GetProviderTokenInput, "id"> = {
   description:
     "Refreshes the token if needed. Reconnect the provider if it answers providerReconnectRequired.",
@@ -56,29 +50,15 @@ export const getProviderTokenDocs: EndpointDocs<GetProviderTokenInput, "id"> = {
       description: "providerReconnectRequired: the grant is gone; reconnect.",
       schema: "AuthError"
     },
-    404: "NotFound"
+    404: "NotFound",
+    502: {
+      description: "providerUnavailable: the provider failed; try again.",
+      schema: "AuthError"
+    }
   }
 }
 
-/**
- * Get an access token for a provider.
- *
- * This is what makes a connection worth keeping: the application calls Google
- * or GitHub as the user, for as long as the grant lives, without sending them
- * back through a consent screen. The durable half of the grant never leaves the
- * server — only the access token does, which is the same posture as the
- * library's own.
- *
- * Where a provider issues tokens that never expire — a GitHub OAuth App does —
- * what this returns is durable rather than short-lived, and nothing the library
- * revokes can reach it afterwards. So this is the one endpoint that confirms
- * the session is still live instead of trusting the access token alone: signing
- * out has to cut off the credential that outlasts signing out.
- *
- * @throws {AuthApiError} `unauthenticated` when the session the token names is
- * gone, `notFound` when the caller has no such identity, and
- * `providerReconnectRequired` when the grant cannot produce a token any more.
- */
+/** Get an access token for a provider. */
 export const getProviderToken = defineEndpoint({
   method: "GET",
   path: "/identities/$id/token",
@@ -111,12 +91,7 @@ export const getProviderToken = defineEndpoint({
   }
 })
 
-/**
- * The stored access token, when it is still worth using.
- *
- * A missing expiry means the provider issues tokens that do not expire — a
- * GitHub OAuth App does — so the absence is "good indefinitely", not "unknown".
- */
+// A missing expiry means it never expires.
 async function storedToken(
   internals: AuthInternals,
   identity: AuthIdentity
@@ -133,7 +108,6 @@ async function storedToken(
   }
 }
 
-/** Trades the stored refresh token for a fresh grant, and records what comes back. */
 async function refreshProviderToken(
   internals: AuthInternals,
   identity: AuthIdentity
@@ -168,10 +142,10 @@ async function refreshProviderToken(
       signal: AbortSignal.timeout(PROVIDER_DEADLINE_MS)
     })
   } catch (error) {
-    if (
-      error instanceof AuthApiError &&
-      error.code === "providerReconnectRequired"
-    ) {
+    if (!(error instanceof AuthApiError)) {
+      throw new AuthApiError("providerUnavailable")
+    }
+    if (error.code === "providerReconnectRequired") {
       const cleared = await internals.db.update({
         table: "identities",
         where: grant,
@@ -198,7 +172,7 @@ async function refreshProviderToken(
   }
 
   if (!tokens.accessToken) {
-    throw new AuthApiError("providerReconnectRequired")
+    throw new AuthApiError("providerUnavailable")
   }
 
   const values = {

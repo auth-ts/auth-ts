@@ -8,7 +8,7 @@ import type {
   AuthUser
 } from "../core/auth-database"
 
-/** An in-memory {@link AuthDatabase} plus a few helpers for inspecting it in tests. */
+/** An in-memory {@link AuthDatabase} with helpers for tests. */
 export interface MemoryDatabase extends AuthDatabase {
   /** Every stored row of a table, in insertion order. */
   rows<T extends AuthTable>(
@@ -22,18 +22,9 @@ export interface MemoryDatabase extends AuthDatabase {
   reset(): void
 }
 
-/** A stored row, as loosely typed as the bare contract's open map. */
 type StoredRow = Record<string, unknown> & { id: string }
 
-/**
- * The columns that must be unique, per table.
- *
- * These are the constraints the contract asks your database for, enforced here
- * so the library's own suite runs against the same arbiter a real store gives
- * it: core reads before it inserts, and the unique index is what decides the
- * race between two callers who both read nothing. A store without them does not
- * fail a test — it creates two accounts for one person in production.
- */
+// The unique constraints the contract requires.
 const UNIQUE_COLUMNS: { [T in AuthTable]?: string[][] } = {
   users: [["emailAddress"], ["phoneNumber"]],
   passkeys: [["webauthnCredentialId"]],
@@ -41,7 +32,7 @@ const UNIQUE_COLUMNS: { [T in AuthTable]?: string[][] } = {
   identities: [["provider", "providerUserId"]]
 }
 
-/** Orders two column values, with nulls and undefined last in either direction. */
+// Nulls sort last in either direction.
 function compare(left: unknown, right: unknown) {
   if (left === right) return 0
   if (left === null || left === undefined) return 1
@@ -55,15 +46,10 @@ function compare(left: unknown, right: unknown) {
 }
 
 /**
- * Creates a fully in-memory implementation of the database contract.
+ * Creates an in-memory implementation of the database contract.
  *
- * This is public API, exported as `@auth-ts/core/testing`, on purpose: the
- * library's own suite runs against this exact object, so when you test your auth
- * flows against it you are testing against the same semantics the library
- * verifies itself with — not a simplified mock that agrees with your
- * assumptions. It is deliberately generic: six maps of rows, equality
- * matching, and the uniqueness the contract requires. Everything easy to get
- * wrong in an implementation lives in core, tested once.
+ * The library's own suite runs against this same object, so your tests see
+ * the semantics core is verified with, unique constraints included.
  */
 export function createMemoryDatabase(): MemoryDatabase {
   const tables = new Map<AuthTable, Map<string, StoredRow>>()
@@ -104,7 +90,6 @@ export function createMemoryDatabase(): MemoryDatabase {
   const find = (table: AuthTable, where: Record<string, unknown>) =>
     [...tableOf(table).values()].filter((row) => matches(row, where))
 
-  /** Rejects an insert that would duplicate a value the contract requires to be unique. */
   const assertUnique = (table: AuthTable, row: StoredRow) => {
     for (const columns of UNIQUE_COLUMNS[table] ?? []) {
       const values = columns.map((column) => row[column])
@@ -124,10 +109,7 @@ export function createMemoryDatabase(): MemoryDatabase {
     }
   }
 
-  // Every function returns `as never`: these tables are `Record<string, unknown>`
-  // rows, and a generic `AuthRow<S, T>` return position is a write target TypeScript
-  // narrows to the intersection of all six row types, which nothing satisfies.
-  // A real implementation asserts at the same boundary for the same reason.
+  // Generic row returns need `as never`.
   return {
     async select({ table, where, limit, orderBy }) {
       const [[column, direction] = ["id", "asc" as AuthDirection]] =
@@ -157,9 +139,6 @@ export function createMemoryDatabase(): MemoryDatabase {
       const defined = Object.entries(values).filter(
         ([, value]) => value !== undefined
       )
-      // The same failure a query builder gives an empty `SET`, so a core
-      // regression surfaces in the suite rather than in someone's production
-      // database.
       if (defined.length === 0) {
         throw new Error(`update on ${table} was given no values to set`)
       }

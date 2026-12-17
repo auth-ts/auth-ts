@@ -55,7 +55,6 @@ const IDENTITY_COOKIE = "__Host-auth-ts.identity-verification"
 
 type Tokens = Record<string, string>
 
-/** Sends each step its own flow token. */
 function call(
   server: TestServer,
   path: string,
@@ -88,7 +87,6 @@ const codeOf = async (response: Response) =>
 const lastCode = (server: TestServer) =>
   required(server.sentCodes.at(-1), "sent code").code
 
-/** Starts an action without cookies. */
 async function start(server: TestServer, token: string, path: string) {
   const response = await call(server, path, token)
   expect(response.status).toBe(200)
@@ -96,7 +94,6 @@ async function start(server: TestServer, token: string, path: string) {
   return (await response.json()) as Tokens
 }
 
-/** Sends and verifies the identity code. */
 async function passIdentityCheck(
   server: TestServer,
   token: string,
@@ -1111,7 +1108,6 @@ describe("cancelling", () => {
 })
 
 describe("clean-up without cascade", () => {
-  /** Three devices, each mid-way through two actions. */
   async function twoDevices() {
     const server = await createTestServer()
     const first = await signInWithCode(server)

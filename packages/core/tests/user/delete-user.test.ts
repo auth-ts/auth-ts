@@ -4,7 +4,6 @@ import { createTestInternals } from "../helpers/create-test-internals"
 import { required } from "../helpers/required"
 import { insertFlow, insertUser, selectRows } from "../helpers/rows"
 
-/** A user with one of everything core owns hanging off them. */
 async function seed() {
   const context = await createTestInternals()
   const { db } = context
@@ -71,7 +70,6 @@ describe("deleteUser", () => {
 
     await deleteUser(internals, user)
 
-    // What can sign in goes first
     expect(tables.slice(0, 3)).toEqual([
       "passkeys",
       "verifications",

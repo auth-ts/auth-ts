@@ -1,10 +1,9 @@
 /**
- * A time span written in the duration grammar shared by every option in this
- * library — a number, an optional space, and a unit: `"10m"`, `"30 days"`, `"60s"`.
+ * A time span: a number, an optional space and a unit, like `"10m"`,
+ * `"30 days"` or `"60s"`.
  *
- * Units are seconds, minutes, hours, days, weeks, and years (singular, plural,
- * and the common abbreviations). Months are deliberately unsupported because
- * their length is ambiguous; a year is 365.25 days.
+ * Units are seconds, minutes, hours, days, weeks and years, singular, plural
+ * or abbreviated. Months are not supported. A year is 365.25 days.
  */
 export type Duration = string
 
@@ -39,28 +38,10 @@ const MILLISECONDS_PER_UNIT: Record<string, number> = {
 
 const DURATION_PATTERN = /^(\+|-)?\s*(\d+(?:\.\d+)?)\s*([a-z]+)$/i
 
-/**
- * The furthest a `Date` can reach from the epoch, in milliseconds.
- *
- * Every duration here ends up added to `Date.now()`, so anything past this is
- * not a long time but an `Invalid Date` — and a session or token whose expiry is
- * `NaN` compares as neither expired nor live.
- */
+// Past this, a `Date` is invalid.
 const MAX_DURATION_MS = 8.64e15
 
-/**
- * Parses a {@link Duration} into milliseconds.
- *
- * This is the only duration parser in the codebase. Cookie `Max-Age`, session
- * and code expiry, rate-limit windows, `Retry-After`, the deletion freshness
- * window, and the JWT lifetime all resolve through it, so every documented
- * duration behaves identically no matter which option it was written in.
- *
- * @param duration - A time span such as `"10m"` or `"30 days"`.
- * @returns The span in milliseconds.
- * @throws {TypeError} If the value is not a recognised duration, or is too large
- * for a `Date` to represent.
- */
+/** Parses a {@link Duration} into milliseconds. */
 export function parseDuration(duration: Duration) {
   const matched = DURATION_PATTERN.exec(duration.trim())
   if (!matched) {
@@ -82,8 +63,6 @@ export function parseDuration(duration: Duration) {
 
   const milliseconds = Number(amount) * millisecondsPerUnit
   const signedMilliseconds = sign === "-" ? -milliseconds : milliseconds
-  // `>` rather than `isFinite`: an amount long enough to overflow to Infinity
-  // is only the extreme case of one too large for a Date to represent.
   if (!(Math.abs(Date.now() + signedMilliseconds) <= MAX_DURATION_MS)) {
     throw new TypeError(
       `Duration out of range: ${JSON.stringify(duration)}. The largest supported span is about 273,000 years.`
@@ -92,7 +71,7 @@ export function parseDuration(duration: Duration) {
   return signedMilliseconds
 }
 
-/** Parses a {@link Duration} into whole seconds, rounding down. */
+/** A {@link Duration} in whole seconds. */
 export function parseDurationSeconds(duration: Duration) {
   return Math.floor(parseDuration(duration) / 1000)
 }

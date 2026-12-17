@@ -29,13 +29,13 @@ export interface CallbackProviderInput {
   provider: string
   code: string | null
   state: string | null
-  /** Set when the provider itself reported a failure, e.g. the user cancelled. */
+  /** Set when the provider reported a failure. */
   providerError: string | null
   headers: Headers
   requestURL: string
 }
 
-/** How `GET /callback/$provider` appears in the OpenAPI document. */
+/** OpenAPI metadata for `GET /callback/$provider`. */
 export const callbackProviderDocs: EndpointDocs<
   CallbackProviderInput,
   "provider"
@@ -63,14 +63,7 @@ export const callbackProviderDocs: EndpointDocs<
   }
 }
 
-/**
- * Provider callback.
- *
- * One callback serves both because the provider only ever gets one redirect URI.
- * The `intent` recorded in the state cookie decides what happens here, which is
- * what keeps "sign in with GitHub" from ever silently linking GitHub to whoever
- * is currently signed in.
- */
+/** Provider callback. */
 export const callbackProvider = defineEndpoint({
   method: "GET",
   path: "/callback/$provider",
@@ -95,12 +88,9 @@ export const callbackProvider = defineEndpoint({
     const secure = internals.secureCookies
     const clearState = clearStateCookie(internals, secure)
 
-    // A failure answers where the flow said to, then where the server is
-    // configured to live. Only a server with neither says so in JSON.
     let payload: OAuthStatePayload | undefined
     try {
-      // Verified before anything else is trusted, and the cookie is cleared
-      // whichever way this goes so a state value is never replayable.
+      // Cleared on every path, so never replayable.
       payload = await readStateCookie(
         internals,
         input.headers,
@@ -132,8 +122,7 @@ export const callbackProvider = defineEndpoint({
           signal: AbortSignal.timeout(PROVIDER_DEADLINE_MS)
         })
         .catch((error: unknown) => {
-          // A rejected code is the provider's verdict; anything else — the
-          // deadline, a DNS failure — is the provider being unreachable.
+          // Anything but a rejected code means unreachable.
           if (isAuthApiError(error)) throw error
           internals.log.error("oauth provider request failed", {
             provider: input.provider,
@@ -150,10 +139,7 @@ export const callbackProvider = defineEndpoint({
         resolveCallerSession(internals, input)
       ])
 
-      // Linking only means linking for a real user. A guest who "connects" a
-      // provider is really signing in: the identity decides whether they upgrade
-      // in place or merge into the account it already belongs to, and they get a
-      // session for the result — exactly what `/sign-in/provider/:provider` would do.
+      // A guest who connects signs in instead.
       if (payload.intent === "connect") {
         // Bound to the session that started it
         if (!active || active.user.id !== payload.userId) {
@@ -172,10 +158,7 @@ export const callbackProvider = defineEndpoint({
         }
       }
 
-      // A signed-in guest converts rather than creating a new user. The lookup
-      // lives inside resolveOAuthUser so the guest path runs the same
-      // identity-first cascade as everyone else — a provider account already
-      // linked to an account is never silently re-pointed at the guest.
+      // Linked identities are never re-pointed at guests.
       const { user, created } = await resolveOAuthUser(
         internals,
         input.provider,
@@ -207,7 +190,7 @@ export const callbackProvider = defineEndpoint({
 
       return { data: undefined, status: 302, headers }
     } catch (error) {
-      const target = payload?.errorRedirect ?? config.baseURL
+      const target = payload ? (payload.errorRedirect ?? "/") : config.baseURL
       if (isAuthApiError(error)) {
         internals.log.info("providerCallbackFailed", {
           provider: input.provider,
@@ -218,7 +201,6 @@ export const callbackProvider = defineEndpoint({
         }
       }
 
-      // The state dies with the flow regardless
       const headers = new Headers({ "set-cookie": clearState })
       if (!isAuthApiError(error)) {
         internals.log.error("oauth callback failed", {
@@ -239,14 +221,7 @@ export const callbackProvider = defineEndpoint({
   }
 })
 
-/**
- * Links the provider identity to the user who started the flow.
- *
- * Requiring the *same* session is the whole security of this branch. Without it,
- * an attacker who lures a signed-in victim through a connect URL would attach
- * their own provider identity to the victim's account, and then sign in as them
- * whenever they liked.
- */
+// Requiring the same session prevents account takeover.
 async function connectIdentity(
   internals: AuthInternals,
   input: CallbackProviderInput,
@@ -270,8 +245,6 @@ async function connectIdentity(
   const headers = new Headers({ location: redirect })
   headers.append("set-cookie", clearState)
 
-  // No session is issued: the user was already signed in, and connect never
-  // creates a user.
   return { data: undefined, status: 302, headers }
 }
 
@@ -281,8 +254,7 @@ function errorRedirect(
   clearState: string,
   redirect: string
 ) {
-  // Parsed against a base so an existing query survives. A path stays a path;
-  // `baseURL` is absolute and travels whole.
+  // The base only lets relative paths parse.
   const target = new URL(redirect, "http://redirect.invalid")
   target.searchParams.set("error", code)
   if (internals.requestId) {

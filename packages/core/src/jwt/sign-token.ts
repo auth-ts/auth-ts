@@ -23,7 +23,7 @@ export type SignTokenClaims = {
   exp?: never
 } & Record<string, unknown>
 
-/** What {@link signToken} needs to know, resolved from the server options. */
+/** Resolved inputs for {@link signToken}. */
 export interface SignTokenContext {
   signingKey: CryptoKey
   algorithm: JwtAlgorithm
@@ -37,34 +37,16 @@ export interface SignTokenContext {
   audience?: string
 }
 
-/**
- * Signs a JWT.
- *
- * This is the private key with a function signature: it mints whatever it is
- * given, with no session check, so it must never be exposed through a route.
- *
- * It performs no database read. Stamping identity is the caller's job —
- * `signToken({ userId, type })` — which keeps a background job acting as a user
- * and an ordinary sign-in on exactly the same path.
- *
- * Everything in the payload is readable by anyone holding the token and is
- * shipped to the database on every query, so no secrets belong in it.
- */
+/** Mints anything given; never expose via route. */
 export async function signToken(
   context: SignTokenContext,
   claims: SignTokenClaims = {}
 ) {
-  // `sub` is taken out along with `userId`, not just typed away: the `never`
-  // holds at compile time, but a widened `Record<string, unknown>` payload can
-  // still carry one, and `setSubject` only runs when `userId` is given — so
-  // without this a smuggled `sub` would reach the token unchanged.
+  // Strip `sub` so none bypasses `userId`.
   const { userId, sub: _sub, ...rest } = claims
-  // The configured defaults get the same treatment: `jwt.claims` is refused a
-  // `sub` at startup, but this function is also reachable with a hand-built
-  // context, and `setSubject` only runs when `userId` is given.
+  // Configured `sub` too; contexts can be hand-built.
   const { sub: _configuredSub, ...configuredClaims } = context.claims
-  // Configured values are defaults under the caller's claims. The setters below
-  // run after this and overwrite, so `iat` and `exp` are the server's alone.
+  // Setters below override any `iat` or `exp`.
   const payload = {
     ...configuredClaims,
     ...(context.issuer ? { iss: context.issuer } : {}),

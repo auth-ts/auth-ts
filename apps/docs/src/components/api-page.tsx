@@ -7,12 +7,9 @@ const codeUsages = createCodeUsageGeneratorRegistry()
 codeUsages.add("curl", curl)
 codeUsages.add("js", javascript)
 
-// Read here rather than imported from `lib/openapi`: that module pulls in
-// `fumadocs-openapi/server`, which touches the filesystem, and this component
-// ships to the browser.
+// Not from lib/openapi: it touches the filesystem.
 const apiURL = import.meta.env.VITE_PLAYGROUND_API_URL as string | undefined
 
-/** Renders one operation, with its schemas and request samples. */
 export const OpenAPIPage = createOpenAPIPage({
   codeUsages,
   playground: {

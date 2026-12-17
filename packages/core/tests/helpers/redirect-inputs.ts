@@ -1,3 +1,5 @@
+export const TRUSTED_REDIRECT_ORIGIN = "https://app.example.com"
+
 export const REDIRECT_INPUTS: ReadonlyArray<
   readonly [input: string, validated: string]
 > = [
@@ -70,5 +72,27 @@ export const REDIRECT_INPUTS: ReadonlyArray<
   ["/@evil.example", "/@evil.example"],
   ["/:evil.example", "/:evil.example"],
   ["/ /evil.example", "/%E2%80%A8/evil.example"],
-  ["/／/evil.example", "/%EF%BC%8F/evil.example"]
+  ["/／/evil.example", "/%EF%BC%8F/evil.example"],
+  ["https://app.example.com/dashboard", "https://app.example.com/dashboard"],
+  ["https://app.example.com", "https://app.example.com/"],
+  ["HTTPS://APP.example.com/x?y=1#z", "https://app.example.com/x?y=1#z"],
+  ["https://app.example.com:443/x", "https://app.example.com/x"],
+  ["https://app.example.com:8443/x", "/"],
+  ["http://app.example.com/x", "/"],
+  ["https://app.example.com.evil.example/x", "/"],
+  ["https://app.example.com@evil.example/x", "/"],
+  ["https://app.example.com%2F@evil.example/x", "/"],
+  ["https://user:pass@app.example.com/x", "/"],
+  ["https://user@app.example.com/x", "/"],
+  ["https://evil.example#@app.example.com", "/"],
+  ["https://evil.example?@app.example.com", "/"],
+  ["https://evil.example\\@app.example.com/x", "/"],
+  ["https:\\\\app.example.com/x", "/"],
+  ["https:/app.example.com/x", "/"],
+  ["https:app.example.com/x", "/"],
+  [" https://app.example.com/x", "/"],
+  ["https://app.example.com\t/x", "/"],
+  ["javascript://app.example.com/%0aalert(1)", "/"],
+  ["ftp://app.example.com/x", "/"],
+  ["wss://app.example.com/x", "/"]
 ]

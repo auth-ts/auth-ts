@@ -39,13 +39,13 @@ export interface IssueResult {
 export interface IssueSessionInput {
   user: AuthUser
   headers: Headers
-  /** How identity was proved, as RFC 8176 references. */
+  /** Proof methods, as RFC 8176 values. */
   amr: string[]
   /** The caller's session; a guest's is deleted. */
   caller?: ResolvedSession | null
 }
 
-/** Creates a session and mints its access token. */
+/** Creates a session, minting its token. */
 export async function issueSession(
   internals: AuthInternals,
   { user, headers, caller, amr }: IssueSessionInput
@@ -111,7 +111,11 @@ export async function issueSession(
     }
 
   for (const cookie of held) {
-    if (cookie.userId === user.id || stranded.includes(cookie))
+    if (
+      cookie.userId === user.id ||
+      stranded.includes(cookie) ||
+      superseded.has(cookie.sessionId)
+    )
       responseHeaders.append(
         "set-cookie",
         clearRefreshCookie(internals, cookie)
@@ -141,7 +145,7 @@ function accessTokenClaims(user: AuthUser, session: AuthSession) {
   }
 }
 
-/** Signs an access token for a user's session. */
+/** Signs a session's access token. */
 export async function mintAccessToken(
   internals: AuthInternals,
   user: AuthUser,

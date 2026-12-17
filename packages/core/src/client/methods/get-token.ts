@@ -21,7 +21,7 @@ export interface GetTokenOptions {
   onRefresh?: (result: TokenResult) => void
 }
 
-/** Builds the token refresh and the cached read over it. */
+/** Builds the token refresh and cached reads. */
 export function createGetToken(internals: AuthClientInternals): RefreshToken {
   const accepted = new WeakMap<TokenResult, number>()
   let refused: { hint: string; generation: number } | undefined
@@ -185,9 +185,6 @@ export function createGetToken(internals: AuthClientInternals): RefreshToken {
       )
         result = await refresh()
       if (!result) {
-        // Built here rather than caught from the server, because a client that
-        // never sent the request still owes `requireToken` the same error it
-        // would have.
         throw new AuthError("unauthenticated", 401, "You are not signed in.")
       }
       if (accepted.get(result) !== internals.tokenStore.version())
@@ -202,12 +199,7 @@ export function createGetToken(internals: AuthClientInternals): RefreshToken {
     }
 
     if (internals.tokenStore.isExpiringSoon()) {
-      // Behind the caller, and deliberately not awaited. A failure here is not
-      // this call's to report: the token being returned is still good, and the
-      // next call finds the state this one left — cleared, if the session is
-      // gone.
-      // Concurrent callers share the one refresh, so each of their callbacks
-      // sees the same result rather than only the first.
+      // Not awaited: the cached token still works.
       void refresh()
         .then(
           (result) =>
@@ -221,7 +213,6 @@ export function createGetToken(internals: AuthClientInternals): RefreshToken {
     return cached.token
   }
 
-  /** Maps the server's "no session" onto the `null` both public reads answer with. */
   const orNull = async <Result>(read: () => Promise<Result | null>) => {
     try {
       return await read()
@@ -235,8 +226,6 @@ export function createGetToken(internals: AuthClientInternals): RefreshToken {
   }
 
   return {
-    // Published, so it answers `null` rather than throwing. `requireToken`
-    // keeps the throwing one, which is what carries the server's own error.
     refresh: () => orNull(refresh),
     requireToken,
     getToken: (options) => orNull(() => requireToken(options))

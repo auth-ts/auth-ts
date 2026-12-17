@@ -43,7 +43,6 @@ function gate() {
   return { open, opened }
 }
 
-/** A stored token, decrypted. */
 async function plain(stored: string | null | undefined) {
   return decrypt(
     await deriveEncryptionKey(TEST_SECRET),
@@ -75,7 +74,6 @@ async function callbackFromGitHub(
   return callbackResponse
 }
 
-/** Signs in through GitHub, returning the refresh cookie and the identity row. */
 async function signInWithGitHub(
   context: TestContext,
   identity: Parameters<typeof stubGitHub>[0]
@@ -104,6 +102,8 @@ const GRANT = {
     scope: "read:user user:email repo"
   }
 }
+
+const DEAD_GRANT = { error: "bad_refresh_token" }
 
 describe("storing a provider grant", () => {
   it("stores the tokens encrypted, never as the provider sent them", async () => {
@@ -140,8 +140,6 @@ describe("storing a provider grant", () => {
   })
 
   it("refreshes the stored grant on a later sign-in, label unchanged", async () => {
-    // The label is what the old update was keyed on, so a sign-in that changes
-    // nothing about the name is exactly the case a token write can be lost in.
     const context = await createTestServer(OAUTH_OPTIONS)
     const first = await signInWithGitHub(context, GRANT)
 
@@ -185,7 +183,8 @@ describe("storing a provider grant", () => {
     expect(response.status).toBe(302)
     expect(
       new URL(
-        required(response.headers.get("location"), "location")
+        required(response.headers.get("location"), "location"),
+        "https://app.example.com"
       ).searchParams.get("error")
     ).toBe("providerConflict")
     expect(attempts).toBe(3)
@@ -465,8 +464,7 @@ describe("GET /identities/:id/token", () => {
       ...GRANT,
       grant: { ...GRANT.grant, expires_in: 1 }
     })
-    // GitHub reports a dead grant as a 200 with no access token in it.
-    stubGitHub({ ...GRANT, refreshed: {} })
+    stubGitHub({ ...GRANT, refreshed: DEAD_GRANT })
 
     const response = await tokenRequest(context, refreshToken, identity.id)
 
@@ -555,7 +553,7 @@ describe("GET /identities/:id/token", () => {
           status: 200,
           token: "fresh-access-token"
         })
-        answer(1, {})
+        answer(1, DEAD_GRANT)
 
         expect(await body(second)).toMatchObject({
           status: 200,
@@ -575,7 +573,7 @@ describe("GET /identities/:id/token", () => {
         const first = await read()
         const second = await read()
 
-        answer(0, {})
+        answer(0, DEAD_GRANT)
         expect(await body(first)).toMatchObject({
           status: 403,
           code: "providerReconnectRequired"
@@ -619,7 +617,7 @@ describe("GET /identities/:id/token", () => {
       })
 
       const STALE = [false, true].flatMap((rotated) => [
-        { rotated, verdict: "refused", refreshed: {} },
+        { rotated, verdict: "refused", refreshed: DEAD_GRANT },
         { rotated, verdict: "answered", refreshed: ROTATED }
       ])
 
@@ -670,7 +668,7 @@ describe("GET /identities/:id/token", () => {
           answer(
             1,
             verdict === "refused"
-              ? {}
+              ? DEAD_GRANT
               : { ...ROTATED, access_token: "later-access-token" }
           )
 
@@ -720,7 +718,7 @@ describe("GET /identities/:id/token", () => {
         )
         expect(await plain(reconnected.refreshToken)).toBe(refresh_token)
 
-        answer(1, {})
+        answer(1, DEAD_GRANT)
 
         expect(await body(stale)).toMatchObject({
           status: 200,
@@ -750,8 +748,8 @@ describe("GET /identities/:id/token", () => {
         const first = await read()
         const second = await read()
 
-        answer(0, {})
-        answer(1, {})
+        answer(0, DEAD_GRANT)
+        answer(1, DEAD_GRANT)
 
         for (const response of [first, second]) {
           expect(await body(response)).toMatchObject({
@@ -768,8 +766,6 @@ describe("GET /identities/:id/token", () => {
   )
 
   it("asks for a reconnect when there was never a refresh token", async () => {
-    // A classic OAuth App: one non-expiring access token and nothing to refresh
-    // with. Fine until the token is revoked, and unrecoverable after.
     const context = await createTestServer(OAUTH_OPTIONS)
     const { refreshToken, identity } = await signInWithGitHub(context, {
       id: 4242,
@@ -885,15 +881,12 @@ describe("GET /identities/:id/token", () => {
     expect(context.db.sessions()).toHaveLength(0)
     expect(response.status).toBe(401)
 
-    // The token itself is still live.
     expect(await context.auth.verifyToken(token)).toBeTruthy()
   })
 })
 
 describe("getProviderRefreshToken", () => {
   it("decrypts the durable half for server-side callers only", async () => {
-    // Server-only by construction: there is no route that serves this, which is
-    // the point of it not being in the registry.
     const context = await createTestServer(OAUTH_OPTIONS)
     const { identity } = await signInWithGitHub(context, GRANT)
 

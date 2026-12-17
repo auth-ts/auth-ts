@@ -36,7 +36,6 @@ function memoryStorage(): SessionStorage {
   }
 }
 
-/** A native client against the real server. */
 async function nativeClient(
   options: Parameters<typeof createTestServer>[0] = {},
   passkey?: { relyingPartyId: string }
@@ -252,7 +251,6 @@ describe("passkey state on a native client", () => {
 
 const buffer = (text: string) => new TextEncoder().encode(text).buffer
 
-/** A browser recording its `navigator.credentials` calls. */
 function browserCredentials() {
   const get = vi.fn(async (_options: CredentialRequestOptions) => ({
     rawId: buffer("credential"),
@@ -285,7 +283,6 @@ const stored = {
   createdAt: "2026-01-02T03:04:05.000Z"
 }
 
-/** A prompt open until aborted. */
 const pending = (options: CredentialRequestOptions) =>
   new Promise<never>((_, reject) => {
     options.signal?.addEventListener("abort", () =>

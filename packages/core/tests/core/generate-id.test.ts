@@ -16,7 +16,6 @@ describe("generateId", () => {
 
     await context.auth.handler(request("POST", "/api/auth/sign-in/guest"))
 
-    // Whatever the store put there, core read it back rather than assuming it.
     expect(context.db.users()[0]?.id).toEqual(expect.any(String))
   })
 

@@ -1,27 +1,19 @@
 import { defineEndpoint } from "../http/define-endpoint"
+import { joinBasePath } from "../shared/base-path"
 
-// Pinned rather than floating: the page is served by this library, so a bad
-// upstream release would be our outage, not theirs.
 const SCALAR =
   "https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.36.2/dist/browser/standalone.min.js"
-// Bumping the version means recomputing this hash.
+// Changing the version requires a new hash.
 const SCALAR_INTEGRITY =
   "sha384-+ogMiA10J3eSijYXbRgFuAx3DVVwnEdCo7US4+q+x2D1Qal3CHlk4L9D6ETLzSKb"
 
-/**
- * Get the API reference.
- *
- * A CDN script tag rather than a bundled viewer, which is what keeps this
- * dependency-free. Gated on `openapi` alongside the document it reads.
- *
- * @throws {AuthApiError} `notFound` when `openapi` is not enabled.
- */
+/** Get the API reference. */
 export const getReference = defineEndpoint({
   method: "GET",
   path: "/reference",
   requires: "openapi",
   run: async (internals) => {
-    const specURL = `${internals.config.basePath}/openapi.json`
+    const specURL = joinBasePath(internals.config.basePath, "/openapi.json")
 
     return {
       data: undefined,
@@ -29,9 +21,7 @@ export const getReference = defineEndpoint({
         "content-type": "text/html; charset=utf-8",
         "content-security-policy": `default-src 'none'; script-src ${SCALAR}; style-src 'unsafe-inline'; font-src https://fonts.scalar.com; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`
       }),
-      // The scripts sit inside an explicit body. Left to float, they parse into
-      // the head and run while `document.body` is still null, which the viewer
-      // mounts into — a blank page and three null dereferences in the console.
+      // Outside `<body>` the viewer finds no body.
       body: `<!doctype html>
 <html lang="en">
 <head>

@@ -11,7 +11,7 @@
     "generate-types": "npx @neondatabase/neon-js gen-types --db-url \"$DATABASE_URL\" --output src/types/database.ts",
     "test:lib": "vitest run",
     "test:types": "cf workers types && tsc -p tsconfig.json",
-    "keygen": "auth-ts keygen"
+    "keygen": "auth-ts keygen --alg RS256"
   },
   "dependencies": {
     "@auth-ts/core": "workspace:*",

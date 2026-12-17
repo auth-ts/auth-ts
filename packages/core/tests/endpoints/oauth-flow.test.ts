@@ -29,7 +29,6 @@ const verifiedEmails = (email: string) => [
   { email, primary: true, verified: true }
 ]
 
-/** The `?error=` the callback sent the browser back to the app with. */
 const callbackError = (response: Response) =>
   new URL(
     required(response.headers.get("location"), "location"),
@@ -40,7 +39,6 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** Runs the start endpoint and returns the state cookie the callback will need. */
 async function startSignIn(
   auth: Awaited<ReturnType<typeof createTestServer>>["auth"],
   body: Record<string, unknown> = {}
@@ -86,7 +84,6 @@ describe("oauth start", () => {
     expect(location.searchParams.get("code_challenge")).toBe(
       await codeChallengeS256(payload.codeVerifier)
     )
-    // The verifier itself never travels through the browser.
     expect(location.href).not.toContain(payload.codeVerifier)
   })
 
@@ -141,7 +138,6 @@ describe("oauth start", () => {
   })
 
   it("404s an unconfigured provider and every prototype key", async () => {
-    // guest is just another unconfigured provider name.
     const { auth } = await createTestServer(OAUTH_OPTIONS)
 
     for (const name of [
@@ -165,8 +161,6 @@ describe("oauth start", () => {
 })
 
 describe("oauth redirect_uri origin", () => {
-  // No baseURL, and the proxy in front of this deployment sets the forwarded
-  // headers — the two conditions for deriving the origin per request.
   const NO_BASE_URL = {
     trustedProxyHeaders: true,
     providers: {
@@ -174,7 +168,6 @@ describe("oauth redirect_uri origin", () => {
     }
   }
 
-  /** The `redirect_uri` the authorize URL was built with. */
   async function redirectURIOf(
     auth: Awaited<ReturnType<typeof createTestServer>>["auth"],
     options: Parameters<typeof request>[2] = {}
@@ -199,8 +192,6 @@ describe("oauth redirect_uri origin", () => {
   })
 
   it("prefers the forwarded host and protocol, which is the origin behind a proxy", async () => {
-    // The runtime sees the internal URL; only these headers carry the origin
-    // the browser actually used, so a proxied deployment needs no configuration.
     const { auth } = await createTestServer(NO_BASE_URL)
 
     expect(
@@ -221,8 +212,6 @@ describe("oauth redirect_uri origin", () => {
       await redirectURIOf(auth, {
         origin: "http://10.0.0.7:8080",
         headers: {
-          // Each hop appends, so the browser's host is the leftmost entry, and
-          // anything beyond a host in it is normalized away.
           "x-forwarded-host": "app.example.com/evil, edge.internal",
           "x-forwarded-proto": "https, http"
         }
@@ -242,9 +231,6 @@ describe("oauth redirect_uri origin", () => {
   })
 
   it("exchanges the code with the same redirect_uri it authorized with", async () => {
-    // The provider records the URI from the authorize request and refuses the
-    // exchange unless the identical string comes back, so the two derivations
-    // have to agree.
     const { auth } = await createTestServer(NO_BASE_URL)
     const proxied = {
       origin: "http://10.0.0.7:8080",
@@ -553,8 +539,6 @@ describe("oauth callback", () => {
     await signInAs("ada")
     expect(db.rows("identities")[0]?.label).toBe("ada")
 
-    // The link is keyed on GitHub's numeric id, so a rename is the same row
-    // with a new name on it — not a second account.
     await signInAs("ada-lovelace")
 
     expect(db.rows("identities")).toHaveLength(1)
@@ -586,9 +570,6 @@ describe("oauth callback", () => {
   })
 
   it("refuses a state that has aged out, whatever the cookie jar thinks", async () => {
-    // The cookie's Max-Age is a browser courtesy. The payload's issuedAt is
-    // signed, so a genuine cookie replayed from a jar that never expires
-    // anything is refused on the server's clock.
     const { auth, db } = await createTestServer(OAUTH_OPTIONS)
     const { stateCookie, state } = await startSignIn(auth)
     stubGitHub({ id: 4242, emails: verifiedEmails("ada@example.com") })
@@ -612,7 +593,6 @@ describe("oauth callback", () => {
     }
     expect(db.users()).toHaveLength(0)
 
-    // Within the tolerance, a clock slightly ahead is fine.
     const slightlyAhead = await auth.handler(
       request("GET", `/api/auth/callback/github?code=abc&state=${state}`, {
         cookies: {
@@ -652,7 +632,7 @@ describe("oauth callback", () => {
     const signals: unknown[] = []
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
       signals.push(init?.signal)
-      // What fetch throws when the signal from AbortSignal.timeout fires.
+      // What AbortSignal.timeout makes fetch throw.
       throw new DOMException("The operation was aborted", "TimeoutError")
     })
 
@@ -666,7 +646,6 @@ describe("oauth callback", () => {
     expect(signals[0]).toBeInstanceOf(AbortSignal)
     expect(response.status).toBe(302)
     expect(callbackError(response)).toBe("providerUnavailable")
-    // The state cookie is cleared whichever way the callback ends.
     expect(
       required(readSetCookies(response).get(STATE_COOKIE), "state").value
     ).toBe("")
@@ -703,13 +682,12 @@ describe("oauth callback", () => {
     )
 
     expect(response.status).toBe(302)
-    // Not the success target: a failed sign-in has no business there.
     expect(response.headers.get("location")).toMatch(
       /^\/login\?error=providerDenied&requestId=[a-z2-9]{32}$/
     )
   })
 
-  it("answers in JSON when there is nowhere configured to send them", async () => {
+  it("sends a failed flow with no error page to the site root", async () => {
     const { auth } = await createTestServer({
       providers: OAUTH_OPTIONS.providers
     })
@@ -723,10 +701,12 @@ describe("oauth callback", () => {
       )
     )
 
-    expect(response.status).toBe(401)
-    expect(((await response.json()) as { code: string }).code).toBe(
-      "providerDenied"
-    )
+    expect(response.status).toBe(302)
+    const location = required(response.headers.get("location"), "location")
+    expect(location.split("?")[0]).toBe("/")
+    expect(
+      new URL(location, "https://app.example.com").searchParams.get("error")
+    ).toBe("providerDenied")
     expect(response.headers.get("set-cookie")).toMatch(
       /auth-ts\.state=;.*Max-Age=0/
     )
@@ -756,7 +736,6 @@ describe("oauth callback", () => {
       { token: 503 },
       { profile: 502 },
       { emails: 500 },
-      // Throttling is "try again", not "you are not who you say you are".
       { token: 429 },
       { emails: 429 }
     ] as const) {
@@ -780,8 +759,6 @@ describe("oauth callback", () => {
     }
     expect(db.users()).toHaveLength(0)
 
-    // GitHub answers its rate limits with 403, not 429: primary limits carry
-    // x-ratelimit-remaining: 0, secondary ones retry-after. Both are throttling.
     const throttlingHeaders: Array<Record<string, string>> = [
       { "x-ratelimit-remaining": "0" },
       { "retry-after": "60" }
@@ -804,10 +781,6 @@ describe("oauth callback", () => {
       )
     }
 
-    // A plain 403 on the emails endpoint is the scope not being granted, which
-    // is the "no verified address" refusal — still a 403, not an outage. The
-    // budget header GitHub sends on every response is not a throttling signal
-    // unless it reads zero.
     const { stateCookie, state } = await startSignIn(auth)
     stubGitHub({
       id: 4242,
@@ -838,8 +811,6 @@ describe("oauth callback", () => {
         updatedAt: new Date()
       }
     })
-    // A different account holds the email GitHub now reports — the exact
-    // situation where resolving by email alone would re-point the link.
     const other = await insertUser(db, { emailAddress: "other@example.com" })
     const guestResponse = await auth.handler(
       request("POST", "/api/auth/sign-in/guest")
@@ -888,7 +859,6 @@ describe("oauth callback", () => {
       })
     )
     expect(((await whoami.json()) as { id: string }).id).toBe(owner.id)
-    // The guest session was replaced by the callback, not left live beside it.
     const refused = await auth.handler(
       request("POST", "/api/auth/token", {
         cookies: refreshCookieFor(guestRefresh)
@@ -985,7 +955,6 @@ describe("oauth callback", () => {
       })
     )
 
-    // Not the connect branch's 409: a session is issued for the owner.
     expect(response.status).toBe(302)
     expect(readRefreshCookie(response) !== undefined).toBe(true)
     expect(
@@ -1188,9 +1157,6 @@ describe("oauth callback", () => {
   })
 
   it("revalidates additionalFields from the state cookie instead of trusting them", async () => {
-    // The cookie is writable by whoever holds the browser, so nothing in it is
-    // trusted on its own: an undeclared column planted there must not ride into
-    // user creation, so the callback validates again where the write happens.
     const { auth, db } = await createTestServer({
       ...OAUTH_OPTIONS,
       user: { additionalFields: { plan: "string" } }
@@ -1211,12 +1177,10 @@ describe("oauth callback", () => {
     expect(response.status).toBe(302)
     expect(callbackError(response)).toBe("invalidField")
     expect(db.users()).toHaveLength(0)
-    // The state cookie is cleared whichever way the callback ends.
     expect(
       required(readSetCookies(response).get(STATE_COOKIE), "state").value
     ).toBe("")
 
-    // And a declared field still comes through untouched.
     const clean = await startSignIn(auth)
     const accepted = await auth.handler(
       request(
@@ -1243,9 +1207,7 @@ describe("oauth callback", () => {
     const payload = decodeState(stateCookie)
 
     const forgeries = [
-      // Someone else's flow: a different state than the provider echoed.
       forgeState({ ...payload, state: "not-the-one-the-provider-echoed" }),
-      // Not a payload at all.
       JSON.stringify(payload),
       "garbage",
       ""
@@ -1257,7 +1219,6 @@ describe("oauth callback", () => {
         })
       )
       expect(response.status, JSON.stringify(forged)).toBe(302)
-      // No readable state, so the configured baseURL is the target.
       expect(response.headers.get("location"), JSON.stringify(forged)).toMatch(
         /^https:\/\/app\.example\.com\/\?error=invalidState&requestId=[a-z2-9]{32}$/
       )
@@ -1266,8 +1227,6 @@ describe("oauth callback", () => {
   })
 
   it("validates the return path from the cookie rather than trusting it", async () => {
-    // The open-redirect attempt: the cookie is the attacker's own to edit, so
-    // the redirect it carries is checked the same way a query value would be.
     const { auth } = await createTestServer(OAUTH_OPTIONS)
     const { stateCookie, state } = await startSignIn(auth)
     stubGitHub({ id: 4242, emails: verifiedEmails("ada@example.com") })
@@ -1288,9 +1247,6 @@ describe("oauth callback", () => {
   })
 
   it("refuses a state cookie at a different provider's callback, even a genuine one", async () => {
-    // Path scoping keeps a browser from sending this, but a sibling subdomain
-    // or injected script can plant a cookie at any path. The provider is in the
-    // payload and checked, so a GitHub start cannot complete a Google callback.
     const { auth, db } = await createTestServer({
       ...OAUTH_OPTIONS,
       providers: {
@@ -1415,7 +1371,6 @@ describe("oauth callback", () => {
       )
     )
 
-    // Same person, not a duplicate account.
     expect(db.users()).toHaveLength(1)
   })
 
@@ -1449,7 +1404,6 @@ describe("oauth callback", () => {
     )
 
     expect(db.users()).toHaveLength(1)
-    // Merge semantics: the code user gains a name and picture, no second account.
     expect(db.users()[0]?.name).toBe("Ada")
     expect(db.users()[0]?.image).toBe("https://img.example/a.png")
   })
@@ -1605,7 +1559,6 @@ describe("connect and disconnect", () => {
   })
 
   it("insists on the access token, like every other authenticated route", async () => {
-    // An ordinary fetch, not a navigation.
     const context = await createTestServer(OAUTH_OPTIONS)
     const refreshToken = await signInWithCode(context)
 
@@ -1643,7 +1596,6 @@ describe("connect and disconnect", () => {
     const { state } = decodeState(stateCookie)
 
     stubGitHub({ id: 4242, emails: verifiedEmails("attacker@example.com") })
-    // The victim follows the link without the session that started it.
     const callbackResponse = await context.auth.handler(
       request("GET", `/api/auth/callback/github?code=abc&state=${state}`, {
         cookies: { [STATE_COOKIE]: stateCookie }
@@ -1819,7 +1771,6 @@ describe("google", () => {
     }
   }
 
-  /** Starts the flow and returns what the callback will need. */
   async function startGoogle(
     auth: Awaited<ReturnType<typeof createTestServer>>["auth"]
   ) {
@@ -1838,8 +1789,6 @@ describe("google", () => {
     identity: Parameters<typeof stubGoogle>[0]
   ) {
     const { stateCookie, state } = await startGoogle(auth)
-    // The fake Google echoes the nonce this flow asked for, as the real one
-    // would — unless a test deliberately hands it a different one.
     stubGoogle({ nonce: decodeState(stateCookie).nonce, ...identity })
     return auth.handler(
       request("GET", `/api/auth/callback/google?code=abc&state=${state}`, {
@@ -1930,8 +1879,6 @@ describe("google", () => {
   })
 
   it("treats a provider address the book's rules refuse as no address at all", async () => {
-    // A first sign-in needs a verified address to become an account; one that
-    // fails the rules is dropped, so this is refused the same way.
     const { auth, db } = await createTestServer(GOOGLE_OPTIONS)
 
     const response = await callback(auth, {
@@ -1949,16 +1896,12 @@ describe("google", () => {
   it("refuses an ID token that does not verify — wrong key, audience, issuer, expiry, or shape", async () => {
     const { auth, db } = await createTestServer(GOOGLE_OPTIONS)
 
-    // Each would have sailed through a decode-only check, and each is a
-    // token Google did not issue to this client for use right now.
     for (const token of [
       { wrongKey: true },
       { audience: "someone-elses-client-id" },
       { issuer: "https://accounts.evil.example" },
       { expiresIn: -60 },
       { malformed: true },
-      // Correctly signed but incomplete: jose only validates an exp it finds,
-      // so without requiredClaims a token with none would live forever.
       { omit: ["exp"] },
       { omit: ["iat"] },
       { omit: ["sub"] }
@@ -2114,10 +2057,7 @@ describe("google", () => {
   })
 
   it("reports an unreachable key set as the provider being down", async () => {
-    // jose caches Google's keys at module level, so once any test in this file
-    // has verified a token the endpoint is never consulted again — which is the
-    // point in production. A fresh module instance is the only way to reach the
-    // first-fetch failure path.
+    // jose caches JWKS per module instance.
     vi.resetModules()
     const { google } = await import("../../src/oauth/providers/google")
     stubGoogle({ sub: "g-1", status: { jwks: 503 } })

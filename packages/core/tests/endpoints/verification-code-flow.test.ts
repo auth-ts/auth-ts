@@ -32,7 +32,6 @@ const verify = (
 ) =>
   auth.handler(request("POST", "/api/auth/sign-in/code", { ...options, body }))
 
-/** Starts an attempt without cookies. */
 async function startAttempt(server: TestServer, emailAddress: string) {
   const response = await send(server.auth, { emailAddress }, BEARER)
   const { signInSessionToken } = (await response.json()) as {
@@ -73,7 +72,6 @@ describe("verification code sign-in over HTTP", () => {
       readSetCookies(verifyResponse).get(SIGN_IN_COOKIE)?.attributes
     ).toContain("Max-Age=0")
 
-    // The access token crosses in the body; the refresh token never does.
     const cookie = readRefreshCookie(verifyResponse)
     expect(cookie?.attributes).toContain("HttpOnly")
     expect(JSON.stringify(body)).not.toContain(cookie?.value ?? "impossible")
@@ -325,8 +323,6 @@ describe("verification code sign-in over HTTP", () => {
       code: string
       message: string
     }
-    // `name` + `message` make the body a complete structural `Error`, so a raw
-    // fetch caller can throw it into anything typed `Error` without wrapping.
     expect(body.name).toBe("AuthError")
     expect(body.code).toBe("incorrectCode")
     expect(body.message.length).toBeGreaterThan(0)
@@ -976,7 +972,6 @@ describe("what a session records about proving identity", () => {
 
     expect(db.sessions()[0]?.amr).toEqual(["otp"])
 
-    // And it reaches the token, which is the thing a policy reads.
     const { token } = (await verified.json()) as { token: string }
     expect((await auth.verifyToken(token))?.amr).toEqual(["otp"])
   })
@@ -1127,8 +1122,6 @@ describe("token and user endpoints", () => {
     expect(
       required(refreshEntryOf(cleared), "cleared cookie").attributes
     ).toContain("Max-Age=0")
-    // The hint goes with it, or the next page load asks a question it already
-    // knows the answer to.
     expect(
       required(cleared.get("auth-ts.hint.5"), "cleared hint").attributes
     ).toContain("Max-Age=0")
@@ -1246,7 +1239,6 @@ describe("POST /token", () => {
       })
     )
 
-    // 200, not 401: nobody signed in is the answer to this question.
     expect(response.status).toBe(200)
     expect(await response.json()).toBeNull()
     expect(response.headers.getSetCookie()).toEqual([])
@@ -1291,8 +1283,6 @@ describe("POST /token", () => {
     }
     const before = required(db.sessions()[0], "session")
 
-    // Last used over an hour ago, so the slide is due. The columns carry whole
-    // milliseconds, so a read in the same tick would prove nothing either.
     await db.update({
       table: "sessions",
       where: {},
@@ -1340,7 +1330,12 @@ describe("POST /token", () => {
 
     expect(response.status).toBe(200)
     expect(await response.json()).toBeNull()
-    expect(response.headers.getSetCookie()).toEqual([])
+    expect(
+      [...readSetCookies(response)].map(([name, { attributes }]) => [
+        name,
+        attributes.includes("Max-Age=0")
+      ])
+    ).toEqual([[Object.keys(cookies)[0], true]])
     expect(db.sessions()).toHaveLength(0)
   })
 })
@@ -1389,8 +1384,6 @@ describe("where a token comes from", () => {
       expect.any(String)
     )
 
-    // No endpoint hands a token back on the side any more, so there is no
-    // second answer to "where did this token come from".
     const read = await context.auth.handler(
       request("POST", "/api/auth/user", { cookies, body: { name: "Ada" } })
     )
@@ -1408,8 +1401,6 @@ describe("where a token comes from", () => {
       })
     )
 
-    // A cookie on the request buys nothing: self-healing here would mean every
-    // endpoint could slide a session and sign a token.
     expect(response.status).toBe(401)
   })
 
@@ -1446,7 +1437,6 @@ describe("where a token comes from", () => {
 
   it("touches the session on /token and on nothing else", async () => {
     const { context, cookies, token } = await signedIn()
-    // Last used over an hour ago, so the slide on /token is due.
     await context.db.update({
       table: "sessions",
       where: {},

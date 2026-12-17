@@ -9,8 +9,6 @@ import {
 const METHODS = join(__dirname, "../../src/client/methods")
 const ENDPOINTS = join(__dirname, "../../src/endpoints")
 
-// The routes with no client method, and why. Another cannot join this list by
-// accident: the test names them, so removing a client method fails.
 const SERVER_ONLY = {
   callbackProvider: "a top-level browser navigation, not a fetch",
   getJwks: "read by third-party verifiers, never by this client",

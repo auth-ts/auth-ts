@@ -44,8 +44,6 @@ describe("randomCode", () => {
   })
 
   it("reaches every symbol without obvious bias", () => {
-    // Masking a byte to the alphabet's width and rejecting the overflow keeps
-    // every symbol equally likely; a modulo would favour the first few.
     for (const alphabet of ["alphanumeric", "numeric"] as const) {
       const symbols = CODE_ALPHABETS[alphabet]
       const seen = new Map<string, number>()

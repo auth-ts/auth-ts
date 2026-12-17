@@ -50,7 +50,6 @@ const events = (server: TestServer, message: string) =>
 const originWarnings = (server: TestServer) =>
   server.logCalls.filter((call) => call.message.startsWith("passkey origin"))
 
-/** Starts an action; returns its passkey challenge. */
 async function start(
   server: TestServer,
   token: string,
@@ -101,7 +100,6 @@ async function registerPasskey(
   return (await named.json()) as Passkey
 }
 
-/** A verified registration holding a credential. */
 async function prepareRegistration(
   server: TestServer,
   token: string,
@@ -155,7 +153,6 @@ const setPasskeyName = (
     body: { passkeyRegistrationSessionToken: registration, passkeyName }
   })
 
-/** Opens once `count` callers wait. */
 function barrier(count: number) {
   let waiting = 0
   let release = () => {}
@@ -169,7 +166,6 @@ function barrier(count: number) {
   }
 }
 
-/** A signed-in user holding one registered passkey. */
 async function userWithPasskey(emailAddress = "ada@example.com") {
   const server = await createTestServer()
   const signedIn = await signInWithCode(server, emailAddress)

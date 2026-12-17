@@ -10,8 +10,6 @@ import type {
   AuthUser
 } from "./auth-database"
 
-// Input types only, so the docs render them from source.
-
 /** What `sendCode` is told about the code to deliver. */
 export interface SendCodeContext {
   /** The code in plain text. Deliver it; never store it. */

@@ -4,7 +4,6 @@ import { defineAuthDatabase } from "../../src/core/auth-database"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
 import { authDatabaseChecks, rateLimitDatabaseChecks } from "../../src/testing"
 
-/** Which checks a store fails, in the order they run. */
 async function failures(db: AuthDatabase) {
   const failed: string[] = []
   for (const check of authDatabaseChecks) {
@@ -13,14 +12,11 @@ async function failures(db: AuthDatabase) {
   return failed
 }
 
-/** The reference implementation, with one part of the contract broken. */
 function broken(patch: Partial<AuthDatabase>): AuthDatabase {
   return { ...createMemoryDatabase(), ...patch }
 }
 
 describe("authDatabaseChecks", () => {
-  // The reference implementation has to pass the checks it ships beside, or
-  // they are measuring something other than the contract.
   for (const check of [...authDatabaseChecks, ...rateLimitDatabaseChecks]) {
     it(`passes: ${check.name}`, () => check.run(createMemoryDatabase()))
   }

@@ -3,55 +3,40 @@ import type { ProviderCredentials } from "../../core/auth-options"
 /**
  * What a provider handed over with the grant, in plaintext.
  *
- * Stored encrypted on `identities`, and nothing returns them to a browser
- * except the short-lived access token, deliberately.
- * Every field is optional because providers differ wildly in what they issue —
- * GitHub's classic tokens never expire and carry no refresh token, Google
- * returns a refresh token only when the flow asked for offline access.
+ * Stored encrypted on `identities`. Every field is optional because providers
+ * differ in what they issue.
  */
 export interface ProviderTokens {
   accessToken?: string
   accessTokenExpiresAt?: Date
   refreshToken?: string
   refreshTokenExpiresAt?: Date
-  /** Space-delimited, as granted — which is not always what was requested. */
+  /** Space-delimited, as granted, which may differ from what was requested. */
   scope?: string
 }
 
 /** The identity a provider vouches for, after its verification rules are applied. */
 export interface ProviderIdentity {
   /**
-   * The provider's stable id for this account — GitHub's numeric id, Google's `sub`.
-   *
-   * Stable is the operative word: people change their email at the provider, and
-   * matching on email would quietly create a second account for the same person.
+   * The provider's stable id for this account, such as GitHub's numeric id or
+   * Google's `sub`. Accounts match on this, never on email.
    */
   providerUserId: string
   /**
-   * What this provider calls the account, for a person reading a list of links.
-   *
-   * Whatever that provider actually gives that someone recognises: a GitHub
-   * handle, a Google address. Not an identifier — nothing matches on it — so a
-   * provider that offers nothing recognisable may leave it out.
+   * What this provider calls the account, such as a GitHub handle or a Google
+   * address. For display only; nothing matches on it.
    */
   label?: string
   /**
    * A **verified** email address, or `undefined` if the provider has none.
-   *
-   * Providers return unverified addresses too. Accepting one is a full account
-   * takeover: sign up at the provider with someone else's email, never confirm
-   * it, and inherit their account here. Each provider's rule for "verified" is
-   * enforced in its own module.
+   * Accepting an unverified one would allow account takeover.
    */
   emailAddress?: string
   name?: string
   image?: string
   /**
-   * The grant itself, when the provider issued one worth keeping.
-   *
-   * Present on every exchange; what it contains depends on what was asked for.
-   * Stored so the application can keep calling that provider's API on
-   * the user's behalf — see `getProviderToken`.
+   * The grant, kept so the application can call the provider's API on the
+   * user's behalf through `getProviderToken`.
    */
   tokens?: ProviderTokens
 }
@@ -61,16 +46,9 @@ export interface AuthorizeURLInput {
   credentials: ProviderCredentials
   redirectURI: string
   state: string
-  /**
-   * The PKCE S256 challenge. Every provider sends it as `code_challenge` with
-   * `code_challenge_method=S256`; the verifier it was derived from arrives in
-   * {@link ExchangeCodeInput.codeVerifier} and never touches the browser.
-   */
+  /** The PKCE S256 challenge, sent as `code_challenge`. */
   codeChallenge: string
-  /**
-   * The OIDC nonce. Providers that return an ID token send it as `nonce` and
-   * refuse a token that does not echo it; plain OAuth providers ignore it.
-   */
+  /** The OIDC nonce. Providers without an ID token ignore it. */
   nonce: string
 }
 
@@ -79,7 +57,7 @@ export interface RefreshAccessTokenInput {
   credentials: ProviderCredentials
   /** The stored refresh token, already decrypted. */
   refreshToken: string
-  /** Deadline for the call, owned by the endpoint that asked for the refresh. */
+  /** Deadline for the call. Pass it to `fetch`. */
   signal: AbortSignal
 }
 
@@ -92,21 +70,11 @@ export interface ExchangeCodeInput {
   codeVerifier: string
   /** The nonce the authorize request carried, for providers that verify an ID token. */
   nonce: string
-  /**
-   * Deadline for the whole exchange, owned by the callback endpoint. Every
-   * network call a provider makes must pass it to `fetch`, so a stalled provider
-   * cannot hold the callback request open indefinitely.
-   */
+  /** Deadline for the whole exchange. Every `fetch` the provider makes must pass it. */
   signal: AbortSignal
 }
 
-/**
- * One OAuth provider.
- *
- * Deliberately small: the endpoints are generic over `:provider`, so adding a
- * provider is a new module plus a registry entry — never a new route, and never
- * a change to the callback flow.
- */
+/** One OAuth provider. */
 export interface OAuthProvider {
   /** Provider id as it appears in the URL, e.g. `"github"`. */
   id: string
@@ -115,14 +83,11 @@ export interface OAuthProvider {
   /** Trades the authorization code for whatever the identity lookup needs. */
   exchangeCode(input: ExchangeCodeInput): Promise<ProviderIdentity>
   /**
-   * Trades a stored refresh token for a fresh access token. Optional.
-   *
-   * Left out by providers whose access tokens do not expire, where there is
-   * nothing to refresh and the stored token is used until the user revokes it.
+   * Trades a stored refresh token for a fresh access token. Omit it when the
+   * provider's access tokens do not expire.
    *
    * @throws {AuthApiError} `providerReconnectRequired` when the provider says
-   * the grant is gone — revoked, expired, or superseded. The caller clears the
-   * stored tokens on that, so the account stops claiming a grant it lost.
+   * the grant is gone. The caller then clears the stored tokens.
    */
   refreshAccessToken?(input: RefreshAccessTokenInput): Promise<ProviderTokens>
 }

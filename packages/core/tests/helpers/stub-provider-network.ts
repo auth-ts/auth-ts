@@ -1,35 +1,27 @@
 import { exportJWK, generateKeyPair, SignJWT } from "jose"
 import { vi } from "vitest"
 
-/** What the fake GitHub should answer with. */
 export interface StubGitHubIdentity {
   id: number
   name?: string
   login?: string
   avatarURL?: string
   emails?: Array<{ email: string; primary: boolean; verified: boolean }>
-  /** Omit the token to simulate a rejected code exchange. */
   token?: string | null
-  /** Extra fields the token endpoint returns beside `access_token`. */
   grant?: {
     refresh_token?: string
     expires_in?: number
     refresh_token_expires_in?: number
     scope?: string
   }
-  /**
-   * What the token endpoint answers a `grant_type=refresh_token` call with.
-   * Defaults to the same body a code exchange gets.
-   */
   refreshed?: {
     access_token?: string
     refresh_token?: string
     expires_in?: number
     scope?: string
+    error?: string
   }
-  /** HTTP statuses to answer with instead of 200, per endpoint. */
   status?: { token?: number; profile?: number; emails?: number }
-  /** Extra response headers, per endpoint — GitHub signals rate limits this way. */
   headers?: {
     token?: Record<string, string>
     profile?: Record<string, string>
@@ -37,13 +29,6 @@ export interface StubGitHubIdentity {
   }
 }
 
-/**
- * Replaces `fetch` with a fake GitHub.
- *
- * The provider modules are the security boundary for verified email, so tests
- * drive the real module and only fake the network underneath it — a stubbed
- * provider would test nothing.
- */
 export function stubGitHub(identity: StubGitHubIdentity) {
   return vi
     .spyOn(globalThis, "fetch")
@@ -104,7 +89,6 @@ export function stubGitHub(identity: StubGitHubIdentity) {
     })
 }
 
-/** What the fake Google should answer with. */
 export interface StubGoogleIdentity {
   sub: string
   email?: string
@@ -112,39 +96,24 @@ export interface StubGoogleIdentity {
   hd?: string
   name?: string
   picture?: string
-  /** Overrides for the ID token, to forge one that must be refused. */
   token?: {
     issuer?: string
     audience?: string
-    /** Seconds from now; negative for an already-expired token. */
     expiresIn?: number
-    /** Sign with a key Google's JWKS does not publish. */
     wrongKey?: boolean
-    /** Hand back something that is not a JWT at all. */
     malformed?: boolean
-    /** Leave these claims out, for tokens that are signed but incomplete. */
     omit?: ReadonlyArray<"exp" | "iat" | "sub">
   }
-  /** HTTP statuses to answer with instead of 200, per endpoint. */
   status?: { token?: number; jwks?: number }
-  /**
-   * The `nonce` claim to put in the ID token. Full-flow tests copy it out of
-   * the state cookie so the token matches; a test can also set a wrong one.
-   */
   nonce?: string
 }
 
 const GOOGLE_KID = "test-google-kid"
 
-/** One signing key per test process, so jose's JWKS cache never sees two. */
+// jose caches the JWKS across tests.
 const googleSigningKeys = generateKeyPair("RS256", { extractable: true })
 const strangerKeys = generateKeyPair("RS256", { extractable: true })
 
-/**
- * Replaces `fetch` with a fake Google: the token endpoint mints a real RS256
- * ID token, and the JWKS endpoint publishes the key that signed it. That is
- * what lets the real provider module run its real verification in tests.
- */
 export function stubGoogle(identity: StubGoogleIdentity) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url =

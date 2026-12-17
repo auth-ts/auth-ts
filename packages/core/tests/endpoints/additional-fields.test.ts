@@ -87,7 +87,6 @@ describe("additionalFields on sign-up", () => {
     })
     expect(rejected.status).toBe(400)
 
-    // Same code, fixed body: the code must still be there to consume.
     const retried = await context.auth.handler(
       request("POST", "/api/auth/sign-in/code", {
         body: {
@@ -215,7 +214,6 @@ describe("additionalFields on update", () => {
   })
 
   it("answers 400 for a body that changes nothing, without touching the database", async () => {
-    // Most query builders refuse an empty SET.
     const context = await createTestServer(options)
     const signInResponse = await verifyWith(context, "ada@example.com")
     const { token } = (await signInResponse.json()) as { token: string }
@@ -231,8 +229,6 @@ describe("additionalFields on update", () => {
         "invalidField"
       )
     }
-    // The token authenticates, so nothing is written at all — not the session,
-    // and certainly not the user.
     expect(
       update.mock.calls.filter(([input]) => input.table === "users")
     ).toHaveLength(0)

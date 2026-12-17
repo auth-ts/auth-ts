@@ -7,7 +7,7 @@ import type { Logger, LogLevel } from "../lib/logger"
 import type { Duration } from "../lib/parse-duration"
 import { parseDuration } from "../lib/parse-duration"
 import { verifyUserPasswordStrength } from "../password/password"
-import { normalizeBasePath } from "../shared/base-path"
+import { joinBasePath, normalizeBasePath } from "../shared/base-path"
 import type {
   AdditionalFieldsSchema,
   AuthDatabase,
@@ -32,17 +32,7 @@ import type {
   VerificationCodeOptions
 } from "./auth-options"
 
-/**
- * The configuration the server runs on: {@link AuthOptions} after
- * defaults, environment lookups, and validation.
- *
- * Options are what you pass; this is what resolving them produces. The
- * difference is the point of having two types: every optional field here is
- * optional because it is genuinely absent from the deployment — no
- * `baseURL` — never because a default has not been applied yet. Exposed as
- * `auth.config`, and carried on the internals as `config`, so nothing
- * downstream of construction ever re-derives a default or re-checks a value.
- */
+/** {@link AuthOptions} after defaults, environment lookups and validation. Exposed as `auth.config`. */
 export interface AuthConfig {
   db: AuthDatabase
   generateId?: (table: AuthTable) => string | Promise<string>
@@ -63,7 +53,7 @@ export interface AuthConfig {
   cookie: {
     name: string
     path: string
-    /** Set only for a cross-subdomain deployment; see {@link CookieOptions.hintDomain}. */
+    /** Set only for cross-subdomain deployments. */
     hintDomain?: string
     stateName: string
   }
@@ -87,14 +77,7 @@ export interface AuthConfig {
   waitUntil?: (promise: Promise<unknown>) => void
 }
 
-/**
- * Field names core owns, which therefore cannot be declared as additional fields.
- *
- * `name` and `image` are included because `POST /user` takes a flat body: if
- * an additional field shared one of those names, the two would collide silently.
- * `locale` is deliberately *not* reserved — core stores no locale, so declaring
- * one as an additional field is exactly how you persist a preference.
- */
+// `POST /user` is flat, so these collide.
 const RESERVED_USER_FIELDS = [
   "id",
   "emailAddress",
@@ -202,21 +185,11 @@ function resolveHash(options: HashOptions = {}): AuthConfig["hash"] {
 export const MISSING_SECRET =
   "Missing AUTH_SECRET. Provider tokens are stored encrypted with it. Set secret or the AUTH_SECRET environment variable; `npx @auth-ts/cli keygen` prints one."
 
-/** Reads an environment variable without assuming a Node-style global exists. */
 function readEnvironmentVariable(name: string) {
   if (typeof process === "undefined") return undefined
   return process.env?.[name]
 }
 
-/**
- * Validates a duration option, returning it unchanged.
- *
- * `parseDuration` accepts a leading `-`, which is right for a general parser but
- * never right here: a negative TTL issues sessions and tokens that expired
- * before they were handed out, and a negative rate-limit window puts the window
- * start in the future. Both fail at runtime rather than at startup, which is
- * the trade this function exists to reverse.
- */
 function requireDuration(value: Duration, optionName: string) {
   let milliseconds: number
   try {
@@ -234,16 +207,6 @@ function requireDuration(value: Duration, optionName: string) {
   return value
 }
 
-/**
- * Validates a lifetime — a duration something must stay valid for.
- *
- * Stricter than {@link requireDuration}: zero is never a setting here, only a
- * mistake, and the bound is a whole second rather than zero because that is the
- * precision these lifetimes actually get. A token's `exp` and a cookie's
- * `Max-Age` are whole seconds, rounded down, so anything under one second
- * mints a token with `exp === iat` or a cookie the browser deletes on arrival —
- * and nothing fails until the first request with it.
- */
 function requireLifetime(value: Duration, optionName: string) {
   requireDuration(value, optionName)
 
@@ -256,21 +219,9 @@ function requireLifetime(value: Duration, optionName: string) {
   return value
 }
 
-/** Claims `signToken` owns outright; a configured default for one is a misconfiguration. */
 const SERVER_OWNED_CLAIMS = ["sub", "iat", "exp"] as const
 
-/**
- * Refuses claims that `signToken` owns.
- *
- * Configured claims sit under the caller's, but `sub`, `iat`, and `exp` are
- * not the caller's either — they are set by the signer from `userId`, the
- * clock, and `ttl`. A configured `sub` in particular would become the subject
- * of every token minted without a `userId`, which is a service token that
- * quietly claims to be a user.
- *
- * Exported because a `jwt.claims` function cannot be inspected at construction,
- * so the same rule has to be applied to whatever it returns.
- */
+/** Refuses `sub`, `iat` and `exp` in claims. */
 export function requireOwnedClaimsAbsent(claims: Record<string, unknown>) {
   for (const owned of SERVER_OWNED_CLAIMS) {
     if (owned in claims) {
@@ -282,7 +233,6 @@ export function requireOwnedClaimsAbsent(claims: Record<string, unknown>) {
   return claims
 }
 
-/** Applies the default claims, checking the object form while it can. */
 function requireClaims(claims: JwtClaims | undefined): JwtClaims {
   if (claims === undefined) return { role: "authenticated" }
 
@@ -344,15 +294,6 @@ function requirePasskey(
   return { relyingPartyId }
 }
 
-/**
- * Refuses a provider whose credentials are missing or empty.
- *
- * The documented way to configure one is `process.env.GITHUB_CLIENT_ID as
- * string`, and an unset variable makes that `undefined` without a word from
- * the type checker. Left alone it becomes `client_id=undefined` in the
- * authorize URL — a round-trip to the provider and an error page there,
- * nowhere near the `.env` line that caused it.
- */
 function requireProviders(providers: ProvidersOptions) {
   for (const [name, credentials] of Object.entries(providers) as Array<
     [string, ProviderCredentials | undefined]
@@ -375,17 +316,6 @@ function requireProviders(providers: ProvidersOptions) {
   return providers
 }
 
-/**
- * Merges rate-limit overrides over the defaults and validates the result.
- *
- * Two things a plain spread gets wrong. An explicit `undefined` — easy to
- * produce from `{ sends: process.env.X ? ... : undefined }` — would
- * overwrite the default with nothing, and the limiter would then read
- * `.capacity` off `undefined` on the first request. And the durations inside each bucket
- * would skip the validation every other duration option receives, so a typo
- * like `"10 minutes"` would be accepted here and explode at request time,
- * which is exactly what this function exists to prevent.
- */
 function resolveRateLimit(
   overrides: RateLimitOptions | undefined
 ): AuthConfig["rateLimit"] {
@@ -412,9 +342,7 @@ function resolveRateLimit(
       )
     }
     requireDuration(bucket.refill, `rateLimit.${name}.refill`)
-    // A refill that takes no time keeps the bucket full, so the limit never
-    // fires — silently. Below a millisecond rounds to the same thing once it
-    // is added to a `Date`, so the bound is one millisecond, not zero.
+    // Sub-millisecond rounds to zero on a Date.
     if (parseDuration(bucket.refill) < 1) {
       throw new AuthConfigError(
         `rateLimit.${name}.refill must be a positive duration. ${JSON.stringify(bucket.refill)} refills the bucket the moment a token is taken, so the limit would never fire.`
@@ -425,16 +353,7 @@ function resolveRateLimit(
   return { ...merged, storage, ...(customStorage ? { customStorage } : {}) }
 }
 
-/**
- * Applies defaults, reads the signing key from the environment, and validates.
- *
- * Synchronous and free of input/output, so constructing a server is cheap enough
- * to memoize per tenant. Everything that can be wrong with a configuration is
- * rejected here rather than on the first request, with the offending option
- * named in the message.
- *
- * @throws {AuthConfigError} On any invalid or incomplete configuration.
- */
+/** Applies defaults and validates; throws on misconfiguration. */
 export function resolveAuthConfig(options: AuthOptions): AuthConfig {
   const basePath = normalizeBasePath(options.basePath ?? "/api/auth")
   const providers = requireProviders(options.providers ?? {})
@@ -506,7 +425,9 @@ export function resolveAuthConfig(options: AuthOptions): AuthConfig {
     },
     ...(options.jwks ? { jwks: requireJwks(options.jwks) } : {}),
     basePath,
-    ...(baseURL ? { baseURL, issuer: `${baseURL}${basePath}` } : {}),
+    ...(baseURL
+      ? { baseURL, issuer: `${baseURL}${joinBasePath(basePath, "")}` }
+      : {}),
     trustedProxyHeaders: options.trustedProxyHeaders ?? false,
     session: {
       ttl: requireLifetime(options.session?.ttl ?? "10d", "session.ttl"),
@@ -542,14 +463,6 @@ export function resolveAuthConfig(options: AuthOptions): AuthConfig {
   }
 }
 
-/**
- * Checks that `jwks.json`, when given, is a key set and not the path to one.
- *
- * Served verbatim, so only the shape is checked: an object with a `keys` array.
- * The natural slip is passing the file's text, or its path, rather than the
- * parsed document, and a verifier would report that as "no key matched" a long
- * way from the mistake.
- */
 function requireJwks(jwks: JwksOptions): JwksOptions {
   const { json } = jwks
   if (json === undefined) return jwks

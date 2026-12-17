@@ -159,9 +159,6 @@ describe("guests and multiUser never mix", () => {
   })
 
   it("leaves a guest nothing to switch to — a 404, not a special case", async () => {
-    // No refusal code exists for this on purpose: sign-in/guest refusing a
-    // signed-in browser means a guest can never hold parked accounts, so the
-    // switch's own target lookup already answers.
     const context = await createTestServer({ guest: true, multiUser: true })
     const { token, refreshToken } = await signInGuest(context)
 
@@ -410,17 +407,12 @@ describe("guest conversion", () => {
       user: { id: string; type: string; emailAddress: string }
     }
 
-    // Same id is the whole point: rows created as a guest stay theirs, with no migration.
     expect(body.user.id).toBe(guest.id)
     expect(context.sentNotifications).toHaveLength(0)
     expect(body.user.type).toBe("user")
     expect(body.user.emailAddress).toBe("ada@example.com")
     expect(context.db.users()).toHaveLength(1)
 
-    // The guest session is replaced, not left beside the new one. Asked of the
-    // cookie, because the guest's access token names a user who still exists
-    // and stays good until it expires — that is the revocation latency every
-    // token buys, not a session surviving.
     expect(context.db.sessions()).toHaveLength(1)
     const refused = await context.auth.handler(
       request("POST", "/api/auth/token", { cookies })
@@ -431,8 +423,6 @@ describe("guest conversion", () => {
   })
 
   it("finds the guest from the token when no cookie reaches the route", async () => {
-    // The guest to upgrade is whoever this tab thinks it is, and a client that
-    // sends its bearer says so without the cookie having to travel.
     const context = await createTestServer(guestOptions)
     const { user: guest, token } = await signInGuest(context)
 
@@ -465,8 +455,6 @@ describe("guest conversion", () => {
         body: { emailAddress: "ada@example.com" }
       })
     )
-    // The first guest's session is gone; the cookie says who this browser is
-    // now, and the stale bearer must not send the sign-in somewhere else.
     await context.db.delete({
       table: "sessions",
       where: {
@@ -520,7 +508,6 @@ describe("guest conversion", () => {
     const body = (await verifyResponse.json()) as { user: { id: string } }
 
     expect(body.user.id).toBe(existing.id)
-    // Somebody else's account was signed into, so its owner is told.
     expect(context.sentNotifications[0]?.emailAddress).toBe("ada@example.com")
 
     const guestRow = await selectRow(context.db, "users", {
@@ -529,8 +516,6 @@ describe("guest conversion", () => {
     expect(guestRow?.primaryUserId).toBe(existing.id)
     expect(guestRow?.type).toBe("guest")
 
-    // The anonymous session does not outlive the merge: its refresh token is
-    // dead, so nothing can keep acting as the guest from this browser.
     expect(context.db.sessions()).toHaveLength(1)
     expect(context.db.sessions()[0]?.userId).toBe(existing.id)
     const refused = await context.auth.handler(

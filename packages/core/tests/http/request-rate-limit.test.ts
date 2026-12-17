@@ -107,6 +107,7 @@ describe.each(["memory", "database"] as const)(
       expect((await send("203.0.113.7")).status).toBe(200)
       expect((await send("203.0.113.7")).status).toBe(429)
       expect((await send("2001:db8::1")).status).toBe(200)
+      expect((await send("2001:db8::1")).status).toBe(429)
 
       expect(
         (await selectRows(db, "rateLimits")).map(({ key }) => key).sort()
@@ -139,40 +140,26 @@ describe.each(["memory", "database"] as const)(
       expect(await selectRows(db, "rateLimits")).toHaveLength(0)
     })
 
-    it("limits a header value that is not a well-formed address", async () => {
-      for (const value of [
-        "203.0.113.7:54321",
-        "9.9.9.9, 203.0.113.7",
-        "junk"
-      ]) {
-        const { auth, db } = await createTestServer({
-          openapi: true,
-          rateLimit: { storage, requests: { capacity: 1, refill: "1s" } }
-        })
-        const send = () =>
-          auth.handler(request("GET", "/api/auth/openapi.json", from(value)))
-
-        expect((await send()).status, value).toBe(200)
-        expect((await send()).status, value).toBe(429)
-        expect(
-          (await selectRows(db, "rateLimits")).map(({ key }) => key)
-        ).toEqual(storage === "database" ? [`request:${value}`] : [])
-      }
-    })
-
-    it("keys a long header value on its first 100 characters", async () => {
+    it("treats a header value that is not an address as missing", async () => {
       const { auth, db } = await createTestServer({
         openapi: true,
         rateLimit: { storage, requests: { capacity: 1, refill: "1s" } }
       })
-      const send = (value: string) =>
-        auth.handler(request("GET", "/api/auth/openapi.json", from(value)))
 
-      expect((await send(`${"a".repeat(100)}b`)).status).toBe(200)
-      expect((await send(`${"a".repeat(100)}c`)).status).toBe(429)
-      expect(
-        (await selectRows(db, "rateLimits")).map(({ key }) => key)
-      ).toEqual(storage === "database" ? [`request:${"a".repeat(100)}`] : [])
+      for (const value of [
+        "203.0.113.7:54321",
+        "9.9.9.9, 203.0.113.7",
+        "junk",
+        `${"a".repeat(100)}b`
+      ]) {
+        for (let count = 0; count < 3; count++) {
+          const response = await auth.handler(
+            request("GET", "/api/auth/openapi.json", from(value))
+          )
+          expect(response.status, value).toBe(200)
+        }
+      }
+      expect(await selectRows(db, "rateLimits")).toHaveLength(0)
     })
 
     it("keeps a malformed header value out of the session row", async () => {
@@ -233,3 +220,32 @@ describe.each(["memory", "database"] as const)(
     })
   }
 )
+
+describe("a missing client IP", () => {
+  it("logs one warning per process", async () => {
+    vi.resetModules()
+    const fresh = await import("../helpers/create-test-server")
+    const send = async (headers: Record<string, string>) => {
+      const server = await fresh.createTestServer({ openapi: true })
+      await server.auth.handler(
+        request("GET", "/api/auth/openapi.json", { headers })
+      )
+      await server.auth.handler(
+        request("GET", "/api/auth/openapi.json", { headers })
+      )
+
+      return server.logCalls.filter(({ level }) => level === "warn")
+    }
+
+    expect(await send({ "cf-connecting-ip": "203.0.113.7" })).toEqual([])
+    expect(await send({})).toEqual([
+      {
+        level: "warn",
+        message: "no client IP in ipAddressHeader; no per-IP limit",
+        data: expect.objectContaining({ header: "cf-connecting-ip" })
+      }
+    ])
+    expect(await send({})).toEqual([])
+    expect(await send({ "cf-connecting-ip": "junk" })).toEqual([])
+  })
+})

@@ -20,7 +20,6 @@ import { insertUser, selectRow, selectRows } from "../helpers/rows"
 const refreshTokenOf = (issued: { headers: Headers }) =>
   required(readRefreshCookie(issued), "refresh cookie").value
 
-/** The cookie header a browser holding this issued session would send back. */
 const cookieHeaderOf = (issued: { headers: Headers; user: { id: string } }) =>
   `${refreshCookie(issued.user.id, refreshTokenOf(issued))}=${refreshTokenOf(issued)}`
 
@@ -42,7 +41,6 @@ describe("issueSession", () => {
     expect(cookie?.attributes).toContain("HttpOnly")
     expect(cookie?.attributes).toContain("SameSite=Lax")
     expect(cookie?.attributes).toContain("Secure")
-    // Rooted, so a page request carries it and a loader can read the session.
     expect(cookie?.attributes).toContain("Path=/")
     expect(cookie?.attributes.toLowerCase()).not.toContain("domain")
   })
@@ -67,8 +65,6 @@ describe("issueSession", () => {
       -3
     )
     expect(hint.value).toBe(`user.${issued.user.id}`)
-    // The one cookie script may read, because it is the one that is not a
-    // credential — and useless if a page cannot see it.
     expect(hint.attributes).not.toContain("HttpOnly")
     expect(hint.attributes).toContain("Path=/")
     expect(hint.attributes.toLowerCase()).not.toContain("domain")
@@ -93,9 +89,6 @@ describe("issueSession", () => {
       )[1].attributes
     ).toContain("Domain=example.com")
 
-    // Stated or host-only. Nothing is derived from the request, so a public
-    // suffix like `vercel.app` cannot be guessed into a cookie the browser
-    // silently refuses.
     const hostOnly = await createTestInternals({})
     const issuedHostOnly = await issueSession(hostOnly.internals, {
       user: await insertUser(hostOnly.db, { emailAddress: "ada@example.com" }),
@@ -136,9 +129,6 @@ describe("issueSession", () => {
   })
 
   it("leaves a session alone when a cookie merely names its id", async () => {
-    // The id is an address, not a credential: a browser that writes another
-    // user's session id into a cookie of its own and then signs in must not
-    // get that session retired as one of "its" superseded ones.
     const { internals, db } = await createTestInternals()
     const ada = await insertUser(db, { emailAddress: "ada@example.com" })
     const grace = await insertUser(db, { emailAddress: "grace@example.com" })
@@ -198,7 +188,6 @@ describe("issueSession", () => {
       "refresh cookie"
     )
     expect(cookie.attributes).not.toContain("Secure")
-    // No Secure, so no __Host- either: the browser would refuse the pair.
     expect(name).toBe(`auth-ts.refresh.${user.id}.${issued.session.id}`)
   })
 
@@ -266,8 +255,6 @@ describe("issueSession", () => {
 
     expect(claims?.organizationIds).toEqual([`org-${user.id}`])
     expect(claims?.role).toBe("authenticated")
-    // Both halves of what the token is for, so a claim can be derived from
-    // either — the session it was minted from included.
     const session = await selectRow(db, "sessions", { userId: { eq: user.id } })
     expect(seen).toEqual([
       { userId: user.id, sessionId: required(session, "session").id }
@@ -415,9 +402,6 @@ describe("resolveSession", () => {
   })
 
   it("refuses an expired session without extending it", async () => {
-    // The row is found and touched by one statement, and an expiry already past
-    // matches nothing — so the write that records activity on a live session
-    // can never revive a dead one. Removing the row is the sweep's job.
     const { internals, db } = await createTestInternals({
       session: { ttl: "1s" }
     })
@@ -446,7 +430,6 @@ describe("resolveSession", () => {
   })
 
   it("applies a shortened session.ttl to sessions already issued", async () => {
-    // The lifetime is policy in code, not a value frozen into the row.
     const { internals, db } = await createTestInternals({
       session: { ttl: "10d" }
     })
@@ -494,7 +477,7 @@ describe("resolveSession", () => {
   })
 })
 
-describe("sliding behind waitUntil", () => {
+describe("sliding with waitUntil", () => {
   const signedIn = async () => {
     const deferred: Promise<unknown>[] = []
     const context = await createTestInternals({
@@ -518,8 +501,8 @@ describe("sliding behind waitUntil", () => {
     }
   }
 
-  it("answers from a read and hands the write to waitUntil", async () => {
-    const { internals, db, deferred, headers } = await signedIn()
+  it("slides before it answers, not behind waitUntil", async () => {
+    const { internals, db, headers } = await signedIn()
     const stale = new Date(Date.now() - 2 * 3_600_000)
     await db.update({
       table: "sessions",
@@ -532,8 +515,6 @@ describe("sliding behind waitUntil", () => {
     expect(resolved?.session.updatedAt.getTime()).toBeGreaterThan(
       stale.getTime()
     )
-    expect(deferred.length).toBeGreaterThan(0)
-    await Promise.all(deferred)
     const [after] = db.sessions()
     expect(required(after, "session").updatedAt.getTime()).toBeGreaterThan(
       stale.getTime()
@@ -563,9 +544,8 @@ describe("sliding behind waitUntil", () => {
     expect(db.sessions()).toHaveLength(0)
   })
 
-  it("routes a failed deferred write to the logger, never the answer", async () => {
-    const { internals, db, deferred, logCalls, user, headers } =
-      await signedIn()
+  it("fails rather than answer when the slide write fails", async () => {
+    const { internals, db, headers } = await signedIn()
     await db.update({
       table: "sessions",
       where: {},
@@ -573,15 +553,7 @@ describe("sliding behind waitUntil", () => {
     })
     vi.spyOn(db, "update").mockRejectedValue(new Error("connection lost"))
 
-    const resolved = await resolve(internals, headers)
-
-    expect(resolved?.user.id).toBe(user.id)
-    await Promise.all(deferred)
-    expect(
-      logCalls.some(
-        (call) => call.level === "error" && call.message.includes("slide")
-      )
-    ).toBe(true)
+    await expect(resolve(internals, headers)).rejects.toThrow("connection lost")
   })
 })
 
@@ -604,13 +576,11 @@ describe("sliding once an hour", () => {
       const row = () => required(db.sessions()[0], "session")
       const atSignIn = row().updatedAt.getTime()
 
-      // Used again within the hour: answered from the read, nothing written.
       vi.advanceTimersByTime(30 * 60_000)
       expect(await resolve(internals, headers)).not.toBeNull()
       expect(sessionWrites()).toHaveLength(0)
       expect(row().updatedAt.getTime()).toBe(atSignIn)
 
-      // An hour on, the use is recorded, and the lifetime counts from it.
       vi.advanceTimersByTime(31 * 60_000)
       expect(await resolve(internals, headers)).not.toBeNull()
       expect(sessionWrites()).toHaveLength(1)
@@ -674,8 +644,6 @@ describe("resolveCallerSession", () => {
   })
 
   it("falls back to the cookie when the token names a session that is gone", async () => {
-    // The bearer outlives the row it names by up to `jwt.ttl`, so a browser
-    // that signed in again elsewhere must not be told it has no session.
     const { internals, db, token, cookie } = await signedIn()
     const other = await insertUser(db, { emailAddress: "grace@example.com" })
     const reissued = await issueSession(internals, {

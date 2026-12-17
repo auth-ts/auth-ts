@@ -25,17 +25,7 @@ Everything printed goes to stdout and everything said goes to stderr, so the
 values pipe cleanly on their own.
 `
 
-/**
- * Colour, only where someone is looking at it.
- *
- * Each stream is styled on its own: piping the values into a file must not put
- * escape codes in it, and that stays true while the questions on stderr are
- * still going to a terminal. `NO_COLOR` turns the lot off.
- *
- * Only the sixteen basic colours, which a terminal remaps to its own theme, so
- * this reads on a light background and a dark one without asking which it is —
- * there is no portable way to ask, and a fixed hex would be wrong half the time.
- */
+// Basic colours, which terminals remap per theme.
 function styler(stream: { isTTY?: boolean }) {
   const plain = !stream.isTTY || process.env.NO_COLOR
   const paint = (code: number, reset = 39) =>
@@ -46,10 +36,7 @@ function styler(stream: { isTTY?: boolean }) {
   return {
     name: paint(36),
     key: paint(35),
-    // Never 37: white is one of the two colours a terminal cannot remap safely,
-    // so on a light background it is white on white. Values are left at the
-    // default foreground, which is readable against whatever is behind it by
-    // definition — and they are the part you read, so they should be plainest.
+    // Never 37: white vanishes on light backgrounds.
     value: (value: string) => value,
     punctuation: paint(90),
     path: paint(36),
@@ -65,10 +52,7 @@ type Style = ReturnType<typeof styler>
 const out = styler(process.stdout)
 const say = styler(process.stderr)
 
-/**
- * JSON, coloured the way an editor would: keys apart from values, punctuation
- * receding. One pass, so a brace inside a string cannot be mistaken for syntax.
- */
+// One pass, so string braces stay text.
 function highlightJson(json: string, style: Style) {
   return json.replace(
     /("(?:[^"\\]|\\.)*")(\s*:)|("(?:[^"\\]|\\.)*")|([[\]{},])/g,
@@ -83,12 +67,7 @@ function highlightJson(json: string, style: Style) {
 
 const ALGORITHMS: readonly JwtAlgorithm[] = ["ES256", "RS256", "EdDSA"]
 
-/**
- * A PEM as a double-quoted `.env` value.
- *
- * The line breaks become literal `\n`: dotenv, Bun, and Vite all expand those
- * inside double quotes, and a multi-line value would break most other loaders.
- */
+// Multi-line values break most env loaders.
 function quoteForEnv(pem: string) {
   return `"${pem.trimEnd().replace(/\n/g, "\\n")}"`
 }
@@ -149,8 +128,7 @@ async function confirm(question: string) {
   })
   try {
     const choices = `${say.punctuation("[")}${say.yes("y")}${say.punctuation("/")}${say.no("N")}${say.punctuation("]")}`
-    // End of input — a Ctrl-D at the question — is an answer of no, not a
-    // crash on the way out.
+    // Ctrl-D answers no instead of crashing.
     const answer = await prompt
       .question(`${question} ${choices} `)
       .catch(() => "")
@@ -169,7 +147,6 @@ async function runKeygen(args: string[]) {
 
   console.log(variable("JWT_PRIVATE_KEY", quoteForEnv(privateKeyPem)))
   console.log(variable("AUTH_SECRET", secret))
-  // Not a variable like the others — a file, shown as one.
   console.log(
     `${out.name("jwks.json")}\n${highlightJson(JSON.stringify(jwks, null, 2), out)}`
   )
@@ -186,8 +163,7 @@ async function runKeygen(args: string[]) {
     ))
   if (!write) return
 
-  // Appending is the quiet path. A name already in the file is a live key, so
-  // replacing it is asked about, and never by a flag.
+  // Replacing a live key always asks.
   const alreadySet = await existingEnvNames(
     options.envPath,
     Object.keys(values)
@@ -203,9 +179,7 @@ async function runKeygen(args: string[]) {
 
   await writeEnvFile(options.envPath, values, replace)
 
-  // The key set belongs to the key. If the env file kept a private key that is
-  // not this one, writing this key set over the old one would publish a
-  // verifier for tokens the server is not signing.
+  // The kept key needs its own jwks.json.
   const keptKey =
     alreadySet.includes("JWT_PRIVATE_KEY") &&
     !replace.includes("JWT_PRIVATE_KEY")

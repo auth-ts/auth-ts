@@ -88,7 +88,7 @@ export async function cancelSignIn(
   delete internals.flowTokens.signInSessionToken
 }
 
-/** `POST /sign-in/code`; the token it returns is stored for every call after. */
+/** `POST /sign-in/code`; stores the token it returns. */
 export async function signInWithCode(
   internals: AuthClientInternals,
   input: SignInWithCodeInput
@@ -212,24 +212,36 @@ export async function startPasskeySignIn(
   internals: AuthClientInternals
 ): Promise<void> {
   const createdAt = Date.now()
-  const attempt = await internals.fetchJson<PasskeySignInAttempt>({
+  const start = internals.fetchJson<PasskeySignInAttempt>({
     method: "POST",
     path: "/sign-in/passkey/start"
   })
-  internals.passkeySignIn = { ...attempt, createdAt }
+  internals.passkeySignInStart = start
+  try {
+    const attempt = await start
+    if (internals.passkeySignInStart === start)
+      internals.passkeySignIn = { ...attempt, createdAt }
+  } finally {
+    if (internals.passkeySignInStart === start)
+      delete internals.passkeySignInStart
+  }
 }
 
 /** `POST /sign-in/passkey/cancel`, and aborts the prompt. */
 export async function cancelPasskeySignIn(
   internals: AuthClientInternals
 ): Promise<void> {
-  const passkeySigninAttemptId = internals.passkeySignIn?.passkeySigninAttemptId
+  const held = internals.passkeySignIn
+  const start = internals.passkeySignInStart
   delete internals.passkeySignIn
+  delete internals.passkeySignInStart
+  internals.passkeySignInCall?.abort()
   internals.webauthnRequest?.abort()
+  const attempt = (await start?.catch(() => undefined)) ?? held
   await internals.fetchJson({
     method: "POST",
     path: "/sign-in/passkey/cancel",
-    body: { passkeySigninAttemptId }
+    body: { passkeySigninAttemptId: attempt?.passkeySigninAttemptId }
   })
 }
 
@@ -238,6 +250,9 @@ export async function signInWithPasskey(
   internals: AuthClientInternals,
   input: SignInWithPasskeyInput = {}
 ): Promise<SignInResult> {
+  internals.passkeySignInCall?.abort()
+  const call = new AbortController()
+  internals.passkeySignInCall = call
   if (
     !internals.passkeySignIn ||
     Date.now() >= internals.passkeySignIn.createdAt + PASSKEY_SIGN_IN_REFRESH
@@ -245,7 +260,9 @@ export async function signInWithPasskey(
     await startPasskeySignIn(internals)
   }
   const attempt = internals.passkeySignIn
-  if (!attempt) throw new Error("The passkey sign-in was cancelled.")
+  if (call.signal.aborted || !attempt) {
+    throw call.signal.reason ?? new Error("The passkey sign-in was cancelled.")
+  }
 
   const assertion = await runWebauthn(
     internals,
@@ -289,13 +306,12 @@ export interface SignInAsGuestInput {
   additionalFields?: Record<string, string | number | boolean>
 }
 
-/** `POST /sign-in/guest`; the token it returns is stored for every call after. */
+/** `POST /sign-in/guest`; stores the token it returns. */
 export async function signInAsGuest(
   internals: AuthClientInternals,
   input: SignInAsGuestInput = {}
 ): Promise<SignInResult> {
-  if (internals.sessionStore && (await internals.sessionStore.read()).active)
-    await internals.requireToken()
+  await refreshActiveToken(internals)
   return completeSignIn(internals, "/sign-in/guest", input)
 }
 

@@ -6,20 +6,12 @@ import { transformerTwoslash } from "fumadocs-twoslash"
 import type { RemarkAutoTypeTableOptions } from "fumadocs-typescript"
 import { createGenerator, remarkAutoTypeTable } from "fumadocs-typescript"
 
-/**
- * Reads the real source types for every API reference table.
- *
- * Its own tsconfig, because the app's covers `src` and would not resolve the
- * package sources. Generating at build time rather than at render time means a
- * renamed or un-exported type fails the build instead of quietly publishing an
- * empty table.
- */
+// Own tsconfig: the app's misses package sources.
 const generator = createGenerator({ tsconfigPath: "tsconfig.docgen.json" })
 
 const CONTENT_DIR = "content/docs"
 const TYPE_TABLE = /<auto-type-table[^>]*\bname="([^"]+)"/g
 
-/** Each named type table's URL by type name. A reference page wins a tie. */
 const typeLinks = new Map<string, string>()
 
 for (const file of readdirSync(CONTENT_DIR, {
@@ -55,7 +47,6 @@ interface HastNode {
 // Headings and links already render an <a>.
 const UNLINKABLE = new Set(["a", "h1", "h2", "h3", "h4", "h5", "h6"])
 
-/** Wraps every token naming a documented type in a link. */
 function linkTypeNames(node: HastNode) {
   for (const child of node.children ?? []) {
     if (child.tagName && UNLINKABLE.has(child.tagName)) continue
@@ -93,7 +84,6 @@ interface MdastNode {
   children?: MdastNode[]
 }
 
-/** Anchors each type table at its type name. */
 function remarkTypeTableIds() {
   function visit(node: MdastNode) {
     if (!node.children) return
@@ -107,7 +97,7 @@ function remarkTypeTableIds() {
         return child
       }
 
-      // A table id makes rows rewrite the hash.
+      // Table ids make rows rewrite the hash.
       return {
         type: "mdxJsxFlowElement",
         name: "div",
@@ -157,7 +147,7 @@ const twoslash = transformerTwoslash({
     filterNode: (node) => {
       if (node.type !== "hover") return true
 
-      // Virtual paths leak this machine and change per run.
+      // Virtual paths are machine-specific and unstable.
       node.text = node.text.replace(/\/[^"'\s]*\/\.twoslash\/\d+\//g, "./")
       // Longer types are unreadable in a popup.
       return node.text.length <= 1000

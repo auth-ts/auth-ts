@@ -28,7 +28,6 @@ function memoryStorage(): SessionStorage {
   }
 }
 
-/** A client against the real server. */
 async function connect(native: boolean, password = true) {
   const server = await createTestServer({
     password: { verifyPasswordStrength: () => true }

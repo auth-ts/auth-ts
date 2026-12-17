@@ -3,14 +3,7 @@ import type { AuthInternals } from "../core/auth-internals"
 import { resolveLocale } from "../http/resolve-locale"
 import { defer } from "../lib/defer"
 
-/**
- * Tells the account somebody signed in, when the configuration asks for it.
- *
- * Nothing is sent for an account without an email address. Runs behind the
- * response where `waitUntil` is configured; a failure is logged, never
- * thrown, because the session already exists and failing the sign-in would
- * only make the user mint another.
- */
+/** Sends a sign-in notice; never throws. */
 export function notifySignedIn(
   internals: AuthInternals,
   {

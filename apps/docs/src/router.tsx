@@ -2,7 +2,7 @@ import { createRouter as createTanStackRouter } from "@tanstack/react-router"
 import { NotFound } from "~/components/not-found"
 import { routeTree } from "./routeTree.gen"
 
-/** Builds the router. Named `getRouter` because that is what TanStack Start imports. */
+// TanStack Start imports it by this name.
 export function getRouter() {
   return createTanStackRouter({
     routeTree,

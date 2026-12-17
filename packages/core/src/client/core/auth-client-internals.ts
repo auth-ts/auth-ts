@@ -14,34 +14,23 @@ import type { AuthClientOptions } from "./auth-client-options"
 import type { TokenStore } from "./token-store"
 import { createTokenStore } from "./token-store"
 
-/** The shared state every client method is built on. */
+/** Shared state behind every client method. */
 export interface AuthClientInternals {
-  /** The resolved configuration — options after defaults. */
   config: AuthClientConfig
   tokenStore: TokenStore
   fetchJson: FetchJson
-  /**
-   * A live access token, or the server's `unauthenticated` error.
-   *
-   * Assigned by `createAuthClient`, which is where the refresh is built. It has
-   * to be late-bound because the refresh issues a request and so needs
-   * `fetchJson`, which needs this — one of the two has to be filled in after.
-   */
+  // Late-bound: the refresh itself needs `fetchJson`.
   requireToken: () => Promise<string>
   sessionStore: SessionStore | undefined
   exchangeSession: (token: string) => Promise<TokenResult | null>
-  /** Revokes overwritten sessions; returns the failures. */
   revokeReplaced: () => Promise<Array<{ userId: string; error: unknown }>>
-  /** Flow tokens held under bearer transport. */
   flowTokens: FlowTokens
-  /** The passkey sign-in attempt in progress. */
   passkeySignIn?: PasskeySignInAttempt & { createdAt: number }
-  /** What a passkey signs to verify identity. */
+  passkeySignInStart?: Promise<PasskeySignInAttempt>
+  passkeySignInCall?: AbortController
   passkeyVerificationChallenge?: string
-  /** The pending passkey ceremony. */
   webauthnRequest?: AbortController
   log: LeveledLogger
-  /** The current locale, which `setLocale` replaces at runtime. */
   locale: string | undefined
 }
 

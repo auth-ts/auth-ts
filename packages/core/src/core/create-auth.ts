@@ -1,8 +1,4 @@
-import {
-  type AuthApiError,
-  isAuthApiError,
-  notFound
-} from "../http/auth-api-error"
+import { isAuthApiError, notFound } from "../http/auth-api-error"
 import { AuthConfigError } from "../http/auth-config-error"
 import { fullBuckets } from "../http/check-rate-limit"
 import type { AuthHandler } from "../http/create-handler"
@@ -33,14 +29,7 @@ import type { AuthOptions } from "./auth-options"
 import type { EndpointRegistry } from "./endpoint-registry"
 import { endpointRegistry } from "./endpoint-registry"
 
-/**
- * `T` with every user inside it carrying the declared additional fields.
- *
- * Endpoints are written once, against the erased `AuthUser`; this is what puts
- * the schema back on the way out, so `updateUser()` returns `user.plan` typed
- * when `plan` was declared. Everything that is not a user passes through
- * unchanged.
- */
+/** Puts declared user fields back on `T`. */
 export type WithUserFields<
   T,
   S extends AdditionalFieldsSchema
@@ -54,7 +43,6 @@ export type WithUserFields<
         ? { [K in keyof T]: WithUserFields<T[K], S> }
         : T
 
-/** The callable form of an endpoint: its input in, its data out. */
 type EndpointCallable<Endpoint, S extends AdditionalFieldsSchema> =
   Endpoint extends EndpointDefinition<infer Input, infer Data>
     ? (input: Input) => Promise<WithUserFields<Data, S>>
@@ -99,16 +87,8 @@ export interface Auth<S extends AdditionalFieldsSchema = AdditionalFieldsSchema>
 }
 
 /**
- * Creates the auth server.
- *
- * Synchronous and free of input/output: every default is applied and every
- * misconfiguration is thrown here rather than on the first request, and the
- * signing key is imported lazily. That makes it cheap to memoize one instance per
- * tenant and dispatch to it from your own routing.
- *
- * The returned object exposes the same endpoints three ways — as callables, as
- * individual handlers, and behind one catch-all handler — all derived from a
- * single registry, so they cannot disagree about what exists or what it does.
+ * Creates the auth server. Synchronous and does no I/O, so it is cheap to create one per tenant.
+ * Each endpoint is a callable, an entry in `handlers`, and a route of `handler`.
  *
  * @throws {AuthConfigError} When the configuration is incomplete or contradictory.
  */
@@ -137,9 +117,7 @@ export function createAuth<
         caller?.headers,
         caller?.requestURL
       )
-      // `getToken` is the one callable that reads the cookie, and called
-      // in-process is where the "server-side rendering never sees the cookie"
-      // trap is explained instead of silently resolving to null.
+      // Throws instead of a silent SSR `null`.
       if (name === "getToken" && !isBearerTransport(caller?.headers)) {
         assertCookieReachable(resolved, caller?.headers, scoped)
       }
@@ -152,17 +130,16 @@ export function createAuth<
 
   const handler: AuthHandler = async (request) => {
     try {
-      // The router already parsed the URL and pulled out the `$params`, so they
-      // are handed straight to the endpoint rather than matched a second time.
       const { endpoint, params } = matchRoute(internals, request, routes)
       return await handleRequest(internals, endpoint, request, params)
     } catch (error) {
       if (!isAuthApiError(error)) throw error
       return handleRequest(
         internals,
-        notFoundEndpoint(error, request),
+        routeErrorEndpoint(request),
         request,
-        {}
+        {},
+        error
       )
     }
   }
@@ -199,8 +176,7 @@ export function createAuth<
           algorithm: resolved.jwt.alg,
           kid,
           ttl: resolved.jwt.ttl,
-          // A `jwt.claims` function is given the user and session a token is
-          // for, and this signs tokens that are for neither.
+          // Claims functions need a user and session.
           claims:
             typeof resolved.jwt.claims === "function"
               ? {}
@@ -247,31 +223,15 @@ export function createAuth<
   }
 }
 
-/**
- * Turns a routing failure into an endpoint, so it flows through the usual
- * middleware. It claims the request's own method so the handler's method check
- * is a no-op here and the router's verdict — 404 or 405 — is what gets served.
- */
-function notFoundEndpoint(error: AuthApiError, request: Request): AnyEndpoint {
+// Names the action in logs; never runs
+function routeErrorEndpoint(request: Request): AnyEndpoint {
   return {
     method: request.method,
     path: "/",
-    run: async () => {
-      throw error
-    }
+    run: () => Promise.reject(notFound())
   } as AnyEndpoint
 }
 
-/**
- * Explains the "server-side rendering is always signed out" trap before it happens.
- *
- * A `cookie.path` narrowed to the auth mount means the refresh cookie is never
- * sent to a page request, so a server-side read answers `null` — the same
- * answer a real visitor gets, and therefore indistinguishable from one. That
- * presents as a bug in the application rather than the cost of a configuration
- * choice, so it throws with the fix in the message instead. The default path is
- * `"/"`, so this is only ever reached by opting into scoping.
- */
 function assertCookieReachable(
   resolved: AuthConfig,
   headers: Headers | undefined,

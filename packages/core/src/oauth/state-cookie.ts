@@ -1,5 +1,6 @@
 import type { AuthInternals } from "../core/auth-internals"
 import { AuthApiError } from "../http/auth-api-error"
+import { configuredOrigins } from "../http/check-origin"
 import { randomBytesBase64url } from "../lib/generate-random"
 import { readCookie } from "../lib/parse-cookies"
 import { parseDuration } from "../lib/parse-duration"
@@ -12,24 +13,10 @@ import { validateRedirect } from "../lib/validate-redirect"
 import { decodeBase64url, encodeBase64url } from "../shared/base64url"
 import { codeChallengeS256, createCodeVerifier } from "./pkce"
 
-/**
- * How long a half-finished OAuth flow stays valid.
- *
- * Long enough to sign in at the provider, short enough that an abandoned tab
- * cannot be completed hours later. Enforced twice: as the cookie's `Max-Age`,
- * which a browser honours, and against the `issuedAt` in the payload, which
- * holds for any client at all — a cookie replayed from a jar that does not
- * expire anything is refused here regardless.
- */
+// Also checked against `issuedAt`, not just `Max-Age`.
 const OAUTH_STATE_TTL = "10m"
 
-/**
- * How far ahead of this server's clock a state may claim to have been issued.
- *
- * The same tolerance the token verifiers use, for the same reason: two hosts
- * behind one load balancer rarely agree on the second, and a state minted on
- * the one that runs slightly fast must not be refused by the one that does not.
- */
+// Clock skew allowed between hosts.
 const ISSUED_AT_TOLERANCE_MS = 60_000
 
 /** What the state cookie remembers across the redirect to the provider and back. */
@@ -38,33 +25,23 @@ export interface OAuthStatePayload {
   state: string
   /**
    * The provider the flow started against, so the cookie completes only that
-   * provider's callback. The cookie is already path-scoped to it, but a path is
-   * a browser courtesy: a sibling subdomain or injected script sets a cookie at
-   * any path it likes, so the callback checks the provider itself.
+   * provider's callback.
    */
   provider: string
   /** Whether the callback should sign someone in or link to the current user. */
   intent: "signIn" | "connect"
-  /** Validated same-origin path to return to. */
+  /** Validated path, or URL on a trusted origin, to return to. */
   redirect: string
   /**
    * When the flow started, epoch milliseconds. The callback refuses a payload
-   * older than {@link OAUTH_STATE_TTL} whether or not the browser still had
-   * the cookie — the lifetime is this server's rule, not the cookie jar's.
+   * older than 10 minutes, even if the browser kept the cookie.
    */
   issuedAt: number
-  /**
-   * The PKCE code verifier, sent to the provider's token endpoint at the
-   * callback. Only its S256 challenge ever travels through the browser.
-   */
+  /** The PKCE code verifier. Only its S256 challenge reaches the browser. */
   codeVerifier: string
-  /**
-   * The OIDC nonce, for providers that return an ID token. Bound into the
-   * authorize request and required to reappear in the token, so a token minted
-   * for some other flow cannot complete this one.
-   */
+  /** The OIDC nonce, for providers that return an ID token. The token must echo it. */
   nonce: string
-  /** Where a failed flow returns to. Falls back to `baseURL`, then to a JSON error. */
+  /** Where a failed flow returns to; defaults to `/`. */
   errorRedirect?: string
   /** Sign-up fields, applied only if the callback creates a user. */
   additionalFields?: Record<string, string | number | boolean>
@@ -77,7 +54,6 @@ export function encodeStatePayload(payload: OAuthStatePayload) {
   return encodeBase64url(JSON.stringify(payload))
 }
 
-/** Parses a cookie value produced by {@link encodeStatePayload}; `null` otherwise. */
 function decodeStatePayload(value: string): OAuthStatePayload | null {
   const json = decodeBase64url(value)
   if (json === null) return null
@@ -103,7 +79,7 @@ export interface StateCookie {
   setCookie: string
 }
 
-/** Builds the state cookie for a flow about to start. */
+/** Builds the state cookie for new flows. */
 export async function createStateCookie(
   internals: AuthInternals,
   provider: string,
@@ -140,27 +116,7 @@ export async function createStateCookie(
   }
 }
 
-/**
- * Reads and validates the state cookie against the `?state=` parameter.
- *
- * This is the OAuth CSRF guard, and it is not optional: without it an attacker
- * can hand a victim a callback URL carrying the attacker's own authorization
- * code, and the victim's browser will quietly complete a sign-in as the attacker
- * — or, on a connect flow, link the attacker's provider identity to the victim's
- * account.
- *
- * The payload's claims are what is checked: the state must match the
- * parameter, the provider must be this callback's, the flow must be younger
- * than {@link OAUTH_STATE_TTL}, and the PKCE verifier and nonce must be
- * present — a payload without them cannot complete an exchange that requires
- * them. The return paths are validated again here, exactly as the start
- * endpoint validated them, because the cookie could have been edited since.
- * A cookie that does not parse is indistinguishable from a missing one.
- *
- * @throws {AuthApiError} `invalidState` when the cookie is missing or
- * unreadable, does not match the parameter, was issued for a different
- * provider's callback, or has aged out.
- */
+/** OAuth CSRF guard; cookie redirects are revalidated. */
 export async function readStateCookie(
   internals: AuthInternals,
   headers: Headers,
@@ -215,16 +171,17 @@ export async function readStateCookie(
     throw new AuthApiError("invalidState")
   }
 
+  const origins = configuredOrigins(internals.config)
   return {
     ...payload,
-    redirect: validateRedirect(payload.redirect),
+    redirect: validateRedirect(payload.redirect, origins),
     ...(payload.errorRedirect
-      ? { errorRedirect: validateRedirect(payload.errorRedirect) }
+      ? { errorRedirect: validateRedirect(payload.errorRedirect, origins) }
       : {})
   }
 }
 
-/** Expires the state cookie once the flow is finished, successfully or not. */
+/** Expires the state cookie after any outcome. */
 export function clearStateCookie(internals: AuthInternals, secure: boolean) {
   return clearCookie(internals.config.cookie.stateName, "/", secure)
 }

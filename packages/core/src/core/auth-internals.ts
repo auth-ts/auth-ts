@@ -24,43 +24,22 @@ import type {
 
 /** Key material, imported once on first use. */
 export interface KeyMaterial extends SigningKeyMaterial {
-  /**
-   * What local verification accepts: the signing key's public half, as the
-   * one-key set the published `jwks.json` is — so what the server accepts and
-   * what it tells remote verifiers to accept cannot drift apart.
-   */
+  /** The same one-key set `jwks.json` publishes. */
   verificationKeys: VerificationKeySet
 }
 
-/**
- * The five things every internal function needs, passed as one argument.
- *
- * A plain struct, not a framework concept: nothing is provided or consumed, and
- * there is no lifecycle. It exists because `issueSession(internals, …)` reads
- * better than four separate parameters threaded through every call, and because
- * having it in a leaf module lets the endpoints import the type without a cycle
- * back to `createAuth`.
- */
+/** Shared state every internal function takes. */
 export interface AuthInternals {
-  /** The resolved configuration — options after defaults and validation. */
   config: AuthConfig
   db: AuthDatabase
   log: LeveledLogger
-  /** Memory storage, one limiter per limit. */
   rateLimits: MemoryRateLimits
   /** Set while a request is served. */
   requestId?: string
   /** False only on plain-HTTP localhost. */
   secureCookies: boolean
-  /**
-   * Imports the key material, memoized.
-   *
-   * Lazy because importing a PKCS#8 key is asynchronous while construction is
-   * not: `createAuth` stays a synchronous call that does no input/output,
-   * and the key is imported on the first sign or verify.
-   */
+  /** Lazy: key import is async, construction isn't. */
   keys(): Promise<KeyMaterial>
-  /** Derives the provider-token key, memoized. */
   encryptionKey(): Promise<CryptoKey>
 }
 
@@ -110,7 +89,7 @@ async function guardPasswordWrite<Result>(
   }
 }
 
-/** Builds the internals struct from the resolved configuration. */
+/** Builds the internals from resolved configuration. */
 export function createAuthInternals(config: AuthConfig): AuthInternals {
   const log = createLogger(config.logLevel, config.logger)
   let keyMaterial: Promise<KeyMaterial> | undefined
@@ -191,9 +170,13 @@ export function scopeToRequest(
   // In-process calls carry no URL
   const host = headers?.get("host")
   const url = requestURL ?? (host ? `http://${host}` : undefined)
-  const secureCookies = shouldUseSecureCookies(
-    url && getRequestOrigin(url, headers, config.trustedProxyHeaders)
-  )
+  const browserOrigin = headers?.get("origin")
+  // A proxy forwards the page's https Origin
+  const secureCookies =
+    shouldUseSecureCookies(
+      url && getRequestOrigin(url, headers, config.trustedProxyHeaders)
+    ) ||
+    (browserOrigin != null && shouldUseSecureCookies(browserOrigin))
 
   return { ...scoped, secureCookies }
 }

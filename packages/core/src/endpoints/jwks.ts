@@ -2,7 +2,7 @@ import { AuthApiError } from "../http/auth-api-error"
 import { defineEndpoint } from "../http/define-endpoint"
 import type { EndpointDocs } from "../openapi/endpoint-docs"
 
-/** How `GET /jwks` appears in the OpenAPI document. */
+/** OpenAPI metadata for `GET /jwks`. */
 export const getJwksDocs: EndpointDocs<never> = {
   description: "Only served when jwks.json is configured.",
   tag: "Discovery",
@@ -15,18 +15,7 @@ export const getJwksDocs: EndpointDocs<never> = {
   }
 }
 
-/**
- * Get the public key set.
- *
- * Normally there is nothing to serve: the JWKS is a static file in the
- * application's public folder, written by `npx @auth-ts/cli keygen`, and the
- * verifier is pointed straight at it. This endpoint is for a runtime with no
- * public folder — pass the parsed document as `jwks.json` and it is served
- * from inside the mount, as given.
- *
- * @throws {AuthApiError} `notFound` when no `jwks.json` is configured, so the
- * route is indistinguishable from one that does not exist.
- */
+/** Get the public key set. */
 export const getJwks = defineEndpoint({
   method: "GET",
   path: "/jwks",
@@ -35,7 +24,7 @@ export const getJwks = defineEndpoint({
     const json = internals.config.jwks?.json
     if (json === undefined) throw new AuthApiError("notFound")
 
-    // Public and stable, so it is the one response here a cache may keep.
+    // The only cacheable response here.
     return {
       data: json,
       headers: new Headers({ "cache-control": "public, max-age=3600" })

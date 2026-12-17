@@ -19,7 +19,7 @@ export type UpdateUserInput = {
   image?: string
 } & Record<string, string | number | boolean | undefined>
 
-/** `POST /user`: the signed-in user, as stored after the update. */
+/** `POST /user`, returning the updated user. */
 export async function updateUser(
   internals: AuthClientInternals,
   input: UpdateUserInput
@@ -33,7 +33,7 @@ export async function updateUser(
   return reviveUser(user)
 }
 
-/** How far a sign-out reaches, for each account it applies to. */
+/** How far a sign-out reaches. */
 export type SignOutScope = "local" | "global"
 
 /** Input for signing out. */
@@ -43,7 +43,7 @@ export interface SignOutInput {
    * @default "local"
    */
   scope?: SignOutScope
-  /** One user to sign out, under `multiUser`. Omit it to sign out everyone here. */
+  /** One user to sign out, under `multiUser`. Omit to sign out everyone here. */
   userId?: string
 }
 
@@ -105,8 +105,7 @@ export async function signOut(
       authenticated: true
     })
   } catch (error) {
-    // Nothing to sign out of is the outcome this asked for, not a failure to
-    // report to someone who has already clicked the button.
+    // Already signed out is success.
     if (!(error instanceof AuthError && error.code === "unauthenticated")) {
       throw error
     }
@@ -585,10 +584,7 @@ export async function cancelPasskeyRegistration(
   delete internals.flowTokens.passkeyRegistrationSessionToken
 }
 
-/**
- * Creates the passkey, then
- * `POST /user/passkeys/register/set-passkey-webauthn-credential`.
- */
+/** Creates the passkey, then posts its credential. */
 export async function setPasskeyWebauthnCredential(
   internals: AuthClientInternals,
   input: SetPasskeyWebauthnCredentialInput

@@ -14,7 +14,7 @@ export interface SwitchUserInput extends CallerInput {
   userId: string
 }
 
-/** How `POST /users/switch` appears in the OpenAPI document. */
+/** OpenAPI metadata for `POST /users/switch`. */
 export const switchUserDocs: EndpointDocs<SwitchUserInput> = {
   tag: "Users",
   auth: "bearer",
@@ -39,19 +39,7 @@ export const switchUserDocs: EndpointDocs<SwitchUserInput> = {
   }
 }
 
-/**
- * Switch to another signed in user.
- *
- * Nothing is re-authenticated, and nothing needs to be: possession of the
- * target's refresh cookie is exactly the same proof as possession of the active
- * one. No token moves between cookies either — each user's already sits in its
- * own — so all that changes is which one the hint names.
- *
- * A POST rather than a GET on purpose. This changes which user subsequent
- * requests resolve to, and `checkOrigin` exempts safe methods from the origin
- * check precisely because they are supposed to have no side effects. As a GET
- * it would be reachable from any other site.
- */
+/** Switch to another signed in user. */
 export const switchUser = defineEndpoint({
   method: "POST",
   path: "/users/switch",
@@ -65,9 +53,6 @@ export const switchUser = defineEndpoint({
     const headers = input.headers ?? new Headers()
     await authenticateUser(internals, input)
 
-    // Resolved through the same path as any other request, so a cookie whose
-    // session has expired or been revoked is a 404 rather than a switch onto
-    // nothing. The hint cookie written below is what makes it the active one.
     const held = await resolveSessionRowForUser(
       internals,
       headers,
@@ -76,8 +61,7 @@ export const switchUser = defineEndpoint({
     if (!held) throw notFound()
     const { session } = held
 
-    // The session's own owner, not the id that was asked for. They are equal
-    // by the time this runs, and minting a token is not the place to assume it.
+    // The session's owner, not the requested id.
     const user = await selectOne(internals, "users", {
       id: { eq: session.userId }
     })

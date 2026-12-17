@@ -1,4 +1,5 @@
 import type { AuthErrorBody } from "../../http/error-response"
+import { joinBasePath } from "../../shared/base-path"
 import { SESSION_TRANSPORT_HEADER } from "../../shared/session-transport"
 import type { AuthClientConfig } from "../core/auth-client-config"
 import { AuthError, AuthNetworkError } from "./auth-error"
@@ -10,17 +11,10 @@ export interface FetchJsonOptions {
   path: string
   body?: unknown
   bearer?: string
-  /**
-   * Get a live token before sending, and retry once if the server refuses it.
-   *
-   * Every endpoint but `/token` and the sign-in routes needs this: the server
-   * authenticates from the bearer alone, so a request sent with a spent token
-   * is a 401 rather than something the server quietly repairs.
-   */
   authenticated?: boolean
 }
 
-/** Issues authenticated requests to the auth server and unwraps its responses. */
+/** Sends a request and unwraps the response. */
 export type FetchJson = <Result>(options: FetchJsonOptions) => Promise<Result>
 
 function subject(token: string | undefined) {
@@ -35,21 +29,15 @@ function userMismatch() {
   )
 }
 
-/** Explicit credentials cannot fall back to cookies. */
+/** Builds the client's JSON fetcher. */
 export function createFetchJson(
   config: AuthClientConfig,
   getLocale: () => string | undefined,
-  /** The token held right now, sent opportunistically on every request. */
   getHeldToken: () => string | undefined,
-  /** Returns a live token, refreshing through `/token` when the held one is spent. */
   ensureToken: () => Promise<string>,
-  /** Drops the held token, so the retry cannot present the one just refused. */
   clearToken: () => void,
   getGeneration: () => number
 ): FetchJson {
-  const base = `${config.baseURL}${config.basePath}`
-
-  /** The failure a response describes, or `null` when it succeeded. */
   const readError = async (response: Response) => {
     if (response.ok) return null
 
@@ -89,12 +77,15 @@ export function createFetchJson(
       if (config.sessionStorage) headers.set(SESSION_TRANSPORT_HEADER, "bearer")
 
       try {
-        return await fetch(`${base}${path}`, {
-          method,
-          headers,
-          credentials: config.sessionStorage ? "omit" : "include",
-          ...(body === undefined ? {} : { body: JSON.stringify(body) })
-        })
+        return await fetch(
+          `${config.baseURL}${joinBasePath(config.basePath, path)}`,
+          {
+            method,
+            headers,
+            credentials: config.sessionStorage ? "omit" : "include",
+            ...(body === undefined ? {} : { body: JSON.stringify(body) })
+          }
+        )
       } catch (cause) {
         throw new AuthNetworkError(cause)
       }
@@ -112,11 +103,7 @@ export function createFetchJson(
     let response = await send(sent)
     let failure = await readError(response)
 
-    // One retry, and only for a refused credential: the held token may have
-    // been signed by a key since rotated, or the device clock may be far enough
-    // off that the refresh-ahead window never fired. Narrowed to
-    // `unauthenticated` because the other 401s — a wrong deletion code — are
-    // verdicts on the request, and resending one would repeat it for nothing.
+    // Other 401s judge the request; never resend.
     if (
       authenticated &&
       providedBearer === undefined &&
@@ -129,7 +116,6 @@ export function createFetchJson(
           "The account changed during the request."
         )
       clearToken()
-      // A refusal here throws, so there is no third attempt.
       const renewed = await ensureToken()
       if (!sent || subject(renewed) !== subject(sent)) throw userMismatch()
       response = await send(renewed)

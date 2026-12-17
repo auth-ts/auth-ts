@@ -101,7 +101,7 @@ import {
 import { createAuthClientInternals } from "./auth-client-internals"
 import type { AuthClientOptions } from "./auth-client-options"
 
-/** Browser and native clients share JWT authentication. */
+/** The client `createAuthClient` returns. */
 export interface AuthClient<Password extends boolean = false> {
   /** A valid access token, refreshed when needed, or `null` when signed out. */
   getToken: (options?: GetTokenOptions) => Promise<string | null>
@@ -243,12 +243,8 @@ export interface AuthClient<Password extends boolean = false> {
 /**
  * Creates the auth client.
  *
- * Construction performs no network request and touches no storage, so importing
- * the module that calls it is free and safe during server-side rendering.
- * Everything reconciles on the first read: with no token in memory the first
- * authenticated call refreshes, which covers every boot case — a revoked
- * session resolves to `null`, a valid cookie with wiped storage signs the user
- * back in, and a signed-out visitor makes exactly one request.
+ * Construction makes no request and touches no storage, so it is safe during
+ * server-side rendering. The first authenticated call refreshes the token.
  */
 export function createAuthClient<Password extends boolean = false>(
   options?: AuthClientOptions & { password?: Password }

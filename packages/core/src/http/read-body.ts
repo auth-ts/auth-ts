@@ -1,23 +1,8 @@
 import { AuthApiError } from "./auth-api-error"
 
-/** The author's server refuses a body past this before parsing; so does this. */
 const MAX_BODY_BYTES = 16 * 1024
 
-/**
- * The request's JSON body, refused unless every key is one this endpoint takes.
- *
- * An unknown key is a 400, never a value quietly ignored: the body is the one
- * part of a request a caller writes freely, and an endpoint that spreads it
- * into its input hands the wire every field that input declares — `token`
- * included, which `CallerInput` carries for callers with no request at all.
- *
- * A body over 16 KiB is refused, by `Content-Length` when there is one and
- * otherwise the moment the stream passes the cap, so a chunked body is never
- * buffered whole. Header sizes and read timeouts are the runtime's.
- *
- * @param accepted - Every key this endpoint reads from the body.
- * @throws {AuthApiError} `payloadTooLarge` past the cap, `invalidField` for any other key.
- */
+/** The JSON body; unknown keys are refused. */
 export async function readBody<T>(
   request: Request,
   accepted: readonly string[]

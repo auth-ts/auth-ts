@@ -110,13 +110,10 @@ export const ERROR_STATUS = {
 export type AuthErrorCode = keyof typeof ERROR_STATUS
 
 /**
- * The single shape of every non-2xx JSON body.
+ * The shape of every non-2xx JSON body.
  *
- * Flat, with no `error` wrapper: the status code already says this is an
- * error, and no success body shares these keys. Carrying `name` alongside
- * `message` makes the parsed body a complete structural `Error`, so a raw
- * `fetch` caller can `throw await response.json()` straight into anything
- * typed `Error` — an error boundary, TanStack Query — without wrapping it.
+ * With `name` and `message` it is a structural `Error`, so a raw `fetch`
+ * caller can `throw await response.json()` as is.
  */
 export interface AuthErrorBody {
   name: "AuthError"
@@ -129,7 +126,7 @@ export interface AuthErrorBody {
   requestId: string
 }
 
-/** Builds the JSON error response. `Retry-After` is mirrored into a real header. */
+/** Builds the JSON error response. */
 export function errorResponse(
   code: AuthErrorCode,
   status: number,

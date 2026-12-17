@@ -24,8 +24,6 @@ const errorBody = async (response: Response) =>
 
 describe("what a request body may name", () => {
   it("refuses a token in the body, which would outrank the header", async () => {
-    // `CallerInput.token` is for callers with no request. Reaching it from the
-    // wire would let a body name the caller, and beat the header while doing it.
     const context = await createTestServer()
     const alice = await signIn(context, "alice@example.com")
     const bob = await signIn(context, "bob@example.com")
@@ -148,7 +146,6 @@ describe("how large a request body may be", () => {
   it("takes a body of exactly 16 KiB and refuses one byte more by its length", async () => {
     const context = await createTestServer()
 
-    // Within the cap the body is parsed, and its unknown key is what refuses it.
     const atCap = await context.auth.handler(post({ body: padded(16 * 1024) }))
     expect((await errorBody(atCap)).code).toBe("invalidField")
 

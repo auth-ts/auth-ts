@@ -16,7 +16,6 @@ const other = {
 
 let server: FakeAuthServer
 
-/** A client holding a live token, which every authenticated call needs. */
 const signedIn = async () => {
   server.on("POST", "/api/auth/sign-in/code", {
     body: { user },
@@ -49,7 +48,6 @@ describe("signInWithCode", () => {
       code: "123456"
     })
 
-    // The user comes back from the sign-in itself; nothing is read afterwards.
     expect(result.user).toMatchObject({ emailAddress: "ada@example.com" })
     expect(server.requests).toHaveLength(1)
   })
@@ -155,8 +153,6 @@ describe("sendSignInCode", () => {
       code: "unauthenticated",
       message: "You are not signed in."
     }
-    // A 401 makes the client refresh its token and retry once, so both the
-    // refresh and the retried request need answers.
     server.on("POST", "/api/auth/user", { status: 401, body: wireBody })
     server.on("POST", "/api/auth/token", {
       body: { user },
@@ -206,8 +202,6 @@ describe("updateUser", () => {
     const updated = await client.updateUser({ name: "Ada" })
 
     expect(updated.name).toBe("Ada")
-    // The update answers with the row, so nothing is read back — and the token
-    // from the sign-in is still live, so nothing is refreshed either.
     expect(
       server.requests.filter((entry) => entry.path === "/api/auth/user")
     ).toHaveLength(1)
@@ -226,14 +220,12 @@ describe("signOut", () => {
 
     await client.signOut()
 
-    // The token went with it, so the next call has to go and get one.
     await expect(client.getToken()).rejects.toThrow()
   })
 
   it("names an account only when it is given one", async () => {
     server.on("POST", "/api/auth/sign-out", { status: 204 })
     server.on("POST", "/api/auth/sign-out", { status: 204 })
-    // The first sign-out drops the token, so the second buys another.
     server.on("POST", "/api/auth/token", {
       body: { user },
       token: fakeAccessToken()
@@ -419,8 +411,6 @@ describe("the identity check and revokeSession", () => {
     })
     const client = await signedIn()
 
-    // Not retried: a wrong code is a verdict on the request, not on the
-    // credential, so the call is sent once and no token is refreshed.
     await expect(
       client.verifyIdentity({ code: "00000000" })
     ).rejects.toMatchObject({ code: "invalidCode" })
@@ -462,7 +452,6 @@ describe("flow tokens under bearer transport", () => {
     }
   }
 
-  /** A signed-in client storing its own session. */
   const nativeClient = async () => {
     const session = {
       body: {
@@ -704,17 +693,12 @@ describe("sessions and accounts", () => {
     const result = await client.switchUser({ userId: "user-2" })
 
     expect(result.emailAddress).toBe("grace@example.com")
-    // The switch primes the token, so nothing refreshes afterwards.
     expect(await client.getToken()).toBe(switched)
   })
 })
 
 describe("oauth navigation", () => {
   it("asks the server where to go, then goes there", async () => {
-    // The server answers with the URL rather than a redirect, because only the
-    // caller knows how to navigate — a browser assigns location, a native shell
-    // opens the system browser. The request is also what sets the state cookie,
-    // so it has to land before the navigation.
     const assign = vi.fn()
     vi.stubGlobal("location", { href: "https://app.example.com/login", assign })
     server.on("POST", "/api/auth/sign-in/provider/github", {
@@ -763,7 +747,6 @@ describe("oauth navigation", () => {
 
 describe("connected accounts", () => {
   it("addresses the token by identity id, not by provider", async () => {
-    // Not by provider: two accounts at one provider is the case that breaks.
     server.on("GET", "/api/auth/identities/identity-1/token", {
       body: { token: "provider-token", expiresAt: null, scope: "repo" }
     })

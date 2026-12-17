@@ -10,8 +10,7 @@ import {
 
 const ENDPOINTS = join(__dirname, "../../src/endpoints")
 
-// Both serve the document, so a docs const in their own file would close an
-// import cycle. Their metadata lives in the openapi module instead.
+// Own-file docs would close an import cycle.
 const DECLARED_ELSEWHERE = ["getOpenAPIDocument", "getReference"]
 
 function sourceFiles(directory: string): string[] {
@@ -42,8 +41,6 @@ describe("openapi summaries", () => {
   })
 
   it("repeats the summary each endpoint already documents", () => {
-    // The doc comment ends its first sentence; a summary is a label in a UI and
-    // does not. That full stop is the only difference allowed between them.
     const drifted = Object.entries(summaries).filter(
       ([name, summary]) => documented[name]?.replace(/\.$/, "") !== summary
     )
@@ -63,10 +60,6 @@ describe("openapi summaries", () => {
   })
 
   it("keeps summaries plain, since they render where markdown does not", () => {
-    // The summary becomes the page title's subtitle, the `<meta>` description,
-    // and the sidebar tooltip — all plain text. Emphasis or code spans arrive
-    // there as literal asterisks and backticks. The description is markdown;
-    // this is not.
     const marked = Object.entries(summaries).filter(([, summary]) =>
       /\*\*|`|\[.*\]\(/.test(summary)
     )

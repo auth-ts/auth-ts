@@ -32,7 +32,6 @@ describe("findOrCreateUser", () => {
   })
 
   it("writes nothing when the sign-in carries no profile fields", async () => {
-    // Most query builders refuse an empty update.
     const { internals, db } = await createTestInternals()
     await findOrCreateUser(internals, { identifier: ada })
     const update = vi.spyOn(db, "update")

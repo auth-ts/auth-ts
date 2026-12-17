@@ -7,7 +7,6 @@ import { required } from "../helpers/required"
 
 describe("resolveCodeIdentifier", () => {
   it("takes an email as sent, and refuses one the book would", async () => {
-    // Never modified: what the user typed is what is stored and shown.
     const { internals } = await createTestInternals()
     expect(
       resolveCodeIdentifier(internals, { emailAddress: "ada@example.com" })

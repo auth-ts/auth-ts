@@ -1,14 +1,14 @@
 /** Log levels in increasing verbosity. `"silent"` disables logging entirely. */
 export type LogLevel = "silent" | "error" | "warn" | "info" | "debug"
 
-/** A log sink. Tokens never reach it — see {@link createLogger}. */
+/** A log sink. Tokens are never passed to it. */
 export type Logger = (
   level: Exclude<LogLevel, "silent">,
   message: string,
   data?: Record<string, unknown>
 ) => void
 
-/** The logging surface used inside the client — one method per level, pre-filtered. */
+/** Level-filtered logging methods. */
 export interface LeveledLogger {
   error(message: string, data?: Record<string, unknown>): void
   warn(message: string, data?: Record<string, unknown>): void
@@ -32,17 +32,7 @@ const consoleSink: Logger = (level, message, data) => {
   else console.debug(line, data ?? "")
 }
 
-/**
- * Builds the level-filtered logger.
- *
- * Defaults to `"error"` rather than `"warn"`: this runs in other people's
- * browsers, where a chatty library is noise in someone else's console. Debug
- * traces the token and user lifecycle, which is the answer to "why was I
- * suddenly signed out".
- *
- * Redaction is structural, as on the server: the token is never passed to these
- * methods, so there is no filter to forget.
- */
+/** Builds the level-filtered logger. */
 export function createLogger(
   logLevel: LogLevel = "error",
   logger: Logger = consoleSink

@@ -1,13 +1,5 @@
 // The author's email_address.go, MIT
-/**
- * Whether an address may be an account identifier, by the book's rules.
- *
- * At most 100 characters; exactly one `@`; a local part of lowercase letters,
- * digits, `.`, `-`, `_` and `+`; a domain of lowercase letters, digits, `.`
- * and `-` with a dot inside it. Never modified first: an address that is
- * displayed and compared everywhere is treated like a username, and the book
- * says to refuse rather than to quietly lowercase.
- */
+/** Whether an address can identify an account. */
 export function verifyAccountIdentifierEmailAddressPattern(email: string) {
   if (email.length > 100) {
     return false
@@ -73,15 +65,7 @@ function verifyEmailAddressDomainPart(part: string) {
   return true
 }
 
-/**
- * Normalizes a phone number to bare E.164: a leading `+` and digits.
- *
- * Spaces, dashes, dots, and brackets are stripped. Country inference is out of
- * scope — an input without `+` is rejected rather than guessed at, because
- * guessing a country code silently sends someone else's code to a stranger.
- *
- * @throws {TypeError} If the result is not `+` followed by 6–15 digits.
- */
+/** Bare E.164; never guesses a country code. */
 export function normalizePhone(phoneNumber: string) {
   const stripped = phoneNumber.replace(/[\s\-().]/g, "")
   if (!/^\+\d{6,15}$/.test(stripped)) {

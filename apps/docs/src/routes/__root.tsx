@@ -8,8 +8,7 @@ import { RootProvider } from "fumadocs-ui/provider/tanstack"
 import { lazy, type ReactNode } from "react"
 import styles from "../styles.css?url"
 
-// Loaded on demand: the search index and its engine are far larger than the
-// page that opens them, and most visitors never press the key.
+// Lazy: the index dwarfs the page.
 const SearchDialog = lazy(() => import("~/components/search"))
 
 export const Route = createRootRoute({
@@ -22,7 +21,7 @@ export const Route = createRootRoute({
         name: "description",
         content: "Sign-in, sessions and JWTs for any TypeScript app."
       },
-      // The home-screen label, which has room for far less than the title.
+      // Home-screen label has little room.
       { name: "apple-mobile-web-app-title", content: "auth.ts" }
     ],
     links: [{ rel: "stylesheet", href: styles }]
@@ -43,15 +42,7 @@ function RootDocument({ children }: { children: ReactNode }) {
     <html lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
-        {/*
-         * Written into the document rather than the route's `links`: these are
-         * the same on every route, so route-level head management buys nothing,
-         * and React's head hoisting drops them on the way through it.
-         *
-         * The .ico comes first and the SVG second with `sizes="any"` — browsers
-         * that understand SVG icons prefer it on that hint, and the rest stop at
-         * the first entry they can read.
-         */}
+        {/* Head hoisting drops these from route links. */}
         <link rel="icon" href="/favicon.ico" sizes="48x48" />
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />

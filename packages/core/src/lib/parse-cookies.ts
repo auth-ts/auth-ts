@@ -1,18 +1,4 @@
-/**
- * Parses a `Cookie` request header into a name → value map.
- *
- * Values are percent-decoded to mirror {@link serializeCookie}, which encodes
- * them. Unparseable pairs are skipped rather than throwing: a malformed cookie
- * from some unrelated script must not take down authentication.
- *
- * A name that appears more than once with differing values is dropped entirely.
- * The header carries no `Path` or `Domain`, so the server cannot tell which copy
- * is its own — and picking either by position is exactly what cookie tossing
- * exploits: a sibling subdomain adds a same-named cookie it controls, and the
- * browser's ordering decides whose session or OAuth state gets honoured.
- * Refusing to guess turns that into a failed request instead of a fixated one.
- * Identical duplicates are harmless and keep resolving.
- */
+/** Drops conflicting duplicates, which cookie tossing plants. */
 export function parseCookies(cookieHeader: string | null | undefined) {
   const cookies = new Map<string, string>()
   if (!cookieHeader) return cookies
@@ -51,15 +37,7 @@ const parsed = new WeakMap<
   { header: string | null; cookies: Map<string, string> }
 >()
 
-/**
- * The request's cookies, parsed once per `Headers` object.
- *
- * A request's header is read several times on the hot path — the refresh map,
- * the hint, the re-send — and each read costs a full parse without this. Keyed
- * by the `Headers` instance and checked against the raw header, so a mutated
- * header re-parses rather than answering stale. Callers must not mutate the
- * returned map.
- */
+/** Cached per `Headers`; never mutate the result. */
 export function requestCookies(headers: Headers) {
   const header = headers.get("cookie")
   const cached = parsed.get(headers)
@@ -70,7 +48,7 @@ export function requestCookies(headers: Headers) {
   return cookies
 }
 
-/** Reads a single cookie from a `Headers` object, or `undefined` when absent. */
+/** One cookie from `Headers`, if present. */
 export function readCookie(headers: Headers, name: string) {
   return requestCookies(headers).get(name)
 }

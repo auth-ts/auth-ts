@@ -4,6 +4,7 @@ export function ConfirmDialog({
   title,
   body,
   confirmLabel,
+  cancelLabel = "Cancel",
   danger,
   onConfirm,
   onCancel
@@ -11,6 +12,7 @@ export function ConfirmDialog({
   title: string
   body: string
   confirmLabel: string
+  cancelLabel?: string
   danger?: boolean
   onConfirm: () => Promise<void>
   onCancel: () => void | Promise<void>
@@ -44,7 +46,7 @@ export function ConfirmDialog({
             {busy === "cancel" ? (
               <span className="loading loading-spinner loading-xs" />
             ) : null}
-            Cancel
+            {cancelLabel}
           </button>
           <button
             type="button"

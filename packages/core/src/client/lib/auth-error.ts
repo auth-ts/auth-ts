@@ -1,16 +1,14 @@
 import type { AuthErrorCode } from "../../http/error-response"
 
 /**
- * A failure returned by the auth server, as a typed error.
+ * A failure returned by the auth server.
  *
- * Every non-2xx response becomes one of these, so consumers write one `catch`
- * and switch on `code` — a stable string — instead of matching on message text
- * that is localized and free to change.
+ * Switch on `code`. The message is localized and may change.
  */
 export class AuthError extends Error {
   /** The stable, machine-readable reason. */
   readonly code: AuthErrorCode
-  /** HTTP status, for the rare case it matters. */
+  /** The HTTP status. */
   readonly status: number
   /** Seconds to wait, present on `rateLimited`. Render a countdown. */
   readonly retryAfter?: number
@@ -34,12 +32,9 @@ export class AuthError extends Error {
 }
 
 /**
- * Raised when the network itself failed, as opposed to the server saying no.
+ * The request never reached the server.
  *
- * Kept distinct because the two mean opposite things: a 401 means the session is
- * gone and local state should be cleared, while a dropped connection means
- * nothing about the session and clearing state would sign someone out for
- * walking into a lift.
+ * It says nothing about the session, so keep local state.
  */
 export class AuthNetworkError extends Error {
   constructor(cause: unknown) {

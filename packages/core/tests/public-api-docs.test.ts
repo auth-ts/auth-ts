@@ -10,16 +10,7 @@ import {
 
 const sourceRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../src")
 
-/**
- * Slices the block a check should scan, refusing to guess when a marker moved.
- *
- * `indexOf` answers -1 for text that has been renamed, and `slice(-1)` quietly
- * returns the final character — a scan over nothing, which passes. These checks
- * exist to fail when documentation is missing, so a sentinel that no longer
- * matches has to be louder than the thing it was guarding. The end marker is
- * searched from `start` so a coincidental earlier match cannot produce an empty
- * block either.
- */
+// indexOf's -1 would silently scan nothing.
 function sliceBetweenMarkers(
   source: string,
   startMarker: string,
@@ -56,8 +47,7 @@ describe("public API documentation", () => {
       join(sourceRoot, "core/auth-database.ts"),
       "utf8"
     )
-    // Stop at `defineAuthDatabase`: its implementation object restates the same four
-    // functions, documented once above rather than again on each line.
+    // defineAuthDatabase restates the documented methods.
     const contract = sliceBetweenMarkers(
       source,
       "export interface AuthDatabase<",
@@ -67,9 +57,6 @@ describe("public API documentation", () => {
 
     const undocumented: string[] = []
     for (const [index, line] of lines.entries()) {
-      // Every member is a method, and each may be generic (`select<T…>(`),
-      // optional, or phantom (`__schema?(`) — none of which exempts it from
-      // carrying a doc comment.
       const matched = /^ {2}(__)?([a-zA-Z]+)\??(<[^>]*>)?\(/.exec(line)
       if (!matched) continue
 
@@ -87,8 +74,7 @@ describe("public API documentation", () => {
       join(sourceRoot, "core/auth-options.ts"),
       "utf8"
     )
-    // The options interface is the last declaration in its file — the resolver
-    // and the resulting `AuthConfig` live in auth-config.ts.
+    // AuthOptions is the file's last declaration.
     const optionsBlock = sliceBetweenMarkers(
       source,
       "export interface AuthOptions<"
@@ -136,8 +122,6 @@ describe("public API documentation", () => {
       "IndentedNothing"
     ])
 
-    // And every real doc-comment shape still counts, including a body line that
-    // happens to contain `/*`, which must not be mistaken for the opener.
     expect(
       undocumentedExportsInSource(
         [
@@ -161,7 +145,6 @@ describe("public API documentation", () => {
   it("fails loudly when a sentinel is renamed, instead of scanning nothing", () => {
     const source = "export interface AuthDatabase {\n  getUser(): void\n}\n"
 
-    // Without the guard this returns "\n" and every check below it passes.
     expect(() =>
       sliceBetweenMarkers(source, "export interface Renamed {")
     ).toThrow(/Renamed/)
@@ -173,7 +156,6 @@ describe("public API documentation", () => {
       )
     ).toThrow(/reworded/)
 
-    // And the happy path still returns the block it was asked for.
     expect(
       sliceBetweenMarkers(source, "export interface AuthDatabase {")
     ).toContain("getUser")

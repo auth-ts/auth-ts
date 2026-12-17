@@ -1,15 +1,9 @@
 /**
- * Thrown when the server is set up wrong, rather than when a request is wrong.
+ * Thrown when the server is set up wrong, rather than a request.
  *
- * Almost always at construction — a missing `JWT_PRIVATE_KEY`, no sign-in method
- * configured, a reserved key declared as an additional field. Failing there means
- * a misconfigured deployment dies on boot with the offending option named,
- * instead of on the first user's sign-in attempt at 3am.
- *
- * The one runtime case is `getToken` finding no cookie while
- * `cookie.path` is still scoped to the auth mount: returning null there would
- * present as "SSR is always signed out", which is a bug report rather than a
- * clue.
+ * Usually at construction, naming the offending option. At runtime, `getToken`
+ * throws it when it finds no cookie while `cookie.path` is scoped to the auth
+ * mount.
  */
 export class AuthConfigError extends Error {
   constructor(message: string) {

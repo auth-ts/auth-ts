@@ -5,7 +5,6 @@ import type { Notice } from "../components/notice"
 
 export const UNEXPECTED = "An unexpected error occurred. Please try again."
 
-/** Shows an error, or sends an expired session to sign in, as the author's pages do. */
 export function useReportError() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()

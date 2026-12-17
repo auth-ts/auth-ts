@@ -1,11 +1,6 @@
 import type { AuthConfig } from "../core/auth-config"
 
-/**
- * Configuration an endpoint depends on.
- *
- * A deployment without it answers 404 on that route, and the OpenAPI document
- * leaves the route out rather than describing something the reader cannot call.
- */
+/** Configuration an endpoint depends on. */
 export type EndpointRequirement =
   | "guest"
   | "password"

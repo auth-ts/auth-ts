@@ -66,7 +66,7 @@ const tokenResult: ObjectSchemaFor<TokenResult> = {
   required: ["token", "user"]
 }
 
-/** Every value `code` can take, for the schema's enum. */
+/** Every error code, for the enum. */
 export const ERROR_CODES = Object.keys(ERROR_STATUS) as AuthErrorCode[]
 
 const authError: ObjectSchemaFor<AuthErrorBody> = {
@@ -90,14 +90,7 @@ const authError: ObjectSchemaFor<AuthErrorBody> = {
   required: ["name", "code", "message", "requestId"]
 }
 
-/**
- * The shapes every operation shares, declared once.
- *
- * Typed against the real interfaces, so a field added to `AuthSession` or
- * `AuthErrorBody` stops this compiling until it is described here. The builder
- * turns a bare {@link ComponentName} anywhere a schema is expected into a `$ref`
- * pointing at one of these.
- */
+/** Schemas shared across operations. */
 export const componentSchemas: Record<ComponentName, JsonSchema> = {
   User: user,
   TokenResult: tokenResult,
@@ -130,12 +123,7 @@ function failure(description: string) {
   }
 }
 
-/**
- * The failures every operation draws from, so the envelope is described once.
- *
- * Statuses are the author's to pick per endpoint — the same status carries
- * different codes on different routes, and `code` is what a client switches on.
- */
+/** Error responses shared across operations. */
 export const componentResponses: Record<
   ComponentResponseName,
   ReturnType<typeof failure>

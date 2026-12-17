@@ -3,9 +3,7 @@ import { defineConfig } from "vitest/config"
 
 export default defineConfig({
   resolve: {
-    // Test against the server's source, not its last build, so a change there
-    // is exercised here without a build in between — the same thing
-    // tsconfig.base.json's `paths` do for the typechecker.
+    // Test core's source, so no rebuild needed.
     alias: {
       "@auth-ts/core/testing": resolve(
         import.meta.dirname,

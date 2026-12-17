@@ -34,23 +34,7 @@ export async function encryptTokens(
   }
 }
 
-/**
- * Records a provider identity against a user, or refreshes the one on file.
- *
- * Keyed on the provider's stable account id rather than on the label: people
- * change their email at the provider, and matching on it quietly creates a
- * second account for the same person.
- *
- * The label is written only when the provider actually sent one. A provider
- * with no verified email would otherwise produce an update with nothing to set
- * — an error in most query builders, and the one flow where it happens is a
- * routine sign-in.
- *
- * The race between the read and the insert is settled by the uniqueness the
- * contract requires on `(provider, providerUserId)`: two callbacks for one
- * provider account both find nothing, both insert, and the constraint refuses
- * the loser rather than letting one identity link twice.
- */
+/** Links a provider identity, or refreshes it. */
 export async function linkIdentity(
   internals: AuthInternals,
   userId: string,

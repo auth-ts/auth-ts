@@ -1,9 +1,4 @@
-/**
- * The JSON Schema keywords this library emits.
- *
- * Not the whole vocabulary — what the endpoint table actually needs. Anything
- * absent here was left out because no endpoint describes itself with it.
- */
+/** The JSON Schema keywords this library emits. */
 export interface JsonSchema {
   type?:
     | "string"
@@ -25,14 +20,7 @@ export interface JsonSchema {
   oneOf?: readonly (JsonSchema | ComponentName)[]
 }
 
-/**
- * The shapes `components.schemas` publishes, by name.
- *
- * The list lives here rather than in `components.ts` so a schema may reference a
- * sibling by name without the two files importing each other. `components.ts`
- * declares `Record<ComponentName, JsonSchema>`, so a name added here fails to
- * build until it is defined there.
- */
+/** Names of the shared component schemas. */
 export type ComponentName =
   | "User"
   | "TokenResult"
@@ -41,7 +29,7 @@ export type ComponentName =
   | "ProviderToken"
   | "AuthError"
 
-/** The reusable `components.responses` entries, by name. */
+/** Names of the shared error responses. */
 export type ComponentResponseName =
   | "Unauthenticated"
   | "NotFound"
@@ -56,15 +44,7 @@ export type ComponentResponseName =
   | "MethodNotAllowed"
   | "InternalError"
 
-/**
- * `T` without its index signature, if it has one.
- *
- * An open body — `POST /user` takes the fields core owns and the consumer's
- * declared ones at the same level — is `[field: string]: unknown`, which makes
- * every key assignable and so enforces nothing. Dropping it leaves exactly the
- * fields that are knowable here; the declared ones are the consumer's, and the
- * builder adds them from config.
- */
+/** `T` without its index signature. */
 export type DeclaredFields<T> = {
   [K in keyof T as string extends K
     ? never
@@ -97,13 +77,7 @@ type PropertySchemaFor<V> = [V] extends [null]
                 ? ObjectSchemaFor<V> | ComponentName
                 : JsonSchema
 
-/**
- * A JSON Schema for `T` that names every one of its fields.
- *
- * The `-?` on `properties` is the load-bearing part: adding a field to the
- * interface stops this compiling until the field is described. That is what
- * keeps the schemas honest without a validation library to derive them from.
- */
+/** `-?` forces a schema for every field. */
 export type ObjectSchemaFor<T> = {
   type: "object"
   properties: {

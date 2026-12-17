@@ -12,8 +12,10 @@ import { signInWithCode, startVerifiedAction } from "../helpers/flows"
 import { generateTestKeys } from "../helpers/generate-test-keys"
 import {
   readRefreshCookie,
+  readSetCookies,
   refreshCookieFor,
-  request
+  request,
+  sessionIdOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 import { insertUser, loseClaim } from "../helpers/rows"
@@ -155,7 +157,6 @@ async function verifyWithPassword(
   return post(server, "/user/verify/password", { password }, { token })
 }
 
-/** A store whose writes can fail, quoting their parameters. */
 function failing(table: "users" | "identities") {
   const db = createMemoryDatabase()
   const state = { down: false, secrets: [] as string[] }
@@ -1734,27 +1735,73 @@ describe("password reset", () => {
     ).toEqual([401, "invalidCode"])
   })
 
-  it("keeps other sessions and other flows", async () => {
+  it("signs out every other session, clears their cookies and keeps other flows", async () => {
     const server = await passwords()
     const { refreshToken, user } = await signUp(server)
+    const other = required(
+      readRefreshCookie(await signIn(server)),
+      "other cookie"
+    ).value
+    const native = await post(
+      server,
+      "/sign-in/password",
+      { emailAddress: EMAIL, password: PASSWORD },
+      { headers: BEARER }
+    )
+    const { sessionToken } = (await native.json()) as { sessionToken: string }
     await post(server, "/sign-in/send-code", { emailAddress: EMAIL })
+    expect(server.db.sessions()).toHaveLength(3)
 
     await verifyReset(server)
-    await post(server, "/reset-password/set-new-password", {
-      newPassword: NEW_PASSWORD
-    })
+    const response = await post(
+      server,
+      "/reset-password/set-new-password",
+      { newPassword: NEW_PASSWORD },
+      { cookies: refreshCookieFor(refreshToken, user.id) }
+    )
+    expect(response.status).toBe(200)
 
-    expect(server.db.sessions()).toHaveLength(2)
+    const issued = required(readRefreshCookie(response, user.id), "new cookie")
+    expect(server.db.sessions()).toMatchObject([
+      { id: sessionIdOf(issued.value), amr: ["otp"] }
+    ])
+    expect(
+      readSetCookies(response).get(
+        Object.keys(refreshCookieFor(refreshToken, user.id))[0] ?? ""
+      )?.value
+    ).toBe("")
     expect(server.db.rows("verifications")).toMatchObject([
       { verifyingAction: "email_code_signin" }
     ])
-    const refreshed = await post(
-      server,
-      "/token",
-      {},
-      { cookies: refreshCookieFor(refreshToken, user.id) }
-    )
-    expect(refreshed.status).toBe(200)
+    for (const token of [refreshToken, other]) {
+      const refreshed = await post(
+        server,
+        "/token",
+        {},
+        { cookies: refreshCookieFor(token, user.id) }
+      )
+      expect(await refreshed.json()).toBeNull()
+    }
+    expect(
+      await errorOf(
+        await post(
+          server,
+          "/token",
+          {},
+          { headers: { ...BEARER, authorization: `Bearer ${sessionToken}` } }
+        )
+      )
+    ).toEqual([401, "unauthenticated"])
+    expect(
+      (
+        await post(
+          server,
+          "/token",
+          {},
+          { cookies: refreshCookieFor(issued.value, user.id) }
+        )
+      ).status
+    ).toBe(200)
   })
 
   it("is dropped, before its code is verified, when the email address changes", async () => {
@@ -1854,6 +1901,32 @@ describe("password update", () => {
         )
       )
     ).toEqual([401, "invalidCode"])
+  })
+
+  it("keeps the account's other sessions", async () => {
+    const server = await passwords({ rateLimit: ROOMY })
+    const { token } = await signUp(server)
+    const other = required(
+      readRefreshCookie(await signIn(server)),
+      "other cookie"
+    ).value
+    await verifyWithPassword(server, token, "/user/update-password/start")
+
+    const response = await post(
+      server,
+      "/user/update-password/set-new-password",
+      { newPassword: NEW_PASSWORD },
+      { token }
+    )
+    expect(response.status).toBe(204)
+    expect(server.db.sessions()).toHaveLength(2)
+    const refreshed = await post(
+      server,
+      "/token",
+      {},
+      { cookies: refreshCookieFor(other) }
+    )
+    expect(await refreshed.json()).toMatchObject({ token: expect.any(String) })
   })
 
   it("accepts an emailed code as the identity check", async () => {
@@ -2232,22 +2305,24 @@ describe("the password columns", () => {
 
     await ok("/reset-password/start", { emailAddress: EMAIL })
     await ok("/reset-password/verify", { code: lastCode(server) })
-    await returnsUser("/reset-password/set-new-password", {
-      newPassword: PASSWORD
-    })
+    const reset = (await (
+      await ok("/reset-password/set-new-password", { newPassword: PASSWORD })
+    ).json()) as { user: AuthUser; token: string }
+    expect(reset.user.id).toBe(user.id)
     remember()
 
-    await ok("/user/update-email/start", {}, { token })
-    await ok("/user/verify/password", { password: PASSWORD }, { token })
+    const signedIn = { token: reset.token }
+    await ok("/user/update-email/start", {}, signedIn)
+    await ok("/user/verify/password", { password: PASSWORD }, signedIn)
     await ok(
       "/user/update-email/set-new-email-address",
       { newEmailAddress: "ada@new.example.com" },
-      { token }
+      signedIn
     )
     await returnsUser(
       "/user/update-email/verify",
       { code: lastCode(server) },
-      { token }
+      signedIn
     )
     await vi.waitFor(() => expect(server.sentPasswordUpdates).toHaveLength(2))
     await vi.waitFor(() => expect(server.sentEmailChanges).toHaveLength(1))
@@ -2874,7 +2949,7 @@ describe("password flows that race, cross or go stale", () => {
     )
 
     expect(server.db.users()).toHaveLength(1)
-    expect(server.db.sessions()).toHaveLength(2)
+    expect(server.db.sessions()).toMatchObject([{ amr: ["otp"] }])
     await vi.waitFor(() => expect(server.sentPasswordUpdates).toHaveLength(1))
     expect((await signIn(server, won)).status).toBe(200)
     expect((await signIn(server, lost)).status).toBe(401)

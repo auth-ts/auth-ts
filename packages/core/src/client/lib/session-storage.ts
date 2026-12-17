@@ -7,12 +7,11 @@ export interface SessionStorage {
   removeItem(key: string): void | Promise<void>
 }
 
-/** Credentials remain isolated by backend and account. */
+/** Stored session tokens, keyed by user. */
 export interface StoredSessions {
   active?: string
   multiUser: boolean
   accounts: Record<string, string>
-  /** Overwritten credentials whose sessions still need revoking. */
   replaced: Array<{ userId: string; token: string }>
 }
 
@@ -36,7 +35,7 @@ export interface SessionStore {
 
 const queues = new Map<string, Promise<unknown>>()
 
-/** Namespace keys remain compatible with secure stores. */
+/** Keys use base64url; secure stores restrict characters. */
 export function createSessionStore(
   storage: SessionStorage,
   baseURL: string,

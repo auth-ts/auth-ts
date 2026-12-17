@@ -10,7 +10,6 @@ import type {
 import type { MemoryDatabase } from "../../src/lib/memory-database"
 import { required } from "./required"
 
-/** A rival claims the next flow first. */
 export function loseClaim(db: MemoryDatabase) {
   const remove = db.delete.bind(db)
   let lost = false
@@ -23,7 +22,6 @@ export function loseClaim(db: MemoryDatabase) {
   })
 }
 
-/** Seeds a user, filling the columns core always writes so tests name only what they care about. */
 export async function insertUser(
   db: MemoryDatabase,
   fields: Partial<AuthUser> = {}
@@ -46,7 +44,6 @@ export async function insertUser(
   return required(user, "inserted user")
 }
 
-/** Seeds a flow row, every column filled. */
 export async function insertFlow(
   db: MemoryDatabase,
   fields: Partial<AuthVerification> = {}
@@ -81,7 +78,6 @@ export async function insertFlow(
   return required(flow, "inserted flow")
 }
 
-/** Reads matching rows, unbounded enough for a test and ordered by insertion. */
 export function selectRows<T extends AuthTable>(
   db: MemoryDatabase,
   table: T,
@@ -95,7 +91,6 @@ export function selectRows<T extends AuthTable>(
   })
 }
 
-/** Reads the first matching row, or `null`. */
 export async function selectRow<T extends AuthTable>(
   db: MemoryDatabase,
   table: T,
@@ -105,7 +100,6 @@ export async function selectRow<T extends AuthTable>(
   return row ?? null
 }
 
-/** Stores identity stamps in microseconds. */
 export function holdMicroseconds(db: MemoryDatabase) {
   const update = db.update.bind(db)
   let held = true

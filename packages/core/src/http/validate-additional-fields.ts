@@ -5,16 +5,7 @@ import { AuthConfigError } from "./auth-config-error"
 /** A validated set of additional-field values. */
 export type AdditionalFieldValues = Record<string, string | number | boolean>
 
-/**
- * Rejects a schema that redeclares a field core owns.
- *
- * Runs at construction, so a colliding declaration is a startup failure rather
- * than a field that silently stops working. `name` and `image` are included
- * because `POST /user` takes a flat body and two fields with one name cannot both
- * win.
- *
- * @throws {AuthConfigError} When a reserved name is declared.
- */
+/** Rejects a schema that redeclares core fields. */
 export function assertNoReservedFields(
   schema: AdditionalFieldsSchema,
   reserved: readonly string[]
@@ -28,18 +19,7 @@ export function assertNoReservedFields(
   }
 }
 
-/**
- * Validates request-supplied additional fields against the declared schema.
- *
- * This is the security boundary for additional fields. The end-to-end types make
- * the right call easy, but types are erased at runtime, so an undeclared key or a
- * wrong primitive is rejected here — otherwise any request could set any column,
- * which is mass assignment with extra steps.
- *
- * @param schema - Declared fields, from `user.additionalFields`.
- * @param value - The untrusted `additionalFields` object from a request body.
- * @throws {AuthApiError} `invalidField` for undeclared keys or wrong types.
- */
+/** Rejects undeclared keys and wrong primitive types. */
 export function validateAdditionalFields(
   schema: AdditionalFieldsSchema,
   value: unknown

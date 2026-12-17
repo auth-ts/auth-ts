@@ -11,24 +11,13 @@ import { standInArgon2id } from "../helpers/stand-in-argon2id"
 const keys = await generateTestKeys("RS256")
 const SECRET = "auth-ts-test-secret-0123456789abcdefghij"
 
-/** The variables `createAuth` falls back to when an option is missing. */
 const SECRET_ENVIRONMENT_KEYS = ["JWT_PRIVATE_KEY", "AUTH_SECRET"] as const
 
-/**
- * Runs every test against a known-empty environment, and hands the real one back
- * afterwards.
- *
- * Half this file asserts that construction *fails* when the key is missing, and
- * a developer working on an auth library is exactly the person likely to have
- * `JWT_PRIVATE_KEY` exported in their shell — which would satisfy the fallback
- * and turn those tests green for the wrong reason.
- */
+// An exported key would mask missing-key failures.
 beforeEach(() => {
   for (const key of SECRET_ENVIRONMENT_KEYS) {
     previousEnvironment[key] = process.env[key]
-    // `delete`, never `= undefined`: Node coerces an assigned value to a string,
-    // so the variable would survive as the literal "undefined" and read back as
-    // a perfectly usable secret.
+    // Assigning undefined stores the string "undefined".
     delete process.env[key]
   }
 })
@@ -118,8 +107,6 @@ describe("construction failures", () => {
         providers: { github: { clientId: "id", clientSecret: "secret" } }
       })
 
-      // Absent, not defaulted: the origin is derived per request instead, and
-      // no environment variable stands behind the option.
       expect(config.baseURL).toBeUndefined()
       expect(config.issuer).toBeUndefined()
     } finally {
@@ -157,8 +144,6 @@ describe("construction failures", () => {
   })
 
   it("refuses a provider whose credentials are missing or empty", () => {
-    // `process.env.GITHUB_CLIENT_ID as string` is the documented pattern, and
-    // an unset variable makes that undefined with no help from the types.
     for (const credentials of [
       { clientId: undefined, clientSecret: "secret" },
       { clientId: "", clientSecret: "secret" },
@@ -397,10 +382,6 @@ describe("construction failures", () => {
   })
 
   it("rejects an invalid rate-limit window at construction, not on the first request", () => {
-    // Regression: windows skipped the duration check every other option gets,
-    // so a typo was accepted here and threw inside the limiter at request time.
-    // "1 month" rather than "10 minutes": plurals and spaces are valid in the
-    // duration grammar, and months are the one unit it deliberately refuses.
     expect(() =>
       createAuth({
         ...baseOptions(),
@@ -410,8 +391,6 @@ describe("construction failures", () => {
   })
 
   it("rejects a token or session lifetime under one second, which rounds to zero", () => {
-    // `exp` and `Max-Age` are whole seconds, rounded down: a sub-second TTL
-    // mints tokens with `exp === iat` and cookies the browser drops on arrival.
     for (const ttl of ["0s", "0.5s"]) {
       expect(() =>
         createAuth({
@@ -423,7 +402,6 @@ describe("construction failures", () => {
         /session\.ttl: must be at least one second/
       )
     }
-    // One whole second is the floor, not a mistake.
     expect(() =>
       createAuth({
         ...baseOptions(),
@@ -434,7 +412,6 @@ describe("construction failures", () => {
   })
 
   it("rejects a negative duration, which parses but expires everything at birth", () => {
-    // The duration grammar accepts a leading minus.
     expect(() =>
       createAuth({ ...baseOptions(), session: { ttl: "-30d" } })
     ).toThrow(/session\.ttl/)
@@ -462,15 +439,12 @@ describe("construction failures", () => {
   })
 
   it("rejects a zero refill, which would silently disable the limit", () => {
-    // A bucket that refills in no time is always full, so zero is never a
-    // setting here — only a mistake.
     expect(() =>
       createAuth({
         ...baseOptions(),
         rateLimit: { sends: { capacity: 30, refill: "0s" } }
       })
     ).toThrow(/rateLimit\.sends\.refill must be a positive duration/)
-    // Sub-millisecond rounds to the same thing once added to a Date.
     expect(() =>
       createAuth({
         ...baseOptions(),
@@ -531,7 +505,6 @@ describe("construction failures", () => {
         owned
       ).toThrow(new RegExp(`jwt\\.claims.*"${owned}"`))
     }
-    // Anything else is the consumer's to set.
     expect(
       createAuth({
         ...baseOptions(),
@@ -636,8 +609,6 @@ describe("construction failures", () => {
   })
 
   it("treats an explicit undefined override as absent, keeping the default", () => {
-    // Regression: a spread copied `undefined` over the default, so the limiter
-    // read `.max` off `undefined` and every send failed with internalError.
     const { config } = createAuth({
       ...baseOptions(),
       rateLimit: { sends: undefined }
@@ -678,9 +649,6 @@ describe("resolved defaults", () => {
   })
 
   it("leaves generateId unset by default and carries the one given", () => {
-    // Unset is the common case: the row goes to the store without an id and the
-    // column default fills it. Configured, core mints the id itself, so the
-    // resolved config has to be carrying the exact function it was handed.
     expect(createAuth(baseOptions()).config.generateId).toBeUndefined()
 
     const generateId = (table: string) => `${table}_1`
@@ -716,9 +684,6 @@ describe("resolved defaults", () => {
   })
 
   it("keeps the cookie path at the root whatever the mount, unless narrowed", () => {
-    // The mount moves the endpoints and the OAuth callbacks; it must not move
-    // the cookie out of reach of a page request, which is where the session is
-    // read during server-side rendering.
     expect(
       createAuth({ ...baseOptions(), basePath: "/auth" }).config.cookie.path
     ).toBe("/")
@@ -801,18 +766,12 @@ describe("resolved defaults", () => {
     const { jwt: _jwt, ...fromEnvironment } = baseOptions()
     process.env.JWT_PRIVATE_KEY = keys.privateKeyPem
 
-    // Cleanup belongs to afterEach, so a failure here cannot leave the variable
-    // set for whatever runs next.
     expect(createAuth(fromEnvironment).config.jwt.privateKey).toBe(
       keys.privateKeyPem
     )
   })
 
   it("starts each test with the fallback variable genuinely absent", () => {
-    // The invariant the whole file's missing-key assertions rest on. It fails
-    // if the guard is removed and the developer running the suite exports the
-    // variable, or if the afterEach teardown ever goes back to assigning
-    // `undefined` — which Node stringifies into a perfectly usable key.
     expect("JWT_PRIVATE_KEY" in process.env).toBe(false)
   })
 })

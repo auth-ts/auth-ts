@@ -1,6 +1,5 @@
 import { readHints, winningHint } from "../../src/shared/hint-cookie"
 
-/** Builds a `Request` for an auth route, with optional JSON body and cookies. */
 export function request(
   method: string,
   path: string,
@@ -9,7 +8,6 @@ export function request(
     cookies?: Record<string, string>
     headers?: Record<string, string>
     origin?: string
-    /** Presented as `Authorization: Bearer`, the way every client sends one. */
     token?: string
   } = {}
 ) {
@@ -28,8 +26,6 @@ export function request(
 
   if (options.token) headers.set("authorization", `Bearer ${options.token}`)
 
-  // What a browser says on every same-origin request; a test that means a
-  // cross-site or headerless request names the header itself.
   if (!["GET", "HEAD"].includes(method) && !headers.has("sec-fetch-site")) {
     headers.set("sec-fetch-site", "same-origin")
   }
@@ -46,12 +42,10 @@ export function request(
   })
 }
 
-/** Whether a cookie name is a hint's. */
 export function isHint(name: string) {
   return name.startsWith("auth-ts.hint.")
 }
 
-/** The winning hint among cookies held as name → decoded value. */
 export function hintOf(cookies: Record<string, string>) {
   return winningHint(
     readHints(
@@ -62,11 +56,9 @@ export function hintOf(cookies: Record<string, string>) {
   )
 }
 
-/** Every test server is https, so the browser-side names carry the prefix. */
 export const REFRESH_COOKIE = "__Host-auth-ts.refresh"
 export const STATE_COOKIE = "__Host-auth-ts.state"
 
-/** The cookie a user's refresh token rides in, mirroring `refreshCookieName`. */
 export function refreshCookie(userId: string, token: string) {
   const encode = (id: string) =>
     encodeURIComponent(id).replace(
@@ -77,7 +69,6 @@ export function refreshCookie(userId: string, token: string) {
   return `${REFRESH_COOKIE}.${encode(userId)}.${encode(sessionIdOf(token))}`
 }
 
-/** The user a refresh cookie's name selects. */
 export function refreshCookieUser(name: string) {
   const [userId = ""] = name
     .replace(/^(__Host-)?auth-ts\.refresh\./, "")
@@ -86,7 +77,6 @@ export function refreshCookieUser(name: string) {
   return decodeURIComponent(userId)
 }
 
-/** Cookie header entries for a browser holding these users' refresh tokens. */
 export function refreshCookies(tokens: Record<string, string>) {
   return Object.fromEntries(
     Object.entries(tokens).map(([userId, token]) => [
@@ -98,12 +88,6 @@ export function refreshCookies(tokens: Record<string, string>) {
 
 const issuedNames = new Map<string, string>()
 
-/**
- * Cookie entries for one refresh token.
- *
- * A token read from a response goes back under the name it was set with, as
- * a browser would send it. Otherwise the name is built from `userId`.
- */
 export function refreshCookieFor(token: string, userId?: string) {
   const name =
     userId === undefined
@@ -113,7 +97,6 @@ export function refreshCookieFor(token: string, userId?: string) {
   return { [name]: token }
 }
 
-/** Extracts cookie name → value from a response's `Set-Cookie` headers. */
 export function readSetCookies(response: Response | { headers: Headers }) {
   const cookies = new Map<string, { value: string; attributes: string }>()
 
@@ -132,22 +115,17 @@ export function readSetCookies(response: Response | { headers: Headers }) {
   return cookies
 }
 
-/** The refresh entry in an already-parsed cookie map, whichever user it names. */
 export function refreshEntryOf(
   cookies: Map<string, { value: string; attributes: string }>
 ) {
-  // Prefixed on https, plain where the path is narrowed or the origin is http.
   const refresh = [...cookies].filter(([name]) =>
     name.replace(/^__Host-/, "").startsWith("auth-ts.refresh.")
   )
 
-  // A response may clear one user's cookie while setting another's — a guest
-  // being converted does exactly that — so a live cookie wins over a cleared
-  // one, and a lone cleared one is still the answer.
+  // A live cookie beats a cleared one.
   return (refresh.find(([, entry]) => entry.value !== "") ?? refresh[0])?.[1]
 }
 
-/** The refresh cookie a response set, whichever user it names. */
 export function readRefreshCookie(
   response: Response | { headers: Headers },
   userId?: string
@@ -161,12 +139,10 @@ export function readRefreshCookie(
   return (named.find(([, entry]) => entry.value !== "") ?? named[0])?.[1]
 }
 
-/** The id half of a refresh token, which is the session row's id. */
 export function sessionIdOf(refreshToken: string) {
   return refreshToken.slice(0, refreshToken.lastIndexOf("."))
 }
 
-/** Exchanges a refresh cookie for an access token, the way a client boots. */
 export async function mintToken(
   auth: { handler: (request: Request) => Promise<Response> },
   refreshToken: string,

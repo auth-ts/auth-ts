@@ -1,10 +1,6 @@
 import type { SVGProps } from "react"
 
-/**
- * The GitHub mark. lucide dropped brand icons in v1, so this is the same path
- * fumadocs draws for its own `githubUrl` nav button — reusing it keeps the two
- * GitHub marks on the page identical rather than nearly so.
- */
+// fumadocs' nav path, so both marks match.
 export function GitHubIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg

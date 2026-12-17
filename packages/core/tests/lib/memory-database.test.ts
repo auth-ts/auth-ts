@@ -77,8 +77,6 @@ describe("insert", () => {
   it("refuses a duplicate email, the constraint the contract requires", async () => {
     await user({ emailAddress: "ada@example.com" })
 
-    // Core reads before it inserts, so this constraint — not core — is what
-    // decides the race between two first sign-ins for one address.
     await expect(user({ emailAddress: "ada@example.com" })).rejects.toThrow(
       /unique constraint/
     )
@@ -214,9 +212,6 @@ describe("update", () => {
   it("refuses a set with nothing defined in it, as a query builder would", async () => {
     const ada = await user({ emailAddress: "ada@example.com" })
 
-    // Core strips undefined and skips the call when nothing is left, so this
-    // failing here is how a regression in that rule surfaces in the suite
-    // rather than in someone's database.
     await expect(
       db.update({
         table: "users",

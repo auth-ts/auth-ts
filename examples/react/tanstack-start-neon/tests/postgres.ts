@@ -1,38 +1,37 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { PGlite } from "@electric-sql/pglite"
 import {
   generateDrizzleJson,
   generateMigration
 } from "drizzle-kit/api-postgres"
 import { drizzle } from "drizzle-orm/pglite"
-import {
-  identities,
-  passkeys,
-  rateLimits,
-  sessions,
-  users,
-  verifications
-} from "../src/db/schema"
+import * as schema from "../src/db/schema"
 
 const client = new PGlite()
 await client.exec(`
   create role authenticated;
   create schema auth;
-  create function auth.user_id() returns text as $$ select null::text $$ language sql;
+  grant usage on schema auth to authenticated;
+  create function auth.user_id() returns text as $$
+    select nullif(current_setting('test.userId', true), '')
+  $$ language sql;
+  create function auth.uid() returns uuid as $$
+    select cast(auth.user_id() as uuid)
+  $$ language sql;
 `)
 
-// Auth tables only; todos defaults to auth.uid()
-const statements = await generateMigration(
+for (const statement of await generateMigration(
   await generateDrizzleJson({}),
-  await generateDrizzleJson({
-    users,
-    sessions,
-    verifications,
-    passkeys,
-    rateLimits,
-    identities
-  })
-)
-for (const statement of statements) await client.exec(statement)
+  await generateDrizzleJson(schema as Record<string, unknown>)
+)) {
+  await client.exec(statement)
+}
+for (const file of ["privileges.sql", "triggers.sql"]) {
+  await client.exec(
+    readFileSync(join(import.meta.dirname, "../src/db", file), "utf8")
+  )
+}
 
 // drizzle(client) would start a second database
 export const db = drizzle({ client })

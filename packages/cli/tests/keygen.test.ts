@@ -22,7 +22,6 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true })
 })
 
-/** A server configured the way a consumer's would be, from the generated values. */
 function serverFor(privateKeyPem: string, alg: JwtAlgorithm = "ES256") {
   return createAuth({
     database: createMemoryDatabase(),
@@ -194,11 +193,9 @@ describe("keygen", () => {
       const auth = serverFor(result.privateKeyPem, algorithm)
       const token = await auth.signToken({ userId: "user-1" })
 
-      // The token names the key by the kid the file publishes ...
       expect(decodeProtectedHeader(token).kid).toBe(result.jwks.keys[0]?.kid)
       expect(decodeProtectedHeader(token).alg).toBe(algorithm)
 
-      // ... and a verifier holding only the file accepts it.
       const { payload } = await jwtVerify(token, createLocalJWKSet(result.jwks))
       expect(payload.sub).toBe("user-1")
     }
@@ -210,8 +207,6 @@ describe("keygen", () => {
 
     await writeEnvFile(path, { A: '"one"', B: '"two"' })
 
-    // The file had no trailing newline, so the first variable would otherwise
-    // have landed on the end of `EXISTING=1`.
     expect(await readFile(path, "utf8")).toBe('EXISTING=1\nA="one"\nB="two"\n')
   })
 
@@ -311,10 +306,9 @@ describe("auth-ts keygen", () => {
     )
     const jwks = stdout.slice(stdout.indexOf("jwks.json") + "jwks.json".length)
     expect(JSON.parse(jwks)).toHaveProperty("keys")
-    // Pretty-printed, so it reads rather than only pastes.
     expect(jwks).toContain("\n  ")
 
-    // Nothing to answer the prompt, so nothing is kept.
+    // No TTY answers, so nothing is written.
     await expect(readFile(join(directory, "keys.fixture"))).rejects.toThrow()
     await expect(
       readFile(join(directory, "public/jwks.json"))
@@ -395,8 +389,6 @@ describe("auth-ts keygen", () => {
   })
 
   it("leaves the key set alone when the env file keeps its own key", async () => {
-    // The file belongs to the key. Writing a set for a key the server is not
-    // signing with would publish a verifier that rejects every token.
     run(["keygen", "--yes"])
     const first = await readFile(join(directory, "public/jwks.json"), "utf8")
 

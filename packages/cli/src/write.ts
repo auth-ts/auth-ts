@@ -14,7 +14,6 @@ async function readExistingFile(path: string) {
   }
 }
 
-/** Writes the key set, creating the directory if it is not there. */
 export async function writeKeySet(directory: string, jwks: Jwks) {
   await mkdir(directory, { recursive: true })
   const path = resolve(directory, "jwks.json")
@@ -23,7 +22,7 @@ export async function writeKeySet(directory: string, jwks: Jwks) {
   return path
 }
 
-/** Finds assigned names without returning their values. */
+// Never returns values; they are live secrets.
 export async function existingEnvNames(path: string, names: string[]) {
   const contents = await readExistingFile(path)
   const assigned = new Set(
@@ -33,7 +32,6 @@ export async function existingEnvNames(path: string, names: string[]) {
   return names.filter((name) => assigned.has(name))
 }
 
-/** Replaces named assignments only when explicitly authorized. */
 export async function writeEnvFile(
   path: string,
   values: Record<string, string>,

@@ -2,8 +2,7 @@ import { createFileRoute, notFound } from "@tanstack/react-router"
 import { createIsomorphicFn } from "@tanstack/react-start"
 import { useFumadocsLoader } from "fumadocs-core/source/client"
 import { DocsLayout as NotebookLayout } from "fumadocs-ui/layouts/notebook"
-// The notebook layout ships its own page module; the generic `fumadocs-ui/page`
-// is the docs layout's, and the two lay their table of contents out differently.
+// Notebook layout needs its own page module.
 import {
   DocsBody,
   DocsDescription,
@@ -102,7 +101,7 @@ function MDXContent({ path, url, title, description }: PageSource) {
   )
 }
 
-// Full width; contained so gutters don't squeeze the page.
+// Contained, so gutters don't squeeze the page.
 function FullWidthHeader(props: ComponentProps<"header">) {
   return (
     <Header

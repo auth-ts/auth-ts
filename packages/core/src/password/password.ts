@@ -126,7 +126,7 @@ export function insertUserPassword(
   })
 }
 
-/** Reads the user's password row, hash and salt included. */
+/** Reads the user's password row with hash. */
 export async function selectUserPassword(
   internals: AuthInternals,
   userId: string
@@ -142,7 +142,7 @@ export async function selectUserPassword(
   return stored
 }
 
-/** Replaces the password row the caller read, or inserts the first. */
+/** Replaces the read password row, or inserts. */
 export async function setUserPassword(
   internals: AuthInternals,
   userId: string,
@@ -174,7 +174,7 @@ export async function setUserPassword(
   }
 }
 
-/** Checks a password against the matching user's, if any. */
+/** Checks a password against the matching user's. */
 export async function verifyUserPassword(
   internals: AuthInternals,
   where: AuthWhere<"date", AdditionalFieldsSchema, "users">,

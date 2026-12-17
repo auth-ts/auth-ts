@@ -2,7 +2,6 @@ import type { Hint } from "../../shared/hint-cookie"
 import { readHints, winningHint } from "../../shared/hint-cookie"
 import type { AuthClientConfig } from "../core/auth-client-config"
 
-/** Whether the auth server is on a different origin than the page. */
 function isCrossOrigin(baseURL: string) {
   const here = globalThis.location?.origin
   if (!baseURL || !here) return false
@@ -26,7 +25,7 @@ export function forgetHint(hint: Hint | null | undefined) {
   globalThis.document.cookie = `${hint.name}=; Path=/; Max-Age=0`
 }
 
-/** Browser hints never decide native session state. */
+/** Whether a refresh could find a session. */
 export function mayHaveSession(config: AuthClientConfig) {
   if (config.sessionStorage) return true
   if (globalThis.document?.cookie === undefined) return true

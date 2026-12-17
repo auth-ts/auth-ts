@@ -15,13 +15,11 @@ import { selectRow, selectRows } from "../helpers/rows"
 type TestContext = Awaited<ReturnType<typeof createTestServer>>
 type Cookies = Record<string, string>
 
-/** The user a refresh cookie belongs to, which its name carries. */
 const usersInCookies = (cookies: Cookies) =>
   Object.keys(cookies)
     .filter((name) => name.startsWith(`${REFRESH_COOKIE}.`))
     .map(refreshCookieUser)
 
-/** One user's refresh cookies out of a jar. */
 const cookiesOf = (cookies: Cookies, userId: string) =>
   Object.fromEntries(
     Object.entries(cookies).filter(
@@ -31,13 +29,6 @@ const cookiesOf = (cookies: Cookies, userId: string) =>
     )
   )
 
-/**
- * The access token this browser's cookies buy right now.
- *
- * Every authenticated call goes through one, so switching users means the next
- * call carries the token the new hint minted — which is the sequence a client
- * runs.
- */
 async function tokenFor(context: TestContext, cookies: Cookies) {
   const response = await context.auth.handler(
     request("POST", "/api/auth/token", { cookies })
@@ -47,7 +38,6 @@ async function tokenFor(context: TestContext, cookies: Cookies) {
   return required(body?.token, "token")
 }
 
-/** Applies a response's `Set-Cookie` to a browser's jar, dropping cleared ones. */
 function applyCookies(cookies: Cookies, response: { headers: Headers }) {
   const next = { ...cookies }
   for (const [name, cookie] of readSetCookies(response)) {
@@ -58,7 +48,6 @@ function applyCookies(cookies: Cookies, response: { headers: Headers }) {
   return next
 }
 
-/** Signs an address in, carrying whatever cookies the browser already holds. */
 async function signIn(
   context: TestContext,
   emailAddress: string,
@@ -104,8 +93,6 @@ describe("multiUser disabled", () => {
     )
     expect(switched.status).toBe(404)
 
-    // The displaced session is deleted rather than left live somewhere nobody
-    // can revoke it, and its cookie goes with it.
     expect(
       await selectRows(context.db, "sessions", {
         userId: { eq: first.user.id }
@@ -190,8 +177,6 @@ describe("multiUser enabled", () => {
       Number(written.at(-1)?.[0].replace("auth-ts.hint.", ""))
     ).toBeGreaterThan(older.stamp)
 
-    // The hint names the new active user, so the next bare `/token` resolves
-    // to them without being told which cookie to spend.
     const after = applyCookies(grace.cookies, response)
     expect(hintOf(after)?.userId).toBe(ada.user.id)
 
@@ -389,7 +374,6 @@ describe("multiUser enabled", () => {
     const context = await server()
     const ada = await signIn(context, "ada@example.com")
     const grace = await signIn(context, "grace@example.com", ada.cookies)
-    // Each of them signed in somewhere else too.
     await signIn(context, "ada@example.com")
     await signIn(context, "grace@example.com")
     expect(await selectRows(context.db, "sessions")).toHaveLength(4)
@@ -435,8 +419,6 @@ describe("guest conversion under multiUser", () => {
 
     const converted = await signIn(context, "ada@example.com", guestCookies)
 
-    // One cookie, one session: the guest was upgraded in place, so it keeps its
-    // id and gains the address — no second entry appears in the switcher.
     expect(converted.user.id).toBe(guest.user.id)
     expect(usersInCookies(converted.cookies)).toEqual([converted.user.id])
     expect(await selectRows(context.db, "sessions")).toHaveLength(1)
@@ -450,7 +432,6 @@ describe("guest conversion under multiUser", () => {
 })
 
 describe("a refresh cookie carrying somebody else's name", () => {
-  /** The attacker's own refresh token, relabelled as the victim's. */
   const relabelled = (cookies: Cookies, victimId: string) => {
     const own = required(
       Object.entries(cookies).find(([name]) =>
@@ -560,7 +541,6 @@ describe("retiring a browser's cookies", () => {
     const ada = await signIn(context, "ada@example.com")
     const grace = await signIn(context, "grace@example.com", ada.cookies)
 
-    // Grace is active; her session is revoked from another device.
     await context.db.delete({
       table: "sessions",
       where: { userId: { eq: grace.user.id } }
@@ -632,8 +612,6 @@ describe("superseding a session", () => {
       "ada refresh cookie"
     )
 
-    // Her own token, relabelled. The row still says Ada, so signing in again
-    // retires it rather than leaving it live under a name nobody looks up.
     const again = await signIn(context, "ada@example.com", {
       [refreshCookie("bogus", own)]: own
     })
@@ -663,7 +641,6 @@ describe("superseding a session", () => {
       await selectRows(context.db, "sessions", { userId: { eq: ada.user.id } })
     ).toHaveLength(1)
     expect(usersInCookies(again.cookies)).toEqual([ada.user.id])
-    // Without multiUser, superseding reads no session rows.
     expect(
       selects.mock.calls.filter(
         ([input]) =>

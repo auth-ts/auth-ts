@@ -1,33 +1,13 @@
 import type { AuthConfig } from "../core/auth-config"
 import { AuthConfigError } from "../http/auth-config-error"
 
-/**
- * Reads a forwarded header's first entry.
- *
- * Each proxy in a chain appends to these, so the leftmost entry is the one the
- * browser named and everything after it is a hop. Any other entry names a proxy
- * rather than the site.
- */
+// Proxies append; the leftmost is the browser's.
 function firstEntry(value: string | null | undefined) {
   const first = value?.split(",")[0]?.trim()
   return first ? first : undefined
 }
 
-/**
- * The origin the request names, preferring what a proxy forwarded.
- *
- * Behind a reverse proxy the URL the runtime sees is the internal one —
- * `http://localhost:3000` on most platforms — while `X-Forwarded-Host` and
- * `X-Forwarded-Proto` carry the origin the browser actually used. Normalized
- * through `URL` so a header carrying a path, a port, or plain nonsense can
- * never produce anything but an origin.
- *
- * The forwarded headers are read only when `trustProxyHeaders` says a proxy
- * sets them. Nothing about a request distinguishes a header a proxy wrote from
- * one its sender did, and this origin is both what the OAuth `redirect_uri` is
- * built from and an entry in the origin check's allowlist — so reading them
- * unasked would let a caller nominate the origin it is then checked against.
- */
+/** Request origin; forwarded headers only when trusted. */
 export function getRequestOrigin(
   requestURL: string,
   headers?: Headers,
@@ -54,20 +34,7 @@ export function getRequestOrigin(
   }
 }
 
-/**
- * The absolute origin this server is reached at.
- *
- * `baseURL` when one is configured, and otherwise the origin the request names
- * — the request URL's own, or what a proxy forwarded once `trustedProxyHeaders`
- * is on. Deriving it is what lets `baseURL` stay optional: a single-origin app
- * needs no origin configured anywhere.
- *
- * `baseURL` wins outright rather than being one candidate among several, so a
- * deployment that pins its origin cannot have it moved by a header.
- *
- * @throws {AuthConfigError} When there is nothing to derive from: an endpoint
- * called in-process without a request, on a server with no `baseURL`.
- */
+/** `baseURL`, else the request's origin. */
 export function getBaseURL(
   config: AuthConfig,
   requestURL?: string,

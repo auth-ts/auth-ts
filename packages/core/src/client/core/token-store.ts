@@ -2,42 +2,27 @@ import { REFRESH_AHEAD_MS } from "../../shared/refresh-ahead"
 import { decodeToken } from "../lib/decode-token"
 import type { LeveledLogger } from "../lib/logger"
 
-/** The in-memory access token and what is known about its lifetime. */
+/** The in-memory access token and lifetime. */
 export interface TokenState {
   token: string
-  /** `iat` from the token, in milliseconds. */
   issuedAt: number
-  /** `exp` from the token, in milliseconds. */
   expiresAt: number
-  /** When this client received it, by the local clock. */
   receivedAt: number
 }
 
-/**
- * How close to expiry a caller has to wait for the new token.
- *
- * Between this and {@link REFRESH_AHEAD_MS} the cached token is handed back and
- * the refresh runs behind it, so a page that already holds a usable token never
- * blocks on the network. Below it there may not be enough life left to survive
- * the request being made, which is the failure the buffer exists to prevent.
- */
+// Inside this window, callers await the refresh.
 const REFRESH_BLOCKING_MS = 10_000
 
-/** Holds the access token in memory and answers whether it still has life in it. */
+/** Holds the access token in memory. */
 export interface TokenStore {
   get(): TokenState | null
-  /** Stores a token, reading its own lifetime claims to know when to refresh. */
   set(token: string): void
   clear(): void
   invalidate(): number
   generation(): number
-  /** Changes on every `set` or `clear`. */
   version(): number
-  /** True when there is no token, or it is inside the refresh-ahead window. */
   isExpiringSoon(): boolean
-  /** Too close to expiry to hand out while a refresh runs behind it. */
   mustRefresh(): boolean
-  /** Runs `refresh` once even if called concurrently, sharing the one result. */
   singleFlight<Result>(refresh: () => Promise<Result>): Promise<Result>
 }
 
@@ -82,12 +67,9 @@ export function createTokenStore(log?: LeveledLogger): TokenStore {
     isExpiringSoon() {
       if (!state) return true
 
-      // Measured as the token's own lifetime against time elapsed here, rather
-      // than comparing `exp` to the local clock: a device whose clock is wrong by
-      // hours would otherwise either refresh on every call or never refresh at all.
+      // Elapsed time, not `exp`: device clocks drift.
       const lifetime = state.expiresAt - state.issuedAt
       const elapsed = Date.now() - state.receivedAt
-      // Short tokens keep a proportional buffer
       const ahead = Math.min(REFRESH_AHEAD_MS, lifetime / 2)
 
       return elapsed >= lifetime - ahead

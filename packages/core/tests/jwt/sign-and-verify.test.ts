@@ -45,7 +45,6 @@ beforeAll(async () => {
     issuer: "https://app.example.com/api/auth",
     audience: "authenticated"
   }
-  // The kid is the key's own RFC 7638 thumbprint, not a configured name.
   expect(publicJwk.kid).toBe(kid)
   expect(kid).toBe(await calculateJwkThumbprint(publicJwk))
 })
@@ -95,7 +94,7 @@ describe("signToken", () => {
   })
 
   it("lets the caller override iss and aud", async () => {
-    // Widened so the `never`-free keys can be passed without a cast.
+    // Widened to pass keys without a cast.
     const custom: Record<string, unknown> = {
       iss: "https://other.example",
       aud: "reporting"
@@ -105,7 +104,6 @@ describe("signToken", () => {
 
     expect(claims.iss).toBe("https://other.example")
     expect(claims.aud).toBe("reporting")
-    // And it no longer passes this server's own verification, as it should.
     await expect(verifyToken(verifyContext, token)).resolves.toBeNull()
   })
 
@@ -122,8 +120,6 @@ describe("signToken", () => {
   })
 
   it("keeps sub as userId's alone, dropping one smuggled through a widened payload", async () => {
-    // Same hole as iat/exp, but setSubject only runs when userId is given, so
-    // a stripped type was the only thing between a smuggled sub and the token.
     const smuggled: Record<string, unknown> = { sub: "someone-else" }
     expect(
       (await verifyToken(verifyContext, await signToken(signContext, smuggled)))
@@ -145,9 +141,6 @@ describe("signToken", () => {
   })
 
   it("never lets configured claims supply a sub either", async () => {
-    // jwt.claims is refused a sub at startup; this is the last line of defence
-    // for a hand-built context, where a configured sub would become the
-    // subject of every token minted without a userId.
     const context = {
       ...signContext,
       claims: { role: "authenticated", sub: "other-user" }
@@ -206,12 +199,10 @@ describe("verifyToken", () => {
     const other = await generateTestKeys("RS256")
     const otherKey = await importSigningKey(other.privateKeyPem, "RS256")
 
-    // Claiming the published kid: the key is found, the signature fails.
     const impersonating = await signToken(
       { ...signContext, signingKey: otherKey.signingKey },
       { userId: "user-1" }
     )
-    // Carrying its own kid: no published key matches at all.
     const unknown = await signToken(
       { ...signContext, signingKey: otherKey.signingKey, kid: otherKey.kid },
       { userId: "user-1" }
@@ -285,10 +276,6 @@ describe("verifyToken", () => {
   })
 
   it("rejects a correctly signed token that omits exp or iat", async () => {
-    // jose checks an expiry it finds and is silent about one it does not, so a
-    // token minted elsewhere that leaves `exp` out would otherwise verify and
-    // never expire. `TokenClaims` types both as required; this is what makes
-    // that true.
     const base = () =>
       new SignJWT({ sub: "user-1" })
         .setProtectedHeader({ alg: "RS256", kid: signContext.kid })
@@ -305,7 +292,6 @@ describe("verifyToken", () => {
 
     await expect(verifyToken(verifyContext, noExp)).resolves.toBeNull()
     await expect(verifyToken(verifyContext, noIat)).resolves.toBeNull()
-    // And the same token with both present is fine — it is the absence that fails.
     expect((await verifyToken(verifyContext, both))?.sub).toBe("user-1")
   })
 })
@@ -442,9 +428,6 @@ describe("importSigningKey", () => {
   })
 
   it("gives a new key a new kid", async () => {
-    // What lets a verifier holding a cached jwks.json notice a rotation: the
-    // first token under the new key names a kid the cached document lacks, so
-    // it fetches again instead of checking the token against the old key.
     const current = await generateTestKeys("RS256")
     const next = await generateTestKeys("RS256")
 
@@ -482,9 +465,6 @@ describe("decodeToken", () => {
   })
 
   it("decodes a token with no exp as present and not expired, rather than lying about it", async () => {
-    // A well-formed JWT may omit `exp`. Decoding is unverified, so the answer is
-    // what the token says — `exp` absent, not expired — not null, and not a
-    // fabricated number. The type says so too: `claims.exp` is optional here.
     const noExp = await new SignJWT({ sub: "user-1" })
       .setProtectedHeader({ alg: "RS256", kid: signContext.kid })
       .setIssuedAt()

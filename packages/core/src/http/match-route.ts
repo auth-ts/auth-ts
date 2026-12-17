@@ -3,17 +3,15 @@ import { AuthApiError } from "./auth-api-error"
 import type { AnyEndpoint } from "./define-endpoint"
 import { splitPathSegments } from "./get-route-param"
 
-/** A matched endpoint plus the dynamic segments pulled out of the path. */
+/** A matched endpoint and its path params. */
 export interface RouteMatch {
   endpoint: AnyEndpoint
   params: Record<string, string>
 }
 
-/** One endpoint's path split into segments once, at construction. */
 interface CompiledRoute {
   endpoint: AnyEndpoint
   segments: string[]
-  /** Literal routes are tried first, so `/identities//token` beats `/identities/`. */
   isDynamic: boolean
 }
 
@@ -22,12 +20,7 @@ export function pathSegments(path: string) {
   return path.split("/").filter((segment) => segment.length > 0)
 }
 
-/**
- * Precompiles the endpoint registry into a matchable table.
- *
- * Built from the same registry the handlers and callables come from, so a route
- * cannot exist in one and be missing from another.
- */
+/** Precompiles the endpoint registry, literal routes first. */
 export function compileRoutes(registry: Readonly<Record<string, AnyEndpoint>>) {
   return Object.values(registry)
     .map<CompiledRoute>((endpoint) => {
@@ -41,18 +34,7 @@ export function compileRoutes(registry: Readonly<Record<string, AnyEndpoint>>) {
     .sort((left, right) => Number(left.isDynamic) - Number(right.isDynamic))
 }
 
-/**
- * Finds the endpoint for a request within the mount.
- *
- * Deliberately not a router package: this is roughly twenty fixed paths and four
- * single-segment dynamic ones, and the consumer's own framework has already
- * routed the request here. What a router would buy us is correctness on trailing
- * slashes, percent-encoding, and precedence — each of which is handled here and
- * covered by a named test.
- *
- * @throws {AuthApiError} `notFound` when nothing matches the path, or
- * `methodNotAllowed` when the path exists but the method does not.
- */
+/** Finds the endpoint for a request. */
 export function matchRoute(
   internals: AuthInternals,
   request: Request,
@@ -84,7 +66,6 @@ export function matchRoute(
   )
 }
 
-/** Compares one route's segments against a request's, collecting `$params`. */
 function matchSegments(routeSegments: string[], requestSegments: string[]) {
   if (routeSegments.length !== requestSegments.length) return null
 
@@ -105,14 +86,7 @@ function matchSegments(routeSegments: string[], requestSegments: string[]) {
   return params
 }
 
-/**
- * Extracts one endpoint's dynamic segments from a request URL.
- *
- * Used by {@link createHandler} so a directly mounted handler resolves `$params`
- * the same way the catch-all does. Returns an empty object when the URL does not
- * line up, which leaves the endpoint to reject a missing parameter with its own
- * error rather than the router guessing.
- */
+/** One endpoint's `$params` from a request URL. */
 export function matchEndpointParams(
   internals: AuthInternals,
   request: Request,

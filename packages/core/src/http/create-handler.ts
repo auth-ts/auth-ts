@@ -1,5 +1,6 @@
 import type { AuthInternals } from "../core/auth-internals"
 import { scopeToRequest } from "../core/auth-internals"
+import { getIpAddress } from "../lib/ip-address"
 import { errorName } from "../lib/logger"
 import {
   isBearerTransport,
@@ -19,28 +20,7 @@ import { resolveLocale } from "./resolve-locale"
 /** A mounted endpoint: what the consumer's framework calls. */
 export type AuthHandler = (request: Request) => Promise<Response>
 
-/**
- * Turns an endpoint declaration into an HTTP handler.
- *
- * The one piece of middleware in the package, and the only place HTTP meets the
- * logic. Before: refuse a method the endpoint does not declare, and refuse a
- * state-changing request from an origin this server does not serve. After:
- * serialize a thrown {@link AuthApiError} into the standard envelope in the
- * request's locale.
- *
- * No CORS headers and no preflight: those belong to whatever already answers
- * them for the rest of the application, and an auth mount that carved its own
- * exception out of that policy would be the surprising thing.
- *
- * The method check has to live here and not only in the router: a consumer who
- * mounts `auth.handlers.getToken` on their own route may hand it any
- * method their framework lets through, and an `OPTIONS` would otherwise fall
- * straight into `parse` and `run`.
- *
- * There is no chain and no plugin system. Everything it does is unconditional or
- * driven by configuration, so reading this function tells you everything that
- * happens around every endpoint.
- */
+/** Wraps an endpoint as an HTTP handler. */
 export function createHandler(
   internals: AuthInternals,
   endpoint: AnyEndpoint
@@ -57,20 +37,15 @@ export function createHandler(
     )
 }
 
-/**
- * Serves one request with one endpoint — the body of every handler.
- *
- * Split from {@link createHandler} so the catch-all can hand over the `params`
- * its router already extracted instead of parsing the URL and matching the
- * path a second time on every request. A directly mounted handler resolves
- * them itself, through the same matcher, so the two mount styles cannot
- * disagree about what a `$param` is.
- */
+let warnedMissingIpAddress = false
+
+/** Serves one request with one endpoint. */
 export async function handleRequest(
   internals: AuthInternals,
   endpoint: AnyEndpoint,
   request: Request,
-  params: Record<string, string>
+  params: Record<string, string>,
+  routeError?: AuthApiError
 ): Promise<Response> {
   const scoped = scopeToRequest(internals, request.headers, request.url)
   const { config } = scoped
@@ -81,14 +56,19 @@ export async function handleRequest(
   )
 
   try {
-    const clientIPAddress = request.headers.get(config.ipAddressHeader)
+    const clientIPAddress = getIpAddress(
+      request.headers,
+      config.ipAddressHeader
+    )
     if (clientIPAddress) {
-      await checkRateLimit(
-        scoped,
-        "requests",
-        `request:${clientIPAddress.slice(0, 100)}`
-      )
+      await checkRateLimit(scoped, "requests", `request:${clientIPAddress}`)
+    } else if (!warnedMissingIpAddress) {
+      warnedMissingIpAddress = true
+      scoped.log.warn("no client IP in ipAddressHeader; no per-IP limit", {
+        header: config.ipAddressHeader
+      })
     }
+    if (routeError) throw routeError
     if (request.method !== endpoint.method) {
       throw new AuthApiError("methodNotAllowed", {
         headers: new Headers({ allow: endpoint.method })
@@ -144,7 +124,6 @@ function responseHeaders(init?: Headers) {
   return headers
 }
 
-/** Serializes a failure into the standard envelope. */
 function toErrorResponse(
   internals: ReturnType<typeof scopeToRequest>,
   error: unknown,

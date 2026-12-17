@@ -13,8 +13,7 @@ import type { WithUserFields } from "../../src/core/create-auth"
 import { createAuth } from "../../src/core/create-auth"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
 
-// Never executed — vitest typechecks this file and runs nothing in it — so the
-// options only have to satisfy the types.
+// Typechecked only; never executed.
 const base = {
   email: { sendCode: () => {} },
   jwt: { privateKey: "unused" }
@@ -39,7 +38,6 @@ describe("AuthUser carries the declared fields", () => {
     expectTypeOf<AuthUser<Declared>["betaOptIn"]>().toEqualTypeOf<
       boolean | null | undefined
     >()
-    // The core fields are untouched.
     expectTypeOf<AuthUser<Declared>["id"]>().toEqualTypeOf<string>()
   })
 
@@ -50,9 +48,6 @@ describe("AuthUser carries the declared fields", () => {
     expectTypeOf<
       AuthInsert<"date", Declared, "users">["seats"]
     >().toEqualTypeOf<number | undefined>()
-    // `id` is optional on the way in, because the store fills it unless
-    // `generateId` is configured — and required on the way out, because by then
-    // it exists.
     expectTypeOf<AuthInsert<"date", Declared, "users">["id"]>().toEqualTypeOf<
       string | undefined
     >()
@@ -62,13 +57,9 @@ describe("AuthUser carries the declared fields", () => {
   })
 
   it("leaves the bare row an open map, because a select * returns your columns", () => {
-    // No schema in scope — the client, a bare adapter — so the row admits
-    // anything beside the core fields, and says nothing about what it is.
     expectTypeOf<AuthUser["plan"]>().toEqualTypeOf<unknown>()
-    // Core's own columns keep their types even in the open map.
     expectTypeOf<AuthUser["createdAt"]>().toEqualTypeOf<Date>()
     expectTypeOf<AuthUser["type"]>().toEqualTypeOf<"guest" | "user" | "admin">()
-    // A row with extra columns of any type is a bare AuthUser.
     const row = {
       id: "1",
       type: "user" as const,
@@ -81,7 +72,6 @@ describe("AuthUser carries the declared fields", () => {
 })
 
 describe("the table types the four functions take", () => {
-  /** A schema whose one declared field is deliberately not a string. */
   type Numeric = { plan: "number" }
 
   const usersWhere = (where: AuthWhere<"date", Numeric, "users">) => where
@@ -105,18 +95,17 @@ describe("the table types the four functions take", () => {
     expectTypeOf(usersWhere({ plan: { eq: 3 } }).plan).toEqualTypeOf<
       { eq: number } | undefined
     >()
-    // Core fields query the same way.
     usersWhere({
       emailAddress: { eq: "ada@example.com" },
       type: { eq: "guest" }
     })
 
-    // @ts-expect-error a nullable column is still never queried for null
+    // @ts-expect-error nullable columns are never queried for null
     usersWhere({ emailAddress: { eq: null } })
 
-    // @ts-expect-error plan is declared a number, so a string cannot match it
+    // @ts-expect-error plan is declared a number
     usersWhere({ plan: { eq: "pro" } })
-    // @ts-expect-error nothing declares `tier`, so nothing can query it
+    // @ts-expect-error nothing declares `tier`
     usersWhere({ tier: { eq: 1 } })
     // @ts-expect-error a condition names its operator
     usersWhere({ emailAddress: "ada@example.com" })
@@ -141,27 +130,22 @@ describe("the table types the four functions take", () => {
 
   it("orders by a declared column, in a named direction", () => {
     usersOrder({ id: "asc" })
-    // An optional column is still a key to sort on.
     usersOrder({ plan: "desc" })
 
     // @ts-expect-error an ordering has to name a column
     usersOrder({})
-    // @ts-expect-error nothing declares `tier`, so nothing can sort on it
+    // @ts-expect-error nothing declares `tier`
     usersOrder({ tier: "asc" })
     // @ts-expect-error a direction is one of two words
     usersOrder({ id: "ascending" })
 
-    // A second key is not rejected, and that is deliberate: stating it in the
-    // type costs every implementation the direction's own type, since
-    // `Object.entries` then widens it to `any`. Core passes one key.
+    // Rejecting it widens Object.entries to any.
     usersOrder({ id: "asc", emailAddress: "desc" })
   })
 })
 
 describe("AuthDatabase measures the schema it is typed with", () => {
   it("takes a bare implementation as any server's store", () => {
-    // No schema declared, so nothing is claimed about the columns and every
-    // server accepts it — including one that declares fields of its own.
     const bare: AuthDatabase = createMemoryDatabase()
     const declared: AuthDatabase<{ plan: "number" }> = createMemoryDatabase()
 
@@ -172,10 +156,8 @@ describe("AuthDatabase measures the schema it is typed with", () => {
   it("keeps two declared schemas apart, which is what __schema is for", () => {
     const stringly: AuthDatabase<{ plan: "string" }> = createMemoryDatabase()
 
-    // Without the phantom member the schema would count as unused and these
-    // two would be the same type, so a store that writes strings would satisfy
-    // a server that declared numbers.
-    // @ts-expect-error plan is a string there and a number here
+    // The phantom member keeps these types distinct.
+    // @ts-expect-error plan is a string there
     const numeric: AuthDatabase<{ plan: "number" }> = stringly
     expectTypeOf(numeric).toMatchTypeOf<AuthDatabase<{ plan: "number" }>>()
   })
@@ -195,7 +177,6 @@ describe("createAuth infers the schema and types everything it returns", () => {
     })
     expectTypeOf(user.plan).toEqualTypeOf<string | null | undefined>()
     expectTypeOf(user.seats).toEqualTypeOf<number | null | undefined>()
-    // Everything that is not a user passes through unchanged.
     expectTypeOf(user.createdAt).toEqualTypeOf<Date>()
   })
 
@@ -204,7 +185,7 @@ describe("createAuth infers the schema and types everything it returns", () => {
 
     createAuth({
       ...base,
-      // @ts-expect-error the adapter says plan is a number; the schema says string
+      // @ts-expect-error the adapter and schema disagree on plan
       database: typed,
       user: { additionalFields: { plan: "string" } }
     })

@@ -1,6 +1,11 @@
 import { AuthApiError } from "../../http/auth-api-error"
 import { verifyAccountIdentifierEmailAddressPattern } from "../../lib/normalize-identifiers"
-import { readTokenResponse, readTokens, requestedScopes } from "./grant"
+import {
+  readRefreshResponse,
+  readTokenResponse,
+  readTokens,
+  requestedScopes
+} from "./grant"
 import type {
   AuthorizeURLInput,
   ExchangeCodeInput,
@@ -24,16 +29,7 @@ interface GitHubEmail {
   verified: boolean
 }
 
-/**
- * GitHub sign-in.
- *
- * Scope is `read:user user:email` because the profile response does not include
- * a usable email — `/user/emails` is a second call, and the only one that reports
- * verification status.
- *
- * PKCE is sent on every flow; GitHub has honoured it for OAuth apps since July
- * 2025. No `nonce`: GitHub issues no ID token, so there is nothing to echo it in.
- */
+/** GitHub sign-in. No ID token, no nonce. */
 export const github: OAuthProvider = {
   id: "github",
 
@@ -100,28 +96,21 @@ export const github: OAuthProvider = {
       headers: authorization,
       signal
     })
-    // A 4xx here — typically the scope was not granted — is legitimately "no
-    // verified address", and the flow below refuses the sign-in for that reason.
-    // GitHub being down or throttling must not masquerade as that refusal.
+    // Outage must not read as no address.
     if (isProviderUnavailable(emailResponse))
       throw providerRejected(emailResponse)
     const emails = emailResponse.ok
       ? ((await emailResponse.json()) as GitHubEmail[])
       : []
 
-    // Only the primary *and* verified address. GitHub happily returns addresses
-    // the user has never confirmed, and trusting one would let an attacker claim
-    // somebody else's account by listing their address and never verifying it.
+    // Unverified addresses would allow account takeover.
     const verified = emails.find((entry) => entry.primary && entry.verified)
-    // Lowercased as GoTrue does with provider data, then held to the book's
-    // rules like a typed address.
     const email = verified?.email.toLowerCase()
     const usable = email && verifyAccountIdentifierEmailAddressPattern(email)
 
     return {
       providerUserId: String(profile.id),
-      // The handle, not the address: `login` is always present, while a primary
-      // verified email frequently is not.
+      // `login` always exists; email often does not.
       label: profile.login,
       ...(usable ? { emailAddress: email } : {}),
       ...(profile.name ? { name: profile.name } : { name: profile.login }),
@@ -153,14 +142,6 @@ export const github: OAuthProvider = {
       }
     )
 
-    const token = await readTokenResponse(response)
-
-    // GitHub reports a dead grant as a 200 with an `error` body rather than a
-    // status, so the refusal has to be read out of the payload.
-    if (!token.access_token) {
-      throw new AuthApiError("providerReconnectRequired")
-    }
-
-    return readTokens(token)
+    return readRefreshResponse(response, "bad_refresh_token")
   }
 }
