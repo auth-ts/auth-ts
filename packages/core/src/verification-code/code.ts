@@ -42,7 +42,7 @@ export function requireCode(code: unknown) {
   return code
 }
 
-/** Checks a typed code against a flow's. */
+/** Checks a code; returns the claim condition. */
 export async function verifyCode(
   internals: AuthInternals,
   flow: AuthVerification,
@@ -70,6 +70,10 @@ export async function verifyCode(
     })
     throw new AuthApiError("incorrectCode")
   }
+
+  return flow.emailCodeHash
+    ? { emailCodeHash: { eq: hash } }
+    : { phoneCodeHash: { eq: hash } }
 }
 
 /** Delivers a code by email or text. */

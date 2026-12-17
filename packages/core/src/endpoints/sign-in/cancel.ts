@@ -48,7 +48,7 @@ export const cancelSignIn = defineEndpoint({
   run: async (internals, input: CancelSignInInput) => {
     const flow = await validateFlowToken(
       internals,
-      readFlowToken(input, "signInSessionToken"),
+      readFlowToken(internals, input, "signInSessionToken"),
       SIGN_IN_ACTIONS
     )
     const [deleted] = await internals.db.delete({

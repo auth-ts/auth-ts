@@ -10,6 +10,7 @@ import { defer } from "../../lib/defer"
 import { selectOne } from "../../lib/select-one"
 import type { AnyEndpointDocs } from "../../openapi/endpoint-docs"
 import type { CallerInput } from "../../session/authenticate"
+import { ACTION_TOKEN_FIELDS } from "../../shared/action-token-fields"
 import { updateUser } from "../../user/update-user"
 import {
   generateCode,
@@ -23,7 +24,6 @@ import {
 } from "../../verification-code/flow"
 import type { ActionInput } from "../../verification-code/identity"
 import {
-  ACTION_TOKEN_FIELDS,
   cancelAction,
   claimAction,
   requireVerifiedAction,
@@ -223,9 +223,9 @@ async function verifyUpdate(
   const code = requireCode(input.code)
   const value = flow[spec.kind]
   if (!value) throw new AuthApiError("conflict")
-  await verifyCode(internals, flow, code, value)
+  const checkedCode = await verifyCode(internals, flow, code, value)
 
-  await claimAction(internals, flow.id)
+  await claimAction(internals, flow.id, checkedCode)
   await availableIdentifier(internals, spec, value)
   const invalidateCodes = async () => {
     await internals.db.update({

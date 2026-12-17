@@ -14,7 +14,7 @@ import { insertFlow, insertUser } from "../helpers/rows"
 
 const OLD = "ada@example.com"
 const NEW = "ada@lovelace.example"
-const UPDATE_COOKIE = "auth-ts.email-address-update"
+const UPDATE_COOKIE = "__Host-auth-ts.email-address-update"
 const HOUR = 60 * 60 * 1000
 
 /** One browser: the flow cookies ride along. */
@@ -352,7 +352,7 @@ describe("changing the email address", () => {
     expect(flows(server)).toEqual([])
   })
 
-  it("stops the codes sent to the old address before it moves the account", async () => {
+  it("stops the codes sent to the old address before it moves the account, and again after", async () => {
     const { server, token, user } = await verifiedUpdate()
     const other = await signInAgain(server, OLD)
     const bearer = { "x-auth-transport": "bearer" }
@@ -391,28 +391,41 @@ describe("changing the email address", () => {
     })
     await setNew(server, token)
 
-    const order: string[] = []
+    const identityRow = required(
+      flows(server).find((flow) => flow.verifyingActionId),
+      "identity check"
+    )
+    const codes = () =>
+      flows(server)
+        .filter((flow) => flow.userId === user.id)
+        .map((flow) => [flow.verifyingAction, flow.emailCodeHash])
+    let beforeMove: ReturnType<typeof codes> | undefined
     const update = server.db.update.bind(server.db)
     vi.spyOn(server.db, "update").mockImplementation(async (query) => {
-      order.push(`update ${query.table}`)
+      if (query.table === "users" && !beforeMove) {
+        beforeMove = codes()
+        await insertFlow(server.db, {
+          userId: user.id,
+          verifyingAction: "email_code_signin",
+          emailCodeHash: "late",
+          emailCodeSalt: "salt"
+        })
+        await update({
+          table: "verifications",
+          where: { id: { eq: identityRow.id } },
+          values: { emailCodeHash: "late", emailCodeSalt: "salt" }
+        })
+      }
       return update(query)
-    })
-    const remove = server.db.delete.bind(server.db)
-    vi.spyOn(server.db, "delete").mockImplementation(async (query) => {
-      order.push(`delete ${query.table}`)
-      return remove(query)
     })
     const moved = await step(server, token, "verify", {
       code: lastCode(server)
     })
     expect(moved.status).toBe(200)
-
-    const userUpdate = order.indexOf("update users")
-    expect(order.slice(0, userUpdate)).toEqual(
-      expect.arrayContaining(["delete verifications", "update verifications"])
-    )
-    expect(order.indexOf("delete verifications")).toBeLessThan(userUpdate)
-    expect(order.indexOf("update verifications")).toBeLessThan(userUpdate)
+    expect(beforeMove).toEqual([
+      ["account_deletion", null],
+      ["account_deletion", null]
+    ])
 
     const staleSignIn = await server.auth.handler(
       request("POST", "/api/auth/sign-in/code", {
@@ -441,6 +454,144 @@ describe("changing the email address", () => {
       [user.id, "account_deletion", null],
       [stranger.userId, "email_code_signin", "hash"]
     ])
+  })
+
+  it("refuses a code a resend replaced between the check and the claim", async () => {
+    const { server, token } = await verifiedUpdate()
+    await setNew(server, token)
+    const stale = lastCode(server)
+
+    const remove = server.db.delete.bind(server.db)
+    let raced: number | undefined
+    vi.spyOn(server.db, "delete").mockImplementation(async (query) => {
+      if (raced === undefined && query.table === "verifications") {
+        raced = 0
+        raced = (await step(server, token, "send-code")).status
+      }
+      return remove(query)
+    })
+    const response = await step(server, token, "verify", { code: stale })
+
+    expect(raced).toBe(204)
+    expect(response.status).toBe(401)
+    expect(await codeOf(response)).toBe("invalidCode")
+    expect(server.db.users()[0]?.emailAddress).toBe(OLD)
+    const fresh = await step(server, token, "verify", {
+      code: lastCode(server)
+    })
+    expect(fresh.status).toBe(200)
+  })
+
+  it("delivers no sign-in code to an address the account left mid-send", async () => {
+    const { server, token } = await verifiedUpdate()
+    await setNew(server, token)
+    const code = lastCode(server)
+    const bearer = { "x-auth-transport": "bearer" }
+    const send = async (emailAddress: string) => {
+      const response = await server.auth.handler(
+        request("POST", "/api/auth/sign-in/send-code", {
+          body: { emailAddress },
+          headers: bearer
+        })
+      )
+      const body = (await response.json()) as { signInSessionToken: string }
+      return {
+        token: body.signInSessionToken,
+        shape: {
+          status: response.status,
+          cookies: response.headers.getSetCookie(),
+          fields: Object.keys(body),
+          length: body.signInSessionToken.length
+        }
+      }
+    }
+
+    const select = server.db.select.bind(server.db)
+    let moved: number | undefined
+    const racing = vi
+      .spyOn(server.db, "select")
+      .mockImplementation(async (query) => {
+        const rows = await select(query)
+        if (moved === undefined && query.table === "users") {
+          moved = 0
+          moved = (await step(server, token, "verify", { code })).status
+        }
+        return rows
+      })
+    const raced = await send(OLD)
+    racing.mockRestore()
+
+    expect(moved).toBe(200)
+    expect(server.db.users()[0]?.emailAddress).toBe(NEW)
+    expect(lastCode(server)).toBe(code)
+    expect(flows(server)).toEqual([])
+    const normal = await send(NEW)
+    expect(raced.shape).toEqual(normal.shape)
+    const stale = await server.auth.handler(
+      request("POST", "/api/auth/sign-in/code", {
+        body: { code, signInSessionToken: raced.token }
+      })
+    )
+    expect(stale.status).toBe(401)
+    expect(await codeOf(stale)).toBe("invalidCode")
+  })
+
+  it("delivers no identity code to an address the account left mid-send", async () => {
+    const { server, token } = await verifiedUpdate()
+    const other = await signInAgain(server, OLD)
+    const bearer = { "x-auth-transport": "bearer" }
+    const deletion = await server.auth.handler(
+      request("POST", "/api/auth/user/delete/start", {
+        token: other.token,
+        headers: bearer
+      })
+    )
+    const { identityVerificationSessionToken } = (await deletion.json()) as {
+      identityVerificationSessionToken: string
+    }
+    const sendIdentityCode = () =>
+      server.auth.handler(
+        request("POST", "/api/auth/user/verify/send-code", {
+          token: other.token,
+          headers: bearer,
+          body: { identityVerificationSessionToken }
+        })
+      )
+    await setNew(server, token)
+    const code = lastCode(server)
+
+    const update = server.db.update.bind(server.db)
+    let moved: number | undefined
+    const racing = vi
+      .spyOn(server.db, "update")
+      .mockImplementation(async (query) => {
+        if (
+          moved === undefined &&
+          query.table === "verifications" &&
+          "emailCodeHash" in query.values
+        ) {
+          moved = 0
+          moved = (await step(server, token, "verify", { code })).status
+        }
+        return update(query)
+      })
+    const raced = await sendIdentityCode()
+    racing.mockRestore()
+
+    expect(moved).toBe(200)
+    expect(raced.status).toBe(401)
+    expect(await codeOf(raced)).toBe("invalidCode")
+    expect(lastCode(server)).toBe(code)
+    expect(flows(server).map((flow) => flow.emailCodeHash)).toEqual([
+      null,
+      null
+    ])
+
+    expect((await sendIdentityCode()).status).toBe(204)
+    expect(server.sentCodes.at(-1)).toMatchObject({
+      destination: NEW,
+      purpose: "identity"
+    })
   })
 
   it("expires an hour after it was started", async () => {
@@ -597,7 +748,7 @@ describe("changing the phone number", () => {
     // Nothing to tell: the account had no number before.
     expect(told).toEqual([])
     expect(
-      readSetCookies(done).get("auth-ts.phone-number-update")?.attributes
+      readSetCookies(done).get("__Host-auth-ts.phone-number-update")?.attributes
     ).toContain("Max-Age=0")
     expect(flows(server)).toEqual([])
   })

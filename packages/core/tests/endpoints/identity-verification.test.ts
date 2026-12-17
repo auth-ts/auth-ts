@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
 import {
@@ -19,32 +19,32 @@ const ACTIONS = [
     start: "/user/update-email/start",
     cancel: "/user/update-email/cancel",
     field: "emailAddressUpdateSessionToken",
-    cookie: "auth-ts.email-address-update"
+    cookie: "__Host-auth-ts.email-address-update"
   },
   {
     verifyingAction: "phone_number_update",
     start: "/user/update-phone/start",
     cancel: "/user/update-phone/cancel",
     field: "phoneNumberUpdateSessionToken",
-    cookie: "auth-ts.phone-number-update"
+    cookie: "__Host-auth-ts.phone-number-update"
   },
   {
     verifyingAction: "account_deletion",
     start: "/user/delete/start",
     cancel: "/user/delete/cancel",
     field: "accountDeletionSessionToken",
-    cookie: "auth-ts.account-deletion"
+    cookie: "__Host-auth-ts.account-deletion"
   },
   {
     verifyingAction: "session_revocation",
     start: "/sessions/revoke/start",
     cancel: "/sessions/revoke/cancel",
     field: "sessionRevocationSessionToken",
-    cookie: "auth-ts.session-revocation"
+    cookie: "__Host-auth-ts.session-revocation"
   }
 ] as const
 
-const IDENTITY_COOKIE = "auth-ts.identity-verification"
+const IDENTITY_COOKIE = "__Host-auth-ts.identity-verification"
 
 type Tokens = Record<string, string>
 
@@ -123,7 +123,7 @@ describe("starting an action that needs an identity check", () => {
       for (const name of [action.cookie, IDENTITY_COOKIE]) {
         expect(cookies.get(name)?.attributes).toContain("HttpOnly")
         expect(cookies.get(name)?.attributes).toContain("Max-Age=3600")
-        expect(cookies.get(name)?.attributes).toContain("Path=/api/auth")
+        expect(cookies.get(name)?.attributes).toMatch(/Path=\/;/)
       }
 
       const [actionRow, identityRow] = flows(server)
@@ -532,6 +532,83 @@ describe("verifying identity", () => {
     expect(await codeOf(again)).toBe("invalidCode")
     const resend = await call(server, "/user/verify/send-code", token, tokens)
     expect(resend.status).toBe(401)
+  })
+
+  it.each([
+    ["revoked", "/user/verify/revoke-code"],
+    ["replaced by a resend", "/user/verify/send-code"]
+  ])("refuses a code %s between the check and the claim", async (_, path) => {
+    const server = await createTestServer()
+    const { token } = await signInWithCode(server)
+    const tokens = await start(server, token, "/user/delete/start")
+    await call(server, "/user/verify/send-code", token, tokens)
+    const code = lastCode(server)
+
+    const remove = server.db.delete.bind(server.db)
+    let raced: number | undefined
+    vi.spyOn(server.db, "delete").mockImplementation(async (query) => {
+      if (raced === undefined && query.table === "verifications") {
+        raced = 0
+        raced = (await call(server, path, token, tokens)).status
+      }
+      return remove(query)
+    })
+    const stale = await call(server, "/user/verify", token, { ...tokens, code })
+
+    expect(raced).toBe(204)
+    expect(stale.status).toBe(401)
+    expect(await codeOf(stale)).toBe("invalidCode")
+    expect(flows(server)).toHaveLength(2)
+    expect(flows(server)[0]?.identityVerified).toBe(false)
+
+    await call(server, "/user/verify/send-code", token, tokens)
+    const fresh = await call(server, "/user/verify", token, {
+      ...tokens,
+      code: lastCode(server)
+    })
+    expect(fresh.status).toBe(200)
+  })
+
+  it("verifies nothing when the database fails after the claim", async () => {
+    const server = await createTestServer()
+    const { token } = await signInWithCode(server)
+    const tokens = await start(server, token, "/user/delete/start")
+    await call(server, "/user/verify/send-code", token, tokens)
+    const code = lastCode(server)
+
+    const update = server.db.update.bind(server.db)
+    const failing = vi
+      .spyOn(server.db, "update")
+      .mockImplementation(async (query) => {
+        if (
+          query.table === "verifications" &&
+          "identityVerified" in query.values
+        ) {
+          throw new Error("database unavailable")
+        }
+        return update(query)
+      })
+    const failed = await call(server, "/user/verify", token, {
+      ...tokens,
+      code
+    })
+    failing.mockRestore()
+
+    expect(failed.status).toBe(500)
+    expect(flows(server)).toHaveLength(1)
+    expect(flows(server)[0]).toMatchObject({
+      verifyingActionId: null,
+      identityVerified: false
+    })
+    const again = await call(server, "/user/verify", token, { ...tokens, code })
+    expect(again.status).toBe(401)
+    expect(await codeOf(again)).toBe("invalidCode")
+    const resend = await call(server, "/user/verify/send-code", token, tokens)
+    expect(resend.status).toBe(401)
+    const deletion = await call(server, "/user", token, tokens, "DELETE")
+    expect(deletion.status).toBe(403)
+    expect(await codeOf(deletion)).toBe("verificationRequired")
+    expect(server.db.users()).toHaveLength(1)
   })
 
   it("lets exactly one of several concurrent verifies succeed", async () => {
@@ -1007,13 +1084,13 @@ describe("clean-up without cascade", () => {
     ])
   })
 
-  it("sweeps flows a day old when a new one starts", async () => {
+  it("sweeps flows an hour old when a new one starts", async () => {
     const server = await createTestServer()
     const old = await insertFlow(server.db, {
-      createdAt: new Date(Date.now() - 24 * HOUR - 1000)
+      createdAt: new Date(Date.now() - HOUR - 1000)
     })
     const young = await insertFlow(server.db, {
-      createdAt: new Date(Date.now() - 23 * HOUR)
+      createdAt: new Date(Date.now() - HOUR / 2)
     })
 
     await server.auth.handler(

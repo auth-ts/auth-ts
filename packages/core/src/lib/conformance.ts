@@ -363,7 +363,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
       )
   },
   {
-    name: "a flow sets its new address once, matching null",
+    name: "a flow sets its new address or number once, matching null",
     async run(db) {
       const secretHash = unique()
       const pending = await create(db, "verifications", {
@@ -371,19 +371,21 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
         secretHash
       })
       try {
-        const sets = await Promise.all(
-          [unique(), unique()].map((emailAddress) =>
-            db.update({
-              table: "verifications",
-              where: { id: { eq: pending.id }, emailAddress: { eq: null } },
-              values: { emailAddress }
-            })
+        for (const column of ["emailAddress", "phoneNumber"] as const) {
+          const sets = await Promise.all(
+            [unique(), unique()].map((value) =>
+              db.update({
+                table: "verifications",
+                where: { id: { eq: pending.id }, [column]: { eq: null } },
+                values: { [column]: value }
+              })
+            )
           )
-        )
-        expect(
-          sets.flat().length === 1,
-          "competing sets on a null emailAddress MUST change exactly one row"
-        )
+          expect(
+            sets.flat().length === 1,
+            `competing sets on a null ${column} MUST change exactly one row`
+          )
+        }
         const cleared = await db.update({
           table: "verifications",
           where: { secretHash: { eq: secretHash } },

@@ -3,9 +3,12 @@ import { AuthApiError } from "../../http/auth-api-error"
 import { checkRateLimit } from "../../http/check-rate-limit"
 import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
+import { selectOne } from "../../lib/select-one"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import type { CallerInput } from "../../session/authenticate"
 import { authenticateUser } from "../../session/authenticate"
+import type { VerifiedAction } from "../../shared/action-token-fields"
+import { ACTION_TOKEN_FIELDS } from "../../shared/action-token-fields"
 import {
   generateCode,
   requireCode,
@@ -18,11 +21,7 @@ import {
   readFlowToken,
   validateFlowToken
 } from "../../verification-code/flow"
-import type { VerifiedAction } from "../../verification-code/identity"
-import {
-  ACTION_TOKEN_FIELDS,
-  deleteAction
-} from "../../verification-code/identity"
+import { deleteAction } from "../../verification-code/identity"
 import { accountIdentifier } from "../../verification-code/resolve-code-identifier"
 
 /** Body of every identity verification step. */
@@ -55,6 +54,13 @@ const verifyingActionSchema = {
   required: ["verifyingAction"]
 } as const
 
+const NO_CODE = {
+  emailCodeHash: null,
+  emailCodeSalt: null,
+  phoneCodeHash: null,
+  phoneCodeSalt: null
+}
+
 const invalidToken = {
   description:
     "`invalidCode`: no live identity check for this session; `unauthenticated` when not signed in.",
@@ -68,7 +74,7 @@ async function identityCheck(
   const { caller, user } = await authenticateUser(internals, input)
   const flow = await validateFlowToken(
     internals,
-    readFlowToken(input, "identityVerificationSessionToken"),
+    readFlowToken(internals, input, "identityVerificationSessionToken"),
     VERIFIED_ACTIONS,
     true
   )
@@ -123,6 +129,17 @@ export const sendIdentityCode = defineEndpoint({
       values: stored
     })
     if (!issued) throw new AuthApiError("invalidCode")
+    const current = await selectOne(internals, "users", {
+      id: { eq: caller.userId }
+    })
+    if (current?.[identifier.kind] !== identifier.value) {
+      await internals.db.update({
+        table: "verifications",
+        where: { id: { eq: flow.id } },
+        values: NO_CODE
+      })
+      throw new AuthApiError("invalidCode")
+    }
     await sendCode(internals, identifier, code, "identity", headers)
 
     return { data: undefined, status: 204 }
@@ -162,12 +179,7 @@ export const revokeIdentityCode = defineEndpoint({
     const [revoked] = await internals.db.update({
       table: "verifications",
       where: { id: { eq: flow.id } },
-      values: {
-        emailCodeHash: null,
-        emailCodeSalt: null,
-        phoneCodeHash: null,
-        phoneCodeSalt: null
-      }
+      values: NO_CODE
     })
     if (!revoked) throw new AuthApiError("invalidCode")
 
@@ -219,11 +231,16 @@ export const verifyIdentity = defineEndpoint({
   },
   run: async (internals, input: VerifyIdentityInput) => {
     const { caller, flow, actionId } = await identityCheck(internals, input)
-    await verifyCode(internals, flow, requireCode(input.code), caller.userId)
+    const checkedCode = await verifyCode(
+      internals,
+      flow,
+      requireCode(input.code),
+      caller.userId
+    )
 
     const [claimed] = await internals.db.delete({
       table: "verifications",
-      where: { id: { eq: flow.id } }
+      where: { id: { eq: flow.id }, ...checkedCode }
     })
     if (!claimed) throw new AuthApiError("invalidCode")
     const [verified] = await internals.db.update({

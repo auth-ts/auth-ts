@@ -2,6 +2,9 @@ import type { AuthInternals } from "../core/auth-internals"
 import { AuthApiError } from "../http/auth-api-error"
 import type { CallerInput } from "../session/authenticate"
 import { authenticateUser } from "../session/authenticate"
+import type { VerifiedAction } from "../shared/action-token-fields"
+import { ACTION_TOKEN_FIELDS } from "../shared/action-token-fields"
+import type { verifyCode } from "./code"
 import type { FlowTokens } from "./flow"
 import {
   clearFlowTokens,
@@ -11,17 +14,6 @@ import {
   validateFlowToken
 } from "./flow"
 import { accountIdentifier } from "./resolve-code-identifier"
-
-/** Each verified action's token field. */
-export const ACTION_TOKEN_FIELDS = {
-  email_address_update: "emailAddressUpdateSessionToken",
-  phone_number_update: "phoneNumberUpdateSessionToken",
-  account_deletion: "accountDeletionSessionToken",
-  session_revocation: "sessionRevocationSessionToken"
-} as const
-
-/** An action that needs an identity check. */
-export type VerifiedAction = keyof typeof ACTION_TOKEN_FIELDS
 
 /** What every action step is called with. */
 export type ActionInput = CallerInput & FlowTokens
@@ -62,7 +54,7 @@ export async function requireVerifiedAction(
   const { caller, user } = await authenticateUser(internals, input)
   const flow = await validateFlowToken(
     internals,
-    readFlowToken(input, ACTION_TOKEN_FIELDS[verifyingAction]),
+    readFlowToken(internals, input, ACTION_TOKEN_FIELDS[verifyingAction]),
     [verifyingAction]
   )
   if (flow.sessionId !== caller.sessionId) throw new AuthApiError("invalidCode")
@@ -86,10 +78,18 @@ export async function deleteAction(internals: AuthInternals, actionId: string) {
 }
 
 /** Spends a verified action, once. */
-export async function claimAction(internals: AuthInternals, actionId: string) {
+export async function claimAction(
+  internals: AuthInternals,
+  actionId: string,
+  checkedCode?: Awaited<ReturnType<typeof verifyCode>>
+) {
   const [claimed] = await internals.db.delete({
     table: "verifications",
-    where: { id: { eq: actionId }, identityVerified: { eq: true } }
+    where: {
+      id: { eq: actionId },
+      identityVerified: { eq: true },
+      ...checkedCode
+    }
   })
   if (!claimed) throw new AuthApiError("invalidCode")
 }

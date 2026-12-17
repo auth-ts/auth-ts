@@ -79,7 +79,7 @@ export const sendSignInCode = defineEndpoint({
     )
 
     const { code, stored } = await generateCode(internals, identifier.kind)
-    const { token } = await createFlow(
+    const { flow, token } = await createFlow(
       internals,
       user
         ? {
@@ -96,7 +96,17 @@ export const sendSignInCode = defineEndpoint({
             ...stored
           }
     )
-    await sendCode(internals, identifier, code, "signIn", headers)
+    const current = user
+      ? await selectOne(internals, "users", { id: { eq: user.id } })
+      : null
+    if (user && current?.[identifier.kind] !== identifier.value) {
+      await internals.db.delete({
+        table: "verifications",
+        where: { id: { eq: flow.id } }
+      })
+    } else {
+      await sendCode(internals, identifier, code, "signIn", headers)
+    }
 
     return issueFlowTokens(internals, headers, { signInSessionToken: token })
   }

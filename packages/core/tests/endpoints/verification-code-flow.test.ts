@@ -7,11 +7,12 @@ import {
   readSetCookies,
   refreshCookieFor,
   refreshEntryOf,
-  request
+  request,
+  sessionIdOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 
-const SIGN_IN_COOKIE = "auth-ts.sign-in"
+const SIGN_IN_COOKIE = "__Host-auth-ts.sign-in"
 const BEARER = { "x-auth-transport": "bearer" }
 
 const send = (
@@ -202,7 +203,9 @@ describe("verification code sign-in over HTTP", () => {
   })
 
   it("answers a known and an unknown address identically", async () => {
-    const server = await createTestServer()
+    const server = await createTestServer({
+      rateLimit: { sends: { capacity: 100, refill: "1m" } }
+    })
     await signInWithCode(server, "ada@example.com")
 
     const shape = async (response: Response) => ({
@@ -240,6 +243,45 @@ describe("verification code sign-in over HTTP", () => {
     expect(await bearerShape("ada@example.com")).toEqual(
       await bearerShape("stranger@example.com")
     )
+
+    const attemptShape = async (emailAddress: string, age: number) => {
+      const answers = []
+      for (const path of ["/sign-in/code", "/sign-in/cancel"]) {
+        const { signInSessionToken, code } = await startAttempt(
+          server,
+          emailAddress
+        )
+        await server.db.update({
+          table: "verifications",
+          where: { id: { eq: sessionIdOf(signInSessionToken) } },
+          values: { createdAt: new Date(Date.now() - age) }
+        })
+        const wrong = code === "AAAAAAAA" ? "BBBBBBBB" : "AAAAAAAA"
+        const response = await server.auth.handler(
+          request("POST", `/api/auth${path}`, {
+            body: {
+              signInSessionToken,
+              ...(path === "/sign-in/code" ? { code: wrong } : {})
+            }
+          })
+        )
+        answers.push({
+          status: response.status,
+          body: response.status === 204 ? null : await response.json(),
+          cookies: response.headers.getSetCookie()
+        })
+      }
+      return answers
+    }
+    for (const age of [0, 60 * 60 * 1000, 2 * 60 * 60 * 1000]) {
+      const knownAttempt = await attemptShape("ada@example.com", age)
+      expect(knownAttempt).toEqual(
+        await attemptShape("stranger@example.com", age)
+      )
+      expect(knownAttempt.map((answer) => answer.status)).toEqual(
+        age === 0 ? [401, 204] : [401, 401]
+      )
+    }
   })
 
   it("tells the account about a sign-in, but not about the one that created it", async () => {
@@ -298,9 +340,69 @@ describe("verification code sign-in over HTTP", () => {
     expect(cookie?.value).toMatch(/^[^.]+\.[^.]+$/)
     expect(cookie?.attributes).toContain("HttpOnly")
     expect(cookie?.attributes).toContain("SameSite=Lax")
-    expect(cookie?.attributes).toContain("Path=/api/auth")
-    expect(cookie?.attributes).toContain("Max-Age=86400")
+    expect(cookie?.attributes).toMatch(/Path=\/;/)
+    expect(cookie?.attributes).toContain("Max-Age=3600")
     expect(await response.json()).toEqual({})
+  })
+
+  it.each([
+    ["/", "https://app.example.com", "__Host-auth-ts.sign-in"],
+    ["/", "http://localhost:3000", "auth-ts.sign-in"],
+    ["/api/auth", "https://app.example.com", "__Host-auth-ts.sign-in"],
+    ["/api/auth", "http://localhost:3000", "auth-ts.sign-in"]
+  ])(
+    "reads the flow cookie it wrote: basePath %s on %s",
+    async (basePath, origin, name) => {
+      const { auth, sentCodes } = await createTestServer({ basePath })
+      const mount = basePath === "/" ? "" : basePath
+      const post = (path: string, options: Parameters<typeof request>[2]) =>
+        auth.handler(request("POST", `${mount}${path}`, { ...options, origin }))
+
+      const sent = await post("/sign-in/send-code", {
+        body: { emailAddress: "ada@example.com" }
+      })
+      const cookies = readSetCookies(sent)
+      expect([...cookies.keys()]).toEqual([name])
+      const cookie = required(cookies.get(name), "flow cookie")
+      expect(cookie.attributes).toMatch(/Path=\/;/)
+      expect(cookie.attributes.includes("Secure")).toBe(
+        origin.startsWith("https")
+      )
+
+      const verified = await post("/sign-in/code", {
+        body: { code: required(sentCodes[0], "sent code").code },
+        cookies: { [name]: cookie.value }
+      })
+      expect(verified.status).toBe(200)
+      expect(readSetCookies(verified).get(name)?.attributes).toContain(
+        "Max-Age=0"
+      )
+    }
+  )
+
+  it("reads a plain-named flow cookie only where it writes one", async () => {
+    const server = await createTestServer()
+    const verifyFrom = async (origin: string, name: string) => {
+      const attempt = await startAttempt(server, "ada@example.com")
+      const response = await server.auth.handler(
+        request("POST", "/api/auth/sign-in/code", {
+          origin,
+          body: { code: attempt.code },
+          cookies: { [name]: attempt.signInSessionToken }
+        })
+      )
+      return response.status
+    }
+
+    expect(await verifyFrom("https://app.example.com", "auth-ts.sign-in")).toBe(
+      401
+    )
+    expect(
+      await verifyFrom("https://app.example.com", "__Host-auth-ts.sign-in")
+    ).toBe(200)
+    expect(await verifyFrom("http://localhost:3000", "auth-ts.sign-in")).toBe(
+      200
+    )
   })
 
   it("carries the flow token in the body under bearer transport, and sets no cookie", async () => {
@@ -464,46 +566,70 @@ describe("verification code sign-in over HTTP", () => {
     }
   })
 
-  it("expires a sign-in an hour after it was created", async () => {
-    const server = await createTestServer()
-    await signInWithCode(server)
-    const attempt = await startAttempt(server, "ada@example.com")
-    const [flow] = server.db.rows("verifications")
-    const age = (milliseconds: number) =>
-      server.db.update({
-        table: "verifications",
-        where: { id: { eq: required(flow, "flow").id } },
-        values: { createdAt: new Date(Date.now() - milliseconds) }
-      })
+  it.each([
+    ["sign-in", "sessions"],
+    ["sign-up", "users"]
+  ] as const)(
+    "leaves a %s code spent when the database fails after the claim",
+    async (kind, table) => {
+      const server = await createTestServer()
+      if (kind === "sign-in") await signInWithCode(server)
+      const before = {
+        users: server.db.users().length,
+        sessions: server.db.sessions().length
+      }
+      const attempt = await startAttempt(server, "ada@example.com")
 
-    await age(60 * 60 * 1000)
-    const expired = await verify(server.auth, attempt)
-    expect(expired.status).toBe(401)
-    expect(((await expired.json()) as { code: string }).code).toBe(
-      "invalidCode"
-    )
+      const insert = server.db.insert.bind(server.db)
+      const failing = vi
+        .spyOn(server.db, "insert")
+        .mockImplementation(async (query) => {
+          if (query.table === table) throw new Error("database unavailable")
+          return insert(query)
+        })
+      const failed = await verify(server.auth, attempt)
+      failing.mockRestore()
 
-    await age(59 * 60 * 1000)
-    expect((await verify(server.auth, attempt)).status).toBe(200)
-  })
+      expect(failed.status).toBe(500)
+      expect(readRefreshCookie(failed)).toBeUndefined()
+      expect(server.db.rows("verifications")).toEqual([])
+      expect(server.db.users()).toHaveLength(before.users)
+      expect(server.db.sessions()).toHaveLength(before.sessions)
+      const again = await verify(server.auth, attempt)
+      expect(again.status).toBe(401)
+      expect(((await again.json()) as { code: string }).code).toBe(
+        "invalidCode"
+      )
+    }
+  )
 
-  it("expires a sign-up a day after it was created", async () => {
-    const server = await createTestServer()
-    const attempt = await startAttempt(server, "ada@example.com")
-    const [flow] = server.db.rows("verifications")
-    const age = (milliseconds: number) =>
-      server.db.update({
-        table: "verifications",
-        where: { id: { eq: required(flow, "flow").id } },
-        values: { createdAt: new Date(Date.now() - milliseconds) }
-      })
+  it("expires a sign-in and a sign-up alike, an hour after creation", async () => {
+    for (const existing of [true, false]) {
+      const server = await createTestServer()
+      if (existing) await signInWithCode(server)
+      const attempt = await startAttempt(server, "ada@example.com")
+      const [flow] = server.db.rows("verifications")
+      expect(flow?.verifyingAction).toBe(
+        existing ? "email_code_signin" : "signup"
+      )
+      const age = (milliseconds: number) =>
+        server.db.update({
+          table: "verifications",
+          where: { id: { eq: required(flow, "flow").id } },
+          values: { createdAt: new Date(Date.now() - milliseconds) }
+        })
 
-    await age(24 * 60 * 60 * 1000)
-    expect((await verify(server.auth, attempt)).status).toBe(401)
-    expect(server.db.users()).toHaveLength(0)
+      await age(60 * 60 * 1000)
+      const expired = await verify(server.auth, attempt)
+      expect(expired.status).toBe(401)
+      expect(((await expired.json()) as { code: string }).code).toBe(
+        "invalidCode"
+      )
+      expect(server.db.users()).toHaveLength(existing ? 1 : 0)
 
-    await age(23 * 60 * 60 * 1000)
-    expect((await verify(server.auth, attempt)).status).toBe(200)
+      await age(59 * 60 * 1000)
+      expect((await verify(server.auth, attempt)).status).toBe(200)
+    }
   })
 
   it("does not count expiry from the last send, only from creation", async () => {
@@ -513,7 +639,7 @@ describe("verification code sign-in over HTTP", () => {
     await server.db.update({
       table: "verifications",
       where: { id: { eq: required(flow, "flow").id } },
-      values: { createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000) }
+      values: { createdAt: new Date(Date.now() - 60 * 60 * 1000) }
     })
 
     const second = await startAttempt(server, "ada@example.com")
@@ -668,7 +794,7 @@ describe("verification code sign-in over HTTP", () => {
     )
   })
 
-  it("charges no guesses to a caller without the flow token, so nobody can lock the owner out", async () => {
+  it("charges no guesses to a caller without the flow token", async () => {
     const { auth, sentCodes } = await createTestServer()
     await send(auth, { emailAddress: "ada@example.com" })
     const code = required(sentCodes[0], "sent code").code

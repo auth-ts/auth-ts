@@ -599,6 +599,75 @@ describe("flow tokens under bearer transport", () => {
     })
   })
 
+  it("cancelling an identity check keeps the other actions' tokens", async () => {
+    server.on("POST", "/api/auth/sign-in/send-code", {
+      body: { signInSessionToken: "flow.one" }
+    })
+    server.on("POST", "/api/auth/user/update-email/start", {
+      body: {
+        emailAddressUpdateSessionToken: "update.one",
+        identityVerificationSessionToken: "identity.one"
+      }
+    })
+    server.on("POST", "/api/auth/user/verify", {
+      body: { verifyingAction: "email_address_update" }
+    })
+    server.on("POST", "/api/auth/sessions/revoke/start", {
+      body: {
+        sessionRevocationSessionToken: "revoke.one",
+        identityVerificationSessionToken: "identity.two"
+      }
+    })
+    server.on("POST", "/api/auth/user/delete/start", {
+      body: {
+        accountDeletionSessionToken: "delete.one",
+        identityVerificationSessionToken: "identity.three"
+      }
+    })
+    server.on("POST", "/api/auth/user/verify/cancel", {
+      body: { verifyingAction: "account_deletion" }
+    })
+    for (const path of [
+      "/api/auth/user/update-email/send-code",
+      "/api/auth/user/verify/send-code",
+      "/api/auth/sign-in/cancel"
+    ]) {
+      server.on("POST", path, { status: 204 })
+    }
+    server.on("DELETE", "/api/auth/sessions/session-2", { status: 204 })
+    server.on("DELETE", "/api/auth/user", { status: 204 })
+    const client = await nativeClient()
+    await client.sendSignInCode({ emailAddress: "ada@example.com" })
+    await client.startEmailUpdate()
+    await client.verifyIdentity({ code: "ABCD2345" })
+    await client.startSessionRevocation()
+    await client.startUserDeletion()
+
+    expect(await client.cancelIdentityVerification()).toEqual({
+      verifyingAction: "account_deletion"
+    })
+    expect(server.requests.at(-1)?.body).toEqual({
+      identityVerificationSessionToken: "identity.three"
+    })
+
+    await client.sendEmailUpdateCode()
+    expect(server.requests.at(-1)?.body).toEqual({
+      emailAddressUpdateSessionToken: "update.one"
+    })
+    await client.revokeSession({ id: "session-2" })
+    expect(server.requests.at(-1)?.body).toEqual({
+      sessionRevocationSessionToken: "revoke.one"
+    })
+    await client.cancelSignIn()
+    expect(server.requests.at(-1)?.body).toEqual({
+      signInSessionToken: "flow.one"
+    })
+    await client.sendIdentityCode()
+    expect(server.requests.at(-1)?.body).toEqual({})
+    await client.deleteUser()
+    expect(server.requests.at(-1)?.body).toEqual({})
+  })
+
   it("forgets every flow token on a new sign-in", async () => {
     server.on("POST", "/api/auth/user/delete/start", {
       body: {

@@ -42,6 +42,26 @@ describe("authDatabaseChecks", () => {
     )
   })
 
+  it.each(["emailAddress", "phoneNumber"] as const)(
+    "catches a null %s that never matches on a flow",
+    async (column) => {
+      const db = createMemoryDatabase()
+      const failed = await failures(
+        defineAuthDatabase({
+          ...db,
+          update: (input) =>
+            input.table === "verifications" && input.where[column]?.eq === null
+              ? Promise.resolve([])
+              : db.update(input)
+        })
+      )
+
+      expect(failed).toEqual([
+        "a flow sets its new address or number once, matching null"
+      ])
+    }
+  )
+
   it("catches updates that check conditions before a separate write", async () => {
     const db = createMemoryDatabase()
     const failed = await failures(

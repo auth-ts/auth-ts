@@ -89,7 +89,7 @@ export const signInWithCode = defineEndpoint({
     const [flow, active] = await Promise.all([
       validateFlowToken(
         internals,
-        readFlowToken(input, "signInSessionToken"),
+        readFlowToken(internals, input, "signInSessionToken"),
         SIGN_IN_ACTIONS
       ),
       resolveCallerSession(internals, input)

@@ -3,10 +3,14 @@ import type { AuthInternals } from "../core/auth-internals"
 import { AuthApiError } from "../http/auth-api-error"
 import { constantTimeEqual, hexToBytes } from "../lib/hash"
 import { insertRow } from "../lib/insert-row"
-import { readCookie } from "../lib/parse-cookies"
+import { requestCookies } from "../lib/parse-cookies"
 import { parseDuration } from "../lib/parse-duration"
 import { selectOne } from "../lib/select-one"
-import { clearCookie, serializeCookie } from "../lib/serialize-cookie"
+import {
+  acceptedCookieNames,
+  clearCookie,
+  serializeCookie
+} from "../lib/serialize-cookie"
 import { sweepExpired } from "../lib/sweep-expired"
 import {
   createSessionToken,
@@ -43,7 +47,6 @@ export const SIGN_IN_ACTIONS = [
   "phone_code_signin"
 ] as const
 
-const SIGNUP_TTL = "24h"
 const FLOW_TTL = "1h"
 
 /** Stores a flow and mints its token. */
@@ -53,7 +56,7 @@ export async function createFlow(
 ) {
   const { secret, secretHash } = await generateSessionSecret()
   const swept = sweepExpired(internals, "verifications", {
-    createdAt: { lt: new Date(Date.now() - parseDuration(SIGNUP_TTL)) }
+    createdAt: { lt: new Date(Date.now() - parseDuration(FLOW_TTL)) }
   })
   const flow = await insertRow(internals, "verifications", {
     userId: null,
@@ -96,10 +99,7 @@ export async function validateFlowToken<Action extends VerifyingAction>(
   })
   if (
     !flow?.secretHash ||
-    Date.now() - flow.createdAt.getTime() >=
-      parseDuration(
-        flow.verifyingAction === "signup" ? SIGNUP_TTL : FLOW_TTL
-      ) ||
+    Date.now() - flow.createdAt.getTime() >= parseDuration(FLOW_TTL) ||
     !constantTimeEqual(credential.secretHash, hexToBytes(flow.secretHash)) ||
     !verifyingActions.includes(flow.verifyingAction as Action) ||
     (flow.verifyingActionId !== null) !== identityCheck
@@ -112,13 +112,21 @@ export async function validateFlowToken<Action extends VerifyingAction>(
 
 /** The flow token a request carries. */
 export function readFlowToken(
+  internals: AuthInternals,
   input: FlowTokens & { headers?: Headers },
   field: FlowTokenField
 ) {
-  return (
-    input[field] ??
-    (input.headers ? readCookie(input.headers, COOKIE_NAMES[field]) : undefined)
-  )
+  const cookies = input.headers && requestCookies(input.headers)
+  let cookie: string | undefined
+  for (const name of acceptedCookieNames(
+    COOKIE_NAMES[field],
+    internals.secureCookies,
+    "/"
+  )) {
+    cookie = cookies?.get(name) || cookie
+  }
+
+  return input[field] ?? cookie
 }
 
 /** Returns flow tokens by body or cookie. */
@@ -136,8 +144,8 @@ export function issueFlowTokens(
       serializeCookie({
         name: COOKIE_NAMES[field as FlowTokenField],
         value: token,
-        path: internals.config.basePath,
-        maxAge: field === "signInSessionToken" ? SIGNUP_TTL : FLOW_TTL,
+        path: "/",
+        maxAge: FLOW_TTL,
         secure: internals.secureCookies
       })
     )
@@ -155,11 +163,7 @@ export function clearFlowTokens(
   for (const field of fields) {
     cookies.append(
       "set-cookie",
-      clearCookie(
-        COOKIE_NAMES[field],
-        internals.config.basePath,
-        internals.secureCookies
-      )
+      clearCookie(COOKIE_NAMES[field], "/", internals.secureCookies)
     )
   }
 

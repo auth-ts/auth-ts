@@ -43,6 +43,16 @@ export function hostPrefixed(name: string, secure: boolean, path: string) {
   return secure && path === "/" ? `__Host-${name}` : name
 }
 
+/** Accepted names for a cookie, strongest last. */
+export function acceptedCookieNames(
+  name: string,
+  secure: boolean,
+  path: string
+) {
+  const hosted = `__Host-${name}`
+  return secure && path === "/" ? [hosted] : [name, hosted]
+}
+
 function serializeAttributes(
   path: string,
   secure: boolean,

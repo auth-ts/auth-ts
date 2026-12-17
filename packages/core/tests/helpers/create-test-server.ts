@@ -107,7 +107,7 @@ export async function createTestServer(
     }
     const response = await auth.handler(request)
     for (const [name, { value }] of readSetCookies(response)) {
-      if (!FLOW_COOKIES.includes(name)) continue
+      if (!FLOW_COOKIES.includes(name.replace(/^__Host-/, ""))) continue
       if (value === "") jar.delete(name)
       else jar.set(name, value)
     }

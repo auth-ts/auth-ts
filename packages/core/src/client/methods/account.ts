@@ -1,5 +1,6 @@
 import type { AuthUser } from "../../core/auth-database"
 import type { IdentityVerificationResult } from "../../endpoints/user/verify"
+import { ACTION_TOKEN_FIELDS } from "../../shared/action-token-fields"
 import type { FlowTokenField, FlowTokens } from "../../verification-code/flow"
 import type { AuthClientInternals } from "../core/auth-client-internals"
 import { AuthError } from "../lib/auth-error"
@@ -195,16 +196,15 @@ export async function verifyIdentity(
 export async function cancelIdentityVerification(
   internals: AuthClientInternals
 ): Promise<IdentityVerificationResult> {
-  const result = await post(
+  const result = (await post(
     internals,
     "/user/verify/cancel",
     "identityVerificationSessionToken"
-  )
-  internals.flowTokens = {
-    signInSessionToken: internals.flowTokens.signInSessionToken
-  }
+  )) as IdentityVerificationResult
+  delete internals.flowTokens.identityVerificationSessionToken
+  delete internals.flowTokens[ACTION_TOKEN_FIELDS[result.verifyingAction]]
 
-  return result as IdentityVerificationResult
+  return result
 }
 
 /** `POST /user/update-email/start`. */

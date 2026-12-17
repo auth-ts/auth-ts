@@ -2,6 +2,7 @@ import type { AuthConfig } from "../core/auth-config"
 import type { AuthInternals } from "../core/auth-internals"
 import { readCookie, requestCookies } from "../lib/parse-cookies"
 import {
+  acceptedCookieNames,
   clearCookie,
   clearHintCookie,
   serializeCookie,
@@ -52,13 +53,14 @@ function decodeSegment(segment: string) {
  * subdomain, which is the login fixation the prefix exists to stop.
  */
 export function readRefreshCookies(internals: AuthInternals, headers: Headers) {
-  const prefix = `${internals.config.cookie.name}.`
   const tokens = new Map<string, string>()
-  const plain = internals.config.cookie.path !== "/" || !internals.secureCookies
 
-  for (const hosted of plain ? [false, true] : [true]) {
+  for (const expected of acceptedCookieNames(
+    `${internals.config.cookie.name}.`,
+    internals.secureCookies,
+    internals.config.cookie.path
+  )) {
     for (const [name, value] of requestCookies(headers)) {
-      const expected = hosted ? `__Host-${prefix}` : prefix
       if (!name.startsWith(expected) || !value) continue
       const userId = decodeSegment(name.slice(expected.length))
       if (userId) tokens.set(userId, value)
