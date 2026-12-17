@@ -4,6 +4,7 @@ import {
   ArrowsRightLeftIcon,
   CheckIcon,
   EnvelopeIcon,
+  KeyIcon,
   LinkSlashIcon,
   TrashIcon,
   XMarkIcon
@@ -25,6 +26,7 @@ import { GitHubIcon } from "../components/github-icon"
 import type { Notice } from "../components/notice"
 import { NoticeAlert } from "../components/notice"
 import { PendingSpinner } from "../components/pending-spinner"
+import { RegisterPasskeyDialog } from "../components/register-passkey-dialog"
 import { UpdateEmailDialog } from "../components/update-email-dialog"
 import type { VerifyIdentity } from "../components/verify-identity-dialog"
 import { useIdentityVerification } from "../components/verify-identity-dialog"
@@ -40,7 +42,7 @@ export const Route = createFileRoute("/account")({
       {
         name: "description",
         content:
-          "Manage your profile, connected providers, sessions and account."
+          "Manage your profile, passkeys, connected providers, sessions and account."
       }
     ]
   }),
@@ -50,13 +52,24 @@ export const Route = createFileRoute("/account")({
 type SetNotice = (notice: Notice | null) => void
 type SignOut = (input?: SignOutInput) => Promise<void>
 
+const MAX_PASSKEYS = 10
+
 function AccountPage() {
   const { data: user, isPending } = useUser()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [notice, setNotice] = useState<Notice | null>(null)
+  const identifier = user?.emailAddress ?? user?.phoneNumber
+  const passkeys = useQuery(
+    client
+      .from("passkeys")
+      .select("id,name")
+      .order("createdAt", { ascending: true }),
+    { enabled: Boolean(identifier) }
+  )
   const identity = useIdentityVerification(
-    user?.emailAddress ?? user?.phoneNumber ?? "your address"
+    identifier ?? "your address",
+    Boolean(passkeys.data?.length)
   )
 
   const report = useReportError()
@@ -88,7 +101,7 @@ function AccountPage() {
         <div>
           <h1 className="text-2xl font-semibold">Account</h1>
           <p className="text-sm text-base-content/60">
-            {user.emailAddress ?? user.phoneNumber ?? "Guest account"}
+            {identifier ?? "Guest account"}
           </p>
         </div>
       </div>
@@ -102,6 +115,14 @@ function AccountPage() {
         setNotice={setNotice}
         verifyIdentity={identity.verifyIdentity}
       />
+      {identifier ? (
+        <PasskeysCard
+          passkeys={passkeys.data ?? []}
+          userName={identifier}
+          setNotice={setNotice}
+          verifyIdentity={identity.verifyIdentity}
+        />
+      ) : null}
       <ProvidersCard setNotice={setNotice} />
       <SessionsCard
         setNotice={setNotice}
@@ -109,7 +130,7 @@ function AccountPage() {
       />
       <SwitchUserCard userId={user.id} setNotice={setNotice} />
       <SignOutButtons userId={user.id} signOut={signOut} />
-      {user.emailAddress || user.phoneNumber ? (
+      {identifier ? (
         <DeleteCard verifyIdentity={identity.verifyIdentity} />
       ) : null}
       {identity.dialog}
@@ -222,6 +243,159 @@ function ProfileCard({
           />
         ) : null}
       </div>
+    </div>
+  )
+}
+
+function PasskeysCard({
+  passkeys,
+  userName,
+  setNotice,
+  verifyIdentity
+}: {
+  passkeys: { id: string; name: string }[]
+  userName: string
+  setNotice: SetNotice
+  verifyIdentity: VerifyIdentity
+}) {
+  const revalidatePasskeys = useRevalidateTables([{ table: "passkeys" }])
+  const report = useReportError()
+  const [registration, setRegistration] = useState<
+    "starting" | "verified" | null
+  >(null)
+  const [deleting, setDeleting] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState<{
+    id: string
+    name: string
+  } | null>(null)
+  const busy = registration !== null || deleting !== null || confirming !== null
+
+  const startRegistration = async () => {
+    setNotice(null)
+    setRegistration("starting")
+    try {
+      await authClient.startPasskeyRegistration()
+      setRegistration((await verifyIdentity()) ? "verified" : null)
+    } catch (error) {
+      setRegistration(null)
+      await report(error, setNotice)
+    }
+  }
+
+  const startDeletion = async (id: string, name: string) => {
+    setNotice(null)
+    setDeleting(id)
+    try {
+      await authClient.startPasskeyDeletion({ passkeyId: id })
+      if (await verifyIdentity()) setConfirming({ id, name })
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setDeleting(null)
+    }
+  }
+
+  const remove = async ({ id, name }: { id: string; name: string }) => {
+    try {
+      await authClient.deletePasskey({ id })
+      setNotice({ text: `Deleted passkey "${name}".`, tone: "success" })
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setConfirming(null)
+      await revalidatePasskeys()
+    }
+  }
+
+  const cancelDeletion = async () => {
+    try {
+      await authClient.cancelPasskeyDeletion()
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setConfirming(null)
+    }
+  }
+
+  return (
+    <div className="card bg-base-100 shadow-sm">
+      <div className="card-body gap-4">
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="card-title">Passkeys</h2>
+          {passkeys.length < MAX_PASSKEYS ? (
+            <button
+              type="button"
+              onClick={() => void startRegistration()}
+              disabled={busy}
+              className="btn btn-outline btn-sm"
+            >
+              {registration === "starting" ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : (
+                <KeyIcon className="size-4" />
+              )}
+              Register passkey
+            </button>
+          ) : null}
+        </div>
+        <p className="text-sm text-base-content/60">
+          Passkeys are secure login credentials stored on your device, password
+          manager, or security key that allow you to sign in using your device
+          PIN or biometrics.
+        </p>
+        {passkeys.length === 0 ? null : (
+          <ul className="list rounded-box bg-base-200">
+            {passkeys.map((passkey) => (
+              <li key={passkey.id} className="list-row items-center">
+                <span className="list-col-grow truncate text-sm">
+                  {passkey.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void startDeletion(passkey.id, passkey.name)}
+                  disabled={busy}
+                  className="btn btn-ghost btn-sm"
+                >
+                  {deleting === passkey.id ? (
+                    <span className="loading loading-spinner loading-xs" />
+                  ) : (
+                    <TrashIcon className="size-4" />
+                  )}
+                  Delete
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {registration === "verified" ? (
+        <RegisterPasskeyDialog
+          userName={userName}
+          onClose={() => setRegistration(null)}
+          onExpired={(error) => {
+            setRegistration(null)
+            void report(error, setNotice)
+          }}
+          onRegistered={async (name) => {
+            setRegistration(null)
+            setNotice({
+              text: `Registered passkey "${name}".`,
+              tone: "success"
+            })
+            await revalidatePasskeys()
+          }}
+        />
+      ) : null}
+      {confirming ? (
+        <ConfirmDialog
+          title="Delete a passkey"
+          body={`Are you sure you want to delete passkey "${confirming.name}"? This action is permanent and cannot be undone.`}
+          confirmLabel="Delete passkey"
+          danger
+          onConfirm={() => remove(confirming)}
+          onCancel={cancelDeletion}
+        />
+      ) : null}
     </div>
   )
 }

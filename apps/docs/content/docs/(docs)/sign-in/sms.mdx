@@ -6,6 +6,12 @@ description: Sign in with a one-time code sent by text message.
 SMS works like [email codes](/docs/sign-in/email), with a phone number in place
 of the address.
 
+<Callout type="warn">
+A texted code is lower assurance than an emailed one. A number can be moved to
+another SIM, and text messages can be intercepted. SMS is off unless you set
+`sms.sendCode`. See the [security model](/docs/concepts/security).
+</Callout>
+
 ## Full example
 
 ```ts title="sign-in.ts"

@@ -44,7 +44,7 @@ Without the policies below, any signed-in user could read every account and
 every flow in progress.
 </Callout>
 
-Row-level security is already on for all five tables if you used the
+Row-level security is already on for all six tables if you used the
 [schema](/docs/database). A table with no policy is closed to everyone but its
 owner, and your server connects as the owner.
 
@@ -53,7 +53,7 @@ Two tables get no policy, ever:
 - `verifications` holds flows in progress: addresses, token and code hashes
 - `rateLimits` holds addresses and IPs
 
-Three get ownership policies, because an account page reads them:
+Four get ownership policies, because an account page reads them:
 
 ```sql
 create policy "own user" on "users" for select to authenticated
@@ -65,6 +65,9 @@ create policy "update own user" on "users" for update to authenticated
 create policy "own sessions" on "sessions" for select to authenticated
   using ((select auth.user_id()::uuid) = "userId");
 
+create policy "own passkeys" on "passkeys" for select to authenticated
+  using ((select auth.user_id()::uuid) = "userId");
+
 create policy "own identities" on "identities" for select to authenticated
   using ((select auth.user_id()::uuid) = "userId");
 create policy "disconnect identities" on "identities" for delete to authenticated
@@ -72,6 +75,9 @@ create policy "disconnect identities" on "identities" for delete to authenticate
 ```
 
 `sessions.secretHash` is a hash; the session token itself is never stored.
+
+`sessions` and `passkeys` get no delete policy. Signing out a device and
+deleting a passkey each need a verified identity, so they go through auth.ts.
 
 Don't `force` row-level security on the auth tables. The server must still read
 every row.
@@ -88,6 +94,17 @@ grant select ("id", "userId", "provider", "providerUserId", "label", "scope", "c
 ```
 
 A query must now name its columns. `select *` on `identities` is refused.
+
+### Hide the passkey public keys
+
+A signed-in user may read their own passkeys' `id`, `name`, `createdAt` and
+the two WebAuthn ids. `cosePublicKey` isn't a secret, but no page needs it and
+the API never returns it, so the grant leaves it out the same way:
+
+```sql
+revoke select on "passkeys" from authenticated;
+grant select ("id", "userId", "webauthnCredentialId", "webauthnAuthenticatorId", "name", "createdAt") on "passkeys" to authenticated;
+```
 
 ### Limit which user columns can change
 

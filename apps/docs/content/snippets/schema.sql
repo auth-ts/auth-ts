@@ -9,6 +9,7 @@ create table "users" (
   "createdAt" timestamptz not null default now(),
   "updatedAt" timestamptz not null default now()
 );
+create index on "users" ("primaryUserId");
 
 create table "sessions" (
   "id" uuid primary key default gen_random_uuid(),
@@ -51,6 +52,17 @@ create index on "verifications" ("sessionId");
 create index on "verifications" ("verifyingActionId");
 create index on "verifications" ("createdAt");
 
+create table "passkeys" (
+  "id" uuid primary key default gen_random_uuid(),
+  "userId" uuid not null references "users" on delete cascade,
+  "webauthnCredentialId" text not null unique,
+  "webauthnAuthenticatorId" text not null,
+  "cosePublicKey" text not null,
+  "name" text not null,
+  "createdAt" timestamptz not null default now()
+);
+create index on "passkeys" ("userId");
+
 create table "rateLimits" (
   "id" uuid primary key default gen_random_uuid(),
   "key" text not null unique,
@@ -81,5 +93,6 @@ create index on "identities" ("userId");
 alter table "users" enable row level security;
 alter table "sessions" enable row level security;
 alter table "verifications" enable row level security;
+alter table "passkeys" enable row level security;
 alter table "rateLimits" enable row level security;
 alter table "identities" enable row level security;

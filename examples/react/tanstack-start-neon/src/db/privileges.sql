@@ -8,5 +8,8 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
 revoke select on "identities" from authenticated;
 grant select ("id", "userId", "provider", "providerUserId", "label", "scope", "createdAt", "updatedAt") on "identities" to authenticated;
 
+revoke select on "passkeys" from authenticated;
+grant select ("id", "userId", "webauthnCredentialId", "webauthnAuthenticatorId", "name", "createdAt") on "passkeys" to authenticated;
+
 revoke update on table "users" from authenticated;
 grant update ("name", "image", "updatedAt") on table "users" to authenticated;

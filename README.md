@@ -5,13 +5,13 @@
 Free forever. No limits, no service, no company. Built on
 [Lucia](https://lucia-auth.com) and [Pilcrow's Auth Book](https://auth.pilcrowonpaper.com).
 
-- Email and SMS codes, GitHub and Google, and guest sign-in
+- Email and SMS codes, passkeys, GitHub and Google, and guest sign-in
 - Sessions, sign-out, device lists and account switching
 - Short-lived ES256 or RS256 JWTs, verified in your own routes or by anything
   that trusts a JWKS URL, like Neon, Supabase or PostgREST
 - Connected accounts with refreshed provider tokens
 - Rate limiting, CSRF protection and code guessing limits
-- No adapter packages: five tables and four functions you write
+- No adapter packages: six tables and four functions you write
 - Runs on Node 20+, Cloudflare Workers, Deno and Bun
 
 ## Packages

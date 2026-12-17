@@ -17,6 +17,7 @@ import {
 import { drizzle } from "drizzle-orm/node-postgres"
 import {
   identities,
+  passkeys,
   rateLimits,
   sessions,
   users,
@@ -29,6 +30,7 @@ const tables = {
   users,
   sessions,
   verifications,
+  passkeys,
   rateLimits,
   identities
 }

@@ -32,6 +32,12 @@ so a broken config fails at startup, not on the first sign-in. It returns the
 
 <auto-type-table path="core/auth-options.ts" name="VerificationCodeOptions" />
 
+[Passkeys](/docs/sign-in/passkeys) need no option. Their two notification
+emails are on `email`, and `passkey` sets the
+[RP ID](/docs/sign-in/passkeys#origin-and-rp-id).
+
+<auto-type-table path="core/auth-options.ts" name="PasskeyOptions" />
+
 ## Tokens
 
 <auto-type-table path="core/auth-options.ts" name="JwtOptions" />

@@ -1,7 +1,9 @@
 import type { UserType, VerifyingAction } from "@auth-ts/core"
+import { sql } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import {
   boolean,
+  check,
   index,
   integer,
   pgTable,
@@ -20,18 +22,26 @@ const timestamps = {
     .defaultNow()
 }
 
-export const users = pgTable.withRLS("users", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  emailAddress: text("emailAddress").unique(),
-  phoneNumber: text("phoneNumber").unique(),
-  name: text("name"),
-  image: text("image"),
-  type: text("type").$type<UserType>().notNull().default("user"),
-  primaryUserId: uuid("primaryUserId").references((): AnyPgColumn => users.id, {
-    onDelete: "cascade"
-  }),
-  ...timestamps
-})
+export const users = pgTable.withRLS(
+  "users",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    emailAddress: text("emailAddress").unique(),
+    phoneNumber: text("phoneNumber").unique(),
+    name: text("name"),
+    image: text("image"),
+    type: text("type").$type<UserType>().notNull().default("user"),
+    primaryUserId: uuid("primaryUserId").references(
+      (): AnyPgColumn => users.id,
+      { onDelete: "cascade" }
+    ),
+    ...timestamps
+  },
+  (table) => [
+    index().on(table.primaryUserId),
+    check("users_type_check", sql`"type" in ('guest', 'user', 'admin')`)
+  ]
+)
 
 export const sessions = pgTable.withRLS(
   "sessions",
@@ -84,6 +94,22 @@ export const verifications = pgTable.withRLS(
     index().on(table.verifyingActionId),
     index().on(table.createdAt)
   ]
+)
+
+export const passkeys = pgTable.withRLS(
+  "passkeys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("userId")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    webauthnCredentialId: text("webauthnCredentialId").notNull().unique(),
+    webauthnAuthenticatorId: text("webauthnAuthenticatorId").notNull(),
+    cosePublicKey: text("cosePublicKey").notNull(),
+    name: text("name").notNull(),
+    createdAt: timestamps.createdAt
+  },
+  (table) => [index().on(table.userId)]
 )
 
 export const rateLimits = pgTable.withRLS(

@@ -16,6 +16,10 @@ while messages can be [translated](/docs/guides/emails#translating-messages).
 [server's logs](/docs/guides/deploying#logs), so show it where users report
 problems.
 
+A passkey prompt that the user closes, or that the browser refuses, never
+reaches the server. The client rejects with the browser's `DOMException`
+instead.
+
 Each row below is a code, with its HTTP status in the type column.
 
 <auto-type-table path="http/error-response.ts" type="typeof ERROR_STATUS" />

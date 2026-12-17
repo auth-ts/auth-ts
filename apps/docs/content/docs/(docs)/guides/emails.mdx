@@ -10,7 +10,7 @@ description: Code emails, notifications, and translated error messages.
 | purpose | sent when | sent to |
 | --- | --- | --- |
 | `signIn` | Someone signs in or signs up. | the address entered |
-| `identity` | A signed-in user verifies their identity before a sensitive action. | the current address |
+| `identity` | A signed-in user verifies their identity by code before a sensitive action. | the current address |
 | `emailChange` | A user moves to a new email address. | the new address |
 | `phoneChange` | A user moves to a new phone number. | the new number |
 
@@ -45,8 +45,10 @@ multi-tenant branding.
 
 | function | sent when |
 | --- | --- |
-| `email.sendSignedInNotification` | An existing account signs in, by code or provider. |
+| `email.sendSignedInNotification` | An existing account signs in, by code, passkey or provider. |
 | `email.sendEmailChangedNotification` | To the old address, after an email change. |
+| `email.sendPasskeyRegisteredNotification` | A [passkey](/docs/sign-in/passkeys#notifications) is added to the account. |
+| `email.sendPasskeyDeletedNotification` | A passkey is deleted from the account. |
 | `sms.sendPhoneNumberChangedNotification` | To the old number, after a phone change. |
 
 ```ts
@@ -66,7 +68,8 @@ createAuth({
 ```
 
 A failed notification is logged and never fails the request. Set `waitUntil`
-and they're sent after the response.
+and they're sent after the response. The passkey notifications go to the
+account's email address, and are skipped for an account without one.
 
 ## Translating messages
 

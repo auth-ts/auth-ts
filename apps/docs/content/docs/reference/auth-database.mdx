@@ -3,7 +3,7 @@ title: AuthDatabase
 description: The contract your four database functions implement.
 ---
 
-auth.ts reads and writes five tables through four functions you write. Every
+auth.ts reads and writes six tables through four functions you write. Every
 query is one of them, against one table, matching named columns. There are no
 joins, no `OR` and no expressions. For working implementations, see
 [Database](/docs/database).
@@ -14,10 +14,11 @@ joins, no `OR` and no expressions. For working implementations, see
 
 1. **`where` is a set of conditions that must all match.** Every column takes
    `{ eq }`. `createdAt` and `updatedAt` also take `{ lt }` and `{ gt }`, with
-   exclusive bounds. Three columns also accept `{ eq: null }`, which MUST
-   match SQL `IS NULL` semantics: `users.primaryUserId`,
-   `verifications.emailAddress` and `verifications.phoneNumber`. No other
-   condition is `null`.
+   exclusive bounds. Six columns also accept `{ eq: null }`, which MUST
+   match SQL `IS NULL` semantics: `users.primaryUserId`, and on
+   `verifications`: `emailAddress`, `phoneNumber`,
+   `passkeyWebauthnCredentialId`, `passkeyCosePublicKey` and
+   `passkeyWebauthnAuthenticatorId`. No other condition is `null`.
 
    ```ts
    const where = { userId: { eq: id }, updatedAt: { gt: cutoff } }
@@ -26,7 +27,9 @@ joins, no `OR` and no expressions. For working implementations, see
 2. **`select` always gets `limit` and `orderBy`.** `orderBy` is one column and a
    direction, like `{ createdAt: "desc" }`. There is no `offset`.
 3. **`insert` returns the row as stored,** including the id your database
-   generated. A unique violation must throw, never merge.
+   generated. A unique violation must throw, never merge: on
+   `users.emailAddress`, `users.phoneNumber`, `rateLimits.key`,
+   `passkeys.webauthnCredentialId` and an identity's provider pair.
 4. **`update` checks conditions and changes matching rows atomically.** It MUST
    return the stored rows it changed, or an empty array when nothing matched.
    Two updates competing to convert the same guest MUST NOT both succeed.
@@ -39,8 +42,8 @@ joins, no `OR` and no expressions. For working implementations, see
    `auth` per tenant and close over the tenant in the functions.
 
 `createdAt` and `updatedAt` are written by auth.ts on every write, so your
-columns need no triggers for its own writes. `verifications` has no
-`updatedAt`.
+columns need no triggers for its own writes. `verifications` and `passkeys`
+have no `updatedAt`.
 
 ## Writing one
 
@@ -102,6 +105,11 @@ action waiting on one. `verifyingAction` names the flow. Hashes and salts are
 hex text, never bytes.
 
 <auto-type-table path="core/auth-database.ts" name="AuthVerification" />
+
+A `passkeys` row is one registered [passkey](/docs/sign-in/passkeys). Its
+binary values are unpadded base64url text.
+
+<auto-type-table path="core/auth-database.ts" name="AuthPasskey" />
 
 <auto-type-table path="core/auth-database.ts" name="AuthRateLimit" />
 

@@ -9,7 +9,10 @@ import { NoticeAlert } from "./notice"
 
 export type VerifyIdentity = () => Promise<boolean>
 
-export function useIdentityVerification(destination: string) {
+export function useIdentityVerification(
+  destination: string,
+  hasPasskey: boolean
+) {
   const [settle, setSettle] = useState<{
     resolve: (verified: boolean) => void
     reject: (error: unknown) => void
@@ -21,6 +24,7 @@ export function useIdentityVerification(destination: string) {
   const dialog = settle ? (
     <VerifyIdentityDialog
       destination={destination}
+      hasPasskey={hasPasskey}
       onSettled={(verified) => {
         setSettle(null)
         settle.resolve(verified)
@@ -37,17 +41,21 @@ export function useIdentityVerification(destination: string) {
 
 function VerifyIdentityDialog({
   destination,
+  hasPasskey,
   onSettled,
   onExpired
 }: {
   destination: string
+  hasPasskey: boolean
   onSettled: (verified: boolean) => void
   onExpired: (error: unknown) => void
 }) {
   const [step, setStep] = useState<"start" | "code">("start")
   const [code, setCode] = useState("")
   const [notice, setNotice] = useState<Notice | null>(null)
-  const [busy, setBusy] = useState<"send" | "verify" | "cancel" | null>(null)
+  const [busy, setBusy] = useState<
+    "send" | "passkey" | "verify" | "cancel" | null
+  >(null)
   const [cooldown, startCooldown] = useCountdown()
   const report = useReportError()
 
@@ -57,6 +65,8 @@ function VerifyIdentityDialog({
     try {
       await action()
     } catch (error) {
+      // The user closed the passkey prompt
+      if (error instanceof DOMException) return
       if (isAuthError(error) && error.code === "invalidCode") {
         onExpired(error)
         return
@@ -74,6 +84,12 @@ function VerifyIdentityDialog({
     run("send", async () => {
       await authClient.sendIdentityCode()
       setStep("code")
+    })
+
+  const verifyWithPasskey = () =>
+    run("passkey", async () => {
+      await authClient.verifyIdentityWithPasskey()
+      onSettled(true)
     })
 
   const verify = () =>
@@ -111,7 +127,7 @@ function VerifyIdentityDialog({
         </p>
         {notice ? <NoticeAlert notice={notice} /> : null}
         {step === "start" ? (
-          <div className="modal-action mt-0">
+          <div className="modal-action mt-0 flex-wrap">
             <button
               type="button"
               onClick={() => void cancel()}
@@ -127,7 +143,7 @@ function VerifyIdentityDialog({
               type="button"
               onClick={() => void send()}
               disabled={cooldown > 0 || busy !== null}
-              className="btn btn-primary btn-sm"
+              className={`btn btn-sm ${hasPasskey ? "btn-outline" : "btn-primary"}`}
             >
               {busy === "send" ? (
                 <span className="loading loading-spinner loading-xs" />
@@ -136,6 +152,19 @@ function VerifyIdentityDialog({
                 ? `Try again in ${cooldown}s`
                 : "Verify with email code"}
             </button>
+            {hasPasskey ? (
+              <button
+                type="button"
+                onClick={() => void verifyWithPasskey()}
+                disabled={busy !== null}
+                className="btn btn-primary btn-sm"
+              >
+                {busy === "passkey" ? (
+                  <span className="loading loading-spinner loading-xs" />
+                ) : null}
+                Verify with passkey
+              </button>
+            ) : null}
           </div>
         ) : (
           <form

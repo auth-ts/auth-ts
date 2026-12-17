@@ -64,6 +64,7 @@ declare global {
   const newEmail: string
   const phoneNumber: string
   const id: string
+  const passkeyId: string
   const userId: string
   const url: string
   const cutoff: Date
@@ -74,6 +75,7 @@ declare global {
   const SUPABASE_PUBLISHABLE_KEY: string
 
   function askForCode(): Promise<string>
+  function askForName(suggestion: string | null): Promise<string>
   function showCountdown(seconds: number | undefined): void
   function organizationIdsFor(userId: string): Promise<string[]>
   function run(sql: string, params: unknown[]): Promise<any[]>
@@ -82,5 +84,23 @@ declare global {
   }
   const yourSmsProvider: {
     send(message: { to: string; body: string }): Promise<void>
+  }
+  const yourPasskeyModule: {
+    get(options: {
+      relyingPartyId?: string
+      challenge: string
+      allowCredentialIds?: string[]
+    }): Promise<{
+      webauthnCredentialId: string
+      webauthnAuthenticatorData: string
+      webauthnClientDataJSON: string
+      webauthnSignature: string
+    }>
+    create(options: {
+      relyingPartyId?: string
+      userId: string
+      userName: string
+      excludeCredentialIds: string[]
+    }): Promise<string>
   }
 }

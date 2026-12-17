@@ -11,13 +11,15 @@ Every defense below has a test. Most follow
 | Guessing a code | Codes bound to one flow token, five guesses then one a minute, scrypt-hashed | none |
 | Flooding an inbox | Five codes per address, then one every 30 minutes | none |
 | A leaked database | Session secrets, flow tokens and codes stored only as hashes; provider tokens encrypted | `AUTH_SECRET` |
-| Cross-site scripting | Refresh token in an `HttpOnly` cookie, which scripts can't read; a slight advantage | sanitized input and a CSP |
+| Cross-site scripting | Refresh token in an `HttpOnly` cookie, which scripts can't read or export; the short-lived access token can still be taken | sanitized input and a CSP |
+| A phished or replayed passkey response | The browser binds a passkey to your origin; each challenge is random, single-use and an hour old at most | `baseURL` set in production |
+| An intercepted text message | Texted codes are lower assurance than emailed ones; SMS is off unless you configure it | leaving `sms` unset, or accepting the risk |
 | Cross-site requests | `Sec-Fetch-Site` checked on every write, `Content-Type: application/json` required, bearer tokens | `trustedOrigins` for other origins |
 | Planting a cookie from a subdomain | `__Host-` cookies with no `Domain` | none |
 | OAuth code injection | State cookie, PKCE on every exchange, a nonce for Google | none |
 | Taking over an account with an unverified email | Only verified provider emails are accepted | none |
 | Open redirects | Only same-site paths are followed | none |
-| A hijacked session locking the owner out | Signing out other devices, changing email or phone, and deleting the account each need a fresh code | none |
+| A hijacked session locking the owner out | Signing out other devices, changing email or phone, changing passkeys and deleting the account each need a fresh code or a passkey | none |
 | Users promoting themselves | `type` never changes through an endpoint | the [column grant](/docs/data/row-level-security) |
 | Reading auth tables through your data API | Codes and rate limits in tables with no policy; provider tokens in columns with no grant | the [policies and grants](/docs/data/row-level-security) |
 | A spoofed client IP | Read from the one header your host sets, and only when it's an IP address | `ipAddressHeader` |
@@ -42,6 +44,36 @@ Every row names its flow, so a sign-in code can't verify an identity and a
 token is refused at any other flow's steps. Finishing or cancelling a flow
 deletes its row, so a code works once. Email addresses are validated, never
 rewritten: capitals are rejected rather than lowercased.
+
+</Accordion>
+<Accordion title="Text message codes">
+
+A texted code is lower assurance than an emailed one. A phone number can be
+moved to another SIM by tricking or bribing a carrier, and text messages can
+be intercepted in transit; neither needs access to the user's phone. An
+attacker who gets the number can sign in, and can pass identity checks on an
+account whose only identifier is that number.
+
+SMS is off unless you set `sms.sendCode`. Without it, a request to text a code
+answers `channelNotConfigured`. Texted codes are stored and limited exactly
+like emailed ones.
+
+</Accordion>
+<Accordion title="Passkeys">
+
+A passkey signs a challenge with a private key that never leaves the user's
+device or password manager. The browser adds the page's origin to what is
+signed, so a response made for another site fails here.
+
+Each challenge is 32 random bytes. A sign-in's challenge works once and for
+an hour. An identity check's challenge belongs to that one check. The server
+verifies that the origin is its own or a trusted one, the RP ID, the
+challenge, that the user was present and verified, and the signature against the stored public key: Ed25519, ES256 or
+2048-bit RS256.
+
+Registering takes no attestation and no challenge, because the user verified
+their identity first. A credential id is unique across all users, and a user
+holds at most 10 passkeys. Only public keys are stored.
 
 </Accordion>
 <Accordion title="Cross-site request forgery">
@@ -91,10 +123,12 @@ value that doesn't decrypt is an error, never returned as it is.
 </Accordion>
 <Accordion title="Sensitive actions">
 
-Signing out another device, changing email or phone, and deleting the account
-each start a flow that needs a code sent to the current address. The
-verification covers that one action, in the session that started it, and is
-spent when the action finishes. There's no "signed in recently" shortcut,
+Signing out another device, changing email or phone, registering or deleting a
+passkey, and deleting the account each start a flow that needs the user's
+identity verified: by a code sent to the current address, or by one of their
+passkeys. Every start returns a `passkeyVerificationChallenge` for the passkey
+to sign. The verification covers that one action, in the session that started
+it, and is spent when the action finishes. There's no "signed in recently" shortcut,
 because a hijacked session is always recent.
 
 </Accordion>
@@ -106,8 +140,10 @@ a Content Security Policy on every page. auth.ts needs only
 `unsafe-inline` or `unsafe-eval`.
 
 The `HttpOnly` cookie is a slight advantage. An injected script or a malicious
-package can't read the session token and export it. The script can still send
-requests that carry the cookie, so it acts as the user while it runs. Cookies
+package can't read the refresh cookie, so it can't export the session. It can
+still send requests that carry the cookie, so it acts as the user while it
+runs. It can also ask `POST /token` for the short-lived access token and send
+that anywhere; the token works until it expires, an hour by default. Cookies
 and `localStorage` give a similar overall level of security.
 
 </Accordion>

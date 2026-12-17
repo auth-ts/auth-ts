@@ -35,10 +35,11 @@ The header carries `alg` and `kid`, the key's thumbprint in `jwks.json`.
 | --- | --- |
 | `otp` | email code |
 | `sms` | text message code |
+| `pop` | passkey |
 | `fed` | GitHub or Google |
 | `anonymous` | guest |
 
-`otp` and `sms` come from the RFC 8176 registry. `fed` and `anonymous` are the
+`otp`, `sms` and `pop` come from the RFC 8176 registry. `fed` and `anonymous` are the
 names large providers use where the registry has none.
 
 ## Admins

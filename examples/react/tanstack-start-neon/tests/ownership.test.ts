@@ -71,11 +71,17 @@ beforeAll(async () => {
        values ($1, 'github', $2)`,
       [userId, `github-${tag}`]
     )
+    await client.query(
+      `insert into "passkeys"
+         ("userId", "webauthnCredentialId", "webauthnAuthenticatorId", "cosePublicKey", "name")
+       values ($1, $2, 'authenticator', 'public-key', 'Laptop')`,
+      [userId, `credential-${tag}`]
+    )
   }
 })
 
 describe("row ownership", () => {
-  it.each(["users", "sessions", "identities"])(
+  it.each(["users", "sessions", "identities", "passkeys"])(
     "shows a signed-in caller only their own %s",
     async (table) => {
       const rows = await asUser(ada, () =>
@@ -125,6 +131,18 @@ describe("row ownership", () => {
     )
 
     expect(deleted.rows).toHaveLength(0)
+  })
+
+  it("deletes and renames no passkey, not even the caller's own", async () => {
+    const deleted = await asUser(ada, () =>
+      client.query(`delete from "passkeys" returning "id"`)
+    )
+    const renamed = await asUser(ada, () =>
+      client.query(`update "passkeys" set "name" = 'Phone' returning "id"`)
+    )
+
+    expect(deleted.rows).toHaveLength(0)
+    expect(renamed.rows).toHaveLength(0)
   })
 
   it("hides every row from a caller with no user id at all", async () => {

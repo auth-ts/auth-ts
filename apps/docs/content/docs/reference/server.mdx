@@ -17,7 +17,9 @@ const claims = await auth.verifyToken(token)
 Every endpoint is also a function on `auth` with the same name as the client
 method. Authenticated ones take `{ token }` or `{ headers }` carrying
 `Authorization: Bearer`. A flow step reads its flow token from the cookie in
-`headers`, or from its token field, like `signInSessionToken`.
+`headers`, or from its token field, like `signInSessionToken`. The passkey
+functions take the WebAuthn values as base64url; only the client opens a
+prompt.
 
 | function | route | needs |
 | --- | --- | --- |
@@ -25,6 +27,9 @@ method. Authenticated ones take `{ token }` or `{ headers }` carrying
 | `sendSignInCode` | `POST /sign-in/send-code` | `email` or `sms` |
 | `signInWithCode` | `POST /sign-in/code` | |
 | `cancelSignIn` | `POST /sign-in/cancel` | |
+| `startPasskeySignIn` | `POST /sign-in/passkey/start` | |
+| `cancelPasskeySignIn` | `POST /sign-in/passkey/cancel` | |
+| `signInWithPasskey` | `POST /sign-in/passkey` | |
 | `signInAsGuest` | `POST /sign-in/guest` | `guest` |
 | `signInWithProvider` | `POST /sign-in/provider/:provider` | `providers` |
 | `callbackProvider` | `GET /callback/:provider` | `providers` |
@@ -38,6 +43,7 @@ method. Authenticated ones take `{ token }` or `{ headers }` carrying
 | `sendIdentityCode` | `POST /user/verify/send-code` | |
 | `revokeIdentityCode` | `POST /user/verify/revoke-code` | |
 | `verifyIdentity` | `POST /user/verify` | |
+| `verifyIdentityWithPasskey` | `POST /user/verify/passkey` | |
 | `cancelIdentityVerification` | `POST /user/verify/cancel` | |
 | `startEmailUpdate` | `POST /user/update-email/start` | |
 | `cancelEmailUpdate` | `POST /user/update-email/cancel` | |
@@ -49,6 +55,14 @@ method. Authenticated ones take `{ token }` or `{ headers }` carrying
 | `setNewPhoneNumber` | `POST /user/update-phone/set-new-phone-number` | |
 | `sendPhoneUpdateCode` | `POST /user/update-phone/send-code` | |
 | `verifyPhoneUpdate` | `POST /user/update-phone/verify` | |
+| `listPasskeys` | `GET /user/passkeys` | |
+| `startPasskeyRegistration` | `POST /user/passkeys/register/start` | |
+| `cancelPasskeyRegistration` | `POST /user/passkeys/register/cancel` | |
+| `setPasskeyWebauthnCredential` | `POST /user/passkeys/register/set-passkey-webauthn-credential` | |
+| `setPasskeyName` | `POST /user/passkeys/register/set-passkey-name` | |
+| `startPasskeyDeletion` | `POST /user/passkeys/delete/start` | |
+| `cancelPasskeyDeletion` | `POST /user/passkeys/delete/cancel` | |
+| `deletePasskey` | `DELETE /user/passkeys/:id` | |
 | `startSessionRevocation` | `POST /sessions/revoke/start` | |
 | `cancelSessionRevocation` | `POST /sessions/revoke/cancel` | |
 | `revokeSession` | `DELETE /sessions/:id` | |
@@ -62,6 +76,10 @@ method. Authenticated ones take `{ token }` or `{ headers }` carrying
 Routes are relative to `basePath`. Each one's request and response are in the
 [HTTP API](/docs/reference/http-api/session/post/token) reference. An endpoint whose option isn't
 set answers `notFound`.
+
+Every function that starts an action, like `startUserDeletion` or
+`startPasskeyRegistration`, also returns a `passkeyVerificationChallenge`:
+what a passkey signs for `verifyIdentityWithPasskey`.
 
 ## Errors
 

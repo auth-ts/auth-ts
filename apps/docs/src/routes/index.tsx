@@ -77,12 +77,12 @@ const FEATURES = [
   {
     icon: Database,
     title: "Your tables",
-    body: "Five tables in your own database, reached through four functions. No adapters."
+    body: "Six tables in your own database, reached through four functions. No adapters."
   },
   {
     icon: KeyRound,
     title: "Every common sign-in",
-    body: "Email and SMS codes, GitHub, Google, and guests who keep their data when they sign in."
+    body: "Email and SMS codes, passkeys, GitHub, Google, and guests who keep their data when they sign in."
   },
   {
     icon: MonitorSmartphone,

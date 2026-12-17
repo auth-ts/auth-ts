@@ -3,9 +3,9 @@ title: Changing email or phone
 description: Move an account to a new email address or phone number.
 ---
 
-Changing an email takes two codes: one sent to the current address to verify
-identity, one sent to the new address to confirm it. The account keeps its old
-address until the new one is confirmed.
+Changing an email takes up to two codes: one sent to the current address to
+verify identity, one sent to the new address to confirm it. The account keeps
+its old address until the new one is confirmed.
 
 ```ts
 await authClient.startEmailUpdate()
@@ -19,6 +19,9 @@ const user = await authClient.verifyEmailUpdate({ code: await askForCode() })
 user.emailAddress // the new address
 ```
 
+A user with a [passkey](/docs/sign-in/passkeys) can verify with
+`verifyIdentityWithPasskey()` in place of the first code.
+
 `setNewEmailAddress` sends the second code. `sendEmailUpdateCode()` sends a new
 one to the same address. The new address can be set once; to change it, cancel
 and start again. The update expires an hour after it starts.
@@ -28,7 +31,7 @@ Your `sendCode` receives `purpose: "identity"` for the first code and
 
 After the change:
 
-- Codes sent to the old address stop working.
+- Codes sent to the old address stop working, in every session of the user.
 - The old address is told, if you set `email.sendEmailChangedNotification`.
 - Every session stays signed in.
 

@@ -89,6 +89,44 @@ export type Database = {
           }
         ]
       }
+      passkeys: {
+        Row: {
+          cosePublicKey: string
+          createdAt: string
+          id: string
+          name: string
+          userId: string
+          webauthnAuthenticatorId: string
+          webauthnCredentialId: string
+        }
+        Insert: {
+          cosePublicKey: string
+          createdAt?: string
+          id?: string
+          name: string
+          userId: string
+          webauthnAuthenticatorId: string
+          webauthnCredentialId: string
+        }
+        Update: {
+          cosePublicKey?: string
+          createdAt?: string
+          id?: string
+          name?: string
+          userId?: string
+          webauthnAuthenticatorId?: string
+          webauthnCredentialId?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "passkeys_userId_users_id_fkey"
+            columns: ["userId"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       sessions: {
         Row: {
           amr: string[] | null

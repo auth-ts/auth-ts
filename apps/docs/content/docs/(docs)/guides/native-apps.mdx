@@ -28,10 +28,10 @@ for each account. JWTs stay in memory. The SDK sends no cookies and does not rea
 
 ## Sign in and verify
 
-Email, SMS and guest sign-in use the same methods as the browser client. Each
-flow has a token, such as `signInSessionToken`. Under bearer transport the
-server returns it in JSON instead of a cookie; the SDK keeps it in memory and
-sends it in the body of the flow's next step. Identity and action tokens are
+Email, SMS, passkey and guest sign-in use the same methods as the browser
+client. Each flow has a token, such as `signInSessionToken`. Under bearer
+transport the server returns it in JSON instead of a cookie; the SDK keeps it
+in memory and sends it in the body of the flow's next step. Identity and action tokens are
 tied to the session that started them. Signing in, switching accounts and
 signing out clear them; after restarting the app, start the flow again.
 
@@ -43,6 +43,32 @@ keep the session credential in an HttpOnly cookie instead.
 The transport header grants no authority. A native exchange must prove possession
 of its opaque session credential; an access JWT cannot renew a session, and an
 invalid credential never falls back to a cookie.
+
+## Passkeys
+
+A native app has no `navigator.credentials`, so passkey methods need a
+`webauthn` adapter that calls the platform's passkey API:
+
+```ts title="lib/auth-client.ts"
+export const authClient = createAuthClient({
+  baseURL: "https://your.app",
+  passkey: { relyingPartyId: "your.app" },
+  webauthn: {
+    get: (options) => yourPasskeyModule.get(options),
+    create: (options) => yourPasskeyModule.create(options)
+  }
+  // sessionStorage
+})
+```
+
+The app must be associated with the RP ID's domain. An Android app also needs
+its `android:apk-key-hash:` origin in the server's `trustedOrigins`. See
+[Passkeys](/docs/sign-in/passkeys#native-apps) for both, and the adapter's
+types.
+
+After restarting the app, start an action again before
+`verifyIdentityWithPasskey`: its challenge is kept in memory with the flow
+tokens.
 
 ## Accounts and sign-out
 

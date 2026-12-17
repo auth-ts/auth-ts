@@ -44,6 +44,16 @@ const TOKEN_COLUMNS = [
   "refreshTokenExpiresAt"
 ]
 
+/** Every passkeys column but the public key. */
+const PASSKEY_COLUMNS = [
+  "id",
+  "userId",
+  "webauthnCredentialId",
+  "webauthnAuthenticatorId",
+  "name",
+  "createdAt"
+]
+
 /** Exact: new columns are granted by default. */
 const WRITABLE: Record<string, string[]> = {
   users: ["name", "image", "updatedAt"]
@@ -69,7 +79,7 @@ beforeAll(async () => {
   await client.exec(sql("triggers.sql"))
 
   // A grant is unreachable without a policy
-  for (const table of [...READABLE, "identities"]) {
+  for (const table of [...READABLE, "identities", "passkeys"]) {
     await client.exec(
       `create policy "read" on "${table}" for select to authenticated using (true)`
     )
@@ -88,23 +98,58 @@ describe("privileges.sql", () => {
     }
   })
 
-  it("lets identities be read in exactly the columns it grants", async () => {
-    const granted = await client.query<{ column_name: string }>(
-      `select column_name from information_schema.column_privileges
-       where grantee = 'authenticated' and privilege_type = 'SELECT'
-         and table_name = 'identities'`
-    )
-    const columns = await client.query<{ column_name: string }>(
-      `select column_name from information_schema.columns
-       where table_name = 'identities'`
-    )
+  it.each([
+    ["identities", IDENTITY_COLUMNS, TOKEN_COLUMNS],
+    ["passkeys", PASSKEY_COLUMNS, ["cosePublicKey"]]
+  ])(
+    "lets %s be read in exactly the columns it grants",
+    async (table, readable, withheld) => {
+      const granted = await client.query<{ column_name: string }>(
+        `select column_name from information_schema.column_privileges
+         where grantee = 'authenticated' and privilege_type = 'SELECT'
+           and table_name = $1`,
+        [table]
+      )
+      const columns = await client.query<{ column_name: string }>(
+        `select column_name from information_schema.columns
+         where table_name = $1`,
+        [table]
+      )
 
-    expect(granted.rows.map((row) => row.column_name).sort()).toEqual(
-      [...IDENTITY_COLUMNS].sort()
-    )
-    expect(columns.rows.map((row) => row.column_name).sort()).toEqual(
-      [...IDENTITY_COLUMNS, ...TOKEN_COLUMNS].sort()
-    )
+      expect(granted.rows.map((row) => row.column_name).sort()).toEqual(
+        [...readable].sort()
+      )
+      expect(columns.rows.map((row) => row.column_name).sort()).toEqual(
+        [...readable, ...withheld].sort()
+      )
+    }
+  )
+
+  it("keeps passkey public keys from the Data API role", async () => {
+    await client.exec(`
+      insert into "users" ("id") values (uuidv7());
+      insert into "passkeys"
+        ("userId", "webauthnCredentialId", "webauthnAuthenticatorId", "cosePublicKey", "name")
+      select "id", 'credential', 'authenticator', 'public-key', 'Laptop'
+        from "users" limit 1`)
+
+    await client.exec("set role authenticated")
+    try {
+      const visible = await client.query(
+        `select ${PASSKEY_COLUMNS.map((column) => `"${column}"`).join(", ")}
+           from "passkeys"`
+      )
+      expect(visible.rows).toHaveLength(1)
+
+      await expect(client.exec(`select * from "passkeys"`)).rejects.toThrow(
+        /permission denied/
+      )
+      await expect(
+        client.exec(`select "cosePublicKey" from "passkeys"`)
+      ).rejects.toThrow(/permission denied/)
+    } finally {
+      await client.exec("reset role")
+    }
   })
 
   it("keeps provider tokens from the Data API role", async () => {

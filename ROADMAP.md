@@ -248,15 +248,6 @@ Codes were chosen for v1 because they survive the common case where the link
 opens in a different browser than the one you started in. Links need one-time
 URLs, a different email template, and their own expiry semantics.
 
-### Passkeys
-
-The ceremony itself is ordinary: a server-issued challenge, single-use and
-short-lived, and a signature verified against a stored public key. The cost that
-is not ordinary is the `AuthTable` union — credentials are a seventh table, and
-that is a contract change every implementation feels rather than a feature they
-can ignore. `sessions.amr` already has somewhere to put the answer afterwards;
-RFC 8176 spells a device-bound credential `hwk` and a synced one `swk`.
-
 ### Password authentication
 
 A different threat model with its own permanent obligations: breach lists, reset
@@ -300,7 +291,7 @@ The session core needs nothing new — `resolveSession` is what `/authorize`
 would authenticate against, and `signToken` already accepts a caller-supplied
 `aud` and `iss` for client-scoped tokens. What it needs is storage for clients,
 authorization codes, and grants, and those belong in a contract of their own
-rather than widening the five tables every consumer already implements.
+rather than widening the six tables every consumer already implements.
 
 Until then, the centre can be any existing provider.
 

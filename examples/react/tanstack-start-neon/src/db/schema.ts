@@ -127,6 +127,31 @@ export const verifications = pgTable.withRLS(
   ]
 )
 
+export const passkeys = pgTable.withRLS(
+  "passkeys",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    userId: uuid("userId")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    webauthnCredentialId: text("webauthnCredentialId").notNull().unique(),
+    webauthnAuthenticatorId: text("webauthnAuthenticatorId").notNull(),
+    cosePublicKey: text("cosePublicKey").notNull(),
+    name: text("name").notNull(),
+    createdAt: timestamp("createdAt", { withTimezone: true, mode: "string" })
+      .notNull()
+      .defaultNow()
+  },
+  (table) => [
+    index("passkeysUserIdIndex").on(table.userId),
+    pgPolicy("selectOwnPasskeys", {
+      for: "select",
+      to: authenticatedRole,
+      using: authUuid(table.userId)
+    })
+  ]
+)
+
 // No policy: key holds emails and IPs
 export const rateLimits = pgTable.withRLS(
   "rateLimits",

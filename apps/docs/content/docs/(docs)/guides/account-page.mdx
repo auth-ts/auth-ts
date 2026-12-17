@@ -1,12 +1,12 @@
 ---
 title: Account page
-description: Show and change a user's profile, devices and connected accounts.
+description: Show and change a user's profile, devices, passkeys and connected accounts.
 ---
 
-Most of an account page is reading your own tables. `users`, `sessions` and
-`identities` hold nothing that can sign anyone in, so row-level security lets
-each user read their own rows. Only actions involving a cookie, a code or a
-provider go through auth.ts.
+Most of an account page is reading your own tables. `users`, `sessions`,
+`passkeys` and `identities` hold nothing that can sign anyone in, so row-level
+security lets each user read their own rows. Only actions involving a cookie,
+a code, a passkey or a provider go through auth.ts.
 
 The examples use a PostgREST client. See
 [Row-level security](/docs/data/row-level-security) for the policies they rely on.
@@ -43,15 +43,25 @@ const currentSessionId = authClient.decodeToken(token)?.claims.sid
 
 ## Verifying identity
 
-Signing out another device, changing email or phone, and deleting the account
-each need a code sent to the address already on the account. Start the action,
-verify, then finish it. The middle step is the same for each:
+Signing out another device, changing email or phone, registering or deleting a
+passkey, and deleting the account each need the user to verify their identity
+first. Start the action, verify, then finish it. The middle step is the same
+for each: a code sent to the address already on the account,
 
 ```ts
 await authClient.sendIdentityCode()
 const code = await askForCode() // your "verify your identity" dialog
 await authClient.verifyIdentity({ code })
 ```
+
+or, for a user who has one, a [passkey](/docs/sign-in/passkeys):
+
+```ts
+await authClient.verifyIdentityWithPasskey()
+```
+
+Offer both when the user has a passkey. Starting an action returns the
+`passkeyVerificationChallenge` the passkey signs; the client keeps it.
 
 One verification covers the one action it was started for, in this session.
 The next action needs its own. An action expires an hour after it starts.
@@ -65,7 +75,7 @@ Calling `sendIdentityCode` again replaces the code. To back out:
 | --- | --- |
 | `revokeIdentityCode` | The code stops working. The check stays open for a new one. |
 | `cancelIdentityVerification` | Before identity is verified: drops the check and its action. |
-| `cancelSessionRevocation`, `cancelUserDeletion` | After identity is verified: drops the action. |
+| `cancelSessionRevocation`, `cancelUserDeletion`, `cancelPasskeyRegistration`, `cancelPasskeyDeletion` | After identity is verified: drops the action. |
 
 ## Signing out a device
 
@@ -84,10 +94,25 @@ The device can't get new tokens, and auth.ts refuses its account requests at
 once. Its current token still works against your data API until it expires, an
 hour by default. To sign out this device, use `signOut()`.
 
+## Passkeys
+
+```ts
+const { data: passkeys } = await postgrest
+  .from("passkeys")
+  .select("id, name, createdAt")
+  .order("createdAt", { ascending: true })
+```
+
+Without a data API, `authClient.listPasskeys()` returns the same rows.
+Registering and deleting one each need a verified identity. See
+[Passkeys](/docs/sign-in/passkeys).
+
 ## Connected accounts
 
 ```ts
-const { data: identities } = await postgrest.from("identities").select()
+const { data: identities } = await postgrest
+  .from("identities")
+  .select("id, provider, label")
 
 // Connect another provider
 await authClient.connectProvider({ provider: "google", redirect: "/account" })
@@ -117,6 +142,6 @@ await authClient.verifyIdentity({ code: await askForCode() })
 await authClient.deleteUser()
 ```
 
-This deletes the user, their sessions, identities and flows, and signs this
-browser out. Rows in your own tables are yours to delete, for example with
+This deletes the user, their sessions, passkeys, identities and flows, and
+signs this browser out. Rows in your own tables are yours to delete, for example with
 `on delete cascade`.
