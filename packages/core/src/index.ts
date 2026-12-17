@@ -26,6 +26,8 @@ export type {
   AuthUser,
   AuthVerification,
   AuthWhere,
+  AuthWrite,
+  AuthWriteResult,
   CoreUserFields,
   UserType,
   VerifyingAction

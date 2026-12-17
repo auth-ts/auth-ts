@@ -833,6 +833,79 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
         })
       }
     }
+  },
+  {
+    name: "transaction, when present, applies every write in order or none",
+    async run(db) {
+      const { transaction } = db
+      if (!transaction) return
+      const id = crypto.randomUUID()
+      const added = {
+        ...person({ emailAddress: `${unique()}@example.test` }),
+        id
+      }
+      const find = async (userId: string) => {
+        const [row] = await db.select({
+          table: "users",
+          where: { id: { eq: userId } },
+          limit: 1,
+          orderBy: { id: "asc" }
+        })
+        return row
+      }
+
+      await withUser(db, async (user) => {
+        try {
+          await refuses(
+            () =>
+              transaction.call(db, [
+                {
+                  update: {
+                    table: "users",
+                    where: { id: { eq: user.id } },
+                    values: { name: "Ada" }
+                  }
+                },
+                { insert: { table: "users", values: added } },
+                {
+                  insert: {
+                    table: "users",
+                    values: person({ emailAddress: user.emailAddress })
+                  }
+                }
+              ]),
+            "a transaction whose last write repeats a users.emailAddress resolved. It must throw, as insert does."
+          )
+          expect(
+            (await find(user.id))?.name === null && !(await find(id)),
+            "a transaction that threw left its earlier writes applied. It must apply all of them or none: core relies on it to change an account and revoke the codes that went with the old one together."
+          )
+
+          const [inserted, updated, deleted] = await transaction.call(db, [
+            { insert: { table: "users", values: added } },
+            {
+              update: {
+                table: "users",
+                where: { id: { eq: id } },
+                values: { name: "Ada" }
+              }
+            },
+            { delete: { table: "users", where: { id: { eq: id } } } }
+          ])
+          expect(
+            !Array.isArray(inserted) &&
+              inserted?.id === id &&
+              Array.isArray(updated) &&
+              updated.some((row) => "name" in row && row.name === "Ada") &&
+              Array.isArray(deleted) &&
+              deleted.length === 1,
+            "transaction must resolve to each write's result in order: the row insert returns, then the rows update and delete return."
+          )
+        } finally {
+          await db.delete({ table: "users", where: { id: { eq: id } } })
+        }
+      })
+    }
   }
 ]
 

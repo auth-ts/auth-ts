@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { createMemoryDatabase } from "../../src/lib/memory-database"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
 import { request } from "../helpers/request"
@@ -13,8 +14,9 @@ const PASSWORD = "correct horse battery"
 const NEW_PASSWORD = "staple battery horse"
 const BEARER = { "x-auth-transport": "bearer" }
 
-const passwords = () =>
+const passwords = (transaction = true) =>
   createTestServer({
+    database: createMemoryDatabase({ transaction }),
     password: { verifyPasswordStrength: () => true },
     rateLimit: { passwords: { capacity: 100, refill: "1m" } }
   })
@@ -124,24 +126,45 @@ function aroundSessionInsert(
 }
 
 describe("a password reset that crashes after its write", () => {
-  it("leaves no session older than the reset", async () => {
-    const server = await passwords()
+  async function crashedReset(transaction: boolean) {
+    const server = await passwords(transaction)
     await signUp(server)
     expect((await signIn(server, PASSWORD)).status).toBe(200)
     expect(server.db.sessions()).toHaveLength(2)
     const update = server.db.update.bind(server.db)
-    vi.spyOn(server.db, "update").mockImplementation(async (query) => {
-      const rows = await update(query)
-      if (query.table === "identities") throw new Error("crashed")
+    const crashing = vi
+      .spyOn(server.db, "update")
+      .mockImplementation(async (query) => {
+        const rows = await update(query)
+        if (query.table === "identities") throw new Error("crashed")
 
-      return rows
-    })
+        return rows
+      })
     const started = new Date()
 
     expect((await reset(server)).status).toBe(500)
+    crashing.mockRestore()
+
+    return { server, started }
+  }
+
+  it("without transaction, leaves no session older than the reset", async () => {
+    const { server, started } = await crashedReset(false)
+
     expect(
       server.db.sessions().filter((session) => session.createdAt < started)
     ).toEqual([])
+  })
+
+  it("with transaction, applies nothing: the old password and its sessions stand", async () => {
+    const { server } = await crashedReset(true)
+
+    expect(server.db.sessions()).toHaveLength(2)
+    expect((await signIn(server, PASSWORD)).status).toBe(200)
+    expect(await errorOf(await signIn(server, NEW_PASSWORD))).toEqual([
+      401,
+      "incorrectPassword"
+    ])
   })
 })
 

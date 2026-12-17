@@ -19,7 +19,8 @@ import type {
   AuthDatabase,
   AuthIdentity,
   AuthTable,
-  AuthWhere
+  AuthWhere,
+  AuthWrite
 } from "./auth-database"
 
 /** Key material, imported once on first use. */
@@ -51,20 +52,33 @@ function hidePasswordColumns<Row>(table: AuthTable, row: Row) {
   return identity as Row
 }
 
+type WriteInput = { table: AuthTable; values?: object; where?: object }
+
+const inputOf = (write: AuthWrite): WriteInput =>
+  "insert" in write
+    ? write.insert
+    : "update" in write
+      ? write.update
+      : write.delete
+
 // Driver errors can quote query parameters
 async function guardPasswordWrite<Result>(
-  input: { table: AuthTable; values: object; where?: object },
+  inputs: WriteInput[],
   write: () => Promise<Result>
 ) {
   try {
     return await write()
   } catch (error) {
-    if (input.table !== "identities") throw error
-    const { passwordHash, passwordSalt } = input.values as Partial<AuthIdentity>
-    const where = input.where as
-      | AuthWhere<"date", AdditionalFieldsSchema, "identities">
-      | undefined
-    const secrets = [passwordHash, passwordSalt, where?.passwordHash?.eq]
+    const secrets = inputs
+      .filter((input) => input.table === "identities")
+      .flatMap((input) => {
+        const { passwordHash, passwordSalt } = (input.values ??
+          {}) as Partial<AuthIdentity>
+        const where = input.where as
+          | AuthWhere<"date", AdditionalFieldsSchema, "identities">
+          | undefined
+        return [passwordHash, passwordSalt, where?.passwordHash?.eq]
+      })
     if (!secrets.some(Boolean)) throw error
 
     // A cause chain can be cyclic
@@ -111,6 +125,7 @@ export function createAuthInternals(config: AuthConfig): AuthInternals {
   }
 
   let encryptionKey: Promise<CryptoKey> | undefined
+  const { transaction } = config.db
 
   return {
     config,
@@ -122,16 +137,31 @@ export function createAuthInternals(config: AuthConfig): AuthInternals {
       insert: async (input) =>
         hidePasswordColumns(
           input.table,
-          await guardPasswordWrite(input, () => config.db.insert(input))
+          await guardPasswordWrite([input], () => config.db.insert(input))
         ),
       update: async (input) =>
-        (await guardPasswordWrite(input, () => config.db.update(input))).map(
+        (await guardPasswordWrite([input], () => config.db.update(input))).map(
           (row) => hidePasswordColumns(input.table, row)
         ),
       delete: async (input) =>
         (await config.db.delete(input)).map((row) =>
           hidePasswordColumns(input.table, row)
-        )
+        ),
+      ...(transaction && {
+        transaction: async (writes) => {
+          const inputs = writes.map(inputOf)
+          const results = await guardPasswordWrite(inputs, () =>
+            transaction.call(config.db, writes)
+          )
+
+          return inputs.map(({ table }, index) => {
+            const result = results[index]
+            return Array.isArray(result)
+              ? result.map((row) => hidePasswordColumns(table, row))
+              : hidePasswordColumns(table, result)
+          })
+        }
+      })
     },
     log,
     rateLimits: createMemoryRateLimits(config),

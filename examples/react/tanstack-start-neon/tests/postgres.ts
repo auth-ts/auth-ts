@@ -34,4 +34,19 @@ for (const file of ["privileges.sql", "triggers.sql"]) {
 }
 
 // drizzle(client) would start a second database
-export const db = drizzle({ client })
+export const db = Object.assign(drizzle({ client }), {
+  // neon-http's batch: one transaction
+  async batch(queries: PromiseLike<unknown>[]) {
+    await client.exec("begin")
+    try {
+      const results = []
+      for (const query of queries) results.push(await query)
+      await client.exec("commit")
+
+      return results
+    } catch (error) {
+      await client.exec("rollback")
+      throw error
+    }
+  }
+})

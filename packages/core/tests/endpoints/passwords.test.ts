@@ -157,8 +157,8 @@ async function verifyWithPassword(
   return post(server, "/user/verify/password", { password }, { token })
 }
 
-function failing(table: "users" | "identities") {
-  const db = createMemoryDatabase()
+function failing(table: "users" | "identities", transaction = true) {
+  const db = createMemoryDatabase({ transaction })
   const state = { down: false, secrets: [] as string[] }
   const fail = (input: { values: object; where?: object }) => {
     const parameters = JSON.stringify([input.values, input.where])
@@ -172,15 +172,14 @@ function failing(table: "users" | "identities") {
       })
     )
   }
-  const database: MemoryDatabase = {
-    ...db,
-    insert: (input) =>
-      state.down && input.table === table ? fail(input) : db.insert(input),
-    update: (input) =>
-      state.down && input.table === table ? fail(input) : db.update(input)
-  }
+  const { insert, update } = db
+  // In place, so transaction writes fail too
+  db.insert = (input) =>
+    state.down && input.table === table ? fail(input) : insert(input)
+  db.update = (input) =>
+    state.down && input.table === table ? fail(input) : update(input)
 
-  return { database, state }
+  return { database: db, state }
 }
 
 async function startBearerSignup(server: TestServer, emailAddress = EMAIL) {
@@ -1573,16 +1572,17 @@ describe("password reset", () => {
     expect((await signIn(server, NEW_PASSWORD)).status).toBe(200)
   })
 
-  it("answers conflict when another request creates the row first", async () => {
-    const db = createMemoryDatabase()
-    let raced = false
-    const database: MemoryDatabase = {
-      ...db,
-      insert: async (input) => {
+  it.each([false, true])(
+    "answers conflict when another request creates the row first, transaction %s",
+    async (transaction) => {
+      const database = createMemoryDatabase({ transaction })
+      const { insert } = database
+      let raced = false
+      database.insert = async (input) => {
         if (input.table === "identities" && !raced) {
           raced = true
           const { userId } = input.values as { userId: string }
-          await db.insert({
+          await insert({
             table: "identities",
             values: {
               userId,
@@ -1595,24 +1595,24 @@ describe("password reset", () => {
             }
           })
         }
-        return db.insert(input)
+        return insert(input)
       }
+      const server = await passwords({ database })
+      await insertUser(server.db, { emailAddress: EMAIL })
+      await verifyReset(server)
+
+      const response = await post(server, "/reset-password/set-new-password", {
+        newPassword: PASSWORD
+      })
+
+      expect(await errorOf(response)).toEqual([409, "conflict"])
+      expect(raced).toBe(true)
+      expect(passwordRows(server)).toHaveLength(1)
+      expect(storedPassword(server).passwordHash).toBe("12$other")
+      expect(server.db.sessions()).toHaveLength(0)
+      expect((await signIn(server)).status).toBe(401)
     }
-    const server = await passwords({ database })
-    await insertUser(server.db, { emailAddress: EMAIL })
-    await verifyReset(server)
-
-    const response = await post(server, "/reset-password/set-new-password", {
-      newPassword: PASSWORD
-    })
-
-    expect(await errorOf(response)).toEqual([409, "conflict"])
-    expect(raced).toBe(true)
-    expect(passwordRows(server)).toHaveLength(1)
-    expect(storedPassword(server).passwordHash).toBe("12$other")
-    expect(server.db.sessions()).toHaveLength(0)
-    expect((await signIn(server)).status).toBe(401)
-  })
+  )
 
   it("allows five wrong codes a minute", async () => {
     const server = await passwords()
@@ -2601,31 +2601,41 @@ describe("a database failure after the claim", () => {
     expect((await signIn(server)).status).toBe(200)
   })
 
-  it("leaves a reset with the old password and a spent flow", async () => {
-    const { database, state } = failing("identities")
-    const server = await passwords({ database })
-    await signUp(server)
-    await verifyReset(server)
+  it.each([
+    { when: "without transaction, signed out", transaction: false, kept: 0 },
+    {
+      when: "with transaction, signed in as before",
+      transaction: true,
+      kept: 1
+    }
+  ])(
+    "leaves a reset with the old password and a spent flow, $when",
+    async ({ transaction, kept }) => {
+      const { database, state } = failing("identities", transaction)
+      const server = await passwords({ database })
+      await signUp(server)
+      await verifyReset(server)
 
-    state.down = true
-    const failed = await post(server, "/reset-password/set-new-password", {
-      newPassword: NEW_PASSWORD
-    })
-    state.down = false
+      state.down = true
+      const failed = await post(server, "/reset-password/set-new-password", {
+        newPassword: NEW_PASSWORD
+      })
+      state.down = false
 
-    expect(failed.status).toBe(500)
-    expect(readRefreshCookie(failed)).toBeUndefined()
-    expect(server.db.sessions()).toHaveLength(0)
-    expect(
-      await errorOf(
-        await post(server, "/reset-password/set-new-password", {
-          newPassword: NEW_PASSWORD
-        })
-      )
-    ).toEqual([401, "invalidCode"])
-    expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
-    expect((await signIn(server)).status).toBe(200)
-  })
+      expect(failed.status).toBe(500)
+      expect(readRefreshCookie(failed)).toBeUndefined()
+      expect(server.db.sessions()).toHaveLength(kept)
+      expect(
+        await errorOf(
+          await post(server, "/reset-password/set-new-password", {
+            newPassword: NEW_PASSWORD
+          })
+        )
+      ).toEqual([401, "invalidCode"])
+      expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
+      expect((await signIn(server)).status).toBe(200)
+    }
+  )
 
   it("leaves an update with the old password and a spent flow", async () => {
     const { database, state } = failing("identities")
@@ -3352,5 +3362,62 @@ describe("password flows that race, cross or go stale", () => {
     expect(passwordRows(server)).toHaveLength(0)
     expect(server.db.rows("verifications")).toHaveLength(3)
     expect(server.sentPasswordUpdates).toHaveLength(0)
+  })
+})
+
+describe("a transaction touching a password row", () => {
+  const values = {
+    userId: "ada",
+    provider: "password",
+    providerUserId: "ada",
+    passwordHash: `12$${"ab".repeat(32)}`,
+    passwordSalt: "cd".repeat(32),
+    createdAt: new Date(),
+    updatedAt: new Date()
+  }
+
+  it("returns no password column", async () => {
+    const { internals } = await createTestInternals()
+
+    const results = await required(
+      internals.db.transaction,
+      "transaction"
+    )([
+      { insert: { table: "identities", values } },
+      {
+        update: {
+          table: "identities",
+          where: { userId: { eq: "ada" } },
+          values: { label: "Ada" }
+        }
+      }
+    ])
+
+    expect(JSON.stringify(results)).not.toMatch(/password(Hash|Salt)/)
+    expect(results).toEqual([
+      expect.objectContaining({ userId: "ada" }),
+      [expect.objectContaining({ label: "Ada" })]
+    ])
+  })
+
+  it("redacts the hash and salt from its error", async () => {
+    const { database, state } = failing("identities")
+    const { internals } = await createTestInternals({ database })
+    state.down = true
+
+    const error = (await required(
+      internals.db.transaction,
+      "transaction"
+    )([
+      { delete: { table: "sessions", where: { userId: { eq: "ada" } } } },
+      { insert: { table: "identities", values } }
+    ]).catch((caught: unknown) => caught)) as Error
+
+    expect(error.message).toContain("the database is down")
+    for (const secret of state.secrets) {
+      expect(error.message).not.toContain(secret)
+      expect((error.cause as Error).message).not.toContain(secret)
+    }
+    expect(state.secrets).toHaveLength(2)
   })
 })

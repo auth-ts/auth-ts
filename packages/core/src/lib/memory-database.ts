@@ -5,7 +5,8 @@ import type {
   AuthRow,
   AuthSession,
   AuthTable,
-  AuthUser
+  AuthUser,
+  AuthWriteResult
 } from "../core/auth-database"
 
 /** An in-memory {@link AuthDatabase} with helpers for tests. */
@@ -50,8 +51,11 @@ function compare(left: unknown, right: unknown) {
  *
  * The library's own suite runs against this same object, so your tests see
  * the semantics core is verified with, unique constraints included.
+ * Pass `{ transaction: false }` for a database without `transaction`.
  */
-export function createMemoryDatabase(): MemoryDatabase {
+export function createMemoryDatabase(
+  options: { transaction?: boolean } = {}
+): MemoryDatabase {
   const tables = new Map<AuthTable, Map<string, StoredRow>>()
 
   const tableOf = (table: AuthTable) => {
@@ -110,7 +114,7 @@ export function createMemoryDatabase(): MemoryDatabase {
   }
 
   // Generic row returns need `as never`.
-  return {
+  const database: MemoryDatabase = {
     async select({ table, where, limit, orderBy }) {
       const [[column, direction] = ["id", "asc" as AuthDirection]] =
         Object.entries(orderBy) as [string, AuthDirection][]
@@ -167,4 +171,38 @@ export function createMemoryDatabase(): MemoryDatabase {
       [...tableOf("sessions").values()].map((row) => ({ ...row })) as never,
     reset: () => tables.clear()
   }
+  if (options.transaction === false) return database
+
+  // Undoes its own writes, never concurrent ones
+  database.transaction = async (writes) => {
+    const undo: (() => void)[] = []
+    const results: AuthWriteResult[] = []
+    try {
+      for (const write of writes) {
+        if ("insert" in write) {
+          const row = await database.insert(write.insert)
+          if (row) undo.push(() => tableOf(write.insert.table).delete(row.id))
+          results.push(row)
+          continue
+        }
+        const { table, where } = "update" in write ? write.update : write.delete
+        const before = find(table, where)
+        undo.push(() => {
+          for (const row of before) tableOf(table).set(row.id, row)
+        })
+        results.push(
+          await ("update" in write
+            ? database.update(write.update)
+            : database.delete(write.delete))
+        )
+      }
+    } catch (error) {
+      for (const step of undo.reverse()) step()
+      throw error
+    }
+
+    return results
+  }
+
+  return database
 }

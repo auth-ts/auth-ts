@@ -178,15 +178,25 @@ export const setPasswordUpdateNewPassword = defineEndpoint({
       values: { updatedAt: new Date() }
     })
     if (!updated) throw new AuthApiError("conflict")
-    // First, so no reset outlives it
-    await internals.db.delete({
-      table: "verifications",
-      where: {
-        userId: { eq: user.id },
-        verifyingAction: { eq: "password_reset" }
-      }
-    })
-    await setUserPassword(internals, updated.id, password, replaced)
+    await setUserPassword(
+      internals,
+      updated.id,
+      password,
+      replaced,
+      (write) => [
+        // First, so no reset outlives it
+        {
+          delete: {
+            table: "verifications",
+            where: {
+              userId: { eq: user.id },
+              verifyingAction: { eq: "password_reset" }
+            }
+          }
+        },
+        write
+      ]
+    )
     internals.log.info("passwordUpdateCompleted", {
       authSessionId: caller.sessionId,
       userId: user.id,

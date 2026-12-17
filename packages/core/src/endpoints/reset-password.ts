@@ -12,7 +12,7 @@ import {
   setUserPassword,
   verifyNewUserPassword
 } from "../password/password"
-import { deleteSessions } from "../session/delete-sessions"
+import { deleteSessionFlows, deleteSessions } from "../session/delete-sessions"
 import { issueSession } from "../session/issue-session"
 import { resolveCallerSession } from "../session/resolve-session"
 import {
@@ -366,21 +366,32 @@ export const setPasswordResetNewPassword = defineEndpoint({
       values: { updatedAt: new Date() }
     })
     if (!updated) throw new AuthApiError("conflict")
-    // First, so no reset outlives it
-    await internals.db.delete({
-      table: "verifications",
-      where: {
-        userId: { eq: user.id },
-        verifyingAction: { eq: "password_reset" }
-      }
-    })
-    // Before the write, so a crash keeps none
-    await deleteSessions(internals, {
-      userId: { eq: user.id },
-      createdAt: { lt: started }
-    })
-    await setUserPassword(internals, updated.id, password, replaced)
-    await deleteSessions(internals, { userId: { eq: user.id } })
+    const owned = { userId: { eq: user.id } }
+    const [, older] = await setUserPassword(
+      internals,
+      updated.id,
+      password,
+      replaced,
+      (write) => [
+        // First, so no reset outlives it
+        {
+          delete: {
+            table: "verifications",
+            where: { ...owned, verifyingAction: { eq: "password_reset" } }
+          }
+        },
+        // Before the write, so a crash keeps none
+        {
+          delete: {
+            table: "sessions",
+            where: { ...owned, createdAt: { lt: started } }
+          }
+        },
+        write
+      ]
+    )
+    await deleteSessionFlows(internals, older)
+    await deleteSessions(internals, owned)
 
     const issued = await issueSession(internals, {
       user: updated,

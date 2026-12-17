@@ -1,7 +1,10 @@
 import {
   type AuthDatabaseOperator,
+  type AuthDeleteInput,
+  type AuthInsertInput,
   type AuthOrderBy,
   type AuthTable,
+  type AuthUpdateInput,
   type AuthWhere,
   defineAuthDatabase
 } from "@auth-ts/core"
@@ -45,6 +48,19 @@ const buildOrderBy = (table: AuthTable, orderBy: AuthOrderBy) => {
   )
 }
 
+const insertQuery = ({ table, values }: AuthInsertInput<"string">) =>
+  db.insert(authSchema[table]).values(values).returning()
+
+const updateQuery = ({ table, where, values }: AuthUpdateInput<"string">) =>
+  db
+    .update(authSchema[table])
+    .set(values)
+    .where(buildWhere(table, where))
+    .returning()
+
+const deleteQuery = ({ table, where }: AuthDeleteInput<"string">) =>
+  db.delete(authSchema[table]).where(buildWhere(table, where)).returning()
+
 export const authDatabase = defineAuthDatabase({
   timestamps: "string",
   select: ({ table, where, limit, orderBy }) =>
@@ -54,18 +70,22 @@ export const authDatabase = defineAuthDatabase({
       .where(buildWhere(table, where))
       .orderBy(...buildOrderBy(table, orderBy))
       .limit(limit),
-  insert: ({ table, values }) =>
-    db
-      .insert(authSchema[table])
-      .values(values)
-      .returning()
-      .then((rows) => rows[0]),
-  update: ({ table, where, values }) =>
-    db
-      .update(authSchema[table])
-      .set(values)
-      .where(buildWhere(table, where))
-      .returning(),
-  delete: ({ table, where }) =>
-    db.delete(authSchema[table]).where(buildWhere(table, where)).returning()
+  insert: (input) => insertQuery(input).then((rows) => rows[0]),
+  update: updateQuery,
+  delete: deleteQuery,
+  async transaction(writes) {
+    const [first, ...rest] = writes.map((write) =>
+      "insert" in write
+        ? insertQuery(write.insert)
+        : "update" in write
+          ? updateQuery(write.update)
+          : deleteQuery(write.delete)
+    )
+    if (!first) return []
+    const results = await db.batch([first, ...rest])
+
+    return writes.map((write, index) =>
+      "insert" in write ? results[index]?.[0] : results[index]
+    )
+  }
 })

@@ -1,3 +1,4 @@
+import type { AuthWrite } from "../../core/auth-database"
 import type { AuthInternals } from "../../core/auth-internals"
 import type { ChangedNotificationContext } from "../../core/auth-options"
 import { AuthApiError, unauthenticated } from "../../http/auth-api-error"
@@ -8,10 +9,10 @@ import { resolveLocale } from "../../http/resolve-locale"
 import { defer } from "../../lib/defer"
 import { errorName } from "../../lib/logger"
 import { selectOne } from "../../lib/select-one"
+import { writeAll } from "../../lib/write-all"
 import type { AnyEndpointDocs } from "../../openapi/endpoint-docs"
 import type { CallerInput } from "../../session/authenticate"
 import { ACTION_TOKEN_FIELDS } from "../../shared/action-token-fields"
-import { updateUser } from "../../user/update-user"
 import {
   generateCode,
   requireCode,
@@ -249,40 +250,56 @@ async function verifyUpdate(
   )
 
   await availableIdentifier(internals, spec, value)
-  const invalidateCodes = () => [
-    internals.db.update({
-      table: "verifications",
-      where: { userId: { eq: user.id }, ...spec.unset },
-      values: spec.noCode
-    }),
-    internals.db.delete({
-      table: "verifications",
-      where: { userId: { eq: user.id }, verifyingAction: { eq: spec.signIn } }
-    }),
-    ...(spec.kind === "emailAddress"
-      ? [
-          internals.db.delete({
-            table: "verifications",
-            where: {
-              userId: { eq: user.id },
-              verifyingAction: { eq: "password_reset" }
-            }
-          })
-        ]
-      : [])
-  ]
-  // Before claiming, so failing keeps the flow
-  await Promise.all(invalidateCodes())
   const id = { eq: flow.id }
+  const revokeCodes: AuthWrite[] = [
+    {
+      update: {
+        table: "verifications",
+        where: { userId: { eq: user.id }, ...spec.unset },
+        values: spec.noCode
+      }
+    },
+    {
+      delete: {
+        table: "verifications",
+        where: { userId: { eq: user.id }, verifyingAction: { eq: spec.signIn } }
+      }
+    }
+  ]
+  if (spec.kind === "emailAddress") {
+    revokeCodes.push({
+      delete: {
+        table: "verifications",
+        where: {
+          userId: { eq: user.id },
+          verifyingAction: { eq: "password_reset" }
+        }
+      }
+    })
+  }
+  const cleanup: AuthWrite[] = [
+    { delete: { table: "verifications", where: { id } } },
+    ...revokeCodes
+  ]
+  const atomic = internals.db.transaction !== undefined
+  // Before claiming, so failing keeps the flow
+  if (!atomic) await writeAll(internals, revokeCodes)
   const [claimed] = await internals.db.update({
     table: "verifications",
     where: { id, identityVerified: { eq: true }, ...checkedCode },
     values: { identityVerified: false }
   })
   if (!claimed) throw new AuthApiError("conflict")
-  const updated = await updateUser(internals, user, {
-    [spec.kind]: value
-  }).catch(async (error: unknown) => {
+  const [[updated]] = await writeAll(internals, [
+    {
+      update: {
+        table: "users",
+        where: { id: { eq: user.id } },
+        values: { [spec.kind]: value, updatedAt: new Date() }
+      }
+    },
+    ...(atomic ? cleanup : [])
+  ]).catch(async (error: unknown) => {
     await internals.db.update({
       table: "verifications",
       where: { id, identityVerified: { eq: false } },
@@ -293,17 +310,17 @@ async function verifyUpdate(
   })
   if (!updated) throw unauthenticated()
   internals.log.info(`${name}Completed`, tags)
-  // The change stands even if these fail
-  const cleanup = await Promise.allSettled([
-    internals.db.delete({ table: "verifications", where: { id } }),
-    // A code issued during the update
-    ...invalidateCodes()
-  ])
-  for (const result of cleanup) {
-    if (result.status === "rejected") {
-      internals.log.error(`${name} cleanup failed`, {
-        errorName: errorName(result.reason)
-      })
+  if (!atomic) {
+    // The change stands even if these fail
+    const settled = await Promise.allSettled(
+      cleanup.map((write) => writeAll(internals, [write]))
+    )
+    for (const result of settled) {
+      if (result.status === "rejected") {
+        internals.log.error(`${name} cleanup failed`, {
+          errorName: errorName(result.reason)
+        })
+      }
     }
   }
 

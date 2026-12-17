@@ -6,15 +6,17 @@ import type {
 } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
 
-/** Inserts a row, stamping timestamps and id. */
-export async function insertRow<T extends AuthTable>(
+type Unstamped<T extends AuthTable> = Omit<
+  AuthInsert<"date", AdditionalFieldsSchema, T>,
+  "createdAt" | "updatedAt"
+>
+
+/** Stamps timestamps and a generated id. */
+export async function stampRow<T extends AuthTable>(
   internals: AuthInternals,
   table: T,
-  values: Omit<
-    AuthInsert<"date", AdditionalFieldsSchema, T>,
-    "createdAt" | "updatedAt"
-  >
-): Promise<AuthRow<"date", AdditionalFieldsSchema, T>> {
+  values: Unstamped<T>
+): Promise<AuthInsert<"date", AdditionalFieldsSchema, T>> {
   const id = await internals.config.generateId?.(table)
   const now = new Date()
   const stamped =
@@ -22,13 +24,22 @@ export async function insertRow<T extends AuthTable>(
       ? { ...values, createdAt: now }
       : { ...values, createdAt: now, updatedAt: now }
 
+  return (id === undefined ? stamped : { ...stamped, id }) as AuthInsert<
+    "date",
+    AdditionalFieldsSchema,
+    T
+  >
+}
+
+/** Inserts a row, stamping timestamps and id. */
+export async function insertRow<T extends AuthTable>(
+  internals: AuthInternals,
+  table: T,
+  values: Unstamped<T>
+): Promise<AuthRow<"date", AdditionalFieldsSchema, T>> {
   const row = await internals.db.insert({
     table,
-    values: (id === undefined ? stamped : { ...stamped, id }) as AuthInsert<
-      "date",
-      AdditionalFieldsSchema,
-      T
-    >
+    values: await stampRow(internals, table, values)
   })
   if (!row) throw new Error(`insert into ${table} returned no row`)
 

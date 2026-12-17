@@ -21,6 +21,36 @@ describe("authDatabaseChecks", () => {
     it(`passes: ${check.name}`, () => check.run(createMemoryDatabase()))
   }
 
+  it("passes without a transaction", async () => {
+    expect(
+      await failures(createMemoryDatabase({ transaction: false }))
+    ).toEqual([])
+  })
+
+  it("catches a transaction that keeps the writes before a failure", async () => {
+    const db = createMemoryDatabase({ transaction: false })
+    const failed = await failures({
+      ...db,
+      transaction: async (writes) => {
+        const results = []
+        for (const write of writes) {
+          results.push(
+            await ("insert" in write
+              ? db.insert(write.insert)
+              : "update" in write
+                ? db.update(write.update)
+                : db.delete(write.delete))
+          )
+        }
+        return results
+      }
+    })
+
+    expect(failed).toEqual([
+      "transaction, when present, applies every write in order or none"
+    ])
+  })
+
   it("passes without a rateLimits table", async () => {
     const db = createMemoryDatabase()
     const refuse = (input: { table: string }) => {

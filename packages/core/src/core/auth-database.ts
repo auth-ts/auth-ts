@@ -348,7 +348,25 @@ export type AuthDeleteInput<
   S extends AdditionalFieldsSchema = AdditionalFieldsSchema
 > = { [K in AuthTable]: { table: K; where: AuthWhere<M, S, K> } }[AuthTable]
 
-/** The four functions that read and write your tables. */
+/**
+ * One write in {@link AuthDatabase.transaction}: the input `insert`, `update` or
+ * `delete` takes, under that function's name, e.g. `{ delete: { table, where } }`.
+ */
+export type AuthWrite<
+  M extends AuthTimestampMode = "date",
+  S extends AdditionalFieldsSchema = AdditionalFieldsSchema
+> =
+  | { insert: AuthInsertInput<M, S> }
+  | { update: AuthUpdateInput<M, S> }
+  | { delete: AuthDeleteInput<M, S> }
+
+/** What one {@link AuthWrite} resolves to: `insert`'s row, or the rows `update` or `delete` returns. */
+export type AuthWriteResult<
+  M extends AuthTimestampMode = "date",
+  S extends AdditionalFieldsSchema = AdditionalFieldsSchema
+> = AuthRow<M, S> | AuthRow<M, S>[] | undefined
+
+/** The four functions that read and write your tables, and an optional fifth. */
 export interface AuthDatabase<
   S extends AdditionalFieldsSchema = AdditionalFieldsSchema
 > {
@@ -389,6 +407,14 @@ export interface AuthDatabase<
   }): Promise<AuthRow<"date", S, T>[]>
 
   /**
+   * Optional. Applies every write in order, or none, and resolves to each write's result.
+   * If any write fails it MUST throw with nothing applied; a unique violation throws as in `insert`.
+   * Leave it out when your database cannot run several writes atomically.
+   * @remarks `(writes) => Promise<Result[]>`
+   */
+  transaction?(writes: AuthWrite[]): Promise<AuthWriteResult[]>
+
+  /**
    * Makes `S` checked; a method for bivariance.
    * @internal
    */
@@ -405,46 +431,51 @@ export function defineAuthDatabase<
   insert(input: AuthInsertInput<M, S>): Promise<AuthRow<M, S> | undefined>
   update(input: AuthUpdateInput<M, S>): Promise<AuthRow<M, S>[]>
   delete(input: AuthDeleteInput<M, S>): Promise<AuthRow<M, S>[]>
+  transaction?(writes: AuthWrite<M, S>[]): Promise<AuthWriteResult<M, S>[]>
 }): AuthDatabase<S> {
   if (implementation.timestamps !== "string") {
     return implementation as unknown as AuthDatabase<S>
   }
 
-  const store = implementation as unknown as {
-    select(input: Loose): Promise<Loose[]>
-    insert(input: Loose): Promise<Loose | undefined>
-    update(input: Loose): Promise<Loose[]>
-    delete(input: Loose): Promise<Loose[]>
-  }
-  const loadRows = (table: AuthTable, rows: Loose[]) =>
-    rows.map((row) => mapTimestamps(table, row, loaded))
+  type Input = Loose & { table: AuthTable }
+  type Result = Loose | Loose[] | undefined
+  const store = implementation as unknown as Record<
+    "select" | "insert" | "update" | "delete",
+    (input: Input) => Promise<Result>
+  > & { transaction?(writes: Loose[]): Promise<Result[]> }
+  const toStore = ({ table, where, values, ...rest }: Input) => ({
+    ...rest,
+    table,
+    ...(where ? { where: mapTimestamps(table, where as Loose, stored) } : {}),
+    ...(values ? { values: mapTimestamps(table, values as Loose, stored) } : {})
+  })
+  const load = (table: AuthTable, result: Result) =>
+    Array.isArray(result)
+      ? result.map((row) => mapTimestamps(table, row, loaded))
+      : result && mapTimestamps(table, result, loaded)
+  const call =
+    (method: "select" | "insert" | "update" | "delete") => (input: Input) =>
+      store[method](toStore(input)).then((result) => load(input.table, result))
+  const { transaction } = store
 
   const database = {
-    select: ({ table, where, limit, orderBy }: AuthSelectInput) =>
-      store
-        .select({
-          table,
-          where: mapTimestamps(table, where, stored),
-          limit,
-          orderBy
-        })
-        .then((rows) => loadRows(table, rows)),
-    insert: ({ table, values }: AuthInsertInput) =>
-      store
-        .insert({ table, values: mapTimestamps(table, values, stored) })
-        .then((row) => row && mapTimestamps(table, row, loaded)),
-    update: ({ table, where, values }: AuthUpdateInput) =>
-      store
-        .update({
-          table,
-          where: mapTimestamps(table, where, stored),
-          values: mapTimestamps(table, values, stored)
-        })
-        .then((rows) => loadRows(table, rows)),
-    delete: ({ table, where }: AuthDeleteInput) =>
-      store
-        .delete({ table, where: mapTimestamps(table, where, stored) })
-        .then((rows) => loadRows(table, rows))
+    select: call("select"),
+    insert: call("insert"),
+    update: call("update"),
+    delete: call("delete"),
+    ...(transaction && {
+      transaction: async (writes: Record<string, Input>[]) => {
+        const inputs = writes.flatMap((write) => Object.entries(write))
+        const results = await transaction.call(
+          store,
+          inputs.map(([method, input]) => ({ [method]: toStore(input) }))
+        )
+
+        return inputs.map(([, input], index) =>
+          load(input.table, results[index])
+        )
+      }
+    })
   }
 
   return database as unknown as AuthDatabase<S>

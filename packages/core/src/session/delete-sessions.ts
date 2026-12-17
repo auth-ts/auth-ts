@@ -1,5 +1,24 @@
-import type { AdditionalFieldsSchema, AuthWhere } from "../core/auth-database"
+import type {
+  AdditionalFieldsSchema,
+  AuthSession,
+  AuthWhere
+} from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
+
+/** Deletes the flows of deleted sessions. */
+export function deleteSessionFlows(
+  internals: AuthInternals,
+  sessions: AuthSession[]
+) {
+  return Promise.all(
+    sessions.map((session) =>
+      internals.db.delete({
+        table: "verifications",
+        where: { sessionId: { eq: session.id } }
+      })
+    )
+  )
+}
 
 /** Deletes sessions and their flows. */
 export async function deleteSessions(
@@ -7,14 +26,7 @@ export async function deleteSessions(
   where: AuthWhere<"date", AdditionalFieldsSchema, "sessions">
 ) {
   const deleted = await internals.db.delete({ table: "sessions", where })
-  await Promise.all(
-    deleted.map((session) =>
-      internals.db.delete({
-        table: "verifications",
-        where: { sessionId: { eq: session.id } }
-      })
-    )
-  )
+  await deleteSessionFlows(internals, deleted)
 
   return deleted
 }

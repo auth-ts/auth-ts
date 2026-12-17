@@ -1,7 +1,8 @@
 import type {
   AdditionalFieldsSchema,
   AuthUser,
-  AuthWhere
+  AuthWhere,
+  AuthWrite
 } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
 import { AuthApiError } from "../http/auth-api-error"
@@ -17,10 +18,11 @@ import {
   hexToBytes,
   toHex
 } from "../lib/hash"
-import { insertRow } from "../lib/insert-row"
+import { insertRow, stampRow } from "../lib/insert-row"
 import { errorName } from "../lib/logger"
 import { stampAfter, unchangedSince } from "../lib/row-stamp"
 import { selectOne } from "../lib/select-one"
+import { writeAll } from "../lib/write-all"
 
 /** OpenAPI schema of a password being set. */
 export const NEW_PASSWORD_SCHEMA = {
@@ -106,24 +108,28 @@ const passwordRow = (userId: string) => ({
   providerUserId: { eq: userId }
 })
 
+type HashedPassword = Awaited<ReturnType<typeof hashUserPassword>>
+
+const passwordIdentity = (userId: string, password: HashedPassword) => ({
+  userId,
+  provider: "password",
+  providerUserId: userId,
+  label: null,
+  scope: null,
+  accessToken: null,
+  accessTokenExpiresAt: null,
+  refreshToken: null,
+  refreshTokenExpiresAt: null,
+  ...password
+})
+
 /** Inserts the user's password row. */
 export function insertUserPassword(
   internals: AuthInternals,
   userId: string,
-  password: Awaited<ReturnType<typeof hashUserPassword>>
+  password: HashedPassword
 ) {
-  return insertRow(internals, "identities", {
-    userId,
-    provider: "password",
-    providerUserId: userId,
-    label: null,
-    scope: null,
-    accessToken: null,
-    accessTokenExpiresAt: null,
-    refreshToken: null,
-    refreshTokenExpiresAt: null,
-    ...password
-  })
+  return insertRow(internals, "identities", passwordIdentity(userId, password))
 }
 
 /** Reads the user's password row with hash. */
@@ -142,36 +148,53 @@ export async function selectUserPassword(
   return stored
 }
 
-/** Replaces the read password row, or inserts. */
-export async function setUserPassword(
+/** Replaces the read password row, or inserts, within `writes`. */
+export async function setUserPassword<const W extends readonly AuthWrite[]>(
   internals: AuthInternals,
   userId: string,
-  password: Awaited<ReturnType<typeof hashUserPassword>>,
-  replaced: Awaited<ReturnType<typeof selectUserPassword>>
+  password: HashedPassword,
+  replaced: Awaited<ReturnType<typeof selectUserPassword>>,
+  writes: (password: AuthWrite) => W
 ) {
-  if (replaced) {
-    const [updated] = await internals.db.update({
-      table: "identities",
-      where: {
-        ...passwordRow(userId),
-        // A hand-made row may lack one
-        ...(replaced.passwordHash
-          ? { passwordHash: { eq: replaced.passwordHash } }
-          : { updatedAt: unchangedSince(replaced.updatedAt) })
-      },
-      values: { ...password, updatedAt: stampAfter(replaced.updatedAt) }
-    })
-    if (!updated) throw new AuthApiError("conflict")
-
-    return
-  }
-
-  try {
-    await insertUserPassword(internals, userId, password)
-  } catch (error) {
-    if (!(await selectUserPassword(internals, userId))) throw error
+  const write: AuthWrite = replaced
+    ? {
+        update: {
+          table: "identities",
+          where: {
+            ...passwordRow(userId),
+            // A hand-made row may lack one
+            ...(replaced.passwordHash
+              ? { passwordHash: { eq: replaced.passwordHash } }
+              : { updatedAt: unchangedSince(replaced.updatedAt) })
+          },
+          values: { ...password, updatedAt: stampAfter(replaced.updatedAt) }
+        }
+      }
+    : {
+        insert: {
+          table: "identities",
+          values: await stampRow(
+            internals,
+            "identities",
+            passwordIdentity(userId, password)
+          )
+        }
+      }
+  const list = writes(write)
+  const results = await writeAll(internals, list).catch(
+    async (error: unknown) => {
+      if (replaced || !(await selectUserPassword(internals, userId))) {
+        throw error
+      }
+      throw new AuthApiError("conflict")
+    }
+  )
+  const written = results[list.indexOf(write)]
+  if (Array.isArray(written) && written.length === 0) {
     throw new AuthApiError("conflict")
   }
+
+  return results
 }
 
 /** Checks a password against the matching user's. */

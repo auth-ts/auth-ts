@@ -306,3 +306,95 @@ describe("reset", () => {
     expect(await read("rateLimits")).toEqual([])
   })
 })
+
+describe("transaction", () => {
+  const person = (emailAddress: string, id?: string) => ({
+    ...(id ? { id } : {}),
+    emailAddress,
+    phoneNumber: null,
+    name: null,
+    image: null,
+    primaryUserId: null,
+    type: "user" as const,
+    createdAt: new Date(),
+    updatedAt: new Date()
+  })
+  const transaction = () => required(db.transaction, "transaction")
+
+  it("resolves to each write's result, in order", async () => {
+    const ada = await user({ emailAddress: "ada@example.com" })
+
+    const results = await transaction()([
+      { insert: { table: "users", values: person("grace@example.com", "g") } },
+      {
+        update: {
+          table: "users",
+          where: { id: { eq: ada.id } },
+          values: { name: "Ada" }
+        }
+      },
+      { delete: { table: "users", where: { id: { eq: "nobody" } } } }
+    ])
+
+    expect(results).toEqual([
+      expect.objectContaining({ id: "g" }),
+      [expect.objectContaining({ id: ada.id, name: "Ada" })],
+      []
+    ])
+  })
+
+  it("throws on a unique violation and applies none of its writes", async () => {
+    const ada = await user({ emailAddress: "ada@example.com" })
+    const linus = await user({ emailAddress: "linus@example.com" })
+
+    await expect(
+      transaction()([
+        {
+          update: {
+            table: "users",
+            where: { id: { eq: ada.id } },
+            values: { name: "Ada" }
+          }
+        },
+        { delete: { table: "users", where: { id: { eq: linus.id } } } },
+        { insert: { table: "users", values: person("grace@example.com") } },
+        { insert: { table: "users", values: person("ada@example.com") } }
+      ])
+    ).rejects.toThrow(/unique/)
+
+    expect(db.users()).toEqual([ada, linus])
+  })
+
+  it("keeps what another request wrote meanwhile", async () => {
+    const ada = await user({ emailAddress: "ada@example.com" })
+    const update = db.update.bind(db)
+    db.update = async (input) => {
+      await user({ emailAddress: "linus@example.com" })
+      return update(input)
+    }
+
+    await expect(
+      transaction()([
+        {
+          update: {
+            table: "users",
+            where: { id: { eq: ada.id } },
+            values: { name: "Ada" }
+          }
+        },
+        { insert: { table: "users", values: person("linus@example.com") } }
+      ])
+    ).rejects.toThrow(/unique/)
+
+    expect(db.users().map((row) => [row.emailAddress, row.name])).toEqual([
+      ["ada@example.com", null],
+      ["linus@example.com", null]
+    ])
+  })
+
+  it("is left out on request", () => {
+    expect(createMemoryDatabase({ transaction: false }).transaction).toBe(
+      undefined
+    )
+  })
+})

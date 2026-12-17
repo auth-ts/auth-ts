@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import type { AuthUser } from "../../src/core/auth-database"
+import { createMemoryDatabase } from "../../src/lib/memory-database"
 import { SESSION_TRANSPORT_HEADER } from "../../src/shared/session-transport"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode } from "../helpers/flows"
@@ -41,10 +42,14 @@ const afterCommit = {
 } as const
 
 describe.each(Object.values(updates))("a $kind update", (spec) => {
-  async function committedUpdate(step: keyof typeof afterCommit) {
+  async function committedUpdate(
+    step: keyof typeof afterCommit,
+    transaction: boolean
+  ) {
     const codes: string[] = []
     const told: string[] = []
     const server = await createTestServer({
+      database: createMemoryDatabase({ transaction }),
       sms: {
         sendCode: ({ code }) => void codes.push(code),
         sendPhoneNumberChangedNotification: ({ phoneNumber }) =>
@@ -87,7 +92,9 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
     const code = lastCode()
 
     let committed = false
+    let failed = false
     let stale: { code: string; signInSessionToken: string } | undefined
+    let staleIdentity: Record<string, string> | undefined
     const { method, matches } = afterCommit[step]
     const update = server.db.update.bind(server.db)
     const remove = server.db.delete.bind(server.db)
@@ -104,6 +111,20 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
             ...((await signIn.json()) as { signInSessionToken: string }),
             code: lastCode()
           }
+          const deletion = (await (
+            await call("/user/delete/start")
+          ).json()) as Record<string, string>
+          const check = {
+            identityVerificationSessionToken: required(
+              deletion.identityVerificationSessionToken,
+              "identity token"
+            )
+          }
+          await call("/user/verify/send-code", check)
+          staleIdentity = {
+            ...check,
+            code: required(server.sentCodes.at(-1), "identity code").code
+          }
         }
         const rows = await update(query)
         committed = true
@@ -112,10 +133,11 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
       if (
         method === "update" &&
         committed &&
+        !failed &&
         query.table === "verifications" &&
         matches(query.where)
       ) {
-        committed = false
+        failed = true
         throw new Error("database unavailable")
       }
       return update(query)
@@ -124,10 +146,11 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
       if (
         method === "delete" &&
         committed &&
+        !failed &&
         query.table === "verifications" &&
         matches(query.where)
       ) {
-        committed = false
+        failed = true
         throw new Error("database unavailable")
       }
       return remove(query)
@@ -145,16 +168,20 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
       verify,
       cancel: () =>
         call(`/user/${spec.route}/cancel`, { [spec.tokenField]: flowToken }),
-      stale: () => required(stale, "stale sign-in")
+      stale: () => required(stale, "stale sign-in"),
+      staleIdentity: () =>
+        call("/user/verify", required(staleIdentity, "stale identity code"))
     }
   }
 
   describe.each(Object.keys(afterCommit) as (keyof typeof afterCommit)[])(
-    "when %s fails",
+    "without transaction, when %s fails",
     (step) => {
       it("reports the change, tells the old one, and leaves nothing usable", async () => {
-        const { server, told, verify, cancel, stale } =
-          await committedUpdate(step)
+        const { server, told, verify, cancel, stale } = await committedUpdate(
+          step,
+          false
+        )
 
         const done = await verify()
         expect(done.status).toBe(200)
@@ -179,6 +206,45 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
           })
         )
         expect(leftover.status).toBe(401)
+      })
+    }
+  )
+
+  describe.each(Object.keys(afterCommit) as (keyof typeof afterCommit)[])(
+    "with transaction, when %s fails",
+    (step) => {
+      it("applies nothing, keeps the update open, and the retry leaves nothing usable", async () => {
+        const { server, told, verify, stale, staleIdentity } =
+          await committedUpdate(step, true)
+
+        expect((await verify()).status).toBe(500)
+        expect(server.db.users()[0]?.[spec.kind]).toBe(spec.previous)
+        expect(told()).toEqual([])
+        expect(
+          server.db
+            .rows("verifications")
+            .find((flow) => flow.verifyingAction.endsWith("_update"))
+        ).toMatchObject({ identityVerified: true, [spec.kind]: spec.next })
+
+        const done = await verify()
+        expect(done.status).toBe(200)
+        expect(server.db.users()[0]?.[spec.kind]).toBe(spec.next)
+        expect(told()).toEqual([spec.previous])
+
+        const leftover = await server.auth.handler(
+          request("POST", "/api/auth/sign-in/code", {
+            body: stale(),
+            headers: native
+          })
+        )
+        expect(leftover.status).toBe(401)
+        if (spec.kind === "emailAddress") {
+          const identity = await staleIdentity()
+          expect(identity.status).toBe(409)
+          expect(((await identity.json()) as { code: string }).code).toBe(
+            "emailCodeNotIssued"
+          )
+        }
       })
     }
   )

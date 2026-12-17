@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import type { PhoneNumberChangedNotificationContext } from "../../src/core/auth-options"
+import { createMemoryDatabase } from "../../src/lib/memory-database"
 import type { CapturedCode } from "../helpers/create-test-internals"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
@@ -390,110 +391,131 @@ describe("changing the email address", () => {
     expect(flows(server)).toEqual([])
   })
 
-  it("stops the codes sent to the old address before it moves the account, and again after", async () => {
-    const { server, token, user } = await verifiedUpdate()
-    const other = await signInAgain(server, OLD)
-    const bearer = { "x-auth-transport": "bearer" }
-    const deletion = await server.auth.handler(
-      request("POST", "/api/auth/user/delete/start", {
-        token: other.token,
-        headers: bearer
-      })
-    )
-    const { identityVerificationSessionToken } = (await deletion.json()) as {
-      identityVerificationSessionToken: string
+  it.each([
+    {
+      when: "without transaction, before it moves the account, and again after",
+      transaction: false,
+      atMove: [
+        ["email_address_update", expect.any(String)],
+        ["account_deletion", null],
+        ["account_deletion", null]
+      ]
+    },
+    {
+      when: "with transaction, in the same write as the move",
+      transaction: true,
+      atMove: [
+        ["email_address_update", expect.any(String)],
+        ["account_deletion", null],
+        ["account_deletion", expect.any(String)],
+        ["email_code_signin", expect.any(String)]
+      ]
     }
-    await server.auth.handler(
-      request("POST", "/api/auth/user/verify/send-code", {
-        token: other.token,
-        headers: bearer,
-        body: { identityVerificationSessionToken }
+  ])(
+    "stops the codes sent to the old address $when",
+    async ({ transaction, atMove }) => {
+      const { server, token, user } = await verifiedUpdate({
+        database: createMemoryDatabase({ transaction })
       })
-    )
-    const identityCode = lastCode(server)
-    const signIn = await server.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: OLD },
-        headers: bearer
-      })
-    )
-    const { signInSessionToken } = (await signIn.json()) as {
-      signInSessionToken: string
-    }
-    const signInCode = lastCode(server)
-    const stranger = await insertFlow(server.db, {
-      userId: "someone-else",
-      verifyingAction: "email_code_signin",
-      emailCodeHash: "hash",
-      emailCodeSalt: "salt"
-    })
-    await setNew(server, token)
-
-    const identityRow = required(
-      flows(server).find((flow) => flow.verifyingActionId),
-      "identity check"
-    )
-    const codes = () =>
-      flows(server)
-        .filter((flow) => flow.userId === user.id)
-        .map((flow) => [flow.verifyingAction, flow.emailCodeHash])
-    let beforeMove: ReturnType<typeof codes> | undefined
-    const update = server.db.update.bind(server.db)
-    vi.spyOn(server.db, "update").mockImplementation(async (query) => {
-      if (query.table === "users" && !beforeMove) {
-        beforeMove = codes()
-        await insertFlow(server.db, {
-          userId: user.id,
-          verifyingAction: "email_code_signin",
-          emailCodeHash: "late",
-          emailCodeSalt: "salt"
+      const other = await signInAgain(server, OLD)
+      const bearer = { "x-auth-transport": "bearer" }
+      const deletion = await server.auth.handler(
+        request("POST", "/api/auth/user/delete/start", {
+          token: other.token,
+          headers: bearer
         })
-        await update({
-          table: "verifications",
-          where: { id: { eq: identityRow.id } },
-          values: { emailCodeHash: "late", emailCodeSalt: "salt" }
-        })
+      )
+      const { identityVerificationSessionToken } = (await deletion.json()) as {
+        identityVerificationSessionToken: string
       }
-      return update(query)
-    })
-    const moved = await step(server, token, "verify", {
-      code: lastCode(server)
-    })
-    expect(moved.status).toBe(200)
-    expect(beforeMove).toEqual([
-      ["email_address_update", expect.any(String)],
-      ["account_deletion", null],
-      ["account_deletion", null]
-    ])
-
-    const staleSignIn = await server.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: { code: signInCode, signInSessionToken }
+      await server.auth.handler(
+        request("POST", "/api/auth/user/verify/send-code", {
+          token: other.token,
+          headers: bearer,
+          body: { identityVerificationSessionToken }
+        })
+      )
+      const identityCode = lastCode(server)
+      const signIn = await server.auth.handler(
+        request("POST", "/api/auth/sign-in/send-code", {
+          body: { emailAddress: OLD },
+          headers: bearer
+        })
+      )
+      const { signInSessionToken } = (await signIn.json()) as {
+        signInSessionToken: string
+      }
+      const signInCode = lastCode(server)
+      const stranger = await insertFlow(server.db, {
+        userId: "someone-else",
+        verifyingAction: "email_code_signin",
+        emailCodeHash: "hash",
+        emailCodeSalt: "salt"
       })
-    )
-    expect(staleSignIn.status).toBe(401)
-    const staleIdentity = await server.auth.handler(
-      request("POST", "/api/auth/user/verify", {
-        token: other.token,
-        headers: bearer,
-        body: { code: identityCode, identityVerificationSessionToken }
-      })
-    )
-    expect(staleIdentity.status).toBe(409)
-    expect(await codeOf(staleIdentity)).toBe("emailCodeNotIssued")
+      await setNew(server, token)
 
-    expect(
-      flows(server).map((flow) => [
-        flow.userId,
-        flow.verifyingAction,
-        flow.emailCodeHash
+      const identityRow = required(
+        flows(server).find((flow) => flow.verifyingActionId),
+        "identity check"
+      )
+      const codes = () =>
+        flows(server)
+          .filter((flow) => flow.userId === user.id)
+          .map((flow) => [flow.verifyingAction, flow.emailCodeHash])
+      let beforeMove: ReturnType<typeof codes> | undefined
+      const update = server.db.update.bind(server.db)
+      vi.spyOn(server.db, "update").mockImplementation(async (query) => {
+        if (query.table === "users" && !beforeMove) {
+          beforeMove = codes()
+          await insertFlow(server.db, {
+            userId: user.id,
+            verifyingAction: "email_code_signin",
+            emailCodeHash: "late",
+            emailCodeSalt: "salt"
+          })
+          await update({
+            table: "verifications",
+            where: { id: { eq: identityRow.id } },
+            values: { emailCodeHash: "late", emailCodeSalt: "salt" }
+          })
+        }
+        return update(query)
+      })
+      const moved = await step(server, token, "verify", {
+        code: lastCode(server)
+      })
+      expect(moved.status).toBe(200)
+      expect(beforeMove).toEqual(atMove)
+
+      const staleSignIn = await server.auth.handler(
+        request("POST", "/api/auth/sign-in/code", {
+          body: { code: signInCode, signInSessionToken }
+        })
+      )
+      expect(staleSignIn.status).toBe(401)
+      const staleIdentity = await server.auth.handler(
+        request("POST", "/api/auth/user/verify", {
+          token: other.token,
+          headers: bearer,
+          body: { code: identityCode, identityVerificationSessionToken }
+        })
+      )
+      expect(staleIdentity.status).toBe(409)
+      expect(await codeOf(staleIdentity)).toBe("emailCodeNotIssued")
+
+      expect(
+        flows(server).map((flow) => [
+          flow.userId,
+          flow.verifyingAction,
+          flow.emailCodeHash
+        ])
+      ).toEqual([
+        [user.id, "account_deletion", null],
+        [user.id, "account_deletion", null],
+        [stranger.userId, "email_code_signin", "hash"]
       ])
-    ).toEqual([
-      [user.id, "account_deletion", null],
-      [user.id, "account_deletion", null],
-      [stranger.userId, "email_code_signin", "hash"]
-    ])
-  })
+    }
+  )
 
   it("refuses a code a resend replaced between the check and the claim", async () => {
     const { server, token } = await verifiedUpdate()

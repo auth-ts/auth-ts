@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { AuthRow } from "../../src/core/auth-database"
 import { defineAuthDatabase } from "../../src/core/auth-database"
+import { required } from "../helpers/required"
 
 type StoredSession = AuthRow<"string", Record<string, never>, "sessions">
 
@@ -58,5 +59,91 @@ describe("defineAuthDatabase with string timestamps", () => {
     })
     expect(selected?.updatedAt).toBeInstanceOf(Date)
     expect(inserted?.createdAt).toBeInstanceOf(Date)
+  })
+})
+
+describe("defineAuthDatabase transaction", () => {
+  it("converts every write's timestamps and loads every result", async () => {
+    const seen: Record<string, unknown>[] = []
+    const db = defineAuthDatabase({
+      timestamps: "string",
+      select: async () => [],
+      insert: async () => undefined,
+      update: async () => [],
+      delete: async () => [],
+      transaction: async (writes) => {
+        seen.push(...writes)
+        return [
+          storedSession,
+          [storedSession],
+          [{ ...storedSession, updatedAt: "2026-02-01T00:00:00.000Z" }]
+        ]
+      }
+    })
+
+    const [inserted, updated, deleted] = await required(
+      db.transaction,
+      "transaction"
+    )([
+      {
+        insert: {
+          table: "sessions",
+          values: {
+            userId: "user-1",
+            secretHash: "hash",
+            createdAt: new Date("2026-01-01T00:00:00.000Z"),
+            updatedAt: new Date("2026-01-01T00:00:00.000Z")
+          }
+        }
+      },
+      {
+        update: {
+          table: "sessions",
+          where: { updatedAt: { lt: new Date(0) } },
+          values: { updatedAt: new Date("2026-03-01T00:00:00.000Z") }
+        }
+      },
+      { delete: { table: "sessions", where: { id: { eq: "session-1" } } } }
+    ])
+
+    expect(seen).toEqual([
+      {
+        insert: {
+          table: "sessions",
+          values: expect.objectContaining({
+            createdAt: "2026-01-01T00:00:00.000Z"
+          })
+        }
+      },
+      {
+        update: {
+          table: "sessions",
+          where: { updatedAt: { lt: "1970-01-01T00:00:00.000Z" } },
+          values: { updatedAt: "2026-03-01T00:00:00.000Z" }
+        }
+      },
+      { delete: { table: "sessions", where: { id: { eq: "session-1" } } } }
+    ])
+    expect(inserted).toMatchObject({ createdAt: expect.any(Date) })
+    expect(updated).toEqual([
+      expect.objectContaining({ updatedAt: expect.any(Date) })
+    ])
+    expect(deleted).toEqual([
+      expect.objectContaining({
+        updatedAt: new Date("2026-02-01T00:00:00.000Z")
+      })
+    ])
+  })
+
+  it("leaves it out when the store has none", () => {
+    const db = defineAuthDatabase({
+      timestamps: "string",
+      select: async () => [],
+      insert: async () => undefined,
+      update: async () => [],
+      delete: async () => []
+    })
+
+    expect(db.transaction).toBeUndefined()
   })
 })
