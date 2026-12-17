@@ -223,13 +223,16 @@ export async function verifyUserPassword(
     parameters.algorithm === "scrypt"
       ? hash.algorithm !== "scrypt" || parameters.cost < hash.cost
       : hash.algorithm !== "argon2id" || parameters.memory < hash.memory
+  let verified = passwordHash
   if (correct && weaker) {
     try {
-      await internals.db.update({
+      const rehashed = await hashUserPassword(internals, password)
+      const [updated] = await internals.db.update({
         table: "identities",
         where: { id: { eq: stored.id }, passwordHash: { eq: passwordHash } },
-        values: await hashUserPassword(internals, password)
+        values: rehashed
       })
+      if (updated) verified = rehashed.passwordHash
     } catch (error) {
       internals.log.error("password rehash failed", {
         userId: user.id,
@@ -242,7 +245,7 @@ export async function verifyUserPassword(
     }
   }
 
-  return { userId: user.id, correct }
+  return { userId: user.id, correct, passwordHash: verified }
 }
 
 /** Tells the account its password changed. */

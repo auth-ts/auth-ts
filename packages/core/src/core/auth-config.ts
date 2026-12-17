@@ -1,6 +1,7 @@
 import { AuthConfigError } from "../http/auth-config-error"
 import type { LocalizationOptions } from "../http/get-error-message"
 import { assertNoReservedFields } from "../http/validate-additional-fields"
+import { requireKeyFitsAlgorithm } from "../jwt/import-signing-key"
 import type { HashParameters } from "../lib/hash"
 import { hasBuiltinArgon2id } from "../lib/hash"
 import type { Logger, LogLevel } from "../lib/logger"
@@ -377,6 +378,12 @@ export function resolveAuthConfig(options: AuthOptions): AuthConfig {
       "Missing signing key. Set jwt.privateKey or the JWT_PRIVATE_KEY environment variable."
     )
   }
+  const alg = options.jwt?.alg ?? "ES256"
+  requireKeyFitsAlgorithm(
+    privateKey,
+    alg,
+    options.jwt?.privateKey ? "jwt.privateKey" : "JWT_PRIVATE_KEY"
+  )
 
   const secret = options.secret ?? readEnvironmentVariable("AUTH_SECRET")
   if (Object.keys(providers).length > 0) {
@@ -418,7 +425,7 @@ export function resolveAuthConfig(options: AuthOptions): AuthConfig {
     ...(secret ? { secret } : {}),
     jwt: {
       privateKey,
-      alg: options.jwt?.alg ?? "ES256",
+      alg,
       ttl: requireLifetime(options.jwt?.ttl ?? "1h", "jwt.ttl"),
       claims: requireClaims(options.jwt?.claims),
       ...(options.jwt?.audience ? { audience: options.jwt.audience } : {})

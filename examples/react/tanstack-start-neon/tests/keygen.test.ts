@@ -2,7 +2,7 @@ import { execSync } from "node:child_process"
 import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { openBrowser } from "./browser"
 
 const root = join(import.meta.dirname, "..")
@@ -54,16 +54,11 @@ describe("keygen", () => {
     ).toMatchObject({ alg: "RS256" })
   })
 
-  it("cannot sign with a key of the default algorithm", async () => {
-    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
-    const browser = await openBrowser({
-      JWT_PRIVATE_KEY: generateKey("auth-ts keygen")
-    })
-
-    const response = await signInAsGuest(browser)
-
-    expect(response.status).toBe(500)
-    expect(await response.json()).toMatchObject({ code: "internalError" })
-    expect(logged.mock.calls.join()).toContain('"errorName":"DataError"')
+  it("refuses to start with a key of the default algorithm", async () => {
+    await expect(
+      openBrowser({ JWT_PRIVATE_KEY: generateKey("auth-ts keygen") })
+    ).rejects.toThrow(
+      "JWT_PRIVATE_KEY is an EC P-256 key, but jwt.alg is RS256, which needs an RSA key."
+    )
   })
 })

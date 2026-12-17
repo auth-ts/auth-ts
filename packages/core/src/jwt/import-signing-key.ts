@@ -1,5 +1,8 @@
 import type { JWK } from "jose"
 import { calculateJwkThumbprint, exportJWK, importPKCS8 } from "jose"
+import { AuthConfigError } from "../http/auth-config-error"
+import { toHex } from "../lib/hash"
+import { base64ToBytes } from "../shared/base64url"
 
 /**
  * The signing algorithm. ES256 is the default.
@@ -17,6 +20,44 @@ export interface SigningKeyMaterial {
   kid: string
   /** The public JWK, already carrying `kid`, `alg`, and `use`. */
   publicJwk: JWK
+}
+
+const KEY_KINDS = [
+  ["06072a8648ce3d020106082a8648ce3d030107", "an EC P-256 key"],
+  ["06072a8648ce3d020106052b81040022", "an EC P-384 key"],
+  ["06072a8648ce3d020106052b81040023", "an EC P-521 key"],
+  ["06072a8648ce3d020106052b8104000a", "an EC secp256k1 key"],
+  ["06092a864886f70d010101", "an RSA key"],
+  ["06092a864886f70d01010a", "an RSA-PSS key"],
+  ["06032b6570", "an Ed25519 key"],
+  ["06032b6571", "an Ed448 key"],
+  ["06032b656e", "an X25519 key"],
+  ["06032b656f", "an X448 key"]
+] as const
+
+const FITTING_KEY: Record<JwtAlgorithm, string> = {
+  ES256: "an EC P-256 key",
+  RS256: "an RSA key",
+  EdDSA: "an Ed25519 key"
+}
+
+/** Throws when the key cannot sign with the algorithm. */
+export function requireKeyFitsAlgorithm(
+  privateKeyPem: string,
+  algorithm: JwtAlgorithm,
+  source: string
+) {
+  const der = base64ToBytes(privateKeyPem.replace(/-----[^-]+-----|\s/g, ""))
+  // PKCS#8: version 0, then the algorithm
+  const algorithmId = /^30(?:[0-7].|81..|82....|83......)02010030..(06.+)/.exec(
+    der ? toHex(der) : ""
+  )?.[1]
+  const kind = KEY_KINDS.find(([prefix]) => algorithmId?.startsWith(prefix))
+  if (kind && kind[1] !== FITTING_KEY[algorithm]) {
+    throw new AuthConfigError(
+      `${source} is ${kind[1]}, but jwt.alg is ${algorithm}, which needs ${FITTING_KEY[algorithm]}.`
+    )
+  }
 }
 
 async function toPublicJwk(jwk: JWK, algorithm: JwtAlgorithm): Promise<JWK> {

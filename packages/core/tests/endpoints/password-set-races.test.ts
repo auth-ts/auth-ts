@@ -211,7 +211,7 @@ describe("two password writes for one account at once", () => {
 
     expect(won.status).toBe(204)
     expect(await errorOf(lost)).toEqual([409, "conflict"])
-    expect(server.db.sessions()).toHaveLength(1)
+    expect(server.db.sessions()).toHaveLength(0)
     await expectOnePassword(server)
   })
 

@@ -333,6 +333,7 @@ export const setPasswordResetNewPassword = defineEndpoint({
     return { ...body, headers: request.headers }
   },
   run: async (internals, input: SetPasswordResetNewPasswordInput) => {
+    const started = new Date()
     const headers = input.headers ?? new Headers()
     const [flow, active] = await Promise.all([
       validateFlowToken(
@@ -374,8 +375,12 @@ export const setPasswordResetNewPassword = defineEndpoint({
         verifyingAction: { eq: "password_reset" }
       }
     })
+    // Before the write, so a crash keeps none
+    await deleteSessions(internals, {
+      userId: { eq: user.id },
+      createdAt: { lt: started }
+    })
     await setUserPassword(internals, updated.id, password, replaced)
-    // Only the winning write signs devices out
     await deleteSessions(internals, { userId: { eq: user.id } })
     if (active?.user.type === "guest") {
       await mergeGuestInto(internals, active.user, updated)

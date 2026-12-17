@@ -8,7 +8,7 @@ import { createMemoryDatabase } from "../../src/lib/memory-database"
 import { generateTestKeys } from "../helpers/generate-test-keys"
 import { standInArgon2id } from "../helpers/stand-in-argon2id"
 
-const keys = await generateTestKeys("RS256")
+const keys = await generateTestKeys()
 const SECRET = "auth-ts-test-secret-0123456789abcdefghij"
 
 const SECRET_ENVIRONMENT_KEYS = ["JWT_PRIVATE_KEY", "AUTH_SECRET"] as const

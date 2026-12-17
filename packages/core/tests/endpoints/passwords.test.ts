@@ -716,8 +716,35 @@ describe("the scrypt cost", () => {
     await signUp(await passwords({ database }))
     const server = await at(13, database)
 
-    expect((await signIn(server)).status).toBe(200)
+    expect(await errorOf(await signIn(server))).toEqual([
+      401,
+      "incorrectPassword"
+    ])
     expect(storedPassword(server)).toMatchObject(changed)
+  })
+  it("signs in when another sign-in rehashed it first", async () => {
+    const db = createMemoryDatabase()
+    const database: MemoryDatabase = {
+      ...db,
+      update: async (input) => {
+        const { passwordHash, passwordSalt } = input.values as {
+          passwordHash?: string
+          passwordSalt?: string
+        }
+        if (input.table === "identities" && passwordHash && passwordSalt) {
+          await db.update({
+            table: "identities",
+            where: { provider: { eq: "password" } },
+            values: { passwordHash, passwordSalt }
+          })
+        }
+        return db.update(input)
+      }
+    }
+    await signUp(await passwords({ database }))
+    const server = await at(13, database)
+
+    expect((await signIn(server)).status).toBe(200)
   })
 })
 
@@ -894,7 +921,10 @@ describe("argon2id with a supplied function", () => {
     await signUp(await passwords({ database }))
     const server = await at({ algorithm: "argon2id" }, database)
 
-    expect((await signIn(server)).status).toBe(200)
+    expect(await errorOf(await signIn(server))).toEqual([
+      401,
+      "incorrectPassword"
+    ])
     expect(storedPassword(server)).toMatchObject(changed)
   })
 
@@ -2585,7 +2615,7 @@ describe("a database failure after the claim", () => {
 
     expect(failed.status).toBe(500)
     expect(readRefreshCookie(failed)).toBeUndefined()
-    expect(server.db.sessions()).toHaveLength(1)
+    expect(server.db.sessions()).toHaveLength(0)
     expect(
       await errorOf(
         await post(server, "/reset-password/set-new-password", {
@@ -2663,7 +2693,8 @@ describe("a database error that quotes its parameters", () => {
     const { database, state } = failing("identities")
     const server = await passwords({ database, guest: true })
     const { token } = await signUp(server)
-    await verifyReset(server)
+    await signUp(server, "linus@example.com")
+    await verifyReset(server, "linus@example.com")
     await verifyWithPassword(server, token, "/user/update-password/start")
     const guest = await post(server, "/sign-in/guest")
     const { user } = (await guest.json()) as { user: AuthUser }

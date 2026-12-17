@@ -9,6 +9,7 @@ import {
   hashUserPassword,
   insertUserPassword,
   NEW_PASSWORD_SCHEMA,
+  selectUserPassword,
   verifyNewUserPassword,
   verifyUserPassword
 } from "../../password/password"
@@ -64,7 +65,7 @@ export const signInWithPasswordDocs: EndpointDocs<SignInWithPasswordInput> = {
     400: "InvalidField",
     401: {
       description:
-        "`incorrectPassword`: a wrong password, or an account with none.",
+        "`incorrectPassword`: a wrong password, an account with none, or a password replaced during the sign-in.",
       schema: "AuthError"
     },
     404: {
@@ -122,6 +123,24 @@ export const signInWithPassword = defineEndpoint({
       amr: ["pwd"],
       caller: active
     })
+    // A password replaced meanwhile must still match
+    const current = await selectUserPassword(internals, user.id)
+    if (
+      current?.passwordHash !== checked.passwordHash &&
+      !(
+        await verifyUserPassword(
+          internals,
+          { id: { eq: user.id } },
+          input.password
+        )
+      )?.correct
+    ) {
+      await internals.db.delete({
+        table: "sessions",
+        where: { id: { eq: issued.session.id } }
+      })
+      throw new AuthApiError("incorrectPassword")
+    }
     internals.log.info("signedIn", {
       userId: user.id,
       authSessionId: issued.session.id
@@ -178,7 +197,7 @@ export const setSignupPasswordDocs: EndpointDocs<SetSignupPasswordInput> = {
     },
     409: {
       description:
-        "`emailTaken`: an account was created for the address after this sign-up started; `conflict`: another request finished or cancelled this sign-up, or took the address, at the same moment.",
+        "`emailTaken`: an account was created for the address after this sign-up started; `conflict`: another request finished or cancelled this sign-up, took the address, or reset the new account's password, at the same moment.",
       schema: "AuthError"
     },
     429: "RateLimited"
@@ -250,6 +269,14 @@ export const setSignupPassword = defineEndpoint({
       amr: ["otp"],
       caller: active
     })
+    const current = await selectUserPassword(internals, signedUp.user.id)
+    if (current?.passwordHash !== password.passwordHash) {
+      await internals.db.delete({
+        table: "sessions",
+        where: { id: { eq: issued.session.id } }
+      })
+      throw new AuthApiError("conflict")
+    }
     internals.log.info("signupCompleted", {
       signupSessionId: flow.id,
       emailAddress,
