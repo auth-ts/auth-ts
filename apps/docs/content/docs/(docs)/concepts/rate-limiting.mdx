@@ -12,7 +12,7 @@ one client IP makes to its own endpoints. It doesn't limit the rest of your app.
 | `resetGuesses` | the user | 5, then 1 a minute |
 | `sends` | the address | 5, then 1 every 30 minutes |
 | `identitySends` | the user | 5, then 1 a minute |
-| `passwords` | the user | 5, then 1 a minute |
+| `passwords` | the user, or the address at sign-up | 5, then 1 a minute |
 | `requests` | the client IP | 100, then 1 a second |
 
 Each is a token bucket: it starts full, each request takes one token, and
@@ -22,9 +22,9 @@ with `retryAfter` in seconds. The limits can't be switched off.
 ## Requests
 
 `requests` is taken from on every request to the handler, whatever the
-endpoint, before anything else runs. The IP comes from
-[one header](/docs/guides/deploying#client-ip-address). A request without it
-isn't limited.
+endpoint, before anything else runs. The key is the value of
+[one header](/docs/guides/deploying#client-ip-address), whatever it holds,
+cut to 100 characters. A request without the header isn't limited.
 
 ## Guessing a code
 
@@ -46,11 +46,13 @@ code is never affected.
 
 ## Guessing a password
 
-`passwords` is taken from on every [password](/docs/sign-in/passwords)
-sign-in and every identity check by password, right or wrong, whoever sends
-it. At the default rate that is about 500,000 guesses a year against one
-account. Passwords found in a breach are refused when they're set, so the
-common guesses are already ruled out.
+`passwords` is taken from on every [password](/docs/sign-in/passwords) sign-in
+and every identity check by password, right or wrong, whoever sends it. Setting
+a password takes from it too, at sign-up, on a reset and on a change, before
+the new password is checked or hashed. A refused attempt leaves the sign-up,
+reset or change open. At the default rate that is about 500,000 guesses a year
+against one account. Passwords found in a breach are refused when they're set,
+so the common guesses are already ruled out.
 
 There are no lockouts. While an account is under attack, its owner may wait a
 minute to use the password, and can still sign in with an emailed code or a
@@ -75,8 +77,13 @@ Memory and the database follow the same bucket rules and answer the same
 ### Memory
 
 The default. Buckets are counted per running server, and a restart empties
-them. Each limit holds up to 1,000 keys, and `requests` holds 10,000. When a
+them. Each limit holds up to 1,000 keys, and `requests` holds 10,000.
+`guesses` holds 1,000 keyed by user and another 1,000 keyed by address. When a
 limit is full, the key used longest ago is dropped.
+
+Every limit but `requests` is emptied once a day, the first time a limit is
+taken from after midnight UTC. With `cleanup: "manual"` they are emptied only
+by [`auth.cleanup()`](/docs/database#cleanup).
 
 <Callout type="warn">
 On Cloudflare Workers and other serverless hosts, each instance has its own

@@ -28,9 +28,12 @@ configuration. On another host, set `ipAddressHeader` to the header it sets:
 | nginx, Railway, Vercel | `x-real-ip` |
 
 Name only a header your host overwrites on every request. When the header is
-missing, or isn't one IP address, there's no IP: the per-request limit is
-skipped and `sessions.ipAddress` stays null. That's the case in local
-development. The limits on codes work either way.
+missing, the per-request limit is skipped and `sessions.ipAddress` stays null.
+That's the case in local development. The limits on codes work either way.
+
+The per-request limit is keyed on the header's value as it is, so a value that
+isn't one IP address is still limited. `sessions.ipAddress` is set only when
+the value is one IP address.
 
 ## Cloudflare Workers
 

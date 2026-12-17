@@ -36,7 +36,10 @@ export function UpdateEmailDialog({
     try {
       await action()
     } catch (error) {
-      if (isAuthError(error) && error.code === "invalidCode") {
+      if (
+        isAuthError(error) &&
+        (error.code === "invalidCode" || error.code === "sessionMismatch")
+      ) {
         onExpired(error)
         return
       }

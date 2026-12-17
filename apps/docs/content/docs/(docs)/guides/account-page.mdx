@@ -77,7 +77,9 @@ One verification covers the one action it was started for, in this session.
 The next action needs its own. An action expires an hour after it starts.
 Guests have no email or phone, so starting one answers
 `guestCannotReceiveCode`. A step taken before identity is verified answers
-`verificationRequired`.
+`verificationRequired`. A step taken from another session answers
+`sessionMismatch`. Verifying or revoking a code before one is sent answers
+`emailCodeNotIssued` or `phoneCodeNotIssued`.
 
 Calling `sendIdentityCode` again replaces the code. To back out:
 

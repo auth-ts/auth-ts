@@ -27,6 +27,10 @@ A user with a [passkey](/docs/sign-in/passkeys) can verify with
 one to the same address. The new address can be set once; to change it, cancel
 and start again. The update expires an hour after it starts.
 
+When another account takes the new address before its code is verified,
+`verifyEmailUpdate` answers `emailTaken` and the update stays open. Cancel it,
+or verify again once the address is free.
+
 Your `sendCode` receives `purpose: "identity"` for the first code and
 `purpose: "emailChange"` for the second, so each email can say what it's for.
 
@@ -61,6 +65,9 @@ Either one deletes the update, so its codes stop working.
 | `invalidEmailAddress`, `invalidField` | The new address or number isn't valid. |
 | `guestCannotReceiveCode` | Guests have no address to verify with. |
 | `verificationRequired` | Identity isn't verified yet. |
-| `conflict` | The step doesn't fit: a new address is already set, or none is. |
+| `newEmailAddressAlreadySet`, `newPhoneNumberAlreadySet` | A new address or number is already set. |
+| `newEmailAddressNotSet`, `newPhoneNumberNotSet` | No new address or number is set yet. |
+| `emailCodeNotIssued`, `phoneCodeNotIssued` | No identity code was sent, or it was revoked. |
+| `sessionMismatch` | The update was started from another session. |
 | `invalidCode` | The update expired, was cancelled or already used. |
 | `incorrectCode` | The code is wrong. |

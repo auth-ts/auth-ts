@@ -72,7 +72,10 @@ function VerifyIdentityDialog({
     } catch (error) {
       // The user closed the passkey prompt
       if (error instanceof DOMException) return
-      if (isAuthError(error) && error.code === "invalidCode") {
+      if (
+        isAuthError(error) &&
+        (error.code === "invalidCode" || error.code === "sessionMismatch")
+      ) {
         onExpired(error)
         return
       }

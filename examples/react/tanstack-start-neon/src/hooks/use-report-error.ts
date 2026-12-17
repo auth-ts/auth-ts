@@ -20,7 +20,7 @@ export function useReportError() {
       isAuthError(error)
         ? {
             text:
-              error.code === "invalidCode"
+              error.code === "invalidCode" || error.code === "sessionMismatch"
                 ? "Your session has expired."
                 : error.message,
             tone: "error",

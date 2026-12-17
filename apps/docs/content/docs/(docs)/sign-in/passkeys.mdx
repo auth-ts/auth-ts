@@ -281,6 +281,7 @@ characters. An Android origin may use passkeys but can't make cookie requests.
 | `invalidPasskeyName` | The name isn't 1 to 50 printable ASCII characters. |
 | `guestCannotReceiveCode` | Guests can't register passkeys. |
 | `verificationRequired` | Identity isn't verified yet. |
+| `sessionMismatch` | The registration or deletion was started from another session. |
 | `invalidCode` | The registration or deletion expired, was cancelled or already used. |
 
 The browser's own refusals are a `DOMException`: `NotAllowedError` when the
