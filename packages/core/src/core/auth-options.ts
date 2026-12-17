@@ -64,6 +64,20 @@ export interface SignedInNotificationContext {
   headers: Headers
 }
 
+/** What a passkey notification is told. */
+export interface PasskeyNotificationContext {
+  /** The account's address. */
+  emailAddress: string
+  /** The passkey's owner. */
+  user: AuthUser
+  /** The name the user gave the passkey. */
+  passkeyName: string
+  /** The locale this request resolved to. */
+  locale: string
+  /** The request's headers. */
+  headers: Headers
+}
+
 /** Email delivery. Setting it enables email sign-in. */
 export interface EmailOptions {
   /** Sends a verification code by email. */
@@ -77,6 +91,14 @@ export interface EmailOptions {
   /** Tells the old address it was replaced. A failure is logged. */
   sendEmailChangedNotification?(
     context: EmailChangedNotificationContext
+  ): Promise<void> | void
+  /** Tells the account a passkey was registered. */
+  sendPasskeyRegisteredNotification?(
+    context: PasskeyNotificationContext
+  ): Promise<void> | void
+  /** Tells the account a passkey was deleted. */
+  sendPasskeyDeletedNotification?(
+    context: PasskeyNotificationContext
   ): Promise<void> | void
 }
 

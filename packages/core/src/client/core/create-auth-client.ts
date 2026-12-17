@@ -1,22 +1,34 @@
 import type { AuthUser } from "../../core/auth-database"
 import type { ProviderTokenResult } from "../../endpoints/identities/$id/token"
+import type {
+  Passkey,
+  PasskeyNameSuggestion
+} from "../../endpoints/user/passkeys"
 import type { IdentityVerificationResult } from "../../endpoints/user/verify"
 import { decodeToken } from "../lib/decode-token"
 import type {
+  DeletePasskeyInput,
   RevokeSessionInput,
   SetNewEmailAddressInput,
   SetNewPhoneNumberInput,
+  SetPasskeyNameInput,
+  SetPasskeyWebauthnCredentialInput,
   SignOutInput,
+  StartPasskeyDeletionInput,
   UpdateUserInput,
   VerifyCodeInput
 } from "../methods/account"
 import {
   cancelEmailUpdate,
   cancelIdentityVerification,
+  cancelPasskeyDeletion,
+  cancelPasskeyRegistration,
   cancelPhoneUpdate,
   cancelSessionRevocation,
   cancelUserDeletion,
+  deletePasskey,
   deleteUser,
+  listPasskeys,
   revokeIdentityCode,
   revokeSession,
   sendEmailUpdateCode,
@@ -24,14 +36,19 @@ import {
   sendPhoneUpdateCode,
   setNewEmailAddress,
   setNewPhoneNumber,
+  setPasskeyName,
+  setPasskeyWebauthnCredential,
   signOut,
   startEmailUpdate,
+  startPasskeyDeletion,
+  startPasskeyRegistration,
   startPhoneUpdate,
   startSessionRevocation,
   startUserDeletion,
   updateUser,
   verifyEmailUpdate,
   verifyIdentity,
+  verifyIdentityWithPasskey,
   verifyPhoneUpdate
 } from "../methods/account"
 import type { GetTokenOptions, RefreshToken } from "../methods/get-token"
@@ -48,16 +65,21 @@ import {
 import type { OAuthNavigationInput } from "../methods/oauth"
 import { connectProvider, signInWithProvider } from "../methods/oauth"
 import type {
+  PasskeyPromptInput,
   SendSignInCodeInput,
   SignInAsGuestInput,
   SignInResult,
-  SignInWithCodeInput
+  SignInWithCodeInput,
+  SignInWithPasskeyInput
 } from "../methods/sign-in"
 import {
+  cancelPasskeySignIn,
   cancelSignIn,
   sendSignInCode,
   signInAsGuest,
-  signInWithCode
+  signInWithCode,
+  signInWithPasskey,
+  startPasskeySignIn
 } from "../methods/sign-in"
 import { createAuthClientInternals } from "./auth-client-internals"
 import type { AuthClientOptions } from "./auth-client-options"
@@ -76,6 +98,12 @@ export interface AuthClient {
   signInWithCode: (input: SignInWithCodeInput) => Promise<SignInResult>
   /** Signs in as a guest. Needs `guest: true` on the server. */
   signInAsGuest: (input?: SignInAsGuestInput) => Promise<SignInResult>
+  /** Fetches the passkey challenge early. Optional. */
+  startPasskeySignIn: () => Promise<void>
+  /** Cancels the passkey sign-in and its prompt. */
+  cancelPasskeySignIn: () => Promise<void>
+  /** Signs in with a passkey. */
+  signInWithPasskey: (input?: SignInWithPasskeyInput) => Promise<SignInResult>
   /** Sends the browser to a provider to sign in. Never links accounts. */
   signInWithProvider: (input: OAuthNavigationInput) => Promise<void>
   /** Sends the browser to a provider to link it to the signed-in user. */
@@ -113,8 +141,30 @@ export interface AuthClient {
   verifyIdentity: (
     input: VerifyCodeInput
   ) => Promise<IdentityVerificationResult>
+  /** Verifies the started action with a passkey. */
+  verifyIdentityWithPasskey: (
+    input?: PasskeyPromptInput
+  ) => Promise<IdentityVerificationResult>
   /** Cancels the identity check and its action. */
   cancelIdentityVerification: () => Promise<IdentityVerificationResult>
+  /** The user's passkeys, oldest first. */
+  listPasskeys: () => Promise<Passkey[]>
+  /** Starts registering a passkey. */
+  startPasskeyRegistration: () => Promise<void>
+  /** Cancels a registration whose identity is verified. */
+  cancelPasskeyRegistration: () => Promise<void>
+  /** Creates the passkey, once verified. */
+  setPasskeyWebauthnCredential: (
+    input: SetPasskeyWebauthnCredentialInput
+  ) => Promise<PasskeyNameSuggestion>
+  /** Names the passkey, completing the registration. */
+  setPasskeyName: (input: SetPasskeyNameInput) => Promise<Passkey>
+  /** Starts deleting a passkey. */
+  startPasskeyDeletion: (input: StartPasskeyDeletionInput) => Promise<void>
+  /** Cancels a verified passkey deletion. */
+  cancelPasskeyDeletion: () => Promise<void>
+  /** Deletes the passkey, once verified. */
+  deletePasskey: (input: DeletePasskeyInput) => Promise<void>
   /** Starts changing the email address. */
   startEmailUpdate: () => Promise<void>
   /** Cancels a verified email update. */
@@ -168,6 +218,9 @@ export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
     cancelSignIn: () => cancelSignIn(internals),
     signInWithCode: (input) => signInWithCode(internals, input),
     signInAsGuest: (input) => signInAsGuest(internals, input),
+    startPasskeySignIn: () => startPasskeySignIn(internals),
+    cancelPasskeySignIn: () => cancelPasskeySignIn(internals),
+    signInWithPasskey: (input) => signInWithPasskey(internals, input),
     signInWithProvider: (input) => signInWithProvider(internals, input),
     connectProvider: (input) => connectProvider(internals, input),
     getProviderToken: (input) => getProviderToken(internals, input),
@@ -183,7 +236,18 @@ export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
     sendIdentityCode: () => sendIdentityCode(internals),
     revokeIdentityCode: () => revokeIdentityCode(internals),
     verifyIdentity: (input) => verifyIdentity(internals, input),
+    verifyIdentityWithPasskey: (input) =>
+      verifyIdentityWithPasskey(internals, input),
     cancelIdentityVerification: () => cancelIdentityVerification(internals),
+    listPasskeys: () => listPasskeys(internals),
+    startPasskeyRegistration: () => startPasskeyRegistration(internals),
+    cancelPasskeyRegistration: () => cancelPasskeyRegistration(internals),
+    setPasskeyWebauthnCredential: (input) =>
+      setPasskeyWebauthnCredential(internals, input),
+    setPasskeyName: (input) => setPasskeyName(internals, input),
+    startPasskeyDeletion: (input) => startPasskeyDeletion(internals, input),
+    cancelPasskeyDeletion: () => cancelPasskeyDeletion(internals),
+    deletePasskey: (input) => deletePasskey(internals, input),
     startEmailUpdate: () => startEmailUpdate(internals),
     cancelEmailUpdate: () => cancelEmailUpdate(internals),
     setNewEmailAddress: (input) => setNewEmailAddress(internals, input),

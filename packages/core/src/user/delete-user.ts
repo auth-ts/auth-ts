@@ -10,6 +10,10 @@ export async function deleteUser(internals: AuthInternals, user: AuthUser) {
     where: { userId: { eq: user.id } }
   })
   await internals.db.delete({
+    table: "passkeys",
+    where: { userId: { eq: user.id } }
+  })
+  await internals.db.delete({
     table: "verifications",
     where: { userId: { eq: user.id } }
   })

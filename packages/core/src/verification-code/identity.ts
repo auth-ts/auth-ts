@@ -1,5 +1,6 @@
 import type { AuthInternals } from "../core/auth-internals"
 import { AuthApiError } from "../http/auth-api-error"
+import { generateWebauthnChallenge } from "../passkey/webauthn"
 import type { CallerInput } from "../session/authenticate"
 import { authenticateUser } from "../session/authenticate"
 import type { VerifiedAction } from "../shared/action-token-fields"
@@ -19,37 +20,54 @@ import { accountIdentifier } from "./resolve-code-identifier"
 /** What every action step is called with. */
 export type ActionInput = CallerInput & FlowTokens
 
+/** How a start response documents the challenge. */
+export const PASSKEY_VERIFICATION_CHALLENGE_SCHEMA = {
+  type: "string",
+  description:
+    "Base64url. What a passkey signs to verify identity, in place of a code."
+} as const
+
 /** Starts an action and its identity check. */
 export async function startAction(
   internals: AuthInternals,
   input: CallerInput,
-  verifyingAction: VerifiedAction
+  verifyingAction: VerifiedAction,
+  prepare?: (userId: string) => Promise<{ passkeyId?: string }>
 ) {
   const { caller, user } = await authenticateUser(internals, input)
   if (!accountIdentifier(user)) throw new AuthApiError("guestCannotReceiveCode")
+  const target = await prepare?.(caller.userId)
 
   const owner = {
     userId: caller.userId,
     sessionId: caller.sessionId,
     verifyingAction
   }
-  const action = await createFlow(internals, owner)
+  const action = await createFlow(internals, { ...owner, ...target })
+  const passkeyVerificationChallenge = generateWebauthnChallenge()
   const identity = await createFlow(internals, {
     ...owner,
-    verifyingActionId: action.flow.id
+    verifyingActionId: action.flow.id,
+    passkeyVerificationChallenge
   })
   const name = flowName(verifyingAction)
   internals.log.info(`${name}Started`, {
     authSessionId: caller.sessionId,
     userId: caller.userId,
     [`${name}SessionId`]: action.flow.id,
+    ...target,
     identityVerificationSessionId: identity.flow.id
   })
 
-  return issueFlowTokens(internals, input.headers, {
+  const issued = issueFlowTokens(internals, input.headers, {
     [ACTION_TOKEN_FIELDS[verifyingAction]]: action.token,
     identityVerificationSessionToken: identity.token
   })
+
+  return {
+    ...issued,
+    data: { ...issued.data, passkeyVerificationChallenge }
+  }
 }
 
 /** The caller's action, once identity is verified. */

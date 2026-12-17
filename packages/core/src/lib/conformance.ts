@@ -368,7 +368,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
       )
   },
   {
-    name: "a flow sets its new address or number once, matching null",
+    name: "a flow sets its address, number or passkey once, matching null",
     async run(db) {
       const secretHash = unique()
       const pending = await create(db, "verifications", {
@@ -376,7 +376,11 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
         secretHash
       })
       try {
-        for (const column of ["emailAddress", "phoneNumber"] as const) {
+        for (const column of [
+          "emailAddress",
+          "phoneNumber",
+          "passkeyWebauthnCredentialId"
+        ] as const) {
           const sets = await Promise.all(
             [unique(), unique()].map((value) =>
               db.update({
@@ -632,6 +636,39 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
         { phoneNumber }
       )
     }
+  },
+  {
+    name: "passkeys.webauthnCredentialId is unique",
+    run: (db) =>
+      withUser(db, async (owner) => {
+        const passkey = {
+          userId: owner.id,
+          webauthnCredentialId: unique(),
+          webauthnAuthenticatorId: unique(),
+          cosePublicKey: unique(),
+          name: "Conformance",
+          createdAt: new Date()
+        }
+        try {
+          const stored = await create(db, "passkeys", passkey)
+          expect(
+            stored.cosePublicKey === passkey.cosePublicKey &&
+              stored.webauthnAuthenticatorId ===
+                passkey.webauthnAuthenticatorId &&
+              stored.name === passkey.name,
+            "passkeys did not return cosePublicKey, webauthnAuthenticatorId and name as written. A sign-in verifies its signature against that key."
+          )
+          await refuses(
+            () => db.insert({ table: "passkeys", values: passkey }),
+            "one WebAuthn credential was stored twice. Core looks the credential up before it inserts, so two registrations at once both find nothing; this index is what stops one credential signing in to two accounts."
+          )
+        } finally {
+          await db.delete({
+            table: "passkeys",
+            where: { userId: { eq: owner.id } }
+          })
+        }
+      })
   },
   {
     name: "identities are unique on (provider, providerUserId)",

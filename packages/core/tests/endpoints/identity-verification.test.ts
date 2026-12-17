@@ -41,6 +41,13 @@ const ACTIONS = [
     cancel: "/sessions/revoke/cancel",
     field: "sessionRevocationSessionToken",
     cookie: "__Host-auth-ts.session-revocation"
+  },
+  {
+    verifyingAction: "passkey_registration",
+    start: "/user/passkeys/register/start",
+    cancel: "/user/passkeys/register/cancel",
+    field: "passkeyRegistrationSessionToken",
+    cookie: "__Host-auth-ts.passkey-registration"
   }
 ] as const
 
@@ -60,8 +67,9 @@ function call(
   const sent = Object.fromEntries(
     Object.entries(body).filter(
       ([field]) =>
-        !field.endsWith("SessionToken") ||
-        (field === "identityVerificationSessionToken") === identityStep
+        field !== "passkeyVerificationChallenge" &&
+        (!field.endsWith("SessionToken") ||
+          (field === "identityVerificationSessionToken") === identityStep)
     )
   )
 
@@ -118,7 +126,7 @@ describe("starting an action that needs an identity check", () => {
       )
 
       expect(response.status).toBe(200)
-      expect(await response.json()).toEqual({})
+      const body = await response.json()
       const cookies = readSetCookies(response)
       for (const name of [action.cookie, IDENTITY_COOKIE]) {
         expect(cookies.get(name)?.attributes).toContain("HttpOnly")
@@ -147,6 +155,13 @@ describe("starting an action that needs an identity check", () => {
         identityVerified: false,
         emailCodeHash: null
       })
+      expect(identityRow?.passkeyVerificationChallenge).toMatch(
+        /^[A-Za-z0-9_-]{43}$/
+      )
+      expect(body).toEqual({
+        passkeyVerificationChallenge: identityRow?.passkeyVerificationChallenge
+      })
+      expect(actionRow?.passkeyVerificationChallenge).toBeNull()
       expect(
         cookies.get(action.cookie)?.value.startsWith(`${actionRow?.id}.`)
       ).toBe(true)
@@ -166,7 +181,8 @@ describe("starting an action that needs an identity check", () => {
     expect(response.headers.getSetCookie()).toEqual([])
     expect(Object.keys((await response.json()) as Tokens).sort()).toEqual([
       "accountDeletionSessionToken",
-      "identityVerificationSessionToken"
+      "identityVerificationSessionToken",
+      "passkeyVerificationChallenge"
     ])
   })
 
@@ -715,6 +731,19 @@ describe("a verified identity is spent by exactly one action", () => {
         session_revocation: [
           ["DELETE", `/sessions/${sessionId}`],
           ["POST", "/sessions/revoke/cancel"]
+        ],
+        passkey_registration: [
+          [
+            "POST",
+            "/user/passkeys/register/set-passkey-webauthn-credential",
+            { webauthnAuthenticatorData: "AA" }
+          ],
+          [
+            "POST",
+            "/user/passkeys/register/set-passkey-name",
+            { passkeyName: "Laptop" }
+          ],
+          ["POST", "/user/passkeys/register/cancel"]
         ]
       }[action.verifyingAction] as [string, string, Record<string, unknown>?][]
 

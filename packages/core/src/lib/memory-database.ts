@@ -36,6 +36,7 @@ type StoredRow = Record<string, unknown> & { id: string }
  */
 const UNIQUE_COLUMNS: { [T in AuthTable]?: string[][] } = {
   users: [["emailAddress"], ["phoneNumber"]],
+  passkeys: [["webauthnCredentialId"]],
   rateLimits: [["key"]],
   identities: [["provider", "providerUserId"]]
 }
@@ -125,7 +126,7 @@ export function createMemoryDatabase(): MemoryDatabase {
 
   // Every function returns `as never`: these tables are `Record<string, unknown>`
   // rows, and a generic `AuthRow<S, T>` return position is a write target TypeScript
-  // narrows to the intersection of all five row types, which nothing satisfies.
+  // narrows to the intersection of all six row types, which nothing satisfies.
   // A real implementation asserts at the same boundary for the same reason.
   return {
     async select({ table, where, limit, orderBy }) {

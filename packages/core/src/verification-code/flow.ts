@@ -25,7 +25,9 @@ const COOKIE_NAMES = {
   emailAddressUpdateSessionToken: "auth-ts.email-address-update",
   phoneNumberUpdateSessionToken: "auth-ts.phone-number-update",
   accountDeletionSessionToken: "auth-ts.account-deletion",
-  sessionRevocationSessionToken: "auth-ts.session-revocation"
+  sessionRevocationSessionToken: "auth-ts.session-revocation",
+  passkeyRegistrationSessionToken: "auth-ts.passkey-registration",
+  passkeyDeletionSessionToken: "auth-ts.passkey-deletion"
 } as const
 
 /** The body field each flow token uses. */
@@ -53,12 +55,16 @@ const FLOW_TTL = "1h"
 export const flowName = (verifyingAction: VerifyingAction) =>
   verifyingAction.replace(/_(.)/g, (_, letter: string) => letter.toUpperCase())
 
-/** Stores a flow and mints its token. */
-export async function createFlow(
+/** Whether a flow row has expired. */
+export const flowExpired = (flow: AuthVerification) =>
+  Date.now() - flow.createdAt.getTime() >= parseDuration(FLOW_TTL)
+
+/** Stores a flow row, sweeping expired ones. */
+export async function insertFlow(
   internals: AuthInternals,
-  values: Partial<AuthVerification> & Pick<AuthVerification, "verifyingAction">
+  values: Partial<AuthVerification> &
+    Pick<AuthVerification, "verifyingAction" | "secretHash">
 ) {
-  const { secret, secretHash } = await generateSessionSecret()
   const swept = sweepExpired(internals, "verifications", {
     createdAt: { lt: new Date(Date.now() - parseDuration(FLOW_TTL)) }
   })
@@ -80,10 +86,20 @@ export async function createFlow(
     phoneNumber: null,
     phoneCodeHash: null,
     phoneCodeSalt: null,
-    ...values,
-    secretHash
+    ...values
   })
   await swept
+
+  return flow
+}
+
+/** Stores a flow and mints its token. */
+export async function createFlow(
+  internals: AuthInternals,
+  values: Partial<AuthVerification> & Pick<AuthVerification, "verifyingAction">
+) {
+  const { secret, secretHash } = await generateSessionSecret()
+  const flow = await insertFlow(internals, { ...values, secretHash })
 
   return { flow, token: createSessionToken(flow.id, secret) }
 }
@@ -103,7 +119,7 @@ export async function validateFlowToken<Action extends VerifyingAction>(
   })
   if (
     !flow?.secretHash ||
-    Date.now() - flow.createdAt.getTime() >= parseDuration(FLOW_TTL) ||
+    flowExpired(flow) ||
     !constantTimeEqual(credential.secretHash, hexToBytes(flow.secretHash)) ||
     !verifyingActions.includes(flow.verifyingAction as Action) ||
     (flow.verifyingActionId !== null) !== identityCheck

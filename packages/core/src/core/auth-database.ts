@@ -91,7 +91,7 @@ export interface AuthSession {
   userAgent?: string | null
   /** The client IP at sign-in. */
   ipAddress?: string | null
-  /** How the session was authenticated: `otp`, `sms`, `fed` or `anonymous`. */
+  /** Methods: `otp`, `sms`, `pop`, `fed` or `anonymous`. */
   amr?: string[] | null
   /** When the session was last used, to the hour. */
   updatedAt: Date
@@ -102,10 +102,13 @@ export type VerifyingAction =
   | "signup"
   | "email_code_signin"
   | "phone_code_signin"
+  | "passkey_signin"
   | "email_address_update"
   | "phone_number_update"
   | "account_deletion"
   | "session_revocation"
+  | "passkey_registration"
+  | "passkey_deletion"
 
 /** One flow's session. The token is `id.secret`. */
 export interface AuthVerification {
@@ -133,17 +136,17 @@ export interface AuthVerification {
   emailAddress: string | null
   /** Reserved for password sign-up. */
   emailAddressVerified: boolean
-  /** Reserved for passkey sign-in. */
+  /** A passkey sign-in's challenge, as base64url. */
   challenge: string | null
-  /** Reserved for passkeys. */
+  /** An identity check's passkey challenge, as base64url. */
   passkeyVerificationChallenge: string | null
-  /** Reserved for passkeys. */
+  /** A registration's credential id, as base64url. */
   passkeyWebauthnCredentialId: string | null
-  /** Reserved for passkeys. */
+  /** That passkey's COSE public key, as base64url. */
   passkeyCosePublicKey: string | null
-  /** Reserved for passkeys. */
+  /** That passkey's AAGUID, as base64url. */
   passkeyWebauthnAuthenticatorId: string | null
-  /** Reserved for passkeys. */
+  /** The passkey being deleted. */
   passkeyId: string | null
   /** A number being added. */
   phoneNumber: string | null
@@ -151,6 +154,24 @@ export interface AuthVerification {
   phoneCodeHash: string | null
   /** That hash's salt, as hex. */
   phoneCodeSalt: string | null
+}
+
+/** A registered passkey. Binary values are base64url. */
+export interface AuthPasskey {
+  /** Primary key. */
+  id: string
+  /** The user it signs in. */
+  userId: string
+  /** The WebAuthn credential id. Unique. */
+  webauthnCredentialId: string
+  /** The authenticator's AAGUID. */
+  webauthnAuthenticatorId: string
+  /** The COSE public key signatures verify against. */
+  cosePublicKey: string
+  /** The name the user gave it. */
+  name: string
+  /** Written by core on insert. Never updated. */
+  createdAt: Date
 }
 
 /** One rate-limit token bucket. */
@@ -202,6 +223,7 @@ export const authTables = [
   "users",
   "sessions",
   "verifications",
+  "passkeys",
   "rateLimits",
   "identities"
 ] as const
@@ -216,6 +238,7 @@ export interface AuthTables<
   users: AuthUser<S>
   sessions: AuthSession
   verifications: AuthVerification
+  passkeys: AuthPasskey
   rateLimits: AuthRateLimit
   identities: AuthIdentity
 }
@@ -277,7 +300,12 @@ export type AuthCondition<V> =
 type NullableColumn<T extends AuthTable> = T extends "users"
   ? "primaryUserId"
   : T extends "verifications"
-    ? "emailAddress" | "phoneNumber"
+    ?
+        | "emailAddress"
+        | "phoneNumber"
+        | "passkeyWebauthnCredentialId"
+        | "passkeyCosePublicKey"
+        | "passkeyWebauthnAuthenticatorId"
     : never
 
 /** Conditions MUST match together; some permit null. */
@@ -506,6 +534,7 @@ const timestampColumns: Record<AuthTable, string[]> = {
   users: ["createdAt", "updatedAt"],
   sessions: ["createdAt", "updatedAt"],
   verifications: ["createdAt"],
+  passkeys: ["createdAt"],
   rateLimits: ["createdAt", "updatedAt", "lastRefilledAt"],
   identities: [
     "createdAt",

@@ -3,7 +3,11 @@ import { readBody } from "../../http/read-body"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import type { CallerInput } from "../../session/authenticate"
 import { FLOW_TOKEN_SCHEMA } from "../../verification-code/flow"
-import { cancelAction, startAction } from "../../verification-code/identity"
+import {
+  cancelAction,
+  PASSKEY_VERIFICATION_CHALLENGE_SCHEMA,
+  startAction
+} from "../../verification-code/identity"
 
 /** Body of `POST /sessions/revoke/cancel`. */
 export interface CancelSessionRevocationInput extends CallerInput {
@@ -18,14 +22,17 @@ export const startSessionRevocationDocs: EndpointDocs<CallerInput> = {
   auth: "bearer",
   responses: {
     200: {
-      description: "Started. Carries both flow tokens.",
+      description:
+        "Started. Carries both flow tokens and the passkey challenge.",
       setsCookie: "flow",
       schema: {
         type: "object",
         properties: {
           sessionRevocationSessionToken: FLOW_TOKEN_SCHEMA,
-          identityVerificationSessionToken: FLOW_TOKEN_SCHEMA
-        }
+          identityVerificationSessionToken: FLOW_TOKEN_SCHEMA,
+          passkeyVerificationChallenge: PASSKEY_VERIFICATION_CHALLENGE_SCHEMA
+        },
+        required: ["passkeyVerificationChallenge"]
       }
     },
     401: "Unauthenticated",

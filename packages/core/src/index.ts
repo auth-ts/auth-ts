@@ -14,6 +14,7 @@ export type {
   AuthInsert,
   AuthInsertInput,
   AuthOrderBy,
+  AuthPasskey,
   AuthRateLimit,
   AuthRow,
   AuthSelectInput,
@@ -39,6 +40,7 @@ export type {
   JwksOptions,
   JwtClaims,
   JwtOptions,
+  PasskeyNotificationContext,
   PhoneNumberChangedNotificationContext,
   ProviderCredentials,
   ProvidersOptions,
@@ -69,6 +71,11 @@ export type { CancelSignInInput } from "./endpoints/sign-in/cancel"
 export type { SignInWithCodeInput } from "./endpoints/sign-in/code"
 export type { SignInAsGuestInput } from "./endpoints/sign-in/guest"
 export type {
+  CancelPasskeySignInInput,
+  PasskeySignInAttempt,
+  SignInWithPasskeyInput
+} from "./endpoints/sign-in/passkey"
+export type {
   AuthorizeURLResult,
   SignInWithProviderInput
 } from "./endpoints/sign-in/provider/$provider"
@@ -88,9 +95,20 @@ export type {
   VerifyPhoneUpdateInput
 } from "./endpoints/user/identifier-update"
 export type {
+  DeletePasskeyInput,
+  Passkey,
+  PasskeyDeletionInput,
+  PasskeyNameSuggestion,
+  PasskeyRegistrationInput,
+  SetPasskeyNameInput,
+  SetPasskeyWebauthnCredentialInput,
+  StartPasskeyDeletionInput
+} from "./endpoints/user/passkeys"
+export type {
   IdentityVerificationInput,
   IdentityVerificationResult,
-  VerifyIdentityInput
+  VerifyIdentityInput,
+  VerifyIdentityWithPasskeyInput
 } from "./endpoints/user/verify"
 export type { SwitchUserInput } from "./endpoints/users/switch"
 export { AuthApiError } from "./http/auth-api-error"
@@ -119,6 +137,10 @@ export type {
 export type { OAuthStatePayload, StateCookie } from "./oauth/state-cookie"
 export type { OpenAPIDocument } from "./openapi/build-document"
 export { buildOpenAPIDocument } from "./openapi/build-document"
+export type {
+  WebauthnAssertionInput,
+  WebauthnRequestInput
+} from "./passkey/webauthn"
 export type { GuestConversion, GuestIdentity } from "./session/convert-guest"
 export type {
   HeadersInput,

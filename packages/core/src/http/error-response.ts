@@ -50,6 +50,30 @@ export const ERROR_STATUS = {
   providerUnavailable: 502,
   /** The provider grant is gone. Send the user through `connectProvider` again. */
   providerReconnectRequired: 403,
+  /** The passkey sign-in attempt is gone. */
+  passkeySigninAttemptNotFound: 404,
+  /** No passkey has that credential id. */
+  passkeyNotFound: 404,
+  /** The passkey belongs to another user. */
+  userMismatch: 403,
+  /** Authenticator data that fails a WebAuthn check. */
+  invalidWebauthnAuthenticatorData: 400,
+  /** Client data that is not valid JSON. */
+  invalidWebauthnClientDataJSON: 400,
+  /** The signature does not verify. */
+  invalidWebauthnSignature: 401,
+  /** Not Ed25519, ES256 or 2048-bit RS256. */
+  invalidOrUnsupportedPublicKey: 400,
+  /** A passkey already has that credential id. */
+  webauthnCredentialIdAlreadyUsed: 409,
+  /** The registration already holds a credential. */
+  webauthnCredentialAlreadySet: 409,
+  /** The registration has no credential yet. */
+  webauthnCredentialNotSet: 409,
+  /** The user already has 10 passkeys. */
+  passkeyLimitReached: 409,
+  /** Not 1 to 50 printable ASCII characters. */
+  invalidPasskeyName: 400,
   /** An unexpected server error. */
   internalError: 500
 } as const

@@ -25,6 +25,40 @@ disagree: callable directly from your backend (`auth.getToken({ headers })`),
 as one catch-all handler (`auth.handler`), or as individual handlers
 (`auth.handlers.sendSignInCode`).
 
+## Passkeys
+
+Passkeys need a `passkeys` table: `id`, `userId`, `webauthnCredentialId`
+(unique), `webauthnAuthenticatorId`, `cosePublicKey`, `name` and `createdAt`.
+Every WebAuthn value is stored and sent as base64url text. Nothing else is
+configured: the RP ID and the expected origin are the server's own origin,
+`baseURL` when set and the request's otherwise.
+
+```ts
+import { createAuthClient } from "@auth-ts/core/client"
+
+const authClient = createAuthClient()
+
+// Signed in, register a passkey. Identity is verified first.
+await authClient.startPasskeyRegistration()
+await authClient.sendIdentityCode()
+await authClient.verifyIdentity({ code })
+await authClient.setPasskeyWebauthnCredential({ userName: user.emailAddress })
+await authClient.setPasskeyName({ passkeyName: "Laptop" })
+
+// Signed out, sign in with it.
+await authClient.signInWithPasskey()
+```
+
+A user with a passkey can pass any identity check with
+`verifyIdentityWithPasskey()` instead of a code. Deleting one is
+`startPasskeyDeletion`, an identity check, then `deletePasskey`.
+
+In a browser the client calls `navigator.credentials` itself. A native app
+passes `webauthn: { get, create }` to `createAuthClient`, wrapping its
+platform's passkey API. Both MUST require user verification, `create` MUST
+make a discoverable credential, and the assertion's origin MUST be the
+server's origin.
+
 Check your own four functions against the contract — point it at the database
 you actually use, since each check cleans up after itself:
 

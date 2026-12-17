@@ -559,7 +559,9 @@ describe("calling with a token instead of a request", () => {
     const context = await createTestServer()
     const { token } = await signIn(context)
 
-    expect(await context.auth.startUserDeletion({ token })).toEqual({})
+    expect(await context.auth.startUserDeletion({ token })).toEqual({
+      passkeyVerificationChallenge: expect.any(String)
+    })
     expect(
       await context.auth.sendSignInCode({ emailAddress: "ada@example.com" })
     ).toEqual({})

@@ -1,8 +1,10 @@
 import type { AuthUser } from "../../core/auth-database"
+import type { PasskeySignInAttempt } from "../../endpoints/sign-in/passkey"
 import type { FlowTokens } from "../../verification-code/flow"
 import type { AuthClientInternals } from "../core/auth-client-internals"
 import { AuthError } from "../lib/auth-error"
 import { reviveUser } from "../lib/revive-user"
+import { runWebauthn } from "../lib/webauthn"
 
 /** Exactly one identifier: whichever you pass selects the channel. */
 export type SendSignInCodeInput =
@@ -71,6 +73,104 @@ export async function signInWithCode(
     ...input,
     signInSessionToken: internals.flowTokens.signInSessionToken
   })
+}
+
+/** How the passkey is asked for. */
+export interface PasskeyPromptInput {
+  /** Aborts the passkey prompt. */
+  signal?: AbortSignal
+}
+
+/** How a passkey sign-in prompts. */
+export interface SignInWithPasskeyInput extends PasskeyPromptInput {
+  /** `"conditional"` offers passkeys in a field's autofill. */
+  mediation?: "conditional"
+}
+
+const PASSKEY_SIGN_IN_REFRESH = 50 * 60 * 1000
+const PASSKEY_SIGN_IN_LIFETIME = 60 * 60 * 1000
+
+/** `POST /sign-in/passkey/start`. Optional before `signInWithPasskey`. */
+export async function startPasskeySignIn(
+  internals: AuthClientInternals
+): Promise<void> {
+  const attempt = await internals.fetchJson<PasskeySignInAttempt>({
+    method: "POST",
+    path: "/sign-in/passkey/start"
+  })
+  internals.passkeySignIn = {
+    ...attempt,
+    refreshAt: Date.now() + PASSKEY_SIGN_IN_REFRESH
+  }
+}
+
+/** `POST /sign-in/passkey/cancel`, and aborts the prompt. */
+export async function cancelPasskeySignIn(
+  internals: AuthClientInternals
+): Promise<void> {
+  const passkeySigninAttemptId = internals.passkeySignIn?.passkeySigninAttemptId
+  delete internals.passkeySignIn
+  internals.webauthnRequest?.abort()
+  await internals.fetchJson({
+    method: "POST",
+    path: "/sign-in/passkey/cancel",
+    body: { passkeySigninAttemptId }
+  })
+}
+
+/** Asks for a passkey, then `POST /sign-in/passkey`. */
+export async function signInWithPasskey(
+  internals: AuthClientInternals,
+  input: SignInWithPasskeyInput = {}
+): Promise<SignInResult> {
+  if (
+    !internals.passkeySignIn ||
+    Date.now() >= internals.passkeySignIn.refreshAt
+  ) {
+    await startPasskeySignIn(internals)
+  }
+  const attempt = internals.passkeySignIn
+  if (!attempt) throw new Error("The passkey sign-in was cancelled.")
+
+  const assertion = await runWebauthn(
+    internals,
+    input.signal,
+    (webauthn, signal) =>
+      webauthn.get({
+        challenge: attempt.webauthnChallenge,
+        ...(input.mediation ? { mediation: input.mediation } : {}),
+        signal
+      }),
+    input.mediation ? PASSKEY_SIGN_IN_LIFETIME : undefined
+  )
+  if (internals.sessionStore && (await internals.sessionStore.read()).active) {
+    try {
+      await internals.requireToken()
+    } catch (error) {
+      if (!(error instanceof AuthError && error.code === "unauthenticated"))
+        throw error
+    }
+  }
+
+  try {
+    const result = await completeSignIn(internals, "/sign-in/passkey", {
+      passkeySigninAttemptId: attempt.passkeySigninAttemptId,
+      ...assertion
+    })
+    if (internals.passkeySignIn === attempt) delete internals.passkeySignIn
+
+    return result
+  } catch (error) {
+    if (
+      internals.passkeySignIn === attempt &&
+      error instanceof AuthError &&
+      (error.code === "passkeySigninAttemptNotFound" ||
+        error.code === "conflict")
+    ) {
+      delete internals.passkeySignIn
+    }
+    throw error
+  }
 }
 
 /** Input for anonymous sign-in. */

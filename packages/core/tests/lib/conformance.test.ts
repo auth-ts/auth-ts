@@ -42,7 +42,11 @@ describe("authDatabaseChecks", () => {
     )
   })
 
-  it.each(["emailAddress", "phoneNumber"] as const)(
+  it.each([
+    "emailAddress",
+    "phoneNumber",
+    "passkeyWebauthnCredentialId"
+  ] as const)(
     "catches a null %s that never matches on a flow",
     async (column) => {
       const db = createMemoryDatabase()
@@ -57,7 +61,7 @@ describe("authDatabaseChecks", () => {
       )
 
       expect(failed).toEqual([
-        "a flow sets its new address or number once, matching null"
+        "a flow sets its address, number or passkey once, matching null"
       ])
     }
   )

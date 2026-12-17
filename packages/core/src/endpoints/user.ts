@@ -13,6 +13,7 @@ import { clearFlowTokens, FLOW_TOKEN_SCHEMA } from "../verification-code/flow"
 import {
   cancelAction,
   claimAction,
+  PASSKEY_VERIFICATION_CHALLENGE_SCHEMA,
   requireVerifiedAction,
   startAction
 } from "../verification-code/identity"
@@ -144,14 +145,17 @@ export const startUserDeletionDocs: EndpointDocs<CallerInput> = {
   auth: "bearer",
   responses: {
     200: {
-      description: "Started. Carries both flow tokens.",
+      description:
+        "Started. Carries both flow tokens and the passkey challenge.",
       setsCookie: "flow",
       schema: {
         type: "object",
         properties: {
           accountDeletionSessionToken: FLOW_TOKEN_SCHEMA,
-          identityVerificationSessionToken: FLOW_TOKEN_SCHEMA
-        }
+          identityVerificationSessionToken: FLOW_TOKEN_SCHEMA,
+          passkeyVerificationChallenge: PASSKEY_VERIFICATION_CHALLENGE_SCHEMA
+        },
+        required: ["passkeyVerificationChallenge"]
       }
     },
     401: "Unauthenticated",

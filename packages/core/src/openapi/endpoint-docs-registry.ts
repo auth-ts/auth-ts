@@ -12,6 +12,11 @@ import {
 import { cancelSignInDocs } from "../endpoints/sign-in/cancel"
 import { signInWithCodeDocs } from "../endpoints/sign-in/code"
 import { signInAsGuestDocs } from "../endpoints/sign-in/guest"
+import {
+  cancelPasskeySignInDocs,
+  signInWithPasskeyDocs,
+  startPasskeySignInDocs
+} from "../endpoints/sign-in/passkey"
 import { signInWithProviderDocs } from "../endpoints/sign-in/provider/$provider"
 import { sendSignInCodeDocs } from "../endpoints/sign-in/send-code"
 import { signOutDocs } from "../endpoints/sign-out"
@@ -35,10 +40,21 @@ import {
   verifyPhoneUpdateDocs
 } from "../endpoints/user/identifier-update"
 import {
+  cancelPasskeyDeletionDocs,
+  cancelPasskeyRegistrationDocs,
+  deletePasskeyDocs,
+  listPasskeysDocs,
+  setPasskeyNameDocs,
+  setPasskeyWebauthnCredentialDocs,
+  startPasskeyDeletionDocs,
+  startPasskeyRegistrationDocs
+} from "../endpoints/user/passkeys"
+import {
   cancelIdentityVerificationDocs,
   revokeIdentityCodeDocs,
   sendIdentityCodeDocs,
-  verifyIdentityDocs
+  verifyIdentityDocs,
+  verifyIdentityWithPasskeyDocs
 } from "../endpoints/user/verify"
 import { listUsersDocs } from "../endpoints/users"
 import { switchUserDocs } from "../endpoints/users/switch"
@@ -78,6 +94,9 @@ export const endpointDocs: {
   getToken: getTokenDocs,
   signInWithCode: signInWithCodeDocs,
   cancelSignIn: cancelSignInDocs,
+  startPasskeySignIn: startPasskeySignInDocs,
+  cancelPasskeySignIn: cancelPasskeySignInDocs,
+  signInWithPasskey: signInWithPasskeyDocs,
   signOut: signOutDocs,
   updateUser: updateUserDocs,
   startUserDeletion: startUserDeletionDocs,
@@ -86,6 +105,7 @@ export const endpointDocs: {
   sendIdentityCode: sendIdentityCodeDocs,
   revokeIdentityCode: revokeIdentityCodeDocs,
   verifyIdentity: verifyIdentityDocs,
+  verifyIdentityWithPasskey: verifyIdentityWithPasskeyDocs,
   cancelIdentityVerification: cancelIdentityVerificationDocs,
   startEmailUpdate: startEmailUpdateDocs,
   cancelEmailUpdate: cancelEmailUpdateDocs,
@@ -100,6 +120,14 @@ export const endpointDocs: {
   startSessionRevocation: startSessionRevocationDocs,
   cancelSessionRevocation: cancelSessionRevocationDocs,
   revokeSession: revokeSessionDocs,
+  listPasskeys: listPasskeysDocs,
+  startPasskeyRegistration: startPasskeyRegistrationDocs,
+  cancelPasskeyRegistration: cancelPasskeyRegistrationDocs,
+  setPasskeyWebauthnCredential: setPasskeyWebauthnCredentialDocs,
+  setPasskeyName: setPasskeyNameDocs,
+  startPasskeyDeletion: startPasskeyDeletionDocs,
+  cancelPasskeyDeletion: cancelPasskeyDeletionDocs,
+  deletePasskey: deletePasskeyDocs,
   listUsers: listUsersDocs,
   switchUser: switchUserDocs,
   signInAsGuest: signInAsGuestDocs,
@@ -126,6 +154,9 @@ export const summaries: { [Name in keyof EndpointRegistry]: string } = {
   getToken: "Get an access token",
   signInWithCode: "Sign in with a code",
   cancelSignIn: "Cancel a sign in",
+  startPasskeySignIn: "Start a passkey sign in",
+  cancelPasskeySignIn: "Cancel a passkey sign in",
+  signInWithPasskey: "Sign in with a passkey",
   signOut: "Sign out",
   updateUser: "Update the current user",
   startUserDeletion: "Start deleting the current user",
@@ -134,6 +165,7 @@ export const summaries: { [Name in keyof EndpointRegistry]: string } = {
   sendIdentityCode: "Send an identity code",
   revokeIdentityCode: "Revoke an identity code",
   verifyIdentity: "Verify identity",
+  verifyIdentityWithPasskey: "Verify identity with a passkey",
   cancelIdentityVerification: "Cancel an identity verification",
   startEmailUpdate: "Start an email update",
   cancelEmailUpdate: "Cancel an email update",
@@ -148,6 +180,14 @@ export const summaries: { [Name in keyof EndpointRegistry]: string } = {
   startSessionRevocation: "Start revoking a session",
   cancelSessionRevocation: "Cancel revoking a session",
   revokeSession: "Revoke a session",
+  listPasskeys: "List the user's passkeys",
+  startPasskeyRegistration: "Start registering a passkey",
+  cancelPasskeyRegistration: "Cancel registering a passkey",
+  setPasskeyWebauthnCredential: "Set the passkey's credential",
+  setPasskeyName: "Name the passkey",
+  startPasskeyDeletion: "Start deleting a passkey",
+  cancelPasskeyDeletion: "Cancel deleting a passkey",
+  deletePasskey: "Delete a passkey",
   listUsers: "List the signed in users",
   switchUser: "Switch to another signed in user",
   signInAsGuest: "Sign in as a guest",

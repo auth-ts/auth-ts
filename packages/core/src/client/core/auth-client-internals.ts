@@ -1,3 +1,4 @@
+import type { PasskeySignInAttempt } from "../../endpoints/sign-in/passkey"
 import type { TokenResult } from "../../endpoints/token"
 import type { FlowTokens } from "../../verification-code/flow"
 import { AuthError } from "../lib/auth-error"
@@ -31,6 +32,12 @@ export interface AuthClientInternals {
   exchangeSession: (token: string) => Promise<TokenResult | null>
   /** Flow tokens held under bearer transport. */
   flowTokens: FlowTokens
+  /** The passkey sign-in attempt in progress. */
+  passkeySignIn?: PasskeySignInAttempt & { refreshAt: number }
+  /** What a passkey signs to verify identity. */
+  passkeyVerificationChallenge?: string
+  /** The pending passkey ceremony. */
+  webauthnRequest?: AbortController
   log: LeveledLogger
   /** The current locale, which `setLocale` replaces at runtime. */
   locale: string | undefined

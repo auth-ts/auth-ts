@@ -13,6 +13,11 @@ import {
 import { cancelSignIn } from "../endpoints/sign-in/cancel"
 import { signInWithCode } from "../endpoints/sign-in/code"
 import { signInAsGuest } from "../endpoints/sign-in/guest"
+import {
+  cancelPasskeySignIn,
+  signInWithPasskey,
+  startPasskeySignIn
+} from "../endpoints/sign-in/passkey"
 import { signInWithProvider } from "../endpoints/sign-in/provider/$provider"
 import { sendSignInCode } from "../endpoints/sign-in/send-code"
 import { signOut } from "../endpoints/sign-out"
@@ -36,10 +41,21 @@ import {
   verifyPhoneUpdate
 } from "../endpoints/user/identifier-update"
 import {
+  cancelPasskeyDeletion,
+  cancelPasskeyRegistration,
+  deletePasskey,
+  listPasskeys,
+  setPasskeyName,
+  setPasskeyWebauthnCredential,
+  startPasskeyDeletion,
+  startPasskeyRegistration
+} from "../endpoints/user/passkeys"
+import {
   cancelIdentityVerification,
   revokeIdentityCode,
   sendIdentityCode,
-  verifyIdentity
+  verifyIdentity,
+  verifyIdentityWithPasskey
 } from "../endpoints/user/verify"
 import { listUsers } from "../endpoints/users"
 import { switchUser } from "../endpoints/users/switch"
@@ -60,6 +76,9 @@ export const endpointRegistry = {
   getToken,
   signInWithCode,
   cancelSignIn,
+  startPasskeySignIn,
+  cancelPasskeySignIn,
+  signInWithPasskey,
   signOut,
   updateUser,
   startUserDeletion,
@@ -68,6 +87,7 @@ export const endpointRegistry = {
   sendIdentityCode,
   revokeIdentityCode,
   verifyIdentity,
+  verifyIdentityWithPasskey,
   cancelIdentityVerification,
   startEmailUpdate,
   cancelEmailUpdate,
@@ -82,6 +102,14 @@ export const endpointRegistry = {
   startSessionRevocation,
   cancelSessionRevocation,
   revokeSession,
+  listPasskeys,
+  startPasskeyRegistration,
+  cancelPasskeyRegistration,
+  setPasskeyWebauthnCredential,
+  setPasskeyName,
+  startPasskeyDeletion,
+  cancelPasskeyDeletion,
+  deletePasskey,
   listUsers,
   switchUser,
   signInAsGuest,

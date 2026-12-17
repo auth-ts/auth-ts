@@ -31,7 +31,7 @@ export async function insertRow<T extends AuthTable>(
   const id = await internals.config.generateId?.(table)
   const now = new Date()
   const stamped =
-    table === "verifications"
+    table === "verifications" || table === "passkeys"
       ? { ...values, createdAt: now }
       : { ...values, createdAt: now, updatedAt: now }
 

@@ -43,6 +43,20 @@ export const builtInErrorMessages: Record<AuthErrorCode, string> = {
     "The sign-in provider did not respond. Please try again.",
   providerReconnectRequired:
     "Reconnect that account to continue using it here.",
+  passkeySigninAttemptNotFound:
+    "That passkey sign-in expired. Please start again.",
+  passkeyNotFound: "That passkey is not registered here.",
+  userMismatch: "That passkey belongs to a different account.",
+  invalidWebauthnAuthenticatorData: "That passkey response was not accepted.",
+  invalidWebauthnClientDataJSON: "That passkey response was not accepted.",
+  invalidWebauthnSignature: "That passkey could not be verified.",
+  invalidOrUnsupportedPublicKey: "That kind of passkey is not supported.",
+  webauthnCredentialIdAlreadyUsed: "That passkey is already registered.",
+  webauthnCredentialAlreadySet: "A passkey was already created for this step.",
+  webauthnCredentialNotSet: "Create the passkey before naming it.",
+  passkeyLimitReached: "You have reached the limit of 10 passkeys.",
+  invalidPasskeyName:
+    "Use 1 to 50 letters, numbers and symbols, without double quotes.",
   internalError: "Something went wrong."
 }
 

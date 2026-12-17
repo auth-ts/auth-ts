@@ -1,6 +1,7 @@
 import { normalizeBasePath } from "../../shared/base-path"
 import type { Logger, LogLevel } from "../lib/logger"
 import type { SessionStorage } from "../lib/session-storage"
+import type { WebauthnAdapter } from "../lib/webauthn"
 import type { AuthClientOptions } from "./auth-client-options"
 
 /**
@@ -16,6 +17,7 @@ export interface AuthClientConfig {
   baseURL: string
   locale?: string
   sessionStorage?: SessionStorage
+  webauthn?: WebauthnAdapter
   logLevel: LogLevel
   logger?: Logger
 }
@@ -55,6 +57,7 @@ export function resolveAuthClientConfig(
     ...(options.sessionStorage
       ? { sessionStorage: options.sessionStorage }
       : {}),
+    ...(options.webauthn ? { webauthn: options.webauthn } : {}),
     logLevel: options.logLevel ?? "error",
     ...(options.logger ? { logger: options.logger } : {})
   }

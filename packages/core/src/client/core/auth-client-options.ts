@@ -1,5 +1,6 @@
 import type { Logger, LogLevel } from "../lib/logger"
 import type { SessionStorage } from "../lib/session-storage"
+import type { WebauthnAdapter } from "../lib/webauthn"
 
 /** Options accepted by `createAuthClient`. */
 export interface AuthClientOptions {
@@ -14,6 +15,8 @@ export interface AuthClientOptions {
   locale?: string
   /** Use native secure storage; omit in browsers. */
   sessionStorage?: SessionStorage
+  /** Native passkey API; omit in browsers. */
+  webauthn?: WebauthnAdapter
   /**
    * Minimum level logged.
    * @default "error"

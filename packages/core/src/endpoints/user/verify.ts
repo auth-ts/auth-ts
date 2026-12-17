@@ -5,6 +5,13 @@ import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
 import { selectOne } from "../../lib/select-one"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
+import type { WebauthnAssertionInput } from "../../passkey/webauthn"
+import {
+  selectPasskeyByWebauthnCredentialId,
+  verifyPasskeyAssertion,
+  WEBAUTHN_ASSERTION_FIELDS,
+  WEBAUTHN_ASSERTION_SCHEMA
+} from "../../passkey/webauthn"
 import type { CallerInput } from "../../session/authenticate"
 import { authenticateUser } from "../../session/authenticate"
 import type { VerifiedAction } from "../../shared/action-token-fields"
@@ -34,6 +41,11 @@ export interface IdentityVerificationInput extends CallerInput {
 export interface VerifyIdentityInput extends IdentityVerificationInput {
   code: string
 }
+
+/** Body of `POST /user/verify/passkey`. */
+export interface VerifyIdentityWithPasskeyInput
+  extends IdentityVerificationInput,
+    WebauthnAssertionInput {}
 
 /** Which action an identity check belonged to. */
 export interface IdentityVerificationResult {
@@ -97,6 +109,36 @@ async function identityCheck(
       [`${flowName(flow.verifyingAction)}SessionId`]: flow.verifyingActionId,
       ...(identifier ? { [identifier.kind]: identifier.value } : {})
     }
+  }
+}
+
+async function completeIdentityVerification(
+  internals: AuthInternals,
+  flow: Awaited<ReturnType<typeof identityCheck>>["flow"],
+  checkedCode?: Awaited<ReturnType<typeof verifyCode>>
+) {
+  const [claimed] = await internals.db.delete({
+    table: "verifications",
+    where: { id: { eq: flow.id }, ...checkedCode }
+  })
+  if (!claimed?.verifyingActionId) throw new AuthApiError("invalidCode")
+  const [verified] = await internals.db.update({
+    table: "verifications",
+    where: {
+      id: { eq: claimed.verifyingActionId },
+      verifyingAction: { eq: flow.verifyingAction },
+      identityVerified: { eq: false }
+    },
+    values: { identityVerified: true }
+  })
+  if (!verified) throw new AuthApiError("invalidCode")
+
+  const data: IdentityVerificationResult = {
+    verifyingAction: flow.verifyingAction
+  }
+  return {
+    data,
+    headers: clearFlowTokens(internals, ["identityVerificationSessionToken"])
   }
 }
 
@@ -253,10 +295,7 @@ export const verifyIdentity = defineEndpoint({
     return { ...body, headers: request.headers }
   },
   run: async (internals, input: VerifyIdentityInput) => {
-    const { caller, flow, actionId, tags } = await identityCheck(
-      internals,
-      input
-    )
+    const { caller, flow, tags } = await identityCheck(internals, input)
     const checkedCode = await verifyCode(
       internals,
       flow,
@@ -268,21 +307,11 @@ export const verifyIdentity = defineEndpoint({
       tags
     )
 
-    const [claimed] = await internals.db.delete({
-      table: "verifications",
-      where: { id: { eq: flow.id }, ...checkedCode }
-    })
-    if (!claimed) throw new AuthApiError("invalidCode")
-    const [verified] = await internals.db.update({
-      table: "verifications",
-      where: {
-        id: { eq: actionId },
-        verifyingAction: { eq: flow.verifyingAction },
-        identityVerified: { eq: false }
-      },
-      values: { identityVerified: true }
-    })
-    if (!verified) throw new AuthApiError("invalidCode")
+    const completed = await completeIdentityVerification(
+      internals,
+      flow,
+      checkedCode
+    )
     internals.log.info(
       flow.emailCodeHash
         ? "identityVerificationEmailCodeVerificationCompleted"
@@ -290,13 +319,94 @@ export const verifyIdentity = defineEndpoint({
       tags
     )
 
-    const data: IdentityVerificationResult = {
-      verifyingAction: flow.verifyingAction
+    return completed
+  }
+})
+
+/** OpenAPI metadata for `POST /user/verify/passkey`. */
+export const verifyIdentityWithPasskeyDocs: EndpointDocs<VerifyIdentityWithPasskeyInput> =
+  {
+    description:
+      "Verifies identity with one of the user's passkeys instead of a code. The passkey signs the `passkeyVerificationChallenge` the action's start returned. Marks that one action as verified, and ends the check.",
+    tag: "User",
+    auth: "bearer",
+    body: {
+      type: "object",
+      properties: {
+        ...WEBAUTHN_ASSERTION_SCHEMA,
+        identityVerificationSessionToken: FLOW_TOKEN_SCHEMA
+      },
+      required: WEBAUTHN_ASSERTION_FIELDS
+    },
+    responses: {
+      200: {
+        description: "Verified. Names the action to continue.",
+        setsCookie: "cleared",
+        schema: verifyingActionSchema
+      },
+      400: {
+        description:
+          "`invalidWebauthnAuthenticatorData` when the authenticator data is malformed, or the RP ID, origin, challenge, user presence or user verification do not check out; `invalidWebauthnClientDataJSON` when the client data does not parse; `invalidField` for a value that is not base64url.",
+        schema: "AuthError"
+      },
+      401: {
+        description:
+          "`invalidWebauthnSignature` when the signature does not verify; `invalidCode` when the check is missing, expired or used; `unauthenticated` when not signed in.",
+        schema: "AuthError"
+      },
+      403: {
+        description: "`userMismatch`: the passkey is another user's.",
+        schema: "AuthError"
+      },
+      404: {
+        description: "`passkeyNotFound`: no passkey has that credential id.",
+        schema: "AuthError"
+      }
     }
-    return {
-      data,
-      headers: clearFlowTokens(internals, ["identityVerificationSessionToken"])
+  }
+
+/** Verify identity with a passkey. */
+export const verifyIdentityWithPasskey = defineEndpoint({
+  method: "POST",
+  path: "/user/verify/passkey",
+  parse: async ({ request }): Promise<VerifyIdentityWithPasskeyInput> => {
+    const body = await readBody<VerifyIdentityWithPasskeyInput>(request, [
+      ...WEBAUTHN_ASSERTION_FIELDS,
+      "identityVerificationSessionToken"
+    ])
+
+    return { ...body, headers: request.headers, requestURL: request.url }
+  },
+  run: async (internals, input: VerifyIdentityWithPasskeyInput) => {
+    const { caller, flow, tags } = await identityCheck(internals, input)
+    const passkey = await selectPasskeyByWebauthnCredentialId(
+      internals,
+      input.webauthnCredentialId
+    )
+    if (passkey.userId !== caller.userId) throw new AuthApiError("userMismatch")
+    const passkeyTags = { ...tags, passkeyId: passkey.id }
+    if (
+      !(await verifyPasskeyAssertion(
+        internals,
+        input,
+        passkey,
+        flow.passkeyVerificationChallenge
+      ))
+    ) {
+      internals.log.info(
+        "identityVerificationPasskeyWebauthnSignatureVerificationFailed",
+        passkeyTags
+      )
+      throw new AuthApiError("invalidWebauthnSignature")
     }
+
+    const completed = await completeIdentityVerification(internals, flow)
+    internals.log.info(
+      "identityVerificationPasskeyVerificationCompleted",
+      passkeyTags
+    )
+
+    return completed
   }
 })
 

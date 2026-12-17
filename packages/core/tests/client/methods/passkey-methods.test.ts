@@ -1,0 +1,460 @@
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { createAuthClient } from "../../../src/client/core/create-auth-client"
+import { AuthError } from "../../../src/client/lib/auth-error"
+import type { SessionStorage } from "../../../src/client/lib/session-storage"
+import type {
+  WebauthnAdapter,
+  WebauthnCreateOptions,
+  WebauthnGetOptions
+} from "../../../src/client/lib/webauthn"
+import {
+  base64urlToBytes,
+  bytesToBase64url
+} from "../../../src/shared/base64url"
+import { createTestServer } from "../../helpers/create-test-server"
+import { required } from "../../helpers/required"
+import { createAuthenticator, ORIGIN } from "../../helpers/webauthn"
+import { fakeAccessToken, fakeAuthServer } from "../helpers/fake-auth-server"
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+function memoryStorage(): SessionStorage {
+  const items = new Map<string, string>()
+
+  return {
+    getItem: async (key) => items.get(key) ?? null,
+    setItem: async (key, value) => {
+      items.set(key, value)
+    },
+    removeItem: async (key) => {
+      items.delete(key)
+    }
+  }
+}
+
+/** A native client against the real server. */
+async function nativeClient() {
+  const server = await createTestServer()
+  vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+    server.auth.handler(new Request(input as string, init))
+  )
+  const authenticator = await createAuthenticator()
+  const gets: WebauthnGetOptions[] = []
+  const creates: WebauthnCreateOptions[] = []
+  const webauthn: WebauthnAdapter = {
+    get: (options) => {
+      gets.push(options)
+      return authenticator.assertion(options.challenge)
+    },
+    create: (options) => {
+      creates.push(options)
+      return authenticator.registration()
+    }
+  }
+  const client = createAuthClient({
+    baseURL: ORIGIN,
+    sessionStorage: memoryStorage(),
+    webauthn
+  })
+  const lastCode = () => required(server.sentCodes.at(-1), "code").code
+  await client.sendSignInCode({ emailAddress: "ada@example.com" })
+  const { user } = await client.signInWithCode({ code: lastCode() })
+
+  return { server, client, user, authenticator, gets, creates, lastCode }
+}
+
+describe("passkeys against the real server, through a native adapter", () => {
+  it("registers, signs in, verifies identity and deletes", async () => {
+    const { server, client, user, authenticator, gets, creates, lastCode } =
+      await nativeClient()
+
+    await client.startPasskeyRegistration()
+    await client.sendIdentityCode()
+    await client.verifyIdentity({ code: lastCode() })
+    const suggestion = await client.setPasskeyWebauthnCredential({
+      userName: "ada@example.com",
+      relyingPartyName: "Example"
+    })
+    const passkey = await client.setPasskeyName({ passkeyName: "Phone" })
+
+    expect(suggestion).toEqual({ passkeyNameSuggestion: null })
+    expect(creates).toHaveLength(1)
+    expect(creates[0]).toMatchObject({
+      userId: user.id,
+      userName: "ada@example.com",
+      relyingPartyName: "Example",
+      excludeCredentialIds: []
+    })
+    expect(passkey).toMatchObject({
+      name: "Phone",
+      webauthnCredentialId: authenticator.webauthnCredentialId
+    })
+    expect(passkey.createdAt).toBeInstanceOf(Date)
+    expect(await client.listPasskeys()).toEqual([passkey])
+
+    await client.signOut()
+    expect(await client.getToken()).toBeNull()
+    const signedIn = await client.signInWithPasskey()
+
+    expect(signedIn.user.id).toBe(user.id)
+    expect(gets[0]?.allowCredentialIds).toBeUndefined()
+    expect(gets[0]?.mediation).toBeUndefined()
+    expect(server.db.sessions().at(-1)?.amr).toEqual(["pop"])
+    expect(await client.getToken()).toBe(signedIn.token)
+
+    await client.startPasskeyDeletion({ passkeyId: passkey.id })
+    const verified = await client.verifyIdentityWithPasskey()
+    await client.deletePasskey({ id: passkey.id })
+
+    expect(verified).toEqual({ verifyingAction: "passkey_deletion" })
+    expect(gets[1]?.allowCredentialIds).toEqual([
+      authenticator.webauthnCredentialId
+    ])
+    expect(await client.listPasskeys()).toEqual([])
+    expect(server.db.rows("verifications")).toEqual([])
+    await expect(client.signInWithPasskey()).rejects.toMatchObject({
+      code: "passkeyNotFound"
+    })
+  })
+
+  it("excludes the passkeys the user already has when creating one", async () => {
+    const { client, authenticator, creates, lastCode } = await nativeClient()
+    for (const passkeyName of ["First", "Second"]) {
+      await client.startPasskeyRegistration()
+      await client.sendIdentityCode()
+      await client.verifyIdentity({ code: lastCode() })
+      const set = client.setPasskeyWebauthnCredential({ userName: "ada" })
+      if (passkeyName === "First") {
+        await set
+        await client.setPasskeyName({ passkeyName })
+      } else {
+        await expect(set).rejects.toMatchObject({
+          code: "webauthnCredentialIdAlreadyUsed"
+        })
+        await client.cancelPasskeyRegistration()
+      }
+    }
+
+    expect(creates[1]?.excludeCredentialIds).toEqual([
+      authenticator.webauthnCredentialId
+    ])
+  })
+
+  it("cancels a sign-in attempt and a verified deletion", async () => {
+    const { server, client, lastCode } = await nativeClient()
+    await client.startPasskeySignIn()
+    expect(server.db.rows("verifications")).toHaveLength(1)
+
+    await client.cancelPasskeySignIn()
+
+    expect(server.db.rows("verifications")).toEqual([])
+    await expect(client.cancelPasskeySignIn()).rejects.toMatchObject({
+      code: "passkeySigninAttemptNotFound"
+    })
+
+    await client.startPasskeyRegistration()
+    await client.sendIdentityCode()
+    await client.verifyIdentity({ code: lastCode() })
+    await client.setPasskeyWebauthnCredential({ userName: "ada" })
+    const passkey = await client.setPasskeyName({ passkeyName: "Phone" })
+    await client.startPasskeyDeletion({ passkeyId: passkey.id })
+    await client.verifyIdentityWithPasskey()
+    await client.cancelPasskeyDeletion()
+
+    expect(server.db.rows("verifications")).toEqual([])
+    expect(await client.listPasskeys()).toHaveLength(1)
+  })
+
+  it("needs a started action, and a passkey, to verify identity", async () => {
+    const { client } = await nativeClient()
+
+    await expect(client.verifyIdentityWithPasskey()).rejects.toMatchObject({
+      code: "invalidCode"
+    })
+
+    await client.startUserDeletion()
+    const refused = client.verifyIdentityWithPasskey()
+    await expect(refused).rejects.toBeInstanceOf(AuthError)
+    await expect(refused).rejects.toMatchObject({ code: "passkeyNotFound" })
+  })
+})
+
+const buffer = (text: string) => new TextEncoder().encode(text).buffer
+
+/** A browser recording its `navigator.credentials` calls. */
+function browserCredentials() {
+  const get = vi.fn(async (_options: CredentialRequestOptions) => ({
+    rawId: buffer("credential"),
+    response: {
+      authenticatorData: buffer("authenticator data"),
+      clientDataJSON: buffer("{}"),
+      signature: buffer("signature")
+    }
+  }))
+  const create = vi.fn(async (_options: CredentialCreationOptions) => ({
+    response: { getAuthenticatorData: () => buffer("new credential") }
+  }))
+  vi.stubGlobal("navigator", { credentials: { get, create } })
+  vi.stubGlobal("PublicKeyCredential", {
+    isConditionalMediationAvailable: async () => true
+  })
+
+  return { get, create }
+}
+
+const encoded = (text: string) =>
+  bytesToBase64url(new TextEncoder().encode(text))
+const challenge = bytesToBase64url(Uint8Array.from([1, 2, 3, 4]))
+const user = { id: "user-1", emailAddress: "ada@example.com", type: "user" }
+const stored = {
+  id: "passkey-1",
+  webauthnCredentialId: encoded("old credential"),
+  webauthnAuthenticatorId: "AAAAAAAAAAAAAAAAAAAAAA",
+  name: "Laptop",
+  createdAt: "2026-01-02T03:04:05.000Z"
+}
+
+function signInStubs(server: ReturnType<typeof fakeAuthServer>) {
+  let attempts = 0
+  server.on("POST", "/api/auth/sign-in/passkey/start", () => ({
+    body: {
+      passkeySigninAttemptId: `attempt-${++attempts}`,
+      webauthnChallenge: challenge
+    }
+  }))
+  server.on("POST", "/api/auth/sign-in/passkey", {
+    body: { user },
+    token: fakeAccessToken()
+  })
+}
+
+describe("passkeys in a browser", () => {
+  it("asks for any passkey with user verification, and sends what it signed", async () => {
+    const server = fakeAuthServer()
+    signInStubs(server)
+    const { get } = browserCredentials()
+    const client = createAuthClient()
+
+    const result = await client.signInWithPasskey()
+
+    expect(result.user.id).toBe("user-1")
+    const [options] = required(get.mock.calls[0], "get call")
+    expect(options.publicKey).toEqual({
+      challenge: Uint8Array.from([1, 2, 3, 4]),
+      userVerification: "required",
+      timeout: 300_000
+    })
+    expect(options.mediation).toBeUndefined()
+    expect(options.signal).toBeInstanceOf(AbortSignal)
+    expect(server.requests.at(-1)?.body).toEqual({
+      passkeySigninAttemptId: "attempt-1",
+      webauthnCredentialId: encoded("credential"),
+      webauthnAuthenticatorData: encoded("authenticator data"),
+      webauthnClientDataJSON: encoded("{}"),
+      webauthnSignature: encoded("signature")
+    })
+    server.restore()
+  })
+
+  it("offers passkeys in autofill, without a timeout", async () => {
+    const server = fakeAuthServer()
+    signInStubs(server)
+    const { get } = browserCredentials()
+
+    await createAuthClient().signInWithPasskey({ mediation: "conditional" })
+
+    const [options] = required(get.mock.calls[0], "get call")
+    expect(options.mediation).toBe("conditional")
+    expect(options.publicKey).toEqual({
+      challenge: Uint8Array.from([1, 2, 3, 4]),
+      userVerification: "required"
+    })
+    server.restore()
+  })
+
+  it("refuses autofill where the browser has none", async () => {
+    const server = fakeAuthServer()
+    signInStubs(server)
+    const { get } = browserCredentials()
+    vi.stubGlobal("PublicKeyCredential", {
+      isConditionalMediationAvailable: async () => false
+    })
+
+    await expect(
+      createAuthClient().signInWithPasskey({ mediation: "conditional" })
+    ).rejects.toMatchObject({ name: "NotSupportedError" })
+    expect(get).not.toHaveBeenCalled()
+    server.restore()
+  })
+
+  it("reuses a started attempt, and replaces one 50 minutes old", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const server = fakeAuthServer()
+    signInStubs(server)
+    const { get } = browserCredentials()
+    get.mockRejectedValueOnce(new DOMException("Cancelled", "NotAllowedError"))
+    const client = createAuthClient()
+    const starts = () =>
+      server.requests.filter(
+        (request) => request.path === "/api/auth/sign-in/passkey/start"
+      ).length
+
+    await client.startPasskeySignIn()
+    await expect(client.signInWithPasskey()).rejects.toMatchObject({
+      name: "NotAllowedError"
+    })
+    expect(starts()).toBe(1)
+
+    vi.advanceTimersByTime(50 * 60 * 1000)
+    await client.signInWithPasskey()
+
+    expect(starts()).toBe(2)
+    expect(server.requests.at(-1)?.body).toMatchObject({
+      passkeySigninAttemptId: "attempt-2"
+    })
+    server.restore()
+  })
+
+  it("aborts a pending prompt when another starts, or on the caller's signal", async () => {
+    const server = fakeAuthServer()
+    signInStubs(server)
+    const { get } = browserCredentials()
+    const pending = (options: CredentialRequestOptions) =>
+      new Promise<never>((_, reject) => {
+        options.signal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError"))
+        )
+      })
+    get.mockImplementationOnce(pending)
+    get.mockImplementationOnce(pending)
+    const client = createAuthClient()
+    const controller = new AbortController()
+
+    const autofill = client.signInWithPasskey({ mediation: "conditional" })
+    const settled = autofill.catch((error: Error) => error.name)
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(1))
+    const withSignal = client.signInWithPasskey({ signal: controller.signal })
+    expect(await settled).toBe("AbortError")
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+    controller.abort()
+
+    await expect(withSignal).rejects.toMatchObject({ name: "AbortError" })
+    server.restore()
+  })
+
+  it("creates a discoverable, user-verified credential and sends its authenticator data", async () => {
+    const server = fakeAuthServer()
+    server.on("POST", "/api/auth/sign-in/code", {
+      body: { user },
+      token: fakeAccessToken()
+    })
+    server.on("GET", "/api/auth/user/passkeys", { body: [stored] })
+    server.on(
+      "POST",
+      "/api/auth/user/passkeys/register/set-passkey-webauthn-credential",
+      { body: { passkeyNameSuggestion: "Chrome on Mac" } }
+    )
+    const { create } = browserCredentials()
+    const client = createAuthClient()
+    await client.signInWithCode({ code: "123456" })
+
+    const suggestion = await client.setPasskeyWebauthnCredential({
+      userName: "ada@example.com"
+    })
+
+    expect(suggestion).toEqual({ passkeyNameSuggestion: "Chrome on Mac" })
+    const [options] = required(create.mock.calls[0], "create call")
+    const { hostname } = new URL(window.location.href)
+    expect(options.publicKey).toEqual({
+      challenge: new Uint8Array(0),
+      rp: { name: hostname, id: hostname },
+      user: {
+        id: new TextEncoder().encode("user-1"),
+        name: "ada@example.com",
+        displayName: "ada@example.com"
+      },
+      pubKeyCredParams: [
+        { type: "public-key", alg: -8 },
+        { type: "public-key", alg: -7 },
+        { type: "public-key", alg: -257 }
+      ],
+      excludeCredentials: [
+        {
+          id: base64urlToBytes(stored.webauthnCredentialId),
+          type: "public-key"
+        }
+      ],
+      authenticatorSelection: {
+        residentKey: "required",
+        requireResidentKey: true,
+        userVerification: "required"
+      },
+      attestation: "none",
+      extensions: {
+        credentialProtectionPolicy: "userVerificationRequired",
+        enforceCredentialProtectionPolicy: false
+      }
+    })
+    expect(server.requests.at(-1)?.body).toEqual({
+      webauthnAuthenticatorData: encoded("new credential")
+    })
+    server.restore()
+  })
+
+  it("verifies identity with one of the user's own passkeys", async () => {
+    const server = fakeAuthServer()
+    server.on("POST", "/api/auth/sign-in/code", {
+      body: { user },
+      token: fakeAccessToken()
+    })
+    server.on("POST", "/api/auth/user/delete/start", {
+      body: { passkeyVerificationChallenge: challenge }
+    })
+    server.on("GET", "/api/auth/user/passkeys", { body: [stored] })
+    server.on("POST", "/api/auth/user/verify/passkey", {
+      body: { verifyingAction: "account_deletion" }
+    })
+    const { get } = browserCredentials()
+    const client = createAuthClient()
+    await client.signInWithCode({ code: "123456" })
+    await client.startUserDeletion()
+
+    const result = await client.verifyIdentityWithPasskey()
+
+    expect(result).toEqual({ verifyingAction: "account_deletion" })
+    const [options] = required(get.mock.calls[0], "get call")
+    expect(options.publicKey).toEqual({
+      challenge: Uint8Array.from([1, 2, 3, 4]),
+      userVerification: "required",
+      timeout: 300_000,
+      allowCredentials: [
+        {
+          id: base64urlToBytes(stored.webauthnCredentialId),
+          type: "public-key"
+        }
+      ]
+    })
+    expect(server.requests.at(-1)?.body).toMatchObject({
+      webauthnCredentialId: encoded("credential")
+    })
+    await expect(client.verifyIdentityWithPasskey()).rejects.toMatchObject({
+      code: "invalidCode"
+    })
+    server.restore()
+  })
+
+  it("says what is missing where there is no navigator.credentials", async () => {
+    const server = fakeAuthServer()
+    signInStubs(server)
+    vi.stubGlobal("navigator", {})
+
+    await expect(createAuthClient().signInWithPasskey()).rejects.toThrow(
+      /pass `webauthn` to createAuthClient/
+    )
+    server.restore()
+  })
+})
