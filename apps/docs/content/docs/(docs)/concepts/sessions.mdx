@@ -10,6 +10,14 @@ extends it, but the row is written at most once an hour, or once per half of
 `session.ttl` when that is shorter. A session used at least that often never
 expires.
 
+Use means a token refresh, and the client refreshes when its access token is
+about to expire. So an access token never lasts past half of `session.ttl`,
+plus a minute, counted from when the session was last extended, even when
+`jwt.ttl` is longer. With `session.ttl: "30m"` a token lasts 16 minutes at
+most. A client that calls `getToken` or any signed-in method at least once in
+every half of `session.ttl`, less a minute, stays signed in. With the default
+`jwt.ttl`, this only shortens tokens when `session.ttl` is under four hours.
+
 For a fixed limit regardless of activity, turn sliding off:
 
 ```ts

@@ -92,10 +92,17 @@ export default {
 }
 ```
 
-```jsonc title="wrangler.jsonc"
-{
-  "triggers": { "crons": ["0 0 * * *"] }
-}
+```ts title="cloudflare.config.ts"
+import { defineConfig, triggers } from "cf/config"
+
+export default defineConfig({
+  worker: {
+    name: "my-worker",
+    compatibilityDate: "2026-12-01",
+    entrypoint: "./worker.ts",
+    triggers: [triggers.scheduled({ schedule: "0 0 * * *" })]
+  }
+})
 ```
 
 On Node, call it on a timer:

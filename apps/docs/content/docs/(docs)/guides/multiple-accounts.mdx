@@ -24,7 +24,9 @@ await authClient.switchUser({ userId: users[1].id })
 
 `listUsers` returns every user signed in to this browser. Compare against the
 current token's `sub` to mark the active one. `switchUser` replaces the token,
-so refetch anything keyed by the user afterwards.
+so refetch anything keyed by the user afterwards. A switch writes only the
+[hint cookie](/docs/concepts#the-hint-cookie); refresh cookies are written at
+sign-in alone.
 
 ## Adding an account
 
@@ -45,6 +47,9 @@ await authClient.signOut() // everyone in this browser
 Each user has their own refresh cookie. It is named
 `__Host-auth-ts.refresh.<userId>` when cookies are `Secure` and `cookie.path` is
 `/`, and `auth-ts.refresh.<userId>` otherwise.
+
+When the active user's session ends somewhere else, the next token refresh
+answers with another user still signed in to this browser.
 
 ## Native apps
 

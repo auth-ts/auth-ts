@@ -83,10 +83,18 @@ Signing in again as a user the app already holds replaces that user's session
 and leaves the other accounts alone. For the active user, the server ends the
 old session in the same request. For a parked user, the SDK revokes the old
 session after it stores the new credential. If that fails, the SDK keeps the
-old credential and retries at the next sign-in or sign-out.
+old credential and retries at the next sign-in or sign-out. A client instance
+that shares the storage and still holds the old session's token picks up the
+new credential on its next call and sends the request as usual.
 
 Sign-out revokes the session on the server before removing its stored credential.
-A network failure retains credentials so revocation can be retried. Global
+It also retries every replaced session still waiting to be revoked. When any
+session it was asked to end can't be reached, `signOut` first ends the rest
+and removes their credentials, then rejects with the failure:
+`AuthNetworkError` for a dropped connection, `AuthError` for a refusal. The
+credentials it couldn't revoke are kept, and the next `signOut` retries them.
+`signOut({ userId })` rejects only for that user's sessions; a replaced
+session of another user stays queued. Global
 sign-out revokes the selected accounts on all devices. Already-issued JWTs remain
 valid until expiry where an API verifies only their signature and expiration.
 

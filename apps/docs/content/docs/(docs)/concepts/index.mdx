@@ -27,19 +27,37 @@ require an access JWT; the native transport ignores cookies.
 
 ## The hint cookie
 
-Beside the refresh cookie, auth.ts sets `auth-ts.hint` to the active user ID, which
-scripts can read. When no session is left, auth.ts deletes the hint, or sets it
-to `out` when `cookie.hintDomain` is set. A signed-out visitor makes no request
-at all: the client sees `out` or no hint and answers `null` without asking the
-server. Only a client on a different origin from the auth server asks when the
-hint is missing. The hint carries no credential.
+Beside the refresh cookie, auth.ts sets `auth-ts.hint`, which scripts can
+read. Its value is the active user ID, a dot and a random stamp:
+`<userId>.<stamp>`. The stamp is new every time the hint is written, and the
+user ID is everything before the last dot. Signing out deletes the hint, or
+sets it to `out` when `cookie.hintDomain` is set. A signed-out visitor makes
+no request at all: the client sees `out` or no hint and answers `null` without
+asking the server. Only a client on a different origin from the auth server
+asks when the hint is missing. It asks once per page load and answers `null`
+after that, until it signs someone in or a hint appears. Without
+`cookie.hintDomain` that client never sees a hint, so a sign-in made in
+another tab shows after a reload. The hint carries no credential.
 
-Only signing in, switching users and signing out write the hint. A token
-refresh renews that user's refresh cookie and leaves the hint alone, so a
-refresh that answers late can't change the active user. The hint lasts 400
-days from the last of those, or `session.ttl` when that is longer. Once it
-lapses, a same-origin client answers `null` until the next sign-in. A hint
-that outlives its session costs one request, which clears it.
+Only signing in, switching users and signing out write cookies. Signing in
+writes the refresh cookie and the hint. Switching users writes only the hint.
+Signing out clears the refresh cookie and moves the hint to a user who is
+still signed in, if the hint named the one who left. Each cookie lasts 400
+days from when it was written, or `session.ttl` when that is longer. A token
+refresh sets no cookie, so one that answers late can't undo a newer sign-in or
+change the active user. Once the cookies lapse, the browser is signed out
+until the next sign-in.
+
+A refresh that finds no session sets no cookie either, with or without
+`cookie.hintDomain`. The client deletes the hint itself, and only when it is
+still the exact value it asked about. A hint that outlives its session costs
+one request, and a sign-in that landed in between keeps its hint, even for the
+same user. The ended session's refresh cookie stays until the next sign-in or
+sign-out.
+
+A client can't delete a hint set with `cookie.hintDomain`. It asks about that
+hint once per page load and answers `null` after that, until a sign-in, switch
+or sign-out writes a new one.
 
 ## Where tokens are kept
 

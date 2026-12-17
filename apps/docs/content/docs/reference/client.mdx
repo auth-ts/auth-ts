@@ -155,10 +155,19 @@ try {
 A dropped connection throws `AuthNetworkError` instead. The full list of codes
 is on [Errors](/docs/reference/errors).
 
-When the server refuses a request's token, the client refreshes it and resends
-the request once. If the new token belongs to a different user, because another
-tab switched users or signed this one out, the client doesn't resend. It throws
-`userMismatch`, and nothing was changed for either user.
+Every signed-in method acts for the user whose token the client holds. If that
+token has to be refreshed first and the new one belongs to a different user,
+because another tab signed in, switched users or signed this one out, the
+client doesn't send the request. It throws `userMismatch`, and nothing was
+changed or read for either user. The same applies when the server refuses a
+request's token: the client refreshes it and resends the request once, unless
+the user changed. The same user under a newer session is not a change, so the
+request is sent.
+
+After `userMismatch` the client holds the new user's token, so the next call
+acts for them. `getToken` never throws it: it reports who is signed in now. A
+client that holds no token yet has no user to compare with, and neither does
+the first call after `switchUser` or a sign-in through this client.
 
 With TanStack Query, register the type once and every `error` has `code`:
 
