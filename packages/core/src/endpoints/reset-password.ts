@@ -283,7 +283,7 @@ export const verifyPasswordReset = defineEndpoint({
 export const setPasswordResetNewPasswordDocs: EndpointDocs<SetPasswordResetNewPasswordInput> =
   {
     description:
-      "Sets the account's password and signs in. A refused password leaves the reset open. Other sessions stay signed in.",
+      "Sets the account's password and signs in. A refused password leaves the reset open. Other sessions stay signed in. The account's other resets end.",
     tag: "Sign in",
     auth: "none",
     body: {
@@ -358,6 +358,13 @@ export const setPasswordResetNewPassword = defineEndpoint({
       values: { ...password, updatedAt: new Date() }
     })
     if (!updated) throw new AuthApiError("conflict")
+    await internals.db.delete({
+      table: "verifications",
+      where: {
+        userId: { eq: user.id },
+        verifyingAction: { eq: "password_reset" }
+      }
+    })
     if (active?.user.type === "guest") {
       await mergeGuestInto(internals, active.user, updated)
     }

@@ -31,6 +31,7 @@ import {
   cancelUserDeletion,
   deletePasskey,
   deleteUser,
+  hasPassword,
   listPasskeys,
   revokeIdentityCode,
   revokeSession,
@@ -204,6 +205,8 @@ export interface AuthClient<Password extends boolean = false> {
   cancelPasskeyDeletion: () => Promise<void>
   /** Deletes the passkey, once verified. */
   deletePasskey: (input: DeletePasskeyInput) => Promise<void>
+  /** Whether the account has a password. */
+  hasPassword: () => Promise<boolean>
   /** Starts changing the password. Needs `password`. */
   startPasswordUpdate: () => Promise<void>
   /** Cancels a verified password update. */
@@ -308,6 +311,7 @@ export function createAuthClient(
     startPasskeyDeletion: (input) => startPasskeyDeletion(internals, input),
     cancelPasskeyDeletion: () => cancelPasskeyDeletion(internals),
     deletePasskey: (input) => deletePasskey(internals, input),
+    hasPassword: () => hasPassword(internals),
     startPasswordUpdate: () => startPasswordUpdate(internals),
     cancelPasswordUpdate: () => cancelPasswordUpdate(internals),
     setPasswordUpdateNewPassword: (input) =>

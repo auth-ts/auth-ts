@@ -105,7 +105,7 @@ export const cancelPasswordUpdate = defineEndpoint({
 export const setPasswordUpdateNewPasswordDocs: EndpointDocs<SetPasswordUpdateNewPasswordInput> =
   {
     description:
-      "Sets the password, once the update's identity is verified. A refused password leaves the update open. Every session stays signed in.",
+      "Sets the password, once the update's identity is verified. A refused password leaves the update open. Every session stays signed in. The account's password resets end.",
     tag: "User",
     auth: "bearer",
     body: {
@@ -160,6 +160,13 @@ export const setPasswordUpdateNewPassword = defineEndpoint({
       values: { ...password, updatedAt: new Date() }
     })
     if (!updated) throw new AuthApiError("conflict")
+    await internals.db.delete({
+      table: "verifications",
+      where: {
+        userId: { eq: user.id },
+        verifyingAction: { eq: "password_reset" }
+      }
+    })
     internals.log.info("passwordUpdateCompleted", {
       authSessionId: caller.sessionId,
       userId: user.id,

@@ -134,10 +134,13 @@ it is entered correctly.
 `userNotFound` too.
 
 A known address still signs in by emailed code, and an account with no password
-gets its first one by a reset. `verifyIdentityWithPassword()` passes any
-identity check, as a code or a passkey does. A reset or an update leaves the
-account's other sessions signed in. `email.sendPasswordUpdatedNotification`
-tells the account when its password changes.
+gets its first one by a reset, or by an update verified by code or passkey.
+`hasPassword()` says whether the signed-in account has one.
+`verifyIdentityWithPassword()` passes any identity check, as a code or a passkey
+does. A reset or an update leaves the account's other sessions signed in, and
+ends the account's other resets. So does an email address change.
+`email.sendPasswordUpdatedNotification` tells the account when its password
+changes.
 
 Check your own four functions against the contract — point it at the database
 you actually use, since each check cleans up after itself:

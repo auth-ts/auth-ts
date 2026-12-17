@@ -60,6 +60,7 @@ import {
   startPasskeyDeletion,
   startPasskeyRegistration
 } from "../endpoints/user/passkeys"
+import { hasPassword } from "../endpoints/user/password"
 import {
   cancelPasswordUpdate,
   setPasswordUpdateNewPassword,
@@ -133,6 +134,7 @@ export const endpointRegistry = {
   startPasskeyDeletion,
   cancelPasskeyDeletion,
   deletePasskey,
+  hasPassword,
   startPasswordUpdate,
   cancelPasswordUpdate,
   setPasswordUpdateNewPassword,

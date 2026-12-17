@@ -267,8 +267,7 @@ async function verifyUpdate(
         table: "verifications",
         where: {
           userId: { eq: user.id },
-          verifyingAction: { eq: "password_reset" },
-          identityVerified: { eq: false }
+          verifyingAction: { eq: "password_reset" }
         }
       })
     }

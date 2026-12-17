@@ -1132,7 +1132,7 @@ describe("password reset", () => {
     expect(refreshed.status).toBe(200)
   })
 
-  it("is dropped, while unverified, when the email address changes", async () => {
+  it("is dropped, before its code is verified, when the email address changes", async () => {
     const server = await passwords()
     const { token } = await signUp(server)
     await post(server, "/reset-password/start", { emailAddress: EMAIL })
@@ -1277,6 +1277,128 @@ describe("password update", () => {
       const response = await post(server, `/user/update-password/${path}`)
       expect(response.status, path).toBe(401)
     }
+  })
+})
+
+describe("whether the account has a password", () => {
+  const hasPassword = async (server: TestServer, token?: string) => {
+    const response = await server.auth.handler(
+      request("GET", "/api/auth/user/password", token ? { token } : {})
+    )
+
+    return [response.status, await response.json()] as const
+  }
+
+  it("says yes for an account with one, and nothing else", async () => {
+    const server = await passwords()
+    const { token } = await signUp(server)
+
+    expect(await hasPassword(server, token)).toEqual([
+      200,
+      { hasPassword: true }
+    ])
+  })
+
+  it("says no for an account without one, then yes once it is set", async () => {
+    const server = await passwords()
+    await insertUser(server.db, { emailAddress: EMAIL })
+    const { token } = await signInWithCode(server)
+    expect(await hasPassword(server, token)).toEqual([
+      200,
+      { hasPassword: false }
+    ])
+    expect((await signIn(server)).status).toBe(401)
+
+    await startVerifiedAction(server, token, "/user/update-password/start")
+    const set = await post(
+      server,
+      "/user/update-password/set-new-password",
+      { newPassword: PASSWORD },
+      { token }
+    )
+    expect(set.status).toBe(204)
+
+    expect(await hasPassword(server, token)).toEqual([
+      200,
+      { hasPassword: true }
+    ])
+  })
+
+  it("says yes once a reset set the first one", async () => {
+    const server = await passwords()
+    await insertUser(server.db, { emailAddress: EMAIL })
+    await verifyReset(server)
+    const response = await post(server, "/reset-password/set-new-password", {
+      newPassword: PASSWORD
+    })
+    const { token } = (await response.json()) as { token: string }
+
+    expect(await hasPassword(server, token)).toEqual([
+      200,
+      { hasPassword: true }
+    ])
+  })
+
+  it("says no for a guest", async () => {
+    const server = await passwords({ guest: true })
+    const response = await post(server, "/sign-in/guest")
+    const { token } = (await response.json()) as { token: string }
+
+    expect(await hasPassword(server, token)).toEqual([
+      200,
+      { hasPassword: false }
+    ])
+  })
+
+  it("answers only its own user, by the access token", async () => {
+    const server = await passwords()
+    await signUp(server)
+    await insertUser(server.db, { emailAddress: "grace@example.com" })
+    const grace = await signInWithCode(server, "grace@example.com")
+
+    expect(await hasPassword(server, grace.token)).toEqual([
+      200,
+      { hasPassword: false }
+    ])
+    expect((await hasPassword(server))[0]).toBe(401)
+    expect(
+      (
+        await server.auth.handler(
+          request("GET", "/api/auth/user/password", {
+            cookies: {
+              [`__Host-auth-ts.refresh.${grace.user.id}`]: grace.refreshToken
+            }
+          })
+        )
+      ).status
+    ).toBe(401)
+  })
+
+  it("is gone once passwords are turned off", async () => {
+    const server = await passwords()
+    const { token } = await signUp(server)
+    const off = await createTestServer({ database: server.db })
+
+    expect((await hasPassword(off, token))[0]).toBe(404)
+    expect(stored(server).passwordHash).toBeTruthy()
+  })
+
+  it("keeps the user object free of it", async () => {
+    const server = await passwords()
+    const { token, user, refreshToken } = await signUp(server)
+    const refreshed = await post(
+      server,
+      "/token",
+      {},
+      { cookies: { [`__Host-auth-ts.refresh.${user.id}`]: refreshToken } }
+    )
+    const body = (await refreshed.json()) as { user: AuthUser; token: string }
+
+    expect(Object.keys(body.user).join()).not.toMatch(/password/i)
+    expect(Object.keys(user).join()).not.toMatch(/password/i)
+    expect(atob(required(token.split(".")[1], "claims"))).not.toMatch(
+      /password/i
+    )
   })
 })
 
@@ -1543,6 +1665,10 @@ describe("with passwords off", () => {
       })
       expect(response.status, path).toBe(404)
     }
+    const read = await server.auth.handler(
+      request("GET", "/api/auth/user/password")
+    )
+    expect(read.status).toBe(404)
 
     const document = await server.auth.handler(
       request("GET", "/api/auth/openapi.json")
@@ -1577,7 +1703,8 @@ describe("with passwords off", () => {
         "/user/update-password/start",
         "/user/update-password/cancel",
         "/user/update-password/set-new-password",
-        "/user/verify/password"
+        "/user/verify/password",
+        "/user/password"
       ])
     )
   })
@@ -1877,6 +2004,51 @@ describe("password flows that race, cross or go stale", () => {
     expect(changed.status).toBe(200)
   }
 
+  async function startBearerReset(
+    server: TestServer,
+    verify: boolean,
+    emailAddress = EMAIL
+  ) {
+    const started = await post(
+      server,
+      "/reset-password/start",
+      { emailAddress },
+      { headers: BEARER }
+    )
+    const { passwordResetSessionToken } = (await started.json()) as {
+      passwordResetSessionToken: string
+    }
+    if (verify) {
+      const verified = await post(
+        server,
+        "/reset-password/verify",
+        { code: lastCode(server), passwordResetSessionToken },
+        { headers: BEARER }
+      )
+      expect(verified.status).toBe(204)
+    }
+
+    return {
+      id: required(passwordResetSessionToken.split(".")[0], "reset id"),
+      passwordResetSessionToken
+    }
+  }
+
+  const setResetPassword = (
+    server: TestServer,
+    reset: { passwordResetSessionToken: string },
+    newPassword = NEW_PASSWORD
+  ) =>
+    post(
+      server,
+      "/reset-password/set-new-password",
+      {
+        newPassword,
+        passwordResetSessionToken: reset.passwordResetSessionToken
+      },
+      { headers: BEARER }
+    )
+
   it("creates one account from a double-submitted sign-up", async () => {
     const server = await passwords()
     await verifySignup(server)
@@ -2011,32 +2183,107 @@ describe("password flows that race, cross or go stale", () => {
     expect(server.db.rows("verifications")).toHaveLength(3)
 
     expect((await steps.update(update)).status).toBe(204)
-    expect((await steps.reset(reset)).status).toBe(200)
+    expect(await errorOf(await steps.reset(reset))).toEqual([
+      401,
+      "invalidCode"
+    ])
     expect((await steps.signup(signup)).status).toBe(200)
   })
 
-  it("completes a verified reset after the account's address changed", async () => {
+  it("refuses a verified reset after the account's address changed", async () => {
     const server = await passwords()
-    const { token, user } = await signUp(server)
+    const { token } = await signUp(server)
     await verifyReset(server)
     await changeEmailAddress(server, token)
 
-    const response = await post(server, "/reset-password/set-new-password", {
-      newPassword: NEW_PASSWORD
-    })
+    expect(
+      await errorOf(
+        await post(server, "/reset-password/set-new-password", {
+          newPassword: NEW_PASSWORD
+        })
+      )
+    ).toEqual([401, "invalidCode"])
 
-    expect(response.status).toBe(200)
-    expect(((await response.json()) as { user: AuthUser }).user).toMatchObject({
-      id: user.id,
-      emailAddress: NEW_EMAIL
-    })
-    await vi.waitFor(() =>
-      expect(server.sentPasswordUpdates).toMatchObject([
-        { emailAddress: NEW_EMAIL }
-      ])
+    expect(server.db.rows("verifications")).toHaveLength(0)
+    expect(server.sentPasswordUpdates).toHaveLength(0)
+    expect((await signIn(server, NEW_PASSWORD, NEW_EMAIL)).status).toBe(401)
+    expect((await signIn(server, PASSWORD, NEW_EMAIL)).status).toBe(200)
+  })
+
+  it("ends the account's other resets when a reset completes", async () => {
+    const server = await passwords()
+    await signUp(server)
+    await signUp(server, "grace@example.com")
+    const verified = await startBearerReset(server, true)
+    const unverified = await startBearerReset(server, false)
+    const completing = await startBearerReset(server, true)
+    const other = await startBearerReset(server, true, "grace@example.com")
+
+    expect((await setResetPassword(server, completing)).status).toBe(200)
+
+    expect(server.db.rows("verifications")).toMatchObject([{ id: other.id }])
+    for (const reset of [verified, unverified]) {
+      expect(
+        await errorOf(
+          await setResetPassword(server, reset, "battery staple correct")
+        )
+      ).toEqual([401, "invalidCode"])
+    }
+    expect((await signIn(server, NEW_PASSWORD)).status).toBe(200)
+    expect((await setResetPassword(server, other)).status).toBe(200)
+  })
+
+  it("ends the account's resets when a password update completes", async () => {
+    const server = await passwords()
+    const { token } = await signUp(server)
+    await signUp(server, "grace@example.com")
+    const verified = await startBearerReset(server, true)
+    const unverified = await startBearerReset(server, false)
+    const other = await startBearerReset(server, true, "grace@example.com")
+    await verifyWithPassword(server, token, "/user/update-password/start")
+
+    const updated = await post(
+      server,
+      "/user/update-password/set-new-password",
+      { newPassword: NEW_PASSWORD },
+      { token }
     )
-    expect((await signIn(server, NEW_PASSWORD, NEW_EMAIL)).status).toBe(200)
-    expect((await signIn(server, PASSWORD, NEW_EMAIL)).status).toBe(401)
+    expect(updated.status).toBe(204)
+
+    expect(server.db.rows("verifications")).toMatchObject([{ id: other.id }])
+    for (const reset of [verified, unverified]) {
+      expect(
+        await errorOf(
+          await setResetPassword(server, reset, "battery staple correct")
+        )
+      ).toEqual([401, "invalidCode"])
+    }
+    expect((await signIn(server, NEW_PASSWORD)).status).toBe(200)
+  })
+
+  it("keeps the account's resets when a password is refused or its write fails", async () => {
+    const { database, state } = failing("users")
+    const server = await passwords({ database })
+    const { token } = await signUp(server)
+    const kept = await startBearerReset(server, true)
+    const failed = await startBearerReset(server, true)
+    await verifyWithPassword(server, token, "/user/update-password/start")
+
+    expect(
+      await errorOf(
+        await post(
+          server,
+          "/user/update-password/set-new-password",
+          { newPassword: "short" },
+          { token }
+        )
+      )
+    ).toEqual([400, "invalidPassword"])
+    state.down = true
+    expect((await setResetPassword(server, failed)).status).toBe(500)
+    state.down = false
+
+    expect((await setResetPassword(server, kept)).status).toBe(200)
   })
 
   it("starts no reset for an address that changes meanwhile", async () => {
