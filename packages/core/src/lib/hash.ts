@@ -20,7 +20,6 @@ const SCRYPT = { N: 2 ** 12, r: 8, p: 1 }
 const cpus =
   globalThis.navigator?.hardwareConcurrency ?? Number.POSITIVE_INFINITY
 let hashing = 0
-const queued: (() => void)[] = []
 
 /** A random 32-byte salt. */
 export function generateHashingSalt() {
@@ -35,8 +34,11 @@ export async function hashCode(
   // Lazy, so Web Crypto-only runtimes still load
   const { scrypt } = await import("node:crypto")
 
-  if (hashing < cpus) hashing++
-  else await new Promise<void>((resolve) => queued.push(resolve))
+  // Workers hangs on another request's promise
+  while (hashing >= cpus) {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+  hashing++
 
   try {
     return await new Promise((resolve, reject) => {
@@ -49,10 +51,7 @@ export async function hashCode(
       )
     })
   } finally {
-    // A finished hash hands its slot on
-    const next = queued.shift()
-    if (next) next()
-    else hashing--
+    hashing--
   }
 }
 
