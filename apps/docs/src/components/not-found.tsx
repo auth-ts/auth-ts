@@ -12,7 +12,7 @@ import { SiteHeader } from "~/components/site-header"
 export function NotFound() {
   return (
     <HomeLayout
-      nav={{ component: <SiteHeader /> }}
+      slots={{ header: SiteHeader }}
       className="[--fd-layout-width:97rem]"
     >
       <DefaultNotFound />

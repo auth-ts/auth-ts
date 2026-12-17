@@ -2,7 +2,7 @@ import type { Folder, Node } from "fumadocs-core/page-tree"
 import { loader } from "fumadocs-core/source"
 import { icons } from "lucide-react"
 import { createElement } from "react"
-import { docs } from "../../.source/server"
+import { docs } from "./collections"
 import { openapi, routeSegments, tagOrder, tagSlug } from "./openapi"
 
 const BASE_DIR = "reference/http-api"
@@ -103,6 +103,46 @@ export const source = loader({
     }
   }
 })
+
+type OpenAPIPageProps = ReturnType<
+  Extract<
+    (typeof source)["$inferPage"],
+    { type: "openapi" }
+  >["data"]["getOpenAPIPageProps"]
+>
+
+const documents: Record<string, OpenAPIPageProps["payload"]> = {}
+
+const pages = Object.fromEntries(
+  source.getPages().map((page) => {
+    const shared = {
+      title: page.data.title,
+      description: page.data.description
+    }
+
+    if (page.type !== "openapi") {
+      return [
+        page.slugs.join("/"),
+        { ...shared, type: "docs" as const, path: page.path, url: page.url }
+      ]
+    }
+
+    const { payload, ...props } = page.data.getOpenAPIPageProps()
+    const document = page.data.getSchema().id
+    documents[document] = payload
+
+    return [
+      page.slugs.join("/"),
+      { ...shared, type: "openapi" as const, document, props }
+    ]
+  })
+)
+
+export const pageIndex = {
+  pageTree: await source.serializePageTree(source.pageTree),
+  documents,
+  pages
+}
 
 /**
  * One page rendered as the Markdown an LLM should read.

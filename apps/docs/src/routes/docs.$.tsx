@@ -1,5 +1,5 @@
 import { createFileRoute, notFound } from "@tanstack/react-router"
-import { createServerFn } from "@tanstack/react-start"
+import { createIsomorphicFn } from "@tanstack/react-start"
 import { useFumadocsLoader } from "fumadocs-core/source/client"
 import { DocsLayout as NotebookLayout } from "fumadocs-ui/layouts/notebook"
 // The notebook layout ships its own page module; the generic `fumadocs-ui/page`
@@ -13,24 +13,48 @@ import {
   ViewOptionsPopover
 } from "fumadocs-ui/layouts/notebook/page"
 import { Header } from "fumadocs-ui/layouts/notebook/slots/header"
-import type { ComponentProps } from "react"
+import { type ComponentProps, use } from "react"
 import { OpenAPIPage } from "~/components/api-page"
 import { SectionTabs } from "~/components/section-tabs"
 import { HeaderActions } from "~/components/site-header"
+import { docsClient } from "~/lib/collections"
 import { navTitle, REPO_URL } from "~/lib/layout.shared"
-import { source } from "~/lib/source"
+import { pageIndex } from "~/lib/source"
 import { getMDXComponents } from "~/mdx-components"
-import browserCollections from "../../.source/browser"
+
+let pageIndexRequest: Promise<typeof pageIndex> | undefined
+
+const loadPageIndex = createIsomorphicFn()
+  .server(() => pageIndex)
+  .client(() => {
+    pageIndexRequest ??= fetch("/api/pages.json").then((response) =>
+      response.json()
+    )
+    pageIndexRequest.catch(() => {
+      pageIndexRequest = undefined
+    })
+
+    return pageIndexRequest
+  })
 
 export const Route = createFileRoute("/docs/$")({
   component: DocumentationPage,
   loader: async ({ params }) => {
-    const data = await loadPage({
-      data: params._splat?.split("/").filter(Boolean) ?? []
-    })
-    if (data.type === "docs") await clientLoader.preload(data.path)
+    const { pageTree, documents, pages } = await loadPageIndex()
+    const slugs = params._splat?.split("/").filter(Boolean) ?? []
+    const page = pages[slugs.join("/")]
+    if (!page) throw notFound()
 
-    return data
+    if (page.type === "docs") {
+      await docsClient.getPage(page.path)?.preload()
+
+      return { ...page, pageTree }
+    }
+
+    const payload = documents[page.document]
+    if (!payload) throw notFound()
+
+    return { ...page, pageTree, props: { ...page.props, payload } }
   },
   head: ({ loaderData }) => ({
     meta: loaderData
@@ -42,72 +66,40 @@ export const Route = createFileRoute("/docs/$")({
   })
 })
 
-// The tree is serialized rather than read in the component: it carries React
-// nodes for icons, and `lib/source` now reaches the filesystem to build the API
-// pages, so it cannot be imported into the browser bundle at all.
-const loadPage = createServerFn({ method: "GET" })
-  .validator((slugs: string[]) => slugs)
-  .handler(async ({ data: slugs }) => {
-    const page = source.getPage(slugs)
-    if (!page) throw notFound()
-
-    const pageTree = await source.serializePageTree(source.pageTree)
-    const shared = {
-      title: page.data.title,
-      description: page.data.description,
-      pageTree
-    }
-
-    if (page.type === "openapi") {
-      return {
-        ...shared,
-        type: "openapi" as const,
-        props: page.data.getOpenAPIPageProps()
-      }
-    }
-
-    // Title and description travel with the path so the document head can be
-    // rendered before the MDX chunk has loaded.
-    return { ...shared, type: "docs" as const, path: page.path, url: page.url }
-  })
-
 interface PageSource {
   path: string
   url: string
+  title?: string
+  description?: string
 }
 
-const clientLoader = browserCollections.docs.createClientLoader({
-  component({ frontmatter, toc, default: MDX }, { path, url }: PageSource) {
-    const markdownUrl = `/llms.mdx${url}.md`
+function MDXContent({ path, url, title, description }: PageSource) {
+  const page = docsClient.getPage(path)
+  if (!page) throw new Error(`No content for ${path}`)
 
-    return (
-      <DocsPage
-        toc={toc}
-        tableOfContent={{ style: "clerk", container: { className: "pt-6" } }}
-        className="md:pt-6 xl:pt-6"
-      >
-        <DocsTitle>{frontmatter.title}</DocsTitle>
-        <DocsDescription>{frontmatter.description}</DocsDescription>
-        <div className="border-fd-border -mt-2 flex items-center gap-2 border-b pb-6">
-          <MarkdownCopyButton markdownUrl={markdownUrl} />
-          <ViewOptionsPopover
-            markdownUrl={markdownUrl}
-            githubUrl={`${REPO_URL}/blob/main/apps/docs/content/docs/${path}`}
-          />
-        </div>
-        <DocsBody>
-          <MDX components={getMDXComponents()} />
-        </DocsBody>
-      </DocsPage>
-    )
-  }
-})
+  const { body: MDX, toc } = use(page.load())
+  const markdownUrl = `/llms.mdx${url}.md`
 
-// Two components rather than a branch inside one: `useContent` is a hook, and a
-// reader moving between an API page and a prose page would otherwise change how
-// many hooks render.
-function MDXContent(page: PageSource) {
-  return clientLoader.useContent(page.path, page)
+  return (
+    <DocsPage
+      toc={toc}
+      tableOfContent={{ style: "clerk", container: { className: "pt-6" } }}
+      className="md:pt-6 xl:pt-6"
+    >
+      <DocsTitle>{title}</DocsTitle>
+      <DocsDescription>{description}</DocsDescription>
+      <div className="border-fd-border -mt-2 flex items-center gap-2 border-b pb-6">
+        <MarkdownCopyButton markdownUrl={markdownUrl} />
+        <ViewOptionsPopover
+          markdownUrl={markdownUrl}
+          githubUrl={`${REPO_URL}/blob/main/apps/docs/content/docs/${path}`}
+        />
+      </div>
+      <DocsBody>
+        <MDX components={getMDXComponents()} />
+      </DocsBody>
+    </DocsPage>
+  )
 }
 
 // Full width; contained so gutters don't squeeze the page.
@@ -143,7 +135,7 @@ function DocumentationPage() {
       sidebar={{
         banner: SidebarBanner,
         collapsible: false,
-        className: "md:[&_[data-radix-scroll-area-viewport]]:pt-6"
+        className: "md:[&_[data-id$='-viewport']]:pt-6"
       }}
       tabs={false}
       slots={{ header: FullWidthHeader, themeSwitch: HeaderActions }}
@@ -158,7 +150,12 @@ function DocumentationPage() {
           </DocsBody>
         </DocsPage>
       ) : (
-        <MDXContent path={data.path} url={data.url} />
+        <MDXContent
+          path={data.path}
+          url={data.url}
+          title={data.title}
+          description={data.description}
+        />
       )}
     </NotebookLayout>
   )

@@ -34,6 +34,7 @@ export function getRouter() {
     defaultPreload: "intent",
     scrollRestoration: true,
     ssr: { nonce: getGlobalStartContext()?.nonce },
+    // biome-ignore lint/correctness/noComponentHookFactories: one router per call
     Wrap: ({ children }) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     )

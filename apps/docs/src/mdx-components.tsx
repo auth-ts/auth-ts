@@ -10,6 +10,14 @@ import type { ComponentProps, ComponentType } from "react"
 /** The components every MDX page can use. */
 export type MDXComponents = Record<string, ComponentType<never>>
 
+// Row ids rewrite the hash, which scrolls.
+function TypeTableWithoutId({
+  id: _,
+  ...props
+}: ComponentProps<typeof TypeTable>) {
+  return <TypeTable {...props} />
+}
+
 /**
  * The component set available to every MDX page.
  *
@@ -30,10 +38,7 @@ export function getMDXComponents(components?: MDXComponents) {
     Steps,
     Tab,
     Tabs,
-    // Row ids rewrite the hash, which scrolls.
-    TypeTable: ({ id: _, ...props }: ComponentProps<typeof TypeTable>) => (
-      <TypeTable {...props} />
-    ),
+    TypeTable: TypeTableWithoutId,
     ...components
   }
 }

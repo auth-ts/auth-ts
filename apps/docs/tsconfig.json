@@ -10,5 +10,11 @@
     },
     "declaration": false
   },
-  "include": ["src", "vite.config.ts", "source.config.ts"]
+  "include": [
+    "src",
+    "vite.config.ts",
+    "source.config.ts",
+    "cloudflare.config.ts",
+    ".cloudflare/types"
+  ]
 }

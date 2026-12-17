@@ -17,10 +17,10 @@ Free forever. No limits, no service, no company. Built on
 
 ## Packages
 
-| package | |
-| --- | --- |
+| package                          |                                                                                        |
+| -------------------------------- | -------------------------------------------------------------------------------------- |
 | [`@auth-ts/core`](packages/core) | The server, plus the browser client at `@auth-ts/core/client`. Depends only on `jose`. |
-| [`@auth-ts/cli`](packages/cli) | `npx @auth-ts/cli keygen` generates your signing key, `AUTH_SECRET` and `jwks.json`. |
+| [`@auth-ts/cli`](packages/cli)   | `npx @auth-ts/cli keygen` generates your signing key, `AUTH_SECRET` and `jwks.json`.   |
 
 ## Quickstart
 
@@ -46,7 +46,10 @@ export const auth = createAuth({
   database: authDatabase,
   email: {
     sendCode: async ({ emailAddress, code }) => {
-      await yourEmailProvider.send({ to: emailAddress, text: `Your code is ${code}` })
+      await yourEmailProvider.send({
+        to: emailAddress,
+        text: `Your code is ${code}`
+      })
     }
   }
 })

@@ -101,9 +101,9 @@ long-lived npm token once the first release is out.
 
 ### Deploy the docs
 
-- [ ] Create the **Cloudflare Pages** project. Build `pnpm nx run docs:build`,
-      output `dist/client`, root `apps/docs`. Nx builds `@auth-ts/core` first,
-      which the docs' Twoslash blocks compile against.
+- [ ] Deploy the docs **Cloudflare Worker**. Build `pnpm nx run docs:build`,
+      then run `cf deploy --prebuilt` in `apps/docs`. Nx builds `@auth-ts/core`
+      first, which the docs' Twoslash blocks compile against.
 - [ ] Point `authts.dev` at it.
 - [ ] **Configure the `authts.com → authts.dev` redirect in Cloudflare itself**,
       as a Redirect Rule (Rules → Redirect Rules) on the `authts.com` zone,
@@ -154,7 +154,7 @@ disconnect against the demo.
 together from `0.1.0`. Nothing has been published. The **Release** workflow is
 written and the `npm` GitHub environment exists (deployments restricted to
 `main`); neither has run for real. The first run needs the one-time `NPM_TOKEN`
-bootstrap described under *Publish the packages*, after which trusted
+bootstrap described under _Publish the packages_, after which trusted
 publishing takes over and no npm token remains anywhere.
 
 Check the `@auth-ts` npm scope and the `auth-ts` GitHub organisation actually
@@ -162,8 +162,9 @@ exist and are yours before the first release.
 
 ### Deploying the docs
 
-`wrangler.jsonc` is written; no Cloudflare Pages project exists. Build command
-`pnpm nx run docs:build`, output directory `dist/client`.
+`cloudflare.config.ts` is written for a Cloudflare Worker that serves the
+prerendered site as static assets; it has not been deployed. Build command
+`pnpm nx run docs:build`, then `cf deploy --prebuilt` in `apps/docs`.
 
 The `authts.com → authts.dev` redirect is **not** configured anywhere. It has to
 be a Cloudflare Redirect Rule on the `authts.com` zone — Pages `_redirects` does
@@ -271,7 +272,7 @@ change, so this is the cheap half and the obvious next provider feature.
 An authorize endpoint, a code grant, and a client registry — a v2-scale
 subsystem, and one feature answering three asks at once: single sign-on across
 your own domains, third-party "sign in with us", and the cross-domain
-deployment the *Known constraints* section says a reverse proxy is the fix for
+deployment the _Known constraints_ section says a reverse proxy is the fix for
 today.
 
 The shape is settled even though none of it is built. Each domain keeps its own

@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { createHighlights } from "fumadocs-core/highlight/highlights"
 import { rehypeCodeDefaultOptions } from "fumadocs-core/mdx-plugins"
-import { defineConfig, defineDocs } from "fumadocs-mdx/config"
+import { defineConfig } from "fumadocs-mdx/config"
 import { transformerTwoslash } from "fumadocs-twoslash"
 import type { RemarkAutoTypeTableOptions } from "fumadocs-typescript"
 import { createGenerator, remarkAutoTypeTable } from "fumadocs-typescript"
@@ -14,16 +15,6 @@ import { createGenerator, remarkAutoTypeTable } from "fumadocs-typescript"
  * empty table.
  */
 const generator = createGenerator({ tsconfigPath: "tsconfig.docgen.json" })
-
-/**
- * `includeProcessedMarkdown` is what makes `page.data.getText("processed")`
- * available, and that is the whole content of `/llms-full.txt`: the pages after
- * MDX processing, rather than the raw files with their JSX and frontmatter.
- */
-export const docs = defineDocs({
-  dir: "content/docs",
-  docs: { postprocess: { includeProcessedMarkdown: true } }
-})
 
 const CONTENT_DIR = "content/docs"
 const TYPE_TABLE = /<auto-type-table[^>]*\bname="([^"]+)"/g
@@ -105,7 +96,9 @@ interface MdastNode {
 /** Anchors each type table at its type name. */
 function remarkTypeTableIds() {
   function visit(node: MdastNode) {
-    node.children = node.children?.map((child) => {
+    if (!node.children) return
+
+    node.children = node.children.map((child) => {
       const name = child.attributes?.find(
         (attribute) => attribute.name === "name"
       )
@@ -132,10 +125,10 @@ function remarkTypeTableIds() {
 
 const typeTables: RemarkAutoTypeTableOptions = {
   generator,
-  shiki: {
+  highlighter: createHighlights({
     themes: { light: "github-light", dark: "github-dark" },
     transformers: [{ name: "link-type-names", root: linkTypeNames }]
-  },
+  }),
   options: {
     basePath: "../../packages/core/src",
     typeSimplifier: {

@@ -5,7 +5,7 @@ node_modules
 .output
 .nitro
 .tanstack
-.wrangler
+.cloudflare
 dist
 *.tsbuildinfo
 

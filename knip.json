@@ -8,6 +8,7 @@
       "ignoreDependencies": ["@nx/js"]
     },
     "apps/docs": {
+      "entry": ["cloudflare.config.ts", "src/prerender.ts"],
       "ignoreDependencies": [
         "@electric-sql/pglite",
         "@neondatabase/postgrest-js",

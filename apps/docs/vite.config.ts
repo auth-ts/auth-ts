@@ -1,4 +1,5 @@
 import { readdirSync } from "node:fs"
+import { cloudflare } from "@cloudflare/vite-plugin"
 import tailwindcss from "@tailwindcss/vite"
 import { tanstackStart } from "@tanstack/react-start/plugin/vite"
 import react from "@vitejs/plugin-react"
@@ -30,13 +31,6 @@ export default defineConfig(({ command, isPreview }) => {
   const build = command === "build" || isPreview === true
 
   return {
-    // The type-table generator drives the TypeScript compiler, which ships as
-    // CommonJS and references __filename. Bundling it into the ES module SSR graph
-    // breaks at prerender time, so it is loaded by the runtime instead.
-    ssr: {
-      external: ["typescript", "fumadocs-typescript"],
-      noExternal: build ? [/^(@fumadocs\/|fumadocs-(?!typescript$))/] : []
-    },
     // Vite resolves the tsconfig `paths` itself; vite-tsconfig-paths was doing
     // this before the option existed and warns on every build now that it does.
     resolve: {
@@ -46,6 +40,31 @@ export default defineConfig(({ command, isPreview }) => {
         : []
     },
     plugins: [
+      cloudflare(
+        build
+          ? {
+              prerenderWorker: {
+                viteEnvironment: { name: "ssr" },
+                config: ({ entryWorkerConfig }) => ({
+                  name: `${entryWorkerConfig.name}-prerender`,
+                  compatibilityDate: entryWorkerConfig.compatibilityDate,
+                  compatibilityFlags: ["nodejs_compat"],
+                  entrypoint: "./src/prerender.ts"
+                })
+              }
+            }
+          : {
+              // Only dev renders at request time.
+              config: (config) => ({
+                ...config,
+                worker: {
+                  ...config.worker,
+                  compatibilityFlags: ["nodejs_compat"],
+                  entrypoint: "@tanstack/react-start/server-entry"
+                }
+              })
+            }
+      ),
       // No forcedConfig: the plugin imports source.config.ts by path on its own,
       // which is how the upstream example wires it. Passing the module meant
       // importing "./source.config" here, and a config file that Vite's native
@@ -53,8 +72,8 @@ export default defineConfig(({ command, isPreview }) => {
       // extensionless relative import.
       fumadocsMdx({ updateViteConfig: !build }),
       tailwindcss(),
-      // Fully prerendered: the output is static files, which is what gets deployed
-      // to Cloudflare Pages. Nothing here needs a server at request time.
+      // Fully prerendered: the output is static files, served as the Worker's
+      // assets. Nothing here needs a server at request time.
       tanstackStart({
         prerender: { enabled: true },
         pages: [
@@ -90,6 +109,14 @@ export default defineConfig(({ command, isPreview }) => {
             }
           },
           {
+            path: "/api/pages.json",
+            prerender: {
+              enabled: true,
+              outputPath: "/api/pages.json",
+              crawlLinks: false
+            }
+          },
+          {
             // The spec as a downloadable file, written once at build time. JSON
             // rather than a page, so it needs an explicit filename.
             path: "/openapi.json",
@@ -100,7 +127,7 @@ export default defineConfig(({ command, isPreview }) => {
             }
           },
           {
-            // Cloudflare Pages serves 404.html for anything that matches no file,
+            // The Worker serves 404.html for anything that matches no file,
             // which is the only way the not-found component reaches a cold visit
             // to a dead link.
             path: "/404",
@@ -114,6 +141,18 @@ export default defineConfig(({ command, isPreview }) => {
       }),
       react()
     ],
+    environments: {
+      ssr: {
+        optimizeDeps: {
+          // The scanner misses imports fumadocs generates.
+          include: [
+            "fumadocs-core/server",
+            "fumadocs-core/source/schema",
+            "fumadocs-mdx/runtime/macro"
+          ]
+        }
+      }
+    },
     server: { port: 3000 }
   }
 })

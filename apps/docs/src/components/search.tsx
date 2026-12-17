@@ -1,5 +1,4 @@
-import { useDocsSearch } from "fumadocs-core/search/client"
-import { staticClient } from "fumadocs-core/search/client/orama-static"
+import { useStaticSearch } from "fumadocs-core/search/client"
 import {
   SearchDialog,
   SearchDialogClose,
@@ -14,8 +13,6 @@ import {
 } from "fumadocs-ui/components/dialog/search"
 import { SEARCH_INDEX_URL } from "~/lib/search-index"
 
-const client = staticClient({ from: SEARCH_INDEX_URL })
-
 /**
  * Search over an index downloaded by the browser, rather than over a search
  * endpoint.
@@ -26,15 +23,10 @@ const client = staticClient({ from: SEARCH_INDEX_URL })
  * which is why this one exists.
  */
 export default function StaticSearchDialog(props: SharedProps) {
-  const { search, setSearch, query } = useDocsSearch({ client })
+  const search = useStaticSearch({ from: SEARCH_INDEX_URL })
 
   return (
-    <SearchDialog
-      search={search}
-      onSearchChange={setSearch}
-      isLoading={query.isLoading}
-      {...props}
-    >
+    <SearchDialog {...search} {...props}>
       <SearchDialogOverlay />
       <SearchDialogContent>
         <SearchDialogHeader>
@@ -42,7 +34,7 @@ export default function StaticSearchDialog(props: SharedProps) {
           <SearchDialogInput />
           <SearchDialogClose />
         </SearchDialogHeader>
-        <SearchDialogList items={query.data !== "empty" ? query.data : null} />
+        <SearchDialogList />
       </SearchDialogContent>
       <SearchDialogFooter />
     </SearchDialog>

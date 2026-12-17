@@ -105,7 +105,7 @@ for (const filePath of javascriptFiles(distributionRoot)) {
  * This is the only provenance the output carries, and it survives because the
  * build sets `minify: false`.
  */
-const REGION = /^\/\/#region (.+)$/gm
+const REGION = /^\/\/ (\S+)$/gm
 
 /**
  * A module every build must report, so a format change fails here.
@@ -235,7 +235,7 @@ for (const rule of ENTRY_RULES) {
 
 if (!sentinelSeen) {
   violations.push(
-    `no bundle reported ${PROVENANCE_SENTINEL} — the //#region banners this check reads are gone`
+    `no bundle reported ${PROVENANCE_SENTINEL} — the module labels this check reads are gone`
   )
 }
 

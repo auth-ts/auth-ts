@@ -112,7 +112,7 @@ const FRAME =
 function LandingPage() {
   return (
     <HomeLayout
-      nav={{ component: <SiteHeader /> }}
+      slots={{ header: SiteHeader }}
       className="[--fd-layout-width:97rem]"
     >
       <Hero />

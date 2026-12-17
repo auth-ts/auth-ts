@@ -1,5 +1,5 @@
 {
-  "include": ["**/*.ts", "**/*.tsx", "**/*.d.ts"],
+  "include": ["**/*.ts", "**/*.tsx", "**/*.d.ts", ".cloudflare/types"],
   "compilerOptions": {
     "strict": true,
     "esModuleInterop": true,
