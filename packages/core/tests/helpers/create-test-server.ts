@@ -8,6 +8,7 @@ import { createAuth } from "../../src/core/create-auth"
 import type { MemoryDatabase } from "../../src/lib/memory-database"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
 import type { CapturedCode } from "./create-test-internals"
+import { TEST_SECRET } from "./create-test-internals"
 import { generateTestKeys } from "./generate-test-keys"
 import { readSetCookies } from "./request"
 
@@ -67,6 +68,7 @@ export async function createTestServer(
 
   const auth = createAuth({
     database: db,
+    secret: TEST_SECRET,
     email: {
       sendCode: ({ emailAddress, code, locale, purpose, headers }) => {
         sentCodes.push({

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto"
 import type { JwtAlgorithm } from "@auth-ts/core"
 import { importSigningKey } from "@auth-ts/core"
 import type { JWK } from "jose"
@@ -18,14 +19,16 @@ export interface Jwks {
 export interface KeygenResult {
   /** PKCS#8 PEM — the value of `JWT_PRIVATE_KEY`. */
   privateKeyPem: string
+  /** The value of `AUTH_SECRET`. */
+  secret: string
   /** The public key set. */
   jwks: Jwks
 }
 
 /**
- * Generates a signing key and the public key set.
+ * Generates a signing key, a secret and the public key set.
  *
- * Nothing is written here. What the command does with the two is its own
+ * Nothing is written here. What the command does with them is its own
  * decision, and the default is to print them and leave the filesystem alone.
  */
 export async function keygen({
@@ -37,5 +40,9 @@ export async function keygen({
   const { publicJwk } = await importSigningKey(privateKeyPem, algorithm)
   const jwks: Jwks = { keys: [publicJwk] }
 
-  return { privateKeyPem, jwks }
+  return {
+    privateKeyPem,
+    secret: randomBytes(32).toString("base64url"),
+    jwks
+  }
 }

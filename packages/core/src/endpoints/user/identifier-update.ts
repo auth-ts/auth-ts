@@ -1,4 +1,3 @@
-import type { AuthConfig } from "../../core/auth-config"
 import type { AuthInternals } from "../../core/auth-internals"
 import type { ChangedNotificationContext } from "../../core/auth-options"
 import { AuthApiError } from "../../http/auth-api-error"
@@ -20,7 +19,8 @@ import {
 } from "../../verification-code/code"
 import {
   clearFlowTokens,
-  FLOW_TOKEN_SCHEMA
+  FLOW_TOKEN_SCHEMA,
+  flowName
 } from "../../verification-code/flow"
 import type { ActionInput } from "../../verification-code/identity"
 import {
@@ -78,15 +78,20 @@ const email = {
     description:
       "Lowercase; letters, digits and . _ + - before one @, a dotted domain after; at most 100 characters. Taken as sent, never modified."
   },
-  notify: (
-    config: AuthConfig,
+  failed: "emailAddressUpdateNewEmailAddressVerificationFailed",
+  notify: async (
+    internals: AuthInternals,
     previous: string,
     context: ChangedNotificationContext
-  ) =>
-    config.email?.sendEmailChangedNotification?.({
+  ) => {
+    const send = internals.config.email?.sendEmailChangedNotification
+    if (!send) return
+    await send({ emailAddress: previous, ...context })
+    internals.log.info("requestEmail", {
       emailAddress: previous,
-      ...context
+      emailType: "emailChangedNotification"
     })
+  }
 } as const
 
 const phone = {
@@ -101,15 +106,20 @@ const phone = {
   unset: { phoneNumber: { eq: null } },
   noCode: { phoneCodeHash: null, phoneCodeSalt: null },
   property: { type: "string", description: "E.164, e.g. `+15551234567`." },
-  notify: (
-    config: AuthConfig,
+  failed: "phoneNumberUpdateNewPhoneNumberVerificationFailed",
+  notify: async (
+    internals: AuthInternals,
     previous: string,
     context: ChangedNotificationContext
-  ) =>
-    config.sms?.sendPhoneNumberChangedNotification?.({
+  ) => {
+    const send = internals.config.sms?.sendPhoneNumberChangedNotification
+    if (!send) return
+    await send({ phoneNumber: previous, ...context })
+    internals.log.info("requestSms", {
       phoneNumber: previous,
-      ...context
+      smsType: "phoneNumberChangedNotification"
     })
+  }
 } as const
 
 type UpdateSpec = typeof email | typeof phone
@@ -215,7 +225,7 @@ async function verifyUpdate(
   spec: UpdateSpec
 ) {
   const headers = input.headers ?? new Headers()
-  const { user, flow } = await requireVerifiedAction(
+  const { caller, user, flow } = await requireVerifiedAction(
     internals,
     input,
     spec.verifyingAction
@@ -223,7 +233,21 @@ async function verifyUpdate(
   const code = requireCode(input.code)
   const value = flow[spec.kind]
   if (!value) throw new AuthApiError("conflict")
-  const checkedCode = await verifyCode(internals, flow, code, value)
+  const name = flowName(spec.verifyingAction)
+  const tags = {
+    authSessionId: caller.sessionId,
+    userId: user.id,
+    [`${name}SessionId`]: flow.id,
+    [spec.kind]: value
+  }
+  const checkedCode = await verifyCode(
+    internals,
+    flow,
+    code,
+    value,
+    spec.failed,
+    tags
+  )
 
   await claimAction(internals, flow.id, checkedCode)
   await availableIdentifier(internals, spec, value)
@@ -247,7 +271,7 @@ async function verifyUpdate(
   })
   // A code issued during the update
   await invalidateCodes()
-  internals.log.info(`${spec.noun} changed`)
+  internals.log.info(`${name}Completed`, tags)
 
   const previous = user[spec.kind]
   if (previous) {
@@ -255,7 +279,7 @@ async function verifyUpdate(
       internals,
       `${spec.noun} changed notification`,
       Promise.resolve().then(() =>
-        spec.notify(internals.config, previous, {
+        spec.notify(internals, previous, {
           user: updated,
           locale: resolveLocale(
             headers.get("accept-language"),

@@ -14,6 +14,7 @@ import type { SignTokenClaims } from "../jwt/sign-token"
 import { signToken } from "../jwt/sign-token"
 import type { TokenClaims } from "../jwt/verify-token"
 import { verifyToken } from "../jwt/verify-token"
+import { decrypt } from "../lib/encrypt"
 import { selectOne } from "../lib/select-one"
 import type { CallerInput } from "../session/authenticate"
 import type { ResolvedSession } from "../session/resolve-session"
@@ -114,7 +115,6 @@ export function createAuth<
   const resolved = resolveAuthConfig(options)
   const internals = createAuthInternals(resolved)
   const routes = compileRoutes(endpointRegistry)
-  warnAboutInertIpLimits(internals)
 
   const callables = {} as Record<string, (input: unknown) => Promise<unknown>>
   const handlers = {} as Record<string, AuthHandler>
@@ -210,36 +210,15 @@ export function createAuth<
     },
     decodeToken,
     getProviderRefreshToken: async (identityId) => {
-      const secrets = await selectOne(internals, "identitySecrets", {
-        identityId: { eq: identityId }
+      const identity = await selectOne(internals, "identities", {
+        id: { eq: identityId }
       })
 
-      return secrets?.refreshToken ?? null
+      return identity?.refreshToken
+        ? decrypt(await internals.encryptionKey(), identity.refreshToken)
+        : null
     }
   }
-}
-
-/**
- * Says out loud that the per-IP limit is configured and cannot fire.
- *
- * `ipAddress.disableTracking` derives no address at all, which leaves
- * `guestsPerIP` inert and `session.ipAddress` null — a safe failure, and
- * exactly the kind that is never noticed until someone creates guests in
- * bulk. A warning rather than an error, because turning tracking off on
- * purpose is a legitimate thing to do.
- *
- * The other way the limits go quiet — a deployment where no header ever carries
- * a usable address — cannot be seen from here: it takes a request to find out.
- * That one is warned about once, at the point it happens, in `ipRateLimitKey`.
- */
-function warnAboutInertIpLimits(internals: AuthInternals) {
-  const { config } = internals
-  if (!config.ipAddress.disableTracking) return
-
-  internals.log.warn(
-    "the per-IP rate limit is configured but will not apply: ipAddress.disableTracking is on, so no client address is derived. " +
-      "guestsPerIP is inert and session.ipAddress will be null."
-  )
 }
 
 /**

@@ -50,7 +50,7 @@ export const ERROR_STATUS = {
   providerUnavailable: 502,
   /** The provider grant is gone. Send the user through `connectProvider` again. */
   providerReconnectRequired: 403,
-  /** An unexpected server error. The response carries a `requestId`. */
+  /** An unexpected server error. */
   internalError: 500
 } as const
 
@@ -73,8 +73,8 @@ export interface AuthErrorBody {
   message: string
   /** Seconds to wait, present on `rateLimited`. */
   retryAfter?: number
-  /** Present on `internalError`: quote it to find the log line. */
-  requestId?: string
+  /** Names this request in the server's logs. */
+  requestId: string
 }
 
 /** Builds the JSON error response. `Retry-After` is mirrored into a real header. */
@@ -82,7 +82,7 @@ export function errorResponse(
   code: AuthErrorCode,
   status: number,
   message: string,
-  options: { retryAfter?: number; headers?: Headers; requestId?: string } = {}
+  options: { requestId: string; retryAfter?: number; headers?: Headers }
 ) {
   const headers = new Headers(options.headers)
   headers.set("content-type", "application/json; charset=utf-8")
@@ -96,7 +96,7 @@ export function errorResponse(
     ...(options.retryAfter === undefined
       ? {}
       : { retryAfter: options.retryAfter }),
-    ...(options.requestId === undefined ? {} : { requestId: options.requestId })
+    requestId: options.requestId
   }
 
   return new Response(JSON.stringify(body), { status, headers })

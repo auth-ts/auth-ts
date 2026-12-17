@@ -3,8 +3,8 @@ import type { ProviderCredentials } from "../../core/auth-options"
 /**
  * What a provider handed over with the grant, in plaintext.
  *
- * Persisted only in `identitySecrets`, which nothing grants, and nothing
- * returns them to a browser except the short-lived access token, deliberately.
+ * Stored encrypted on `identities`, and nothing returns them to a browser
+ * except the short-lived access token, deliberately.
  * Every field is optional because providers differ wildly in what they issue —
  * GitHub's classic tokens never expire and carry no refresh token, Google
  * returns a refresh token only when the flow asked for offline access.

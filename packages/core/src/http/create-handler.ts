@@ -1,11 +1,13 @@
 import type { AuthInternals } from "../core/auth-internals"
 import { scopeToRequest } from "../core/auth-internals"
+import { getIpAddress } from "../lib/ip-address"
 import {
   isBearerTransport,
   SESSION_TRANSPORT_HEADER
 } from "../shared/session-transport"
 import { AuthApiError, isAuthApiError, notFound } from "./auth-api-error"
 import { assertAllowedOrigin } from "./check-origin"
+import { checkRateLimit } from "./check-rate-limit"
 import type { AnyEndpoint } from "./define-endpoint"
 import { requirementMet } from "./endpoint-requirement"
 import { ERROR_STATUS, errorResponse } from "./error-response"
@@ -69,7 +71,8 @@ export async function handleRequest(
   request: Request,
   params: Record<string, string>
 ): Promise<Response> {
-  const { config } = internals
+  const scoped = scopeToRequest(internals, request.headers, request.url)
+  const { config } = scoped
 
   const locale = resolveLocale(
     request.headers.get("accept-language"),
@@ -77,6 +80,14 @@ export async function handleRequest(
   )
 
   try {
+    const ipAddress = getIpAddress(request.headers, config.ipAddressHeader)
+    if (ipAddress) {
+      await checkRateLimit(
+        scoped,
+        `request:${ipAddress}`,
+        config.rateLimit.requests
+      )
+    }
     if (request.method !== endpoint.method) {
       throw new AuthApiError("methodNotAllowed", {
         headers: new Headers({ allow: endpoint.method })
@@ -90,16 +101,18 @@ export async function handleRequest(
       headers.delete("cookie")
       request = new Request(request, { headers })
     }
-    assertAllowedOrigin(internals, request)
+    assertAllowedOrigin(scoped, request)
     if (endpoint.requires && !requirementMet(config, endpoint.requires)) {
       throw notFound()
     }
 
-    const scoped = scopeToRequest(internals, request.headers, request.url)
     const input = endpoint.parse
       ? await endpoint.parse({ request, params, internals: scoped })
       : undefined
     const result = await endpoint.run(scoped, input as never)
+    scoped.log.debug("actionSuccessResult", {
+      action: `${endpoint.method} ${endpoint.path}`
+    })
 
     const headers = responseHeaders(result.headers)
     if (isBearerTransport(request.headers)) headers.delete("set-cookie")
@@ -116,7 +129,7 @@ export async function handleRequest(
     headers.set("content-type", "application/json; charset=utf-8")
     return new Response(JSON.stringify(result.data), { status, headers })
   } catch (error) {
-    return toErrorResponse(internals, error, locale, endpoint, request)
+    return toErrorResponse(scoped, error, locale, endpoint, request)
   }
 }
 
@@ -132,13 +145,14 @@ function responseHeaders(init?: Headers) {
 
 /** Serializes a failure into the standard envelope. */
 function toErrorResponse(
-  internals: AuthInternals,
+  internals: ReturnType<typeof scopeToRequest>,
   error: unknown,
   locale: string,
   endpoint: AnyEndpoint,
   request: Request
 ) {
-  const { config } = internals
+  const { config, requestId } = internals
+  const action = `${endpoint.method} ${endpoint.path}`
   const headers = responseHeaders(
     isAuthApiError(error) ? error.headers : undefined
   )
@@ -146,38 +160,20 @@ function toErrorResponse(
   if (isBearerTransport(request.headers)) headers.delete("set-cookie")
 
   if (isAuthApiError(error)) {
-    internals.log.debug("request refused", {
-      method: request.method,
-      path: endpoint.path,
-      code: error.code
-    })
-    const message = getErrorMessage(error.code, locale, config.localization, {
-      ...(error.retryAfter === undefined
-        ? {}
-        : { retryAfter: error.retryAfter })
-    })
+    internals.log.debug("actionErrorResult", { action, errorCode: error.code })
+    const retryAfter =
+      error.retryAfter === undefined ? {} : { retryAfter: error.retryAfter }
 
-    return errorResponse(error.code, error.status, message, {
-      headers,
-      ...(error.retryAfter === undefined
-        ? {}
-        : { retryAfter: error.retryAfter })
-    })
+    return errorResponse(
+      error.code,
+      error.status,
+      getErrorMessage(error.code, locale, config.localization, retryAfter),
+      { headers, requestId, ...retryAfter }
+    )
   }
 
-  // An unexpected throw is a bug in the consumer's own code or in this library.
-  // It is logged with its message but answered with a generic body, because an
-  // internal error message is exactly the kind of thing that leaks a query or a
-  // connection string to whoever is poking at the endpoint.
-  const requestId =
-    (config.requestIdHeader && request.headers.get(config.requestIdHeader)) ||
-    crypto.randomUUID()
-  internals.log.error("unhandled error in auth endpoint", {
-    method: request.method,
-    path: endpoint.path,
-    requestId,
-    error: String(error)
-  })
+  // The thrown message may hold secrets
+  internals.log.error("requestError", { action, error: String(error) })
 
   return errorResponse(
     "internalError",

@@ -163,22 +163,12 @@ describe("an unhandled throw", () => {
       )
       const { requestId } = (await response.json()) as { requestId: string }
       const logged = context.logCalls.find(
-        (call) => call.message === "unhandled error in auth endpoint"
+        (call) => call.message === "requestError"
       )?.data?.requestId
 
       expect(requestId).toBe(expected ?? logged)
       expect(logged).toBe(requestId)
     }
-  })
-
-  it("puts no request id on an expected refusal", async () => {
-    const { auth } = await createTestServer()
-    const response = await auth.handler(
-      request("POST", "/api/auth/sign-in/code", { body: { code: "ABCDEF" } })
-    )
-
-    expect(response.status).toBe(401)
-    expect(await response.json()).not.toHaveProperty("requestId")
   })
 
   it("says nothing about what failed, whatever the thrown message held", async () => {
@@ -203,10 +193,8 @@ describe("an unhandled throw", () => {
     ).toBe(true)
     // Named by route pattern, so no ids or query strings reach the log.
     expect(
-      context.logCalls.find(
-        (call) => call.message === "unhandled error in auth endpoint"
-      )?.data
-    ).toMatchObject({ method: "POST", path: "/sign-in/send-code" })
+      context.logCalls.find((call) => call.message === "requestError")?.data
+    ).toMatchObject({ action: "POST /sign-in/send-code" })
   })
 })
 
@@ -232,17 +220,21 @@ describe("security events", () => {
       request("POST", "/api/auth/sign-in/code", { body: { code } })
     )
 
-    expect(find(context.logCalls, "verification code rejected")).toMatchObject({
+    expect(
+      find(context.logCalls, "signupEmailAddressVerificationFailed")
+    ).toMatchObject({
       level: "info",
-      data: { verifyingAction: "signup" }
+      data: { emailAddress: "ada@example.com" }
     })
-    expect(find(context.logCalls, "session issued")).toMatchObject({
+    expect(
+      find(context.logCalls, "signupCompletedWithoutPasskeyRegistration")
+    ).toMatchObject({
       level: "info",
-      data: { userType: "user", amr: ["otp"] }
+      data: { authSessionId: context.db.sessions()[0]?.id }
     })
-    expect(find(context.logCalls, "request refused")).toMatchObject({
+    expect(find(context.logCalls, "actionErrorResult")).toMatchObject({
       level: "debug",
-      data: { method: "POST", path: "/sign-in/code", code: "incorrectCode" }
+      data: { action: "POST /sign-in/code", errorCode: "incorrectCode" }
     })
   })
 })
@@ -295,7 +287,7 @@ describe("logging redaction", () => {
     if (codeHash) expect(logged).not.toContain(codeHash)
   })
 
-  it("keeps identifiers out of error, warn, and info", async () => {
+  it("keeps identifiers out of error and warn", async () => {
     const context = await createTestServer({ logLevel: "info" })
 
     await context.auth.handler(
@@ -310,8 +302,10 @@ describe("logging redaction", () => {
     )
     await settle()
 
-    const aboveDebug = context.logCalls.filter((call) => call.level !== "debug")
-    expect(JSON.stringify(aboveDebug)).not.toContain("ada@example.com")
+    const aboveInfo = context.logCalls.filter(
+      (call) => call.level === "error" || call.level === "warn"
+    )
+    expect(JSON.stringify(aboveInfo)).not.toContain("ada@example.com")
   })
 
   it("emits nothing at all when silenced", async () => {

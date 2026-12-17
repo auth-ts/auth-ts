@@ -25,8 +25,8 @@ export function notifySignedIn(
   return defer(
     internals,
     "signed-in notification",
-    Promise.resolve().then(() =>
-      send({
+    Promise.resolve().then(async () => {
+      await send({
         emailAddress: user.emailAddress as string,
         user,
         session,
@@ -36,6 +36,10 @@ export function notifySignedIn(
         ),
         headers
       })
-    )
+      internals.log.info("requestEmail", {
+        emailAddress: user.emailAddress,
+        emailType: "signedInNotification"
+      })
+    })
   )
 }

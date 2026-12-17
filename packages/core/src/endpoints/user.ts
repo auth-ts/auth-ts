@@ -228,13 +228,18 @@ export const deleteUser = defineEndpoint({
   },
   run: async (internals, input: DeleteUserInput) => {
     const headers = input.headers ?? new Headers()
-    const { user, flow } = await requireVerifiedAction(
+    const { caller, user, flow } = await requireVerifiedAction(
       internals,
       input,
       "account_deletion"
     )
     await claimAction(internals, flow.id)
     await deleteUserAndRows(internals, user)
+    internals.log.info("accountDeletionCompleted", {
+      authSessionId: caller.sessionId,
+      userId: user.id,
+      accountDeletionSessionId: flow.id
+    })
 
     const responseHeaders = clearFlowTokens(internals, [
       "accountDeletionSessionToken"

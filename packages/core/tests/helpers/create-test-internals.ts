@@ -7,6 +7,9 @@ import type { MemoryDatabase } from "../../src/lib/memory-database"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
 import { generateTestKeys } from "./generate-test-keys"
 
+/** The `AUTH_SECRET` every test server runs on. */
+export const TEST_SECRET = "auth-ts-test-secret-0123456789abcdefghij"
+
 /** A code captured from an email or SMS send, so tests never guess at one. */
 export interface CapturedCode {
   channel: "email" | "sms"
@@ -58,6 +61,7 @@ export async function createTestInternals(
 
   const config = resolveAuthConfig({
     database: db,
+    secret: TEST_SECRET,
     email: {
       sendCode: ({ emailAddress, code, locale, purpose, headers }) => {
         sentCodes.push({

@@ -254,6 +254,27 @@ describe("keygen", () => {
 
     expect(second.jwks.keys[0]?.kid).not.toBe(first.jwks.keys[0]?.kid)
   })
+
+  it("generates a 32-byte secret a server with providers accepts", async () => {
+    const first = await keygen({ algorithm: "ES256" })
+    const second = await keygen({ algorithm: "ES256" })
+
+    expect(Buffer.from(first.secret, "base64url")).toHaveLength(32)
+    expect(first.secret).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(second.secret).not.toBe(first.secret)
+
+    const providers = { github: { clientId: "id", clientSecret: "secret" } }
+    const options = {
+      database: createMemoryDatabase(),
+      jwt: { privateKey: first.privateKeyPem },
+      logLevel: "silent" as const,
+      providers
+    }
+    expect(() => createAuth(options)).toThrow(/AUTH_SECRET/)
+    expect(createAuth({ ...options, secret: first.secret }).config.secret).toBe(
+      first.secret
+    )
+  })
 })
 
 describe("auth-ts keygen", () => {
@@ -272,9 +293,10 @@ describe("auth-ts keygen", () => {
     })
   }
 
-  it("prints both and writes nothing without an answer", async () => {
+  it("prints all three and writes nothing without an answer", async () => {
     const stdout = run(["keygen"])
 
+    expect(stdout).toMatch(/^AUTH_SECRET=[A-Za-z0-9_-]{43}$/m)
     expect(stdout).toMatch(
       /^JWT_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\\n[^"\n]+\\n-----END PRIVATE KEY-----"$/m
     )
@@ -290,11 +312,14 @@ describe("auth-ts keygen", () => {
     ).rejects.toThrow()
   })
 
-  it("keeps both with --yes, and the printed key verifies against the written set", async () => {
+  it("keeps them with --yes, and the printed key verifies against the written set", async () => {
     const stdout = run(["keygen", "--yes"])
 
     const env = await readFile(join(directory, "keys.fixture"), "utf8")
     expect(env).toContain("JWT_PRIVATE_KEY=")
+    expect(parseEnv(env).AUTH_SECRET).toBe(
+      stdout.match(/^AUTH_SECRET=(.+)$/m)?.[1]
+    )
 
     const privateKeyPem = (
       stdout.match(/^JWT_PRIVATE_KEY="(.+)"$/m)?.[1] ?? ""
@@ -335,6 +360,31 @@ describe("auth-ts keygen", () => {
     expect(env).not.toContain("BEGIN PRIVATE KEY")
   })
 
+  it("adds the secret an env file lacks, beside the key it keeps", async () => {
+    const path = join(directory, "keys.fixture")
+    await writeFile(path, 'JWT_PRIVATE_KEY="original"\n')
+
+    const stdout = run(["keygen", "--yes"])
+
+    expect(await readFile(path, "utf8")).toBe(
+      `JWT_PRIVATE_KEY="original"\nAUTH_SECRET=${stdout.match(/^AUTH_SECRET=(.+)$/m)?.[1]}\n`
+    )
+    await expect(
+      readFile(join(directory, "public/jwks.json"))
+    ).rejects.toMatchObject({ code: "ENOENT" })
+  })
+
+  it("will not replace a secret the env file already has, even with --yes", async () => {
+    const path = join(directory, "keys.fixture")
+    await writeFile(path, "AUTH_SECRET=original\n")
+
+    run(["keygen", "--yes"])
+
+    const env = parseEnv(await readFile(path, "utf8"))
+    expect(env.AUTH_SECRET).toBe("original")
+    expect(env.JWT_PRIVATE_KEY).toContain("BEGIN PRIVATE KEY")
+  })
+
   it("leaves the key set alone when the env file keeps its own key", async () => {
     // The file belongs to the key. Writing a set for a key the server is not
     // signing with would publish a verifier that rejects every token.
@@ -352,7 +402,7 @@ describe("auth-ts keygen", () => {
     "keeps both files with --yes for $name",
     async ({ source }) => {
       const path = join(directory, "keys.fixture")
-      const original = `OTHER=keep\n${source}`
+      const original = `OTHER=keep\nAUTH_SECRET=keep\n${source}`
       await writeFile(path, original)
       await mkdir(join(directory, "public"))
       const jwksPath = join(directory, "public/jwks.json")
@@ -371,7 +421,7 @@ describe("auth-ts keygen", () => {
     const quoted = initial.match(/^JWT_PRIVATE_KEY=(".+")$/m)?.[1]
     expect(quoted).toBeDefined()
     const path = join(directory, "keys.fixture")
-    const formatted = `  export JWT_PRIVATE_KEY = ${quoted}\n`
+    const formatted = `AUTH_SECRET=keep\n  export JWT_PRIVATE_KEY = ${quoted}\n`
     await writeFile(path, formatted)
     const jwksPath = join(directory, "public/jwks.json")
     const originalJwks = await readFile(jwksPath, "utf8")
@@ -396,7 +446,7 @@ describe("auth-ts keygen", () => {
 
   it("does not create a JWKS when an existing formatted key is retained", async () => {
     const path = join(directory, "keys.fixture")
-    const original = 'export JWT_PRIVATE_KEY = "original"\n'
+    const original = 'AUTH_SECRET=keep\nexport JWT_PRIVATE_KEY = "original"\n'
     await writeFile(path, original)
 
     run(["keygen", "--yes"])

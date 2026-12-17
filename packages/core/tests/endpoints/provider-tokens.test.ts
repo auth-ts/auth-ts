@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { decrypt, deriveEncryptionKey } from "../../src/lib/encrypt"
 import { buildOpenAPIDocument } from "../../src/openapi/build-document"
 import type { JsonSchema } from "../../src/openapi/json-schema"
+import { TEST_SECRET } from "../helpers/create-test-internals"
 import { createTestServer } from "../helpers/create-test-server"
 import {
   mintToken,
@@ -30,6 +32,14 @@ afterEach(() => {
 })
 
 type TestContext = Awaited<ReturnType<typeof createTestServer>>
+
+/** A stored token, decrypted. */
+async function plain(stored: string | null | undefined) {
+  return decrypt(
+    await deriveEncryptionKey(TEST_SECRET),
+    required(stored, "stored token")
+  )
+}
 
 /** Signs in through GitHub, returning the refresh cookie and the identity row. */
 async function signInWithGitHub(
@@ -61,14 +71,8 @@ async function signInWithGitHub(
     await selectRow(context.db, "identities", { provider: { eq: "github" } }),
     "identity"
   )
-  const secrets = required(
-    await selectRow(context.db, "identitySecrets", {
-      identityId: { eq: stored.id }
-    }),
-    "identity secrets"
-  )
 
-  return { refreshToken, identity: stored, secrets }
+  return { refreshToken, identity: stored }
 }
 
 const GRANT = {
@@ -83,22 +87,37 @@ const GRANT = {
 }
 
 describe("storing a provider grant", () => {
-  it("stores the tokens as the provider sent them, in the secrets table only", async () => {
+  it("stores the tokens encrypted, never as the provider sent them", async () => {
     const context = await createTestServer(OAUTH_OPTIONS)
-    const { identity, secrets } = await signInWithGitHub(context, GRANT)
+    const { identity } = await signInWithGitHub(context, GRANT)
 
-    expect(secrets.accessToken).toBe("provider-access-token")
-    expect(secrets.refreshToken).toBe("provider-refresh-token")
-    expect(JSON.stringify(identity)).not.toContain("provider-access-token")
-    expect(JSON.stringify(identity)).not.toContain("provider-refresh-token")
+    expect(await plain(identity.accessToken)).toBe("provider-access-token")
+    expect(await plain(identity.refreshToken)).toBe("provider-refresh-token")
+    expect(JSON.stringify(context.db.rows("identities"))).not.toContain(
+      "provider-access-token"
+    )
+    expect(JSON.stringify(context.db.rows("identities"))).not.toContain(
+      "provider-refresh-token"
+    )
+  })
+
+  it("encrypts under a fresh nonce, so equal tokens never store equal", async () => {
+    const context = await createTestServer(OAUTH_OPTIONS)
+    const first = await signInWithGitHub(context, GRANT)
+    const second = await signInWithGitHub(context, GRANT)
+
+    expect(second.identity.accessToken).not.toBe(first.identity.accessToken)
+    expect(await plain(second.identity.accessToken)).toBe(
+      await plain(first.identity.accessToken)
+    )
   })
 
   it("records the granted scope and the expiry, which are not secrets", async () => {
     const context = await createTestServer(OAUTH_OPTIONS)
-    const { identity, secrets } = await signInWithGitHub(context, GRANT)
+    const { identity } = await signInWithGitHub(context, GRANT)
 
     expect(identity.scope).toBe("read:user user:email repo")
-    expect(secrets.accessTokenExpiresAt?.getTime()).toBeGreaterThan(Date.now())
+    expect(identity.accessTokenExpiresAt?.getTime()).toBeGreaterThan(Date.now())
   })
 
   it("refreshes the stored grant on a later sign-in, label unchanged", async () => {
@@ -114,8 +133,10 @@ describe("storing a provider grant", () => {
     })
 
     expect(second.identity.id).toBe(first.identity.id)
-    expect(second.secrets.accessToken).toBe("second-access-token")
-    expect(second.secrets.refreshToken).toBe("second-refresh-token")
+    expect(await plain(second.identity.accessToken)).toBe("second-access-token")
+    expect(await plain(second.identity.refreshToken)).toBe(
+      "second-refresh-token"
+    )
   })
 
   it.each([false, true])(
@@ -130,7 +151,7 @@ describe("storing a provider grant", () => {
           refresh_token_expires_in: 86400
         }
       })
-      const originalRefreshExpiry = first.secrets.refreshTokenExpiresAt
+      const originalRefreshExpiry = first.identity.refreshTokenExpiresAt
       const second = await signInWithGitHub(context, {
         ...GRANT,
         token: "replacement-access-token",
@@ -138,12 +159,14 @@ describe("storing a provider grant", () => {
       })
 
       expect(second.identity.id).toBe(first.identity.id)
-      expect(second.secrets.accessToken).toBe("replacement-access-token")
-      expect(second.secrets.accessTokenExpiresAt).toBeNull()
-      expect(second.secrets.refreshToken).toBe(
+      expect(await plain(second.identity.accessToken)).toBe(
+        "replacement-access-token"
+      )
+      expect(second.identity.accessTokenExpiresAt).toBeNull()
+      expect(await plain(second.identity.refreshToken)).toBe(
         rotate ? "replacement-refresh-token" : "provider-refresh-token"
       )
-      expect(second.secrets.refreshTokenExpiresAt).toEqual(
+      expect(second.identity.refreshTokenExpiresAt).toEqual(
         rotate ? null : originalRefreshExpiry
       )
       const fetchSpy = vi.spyOn(globalThis, "fetch")
@@ -161,31 +184,6 @@ describe("storing a provider grant", () => {
       expect(fetchSpy).not.toHaveBeenCalled()
     }
   )
-
-  it("keeps every token column out of identities, so the table reads whole", async () => {
-    // What makes `identities` safe for an application to select without naming
-    // columns: there is nothing on the row to leave out.
-    const context = await createTestServer(OAUTH_OPTIONS)
-    await signInWithGitHub(context, GRANT)
-
-    const identity = required(
-      await selectRow(context.db, "identities", { provider: { eq: "github" } }),
-      "identity"
-    )
-
-    expect(Object.keys(identity).sort()).toEqual([
-      "createdAt",
-      "id",
-      "label",
-      "provider",
-      "providerUserId",
-      "scope",
-      "updatedAt",
-      "userId"
-    ])
-    // The parts an account screen legitimately renders survive.
-    expect(identity.scope).toBe("read:user user:email repo")
-  })
 })
 
 describe("GET /identities/:id/token", () => {
@@ -204,19 +202,16 @@ describe("GET /identities/:id/token", () => {
     "matches stored provider metadata with the schema, dated %s",
     async (dated) => {
       const context = await createTestServer(OAUTH_OPTIONS)
-      const { refreshToken, identity, secrets } = await signInWithGitHub(
-        context,
-        {
-          ...GRANT,
-          grant: dated ? GRANT.grant : {}
-        }
-      )
+      const { refreshToken, identity } = await signInWithGitHub(context, {
+        ...GRANT,
+        grant: dated ? GRANT.grant : {}
+      })
       const fetchSpy = vi.spyOn(globalThis, "fetch")
       const response = await tokenRequest(context, refreshToken, identity.id)
       expect(response.status).toBe(200)
       expect(await response.json()).toEqual({
         token: GRANT.token,
-        expiresAt: dated ? secrets.accessTokenExpiresAt?.toISOString() : null,
+        expiresAt: dated ? identity.accessTokenExpiresAt?.toISOString() : null,
         scope: dated ? GRANT.grant.scope : null
       })
       const schemas = buildOpenAPIDocument(context.auth.config).components
@@ -248,13 +243,13 @@ describe("GET /identities/:id/token", () => {
       })
       const expiry = new Date(Date.now() - 60000)
       await context.db.update({
-        table: "identitySecrets",
-        where: { identityId: { eq: identity.id } },
+        table: "identities",
+        where: { id: { eq: identity.id } },
         values: { accessTokenExpiresAt: expiry }
       })
       const before = required(
-        await selectRow(context.db, "identitySecrets", {
-          identityId: { eq: identity.id }
+        await selectRow(context.db, "identities", {
+          id: { eq: identity.id }
         }),
         "original grant"
       )
@@ -273,12 +268,12 @@ describe("GET /identities/:id/token", () => {
         expect(await response.json()).toEqual(expected)
       }
       const stored = required(
-        await selectRow(context.db, "identitySecrets", {
-          identityId: { eq: identity.id }
+        await selectRow(context.db, "identities", {
+          id: { eq: identity.id }
         }),
         "stored grant"
       )
-      expect(stored.accessToken).toBe(expected.token)
+      expect(await plain(stored.accessToken)).toBe(expected.token)
       expect(stored.accessTokenExpiresAt).toBeNull()
       expect(stored.refreshToken).toBe(before.refreshToken)
       expect(stored.refreshTokenExpiresAt).toEqual(before.refreshTokenExpiresAt)
@@ -304,12 +299,12 @@ describe("GET /identities/:id/token", () => {
     expect(response.status).toBe(200)
     const body = (await response.json()) as { expiresAt: string; scope: string }
     const stored = required(
-      await selectRow(context.db, "identitySecrets", {
-        identityId: { eq: identity.id }
+      await selectRow(context.db, "identities", {
+        id: { eq: identity.id }
       }),
       "stored grant"
     )
-    expect(stored.refreshToken).toBe("rotated-refresh-token")
+    expect(await plain(stored.refreshToken)).toBe("rotated-refresh-token")
     expect(stored.refreshTokenExpiresAt).toBeNull()
     expect(stored.accessTokenExpiresAt?.toISOString()).toBe(body.expiresAt)
     expect(body.scope).toBe(GRANT.grant.scope)
@@ -349,12 +344,12 @@ describe("GET /identities/:id/token", () => {
 
     expect(body.token).toBe("refreshed-access-token")
     const stored = required(
-      await selectRow(context.db, "identitySecrets", {
-        identityId: { eq: identity.id }
+      await selectRow(context.db, "identities", {
+        id: { eq: identity.id }
       }),
       "identity"
     )
-    expect(stored.accessToken).toBe("refreshed-access-token")
+    expect(await plain(stored.accessToken)).toBe("refreshed-access-token")
   })
 
   it("stores a rotated refresh token, so the next refresh still works", async () => {
@@ -375,12 +370,12 @@ describe("GET /identities/:id/token", () => {
     await tokenRequest(context, refreshToken, identity.id)
 
     const stored = required(
-      await selectRow(context.db, "identitySecrets", {
-        identityId: { eq: identity.id }
+      await selectRow(context.db, "identities", {
+        id: { eq: identity.id }
       }),
       "identity"
     )
-    expect(stored.refreshToken).toBe("rotated-refresh-token")
+    expect(await plain(stored.refreshToken)).toBe("rotated-refresh-token")
   })
 
   it("clears the grant and asks for a reconnect once the provider forgets it", async () => {
@@ -398,18 +393,17 @@ describe("GET /identities/:id/token", () => {
     expect(((await response.json()) as { code: string }).code).toBe(
       "providerReconnectRequired"
     )
-    // The identity stays — the account is still linked — but every trace of a
-    // grant it no longer has goes, ciphertext row included.
-    expect(
-      await selectRow(context.db, "identitySecrets", {
-        identityId: { eq: identity.id }
-      })
-    ).toBeNull()
     const stored = required(
       await selectRow(context.db, "identities", { id: { eq: identity.id } }),
       "identity"
     )
-    expect(stored.scope).toBeNull()
+    expect(stored).toMatchObject({
+      scope: null,
+      accessToken: null,
+      accessTokenExpiresAt: null,
+      refreshToken: null,
+      refreshTokenExpiresAt: null
+    })
   })
 
   it("asks for a reconnect when there was never a refresh token", async () => {
@@ -422,14 +416,57 @@ describe("GET /identities/:id/token", () => {
       token: "provider-access-token"
     })
     await context.db.update({
-      table: "identitySecrets",
-      where: { identityId: { eq: identity.id } },
+      table: "identities",
+      where: { id: { eq: identity.id } },
       values: { accessToken: null }
     })
 
     const response = await tokenRequest(context, refreshToken, identity.id)
 
     expect(response.status).toBe(403)
+  })
+
+  it("fails rather than hand over a token it cannot decrypt", async () => {
+    const context = await createTestServer(OAUTH_OPTIONS)
+    const { refreshToken, identity } = await signInWithGitHub(context, GRANT)
+    await context.db.update({
+      table: "identities",
+      where: { id: { eq: identity.id } },
+      values: { accessToken: "stored-in-plain-text" }
+    })
+
+    const response = await tokenRequest(context, refreshToken, identity.id)
+
+    expect(response.status).toBe(500)
+    expect(await response.text()).not.toContain("stored-in-plain-text")
+    await expect(
+      context.auth.getProviderToken({
+        id: identity.id,
+        token: await mintToken(context.auth, refreshToken)
+      })
+    ).rejects.toThrow(/AUTH_SECRET/)
+  })
+
+  it("fails rather than refresh with a token another secret encrypted", async () => {
+    const context = await createTestServer(OAUTH_OPTIONS)
+    const { refreshToken, identity } = await signInWithGitHub(context, {
+      ...GRANT,
+      grant: { ...GRANT.grant, expires_in: 1 }
+    })
+    const other = await createTestServer({
+      ...OAUTH_OPTIONS,
+      database: context.db,
+      secret: "another-secret-0123456789abcdefghijklmnop"
+    })
+    const fetchSpy = stubGitHub({ ...GRANT, refreshed: {} })
+
+    const response = await tokenRequest(other, refreshToken, identity.id)
+
+    expect(response.status).toBe(500)
+    expect(fetchSpy).not.toHaveBeenCalled()
+    await expect(
+      other.auth.getProviderRefreshToken(identity.id)
+    ).rejects.toThrow(/AUTH_SECRET/)
   })
 
   it("404s on someone else's identity, so ids cannot be probed", async () => {

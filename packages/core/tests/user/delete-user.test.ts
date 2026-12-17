@@ -132,38 +132,30 @@ describe("deleteUser", () => {
     expect(await selectRows(db, "sessions")).toHaveLength(1)
   })
 
-  it("deletes provider tokens past the first page of identities", async () => {
+  it("deletes every identity, tokens with them, and nobody else's", async () => {
     const { internals, db, user } = await seed()
-    for (let at = 0; at < 150; at++) {
-      const identity = required(
-        await db.insert({
-          table: "identities",
-          values: {
-            userId: user.id,
-            provider: `provider-${at}`,
-            providerUserId: "1",
-            label: null,
-            createdAt: new Date(),
-            updatedAt: new Date()
-          }
-        }),
-        "identity"
-      )
-      await db.insert({
-        table: "identitySecrets",
+    const grace = await insertUser(db, { emailAddress: "grace@example.com" })
+    const link = (userId: string, provider: string) =>
+      db.insert({
+        table: "identities",
         values: {
-          identityId: identity.id,
-          accessToken: "token",
+          userId,
+          provider,
+          providerUserId: "1",
+          label: null,
+          accessToken: "encrypted-token",
           createdAt: new Date(),
           updatedAt: new Date()
         }
       })
-    }
+    for (let at = 0; at < 150; at++) await link(user.id, `provider-${at}`)
+    await link(grace.id, "provider-grace")
 
     await deleteUser(internals, user)
 
-    expect(await selectRows(db, "identities")).toEqual([])
-    expect(await selectRows(db, "identitySecrets")).toEqual([])
+    expect(
+      (await selectRows(db, "identities")).map(({ userId }) => userId)
+    ).toEqual([grace.id])
   })
 
   it("deletes the guests merged into the user, with their rows", async () => {

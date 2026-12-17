@@ -187,6 +187,11 @@ export const callbackProvider = defineEndpoint({
         amr: ["fed"],
         caller: active
       })
+      internals.log.info("providerSigninCompleted", {
+        provider: input.provider,
+        userId: user.id,
+        authSessionId: issued.session.id
+      })
       if (!created) {
         await notifySignedIn(internals, { ...issued, headers: input.headers })
       }
@@ -198,8 +203,14 @@ export const callbackProvider = defineEndpoint({
       return { data: undefined, status: 302, headers }
     } catch (error) {
       const target = payload?.errorRedirect ?? config.baseURL
-      if (isAuthApiError(error) && target) {
-        return errorRedirect(error.code, clearState, target)
+      if (isAuthApiError(error)) {
+        internals.log.info("providerCallbackFailed", {
+          provider: input.provider,
+          errorCode: error.code
+        })
+        if (target) {
+          return errorRedirect(internals, error.code, clearState, target)
+        }
       }
 
       // The state dies with the flow regardless
@@ -253,6 +264,11 @@ async function connectIdentity(
   }
 
   await linkIdentity(internals, resolved.user.id, input.provider, identity)
+  internals.log.info("providerConnected", {
+    provider: input.provider,
+    userId: resolved.user.id,
+    authSessionId: resolved.session.id
+  })
 
   const headers = new Headers({ location: redirect })
   headers.append("set-cookie", clearState)
@@ -263,6 +279,7 @@ async function connectIdentity(
 }
 
 function errorRedirect(
+  internals: AuthInternals,
   code: AuthErrorCode,
   clearState: string,
   redirect: string
@@ -271,6 +288,9 @@ function errorRedirect(
   // `baseURL` is absolute and travels whole.
   const target = new URL(redirect, "http://redirect.invalid")
   target.searchParams.set("error", code)
+  if (internals.requestId) {
+    target.searchParams.set("requestId", internals.requestId)
+  }
 
   const headers = new Headers({
     location: redirect.startsWith("/")

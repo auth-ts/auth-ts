@@ -118,11 +118,6 @@ export const signOut = defineEndpoint({
         : signedIn.filter(({ userId }) => userId === input.userId)
     if (targets.length === 0) throw new AuthApiError("notFound")
 
-    internals.log.info("signing out", {
-      scope,
-      users: input.userId === undefined ? "all" : "one"
-    })
-
     const sessionIdFor = ({ userId, session }: (typeof targets)[number]) =>
       userId === caller.userId ? caller.sessionId : session?.id
 
@@ -143,6 +138,13 @@ export const signOut = defineEndpoint({
         )
       })
     )
+
+    internals.log.info("signedOut", {
+      authSessionId: caller.sessionId,
+      userId: caller.userId,
+      scope,
+      users: targets.map(({ userId }) => userId)
+    })
 
     // One cookie per user, so signing one out clears exactly its own and the
     // rest keep theirs. The hint moves to whoever is left, or retires.

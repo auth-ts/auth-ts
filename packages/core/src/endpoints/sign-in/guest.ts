@@ -1,5 +1,4 @@
 import { AuthApiError } from "../../http/auth-api-error"
-import { checkRateLimit, ipRateLimitKey } from "../../http/check-rate-limit"
 import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
 import { validateAdditionalFields } from "../../http/validate-additional-fields"
@@ -29,8 +28,7 @@ export const signInAsGuestDocs: EndpointDocs<SignInAsGuestInput> = {
       setsCookie: "refresh",
       schema: "SignInResult"
     },
-    409: "Conflict",
-    429: "RateLimited"
+    409: "Conflict"
   }
 }
 
@@ -41,10 +39,9 @@ export const signInAsGuestDocs: EndpointDocs<SignInAsGuestInput> = {
  * security — which is what makes conversion later a rename rather than a
  * migration.
  *
- * Disabled unless `guest: true`, and rate limited per IP even then, because
- * anonymous account creation is an endpoint that writes a row for anyone who
- * asks. Worth telling users: a guest who loses the cookie loses the account,
- * until they connect a provider or verify an identifier.
+ * Disabled unless `guest: true`. Worth telling users: a guest who loses the
+ * cookie loses the account, until they connect a provider or verify an
+ * identifier.
  */
 export const signInAsGuest = defineEndpoint({
   method: "POST",
@@ -61,10 +58,6 @@ export const signInAsGuest = defineEndpoint({
     const { config } = internals
 
     const headers = input.headers ?? new Headers()
-
-    const ipKey = ipRateLimitKey(internals, headers, "guest")
-    if (ipKey)
-      await checkRateLimit(internals, ipKey, config.rateLimit.guestsPerIP)
 
     // A browser that is signed in never becomes a guest on top of it: the
     // guest would displace or park a real account, and a guest parked behind
@@ -99,6 +92,10 @@ export const signInAsGuest = defineEndpoint({
       user,
       headers,
       amr: ["anonymous"]
+    })
+    internals.log.info("guestSigninCompleted", {
+      userId: user.id,
+      authSessionId: issued.session.id
     })
 
     return {

@@ -63,7 +63,7 @@ export interface EndpointDocs<
       PathParam | "headers" | "token" | "requestURL" | "additionalFields"
     >
   >
-  /** Sparse: the builder adds 405 and 500 to every operation on its own. */
+  /** Sparse: the builder adds 405, 429 and 500 to every operation on its own. */
   responses: Partial<Record<number, EndpointResponse | ComponentResponseName>>
 }
 

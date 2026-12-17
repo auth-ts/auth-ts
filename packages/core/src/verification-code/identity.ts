@@ -9,6 +9,7 @@ import type { FlowTokens } from "./flow"
 import {
   clearFlowTokens,
   createFlow,
+  flowName,
   issueFlowTokens,
   readFlowToken,
   validateFlowToken
@@ -37,7 +38,13 @@ export async function startAction(
     ...owner,
     verifyingActionId: action.flow.id
   })
-  internals.log.info("action started", { verifyingAction })
+  const name = flowName(verifyingAction)
+  internals.log.info(`${name}Started`, {
+    authSessionId: caller.sessionId,
+    userId: caller.userId,
+    [`${name}SessionId`]: action.flow.id,
+    identityVerificationSessionId: identity.flow.id
+  })
 
   return issueFlowTokens(internals, input.headers, {
     [ACTION_TOKEN_FIELDS[verifyingAction]]: action.token,

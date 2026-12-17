@@ -14,7 +14,7 @@ export class AuthError extends Error {
   readonly status: number
   /** Seconds to wait, present on `rateLimited`. Render a countdown. */
   readonly retryAfter?: number
-  /** Present on `internalError`. Show it so a report can be matched to the server log. */
+  /** Names the request in the server's logs. */
   readonly requestId?: string
 
   constructor(

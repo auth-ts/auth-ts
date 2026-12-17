@@ -84,10 +84,10 @@ const authError: ObjectSchemaFor<AuthErrorBody> = {
     },
     requestId: {
       type: "string",
-      description: "On `internalError`; matches the server's log line."
+      description: "Names this request in the server's logs."
     }
   },
-  required: ["name", "code", "message"]
+  required: ["name", "code", "message", "requestId"]
 }
 
 /**
@@ -147,7 +147,7 @@ export const componentResponses: Record<
   ),
   RateLimited: {
     ...failure(
-      "A fixed-window limit was exceeded. `retryAfter` carries the wait, mirrored into the `Retry-After` header."
+      "A rate limit was exceeded. `retryAfter` carries the wait, mirrored into the `Retry-After` header."
     ),
     headers: { "Retry-After": { schema: { type: "integer" } } }
   } as ReturnType<typeof failure>,

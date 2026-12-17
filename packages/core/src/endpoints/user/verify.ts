@@ -18,6 +18,7 @@ import {
 import {
   clearFlowTokens,
   FLOW_TOKEN_SCHEMA,
+  flowName,
   readFlowToken,
   validateFlowToken
 } from "../../verification-code/flow"
@@ -82,7 +83,21 @@ async function identityCheck(
     throw new AuthApiError("invalidCode")
   }
 
-  return { caller, user, flow, actionId: flow.verifyingActionId }
+  const identifier = accountIdentifier(user)
+
+  return {
+    caller,
+    identifier,
+    flow,
+    actionId: flow.verifyingActionId,
+    tags: {
+      authSessionId: caller.sessionId,
+      userId: caller.userId,
+      identityVerificationSessionId: flow.id,
+      [`${flowName(flow.verifyingAction)}SessionId`]: flow.verifyingActionId,
+      ...(identifier ? { [identifier.kind]: identifier.value } : {})
+    }
+  }
 }
 
 /** OpenAPI metadata for `POST /user/verify/send-code`. */
@@ -113,8 +128,10 @@ export const sendIdentityCode = defineEndpoint({
   },
   run: async (internals, input: IdentityVerificationInput) => {
     const headers = input.headers ?? new Headers()
-    const { caller, user, flow } = await identityCheck(internals, input)
-    const identifier = accountIdentifier(user)
+    const { caller, identifier, flow, tags } = await identityCheck(
+      internals,
+      input
+    )
     if (!identifier) throw new AuthApiError("guestCannotReceiveCode")
 
     await checkRateLimit(
@@ -140,6 +157,12 @@ export const sendIdentityCode = defineEndpoint({
       })
       throw new AuthApiError("invalidCode")
     }
+    internals.log.info(
+      identifier.kind === "emailAddress"
+        ? "identityVerificationEmailCodeIssued"
+        : "identityVerificationPhoneCodeIssued",
+      tags
+    )
     await sendCode(internals, identifier, code, "identity", headers)
 
     return { data: undefined, status: 204 }
@@ -230,12 +253,19 @@ export const verifyIdentity = defineEndpoint({
     return { ...body, headers: request.headers }
   },
   run: async (internals, input: VerifyIdentityInput) => {
-    const { caller, flow, actionId } = await identityCheck(internals, input)
+    const { caller, flow, actionId, tags } = await identityCheck(
+      internals,
+      input
+    )
     const checkedCode = await verifyCode(
       internals,
       flow,
       requireCode(input.code),
-      caller.userId
+      caller.userId,
+      flow.emailCodeHash
+        ? "identityVerificationEmailCodeVerificationFailed"
+        : "identityVerificationPhoneCodeVerificationFailed",
+      tags
     )
 
     const [claimed] = await internals.db.delete({
@@ -253,9 +283,12 @@ export const verifyIdentity = defineEndpoint({
       values: { identityVerified: true }
     })
     if (!verified) throw new AuthApiError("invalidCode")
-    internals.log.info("identity verified", {
-      verifyingAction: flow.verifyingAction
-    })
+    internals.log.info(
+      flow.emailCodeHash
+        ? "identityVerificationEmailCodeVerificationCompleted"
+        : "identityVerificationPhoneCodeVerificationCompleted",
+      tags
+    )
 
     const data: IdentityVerificationResult = {
       verifyingAction: flow.verifyingAction

@@ -102,7 +102,7 @@ export async function findSession(
 /** User-agent and validated client IP for a session row, from the request headers. */
 export function sessionStamp(internals: AuthInternals, headers: Headers) {
   const userAgent = headers.get("user-agent")
-  const ipAddress = getIpAddress(headers, internals.config.ipAddress)
+  const ipAddress = getIpAddress(headers, internals.config.ipAddressHeader)
 
   return {
     ...(userAgent ? { userAgent } : {}),

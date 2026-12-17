@@ -176,18 +176,6 @@ export function createMemoryDatabase(): MemoryDatabase {
       const removed = find(table, where)
       for (const row of removed) tableOf(table).delete(row.id)
 
-      // The one cascade the contract asks a real database for, honoured here so
-      // `authDatabaseChecks` runs against this store the way it runs against yours.
-      if (table === "identities") {
-        for (const identity of removed) {
-          for (const secret of find("identitySecrets", {
-            identityId: { eq: identity.id }
-          })) {
-            tableOf("identitySecrets").delete(secret.id)
-          }
-        }
-      }
-
       return removed.map((row) => ({ ...row })) as never
     },
 

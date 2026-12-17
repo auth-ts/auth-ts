@@ -152,15 +152,12 @@ describe("issueSession", () => {
     ).toBeTruthy()
   })
 
-  it("stamps user agent and the client ip from proxy headers", async () => {
-    // Two entries with one trusted proxy: the rightmost is what the proxy wrote.
-    const { internals, db } = await createTestInternals({
-      ipAddress: { trustedProxies: 1 }
-    })
+  it("stamps user agent and the client ip from the platform header", async () => {
+    const { internals, db } = await createTestInternals()
     const user = await insertUser(db, { emailAddress: "ada@example.com" })
     const headers = new Headers({
       "user-agent": "TestBrowser/1.0",
-      "x-forwarded-for": "9.9.9.9, 203.0.113.7"
+      "cf-connecting-ip": "203.0.113.7"
     })
 
     await issueSession(internals, {

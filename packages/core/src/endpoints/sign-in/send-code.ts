@@ -7,6 +7,7 @@ import { generateCode, sendCode } from "../../verification-code/code"
 import {
   createFlow,
   FLOW_TOKEN_SCHEMA,
+  flowName,
   issueFlowTokens
 } from "../../verification-code/flow"
 import type { IdentifierBody } from "../../verification-code/resolve-code-identifier"
@@ -105,6 +106,12 @@ export const sendSignInCode = defineEndpoint({
         where: { id: { eq: flow.id } }
       })
     } else {
+      const name = flowName(flow.verifyingAction)
+      internals.log.info(`${name}Started`, {
+        [`${name}SessionId`]: flow.id,
+        ...(user ? { userId: user.id } : {}),
+        [identifier.kind]: identifier.value
+      })
       await sendCode(internals, identifier, code, "signIn", headers)
     }
 

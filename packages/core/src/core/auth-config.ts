@@ -1,8 +1,6 @@
 import { AuthConfigError } from "../http/auth-config-error"
 import type { LocalizationOptions } from "../http/get-error-message"
 import { assertNoReservedFields } from "../http/validate-additional-fields"
-import type { IpAddressConfig, IpAddressOptions } from "../lib/ip-address"
-import { isTrustedProxyEntry, resolveIpAddressConfig } from "../lib/ip-address"
 import type { Logger, LogLevel } from "../lib/logger"
 import type { Duration } from "../lib/parse-duration"
 import { parseDuration } from "../lib/parse-duration"
@@ -44,6 +42,7 @@ export interface AuthConfig {
   sms?: SmsOptions
   guest: boolean
   providers: ProvidersOptions
+  secret?: string
   jwt: Required<Pick<JwtOptions, "privateKey" | "alg" | "ttl" | "claims">> &
     Pick<JwtOptions, "audience">
   jwks?: JwksOptions
@@ -66,7 +65,7 @@ export interface AuthConfig {
   verificationCode: Required<VerificationCodeOptions>
   multiUser: boolean
   localization?: LocalizationOptions
-  ipAddress: IpAddressConfig
+  ipAddressHeader: string
   trustedOrigins: string[]
   requestIdHeader?: string
   openapi: boolean
@@ -97,7 +96,7 @@ const DEFAULT_RATE_LIMIT: Required<RateLimitOptions> = {
   guesses: { capacity: 5, refill: "1m" },
   sends: { capacity: 5, refill: "30m" },
   identitySends: { capacity: 5, refill: "1m" },
-  guestsPerIP: { capacity: 30, refill: "2m" }
+  requests: { capacity: 100, refill: "1s" }
 }
 
 function resolveVerificationCode(
@@ -119,6 +118,10 @@ function resolveVerificationCode(
 
   return { alphabet, length }
 }
+
+/** What a missing `AUTH_SECRET` is told. */
+export const MISSING_SECRET =
+  "Missing AUTH_SECRET. Provider tokens are stored encrypted with it. Set secret or the AUTH_SECRET environment variable; `npx @auth-ts/cli keygen` prints one."
 
 /** Reads an environment variable without assuming a Node-style global exists. */
 function readEnvironmentVariable(name: string) {
@@ -222,61 +225,6 @@ function requireOrigins(origins: string[] | undefined) {
 }
 
 /**
- * Resolves `ipAddress` and refuses a shape that could never derive an address.
- *
- * Each of these would pass silently and switch off every per-IP limit at
- * request time instead: a hop count that indexes no entry in the chain, a proxy
- * entry that is not an address or range and so matches nothing, a header list
- * with nothing in it, or a prefix length outside an IPv6 address. Refusing them
- * at construction is the difference between a typo you fix now and per-IP
- * limits that were never on.
- */
-function requireIpAddress(options: IpAddressOptions | undefined) {
-  const resolved = resolveIpAddressConfig(options)
-
-  if (resolved.headers.length === 0 || resolved.headers.some((h) => h === "")) {
-    throw new AuthConfigError(
-      "ipAddress.headers must be a non-empty list of header names. An empty list leaves no header to read the client address from."
-    )
-  }
-
-  if (Array.isArray(resolved.trustedProxies)) {
-    if (resolved.trustedProxies.length === 0) {
-      throw new AuthConfigError(
-        "ipAddress.trustedProxies must not be an empty list. No entry matches any hop, so no client address is ever derived; use 0 when there is no proxy."
-      )
-    }
-    const invalid = resolved.trustedProxies.filter(
-      (entry) => !isTrustedProxyEntry(entry)
-    )
-    if (invalid.length > 0) {
-      throw new AuthConfigError(
-        `ipAddress.trustedProxies must be IP addresses or CIDR ranges, not ${invalid.map((entry) => JSON.stringify(entry)).join(", ")}. An entry that parses as neither matches no hop, so the whole chain would be treated as untrusted.`
-      )
-    }
-  } else if (
-    !Number.isSafeInteger(resolved.trustedProxies) ||
-    resolved.trustedProxies < 0
-  ) {
-    throw new AuthConfigError(
-      `ipAddress.trustedProxies must be a non-negative integer, a boolean, or a list of addresses, not ${String(options?.trustedProxies)}. A count that cannot address an entry in the forwarded chain would derive no client IP and silently disable every per-IP limit.`
-    )
-  }
-
-  if (
-    !Number.isSafeInteger(resolved.ipv6Subnet) ||
-    resolved.ipv6Subnet < 0 ||
-    resolved.ipv6Subnet > 128
-  ) {
-    throw new AuthConfigError(
-      `ipAddress.ipv6Subnet must be a whole number of bits between 0 and 128, not ${String(options?.ipv6Subnet)}.`
-    )
-  }
-
-  return resolved
-}
-
-/**
  * Refuses a provider whose credentials are missing or empty.
  *
  * The documented way to configure one is `process.env.GITHUB_CLIENT_ID as
@@ -375,6 +323,16 @@ export function resolveAuthConfig(options: AuthOptions): AuthConfig {
     )
   }
 
+  const secret = options.secret ?? readEnvironmentVariable("AUTH_SECRET")
+  if (Object.keys(providers).length > 0) {
+    if (!secret) throw new AuthConfigError(MISSING_SECRET)
+    if (secret.length < 32) {
+      throw new AuthConfigError(
+        "AUTH_SECRET must be at least 32 characters. `npx @auth-ts/cli keygen` prints one."
+      )
+    }
+  }
+
   const baseURL = options.baseURL?.replace(/\/+$/, "")
   if (baseURL && !URL.canParse(baseURL)) {
     throw new AuthConfigError(
@@ -394,6 +352,7 @@ export function resolveAuthConfig(options: AuthOptions): AuthConfig {
     ...(options.sms ? { sms: options.sms } : {}),
     guest,
     providers,
+    ...(secret ? { secret } : {}),
     jwt: {
       privateKey,
       alg: options.jwt?.alg ?? "ES256",
@@ -422,7 +381,9 @@ export function resolveAuthConfig(options: AuthOptions): AuthConfig {
     verificationCode: resolveVerificationCode(options.verificationCode),
     multiUser: options.multiUser ?? false,
     ...(options.localization ? { localization: options.localization } : {}),
-    ipAddress: requireIpAddress(options.ipAddress),
+    ipAddressHeader: (
+      options.ipAddressHeader ?? "cf-connecting-ip"
+    ).toLowerCase(),
     trustedOrigins: requireOrigins(options.trustedOrigins),
     ...(options.requestIdHeader
       ? { requestIdHeader: options.requestIdHeader.toLowerCase() }

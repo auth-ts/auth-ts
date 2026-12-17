@@ -6,9 +6,10 @@ import { createMemoryDatabase } from "../../src/lib/memory-database"
 import { generateTestKeys } from "../helpers/generate-test-keys"
 
 const keys = await generateTestKeys("RS256")
+const SECRET = "auth-ts-test-secret-0123456789abcdefghij"
 
 /** The variables `createAuth` falls back to when an option is missing. */
-const SECRET_ENVIRONMENT_KEYS = ["JWT_PRIVATE_KEY"] as const
+const SECRET_ENVIRONMENT_KEYS = ["JWT_PRIVATE_KEY", "AUTH_SECRET"] as const
 
 /**
  * Runs every test against a known-empty environment, and hands the real one back
@@ -109,6 +110,7 @@ describe("construction failures", () => {
     try {
       const { config } = createAuth({
         ...baseOptions(),
+        secret: SECRET,
         providers: { github: { clientId: "id", clientSecret: "secret" } }
       })
 
@@ -119,6 +121,35 @@ describe("construction failures", () => {
     } finally {
       delete process.env.AUTH_BASE_URL
     }
+  })
+
+  it("requires AUTH_SECRET only when a provider is configured", () => {
+    const providers = { github: { clientId: "id", clientSecret: "secret" } }
+
+    expect(createAuth(baseOptions()).config.secret).toBeUndefined()
+    expect(() => createAuth({ ...baseOptions(), providers })).toThrow(
+      AuthConfigError
+    )
+    expect(() => createAuth({ ...baseOptions(), providers })).toThrow(
+      /AUTH_SECRET.*npx @auth-ts\/cli keygen/
+    )
+    expect(() =>
+      createAuth({ ...baseOptions(), providers, secret: "too-short" })
+    ).toThrow(/AUTH_SECRET must be at least 32 characters/)
+    expect(
+      createAuth({ ...baseOptions(), providers, secret: SECRET }).config.secret
+    ).toBe(SECRET)
+  })
+
+  it("reads the secret from the environment when not supplied", () => {
+    process.env.AUTH_SECRET = SECRET
+
+    expect(
+      createAuth({
+        ...baseOptions(),
+        providers: { github: { clientId: "id", clientSecret: "secret" } }
+      }).config.secret
+    ).toBe(SECRET)
   })
 
   it("refuses a provider whose credentials are missing or empty", () => {
@@ -144,31 +175,6 @@ describe("construction failures", () => {
         })
       ).toThrow(/providers\.github\.client(Id|Secret) is missing or empty/)
     }
-  })
-
-  it("warns at construction only when tracking is off, not by default", () => {
-    // Deriving an address needs no configuration, so the default must not nag.
-    // Turning tracking off leaves the guest limit configured and inert, which
-    // is the one case construction can see; a deployment where no usable header
-    // ever arrives is a request-time discovery, warned about there.
-    const warnings = (overrides: Record<string, unknown>) => {
-      const calls: string[] = []
-      createAuth({
-        ...baseOptions(),
-        logger: (level, message) => {
-          if (level === "warn") calls.push(message)
-        },
-        ...overrides
-      })
-      return calls.filter((message) => message.includes("per-IP rate limit"))
-    }
-
-    expect(warnings({})).toHaveLength(0)
-    expect(warnings({ ipAddress: { trustedProxies: 1 } })).toHaveLength(0)
-    expect(warnings({ ipAddress: { disableTracking: true } })).toHaveLength(1)
-    expect(warnings({ ipAddress: { disableTracking: true } })[0]).toMatch(
-      /disableTracking is on/
-    )
   })
 
   it("rejects a reserved key declared as an additional field", () => {
@@ -356,67 +362,6 @@ describe("construction failures", () => {
     ).toBe(claims)
   })
 
-  it("rejects a trustedProxies count that could never address an entry", () => {
-    // Each of these would not error at request time — getIpAddress would index
-    // the chain at a position that does not exist, derive nothing, and every
-    // per-IP limit would be silently off.
-    for (const trustedProxies of [1.5, -1, Infinity, Number.NaN]) {
-      expect(
-        () =>
-          createAuth({
-            ...baseOptions(),
-            ipAddress: { trustedProxies }
-          }),
-        String(trustedProxies)
-      ).toThrow(/ipAddress\.trustedProxies/)
-    }
-  })
-
-  it("accepts whole proxy counts and the boolean shorthand", () => {
-    for (const [trustedProxies, expected] of [
-      [0, 0],
-      [2, 2],
-      [true, 1],
-      [false, 0]
-    ] as const) {
-      expect(
-        createAuth({ ...baseOptions(), ipAddress: { trustedProxies } }).config
-          .ipAddress.trustedProxies
-      ).toBe(expected)
-    }
-  })
-
-  it("rejects a trusted proxy entry that is not an address or range", () => {
-    // An entry that parses as neither matches no hop, so a typo would quietly
-    // turn the list into "trust nothing" and take every per-IP limit with it.
-    for (const entry of ["not-an-ip", "10.0.0.0/33", "10.0.0.0/", ""]) {
-      expect(
-        () =>
-          createAuth({
-            ...baseOptions(),
-            ipAddress: { trustedProxies: [entry] }
-          }),
-        entry
-      ).toThrow(/ipAddress\.trustedProxies/)
-    }
-
-    expect(
-      createAuth({
-        ...baseOptions(),
-        ipAddress: { trustedProxies: ["203.0.113.7", "10.0.0.0/24", "::1"] }
-      }).config.ipAddress.trustedProxies
-    ).toEqual(["203.0.113.7", "10.0.0.0/24", "::1"])
-  })
-
-  it("rejects an empty trusted proxy list, which would match no hop at all", () => {
-    expect(() =>
-      createAuth({ ...baseOptions(), ipAddress: { trustedProxies: [] } })
-    ).toThrow(AuthConfigError)
-    expect(() =>
-      createAuth({ ...baseOptions(), ipAddress: { trustedProxies: [] } })
-    ).toThrow(/ipAddress\.trustedProxies must not be an empty list/)
-  })
-
   it("rejects a trusted origin with no scheme, which never matches an Origin header", () => {
     expect(() =>
       createAuth({ ...baseOptions(), trustedOrigins: ["app.example.com"] })
@@ -427,26 +372,6 @@ describe("construction failures", () => {
         trustedOrigins: ["https://app.example.com"]
       })
     ).not.toThrow()
-  })
-
-  it("rejects a prefix length that is not somewhere inside an IPv6 address", () => {
-    for (const ipv6Subnet of [-1, 129, 64.5, Number.NaN]) {
-      expect(
-        () => createAuth({ ...baseOptions(), ipAddress: { ipv6Subnet } }),
-        String(ipv6Subnet)
-      ).toThrow(/ipAddress\.ipv6Subnet/)
-    }
-
-    expect(createAuth(baseOptions()).config.ipAddress.ipv6Subnet).toBe(64)
-  })
-
-  it("rejects an empty header list, which would leave nothing to read", () => {
-    expect(() =>
-      createAuth({ ...baseOptions(), ipAddress: { headers: [] } })
-    ).toThrow(/ipAddress\.headers/)
-    expect(() =>
-      createAuth({ ...baseOptions(), ipAddress: { headers: [""] } })
-    ).toThrow(/ipAddress\.headers/)
   })
 
   it("treats an explicit undefined override as absent, keeping the default", () => {
@@ -552,8 +477,18 @@ describe("resolved defaults", () => {
       guesses: { capacity: 9, refill: "1h" },
       sends: { capacity: 5, refill: "30m" },
       identitySends: { capacity: 5, refill: "1m" },
-      guestsPerIP: { capacity: 30, refill: "2m" }
+      requests: { capacity: 100, refill: "1s" }
     })
+  })
+
+  it("reads the client IP from cf-connecting-ip unless another header is named", () => {
+    expect(createAuth(baseOptions()).config.ipAddressHeader).toBe(
+      "cf-connecting-ip"
+    )
+    expect(
+      createAuth({ ...baseOptions(), ipAddressHeader: "X-Real-IP" }).config
+        .ipAddressHeader
+    ).toBe("x-real-ip")
   })
 
   it("reads the signing key from the environment when not supplied", () => {

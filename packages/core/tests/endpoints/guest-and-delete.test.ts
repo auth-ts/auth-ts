@@ -73,28 +73,6 @@ describe("guest sign-in", () => {
     expect(first.user.id).not.toBe(second.user.id)
     expect(context.db.users()).toHaveLength(2)
   })
-
-  it("is rate limited per ip", async () => {
-    const context = await createTestServer({
-      ...guestOptions,
-      ipAddress: { trustedProxies: 1 },
-      rateLimit: { guestsPerIP: { capacity: 2, refill: "10m" } }
-    })
-    const headers = { "x-forwarded-for": "203.0.113.7" }
-
-    await context.auth.handler(
-      request("POST", "/api/auth/sign-in/guest", { headers })
-    )
-    await context.auth.handler(
-      request("POST", "/api/auth/sign-in/guest", { headers })
-    )
-    const third = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/guest", { headers })
-    )
-
-    expect(third.status).toBe(429)
-    expect(context.db.users()).toHaveLength(2)
-  })
 })
 
 describe("guests and multiUser never mix", () => {

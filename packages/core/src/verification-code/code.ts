@@ -47,7 +47,9 @@ export async function verifyCode(
   internals: AuthInternals,
   flow: AuthVerification,
   input: string,
-  guessKey: string
+  guessKey: string,
+  failed: string,
+  tags: Record<string, unknown>
 ) {
   const hash = flow.emailCodeHash ?? flow.phoneCodeHash
   const salt = flow.emailCodeSalt ?? flow.phoneCodeSalt
@@ -65,9 +67,7 @@ export async function verifyCode(
     hexToBytes(hash)
   )
   if (!correct) {
-    internals.log.info("verification code rejected", {
-      verifyingAction: flow.verifyingAction
-    })
+    internals.log.info(failed, tags)
     throw new AuthApiError("incorrectCode")
   }
 
@@ -97,12 +97,16 @@ export async function sendCode(
   if (identifier.kind === "emailAddress") {
     if (!config.email) throw new AuthApiError("channelNotConfigured")
     await config.email.sendCode({ ...context, emailAddress: identifier.value })
+    internals.log.info("requestEmail", {
+      emailAddress: identifier.value,
+      emailType: purpose
+    })
   } else {
     if (!config.sms) throw new AuthApiError("channelNotConfigured")
     await config.sms.sendCode({ ...context, phoneNumber: identifier.value })
+    internals.log.info("requestSms", {
+      phoneNumber: identifier.value,
+      smsType: purpose
+    })
   }
-  internals.log.info("verification code sent", {
-    channel: identifier.kind,
-    purpose
-  })
 }

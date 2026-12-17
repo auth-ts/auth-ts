@@ -129,6 +129,11 @@ const identity = (userId: string, providerUserId: string) => ({
   provider: "github",
   providerUserId,
   label: null,
+  scope: null,
+  accessToken: null,
+  accessTokenExpiresAt: null,
+  refreshToken: null,
+  refreshTokenExpiresAt: null,
   createdAt: new Date(),
   updatedAt: new Date()
 })
@@ -652,40 +657,36 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
       })
   },
   {
-    name: "identitySecrets cascade when their identity is deleted",
+    name: "identities keep a provider's tokens and when they expire",
     run: (db) =>
       withUser(db, async (owner) => {
         const providerUserId = unique()
+        const accessTokenExpiresAt = future()
+        const refreshTokenExpiresAt = new Date(Date.now() + 120_000)
         try {
-          const linked = await create(
-            db,
-            "identities",
-            identity(owner.id, providerUserId)
-          )
-          await create(db, "identitySecrets", {
-            identityId: linked.id,
-            accessToken: "provider-access-token",
-            refreshToken: "provider-refresh-token",
-            createdAt: new Date(),
-            updatedAt: new Date()
+          const linked = await create(db, "identities", {
+            ...identity(owner.id, providerUserId),
+            accessToken: "encrypted-access-token"
           })
-
-          await db.delete({
+          const [updated] = await db.update({
             table: "identities",
-            where: { id: { eq: linked.id } }
+            where: { id: { eq: linked.id } },
+            values: {
+              accessTokenExpiresAt,
+              refreshToken: "encrypted-refresh-token",
+              refreshTokenExpiresAt
+            }
           })
 
-          const orphaned = await db.select({
-            table: "identitySecrets",
-            where: { identityId: { eq: linked.id } },
-            limit: 1,
-            orderBy: { createdAt: "asc" }
-          })
-          if (orphaned.length > 0) {
-            throw new Error(
-              "a provider's tokens outlived the identity that addressed them. Core deletes them itself, so this only fails where something else removes an identity — but an orphaned row is a stored credential nothing points at, and no policy can scope it."
-            )
-          }
+          expect(
+            updated?.accessToken === "encrypted-access-token" &&
+              updated.refreshToken === "encrypted-refresh-token" &&
+              updated.accessTokenExpiresAt?.getTime() ===
+                accessTokenExpiresAt.getTime() &&
+              updated.refreshTokenExpiresAt?.getTime() ===
+                refreshTokenExpiresAt.getTime(),
+            "identities did not return accessToken, accessTokenExpiresAt, refreshToken and refreshTokenExpiresAt as written. Core stores a provider's encrypted tokens there and refreshes them by their expiry."
+          )
         } finally {
           await db.delete({
             table: "identities",

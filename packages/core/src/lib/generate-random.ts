@@ -12,6 +12,16 @@ export function randomBytesBase64url(byteLength: number) {
   return bytesToBase64url(crypto.getRandomValues(new Uint8Array(byteLength)))
 }
 
+/** 160 random bits as 32 symbols. */
+export function randomRequestId() {
+  let id = ""
+  for (const byte of crypto.getRandomValues(new Uint8Array(32))) {
+    id += "abcdefghijkmnpqrstuvwxyz23456789"[byte & 31]
+  }
+
+  return id
+}
+
 /**
  * The symbols a verification code is drawn from.
  *

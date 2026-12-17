@@ -267,7 +267,10 @@ describe("verification code sign-in over HTTP", () => {
         )
         answers.push({
           status: response.status,
-          body: response.status === 204 ? null : await response.json(),
+          body:
+            response.status === 204
+              ? null
+              : { ...(await response.json()), requestId: "" },
           cookies: response.headers.getSetCookie()
         })
       }

@@ -169,6 +169,7 @@ function operation(
     responses["415"] = componentResponses.UnsupportedMediaType
   }
   responses["405"] = componentResponses.MethodNotAllowed
+  responses["429"] ??= componentResponses.RateLimited
   responses["500"] = componentResponses.InternalError
 
   const security =

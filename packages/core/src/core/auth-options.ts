@@ -1,6 +1,5 @@
 import type { LocalizationOptions } from "../http/get-error-message"
 import type { JwtAlgorithm } from "../jwt/import-signing-key"
-import type { IpAddressOptions } from "../lib/ip-address"
 import type { Logger, LogLevel } from "../lib/logger"
 import type { Duration } from "../lib/parse-duration"
 import type {
@@ -210,7 +209,7 @@ export interface RateLimitBucket {
   refill: Duration
 }
 
-/** Built-in limits on sign-in abuse. Not a general API limiter. */
+/** Built-in limits on sign-in abuse and requests. */
 export interface RateLimitOptions {
   /**
    * Wrong codes per address or user, from anyone.
@@ -228,10 +227,10 @@ export interface RateLimitOptions {
    */
   identitySends?: RateLimitBucket
   /**
-   * Guest sign-ins per client IP.
-   * @default { capacity: 30, refill: "2m" }
+   * Requests per client IP, across every endpoint.
+   * @default { capacity: 100, refill: "1s" }
    */
-  guestsPerIP?: RateLimitBucket
+  requests?: RateLimitBucket
 }
 
 /** The shape of the codes `sendCode` delivers. */
@@ -264,12 +263,17 @@ export interface AuthOptions<
   /** SMS code sign-in. */
   sms?: SmsOptions
   /**
-   * Anonymous guest sign-in, rate limited per IP.
+   * Anonymous guest sign-in.
    * @default false
    */
   guest?: boolean
   /** GitHub and Google sign-in. */
   providers?: ProvidersOptions
+  /**
+   * Encrypts provider tokens. Required with `providers`.
+   * @default process.env.AUTH_SECRET
+   */
+  secret?: string
   /** Token signing, lifetime and claims. */
   jwt?: JwtOptions
   /** Where the public key set lives. */
@@ -306,11 +310,14 @@ export interface AuthOptions<
   multiUser?: boolean
   /** Translated error messages. Codes stay the same. */
   localization?: LocalizationOptions
-  /** How the client IP is read from proxy headers. */
-  ipAddress?: IpAddressOptions
+  /**
+   * Your platform's client IP header.
+   * @default "cf-connecting-ip"
+   */
+  ipAddressHeader?: string
   /** Exact origins, besides this one, allowed to make state-changing requests. Never `*`. */
   trustedOrigins?: string[]
-  /** Your platform's request id header, e.g. `cf-ray`. Returned with unexpected errors. */
+  /** Your platform's request id header, like `cf-ray`. */
   requestIdHeader?: string
   /**
    * Serves `{basePath}/openapi.json` and a browsable `{basePath}/reference`.
@@ -324,7 +331,7 @@ export interface AuthOptions<
   logLevel?: LogLevel
   /**
    * Log sink, e.g. pino.
-   * @default console
+   * @default One JSON object per line on `console`.
    */
   logger?: Logger
   /** Runs cleanup after the response, e.g. Cloudflare's `ctx.waitUntil`. */

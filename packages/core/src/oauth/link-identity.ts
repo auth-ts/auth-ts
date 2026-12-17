@@ -1,5 +1,6 @@
-import type { AuthIdentity, AuthIdentitySecret } from "../core/auth-database"
+import type { AuthIdentity } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
+import { encrypt } from "../lib/encrypt"
 import { insertRow } from "../lib/insert-row"
 import { selectOne } from "../lib/select-one"
 import type {
@@ -7,67 +8,28 @@ import type {
   ProviderTokens
 } from "./providers/oauth-provider"
 
-/**
- * The stored form of a grant, split across the two tables that hold it.
- *
- * Exported because refreshing writes the same columns as linking does, and the
- * two must not drift into storing different things.
- */
-export function splitTokens(tokens: ProviderTokens): {
-  identity: Partial<AuthIdentity>
-  secrets: Partial<AuthIdentitySecret>
-} {
-  return {
-    identity: {
-      ...(tokens.scope ? { scope: tokens.scope } : {})
-    },
-    secrets: {
-      ...(tokens.accessToken
-        ? {
-            accessToken: tokens.accessToken,
-            accessTokenExpiresAt: tokens.accessTokenExpiresAt ?? null
-          }
-        : {}),
-      ...(tokens.refreshToken
-        ? {
-            refreshToken: tokens.refreshToken,
-            refreshTokenExpiresAt: tokens.refreshTokenExpiresAt ?? null
-          }
-        : {})
-    }
-  }
-}
-
-/**
- * Writes a grant's secret halves, creating the row on first connect.
- *
- * `existing` is the secrets row when the caller has already read it, `null`
- * when it knows there is none, and omitted to read it here.
- */
-export async function storeIdentitySecrets(
+/** A grant as `identities` stores it. */
+export async function encryptTokens(
   internals: AuthInternals,
-  identityId: string,
-  secrets: Partial<AuthIdentitySecret>,
-  existing?: AuthIdentitySecret | null
-) {
-  if (Object.keys(secrets).length === 0) return
+  tokens: ProviderTokens
+): Promise<Partial<AuthIdentity>> {
+  const key = await internals.encryptionKey()
 
-  const row =
-    existing === undefined
-      ? await selectOne(internals, "identitySecrets", {
-          identityId: { eq: identityId }
-        })
-      : existing
-  if (row) {
-    await internals.db.update({
-      table: "identitySecrets",
-      where: { id: { eq: row.id } },
-      values: { ...secrets, updatedAt: new Date() }
-    })
-    return
+  return {
+    ...(tokens.scope ? { scope: tokens.scope } : {}),
+    ...(tokens.accessToken
+      ? {
+          accessToken: await encrypt(key, tokens.accessToken),
+          accessTokenExpiresAt: tokens.accessTokenExpiresAt ?? null
+        }
+      : {}),
+    ...(tokens.refreshToken
+      ? {
+          refreshToken: await encrypt(key, tokens.refreshToken),
+          refreshTokenExpiresAt: tokens.refreshTokenExpiresAt ?? null
+        }
+      : {})
   }
-
-  await insertRow(internals, "identitySecrets", { identityId, ...secrets })
 }
 
 /**
@@ -97,34 +59,33 @@ export async function linkIdentity(
     provider: { eq: provider },
     providerUserId: { eq: providerUserId }
   })
-  const stored = tokens ? splitTokens(tokens) : { identity: {}, secrets: {} }
+  const stored = tokens ? await encryptTokens(internals, tokens) : {}
 
   if (existing) {
-    // Both halves, not just the label: a sign-in that changes nothing about the
-    // name still arrives with a fresh grant, and that is the write worth making.
     const values = {
       ...(label && label !== existing.label ? { label } : {}),
-      ...stored.identity
+      ...stored
     }
-    await Promise.all([
-      Object.keys(values).length > 0
-        ? internals.db.update({
-            table: "identities",
-            where: { id: { eq: existing.id } },
-            values: { ...values, updatedAt: new Date() }
-          })
-        : undefined,
-      storeIdentitySecrets(internals, existing.id, stored.secrets)
-    ])
+    if (Object.keys(values).length > 0) {
+      await internals.db.update({
+        table: "identities",
+        where: { id: { eq: existing.id } },
+        values: { ...values, updatedAt: new Date() }
+      })
+    }
     return
   }
 
-  const identity = await insertRow(internals, "identities", {
+  await insertRow(internals, "identities", {
     userId,
     provider,
     providerUserId,
     label: label || null,
-    ...stored.identity
+    scope: null,
+    accessToken: null,
+    accessTokenExpiresAt: null,
+    refreshToken: null,
+    refreshTokenExpiresAt: null,
+    ...stored
   })
-  await storeIdentitySecrets(internals, identity.id, stored.secrets, null)
 }

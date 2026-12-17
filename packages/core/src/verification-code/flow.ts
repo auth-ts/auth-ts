@@ -49,6 +49,10 @@ export const SIGN_IN_ACTIONS = [
 
 const FLOW_TTL = "1h"
 
+/** `emailCodeSignin` for `email_code_signin`. */
+export const flowName = (verifyingAction: VerifyingAction) =>
+  verifyingAction.replace(/_(.)/g, (_, letter: string) => letter.toUpperCase())
+
 /** Stores a flow and mints its token. */
 export async function createFlow(
   internals: AuthInternals,

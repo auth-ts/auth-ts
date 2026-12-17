@@ -71,6 +71,12 @@ export const revokeSession = defineEndpoint({
     await claimAction(internals, flow.id)
     const [revoked] = await deleteSessions(internals, target)
     if (!revoked) throw notFound()
+    internals.log.info("sessionRevocationCompleted", {
+      authSessionId: caller.sessionId,
+      userId: caller.userId,
+      sessionRevocationSessionId: flow.id,
+      revokedAuthSessionId: input.id
+    })
 
     return {
       data: undefined,

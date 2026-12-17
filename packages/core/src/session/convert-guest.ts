@@ -55,7 +55,7 @@ export async function convertGuest(
       values
     })
     if (upgraded) {
-      internals.log.info("guest upgraded in place, keeping its id and its rows")
+      internals.log.info("guestConverted", { userId: upgraded.id })
       return { user: upgraded, created: true }
     }
   } catch (error) {
@@ -82,7 +82,10 @@ export async function mergeGuestInto(
     },
     values: { primaryUserId: existing.id, updatedAt: new Date() }
   })
-  internals.log.info("guest sign-in resolved to an existing account")
+  internals.log.info("guestMerged", {
+    guestUserId: guest.id,
+    userId: existing.id
+  })
 
   return { user: existing, created: false }
 }

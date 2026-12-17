@@ -157,7 +157,7 @@ export interface AuthVerification {
 export interface AuthRateLimit {
   /** Primary key. */
   id: string
-  /** The bucket, e.g. `guess:<address>` or `guest:ip:<address>`. */
+  /** The bucket, e.g. `guess:<address>` or `request:<ip>`. */
   key: string
   /** Tokens left. */
   tokenCount: number
@@ -183,23 +183,11 @@ export interface AuthIdentity {
   label?: string | null
   /** The scopes granted, space-separated. */
   scope?: string | null
-  /** Written by core on insert. */
-  createdAt: Date
-  /** Written by core on every write. */
-  updatedAt: Date
-}
-
-/** An identity's provider tokens. Never grant this table; it must cascade from `identities`. */
-export interface AuthIdentitySecret {
-  /** Primary key. */
-  id: string
-  /** The identity these belong to. */
-  identityId: string
-  /** The provider's access token. Read it with `getProviderToken`. */
+  /** Provider access token, encrypted with `AUTH_SECRET`. */
   accessToken?: string | null
   /** When `accessToken` expires. */
   accessTokenExpiresAt?: Date | null
-  /** The provider's refresh token. */
+  /** Provider refresh token, encrypted with `AUTH_SECRET`. */
   refreshToken?: string | null
   /** When `refreshToken` expires, if the provider says. */
   refreshTokenExpiresAt?: Date | null
@@ -215,8 +203,7 @@ export const authTables = [
   "sessions",
   "verifications",
   "rateLimits",
-  "identities",
-  "identitySecrets"
+  "identities"
 ] as const
 
 /** One of {@link authTables}. */
@@ -231,7 +218,6 @@ export interface AuthTables<
   verifications: AuthVerification
   rateLimits: AuthRateLimit
   identities: AuthIdentity
-  identitySecrets: AuthIdentitySecret
 }
 
 /**
@@ -521,8 +507,7 @@ const timestampColumns: Record<AuthTable, string[]> = {
   sessions: ["createdAt", "updatedAt"],
   verifications: ["createdAt"],
   rateLimits: ["createdAt", "updatedAt", "lastRefilledAt"],
-  identities: ["createdAt", "updatedAt"],
-  identitySecrets: [
+  identities: [
     "createdAt",
     "updatedAt",
     "accessTokenExpiresAt",

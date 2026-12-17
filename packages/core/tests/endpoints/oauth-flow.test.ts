@@ -356,7 +356,6 @@ describe("oauth callback", () => {
       expect(db.users()).toEqual(users)
       expect(db.sessions()).toEqual(sessions)
       expect(db.rows("identities")).toHaveLength(0)
-      expect(db.rows("identitySecrets")).toHaveLength(0)
       expect(
         required(readSetCookies(response).get(STATE_COOKIE), "state").value
       ).toBe("")
@@ -703,7 +702,9 @@ describe("oauth callback", () => {
 
     expect(response.status).toBe(302)
     // Not the success target: a failed sign-in has no business there.
-    expect(response.headers.get("location")).toBe("/login?error=providerDenied")
+    expect(response.headers.get("location")).toMatch(
+      /^\/login\?error=providerDenied&requestId=[a-z2-9]{32}$/
+    )
   })
 
   it("answers in JSON when there is nowhere configured to send them", async () => {
@@ -1255,8 +1256,8 @@ describe("oauth callback", () => {
       )
       expect(response.status, JSON.stringify(forged)).toBe(302)
       // No readable state, so the configured baseURL is the target.
-      expect(response.headers.get("location"), JSON.stringify(forged)).toBe(
-        "https://app.example.com/?error=invalidState"
+      expect(response.headers.get("location"), JSON.stringify(forged)).toMatch(
+        /^https:\/\/app\.example\.com\/\?error=invalidState&requestId=[a-z2-9]{32}$/
       )
     }
     expect(db.users()).toHaveLength(0)

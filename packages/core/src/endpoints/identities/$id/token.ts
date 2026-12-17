@@ -1,7 +1,4 @@
-import type {
-  AuthIdentity,
-  AuthIdentitySecret
-} from "../../../core/auth-database"
+import type { AuthIdentity } from "../../../core/auth-database"
 import type { AuthInternals } from "../../../core/auth-internals"
 import {
   AuthApiError,
@@ -9,8 +6,9 @@ import {
   unauthenticated
 } from "../../../http/auth-api-error"
 import { defineEndpoint } from "../../../http/define-endpoint"
+import { decrypt } from "../../../lib/encrypt"
 import { selectOne } from "../../../lib/select-one"
-import { splitTokens, storeIdentitySecrets } from "../../../oauth/link-identity"
+import { encryptTokens } from "../../../oauth/link-identity"
 import { getProvider } from "../../../oauth/providers/get-provider"
 import type { ProviderTokens } from "../../../oauth/providers/oauth-provider"
 import { PROVIDER_DEADLINE_MS } from "../../../oauth/providers/provider-response"
@@ -90,12 +88,8 @@ export const getProviderToken = defineEndpoint({
   run: async (internals, input: GetProviderTokenInput) => {
     const caller = await authenticate(internals, input)
 
-    // One parallel wave — all three keys are known up-front. The secrets read
-    // is speculative and discarded unread when the checks below refuse the
-    // caller. Provider tokens can outlive this session, hence the session
-    // check; the tokens live in their own table so that `identities` needs
-    // no column grants to be safe to read.
-    const [session, identity, secrets] = await Promise.all([
+    // Provider tokens can outlive this session
+    const [session, identity] = await Promise.all([
       selectOne(internals, "sessions", {
         id: { eq: caller.sessionId },
         ...sessionAge(internals).live
@@ -103,24 +97,23 @@ export const getProviderToken = defineEndpoint({
       selectOne(internals, "identities", {
         id: { eq: input.id },
         userId: { eq: caller.userId }
-      }),
-      selectOne(internals, "identitySecrets", { identityId: { eq: input.id } })
+      })
     ])
     if (!session) throw unauthenticated()
     if (!identity) throw notFound()
 
-    const stored = secrets && liveAccessToken(secrets)
+    const stored = liveAccessToken(identity)
     if (stored) {
       return {
         data: {
-          token: stored,
-          expiresAt: secrets?.accessTokenExpiresAt ?? null,
+          token: await decrypt(await internals.encryptionKey(), stored),
+          expiresAt: identity.accessTokenExpiresAt ?? null,
           scope: identity.scope ?? null
         } satisfies ProviderTokenResult
       }
     }
 
-    return { data: await refreshProviderToken(internals, identity, secrets) }
+    return { data: await refreshProviderToken(internals, identity) }
   }
 })
 
@@ -130,32 +123,35 @@ export const getProviderToken = defineEndpoint({
  * A missing expiry means the provider issues tokens that do not expire — a
  * GitHub OAuth App does — so the absence is "good indefinitely", not "unknown".
  */
-function liveAccessToken(secrets: AuthIdentitySecret) {
-  if (!secrets.accessToken) return null
+function liveAccessToken(identity: AuthIdentity) {
+  if (!identity.accessToken) return null
 
-  const expiry = secrets.accessTokenExpiresAt
+  const expiry = identity.accessTokenExpiresAt
   if (expiry && expiry.getTime() <= Date.now() + EXPIRY_SKEW_MS) return null
 
-  return secrets.accessToken
+  return identity.accessToken
 }
 
 /** Trades the stored refresh token for a fresh grant, and records what comes back. */
 async function refreshProviderToken(
   internals: AuthInternals,
-  identity: AuthIdentity,
-  secrets: AuthIdentitySecret | null
+  identity: AuthIdentity
 ): Promise<ProviderTokenResult> {
   const configured = getProvider(internals.config.providers, identity.provider)
-  const refreshToken = secrets?.refreshToken ?? null
 
   if (
     !configured?.provider.refreshAccessToken ||
-    !refreshToken ||
-    (secrets?.refreshTokenExpiresAt &&
-      secrets.refreshTokenExpiresAt.getTime() <= Date.now())
+    !identity.refreshToken ||
+    (identity.refreshTokenExpiresAt &&
+      identity.refreshTokenExpiresAt.getTime() <= Date.now())
   ) {
     throw new AuthApiError("providerReconnectRequired")
   }
+
+  const refreshToken = await decrypt(
+    await internals.encryptionKey(),
+    identity.refreshToken
+  )
 
   let tokens: ProviderTokens
   try {
@@ -169,19 +165,18 @@ async function refreshProviderToken(
       error instanceof AuthApiError &&
       error.code === "providerReconnectRequired"
     ) {
-      // The grant is gone at the provider, so what recorded it goes: the
-      // secrets row, and the scope that described what it bought.
-      await Promise.all([
-        internals.db.delete({
-          table: "identitySecrets",
-          where: { identityId: { eq: identity.id } }
-        }),
-        internals.db.update({
-          table: "identities",
-          where: { id: { eq: identity.id } },
-          values: { scope: null, updatedAt: new Date() }
-        })
-      ])
+      await internals.db.update({
+        table: "identities",
+        where: { id: { eq: identity.id } },
+        values: {
+          scope: null,
+          accessToken: null,
+          accessTokenExpiresAt: null,
+          refreshToken: null,
+          refreshTokenExpiresAt: null,
+          updatedAt: new Date()
+        }
+      })
       internals.log.warn("provider grant is gone, cleared its tokens", {
         provider: identity.provider
       })
@@ -193,17 +188,14 @@ async function refreshProviderToken(
     throw new AuthApiError("providerReconnectRequired")
   }
 
-  const stored = splitTokens(tokens)
-  await Promise.all([
-    Object.keys(stored.identity).length > 0
-      ? internals.db.update({
-          table: "identities",
-          where: { id: { eq: identity.id } },
-          values: { ...stored.identity, updatedAt: new Date() }
-        })
-      : undefined,
-    storeIdentitySecrets(internals, identity.id, stored.secrets, secrets)
-  ])
+  await internals.db.update({
+    table: "identities",
+    where: { id: { eq: identity.id } },
+    values: {
+      ...(await encryptTokens(internals, tokens)),
+      updatedAt: new Date()
+    }
+  })
 
   return {
     token: tokens.accessToken,

@@ -1,12 +1,17 @@
+import { AuthConfigError } from "../http/auth-config-error"
 import type { SigningKeyMaterial } from "../jwt/import-signing-key"
 import { importSigningKey } from "../jwt/import-signing-key"
 import type { VerificationKeySet } from "../jwt/verify-token"
 import { createVerificationKeySet } from "../jwt/verify-token"
+import { deriveEncryptionKey } from "../lib/encrypt"
+import { randomRequestId } from "../lib/generate-random"
 import { getRequestOrigin } from "../lib/get-base-url"
+import { getIpAddress } from "../lib/ip-address"
 import type { LeveledLogger } from "../lib/logger"
 import { createLogger } from "../lib/logger"
 import { shouldUseSecureCookies } from "../lib/serialize-cookie"
 import type { AuthConfig } from "./auth-config"
+import { MISSING_SECRET } from "./auth-config"
 import type { AuthDatabase } from "./auth-database"
 
 /** Key material, imported once on first use. */
@@ -33,18 +38,10 @@ export interface AuthInternals {
   config: AuthConfig
   db: AuthDatabase
   log: LeveledLogger
+  /** Set while a request is served. */
+  requestId?: string
   /** False only on plain-HTTP localhost. */
   secureCookies: boolean
-  /**
-   * Logs a warning the first time each `key` is seen, and never again.
-   *
-   * For conditions only a request can discover — a forwarded header that turns
-   * out to be unusable, say. Saying it on every request would bury the log it
-   * belongs in; saying it once is what makes it readable. Per server, not per
-   * process, so two servers in one process each get their say and tests do not
-   * inherit a warning from the test before.
-   */
-  warnOnce(key: string, message: string, data?: Record<string, unknown>): void
   /**
    * Imports the key material, memoized.
    *
@@ -53,12 +50,13 @@ export interface AuthInternals {
    * and the key is imported on the first sign or verify.
    */
   keys(): Promise<KeyMaterial>
+  /** Derives the provider-token key, memoized. */
+  encryptionKey(): Promise<CryptoKey>
 }
 
 /** Builds the internals struct from the resolved configuration. */
 export function createAuthInternals(config: AuthConfig): AuthInternals {
   const log = createLogger(config.logLevel, config.logger)
-  const warned = new Set<string>()
   let keyMaterial: Promise<KeyMaterial> | undefined
 
   const loadKeys = () => {
@@ -77,28 +75,43 @@ export function createAuthInternals(config: AuthConfig): AuthInternals {
     return keyMaterial
   }
 
+  let encryptionKey: Promise<CryptoKey> | undefined
+
   return {
     config,
     db: config.db,
     log,
     secureCookies: shouldUseSecureCookies(config.baseURL),
-    warnOnce(key, message, data) {
-      if (warned.has(key)) return
-      warned.add(key)
-      log.warn(message, data)
-    },
-    keys: loadKeys
+    keys: loadKeys,
+    encryptionKey() {
+      if (!config.secret) throw new AuthConfigError(MISSING_SECRET)
+      encryptionKey ??= deriveEncryptionKey(config.secret)
+
+      return encryptionKey
+    }
   }
 }
 
-/** Lets the request decide `Secure` without `baseURL`. */
+/** Binds one request's id, client IP, `Secure`. */
 export function scopeToRequest(
   internals: AuthInternals,
   headers?: Headers,
   requestURL?: string
-): AuthInternals {
+): AuthInternals & { requestId: string } {
   const { config } = internals
-  if (config.baseURL) return internals
+  const requestId =
+    (config.requestIdHeader && headers?.get(config.requestIdHeader)) ||
+    randomRequestId()
+  const scoped = {
+    ...internals,
+    requestId,
+    log: createLogger(config.logLevel, config.logger, {
+      requestId,
+      clientIpAddress:
+        (headers && getIpAddress(headers, config.ipAddressHeader)) ?? ""
+    })
+  }
+  if (config.baseURL) return scoped
 
   // In-process calls carry no URL
   const host = headers?.get("host")
@@ -107,7 +120,5 @@ export function scopeToRequest(
     url && getRequestOrigin(url, headers, config.trustedProxyHeaders)
   )
 
-  return secureCookies === internals.secureCookies
-    ? internals
-    : { ...internals, secureCookies }
+  return { ...scoped, secureCookies }
 }

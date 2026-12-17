@@ -10,18 +10,19 @@ const USAGE = `Usage: npx @auth-ts/cli <command>
 Commands:
   keygen [--alg ES256|RS256] [--out DIR] [--env FILE] [--yes]
 
-Prints a signing key and the public key set, then asks whether to keep them.
+Prints a signing key, a secret that encrypts provider tokens and the public
+key set, then asks whether to keep them.
 Nothing is written unless you say so.
 
   --alg   ES256 (default) or RS256
   --out   where jwks.json goes, default public
-  --env   which env file the variable is appended to, default .env
-  --yes   write both without asking. A variable the env file already sets is
+  --env   which env file the variables are appended to, default .env
+  --yes   write them without asking. A variable the env file already sets is
           still left alone — replacing a live key is only ever answered in
           person.
 
 Everything printed goes to stdout and everything said goes to stderr, so the
-two lines pipe cleanly on their own.
+values pipe cleanly on their own.
 `
 
 /**
@@ -169,18 +170,22 @@ async function confirm(question: string) {
 
 async function runKeygen(args: string[]) {
   const options = parseKeygenArgs(args)
-  const { privateKeyPem, jwks } = await keygen(options)
+  const { privateKeyPem, secret, jwks } = await keygen(options)
 
   const variable = (name: string, value: string) =>
     `${out.name(name)}${out.punctuation("=")}${out.value(value)}\n`
 
   console.log(variable("JWT_PRIVATE_KEY", quoteForEnv(privateKeyPem)))
-  // Not a variable like the other — a file, shown as one.
+  console.log(variable("AUTH_SECRET", secret))
+  // Not a variable like the others — a file, shown as one.
   console.log(
     `${out.name("jwks.json")}\n${highlightJson(JSON.stringify(jwks, null, 2), out)}`
   )
 
-  const values = { JWT_PRIVATE_KEY: quoteForEnv(privateKeyPem) }
+  const values = {
+    JWT_PRIVATE_KEY: quoteForEnv(privateKeyPem),
+    AUTH_SECRET: secret
+  }
 
   const write =
     options.yes ||

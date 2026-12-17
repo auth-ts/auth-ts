@@ -14,6 +14,7 @@ import { requireCode, verifyCode } from "../../verification-code/code"
 import {
   clearFlowTokens,
   FLOW_TOKEN_SCHEMA,
+  flowName,
   readFlowToken,
   SIGN_IN_ACTIONS,
   validateFlowToken
@@ -65,6 +66,19 @@ export const signInWithCodeDocs: EndpointDocs<SignInWithCodeInput> = {
   }
 }
 
+const EVENTS = {
+  emailAddress: {
+    signupVerified: "signupEmailAddressVerified",
+    signupFailed: "signupEmailAddressVerificationFailed",
+    signInFailed: "emailCodeSigninEmailCodeVerificationFailed"
+  },
+  phoneNumber: {
+    signupVerified: "signupPhoneNumberVerified",
+    signupFailed: "signupPhoneNumberVerificationFailed",
+    signInFailed: "phoneCodeSigninPhoneCodeVerificationFailed"
+  }
+} as const
+
 /** Sign in with a code. */
 export const signInWithCode = defineEndpoint({
   method: "POST",
@@ -100,13 +114,26 @@ export const signInWithCode = defineEndpoint({
     const address = flow[kind]
     const guessKey = flow.userId ?? address
     if (!guessKey) throw new AuthApiError("invalidCode")
-    await verifyCode(internals, flow, code, guessKey)
+    const name = flowName(flow.verifyingAction)
+    const tags = {
+      [`${name}SessionId`]: flow.id,
+      ...(flow.userId ? { userId: flow.userId } : { [kind]: address })
+    }
+    await verifyCode(
+      internals,
+      flow,
+      code,
+      guessKey,
+      EVENTS[kind][flow.userId ? "signInFailed" : "signupFailed"],
+      tags
+    )
 
     const [claimed] = await internals.db.delete({
       table: "verifications",
       where: { id: { eq: flow.id } }
     })
     if (!claimed) throw new AuthApiError("invalidCode")
+    if (!flow.userId) internals.log.info(EVENTS[kind].signupVerified, tags)
 
     const guest = active?.user.type === "guest" ? active.user : null
     let user: AuthUser
@@ -140,6 +167,17 @@ export const signInWithCode = defineEndpoint({
       amr: [kind === "emailAddress" ? "otp" : "sms"],
       caller: active
     })
+    internals.log.info(
+      flow.userId
+        ? `${name}Completed`
+        : "signupCompletedWithoutPasskeyRegistration",
+      {
+        ...tags,
+        [kind]: user[kind],
+        userId: user.id,
+        authSessionId: issued.session.id
+      }
+    )
     if (flow.userId) await notifySignedIn(internals, { ...issued, headers })
 
     return {
