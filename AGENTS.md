@@ -8,6 +8,7 @@
   subject; body only for a fact the diff cannot show. Comments only where code
   needs clarification — never narration.
 - Any comment block added to this code MUST be strictly 7 words or fewer.
+  Doc comments on public API are exempt; they feed the docs site.
 
 # Package manager
 
