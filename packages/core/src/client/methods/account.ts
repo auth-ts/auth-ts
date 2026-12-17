@@ -269,19 +269,6 @@ export async function verifyIdentityWithPassword(
   return result as IdentityVerificationResult
 }
 
-/** `GET /user/password`. */
-export async function hasPassword(
-  internals: AuthClientInternals
-): Promise<boolean> {
-  const result = await internals.fetchJson<{ hasPassword: boolean }>({
-    method: "GET",
-    path: "/user/password",
-    authenticated: true
-  })
-
-  return result.hasPassword
-}
-
 /** `POST /user/update-password/start`. */
 export async function startPasswordUpdate(
   internals: AuthClientInternals

@@ -1280,128 +1280,6 @@ describe("password update", () => {
   })
 })
 
-describe("whether the account has a password", () => {
-  const hasPassword = async (server: TestServer, token?: string) => {
-    const response = await server.auth.handler(
-      request("GET", "/api/auth/user/password", token ? { token } : {})
-    )
-
-    return [response.status, await response.json()] as const
-  }
-
-  it("says yes for an account with one, and nothing else", async () => {
-    const server = await passwords()
-    const { token } = await signUp(server)
-
-    expect(await hasPassword(server, token)).toEqual([
-      200,
-      { hasPassword: true }
-    ])
-  })
-
-  it("says no for an account without one, then yes once it is set", async () => {
-    const server = await passwords()
-    await insertUser(server.db, { emailAddress: EMAIL })
-    const { token } = await signInWithCode(server)
-    expect(await hasPassword(server, token)).toEqual([
-      200,
-      { hasPassword: false }
-    ])
-    expect((await signIn(server)).status).toBe(401)
-
-    await startVerifiedAction(server, token, "/user/update-password/start")
-    const set = await post(
-      server,
-      "/user/update-password/set-new-password",
-      { newPassword: PASSWORD },
-      { token }
-    )
-    expect(set.status).toBe(204)
-
-    expect(await hasPassword(server, token)).toEqual([
-      200,
-      { hasPassword: true }
-    ])
-  })
-
-  it("says yes once a reset set the first one", async () => {
-    const server = await passwords()
-    await insertUser(server.db, { emailAddress: EMAIL })
-    await verifyReset(server)
-    const response = await post(server, "/reset-password/set-new-password", {
-      newPassword: PASSWORD
-    })
-    const { token } = (await response.json()) as { token: string }
-
-    expect(await hasPassword(server, token)).toEqual([
-      200,
-      { hasPassword: true }
-    ])
-  })
-
-  it("says no for a guest", async () => {
-    const server = await passwords({ guest: true })
-    const response = await post(server, "/sign-in/guest")
-    const { token } = (await response.json()) as { token: string }
-
-    expect(await hasPassword(server, token)).toEqual([
-      200,
-      { hasPassword: false }
-    ])
-  })
-
-  it("answers only its own user, by the access token", async () => {
-    const server = await passwords()
-    await signUp(server)
-    await insertUser(server.db, { emailAddress: "grace@example.com" })
-    const grace = await signInWithCode(server, "grace@example.com")
-
-    expect(await hasPassword(server, grace.token)).toEqual([
-      200,
-      { hasPassword: false }
-    ])
-    expect((await hasPassword(server))[0]).toBe(401)
-    expect(
-      (
-        await server.auth.handler(
-          request("GET", "/api/auth/user/password", {
-            cookies: {
-              [`__Host-auth-ts.refresh.${grace.user.id}`]: grace.refreshToken
-            }
-          })
-        )
-      ).status
-    ).toBe(401)
-  })
-
-  it("is gone once passwords are turned off", async () => {
-    const server = await passwords()
-    const { token } = await signUp(server)
-    const off = await createTestServer({ database: server.db })
-
-    expect((await hasPassword(off, token))[0]).toBe(404)
-    expect(stored(server).passwordHash).toBeTruthy()
-  })
-
-  it("keeps the user object free of it", async () => {
-    const server = await passwords()
-    const { token, user, refreshToken } = await signUp(server)
-    const refreshed = await post(
-      server,
-      "/token",
-      {},
-      { cookies: { [`__Host-auth-ts.refresh.${user.id}`]: refreshToken } }
-    )
-    const body = (await refreshed.json()) as { user: AuthUser; token: string }
-
-    expect(Object.keys(body.user).join()).not.toMatch(/password/i)
-    expect(Object.keys(user).join()).not.toMatch(/password/i)
-    expect(atob(required(token.split(".")[1], "claims"))).not.toMatch(
-      /password/i
-    )
-  })
-})
-
 describe("identity verification by password", () => {
   it("is refused for a wrong password, and for an account with none", async () => {
     const server = await passwords()
@@ -1665,10 +1543,6 @@ describe("with passwords off", () => {
       })
       expect(response.status, path).toBe(404)
     }
-    const read = await server.auth.handler(
-      request("GET", "/api/auth/user/password")
-    )
-    expect(read.status).toBe(404)
 
     const document = await server.auth.handler(
       request("GET", "/api/auth/openapi.json")
@@ -1703,8 +1577,7 @@ describe("with passwords off", () => {
         "/user/update-password/start",
         "/user/update-password/cancel",
         "/user/update-password/set-new-password",
-        "/user/verify/password",
-        "/user/password"
+        "/user/verify/password"
       ])
     )
   })

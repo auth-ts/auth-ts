@@ -59,7 +59,6 @@ import {
   startPasskeyDeletionDocs,
   startPasskeyRegistrationDocs
 } from "../endpoints/user/passkeys"
-import { hasPasswordDocs } from "../endpoints/user/password"
 import {
   cancelPasswordUpdateDocs,
   setPasswordUpdateNewPasswordDocs,
@@ -152,7 +151,6 @@ export const endpointDocs: {
   startPasskeyDeletion: startPasskeyDeletionDocs,
   cancelPasskeyDeletion: cancelPasskeyDeletionDocs,
   deletePasskey: deletePasskeyDocs,
-  hasPassword: hasPasswordDocs,
   startPasswordUpdate: startPasswordUpdateDocs,
   cancelPasswordUpdate: cancelPasswordUpdateDocs,
   setPasswordUpdateNewPassword: setPasswordUpdateNewPasswordDocs,
@@ -223,7 +221,6 @@ export const summaries: { [Name in keyof EndpointRegistry]: string } = {
   startPasskeyDeletion: "Start deleting a passkey",
   cancelPasskeyDeletion: "Cancel deleting a passkey",
   deletePasskey: "Delete a passkey",
-  hasPassword: "Check whether the user has a password",
   startPasswordUpdate: "Start a password update",
   cancelPasswordUpdate: "Cancel a password update",
   setPasswordUpdateNewPassword: "Set the update's new password",

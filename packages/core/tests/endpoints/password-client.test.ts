@@ -4,7 +4,6 @@ import type { SessionStorage } from "../../src/client/lib/session-storage"
 import { createTestServer } from "../helpers/create-test-server"
 import { readSetCookies } from "../helpers/request"
 import { required } from "../helpers/required"
-import { insertUser } from "../helpers/rows"
 import { ORIGIN } from "../helpers/webauthn"
 
 afterEach(() => {
@@ -161,25 +160,6 @@ describe.each([
       password: NEW_PASSWORD
     })
     expect(signedIn.user.emailAddress).toBe(EMAIL)
-  })
-
-  it("says whether the account has a password", async () => {
-    const { server, client, lastCode } = await connect(native)
-    await insertUser(server.db, { emailAddress: EMAIL })
-    const first = client()
-    await expect(first.hasPassword()).rejects.toMatchObject({
-      code: "unauthenticated"
-    })
-    await first.sendSignInCode({ emailAddress: EMAIL })
-    await first.signInWithCode({ code: lastCode() })
-    expect(await first.hasPassword()).toBe(false)
-
-    await first.startPasswordUpdate()
-    await first.sendIdentityCode()
-    await first.verifyIdentity({ code: lastCode() })
-    await first.setPasswordUpdateNewPassword({ newPassword: PASSWORD })
-
-    expect(await first.hasPassword()).toBe(true)
   })
 
   it("still signs a known address in by code", async () => {

@@ -59,9 +59,6 @@ without it. Set `password: true` here too: `signInWithCode` then returns
 password before it has an account. Without it, the client throws when the
 server asks for one. See [Passwords](/docs/sign-in/passwords).
 
-`hasPassword` resolves to `true` or `false` for the signed-in account. The
-server function of the same name returns `{ hasPassword }`.
-
 ```ts
 const authClient = createAuthClient({ password: true })
 
