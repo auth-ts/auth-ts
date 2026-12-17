@@ -42,6 +42,9 @@ After the change:
 - The old address is told, if you set `email.sendEmailChangedNotification`.
 - Every session stays signed in.
 
+Once the account has moved, the verify returns the user even if a cleanup step
+after it fails. Verifying or cancelling that update again answers `invalidCode`.
+
 ## Cancelling
 
 | method | when |

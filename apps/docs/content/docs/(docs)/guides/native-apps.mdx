@@ -75,15 +75,16 @@ tokens.
 
 With `multiUser: true` on the server, the same `listUsers`, `switchUser` and
 `signOut` methods manage locally stored accounts. Listing sends every stored
-credential to `GET /users` in one `X-Auth-Sessions` header, never changes the
-active account and doesn't count as use; switching commits only
-after the target validates. With `multiUser` disabled, a new sign-in replaces the
+credential to `GET /users` in `X-Auth-Sessions` headers, split across requests
+when they exceed one header's limits. It never changes the active account and
+doesn't count as use; switching commits only after the target validates. With `multiUser` disabled, a new sign-in replaces the
 previously held accounts.
 
 Signing in again as a user the app already holds replaces that user's session
 and leaves the other accounts alone. For the active user, the server ends the
 old session in the same request, once the new one is issued, so a failed
-sign-in keeps it. For a parked user, the SDK revokes the old
+sign-in keeps it. If ending the old session fails, the sign-in still succeeds.
+For a parked user, the SDK revokes the old
 session after it stores the new credential. If that fails, the SDK keeps the
 old credential and retries at the next sign-in or sign-out. A client instance
 that shares the storage and still holds the old session's token picks up the
