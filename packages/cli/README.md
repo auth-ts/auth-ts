@@ -16,9 +16,9 @@ Existing assignments are recognized with indentation, `export`, or spaces
 around `=`. Keeping a key also keeps its existing `jwks.json`. Approved
 replacement updates every assignment of that variable, including duplicates.
 
-`--out` moves the key set, `--env` moves the variable, and `--alg RS256` switches
-from the default ES256. `--yes` skips the save question; replacing an existing
-key still requires an interactive answer. An unreadable env file stops the
-command before either file is written.
+`--out` moves the key set, `--env` moves the variable, and `--alg RS256` or
+`--alg EdDSA` switches from the default ES256. `--yes` skips the save question;
+replacing an existing key still requires an interactive answer. An unreadable
+env file stops the command before either file is written.
 
 Full documentation: [authts.dev](https://authts.dev/docs/reference/cli)

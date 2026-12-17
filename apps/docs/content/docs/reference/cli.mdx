@@ -42,9 +42,35 @@ stops the command before either file is written.
 
 | flag | default | |
 | --- | --- | --- |
-| `--alg ES256\|RS256` | `ES256` | Signing algorithm. Match `jwt.alg` on the server. |
+| `--alg ES256\|RS256\|EdDSA` | `ES256` | [Signing algorithm](#algorithms), in any case. Match `jwt.alg` on the server. |
 | `--out DIR` | `public` | Where `jwks.json` goes. |
 | `--env FILE` | `.env` | Which env file the variables are appended to. |
 | `--yes`, `-y` | off | Write without asking, except to replace a key. |
+
+## Algorithms
+
+| `--alg` | key | |
+| --- | --- | --- |
+| `ES256` | ECDSA on P-256 | The default. Documented to work with Neon and Supabase. |
+| `RS256` | 2048-bit RSA | Documented to work with Neon and Supabase. |
+| `EdDSA` | Ed25519 | For your own routes and services that verify it. The Neon Data API refuses it, and Supabase doesn't support it yet. |
+
+For anything but the default, pass the flag:
+
+```bash
+npx @auth-ts/cli keygen --alg EdDSA
+```
+
+Then set the same value on the server:
+
+```ts title="lib/auth.ts"
+createAuth({ jwt: { alg: "EdDSA" } /* ... */ })
+```
+
+An EdDSA key set holds an Ed25519 key:
+
+```text
+{ "keys": [{ "kty": "OKP", "crv": "Ed25519", "x": "...", "alg": "EdDSA", "use": "sig", "kid": "..." }] }
+```
 
 To rotate keys, see [Rotating keys](/docs/guides/key-rotation).

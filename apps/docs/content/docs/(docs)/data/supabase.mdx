@@ -26,6 +26,9 @@ const jwk = await exportJWK(key)
 console.log(JSON.stringify({ ...jwk, alg, kid: await calculateJwkThumbprint(jwk) }))
 ```
 
+Supabase documents ES256 and RS256. It doesn't support
+[EdDSA](/docs/reference/cli#algorithms) yet.
+
 In the Supabase dashboard, open **Settings → JWT signing keys**, create a
 standby key, and paste the JSON. Keep it as a standby key; rotating it would
 make Supabase Auth sign its own tokens with it.

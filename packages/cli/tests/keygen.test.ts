@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { parseEnv } from "node:util"
-import { createAuth } from "@auth-ts/core"
+import type { JwtAlgorithm } from "@auth-ts/core"
+import { createAuth, importSigningKey } from "@auth-ts/core"
 import { createMemoryDatabase } from "@auth-ts/core/testing"
 import { createLocalJWKSet, decodeProtectedHeader, jwtVerify } from "jose"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
@@ -22,7 +23,7 @@ afterEach(async () => {
 })
 
 /** A server configured the way a consumer's would be, from the generated values. */
-function serverFor(privateKeyPem: string, alg: "ES256" | "RS256" = "ES256") {
+function serverFor(privateKeyPem: string, alg: JwtAlgorithm = "ES256") {
   return createAuth({
     database: createMemoryDatabase(),
     guest: true,
@@ -186,7 +187,7 @@ describe("env assignments", () => {
 })
 
 describe("keygen", () => {
-  it.each(["RS256", "ES256"] as const)(
+  it.each(["RS256", "ES256", "EdDSA"] as const)(
     "generates a %s key whose tokens verify against the written jwks.json, as a database would",
     async (algorithm) => {
       const result = await keygen({ algorithm })
@@ -233,20 +234,28 @@ describe("keygen", () => {
     expect(after).not.toContain("original")
   })
 
-  it("publishes only public key material", async () => {
-    const result = await keygen({ algorithm: "RS256" })
+  it.each([
+    ["RS256", { kty: "RSA", n: expect.any(String), e: "AQAB" }],
+    [
+      "ES256",
+      { kty: "EC", crv: "P-256", x: expect.any(String), y: expect.any(String) }
+    ],
+    ["EdDSA", { kty: "OKP", crv: "Ed25519", x: expect.any(String) }]
+  ] as const)(
+    "publishes only public key material for %s",
+    async (algorithm, publicKey) => {
+      const result = await keygen({ algorithm })
 
-    expect(result.jwks.keys).toHaveLength(1)
-    expect(result.jwks.keys[0]).toEqual({
-      kty: "RSA",
-      n: expect.any(String),
-      e: "AQAB",
-      alg: "RS256",
-      use: "sig",
-      kid: expect.any(String)
-    })
-    expect(JSON.stringify(result.jwks)).not.toContain("PRIVATE")
-  })
+      expect(result.jwks.keys).toHaveLength(1)
+      expect(result.jwks.keys[0]).toStrictEqual({
+        ...publicKey,
+        alg: algorithm,
+        use: "sig",
+        kid: expect.any(String)
+      })
+      expect(JSON.stringify(result.jwks)).not.toContain("PRIVATE")
+    }
+  )
 
   it("draws a new key every time: the key set belongs to the key", async () => {
     const first = await keygen({ algorithm: "RS256" })
@@ -469,8 +478,40 @@ describe("auth-ts keygen", () => {
     expect(await readFile(jwksPath, "utf8")).toBe(original)
   })
 
-  it("takes the algorithm in any case", () => {
-    expect(run(["keygen", "--alg", "es256"])).toContain('"alg": "ES256"')
+  it.each([
+    ["es256", "ES256"],
+    ["rs256", "RS256"],
+    ["eddsa", "EdDSA"],
+    ["EDDSA", "EdDSA"]
+  ])("takes the algorithm in any case: %s", (typed, algorithm) => {
+    expect(run(["keygen", "--alg", typed])).toContain(`"alg": "${algorithm}"`)
+  })
+
+  it("prints an EdDSA key that imports, and the OKP key it publishes", async () => {
+    const stdout = run(["keygen", "--alg", "EdDSA"])
+
+    const privateKeyPem = (
+      stdout.match(
+        /^JWT_PRIVATE_KEY="(-----BEGIN PRIVATE KEY-----.+-----END PRIVATE KEY-----)"$/m
+      )?.[1] ?? ""
+    ).replace(/\\n/g, "\n")
+    const { keys } = JSON.parse(
+      stdout.slice(stdout.indexOf("jwks.json") + "jwks.json".length)
+    ) as Jwks
+
+    expect(keys).toStrictEqual([
+      {
+        kty: "OKP",
+        crv: "Ed25519",
+        x: expect.any(String),
+        alg: "EdDSA",
+        use: "sig",
+        kid: expect.any(String)
+      }
+    ])
+    expect((await importSigningKey(privateKeyPem, "EdDSA")).publicJwk).toEqual(
+      keys[0]
+    )
   })
 
   it("accepts --alg ES256", () => {
@@ -482,6 +523,7 @@ describe("auth-ts keygen", () => {
   it("rejects an unknown algorithm, command, or flag without writing anything", async () => {
     for (const args of [
       ["keygen", "--alg", "HS256"],
+      ["keygen", "--alg", "Ed25519"],
       ["keygen", "--bogus"],
       ["rotate"]
     ]) {

@@ -8,13 +8,13 @@ import { existingEnvNames, writeEnvFile, writeKeySet } from "./write"
 const USAGE = `Usage: npx @auth-ts/cli <command>
 
 Commands:
-  keygen [--alg ES256|RS256] [--out DIR] [--env FILE] [--yes]
+  keygen [--alg ES256|RS256|EdDSA] [--out DIR] [--env FILE] [--yes]
 
 Prints a signing key, a secret that encrypts provider tokens and the public
 key set, then asks whether to keep them.
 Nothing is written unless you say so.
 
-  --alg   ES256 (default) or RS256
+  --alg   ES256 (default), RS256 or EdDSA
   --out   where jwks.json goes, default public
   --env   which env file the variables are appended to, default .env
   --yes   write them without asking. A variable the env file already sets is
@@ -81,11 +81,7 @@ function highlightJson(json: string, style: Style) {
   )
 }
 
-const ALGORITHMS: readonly JwtAlgorithm[] = ["ES256", "RS256"]
-
-function isAlgorithm(value: string): value is JwtAlgorithm {
-  return ALGORITHMS.some((candidate) => candidate === value)
-}
+const ALGORITHMS: readonly JwtAlgorithm[] = ["ES256", "RS256", "EdDSA"]
 
 /**
  * A PEM as a double-quoted `.env` value.
@@ -127,10 +123,12 @@ function parseKeygenArgs(args: string[]): KeygenArgs {
     return fail(error instanceof Error ? error.message : String(error))
   }
 
-  // JWA names them in capitals, but nobody types a header value from memory.
-  const algorithm = values.alg.toUpperCase()
-  if (!isAlgorithm(algorithm)) {
-    return fail(`Unknown algorithm "${values.alg}". Use ES256 or RS256.`)
+  // Nobody types a header value from memory.
+  const algorithm = ALGORITHMS.find(
+    (candidate) => candidate.toUpperCase() === values.alg.toUpperCase()
+  )
+  if (!algorithm) {
+    return fail(`Unknown algorithm "${values.alg}". Use ES256, RS256 or EdDSA.`)
   }
 
   return {

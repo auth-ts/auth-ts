@@ -27,7 +27,9 @@ description: What's in the JWT your database reads.
 | `iss` | `<baseURL><basePath>`, only when `baseURL` is set. |
 | `aud` | `jwt.audience`, only when it's set. |
 
-The header carries `alg` and `kid`, the key's thumbprint in `jwks.json`.
+The header carries `alg` and `kid`, the key's thumbprint in `jwks.json`. `alg`
+is `ES256`, `RS256` or `EdDSA`, whichever
+[`jwt.alg`](/docs/reference/cli#algorithms) is.
 
 ## How they signed in
 

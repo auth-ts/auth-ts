@@ -20,7 +20,9 @@ Neon's defaults match the rest:
 
 - The role comes from the `role` claim, which auth.ts sets to `authenticated`.
 - `auth.user_id()` reads the `sub` claim, which is the user id.
-- Tokens are signed with ES256, or RS256 if you chose it at `keygen`.
+- Tokens are signed with ES256, or RS256 if you chose it at `keygen`. Neon
+  documents both. The Data API refuses
+  [EdDSA](/docs/reference/cli#algorithms) tokens.
 
 <Callout>
 If you set your own `jwt.claims`, include `role: "authenticated"`. The default

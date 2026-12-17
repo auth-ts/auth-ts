@@ -1,6 +1,13 @@
-import { calculateJwkThumbprint, decodeJwt, SignJWT } from "jose"
+import { generateKeyPairSync } from "node:crypto"
+import {
+  calculateJwkThumbprint,
+  decodeJwt,
+  decodeProtectedHeader,
+  SignJWT
+} from "jose"
 import { beforeAll, describe, expect, it } from "vitest"
 import { decodeToken } from "../../src/jwt/decode-token"
+import type { JwtAlgorithm } from "../../src/jwt/import-signing-key"
 import { importSigningKey } from "../../src/jwt/import-signing-key"
 import type { SignTokenContext } from "../../src/jwt/sign-token"
 import { signToken } from "../../src/jwt/sign-token"
@@ -303,35 +310,115 @@ describe("verifyToken", () => {
   })
 })
 
-describe("ES256", () => {
-  it("signs and verifies end to end", async () => {
-    const keys = await generateTestKeys("ES256")
-    const { signingKey, kid, publicJwk } = await importSigningKey(
-      keys.privateKeyPem,
-      "ES256"
-    )
+const algorithms = [
+  { algorithm: "ES256", publicKey: { kty: "EC", crv: "P-256" } },
+  { algorithm: "RS256", publicKey: { kty: "RSA", e: "AQAB" } },
+  { algorithm: "EdDSA", publicKey: { kty: "OKP", crv: "Ed25519" } }
+] as const
 
-    const token = await signToken(
-      {
-        signingKey,
-        algorithm: "ES256",
-        kid,
-        ttl: "10m",
-        claims: { role: "authenticated" }
-      },
-      { userId: "user-1" }
-    )
+describe.each(algorithms)("$algorithm", ({ algorithm, publicKey }) => {
+  async function generate(using: JwtAlgorithm) {
+    const keys = await generateTestKeys(using)
+    const material = await importSigningKey(keys.privateKeyPem, using)
+    const context = {
+      ...material,
+      algorithm: using,
+      ttl: "10m",
+      claims: { role: "authenticated" }
+    } as const
+
+    return { ...keys, ...material, context }
+  }
+
+  it("signs and verifies end to end", async () => {
+    const { context, kid, publicJwk } = await generate(algorithm)
+
+    const token = await signToken(context, { userId: "user-1" })
     const claims = await verifyToken(
-      {
-        keys: createVerificationKeySet(publicJwk),
-        algorithm: "ES256"
-      },
+      { keys: createVerificationKeySet(publicJwk), algorithm },
       token
     )
 
     expect(claims?.sub).toBe("user-1")
-    expect(publicJwk.kty).toBe("EC")
-    expect(publicJwk.crv).toBe("P-256")
+    expect(decodeProtectedHeader(token)).toEqual({ alg: algorithm, kid })
+    expect(publicJwk).toMatchObject({
+      ...publicKey,
+      alg: algorithm,
+      use: "sig",
+      kid
+    })
+    expect(publicJwk).not.toHaveProperty("d")
+  })
+
+  const others = algorithms
+    .map((other) => other.algorithm)
+    .filter((other) => other !== algorithm)
+
+  it.each(others)("refuses a token signed with %s", async (other) => {
+    const { publicJwk, kid } = await generate(algorithm)
+    const signer = await generate(other)
+    const keys = createVerificationKeySet(publicJwk)
+
+    const token = await signToken({ ...signer.context, kid }, {})
+
+    await expect(verifyToken({ keys, algorithm }, token)).resolves.toBeNull()
+    await expect(
+      verifyToken({ keys, algorithm: other }, token)
+    ).resolves.toBeNull()
+  })
+
+  it.each(others)("refuses a private key generated for %s", async (other) => {
+    const { privateKeyPem } = await generateTestKeys(other)
+
+    await expect(importSigningKey(privateKeyPem, algorithm)).rejects.toThrow()
+  })
+})
+
+describe("EdDSA curves", () => {
+  it.each(["X25519", "Ed448"])(
+    "refuses a key set whose OKP key is on %s",
+    async (crv) => {
+      const keys = await generateTestKeys("EdDSA")
+      const material = await importSigningKey(keys.privateKeyPem, "EdDSA")
+      const token = await signToken(
+        { ...material, algorithm: "EdDSA", ttl: "10m", claims: {} },
+        {}
+      )
+
+      await expect(
+        verifyToken(
+          {
+            keys: createVerificationKeySet({ ...material.publicJwk, crv }),
+            algorithm: "EdDSA"
+          },
+          token
+        )
+      ).resolves.toBeNull()
+      await expect(
+        verifyToken(
+          {
+            keys: createVerificationKeySet(material.publicJwk),
+            algorithm: "EdDSA"
+          },
+          token
+        )
+      ).resolves.not.toBeNull()
+    }
+  )
+
+  const pem = {
+    privateKeyEncoding: { type: "pkcs8", format: "pem" },
+    publicKeyEncoding: { type: "spki", format: "pem" }
+  } as const
+
+  it.each([
+    ["X25519", generateKeyPairSync("x25519", pem)],
+    ["Ed448", generateKeyPairSync("ed448", pem)]
+  ])("refuses a private key on %s", async (_curve, { privateKey }) => {
+    await expect(importSigningKey(privateKey, "EdDSA")).rejects.toThrow()
+    await expect(
+      importSigningKey(generateKeyPairSync("ed25519", pem).privateKey, "EdDSA")
+    ).resolves.toMatchObject({ publicJwk: { kty: "OKP", crv: "Ed25519" } })
   })
 })
 

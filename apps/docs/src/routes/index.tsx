@@ -25,7 +25,7 @@ const CLAIMS = ["No limits", "No service", "No company"]
 
 const SPECS = [
   ["Runtime", "Node 20+, Workers, Deno, Bun"],
-  ["Algorithms", "ES256, RS256"],
+  ["Algorithms", "ES256, RS256, EdDSA"],
   ["Dependencies", "jose"],
   ["License", "Apache-2.0"]
 ]
@@ -92,7 +92,7 @@ const FEATURES = [
   {
     icon: ShieldCheck,
     title: "Standard keys",
-    body: "ES256 or RS256, published at /jwks.json for anything to check."
+    body: "ES256, RS256 or EdDSA, published at /jwks.json for anything to check."
   },
   {
     icon: Globe,

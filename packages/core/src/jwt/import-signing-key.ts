@@ -4,14 +4,15 @@ import { calculateJwkThumbprint, exportJWK, importPKCS8 } from "jose"
 /**
  * The signing algorithm.
  *
- * Both are accepted by Neon and Supabase. ES256 is the default, as Supabase
- * recommends for new keys: P-256 signs faster than RSA at comparable security
- * and its signatures are a third the size, on a token that rides every data
- * request. RS256 is one line away for a verifier that only speaks RSA.
+ * Neon and Supabase verify ES256 and RS256 from a custom provider, and not
+ * EdDSA. ES256 is the default, as Supabase recommends for new keys: P-256
+ * signs faster than RSA at comparable security and its signatures are a third
+ * the size, on a token that rides every data request. RS256 is one line away
+ * for a verifier that only speaks RSA.
  * Symmetric algorithms are structurally impossible here — a JWKS endpoint
  * cannot publish an HMAC secret without publishing the ability to forge.
  */
-export type JwtAlgorithm = "ES256" | "RS256"
+export type JwtAlgorithm = "ES256" | "RS256" | "EdDSA"
 
 /** An imported signing key: what signs, and what gets published. */
 export interface SigningKeyMaterial {
@@ -36,7 +37,9 @@ async function toPublicJwk(jwk: JWK, algorithm: JwtAlgorithm): Promise<JWK> {
   const published: JWK =
     jwk.kty === "RSA"
       ? { kty: jwk.kty, n: jwk.n, e: jwk.e }
-      : { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y }
+      : jwk.kty === "OKP"
+        ? { kty: jwk.kty, crv: jwk.crv, x: jwk.x }
+        : { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y }
   const kid = await calculateJwkThumbprint(published)
 
   return { ...published, alg: algorithm, use: "sig", kid }

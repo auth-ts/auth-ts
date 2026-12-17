@@ -8,8 +8,8 @@ Free forever. No limits, no service, no company. Built on
 - Email and SMS codes, passwords, passkeys, GitHub and Google, and guest
   sign-in
 - Sessions, sign-out, device lists and account switching
-- Short-lived ES256 or RS256 JWTs, verified in your own routes or by anything
-  that trusts a JWKS URL, like Neon, Supabase or PostgREST
+- Short-lived ES256, RS256 or EdDSA JWTs, verified in your own routes or by
+  anything that trusts a JWKS URL, like Neon, Supabase or PostgREST
 - Connected accounts with refreshed provider tokens
 - Rate limiting, CSRF protection and code guessing limits
 - No adapter packages: six tables and four functions you write

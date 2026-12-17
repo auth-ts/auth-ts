@@ -177,7 +177,7 @@ export interface JwtOptions {
    */
   privateKey?: string
   /**
-   * Signing algorithm. Match `keygen --alg`.
+   * Signing algorithm: `ES256`, `RS256` or `EdDSA`. Match `keygen --alg`.
    * @default "ES256"
    */
   alg?: JwtAlgorithm

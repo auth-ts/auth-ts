@@ -9,7 +9,7 @@ your key set and tell it which claims to read.
 | what | value |
 | --- | --- |
 | JWKS | `https://your.app/jwks.json`, or the file itself |
-| algorithm | ES256, or RS256 if you chose it at `keygen` |
+| algorithm | ES256, or [RS256 or EdDSA](/docs/reference/cli#algorithms) if you chose it at `keygen` |
 | key id | the `kid` header, matching the key set |
 | subject | `sub`, the user id |
 | role | `role`, `authenticated` by default |
