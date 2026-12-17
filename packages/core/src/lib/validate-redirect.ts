@@ -1,3 +1,5 @@
+const ORIGIN = "http://redirect.invalid"
+
 /**
  * Validates a post-sign-in redirect target, returning a safe path.
  *
@@ -34,5 +36,12 @@ export function validateRedirect(
   if (!isRelativePath) return "/"
   if (allowlist && !allowlist.includes(redirect)) return "/"
 
-  return redirect
+  // Dot segments can collapse into //host
+  const url = new URL(redirect, ORIGIN)
+  const path = `${url.pathname}${url.search}${url.hash}`
+  if (!URL.canParse(path, ORIGIN) || new URL(path, ORIGIN).origin !== ORIGIN) {
+    return "/"
+  }
+
+  return path
 }

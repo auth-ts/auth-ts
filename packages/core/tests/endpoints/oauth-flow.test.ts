@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AuthUser } from "../../src/core/auth-database"
 import { codeChallengeS256 } from "../../src/oauth/pkce"
 import { createTestServer } from "../helpers/create-test-server"
+import { signInWithCode as signInAs } from "../helpers/flows"
+import { REDIRECT_INPUTS } from "../helpers/redirect-inputs"
 import {
   mintToken,
   readRefreshCookie,
@@ -1453,6 +1455,86 @@ describe("oauth callback", () => {
   })
 })
 
+describe("oauth redirect targets", () => {
+  const origin = "https://app.example.com"
+  const callbackURL = `${origin}/api/auth/callback/github`
+
+  it("stores only paths that stay on the origin at the start", async () => {
+    const { auth } = await createTestServer(OAUTH_OPTIONS)
+
+    for (const [input, validated] of REDIRECT_INPUTS) {
+      const { stateCookie } = await startSignIn(auth, {
+        redirect: input,
+        errorRedirect: input
+      })
+      const payload = decodeState(stateCookie)
+
+      expect(payload.redirect, JSON.stringify(input)).toBe(validated)
+      expect(payload.errorRedirect, JSON.stringify(input)).toBe(validated)
+    }
+  })
+
+  it("keeps a failed callback on the origin, whatever the cookie names", async () => {
+    const { auth } = await createTestServer(OAUTH_OPTIONS)
+
+    for (const [input, validated] of REDIRECT_INPUTS) {
+      const { stateCookie, state } = await startSignIn(auth)
+      const response = await auth.handler(
+        request(
+          "GET",
+          `/api/auth/callback/github?error=access_denied&state=${state}`,
+          {
+            cookies: {
+              [STATE_COOKIE]: forgeState({
+                ...decodeState(stateCookie),
+                errorRedirect: input
+              })
+            }
+          }
+        )
+      )
+      const location = required(response.headers.get("location"), "location")
+      const target = new URL(location, callbackURL)
+      const expected = new URL(validated, origin)
+
+      expect(response.status, JSON.stringify(input)).toBe(302)
+      expect(location.startsWith("//"), JSON.stringify(input)).toBe(false)
+      expect(target.origin, JSON.stringify(input)).toBe(origin)
+      expect(target.pathname, JSON.stringify(input)).toBe(expected.pathname)
+      expect(target.hash, JSON.stringify(input)).toBe(expected.hash)
+      expect(target.searchParams.get("error"), JSON.stringify(input)).toBe(
+        "providerDenied"
+      )
+    }
+  })
+
+  it("keeps a finished callback on the origin, whatever the cookie names", async () => {
+    const { auth } = await createTestServer(OAUTH_OPTIONS)
+
+    for (const [input, validated] of REDIRECT_INPUTS) {
+      const { stateCookie, state } = await startSignIn(auth)
+      stubGitHub({ id: 4242, emails: verifiedEmails("ada@example.com") })
+      const response = await auth.handler(
+        request("GET", `/api/auth/callback/github?code=abc&state=${state}`, {
+          cookies: {
+            [STATE_COOKIE]: forgeState({
+              ...decodeState(stateCookie),
+              redirect: input
+            })
+          }
+        })
+      )
+      const location = required(response.headers.get("location"), "location")
+
+      expect(response.status, JSON.stringify(input)).toBe(302)
+      expect(location, JSON.stringify(input)).toBe(validated)
+      expect(new URL(location, callbackURL).origin, JSON.stringify(input)).toBe(
+        origin
+      )
+    }
+  })
+})
+
 describe("connect and disconnect", () => {
   const signInWithCode = async (
     context: Awaited<ReturnType<typeof createTestServer>>
@@ -1666,6 +1748,67 @@ describe("connect and disconnect", () => {
     })
     expect(identity?.userId).toBe(firstUser.id)
   })
+
+  it("answers providerConflict to the user who loses a race for one provider account", async () => {
+    const context = await createTestServer(OAUTH_OPTIONS)
+    const connect = async (emailAddress: string) => {
+      const { user, token, refreshToken } = await signInAs(
+        context,
+        emailAddress
+      )
+      const started = await context.auth.handler(
+        request("POST", "/api/auth/identities/connect/github", { token })
+      )
+      const stateCookie = required(
+        readSetCookies(started).get(STATE_COOKIE),
+        "state"
+      ).value
+
+      return {
+        user,
+        finish: (login: string) => {
+          stubGitHub({ id: 4242, login, token: `${login}-token` })
+          return context.auth.handler(
+            request(
+              "GET",
+              `/api/auth/callback/github?code=abc&state=${decodeState(stateCookie).state}`,
+              {
+                cookies: {
+                  ...refreshCookieFor(refreshToken, user.id),
+                  [STATE_COOKIE]: stateCookie
+                }
+              }
+            )
+          )
+        }
+      }
+    }
+    const winner = await connect("ada@example.com")
+    const loser = await connect("grace@example.com")
+
+    const select = context.db.select.bind(context.db)
+    let won: Response | undefined
+    let linked = context.db.rows("identities")
+    let raced = false
+    vi.spyOn(context.db, "select").mockImplementation(async (query) => {
+      const rows = await select(query)
+      if (!raced && query.table === "identities") {
+        raced = true
+        won = await winner.finish("ada")
+        linked = context.db.rows("identities")
+      }
+      return rows
+    })
+    const lost = await loser.finish("grace")
+    vi.restoreAllMocks()
+
+    expect(callbackError(required(won, "winner's response"))).toBeNull()
+    expect(lost.status).toBe(302)
+    expect(callbackError(lost)).toBe("providerConflict")
+    expect(linked).toHaveLength(1)
+    expect(linked[0]).toMatchObject({ userId: winner.user.id, label: "ada" })
+    expect(context.db.rows("identities")).toEqual(linked)
+  })
 })
 
 describe("google", () => {
@@ -1846,6 +1989,113 @@ describe("google", () => {
     expect(response.status).toBe(302)
     expect(callbackError(response)).toBe("providerEmailUnverified")
     expect(db.users()).toHaveLength(0)
+  })
+
+  const ADDRESSES = [
+    { kind: "Gmail", email: "ada@gmail.com" },
+    { kind: "Workspace", email: "ada@company.example", hd: "company.example" },
+    { kind: "third-party", email: "ada@outlook.example" }
+  ]
+
+  it.each(ADDRESSES)(
+    "links a verified $kind address to the user who has it",
+    async ({ email, hd }) => {
+      const { auth, db } = await createTestServer(GOOGLE_OPTIONS)
+      const existing = await insertUser(db, { emailAddress: email })
+
+      const response = await callback(auth, {
+        sub: "g-1",
+        email,
+        emailVerified: true,
+        ...(hd ? { hd } : {})
+      })
+
+      expect(response.status).toBe(302)
+      expect(callbackError(response)).toBeNull()
+      expect(db.users()).toHaveLength(1)
+      expect(db.rows("identities")).toMatchObject([
+        { userId: existing.id, provider: "google", providerUserId: "g-1" }
+      ])
+      expect(db.sessions().map((session) => session.userId)).toEqual([
+        existing.id
+      ])
+    }
+  )
+
+  it.each(
+    ADDRESSES.flatMap((address) =>
+      [false, undefined].map((emailVerified) => ({ ...address, emailVerified }))
+    )
+  )(
+    "never links or sets a $kind address with email_verified $emailVerified",
+    async ({ email, hd, emailVerified }) => {
+      const { auth, db } = await createTestServer(GOOGLE_OPTIONS)
+      const claims = {
+        sub: "g-1",
+        email,
+        ...(emailVerified === undefined ? {} : { emailVerified }),
+        ...(hd ? { hd } : {})
+      }
+
+      expect(callbackError(await callback(auth, claims))).toBe(
+        "providerEmailUnverified"
+      )
+      expect(db.users()).toHaveLength(0)
+
+      const existing = await insertUser(db, { emailAddress: email })
+      const response = await callback(auth, claims)
+
+      expect(response.status).toBe(302)
+      expect(callbackError(response)).toBe("providerEmailUnverified")
+      expect(readRefreshCookie(response)).toBeUndefined()
+      expect(db.users()).toEqual([existing])
+      expect(db.rows("identities")).toEqual([])
+      expect(db.sessions()).toEqual([])
+    }
+  )
+
+  it("signs a linked account in whatever the email claims say", async () => {
+    const { auth, db } = await createTestServer(GOOGLE_OPTIONS)
+    await callback(auth, {
+      sub: "g-1",
+      email: "ada@example.com",
+      emailVerified: true
+    })
+    const linked = required(db.users()[0], "linked user")
+    const other = await insertUser(db, { emailAddress: "grace@example.com" })
+
+    for (const claims of [
+      { email: "grace@example.com", emailVerified: true },
+      { email: "moved@gmail.com", emailVerified: true },
+      {
+        email: "moved@company.example",
+        emailVerified: true,
+        hd: "company.example"
+      },
+      { email: "moved@outlook.example", emailVerified: true },
+      { email: "grace@example.com", emailVerified: false },
+      { email: "moved@gmail.com", emailVerified: false },
+      { email: "grace@example.com" },
+      {}
+    ]) {
+      const response = await callback(auth, { sub: "g-1", ...claims })
+
+      expect(response.status, JSON.stringify(claims)).toBe(302)
+      expect(callbackError(response), JSON.stringify(claims)).toBeNull()
+      expect(db.sessions().at(-1)?.userId, JSON.stringify(claims)).toBe(
+        linked.id
+      )
+      expect(
+        db.users().map((user) => [user.id, user.emailAddress]),
+        JSON.stringify(claims)
+      ).toEqual([
+        [linked.id, "ada@example.com"],
+        [other.id, "grace@example.com"]
+      ])
+      expect(db.rows("identities"), JSON.stringify(claims)).toMatchObject([
+        { userId: linked.id, providerUserId: "g-1" }
+      ])
+    }
   })
 
   it("reports an unreachable token endpoint as the provider being down", async () => {

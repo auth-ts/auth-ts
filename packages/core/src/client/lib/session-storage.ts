@@ -12,6 +12,8 @@ export interface StoredSessions {
   active?: string
   multiUser: boolean
   accounts: Record<string, string>
+  /** Overwritten credentials whose sessions still need revoking. */
+  replaced: string[]
 }
 
 /** Mutations serialize across clients sharing storage. */
@@ -29,6 +31,7 @@ export interface SessionStore {
     current: (data: StoredSessions) => boolean
   ): Promise<boolean>
   remove(userId: string, token: string): Promise<void>
+  forget(token: string): Promise<void>
 }
 
 const queues = new Map<string, Promise<unknown>>()
@@ -65,6 +68,9 @@ export function createSessionStore(
             return {
               accounts,
               multiUser: data.multiUser === true,
+              replaced: Array.isArray(data.replaced)
+                ? data.replaced.filter((token) => typeof token === "string")
+                : [],
               ...(typeof data.active === "string" &&
               Object.hasOwn(accounts, data.active)
                 ? { active: data.active }
@@ -74,7 +80,7 @@ export function createSessionStore(
         }
       } catch {}
     }
-    return { accounts: {}, multiUser: false }
+    return { accounts: {}, multiUser: false, replaced: [] }
   }
   const mutate = <T>(change: (data: StoredSessions) => T): Promise<T> => {
     const pending = (queues.get(key) ?? Promise.resolve())
@@ -82,7 +88,7 @@ export function createSessionStore(
       .then(async () => {
         const data = await read()
         const result = change(data)
-        if (Object.keys(data.accounts).length)
+        if (Object.keys(data.accounts).length || data.replaced.length)
           await storage.setItem(key, JSON.stringify(data))
         else await storage.removeItem(key)
         return result
@@ -103,6 +109,10 @@ export function createSessionStore(
     put(userId, token, multiUser, current) {
       return mutate((data) => {
         if (!current(data)) return false
+        const held = Object.hasOwn(data.accounts, userId)
+          ? data.accounts[userId]
+          : undefined
+        if (held && held !== token) data.replaced.push(held)
         Object.defineProperty(data.accounts, userId, {
           value: token,
           enumerable: true,
@@ -129,6 +139,11 @@ export function createSessionStore(
           if (data.multiUser) data.active = Object.keys(data.accounts)[0]
           else delete data.active
         }
+      })
+    },
+    forget(token) {
+      return mutate((data) => {
+        data.replaced = data.replaced.filter((held) => held !== token)
       })
     }
   }

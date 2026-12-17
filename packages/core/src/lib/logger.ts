@@ -24,6 +24,11 @@ const LEVEL_RANK: Record<LogLevel, number> = {
   debug: 4
 }
 
+/** A caught error's type, never its text. */
+export function errorName(error: unknown) {
+  return error instanceof Error ? error.name : typeof error
+}
+
 const jsonSink: Logger = (level, message, data) =>
   console[level](
     JSON.stringify({

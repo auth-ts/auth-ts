@@ -109,6 +109,7 @@ export interface StubGoogleIdentity {
   sub: string
   email?: string
   emailVerified?: boolean
+  hd?: string
   name?: string
   picture?: string
   /** Overrides for the ID token, to forge one that must be refused. */
@@ -188,6 +189,7 @@ async function mintGoogleIdToken(identity: StubGoogleIdentity) {
     ...(identity.emailVerified === undefined
       ? {}
       : { email_verified: identity.emailVerified }),
+    ...(identity.hd ? { hd: identity.hd } : {}),
     ...(identity.name ? { name: identity.name } : {}),
     ...(identity.picture ? { picture: identity.picture } : {}),
     ...(identity.nonce ? { nonce: identity.nonce } : {})

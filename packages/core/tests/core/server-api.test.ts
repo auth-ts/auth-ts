@@ -244,7 +244,7 @@ describe("getToken as a function", () => {
     ).toBe(true)
   })
 
-  it("re-sends the cookies over HTTP, so their Max-Age slides with the session", async () => {
+  it("re-sends the refresh cookie over HTTP, so its Max-Age slides with the session", async () => {
     const context = await createTestServer()
     const { refreshToken } = await signIn(context)
 
@@ -259,11 +259,7 @@ describe("getToken as a function", () => {
       refreshToken
     )
     expect(refreshEntryOf(cookies)?.attributes).toMatch(/Max-Age/)
-    // The hint names whoever is active, which is what tells the next request
-    // which of several refresh cookies to spend.
-    expect(required(cookies.get("auth-ts.hint"), "hint").value).toBe(
-      required(context.db.users()[0], "user").id
-    )
+    expect(cookies.has("auth-ts.hint")).toBe(false)
   })
 
   it("sets no cookies on success when sliding is off", async () => {

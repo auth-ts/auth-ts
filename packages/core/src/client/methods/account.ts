@@ -57,6 +57,7 @@ export async function signOut(
     ? internals.tokenStore.invalidate()
     : internals.tokenStore.generation()
   if (internals.sessionStore) {
+    await internals.revokeReplaced()
     const stored = await internals.sessionStore.read()
     const targets = Object.entries(stored.accounts).filter(
       ([id]) => input.userId === undefined || id === input.userId

@@ -1,4 +1,5 @@
 import type { AuthInternals } from "../core/auth-internals"
+import { errorName } from "./logger"
 
 /**
  * Runs work behind `waitUntil` where there is one, awaited otherwise.
@@ -15,7 +16,10 @@ export function defer(
 ) {
   const settled = work.then(
     () => undefined,
-    (error) => internals.log.error(`${label} failed`, { error: String(error) })
+    (error) => {
+      internals.log.error(`${label} failed`, { errorName: errorName(error) })
+      internals.log.debug(`${label} failed`, { error: String(error) })
+    }
   )
 
   if (internals.config.waitUntil) {

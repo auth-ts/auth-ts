@@ -1,10 +1,12 @@
 import type { AuthInternals } from "../core/auth-internals"
 import { scopeToRequest } from "../core/auth-internals"
+import { errorName } from "../lib/logger"
 import {
   isBearerTransport,
   SESSION_TRANSPORT_HEADER
 } from "../shared/session-transport"
 import { AuthApiError, isAuthApiError, notFound } from "./auth-api-error"
+import { AuthConfigError } from "./auth-config-error"
 import { assertAllowedOrigin } from "./check-origin"
 import { checkRateLimit } from "./check-rate-limit"
 import type { AnyEndpoint } from "./define-endpoint"
@@ -171,8 +173,13 @@ function toErrorResponse(
     )
   }
 
-  // The thrown message may hold secrets
-  internals.log.error("requestError", { action, error: String(error) })
+  // Only our own messages are safe
+  internals.log.error("requestError", {
+    action,
+    errorName: errorName(error),
+    ...(error instanceof AuthConfigError ? { error: error.message } : {})
+  })
+  internals.log.debug("requestError", { action, error: String(error) })
 
   return errorResponse(
     "internalError",

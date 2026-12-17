@@ -1,5 +1,6 @@
 import type { AuthIdentity } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
+import { AuthApiError } from "../http/auth-api-error"
 import { encrypt } from "../lib/encrypt"
 import { insertRow } from "../lib/insert-row"
 import { selectOne } from "../lib/select-one"
@@ -55,39 +56,47 @@ export async function linkIdentity(
   provider: string,
   { providerUserId, label, tokens }: ProviderIdentity
 ) {
-  const existing = await selectOne(internals, "identities", {
+  const where = {
     provider: { eq: provider },
     providerUserId: { eq: providerUserId }
-  })
-  const stored = tokens ? await encryptTokens(internals, tokens) : {}
-
-  if (existing) {
-    const values = {
-      ...(label && label !== existing.label ? { label } : {}),
-      ...stored
-    }
-    if (Object.keys(values).length > 0) {
-      await internals.db.update({
-        table: "identities",
-        where: { id: { eq: existing.id } },
-        values: { ...values, updatedAt: new Date() }
-      })
-    }
-    return
   }
+  const stored = tokens ? await encryptTokens(internals, tokens) : {}
+  let existing = await selectOne(internals, "identities", where)
 
-  await insertRow(internals, "identities", {
-    userId,
-    provider,
-    providerUserId,
-    label: label || null,
-    scope: null,
-    accessToken: null,
-    accessTokenExpiresAt: null,
-    refreshToken: null,
-    refreshTokenExpiresAt: null,
-    passwordHash: null,
-    passwordSalt: null,
+  if (!existing) {
+    try {
+      await insertRow(internals, "identities", {
+        userId,
+        provider,
+        providerUserId,
+        label: label || null,
+        scope: null,
+        accessToken: null,
+        accessTokenExpiresAt: null,
+        refreshToken: null,
+        refreshTokenExpiresAt: null,
+        passwordHash: null,
+        passwordSalt: null,
+        ...stored
+      })
+      return
+    } catch (error) {
+      existing = await selectOne(internals, "identities", where)
+      if (!existing) throw error
+    }
+  }
+  if (existing.userId !== userId) throw new AuthApiError("providerConflict")
+
+  const values = {
+    ...(label && label !== existing.label ? { label } : {}),
     ...stored
+  }
+  if (Object.keys(values).length === 0) return
+
+  const updated = await internals.db.update({
+    table: "identities",
+    where: { id: { eq: existing.id }, userId: { eq: userId } },
+    values: { ...values, updatedAt: new Date() }
   })
+  if (updated.length === 0) throw new AuthApiError("providerConflict")
 }

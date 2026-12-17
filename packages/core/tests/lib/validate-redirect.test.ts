@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { validateRedirect } from "../../src/lib/validate-redirect"
+import { REDIRECT_INPUTS } from "../helpers/redirect-inputs"
 
 describe("validateRedirect", () => {
   it("keeps same-origin relative paths", () => {
@@ -41,6 +42,20 @@ describe("validateRedirect", () => {
   it("rejects backslash tricks", () => {
     expect(validateRedirect("/\\evil.example")).toBe("/")
   })
+
+  it.each(REDIRECT_INPUTS)(
+    "returns a path that stays on the origin for %j",
+    (input, validated) => {
+      const origin = "https://app.example.com"
+      const result = validateRedirect(input)
+
+      expect(result).toBe(validated)
+      expect(validateRedirect(result)).toBe(result)
+      expect(new URL(result, `${origin}/api/auth/callback/github`).origin).toBe(
+        origin
+      )
+    }
+  )
 
   it("narrows further when an allowlist is configured", () => {
     expect(validateRedirect("/dashboard", ["/dashboard"])).toBe("/dashboard")

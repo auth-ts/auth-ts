@@ -7,6 +7,7 @@ import {
   hashUserPassword,
   NEW_PASSWORD_SCHEMA,
   notifyPasswordUpdated,
+  selectUserPassword,
   setUserPassword,
   verifyNewUserPassword
 } from "../../password/password"
@@ -136,7 +137,7 @@ export const setPasswordUpdateNewPasswordDocs: EndpointDocs<SetPasswordUpdateNew
       403: "VerificationRequired",
       409: {
         description:
-          "`conflict`: another request finished or cancelled the update at the same moment, or the account is gone.",
+          "`conflict`: another request finished or cancelled the update, or set the account's password, at the same moment, or the account is gone.",
         schema: "AuthError"
       },
       429: "RateLimited"
@@ -163,6 +164,7 @@ export const setPasswordUpdateNewPassword = defineEndpoint({
       "password_update"
     )
     await checkRateLimit(internals, "passwords", `password:${user.id}`)
+    const replaced = await selectUserPassword(internals, user.id)
     const password = await hashUserPassword(
       internals,
       await verifyNewUserPassword(internals, input.newPassword)
@@ -176,7 +178,7 @@ export const setPasswordUpdateNewPassword = defineEndpoint({
       values: { updatedAt: new Date() }
     })
     if (!updated) throw new AuthApiError("conflict")
-    await setUserPassword(internals, updated.id, password)
+    // First, so no reset outlives it
     await internals.db.delete({
       table: "verifications",
       where: {
@@ -184,6 +186,7 @@ export const setPasswordUpdateNewPassword = defineEndpoint({
         verifyingAction: { eq: "password_reset" }
       }
     })
+    await setUserPassword(internals, updated.id, password, replaced)
     internals.log.info("passwordUpdateCompleted", {
       authSessionId: caller.sessionId,
       userId: user.id,

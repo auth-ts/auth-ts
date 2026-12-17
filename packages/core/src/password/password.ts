@@ -18,6 +18,7 @@ import {
   toHex
 } from "../lib/hash"
 import { insertRow } from "../lib/insert-row"
+import { errorName } from "../lib/logger"
 import { selectOne } from "../lib/select-one"
 
 /** OpenAPI schema of a password being set. */
@@ -124,24 +125,51 @@ export function insertUserPassword(
   })
 }
 
-/** Updates or inserts the user's password row. */
+/** Reads the user's password row, hash and salt included. */
+export async function selectUserPassword(
+  internals: AuthInternals,
+  userId: string
+) {
+  // internals.db hides the password columns
+  const [stored] = await internals.config.db.select({
+    table: "identities",
+    where: passwordRow(userId),
+    limit: 1,
+    orderBy: { id: "asc" }
+  })
+
+  return stored
+}
+
+/** Replaces the password row the caller read, or inserts the first. */
 export async function setUserPassword(
   internals: AuthInternals,
   userId: string,
-  password: Awaited<ReturnType<typeof hashUserPassword>>
+  password: Awaited<ReturnType<typeof hashUserPassword>>,
+  replaced: Awaited<ReturnType<typeof selectUserPassword>>
 ) {
-  const update = () =>
-    internals.db.update({
+  if (replaced) {
+    const [updated] = await internals.db.update({
       table: "identities",
-      where: passwordRow(userId),
+      where: {
+        ...passwordRow(userId),
+        // A hand-made row may lack one
+        ...(replaced.passwordHash
+          ? { passwordHash: { eq: replaced.passwordHash } }
+          : {})
+      },
       values: { ...password, updatedAt: new Date() }
     })
-  if ((await update()).length > 0) return
+    if (!updated) throw new AuthApiError("conflict")
+
+    return
+  }
 
   try {
     await insertUserPassword(internals, userId, password)
   } catch (error) {
-    if ((await update()).length === 0) throw error
+    if (!(await selectUserPassword(internals, userId))) throw error
+    throw new AuthApiError("conflict")
   }
 }
 
@@ -160,13 +188,7 @@ export async function verifyUserPassword(
   if (!user) return null
   await checkRateLimit(internals, "passwords", `password:${user.id}`)
 
-  // internals.db hides the password columns
-  const [stored] = await internals.config.db.select({
-    table: "identities",
-    where: passwordRow(user.id),
-    limit: 1,
-    orderBy: { id: "asc" }
-  })
+  const stored = await selectUserPassword(internals, user.id)
   if (!stored) return { userId: user.id, correct: false }
 
   const { hash } = internals.config
@@ -209,6 +231,10 @@ export async function verifyUserPassword(
       })
     } catch (error) {
       internals.log.error("password rehash failed", {
+        userId: user.id,
+        errorName: errorName(error)
+      })
+      internals.log.debug("password rehash failed", {
         userId: user.id,
         error: String(error)
       })

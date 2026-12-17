@@ -102,18 +102,11 @@ export const getProviderToken = defineEndpoint({
     if (!session) throw unauthenticated()
     if (!identity || identity.provider === "password") throw notFound()
 
-    const stored = liveAccessToken(identity)
-    if (stored) {
-      return {
-        data: {
-          token: await decrypt(await internals.encryptionKey(), stored),
-          expiresAt: identity.accessTokenExpiresAt ?? null,
-          scope: identity.scope ?? null
-        } satisfies ProviderTokenResult
-      }
+    return {
+      data:
+        (await storedToken(internals, identity)) ??
+        (await refreshProviderToken(internals, identity))
     }
-
-    return { data: await refreshProviderToken(internals, identity) }
   }
 })
 
@@ -123,13 +116,20 @@ export const getProviderToken = defineEndpoint({
  * A missing expiry means the provider issues tokens that do not expire — a
  * GitHub OAuth App does — so the absence is "good indefinitely", not "unknown".
  */
-function liveAccessToken(identity: AuthIdentity) {
+async function storedToken(
+  internals: AuthInternals,
+  identity: AuthIdentity
+): Promise<ProviderTokenResult | null> {
   if (!identity.accessToken) return null
 
   const expiry = identity.accessTokenExpiresAt
   if (expiry && expiry.getTime() <= Date.now() + EXPIRY_SKEW_MS) return null
 
-  return identity.accessToken
+  return {
+    token: await decrypt(await internals.encryptionKey(), identity.accessToken),
+    expiresAt: expiry ?? null,
+    scope: identity.scope ?? null
+  }
 }
 
 /** Trades the stored refresh token for a fresh grant, and records what comes back. */
@@ -152,6 +152,8 @@ async function refreshProviderToken(
     await internals.encryptionKey(),
     identity.refreshToken
   )
+  const id = { eq: identity.id }
+  const grant = { id, refreshToken: { eq: identity.refreshToken } }
 
   let tokens: ProviderTokens
   try {
@@ -165,9 +167,9 @@ async function refreshProviderToken(
       error instanceof AuthApiError &&
       error.code === "providerReconnectRequired"
     ) {
-      await internals.db.update({
+      const cleared = await internals.db.update({
         table: "identities",
-        where: { id: { eq: identity.id } },
+        where: grant,
         values: {
           scope: null,
           accessToken: null,
@@ -177,9 +179,15 @@ async function refreshProviderToken(
           updatedAt: new Date()
         }
       })
-      internals.log.warn("provider grant is gone, cleared its tokens", {
-        provider: identity.provider
-      })
+      if (cleared.length > 0) {
+        internals.log.warn("provider grant is gone, cleared its tokens", {
+          provider: identity.provider
+        })
+      } else {
+        const current = await selectOne(internals, "identities", { id })
+        const winner = current && (await storedToken(internals, current))
+        if (winner) return winner
+      }
     }
     throw error
   }
@@ -188,14 +196,31 @@ async function refreshProviderToken(
     throw new AuthApiError("providerReconnectRequired")
   }
 
-  await internals.db.update({
+  const values = {
+    ...(await encryptTokens(internals, tokens)),
+    updatedAt: new Date()
+  }
+  const written = await internals.db.update({
     table: "identities",
-    where: { id: { eq: identity.id } },
-    values: {
-      ...(await encryptTokens(internals, tokens)),
-      updatedAt: new Date()
-    }
+    where: grant,
+    values
   })
+  if (written.length === 0) {
+    const current = await selectOne(internals, "identities", { id })
+    if (!current) throw notFound()
+
+    const winner = await storedToken(internals, current)
+    if (winner) return winner
+
+    if (!current.refreshToken) {
+      // where cannot match a null token
+      await internals.db.update({
+        table: "identities",
+        where: { id, updatedAt: { eq: current.updatedAt } },
+        values: { scope: identity.scope ?? null, ...values }
+      })
+    }
+  }
 
   return {
     token: tokens.accessToken,

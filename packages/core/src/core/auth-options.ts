@@ -214,7 +214,7 @@ export interface SessionOptions {
    */
   ttl?: Duration
   /**
-   * Extends expiry on use, so `ttl` measures inactivity. Written at most hourly.
+   * Extends expiry on use, so `ttl` measures inactivity. Written hourly, or every half `ttl` if shorter.
    * @default true
    */
   sliding?: boolean

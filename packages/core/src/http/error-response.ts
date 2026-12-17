@@ -54,7 +54,7 @@ export const ERROR_STATUS = {
   passkeySigninAttemptNotFound: 404,
   /** No passkey has that credential id. */
   passkeyNotFound: 404,
-  /** The passkey belongs to another user. */
+  /** The passkey belongs to another user, or the active user changed before a retry. */
   userMismatch: 403,
   /** The flow was started from another session. */
   sessionMismatch: 403,

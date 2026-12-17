@@ -2,6 +2,7 @@ import type { AuthErrorBody } from "../../http/error-response"
 import { SESSION_TRANSPORT_HEADER } from "../../shared/session-transport"
 import type { AuthClientConfig } from "../core/auth-client-config"
 import { AuthError, AuthNetworkError } from "./auth-error"
+import { decodeToken } from "./decode-token"
 
 /** Per-request options. */
 export interface FetchJsonOptions {
@@ -87,14 +88,14 @@ export function createFetchJson(
       }
     }
 
-    let response = await send(
+    const sent =
       providedBearer ??
-        (path === "/token"
-          ? undefined
-          : authenticated
-            ? await ensureToken()
-            : getHeldToken())
-    )
+      (path === "/token"
+        ? undefined
+        : authenticated
+          ? await ensureToken()
+          : getHeldToken())
+    let response = await send(sent)
     let failure = await readError(response)
 
     // One retry, and only for a refused credential: the held token may have
@@ -115,7 +116,17 @@ export function createFetchJson(
         )
       clearToken()
       // A refusal here throws, so there is no third attempt.
-      response = await send(await ensureToken())
+      const renewed = await ensureToken()
+      if (
+        !sent ||
+        decodeToken(renewed)?.claims.sub !== decodeToken(sent)?.claims.sub
+      )
+        throw new AuthError(
+          "userMismatch",
+          403,
+          "The account changed during the request."
+        )
+      response = await send(renewed)
       failure = await readError(response)
     }
 

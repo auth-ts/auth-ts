@@ -15,7 +15,7 @@ import {
 } from "../session/resolve-session"
 import {
   clearedRefreshCookies,
-  refreshCookies
+  refreshCookie
 } from "../session/session-cookies"
 import { isBearerTransport } from "../shared/session-transport"
 
@@ -112,12 +112,10 @@ export const getToken = defineEndpoint({
       // last used — without this re-send a sliding session row outlives its own
       // cookie. Dropping the Set-Cookie (a server render cannot apply one)
       // loses nothing: the value is unchanged and the next browser call re-ups.
-      for (const cookie of refreshCookies(internals, {
-        rawToken,
-        userId: resolved.user.id
-      })) {
-        headers.append("set-cookie", cookie)
-      }
+      headers.append(
+        "set-cookie",
+        refreshCookie(internals, { rawToken, userId: resolved.user.id })
+      )
     }
 
     return {

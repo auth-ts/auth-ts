@@ -73,7 +73,8 @@ export async function issueSession(
   )
   if (
     caller &&
-    (caller.user.type === "guest" || (bearer && !config.multiUser))
+    (caller.user.type === "guest" ||
+      (bearer && (!config.multiUser || caller.user.id === user.id)))
   ) {
     superseded.set(caller.session.id, caller.session.secretHash)
   }

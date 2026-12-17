@@ -8,7 +8,8 @@ import {
 import { defineEndpoint } from "../../http/define-endpoint"
 import type { AuthErrorCode } from "../../http/error-response"
 import { validateAdditionalFields } from "../../http/validate-additional-fields"
-import { selectOne } from "../../lib/select-one"
+import { errorName } from "../../lib/logger"
+import { validateRedirect } from "../../lib/validate-redirect"
 import { getCallbackURL } from "../../oauth/callback-url"
 import { linkIdentity } from "../../oauth/link-identity"
 import { getProvider } from "../../oauth/providers/get-provider"
@@ -136,6 +137,10 @@ export const callbackProvider = defineEndpoint({
           if (isAuthApiError(error)) throw error
           internals.log.error("oauth provider request failed", {
             provider: input.provider,
+            errorName: errorName(error)
+          })
+          internals.log.debug("oauth provider request failed", {
+            provider: input.provider,
             error: String(error)
           })
           throw new AuthApiError("providerUnavailable")
@@ -216,7 +221,10 @@ export const callbackProvider = defineEndpoint({
       // The state dies with the flow regardless
       const headers = new Headers({ "set-cookie": clearState })
       if (!isAuthApiError(error)) {
-        internals.log.error("oauth callback failed", { error: String(error) })
+        internals.log.error("oauth callback failed", {
+          errorName: errorName(error)
+        })
+        internals.log.debug("oauth callback failed", { error: String(error) })
         throw new AuthApiError("internalError", { headers })
       }
       throw new AuthApiError(error.code, {
@@ -252,17 +260,6 @@ async function connectIdentity(
     throw unauthenticated()
   }
 
-  const existing = await selectOne(internals, "identities", {
-    provider: { eq: input.provider },
-    providerUserId: { eq: identity.providerUserId }
-  })
-
-  // Never re-point an existing link: that would move someone else's provider
-  // identity onto this account.
-  if (existing && existing.userId !== resolved.user.id) {
-    throw new AuthApiError("providerConflict")
-  }
-
   await linkIdentity(internals, resolved.user.id, input.provider, identity)
   internals.log.info("providerConnected", {
     provider: input.provider,
@@ -294,7 +291,7 @@ function errorRedirect(
 
   const headers = new Headers({
     location: redirect.startsWith("/")
-      ? `${target.pathname}${target.search}${target.hash}`
+      ? validateRedirect(`${target.pathname}${target.search}${target.hash}`)
       : target.href
   })
   headers.append("set-cookie", clearState)

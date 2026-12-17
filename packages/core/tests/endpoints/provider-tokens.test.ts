@@ -406,6 +406,197 @@ describe("GET /identities/:id/token", () => {
     })
   })
 
+  describe("concurrent refreshes", () => {
+    const ROTATED = {
+      access_token: "fresh-access-token",
+      refresh_token: "rotated-refresh-token",
+      expires_in: 3600
+    }
+
+    async function expiredGrant() {
+      const context = await createTestServer(OAUTH_OPTIONS)
+      const { refreshToken, identity } = await signInWithGitHub(context, {
+        ...GRANT,
+        grant: { ...GRANT.grant, expires_in: 1 }
+      })
+      const token = await mintToken(context.auth, refreshToken)
+      const stored = async () =>
+        required(
+          await selectRow(context.db, "identities", {
+            id: { eq: identity.id }
+          }),
+          "identity"
+        )
+      const answers: Array<(body: object) => void> = []
+      const hold = () =>
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              answers.push((body) => resolve(Response.json(body)))
+            })
+        )
+      const read = async () => {
+        const response = context.auth.handler(
+          request("GET", `/api/auth/identities/${identity.id}/token`, {
+            token
+          })
+        )
+        const asked = answers.length
+        await vi.waitFor(() => expect(answers).toHaveLength(asked + 1))
+
+        return { response }
+      }
+      const answer = (index: number, body: object) =>
+        required(answers[index], "pending refresh")(body)
+
+      return { context, identity, stored, hold, read, answer }
+    }
+
+    const body = async (read: { response: Promise<Response> }) => {
+      const settled = await read.response
+      return {
+        status: settled.status,
+        ...((await settled.json()) as { token?: string; code?: string })
+      }
+    }
+
+    it("keeps a rotated grant when the other refresh is refused afterwards", async () => {
+      const { stored, hold, read, answer } = await expiredGrant()
+      hold()
+      const first = await read()
+      const second = await read()
+
+      answer(0, ROTATED)
+      expect(await body(first)).toMatchObject({
+        status: 200,
+        token: "fresh-access-token"
+      })
+      answer(1, {})
+
+      expect(await body(second)).toMatchObject({
+        status: 200,
+        token: "fresh-access-token"
+      })
+      expect(await plain((await stored()).accessToken)).toBe(
+        "fresh-access-token"
+      )
+      expect(await plain((await stored()).refreshToken)).toBe(
+        "rotated-refresh-token"
+      )
+    })
+
+    it("keeps a rotated grant when the other refresh was refused first", async () => {
+      const { stored, hold, read, answer } = await expiredGrant()
+      hold()
+      const first = await read()
+      const second = await read()
+
+      answer(0, {})
+      expect(await body(first)).toMatchObject({
+        status: 403,
+        code: "providerReconnectRequired"
+      })
+      expect((await stored()).refreshToken).toBeNull()
+      answer(1, ROTATED)
+
+      expect(await body(second)).toMatchObject({
+        status: 200,
+        token: "fresh-access-token"
+      })
+      expect((await stored()).scope).toBe(GRANT.grant.scope)
+      expect(await plain((await stored()).accessToken)).toBe(
+        "fresh-access-token"
+      )
+      expect(await plain((await stored()).refreshToken)).toBe(
+        "rotated-refresh-token"
+      )
+    })
+
+    it("answers a second rotation with the grant already stored", async () => {
+      const { stored, hold, read, answer } = await expiredGrant()
+      hold()
+      const first = await read()
+      const second = await read()
+
+      answer(0, ROTATED)
+      await first.response
+      const winner = await stored()
+      answer(1, {
+        access_token: "later-access-token",
+        refresh_token: "later-refresh-token",
+        expires_in: 3600
+      })
+
+      expect(await body(second)).toMatchObject({
+        status: 200,
+        token: "fresh-access-token"
+      })
+      expect(await stored()).toEqual(winner)
+    })
+
+    it.each([
+      { verdict: "refused", refreshed: {} },
+      { verdict: "answered", refreshed: ROTATED }
+    ])(
+      "leaves a reconnected grant alone when a stale refresh is $verdict",
+      async ({ refreshed }) => {
+        const { context, stored, hold, read, answer } = await expiredGrant()
+        hold()
+        const stale = await read()
+        await signInWithGitHub(context, {
+          ...GRANT,
+          token: "reconnected-access-token",
+          grant: { ...GRANT.grant, refresh_token: "reconnected-refresh-token" }
+        })
+        const reconnected = await stored()
+
+        answer(0, refreshed)
+
+        expect(await body(stale)).toMatchObject({
+          status: 200,
+          token: "reconnected-access-token"
+        })
+        expect(await stored()).toEqual(reconnected)
+      }
+    )
+
+    it("answers notFound when the identity went away mid-refresh", async () => {
+      const { context, identity, hold, read, answer } = await expiredGrant()
+      hold()
+      const stale = await read()
+      await context.db.delete({
+        table: "identities",
+        where: { id: { eq: identity.id } }
+      })
+
+      answer(0, ROTATED)
+
+      expect(await body(stale)).toMatchObject({ status: 404 })
+      expect(context.db.rows("identities")).toEqual([])
+    })
+
+    it("asks both for a reconnect when the grant is dead", async () => {
+      const { stored, hold, read, answer } = await expiredGrant()
+      hold()
+      const first = await read()
+      const second = await read()
+
+      answer(0, {})
+      answer(1, {})
+
+      for (const response of [first, second]) {
+        expect(await body(response)).toMatchObject({
+          status: 403,
+          code: "providerReconnectRequired"
+        })
+      }
+      expect(await stored()).toMatchObject({
+        accessToken: null,
+        refreshToken: null
+      })
+    })
+  })
+
   it("asks for a reconnect when there was never a refresh token", async () => {
     // A classic OAuth App: one non-expiring access token and nothing to refresh
     // with. Fine until the token is revoked, and unrecoverable after.

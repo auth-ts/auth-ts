@@ -490,14 +490,11 @@ describe("an unhandled throw", () => {
 
     expect(body).not.toContain("smtp")
     expect(body).not.toContain("ada@example.com")
-    // The detail goes to the log instead, which is where it is useful.
     expect(
-      context.logCalls.some(
-        (call) =>
-          call.level === "error" &&
-          String(call.data?.error).includes("relay access denied")
-      )
-    ).toBe(true)
+      context.logCalls
+        .filter((call) => JSON.stringify(call).includes("relay access denied"))
+        .map((call) => call.level)
+    ).toEqual(["debug"])
     // Named by route pattern, so no ids or query strings reach the log.
     expect(
       context.logCalls.find((call) => call.message === "requestError")?.data

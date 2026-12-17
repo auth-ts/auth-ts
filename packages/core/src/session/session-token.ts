@@ -110,7 +110,7 @@ export function sessionStamp(internals: AuthInternals, headers: Headers) {
   }
 }
 
-/** The live session a token names, stamped at most hourly; `null` otherwise. */
+/** The live session a token names, stamped each hour or half lifetime; `null` otherwise. */
 export async function validateSessionToken(
   internals: AuthInternals,
   authSessionToken: string | undefined,
@@ -129,7 +129,11 @@ export async function validateSessionToken(
   }
 
   const now = new Date()
-  if (now.getTime() - authSession.updatedAt.getTime() < 60 * 60 * 1000) {
+  const writeAfter = Math.min(
+    parseDuration(internals.config.session.ttl) / 2,
+    60 * 60 * 1000
+  )
+  if (now.getTime() - authSession.updatedAt.getTime() < writeAfter) {
     return authSession
   }
 

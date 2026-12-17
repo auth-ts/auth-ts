@@ -8,6 +8,7 @@ import {
   hashUserPassword,
   NEW_PASSWORD_SCHEMA,
   notifyPasswordUpdated,
+  selectUserPassword,
   setUserPassword,
   verifyNewUserPassword
 } from "../password/password"
@@ -310,7 +311,7 @@ export const setPasswordResetNewPasswordDocs: EndpointDocs<SetPasswordResetNewPa
       },
       409: {
         description:
-          "`conflict`: the account is gone, or another request finished or cancelled the reset at the same moment.",
+          "`conflict`: the account is gone, or another request finished or cancelled the reset, or set the account's password, at the same moment.",
         schema: "AuthError"
       },
       429: "RateLimited"
@@ -346,6 +347,7 @@ export const setPasswordResetNewPassword = defineEndpoint({
       : null
     if (!user) throw new AuthApiError("conflict")
     await checkRateLimit(internals, "passwords", `password:${user.id}`)
+    const replaced = await selectUserPassword(internals, user.id)
     const password = await hashUserPassword(
       internals,
       await verifyNewUserPassword(internals, input.newPassword)
@@ -363,7 +365,7 @@ export const setPasswordResetNewPassword = defineEndpoint({
       values: { updatedAt: new Date() }
     })
     if (!updated) throw new AuthApiError("conflict")
-    await setUserPassword(internals, updated.id, password)
+    // First, so no reset outlives it
     await internals.db.delete({
       table: "verifications",
       where: {
@@ -371,6 +373,7 @@ export const setPasswordResetNewPassword = defineEndpoint({
         verifyingAction: { eq: "password_reset" }
       }
     })
+    await setUserPassword(internals, updated.id, password, replaced)
     if (active?.user.type === "guest") {
       await mergeGuestInto(internals, active.user, updated)
     }

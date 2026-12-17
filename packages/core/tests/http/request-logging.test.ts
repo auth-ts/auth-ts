@@ -252,7 +252,7 @@ describe("log lines", () => {
     )
   })
 
-  it("name the request and never the thrown detail in the response", async () => {
+  it("name the request and the error's type, with the thrown text only at debug", async () => {
     const server = await createTestServer({
       email: {
         sendCode: () => {
@@ -272,12 +272,33 @@ describe("log lines", () => {
     expect(response.status).toBe(500)
     expect(text).not.toContain("smtp")
     expect(text).not.toContain("hunter2")
-    expect(dataOf(server, "requestError")).toEqual({
+    const line = {
       requestId,
       clientIpAddress: "",
-      action: "POST /sign-in/send-code",
-      error: "Error: smtp refused ada@example.com with password hunter2"
-    })
+      action: "POST /sign-in/send-code"
+    }
+    expect(
+      server.logCalls.filter((call) => call.message === "requestError")
+    ).toEqual([
+      {
+        level: "error",
+        message: "requestError",
+        data: { ...line, errorName: "Error" }
+      },
+      {
+        level: "debug",
+        message: "requestError",
+        data: {
+          ...line,
+          error: "Error: smtp refused ada@example.com with password hunter2"
+        }
+      }
+    ])
+    for (const call of server.logCalls) {
+      if (call.level === "debug") continue
+      expect(JSON.stringify(call)).not.toContain("hunter2")
+      expect(JSON.stringify(call)).not.toContain("smtp")
+    }
   })
 })
 

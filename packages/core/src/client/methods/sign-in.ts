@@ -388,6 +388,7 @@ async function storeSignIn(
         }
       }
     }
+    await internals.revokeReplaced()
   }
   if (internals.tokenStore.generation() !== generation)
     throw new Error("The sign-in was superseded by an account change.")

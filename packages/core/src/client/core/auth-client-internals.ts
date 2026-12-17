@@ -30,6 +30,8 @@ export interface AuthClientInternals {
   requireToken: () => Promise<string>
   sessionStore: SessionStore | undefined
   exchangeSession: (token: string) => Promise<TokenResult | null>
+  /** Revokes sessions whose stored credential was overwritten. */
+  revokeReplaced: () => Promise<void>
   /** Flow tokens held under bearer transport. */
   flowTokens: FlowTokens
   /** The passkey sign-in attempt in progress. */
@@ -83,6 +85,24 @@ export function createAuthClientInternals(
         if (error instanceof AuthError && error.code === "unauthenticated")
           return null
         throw error
+      }
+    },
+    revokeReplaced: async () => {
+      if (!sessionStore) return
+      for (const credential of (await sessionStore.read()).replaced) {
+        try {
+          const old = await internals.exchangeSession(credential)
+          if (old)
+            await fetchJson({
+              method: "POST",
+              path: "/sign-out",
+              body: {},
+              bearer: old.token
+            })
+          await sessionStore.forget(credential)
+        } catch {
+          log.warn("Replaced session revocation could not complete")
+        }
       }
     },
     flowTokens: {},

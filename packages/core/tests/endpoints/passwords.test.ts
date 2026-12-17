@@ -918,9 +918,12 @@ describe("argon2id with a supplied function", () => {
     expect(
       (await post(server, "/sign-in/send-code", { emailAddress: EMAIL })).status
     ).toBe(500)
-    expect(JSON.stringify(logged(server, "requestError"))).toContain(
-      "hash.argon2id returned the wrong hash for a known input"
-    )
+    expect(logged(server, "requestError")).toMatchObject({
+      errorName: "AuthConfigError",
+      error: expect.stringContaining(
+        "hash.argon2id returned the wrong hash for a known input"
+      )
+    })
     expect(server.sentCodes).toHaveLength(0)
     expect(server.db.rows("verifications")).toHaveLength(0)
   })
@@ -1535,7 +1538,7 @@ describe("password reset", () => {
     expect((await signIn(server, NEW_PASSWORD)).status).toBe(200)
   })
 
-  it("updates the row another request created first", async () => {
+  it("answers conflict when another request creates the row first", async () => {
     const db = createMemoryDatabase()
     let raced = false
     const database: MemoryDatabase = {
@@ -1568,13 +1571,12 @@ describe("password reset", () => {
       newPassword: PASSWORD
     })
 
-    expect(response.status).toBe(200)
+    expect(await errorOf(response)).toEqual([409, "conflict"])
     expect(raced).toBe(true)
     expect(passwordRows(server)).toHaveLength(1)
-    expect(storedPassword(server).passwordHash).toMatch(
-      /^scrypt\$12\$[0-9a-f]{64}$/
-    )
-    expect((await signIn(server)).status).toBe(200)
+    expect(storedPassword(server).passwordHash).toBe("12$other")
+    expect(server.db.sessions()).toHaveLength(0)
+    expect((await signIn(server)).status).toBe(401)
   })
 
   it("allows five wrong codes a minute", async () => {
@@ -2616,7 +2618,7 @@ describe("a database error that quotes its parameters", () => {
       )
     ]
 
-    expect(state.secrets).toHaveLength(6)
+    expect(state.secrets).toHaveLength(8)
     for (const failed of failures) {
       expect(failed.status).toBe(500)
       await expectNoSecret(server, state.secrets, failed)

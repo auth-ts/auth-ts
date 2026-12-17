@@ -1,6 +1,7 @@
 import type { AuthConfig } from "../core/auth-config"
 import type { AuthInternals } from "../core/auth-internals"
 import { readCookie, requestCookies } from "../lib/parse-cookies"
+import { parseDuration } from "../lib/parse-duration"
 import {
   acceptedCookieNames,
   clearCookie,
@@ -83,35 +84,40 @@ function hintCookieDomain(internals: AuthInternals) {
   return internals.config.cookie.hintDomain
 }
 
-/**
- * The `Set-Cookie` values that put a browser on one user's session.
- *
- * The refresh cookie and the hint are written together, because a browser
- * holding one without the other is exactly the state both sides read wrongly: a
- * hint with no session costs a pointless request, and a session with no hint
- * reads as signed out. The hint names this user, so it doubles as which of
- * several refresh cookies to spend.
- */
-export function refreshCookies(
+// Refreshes never renew the hint
+function hintMaxAge({ session }: AuthConfig) {
+  return parseDuration(session.ttl) > parseDuration("400d")
+    ? session.ttl
+    : "400d"
+}
+
+/** Renews one user's cookie; never the hint. */
+export function refreshCookie(
   internals: AuthInternals,
   { rawToken, userId }: { rawToken: string; userId: string }
 ) {
   const { config } = internals
-  const secure = internals.secureCookies
-  const maxAge = config.session.ttl
 
+  return serializeCookie({
+    name: refreshCookieName(config, userId),
+    value: rawToken,
+    path: config.cookie.path,
+    maxAge: config.session.ttl,
+    secure: internals.secureCookies
+  })
+}
+
+/** Makes one user the browser's active account. */
+export function refreshCookies(
+  internals: AuthInternals,
+  session: { rawToken: string; userId: string }
+) {
   return [
-    serializeCookie({
-      name: refreshCookieName(config, userId),
-      value: rawToken,
-      path: config.cookie.path,
-      maxAge,
-      secure
-    }),
+    refreshCookie(internals, session),
     serializeHintCookie({
-      value: userId,
-      maxAge,
-      secure,
+      value: session.userId,
+      maxAge: hintMaxAge(internals.config),
+      secure: internals.secureCookies,
       domain: hintCookieDomain(internals)
     })
   ]
@@ -155,7 +161,7 @@ export function clearedRefreshCookies(
     survivor !== undefined
       ? serializeHintCookie({
           value: survivor,
-          maxAge: config.session.ttl,
+          maxAge: hintMaxAge(config),
           secure,
           domain
         })

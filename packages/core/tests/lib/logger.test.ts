@@ -1,5 +1,26 @@
 import { describe, expect, it, vi } from "vitest"
-import { createLogger } from "../../src/lib/logger"
+import { createLogger, errorName } from "../../src/lib/logger"
+
+describe("errorName", () => {
+  it("is the name of an error, and the type of anything else thrown", () => {
+    class DriverError extends Error {
+      override name = "DriverError"
+    }
+
+    expect(
+      [new TypeError("a"), new DriverError("b"), "c", 4, null, undefined].map(
+        errorName
+      )
+    ).toEqual([
+      "TypeError",
+      "DriverError",
+      "string",
+      "number",
+      "object",
+      "undefined"
+    ])
+  })
+})
 
 describe("createLogger", () => {
   it("emits nothing at silent", () => {
@@ -70,10 +91,10 @@ describe("createLogger", () => {
       requestId: "r1",
       clientIpAddress: "203.0.113.7"
     })
-    log.error("requestError", { action: "POST /token", error: "Error: a\nb" })
+    log.error("requestError", { action: "POST /token", errorName: "Error" })
     log.warn("rate limit exceeded", { key: "request" })
     log.info("signupStarted", { signupSessionId: "s1" })
-    log.debug("actionSuccessResult", { action: "POST /token" })
+    log.debug("requestError", { action: "POST /token", error: "Error: a\nb" })
 
     const lines = written.map((spy) => spy.mock.calls)
     vi.restoreAllMocks()
@@ -89,11 +110,15 @@ describe("createLogger", () => {
         [
           "error",
           "requestError",
-          { action: "POST /token", error: "Error: a\nb" }
+          { action: "POST /token", errorName: "Error" }
         ],
         ["warn", "rate limit exceeded", { key: "request" }],
         ["info", "signupStarted", { signupSessionId: "s1" }],
-        ["debug", "actionSuccessResult", { action: "POST /token" }]
+        [
+          "debug",
+          "requestError",
+          { action: "POST /token", error: "Error: a\nb" }
+        ]
       ].map(([level, message, data]) => ({
         level,
         timestamp: 1797379200,

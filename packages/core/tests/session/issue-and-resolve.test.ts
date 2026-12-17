@@ -43,7 +43,7 @@ describe("issueSession", () => {
     expect(cookie?.attributes.toLowerCase()).not.toContain("domain")
   })
 
-  it("writes the readable hint beside the cookie, expiring together", async () => {
+  it("writes the readable hint beside the cookie, outliving any refresh", async () => {
     const { internals, db } = await createTestInternals()
     const user = await insertUser(db, { emailAddress: "ada@example.com" })
 
@@ -61,11 +61,8 @@ describe("issueSession", () => {
     expect(hint.attributes).not.toContain("HttpOnly")
     expect(hint.attributes).toContain("Path=/")
     expect(hint.attributes.toLowerCase()).not.toContain("domain")
-    expect(hint.attributes).toContain(
-      required(refreshEntryOf(cookies), "refresh cookie").attributes.match(
-        /Max-Age=\d+/
-      )?.[0]
-    )
+    expect(refreshEntryOf(cookies)?.attributes).toContain("Max-Age=864000")
+    expect(hint.attributes).toContain("Max-Age=34560000")
   })
 
   it("scopes the hint to the domain configured, and to none by default", async () => {
