@@ -6,7 +6,7 @@ import { insertUser, selectRow } from "../helpers/rows"
 describe("updateUser", () => {
   it("applies the defined fields and returns the row as it now stands", async () => {
     const { internals, db } = await createTestInternals()
-    const user = await insertUser(db, { email: "ada@example.com" })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
 
     const updated = await updateUser(internals, user, { name: "Ada" })
 
@@ -19,7 +19,7 @@ describe("updateUser", () => {
   it("treats undefined as leave alone rather than as null", async () => {
     const { internals, db } = await createTestInternals()
     const user = await insertUser(db, {
-      email: "ada@example.com",
+      emailAddress: "ada@example.com",
       image: "https://img.example/a.png"
     })
 
@@ -35,7 +35,7 @@ describe("updateUser", () => {
     // The rule that lets every implementation skip a guard against the empty
     // `SET` most query builders refuse: core never sends one.
     const { internals, db } = await createTestInternals()
-    const user = await insertUser(db, { email: "ada@example.com" })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
     const update = vi.spyOn(db, "update")
 
     const unchanged = await updateUser(internals, user, {
@@ -49,7 +49,10 @@ describe("updateUser", () => {
 
   it("writes null when null is what was asked for", async () => {
     const { internals, db } = await createTestInternals()
-    const user = await insertUser(db, { email: "ada@example.com", name: "Ada" })
+    const user = await insertUser(db, {
+      emailAddress: "ada@example.com",
+      name: "Ada"
+    })
 
     const updated = await updateUser(internals, user, { name: null })
 

@@ -14,7 +14,7 @@ const user: ObjectSchemaFor<CoreUserFields> = {
   type: "object",
   properties: {
     id: { type: "string" },
-    email: {
+    emailAddress: {
       oneOf: [{ type: "string", format: "email" }, { type: "null" }],
       description:
         "Lowercase; letters, digits and . _ + - before one @, a dotted domain after; at most 100 characters. Taken as sent, never modified."

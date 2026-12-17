@@ -17,9 +17,9 @@ type Session = { refreshToken: string; token: string }
 const OLD = "ada@example.com"
 const NEW = "ada@lovelace.example"
 
-async function signIn(context: Context, email = OLD): Promise<Session> {
+async function signIn(context: Context, emailAddress = OLD): Promise<Session> {
   await context.auth.handler(
-    request("POST", "/api/auth/sign-in/send-code", { body: { email } })
+    request("POST", "/api/auth/sign-in/send-code", { body: { emailAddress } })
   )
   const response = await context.auth.handler(
     request("POST", "/api/auth/sign-in/code", {
@@ -55,7 +55,7 @@ async function verifyIdentity(context: Context, session: Session) {
 const sendCode = (
   context: Context,
   session: Session,
-  body: Record<string, unknown> = { email: NEW }
+  body: Record<string, unknown> = { emailAddress: NEW }
 ) =>
   context.auth.handler(
     request("POST", "/api/auth/user/update-email/send-code", {
@@ -96,17 +96,19 @@ describe("changing the email address", () => {
     const code = required(context.sentCodes.at(-1), "code")
     expect(code.destination).toBe(NEW)
     expect(code.purpose).toBe("emailChange")
-    expect(context.db.users()[0]?.email).toBe(OLD)
+    expect(context.db.users()[0]?.emailAddress).toBe(OLD)
 
     const response = await verify(context, session, { code: code.code })
     expect(response.status).toBe(200)
-    expect(((await response.json()) as { email: string }).email).toBe(NEW)
-    expect(context.db.users()[0]?.email).toBe(NEW)
+    expect(
+      ((await response.json()) as { emailAddress: string }).emailAddress
+    ).toBe(NEW)
+    expect(context.db.users()[0]?.emailAddress).toBe(NEW)
     expect(
       readSetCookies(response).get("auth-ts.attempt.email")?.attributes
     ).toContain("Max-Age=0")
-    expect(context.sentEmailChanges[0]?.email).toBe(OLD)
-    expect(context.sentEmailChanges[0]?.user.email).toBe(NEW)
+    expect(context.sentEmailChanges[0]?.emailAddress).toBe(OLD)
+    expect(context.sentEmailChanges[0]?.user.emailAddress).toBe(NEW)
     expect(context.db.sessions()).toHaveLength(1)
   })
 
@@ -130,7 +132,9 @@ describe("changing the email address", () => {
     const session = await signIn(context)
     await verifyIdentity(context, session)
 
-    const upper = await sendCode(context, session, { email: "Ada@Example.com" })
+    const upper = await sendCode(context, session, {
+      emailAddress: "Ada@Example.com"
+    })
     expect(upper.status).toBe(400)
     expect(await codeOf(upper)).toBe("invalidEmailAddress")
 
@@ -143,10 +147,10 @@ describe("changing the email address", () => {
     const context = await createTestServer()
     const session = await signIn(context)
     await verifyIdentity(context, session)
-    await insertUser(context.db, { email: "grace@example.com" })
+    await insertUser(context.db, { emailAddress: "grace@example.com" })
 
     const taken = await sendCode(context, session, {
-      email: "grace@example.com"
+      emailAddress: "grace@example.com"
     })
     expect(taken.status).toBe(409)
     expect(await codeOf(taken)).toBe("emailTaken")
@@ -154,11 +158,11 @@ describe("changing the email address", () => {
     // Claimed between the send and the verify: the re-check is what catches it.
     await sendCode(context, session)
     const code = lastCode(context)
-    await insertUser(context.db, { email: NEW })
+    await insertUser(context.db, { emailAddress: NEW })
     const late = await verify(context, session, { code })
     expect(late.status).toBe(409)
     expect(await codeOf(late)).toBe("emailTaken")
-    expect(context.db.users()[0]?.email).toBe(OLD)
+    expect(context.db.users()[0]?.emailAddress).toBe(OLD)
   })
 
   it("answers emailTaken when another account wins the address mid-update", async () => {
@@ -171,8 +175,8 @@ describe("changing the email address", () => {
     // The other account lands between the re-check and this write.
     const update = context.db.update.bind(context.db)
     vi.spyOn(context.db, "update").mockImplementation(async (query) => {
-      if ("email" in query.values && query.values.email === NEW) {
-        await insertUser(context.db, { email: NEW })
+      if ("emailAddress" in query.values && query.values.emailAddress === NEW) {
+        await insertUser(context.db, { emailAddress: NEW })
       }
       return update(query)
     })
@@ -195,7 +199,7 @@ describe("changing the email address", () => {
     }
     const limited = await verify(context, session, { code: "WRONG1" })
     expect(limited.status).toBe(429)
-    expect(context.db.users()[0]?.email).toBe(OLD)
+    expect(context.db.users()[0]?.emailAddress).toBe(OLD)
   })
 
   it("binds the code to the browser that asked for it", async () => {
@@ -217,12 +221,14 @@ describe("changing the email address", () => {
     const session = await signIn(context)
     await verifyIdentity(context, session)
     await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", { body: { email: NEW } })
+      request("POST", "/api/auth/sign-in/send-code", {
+        body: { emailAddress: NEW }
+      })
     )
 
     const crossed = await verify(context, session, { code: lastCode(context) })
     expect(crossed.status).toBe(401)
-    expect(context.db.users()[0]?.email).toBe(OLD)
+    expect(context.db.users()[0]?.emailAddress).toBe(OLD)
   })
 
   it("kills the codes and markers that were keyed on the old address and its sessions", async () => {
@@ -230,7 +236,9 @@ describe("changing the email address", () => {
     const session = await signIn(context)
     await verifyIdentity(context, session)
     await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", { body: { email: OLD } })
+      request("POST", "/api/auth/sign-in/send-code", {
+        body: { emailAddress: OLD }
+      })
     )
     const signInCode = lastCode(context)
     await sendCode(context, session)
@@ -342,7 +350,7 @@ describe("changing the phone number", () => {
     })
     expect(done.status).toBe(200)
     expect(context.db.users()[0]?.phoneNumber).toBe("+15550100100")
-    expect(context.db.users()[0]?.email).toBe(OLD)
+    expect(context.db.users()[0]?.emailAddress).toBe(OLD)
     // Nothing to tell: the account had no number before.
     expect(told).toEqual([])
     expect(

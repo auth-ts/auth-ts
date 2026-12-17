@@ -100,7 +100,7 @@ describe("privileges.sql", () => {
         client.exec(`update "users" set "type" = 'admin'`)
       ).rejects.toThrow()
       await expect(
-        client.exec(`update "users" set "email" = 'someone@example.com'`)
+        client.exec(`update "users" set "emailAddress" = 'someone@example.com'`)
       ).rejects.toThrow()
     } finally {
       await client.exec("reset role")

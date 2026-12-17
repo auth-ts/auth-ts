@@ -43,7 +43,7 @@ export interface ProviderIdentity {
    * it, and inherit their account here. Each provider's rule for "verified" is
    * enforced in its own module.
    */
-  email?: string
+  emailAddress?: string
   name?: string
   image?: string
   /**

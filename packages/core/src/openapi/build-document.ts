@@ -180,9 +180,11 @@ function operation(
           ? [{ [REFRESH_COOKIE]: [] }]
           : [{ [BEARER]: [] }]
 
-  const body = docs.body && {
+  const body = !SAFE_METHODS.has(endpoint.method) && {
     required: true,
-    content: { "application/json": { schema: expand(docs.body) } }
+    content: {
+      "application/json": { schema: expand(docs.body ?? { type: "object" }) }
+    }
   }
 
   const parameters = [

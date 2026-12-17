@@ -123,7 +123,7 @@ export const github: OAuthProvider = {
       // The handle, not the address: `login` is always present, while a primary
       // verified email frequently is not.
       label: profile.login,
-      ...(usable ? { email } : {}),
+      ...(usable ? { emailAddress: email } : {}),
       ...(profile.name ? { name: profile.name } : { name: profile.login }),
       ...(profile.avatar_url ? { image: profile.avatar_url } : {}),
       tokens: readTokens(token)

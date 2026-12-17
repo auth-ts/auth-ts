@@ -47,7 +47,7 @@ function LoginPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { data: user } = useUser()
-  const [email, setEmail] = useState("")
+  const [emailAddress, setEmailAddress] = useState("")
   const [code, setCode] = useState("")
   const [stage, setStage] = useState<"email" | "code">("email")
   const { error } = Route.useSearch()
@@ -83,7 +83,7 @@ function LoginPage() {
     setNotice(null)
     setPending("send")
     try {
-      await authClient.sendSignInCode({ email })
+      await authClient.sendSignInCode({ emailAddress })
       setPending(null)
       setStage("code")
       if (import.meta.env.DEV) {
@@ -146,7 +146,7 @@ function LoginPage() {
             <p className="text-sm text-base-content/60">
               {stage === "email"
                 ? "We'll email you a one-time code. No password to remember."
-                : `We sent a one-time code to ${email}.`}
+                : `We sent a one-time code to ${emailAddress}.`}
             </p>
             {user?.type === "guest" ? (
               <p className="mt-2 text-sm text-base-content/60">
@@ -172,8 +172,8 @@ function LoginPage() {
                   type="email"
                   required
                   autoComplete="email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  value={emailAddress}
+                  onChange={(event) => setEmailAddress(event.target.value)}
                   maxLength={100}
                   className="input w-full"
                 />

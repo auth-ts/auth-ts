@@ -15,7 +15,7 @@ describe("verification code sign-in over HTTP", () => {
 
     const sendResponse = await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     expect(sendResponse.status).toBe(200)
@@ -32,10 +32,10 @@ describe("verification code sign-in over HTTP", () => {
     expect(verifyResponse.status).toBe(200)
 
     const body = (await verifyResponse.json()) as {
-      user: { email: string; type: string }
+      user: { emailAddress: string; type: string }
       token: string
     }
-    expect(body.user.email).toBe("ada@example.com")
+    expect(body.user.emailAddress).toBe("ada@example.com")
     expect(body.user.type).toBe("user")
     expect(await auth.verifyToken(body.token)).toBeTruthy()
 
@@ -55,7 +55,7 @@ describe("verification code sign-in over HTTP", () => {
     const signIn = async (userAgent: string) => {
       await auth.handler(
         request("POST", "/api/auth/sign-in/send-code", {
-          body: { email: "ada@example.com" }
+          body: { emailAddress: "ada@example.com" }
         })
       )
       return auth.handler(
@@ -74,7 +74,7 @@ describe("verification code sign-in over HTTP", () => {
     await signIn("second device")
 
     const [notice] = sentNotifications
-    expect(notice?.email).toBe("ada@example.com")
+    expect(notice?.emailAddress).toBe("ada@example.com")
     expect(notice?.session.id).toBe(db.sessions().at(-1)?.id)
     expect(notice?.session.userAgent).toBe("second device")
     expect(notice?.locale).toBe("en")
@@ -85,7 +85,7 @@ describe("verification code sign-in over HTTP", () => {
 
     const response = await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "stranger@example.com" }
+        body: { emailAddress: "stranger@example.com" }
       })
     )
 
@@ -97,7 +97,7 @@ describe("verification code sign-in over HTTP", () => {
     const { auth, sentCodes } = await createTestServer()
     await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     const sent = required(sentCodes[0], "sent code")
@@ -127,7 +127,7 @@ describe("verification code sign-in over HTTP", () => {
     const { auth, sentCodes } = await createTestServer()
     const sendResponse = await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     const attempt = readSetCookies(sendResponse).get("auth-ts.attempt")
@@ -162,9 +162,11 @@ describe("verification code sign-in over HTTP", () => {
 
   it("finds the address from the attempt, so one attempt cannot verify another address's code", async () => {
     const { auth, sentCodes, db } = await createTestServer()
-    const send = async (email: string) => {
+    const send = async (emailAddress: string) => {
       const response = await auth.handler(
-        request("POST", "/api/auth/sign-in/send-code", { body: { email } })
+        request("POST", "/api/auth/sign-in/send-code", {
+          body: { emailAddress }
+        })
       )
       return ((await response.json()) as { attempt: string }).attempt
     }
@@ -188,16 +190,17 @@ describe("verification code sign-in over HTTP", () => {
         }
       })
     )
-    expect(((await own.json()) as { user: { email: string } }).user.email).toBe(
-      "ada@example.com"
-    )
+    expect(
+      ((await own.json()) as { user: { emailAddress: string } }).user
+        .emailAddress
+    ).toBe("ada@example.com")
   })
 
   it("returns 429 with Retry-After once an address has been guessed at too often", async () => {
     const { auth, sentCodes } = await createTestServer()
     await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     const code = required(sentCodes[0], "sent code").code
@@ -229,7 +232,7 @@ describe("verification code sign-in over HTTP", () => {
     const { auth, sentCodes } = await createTestServer()
     await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     const code = required(sentCodes[0], "sent code").code
@@ -260,7 +263,7 @@ describe("verification code sign-in over HTTP", () => {
     })
     await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     const code = required(sentCodes[0], "sent code").code
@@ -296,7 +299,7 @@ describe("verification code sign-in over HTTP", () => {
 
     await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" },
+        body: { emailAddress: "ada@example.com" },
         headers: { "accept-language": "de" }
       })
     )
@@ -311,7 +314,7 @@ describe("what a session records about proving identity", () => {
 
     await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     const verified = await auth.handler(
@@ -357,7 +360,7 @@ describe("token and user endpoints", () => {
     const context = await createTestServer()
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     const sent = required(context.sentCodes[0], "sent code")
@@ -385,11 +388,11 @@ describe("token and user endpoints", () => {
     )
     const body = (await response.json()) as {
       token: string
-      user: { email: string }
+      user: { emailAddress: string }
     }
 
     expect(response.status).toBe(200)
-    expect(body.user.email).toBe("ada@example.com")
+    expect(body.user.emailAddress).toBe("ada@example.com")
     expect((await auth.verifyToken(body.token))?.role).toBe("authenticated")
   })
 
@@ -443,7 +446,7 @@ describe("token and user endpoints", () => {
     expect(body.image).toBe("https://img.example/a.png")
 
     for (const rejected of [
-      { email: "new@example.com" },
+      { emailAddress: "new@example.com" },
       { type: "admin" },
       { unknownField: 1 }
     ]) {
@@ -556,7 +559,7 @@ describe("jwks and discovery", () => {
 
     await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     const verifyResponse = await auth.handler(
@@ -635,7 +638,7 @@ describe("POST /token", () => {
 
     await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     const signIn = await auth.handler(
@@ -677,7 +680,7 @@ describe("POST /token", () => {
 
     await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     const signIn = await auth.handler(
@@ -713,7 +716,7 @@ describe("where a token comes from", () => {
     const context = await createTestServer()
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     const verified = await context.auth.handler(

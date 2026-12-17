@@ -55,7 +55,7 @@ export interface CoreUserFields {
   /** Primary key. */
   id: string
   /** Unique when present. Null for guests. */
-  email?: string | null
+  emailAddress?: string | null
   /** E.164. Unique when present. Null for guests. */
   phoneNumber?: string | null
   /** Display name. */

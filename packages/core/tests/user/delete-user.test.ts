@@ -9,7 +9,7 @@ async function seed() {
   const context = await createTestInternals()
   const { db } = context
   const user = await insertUser(db, {
-    email: "ada@example.com",
+    emailAddress: "ada@example.com",
     phoneNumber: "+15550100"
   })
 
@@ -95,7 +95,7 @@ describe("deleteUser", () => {
 
   it("leaves other people's rows alone", async () => {
     const { internals, db, user } = await seed()
-    const grace = await insertUser(db, { email: "grace@example.com" })
+    const grace = await insertUser(db, { emailAddress: "grace@example.com" })
     await db.insert({
       table: "sessions",
       values: {

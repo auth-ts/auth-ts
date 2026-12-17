@@ -48,7 +48,7 @@ export const updateUserDocs: EndpointDocs<UpdateUserInput> = {
 /**
  * Update the current user.
  *
- * `email` and `phoneNumber` are rejected rather than updated. An identifier is
+ * `emailAddress` and `phoneNumber` are rejected rather than updated. An identifier is
  * the anchor every sign-in resolves to, so changing one re-keys the account —
  * that is a ceremony with a code verified at the *new* address, not a field you
  * can post. `type` is rejected for the obvious reason: it would be
@@ -81,7 +81,7 @@ export const updateUser = defineEndpoint({
       }
     }
     for (const rejected of [
-      "email",
+      "emailAddress",
       "phoneNumber",
       "type",
       "id",

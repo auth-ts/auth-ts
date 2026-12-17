@@ -88,7 +88,7 @@ export interface AuthConfig {
  */
 const RESERVED_USER_FIELDS = [
   "id",
-  "email",
+  "emailAddress",
   "phoneNumber",
   "type",
   "primaryUserId",

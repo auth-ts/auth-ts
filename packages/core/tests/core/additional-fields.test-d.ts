@@ -106,19 +106,22 @@ describe("the table types the four functions take", () => {
       { eq: number } | undefined
     >()
     // Core fields query the same way.
-    usersWhere({ email: { eq: "ada@example.com" }, type: { eq: "guest" } })
+    usersWhere({
+      emailAddress: { eq: "ada@example.com" },
+      type: { eq: "guest" }
+    })
 
     // @ts-expect-error a nullable column is still never queried for null
-    usersWhere({ email: { eq: null } })
+    usersWhere({ emailAddress: { eq: null } })
 
     // @ts-expect-error plan is declared a number, so a string cannot match it
     usersWhere({ plan: { eq: "pro" } })
     // @ts-expect-error nothing declares `tier`, so nothing can query it
     usersWhere({ tier: { eq: 1 } })
     // @ts-expect-error a condition names its operator
-    usersWhere({ email: "ada@example.com" })
+    usersWhere({ emailAddress: "ada@example.com" })
     // @ts-expect-error a condition with no operator is not one
-    usersWhere({ email: {} })
+    usersWhere({ emailAddress: {} })
   })
 
   it("takes a range on the timestamps, and on nothing else", () => {
@@ -151,7 +154,7 @@ describe("the table types the four functions take", () => {
     // A second key is not rejected, and that is deliberate: stating it in the
     // type costs every implementation the direction's own type, since
     // `Object.entries` then widens it to `any`. Core passes one key.
-    usersOrder({ id: "asc", email: "desc" })
+    usersOrder({ id: "asc", emailAddress: "desc" })
   })
 })
 

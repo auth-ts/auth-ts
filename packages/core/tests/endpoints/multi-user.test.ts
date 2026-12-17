@@ -48,11 +48,14 @@ function applyCookies(cookies: Cookies, response: { headers: Headers }) {
 /** Signs an address in, carrying whatever cookies the browser already holds. */
 async function signIn(
   context: TestContext,
-  email: string,
+  emailAddress: string,
   cookies: Cookies = {}
 ) {
   await context.auth.handler(
-    request("POST", "/api/auth/sign-in/send-code", { body: { email }, cookies })
+    request("POST", "/api/auth/sign-in/send-code", {
+      body: { emailAddress },
+      cookies
+    })
   )
   const response = await context.auth.handler(
     request("POST", "/api/auth/sign-in/code", {

@@ -47,7 +47,7 @@ describe("guest sign-in", () => {
 
     expect(user.type).toBe("guest")
     expect(context.db.users()).toHaveLength(1)
-    expect(context.db.users()[0]?.email).toBeNull()
+    expect(context.db.users()[0]?.emailAddress).toBeNull()
     expect(context.db.sessions()[0]?.amr).toEqual(["anonymous"])
 
     const whoami = await context.auth.handler(
@@ -130,9 +130,11 @@ describe("guests and multiUser never mix", () => {
   it("refuses a guest sign-in when any presented cookie is live, not only the hinted one", async () => {
     const context = await createTestServer({ guest: true, multiUser: true })
     const signedIn: Array<{ userId: string; refreshToken: string }> = []
-    for (const email of ["ada@example.com", "grace@example.com"]) {
+    for (const emailAddress of ["ada@example.com", "grace@example.com"]) {
       await context.auth.handler(
-        request("POST", "/api/auth/sign-in/send-code", { body: { email } })
+        request("POST", "/api/auth/sign-in/send-code", {
+          body: { emailAddress }
+        })
       )
       const response = await context.auth.handler(
         request("POST", "/api/auth/sign-in/code", {
@@ -194,17 +196,17 @@ describe("guests and multiUser never mix", () => {
 
 describe("guest conversion", () => {
   it.each([
-    { name: "different emails", second: { email: "grace@example.com" } },
+    { name: "different emails", second: { emailAddress: "grace@example.com" } },
     { name: "email and phone", second: { phoneNumber: "+15551234567" } },
-    { name: "the same email", second: { email: "ada@example.com" } },
+    { name: "the same email", second: { emailAddress: "ada@example.com" } },
     {
       name: "an upgrade and a merge",
-      second: { email: "grace@example.com" },
+      second: { emailAddress: "grace@example.com" },
       existingSecond: true
     },
     {
       name: "two merges",
-      second: { email: "grace@example.com" },
+      second: { emailAddress: "grace@example.com" },
       existingFirst: true,
       existingSecond: true
     }
@@ -221,7 +223,7 @@ describe("guest conversion", () => {
     })
     const existingFirst = scenario.existingFirst
       ? await insertUser(context.db, {
-          email: "ada@example.com",
+          emailAddress: "ada@example.com",
           plan: "existing"
         })
       : undefined
@@ -231,7 +233,10 @@ describe("guest conversion", () => {
     const { refreshToken, user: guest, token } = await signInGuest(context)
     const cookies = refreshCookieFor(refreshToken)
     const attempts: Array<{ attempt: string; code: string }> = []
-    for (const identifier of [{ email: "ada@example.com" }, scenario.second]) {
+    for (const identifier of [
+      { emailAddress: "ada@example.com" },
+      scenario.second
+    ]) {
       const response = await context.auth.handler(
         request("POST", "/api/auth/sign-in/send-code", { body: identifier })
       )
@@ -277,9 +282,9 @@ describe("guest conversion", () => {
     }
     const first = required(bodies[0], "first result")
     const second = required(bodies[1], "second result")
-    expect(first.user.email).toBe("ada@example.com")
+    expect(first.user.emailAddress).toBe("ada@example.com")
     expect(second.user).toMatchObject(scenario.second)
-    const sameIdentifier = scenario.second.email === "ada@example.com"
+    const sameIdentifier = scenario.second.emailAddress === "ada@example.com"
     if (sameIdentifier) {
       expect(first.user.id).toBe(second.user.id)
     } else {
@@ -334,14 +339,16 @@ describe("guest conversion", () => {
       expect(storedGuest.primaryUserId).toBeNull()
       expect(
         bodies.some(
-          ({ user }) => user.id === guest.id && user.email === storedGuest.email
+          ({ user }) =>
+            user.id === guest.id &&
+            user.emailAddress === storedGuest.emailAddress
         )
       ).toBe(true)
     } else {
       expect([existingFirst?.id, existingSecond?.id]).toContain(
         storedGuest.primaryUserId
       )
-      expect(storedGuest.email).toBeNull()
+      expect(storedGuest.emailAddress).toBeNull()
     }
   })
 
@@ -352,7 +359,7 @@ describe("guest conversion", () => {
 
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" },
+        body: { emailAddress: "ada@example.com" },
         cookies
       })
     )
@@ -365,14 +372,14 @@ describe("guest conversion", () => {
       })
     )
     const body = (await verifyResponse.json()) as {
-      user: { id: string; type: string; email: string }
+      user: { id: string; type: string; emailAddress: string }
     }
 
     // Same id is the whole point: rows created as a guest stay theirs, with no migration.
     expect(body.user.id).toBe(guest.id)
     expect(context.sentNotifications).toHaveLength(0)
     expect(body.user.type).toBe("user")
-    expect(body.user.email).toBe("ada@example.com")
+    expect(body.user.emailAddress).toBe("ada@example.com")
     expect(context.db.users()).toHaveLength(1)
 
     // The guest session is replaced, not left beside the new one. Asked of the
@@ -396,7 +403,7 @@ describe("guest conversion", () => {
 
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     const response = await context.auth.handler(
@@ -420,7 +427,7 @@ describe("guest conversion", () => {
 
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     // The first guest's session is gone; the cookie says who this browser is
@@ -455,7 +462,7 @@ describe("guest conversion", () => {
   it("points the guest at the existing account when the identifier is taken", async () => {
     const context = await createTestServer(guestOptions)
     const existing = await insertUser(context.db, {
-      email: "ada@example.com"
+      emailAddress: "ada@example.com"
     })
 
     const { refreshToken, user: guest } = await signInGuest(context)
@@ -463,7 +470,7 @@ describe("guest conversion", () => {
 
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" },
+        body: { emailAddress: "ada@example.com" },
         cookies
       })
     )
@@ -479,7 +486,7 @@ describe("guest conversion", () => {
 
     expect(body.user.id).toBe(existing.id)
     // Somebody else's account was signed into, so its owner is told.
-    expect(context.sentNotifications[0]?.email).toBe("ada@example.com")
+    expect(context.sentNotifications[0]?.emailAddress).toBe("ada@example.com")
 
     const guestRow = await selectRow(context.db, "users", {
       id: { eq: guest.id }
@@ -503,7 +510,7 @@ describe("guest conversion", () => {
     const context = await createTestServer()
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     const first = await context.auth.handler(
@@ -519,7 +526,7 @@ describe("guest conversion", () => {
 
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "grace@example.com" },
+        body: { emailAddress: "grace@example.com" },
         cookies
       })
     )
@@ -531,9 +538,9 @@ describe("guest conversion", () => {
         cookies
       })
     )
-    const body = (await second.json()) as { user: { email: string } }
+    const body = (await second.json()) as { user: { emailAddress: string } }
 
-    expect(body.user.email).toBe("grace@example.com")
+    expect(body.user.emailAddress).toBe("grace@example.com")
     expect(context.db.users()).toHaveLength(2)
     expect(
       context.db.users().every((user) => user.primaryUserId === null)
@@ -547,7 +554,7 @@ describe("identity verification, revoking a device, deleting the account", () =>
   ) => {
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     const response = await context.auth.handler(
@@ -727,7 +734,7 @@ describe("identity verification, revoking a device, deleting the account", () =>
     const session = await signIn(context)
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     await verify(context, session)
@@ -748,7 +755,7 @@ describe("identity verification, revoking a device, deleting the account", () =>
     const session = await signIn(context)
     const ada = required(
       await selectRow(context.db, "users", {
-        email: { eq: "ada@example.com" }
+        emailAddress: { eq: "ada@example.com" }
       }),
       "ada"
     )
@@ -765,7 +772,9 @@ describe("identity verification, revoking a device, deleting the account", () =>
         }
       })
     await insertSession(ada.id, "ada-other-device")
-    const grace = await insertUser(context.db, { email: "grace@example.com" })
+    const grace = await insertUser(context.db, {
+      emailAddress: "grace@example.com"
+    })
     await insertSession(grace.id, "grace-laptop")
 
     await verify(context, session)
@@ -934,7 +943,7 @@ describe("identity verification, revoking a device, deleting the account", () =>
     const session = await signIn(context)
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     const signInCode = required(context.sentCodes.at(-1), "sign-in code")
@@ -987,7 +996,9 @@ describe("identity verification, revoking a device, deleting the account", () =>
   it("404s on a session that is not the caller's", async () => {
     const context = await createTestServer()
     const ada = await signIn(context)
-    const grace = await insertUser(context.db, { email: "grace@example.com" })
+    const grace = await insertUser(context.db, {
+      emailAddress: "grace@example.com"
+    })
     const hers = required(
       await context.db.insert({
         table: "sessions",
@@ -1017,7 +1028,7 @@ describe("identity verification, revoking a device, deleting the account", () =>
     // A stranger asking for sign-in codes to the address cannot block this.
     const stranger = await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     expect(stranger.status).toBe(429)

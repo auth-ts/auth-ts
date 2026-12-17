@@ -5,7 +5,7 @@ import { Logo } from "./logo"
 
 export function Header() {
   const { data: user } = useUser()
-  const label = user?.name ?? user?.email ?? user?.phoneNumber ?? "Guest"
+  const label = user?.name ?? user?.emailAddress ?? user?.phoneNumber ?? "Guest"
 
   return (
     <header className="border-b border-base-300 bg-base-100">

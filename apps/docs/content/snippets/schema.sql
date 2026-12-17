@@ -1,6 +1,6 @@
 create table "users" (
   "id" uuid primary key default gen_random_uuid(),
-  "email" text unique,
+  "emailAddress" text unique,
   "phoneNumber" text unique,
   "name" text,
   "image" text,

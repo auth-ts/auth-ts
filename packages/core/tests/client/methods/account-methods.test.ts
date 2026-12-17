@@ -3,10 +3,14 @@ import { createAuthClient } from "../../../src/client/core/create-auth-client"
 import type { FakeAuthServer } from "../helpers/fake-auth-server"
 import { fakeAccessToken, fakeAuthServer } from "../helpers/fake-auth-server"
 
-const user = { id: "user-1", email: "ada@example.com", type: "user" as const }
+const user = {
+  id: "user-1",
+  emailAddress: "ada@example.com",
+  type: "user" as const
+}
 const other = {
   id: "user-2",
-  email: "grace@example.com",
+  emailAddress: "grace@example.com",
   type: "user" as const
 }
 
@@ -46,7 +50,7 @@ describe("signInWithCode", () => {
     })
 
     // The user comes back from the sign-in itself; nothing is read afterwards.
-    expect(result.user).toMatchObject({ email: "ada@example.com" })
+    expect(result.user).toMatchObject({ emailAddress: "ada@example.com" })
     expect(server.requests).toHaveLength(1)
   })
 })
@@ -113,11 +117,13 @@ describe("sendSignInCode", () => {
     })
     const client = createAuthClient()
 
-    await client.sendSignInCode({ email: "ada@example.com" })
-    expect(server.requests[0]?.body).toEqual({ email: "ada@example.com" })
+    await client.sendSignInCode({ emailAddress: "ada@example.com" })
+    expect(server.requests[0]?.body).toEqual({
+      emailAddress: "ada@example.com"
+    })
 
     await expect(
-      client.sendSignInCode({ email: "ada@example.com" })
+      client.sendSignInCode({ emailAddress: "ada@example.com" })
     ).rejects.toMatchObject({
       code: "rateLimited",
       retryAfter: 60
@@ -132,7 +138,7 @@ describe("sendSignInCode", () => {
     const client = createAuthClient()
 
     const thrown = await client
-      .sendSignInCode({ email: "ada@example.com" })
+      .sendSignInCode({ emailAddress: "ada@example.com" })
       .then(() => null)
       .catch((error: unknown) => error)
 
@@ -297,7 +303,7 @@ describe("sendEmailUpdateCode and verifyEmailUpdate", () => {
     const client = await signedIn()
 
     expect(
-      await client.sendEmailUpdateCode({ email: "ada@lovelace.example" })
+      await client.sendEmailUpdateCode({ emailAddress: "ada@lovelace.example" })
     ).toEqual({ status: "verificationRequired" })
     expect(
       await client.verifyEmailUpdate({
@@ -311,18 +317,18 @@ describe("sendEmailUpdateCode and verifyEmailUpdate", () => {
       body: { sent: true, attempt: "attempt-2" }
     })
     server.on("POST", "/api/auth/user/update-email/verify", {
-      body: { ...user, email: "ada@lovelace.example" }
+      body: { ...user, emailAddress: "ada@lovelace.example" }
     })
     const client = await signedIn()
 
     expect(
-      await client.sendEmailUpdateCode({ email: "ada@lovelace.example" })
+      await client.sendEmailUpdateCode({ emailAddress: "ada@lovelace.example" })
     ).toEqual({ status: "sent", attempt: "attempt-2" })
     const changed = await client.verifyEmailUpdate({
       code: "ABCDEF"
     })
     expect(changed.status).toBe("updated")
-    expect(changed.status === "updated" && changed.user.email).toBe(
+    expect(changed.status === "updated" && changed.user.emailAddress).toBe(
       "ada@lovelace.example"
     )
     expect(server.requests.at(-1)?.body).toEqual({ code: "ABCDEF" })
@@ -356,7 +362,7 @@ describe("sendEmailUpdateCode and verifyEmailUpdate", () => {
     const client = await signedIn()
 
     await expect(
-      client.sendEmailUpdateCode({ email: "grace@example.com" })
+      client.sendEmailUpdateCode({ emailAddress: "grace@example.com" })
     ).rejects.toMatchObject({ code: "emailTaken" })
   })
 })
@@ -432,7 +438,7 @@ describe("sessions and accounts", () => {
 
     const result = await client.switchUser({ userId: "user-2" })
 
-    expect(result.email).toBe("grace@example.com")
+    expect(result.emailAddress).toBe("grace@example.com")
     // The switch primes the token, so nothing refreshes afterwards.
     expect(await client.getToken()).toBe(switched)
   })
@@ -553,11 +559,11 @@ describe("locale", () => {
     })
     const client = createAuthClient({ locale: "de" })
 
-    await client.sendSignInCode({ email: "ada@example.com" })
+    await client.sendSignInCode({ emailAddress: "ada@example.com" })
     expect(server.requests[0]?.acceptLanguage).toBe("de")
 
     client.setLocale("fr")
-    await client.sendSignInCode({ email: "ada@example.com" })
+    await client.sendSignInCode({ emailAddress: "ada@example.com" })
     expect(server.requests[1]?.acceptLanguage).toBe("fr")
   })
 })
@@ -571,7 +577,7 @@ describe("baseURL", () => {
     await createAuthClient({
       baseURL: "https://auth.example.com"
     }).sendSignInCode({
-      email: "ada@example.com"
+      emailAddress: "ada@example.com"
     })
 
     expect(server.requests[0]?.path).toBe("/api/auth/sign-in/send-code")

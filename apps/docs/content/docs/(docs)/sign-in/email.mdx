@@ -12,8 +12,8 @@ back. New addresses get an account on first sign-in.
 import { isAuthError } from "@auth-ts/core/client"
 import { authClient } from "./lib/auth-client"
 
-export async function sendCode(email: string) {
-  await authClient.sendSignInCode({ email })
+export async function sendCode(emailAddress: string) {
+  await authClient.sendSignInCode({ emailAddress })
 }
 
 export async function verifyCode(code: string) {
@@ -39,14 +39,14 @@ email can read differently:
 export const auth = createAuth({
   database: authDatabase,
   email: {
-    sendCode: async ({ email, code, purpose }) => {
+    sendCode: async ({ emailAddress, code, purpose }) => {
       const subject =
         purpose === "emailChange"
           ? "Verify your new email address"
           : "Your sign-in code"
 
       await yourEmailProvider.send({
-        to: email,
+        to: emailAddress,
         subject,
         text: `Your code is ${code}. If you didn't ask for it, ignore this email.`
       })

@@ -16,7 +16,7 @@ export async function insertUser(
   const user = await db.insert({
     table: "users",
     values: {
-      email: null,
+      emailAddress: null,
       phoneNumber: null,
       name: null,
       image: null,

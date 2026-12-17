@@ -16,7 +16,7 @@ type TestContext = Awaited<ReturnType<typeof createTestServer>>
 async function signIn(context: TestContext) {
   await context.auth.handler(
     request("POST", "/api/auth/sign-in/send-code", {
-      body: { email: "ada@example.com" }
+      body: { emailAddress: "ada@example.com" }
     })
   )
   const response = await context.auth.handler(
@@ -60,7 +60,7 @@ describe("getToken as a function", () => {
       "session"
     ).updatedAt.getTime()
 
-    expect(result.user.email).toBe("ada@example.com")
+    expect(result.user.emailAddress).toBe("ada@example.com")
     expect(await context.auth.verifyToken(result.token)).toBeTruthy()
     expect(after).toBeGreaterThan(stale.getTime())
   })
@@ -95,7 +95,7 @@ describe("getToken as a function", () => {
       })
     )
 
-    expect(result?.user.email).toBe("ada@example.com")
+    expect(result?.user.emailAddress).toBe("ada@example.com")
   })
 
   it("answers null for a revoked session, matching the endpoint", async () => {
@@ -189,7 +189,10 @@ describe("getToken as a function", () => {
       () => context.auth.sendIdentityCode({ headers }),
       () => context.auth.verifyIdentity({ headers, code: "ABCDEF" }),
       () =>
-        context.auth.sendEmailUpdateCode({ headers, email: "b@example.com" }),
+        context.auth.sendEmailUpdateCode({
+          headers,
+          emailAddress: "b@example.com"
+        }),
       () =>
         context.auth.verifyEmailUpdate({
           headers,
@@ -226,7 +229,7 @@ describe("getToken as a function", () => {
     const update = vi.spyOn(context.db, "update")
     const updated = await context.auth.updateUser({ token, name: "Ada" })
 
-    expect(updated.email).toBe("ada@example.com")
+    expect(updated.emailAddress).toBe("ada@example.com")
     // The user row is written, the session is not: spending a token never
     // slides it, however many calls the render makes.
     expect(
@@ -306,7 +309,7 @@ describe("verifySession", () => {
 
     const resolved = await context.auth.verifySession({ token })
 
-    expect(resolved?.user.email).toBe("ada@example.com")
+    expect(resolved?.user.emailAddress).toBe("ada@example.com")
     expect(resolved?.session.id).toBe(
       required(context.db.sessions()[0], "session").id
     )
@@ -320,7 +323,7 @@ describe("verifySession", () => {
       headers: new Headers({ authorization: `Bearer ${token}` })
     })
 
-    expect(resolved?.user.email).toBe("ada@example.com")
+    expect(resolved?.user.emailAddress).toBe("ada@example.com")
   })
 
   it("answers null once the session is revoked, where verifyToken does not", async () => {
@@ -434,7 +437,7 @@ describe("callables and handlers agree", () => {
     const jwks = { keys: [{ kty: "RSA", kid: "k1", n: "AQ", e: "AQAB" }] }
     const context = await createTestServer({ jwks: { json: jwks } })
 
-    await context.auth.sendSignInCode({ email: "ada@example.com" })
+    await context.auth.sendSignInCode({ emailAddress: "ada@example.com" })
     expect(required(context.sentCodes.at(-1), "code").destination).toBe(
       "ada@example.com"
     )
@@ -493,7 +496,7 @@ describe("calling with a token instead of a request", () => {
 
     const updated = await auth.updateUser({ token, name: "Ada" })
     expect(updated.name).toBe("Ada")
-    expect(updated.email).toBe("ada@example.com")
+    expect(updated.emailAddress).toBe("ada@example.com")
 
     // No cookie jar in-process: the attempt token rides in the result and back.
     const { attempt } = await auth.sendIdentityCode({ token })
@@ -504,7 +507,7 @@ describe("calling with a token instead of a request", () => {
     const sent = await auth.sendEmailUpdateCode({
       token,
       attempt,
-      email: "ada@lovelace.example"
+      emailAddress: "ada@lovelace.example"
     })
     const changed = await auth.verifyEmailUpdate({
       token,
@@ -512,7 +515,7 @@ describe("calling with a token instead of a request", () => {
       attempt: sent.attempt,
       identityAttempt: attempt
     })
-    expect(changed.email).toBe("ada@lovelace.example")
+    expect(changed.emailAddress).toBe("ada@lovelace.example")
 
     // The change took the marker with it, so the deletion asks again.
     const again = await auth.sendIdentityCode({ token })
@@ -545,6 +548,6 @@ describe("calling with a token instead of a request", () => {
 
     const updated = await context.auth.updateUser({ token, name: "Ada" })
 
-    expect(updated.email).toBe("ada@example.com")
+    expect(updated.emailAddress).toBe("ada@example.com")
   })
 })

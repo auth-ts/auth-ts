@@ -66,10 +66,10 @@ export async function createTestServer(
   const auth = createAuth({
     database: db,
     email: {
-      sendCode: ({ email, code, locale, purpose, headers }) => {
+      sendCode: ({ emailAddress, code, locale, purpose, headers }) => {
         sentCodes.push({
           channel: "email",
-          destination: email,
+          destination: emailAddress,
           code,
           locale,
           purpose,

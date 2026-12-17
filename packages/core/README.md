@@ -16,7 +16,7 @@ import { createAuth } from "@auth-ts/core"
 
 export const auth = createAuth({
   database: authDatabase, // four functions against your own tables
-  email: { sendCode: async ({ email, code }) => {} }
+  email: { sendCode: async ({ emailAddress, code }) => {} }
 })
 ```
 

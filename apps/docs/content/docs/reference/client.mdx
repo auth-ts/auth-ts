@@ -53,7 +53,7 @@ unsupported provider navigation and superseded account changes raise a local
 import { isAuthError } from "@auth-ts/core/client"
 
 try {
-  await authClient.sendSignInCode({ email })
+  await authClient.sendSignInCode({ emailAddress })
 } catch (error) {
   if (isAuthError(error) && error.code === "rateLimited") {
     showCountdown(error.retryAfter)

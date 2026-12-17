@@ -7,7 +7,7 @@ import { updateUser } from "./update-user"
 
 /** Which identifier a sign-in proved, and its normalized value. */
 export interface UserIdentifier {
-  kind: "email" | "phoneNumber"
+  kind: "emailAddress" | "phoneNumber"
   value: string
 }
 
@@ -34,7 +34,7 @@ export interface FindOrCreateUserInput {
  *   the provider actually sent them. A verification code carries neither, so that path
  *   writes nothing at all rather than issuing an empty update.
  *
- * Two first sign-ins racing both insert; the unique constraint on `email`
+ * Two first sign-ins racing both insert; the unique constraint on `emailAddress`
  * and `phoneNumber` refuses one, and that one reads back the winner's row.
  */
 export async function findOrCreateUser(
@@ -58,7 +58,7 @@ export async function findOrCreateUser(
 
   try {
     const user = await insertRow(internals, "users", {
-      email: null,
+      emailAddress: null,
       phoneNumber: null,
       name: null,
       image: null,

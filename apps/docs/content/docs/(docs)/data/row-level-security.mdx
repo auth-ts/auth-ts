@@ -81,7 +81,7 @@ every row.
 ### Limit which user columns can change
 
 Policies pick rows, not columns. Without this, a user could set their own
-`type` to `admin` or change `email`:
+`type` to `admin` or change `emailAddress`:
 
 ```sql
 revoke update on table "users" from authenticated;

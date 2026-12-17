@@ -26,7 +26,7 @@ export function UpdateEmailDialog({
   onUpdated: () => Promise<void>
 }) {
   const [step, setStep] = useState<"set" | "verify">("set")
-  const [email, setEmail] = useState("")
+  const [emailAddress, setEmailAddress] = useState("")
   const [code, setCode] = useState("")
   const [notice, setNotice] = useState<Notice | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -48,7 +48,7 @@ export function UpdateEmailDialog({
     setNotice(null)
     try {
       await runVerified(async () => {
-        const result = await authClient.sendEmailUpdateCode({ email })
+        const result = await authClient.sendEmailUpdateCode({ emailAddress })
         if (result.status === "sent") {
           setStep("verify")
           startCooldown(RESEND_SECONDS)
@@ -67,7 +67,7 @@ export function UpdateEmailDialog({
     setNotice(null)
     try {
       await runVerified(async () => {
-        const result = await authClient.sendEmailUpdateCode({ email })
+        const result = await authClient.sendEmailUpdateCode({ emailAddress })
         if (result.status === "sent") {
           startCooldown(RESEND_SECONDS)
           setNotice({
@@ -112,7 +112,7 @@ export function UpdateEmailDialog({
         <p className="text-sm text-base-content/70">
           {step === "set"
             ? "The email address must be lowercase and no more than 100 characters long."
-            : `We sent a verification code to ${email}. It may take up to 30 seconds to arrive. Check your spam or junk folder if you don't see it.`}
+            : `We sent a verification code to ${emailAddress}. It may take up to 30 seconds to arrive. Check your spam or junk folder if you don't see it.`}
         </p>
         {notice ? <NoticeAlert notice={notice} /> : null}
         {step === "set" ? (
@@ -131,8 +131,8 @@ export function UpdateEmailDialog({
                 required
                 maxLength={100}
                 autoComplete="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
+                value={emailAddress}
+                onChange={(event) => setEmailAddress(event.target.value)}
                 className="input w-full"
               />
             </label>
@@ -146,7 +146,7 @@ export function UpdateEmailDialog({
               </button>
               <button
                 type="submit"
-                disabled={submitting || email.length === 0}
+                disabled={submitting || emailAddress.length === 0}
                 className="btn btn-primary btn-sm"
               >
                 {submitting ? (

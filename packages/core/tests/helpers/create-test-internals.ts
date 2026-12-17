@@ -60,10 +60,10 @@ export async function createTestInternals(
   const config = resolveAuthConfig({
     database: db,
     email: {
-      sendCode: ({ email, code, locale, purpose, headers }) => {
+      sendCode: ({ emailAddress, code, locale, purpose, headers }) => {
         sentCodes.push({
           channel: "email",
-          destination: email,
+          destination: emailAddress,
           code,
           locale,
           purpose,

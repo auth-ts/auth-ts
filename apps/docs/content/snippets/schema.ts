@@ -21,7 +21,7 @@ const timestamps = {
 
 export const users = pgTable.withRLS("users", {
   id: uuid("id").primaryKey().defaultRandom(),
-  email: text("email").unique(),
+  emailAddress: text("emailAddress").unique(),
   phoneNumber: text("phoneNumber").unique(),
   name: text("name"),
   image: text("image"),

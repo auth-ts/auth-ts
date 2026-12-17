@@ -192,7 +192,7 @@ export async function revokeSession(
 /** Input for sending a code to a new email address. */
 export interface SendEmailUpdateCodeInput extends IdentityAttemptInput {
   /** The new address. */
-  email: string
+  emailAddress: string
 }
 
 /** Input for sending a code to a new phone number. */

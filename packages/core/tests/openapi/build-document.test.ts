@@ -60,7 +60,7 @@ describe("buildOpenAPIDocument", () => {
     const user = required(schemas.User, "user schema")
     expect(user.required).toEqual(["id", "type", "createdAt", "updatedAt"])
     for (const field of [
-      "email",
+      "emailAddress",
       "phoneNumber",
       "name",
       "image",
@@ -70,7 +70,7 @@ describe("buildOpenAPIDocument", () => {
         oneOf: [{ type: "string" }, { type: "null" }]
       })
     }
-    expect(user.properties?.email).toMatchObject({
+    expect(user.properties?.emailAddress).toMatchObject({
       oneOf: [{ type: "string", format: "email" }, { type: "null" }]
     })
     expect(user.properties?.type).toEqual({
@@ -185,6 +185,59 @@ describe("buildOpenAPIDocument", () => {
     expect(undocumented).toEqual([])
   })
 
+  it("declares a JSON request body on every operation that is not a GET", () => {
+    type Operation = {
+      requestBody?: {
+        required?: boolean
+        content?: Record<string, { schema?: JsonSchema }>
+      }
+    }
+    const operations = Object.entries(reference.paths).flatMap(([path, item]) =>
+      Object.entries(item as Record<string, Operation>).map(
+        ([method, operation]) => ({ path, method, operation })
+      )
+    )
+    const undeclared = operations
+      .filter(({ method }) => method !== "get")
+      .filter(
+        ({ operation }) =>
+          operation.requestBody?.required !== true ||
+          operation.requestBody.content?.["application/json"]?.schema?.type !==
+            "object"
+      )
+      .map(({ method, path }) => `${method.toUpperCase()} ${path}`)
+
+    expect(undeclared).toEqual([])
+    expect(operations.some(({ method }) => method !== "get")).toBe(true)
+    expect(
+      operations
+        .filter(({ method }) => method === "get")
+        .filter(({ operation }) => "requestBody" in operation)
+    ).toEqual([])
+    expect(
+      operations.find(
+        ({ path, method }) => path === "/token" && method === "post"
+      )?.operation.requestBody?.content
+    ).toEqual({ "application/json": { schema: { type: "object" } } })
+  })
+
+  it("answers a bodiless POST sent the way the document describes it", async () => {
+    const context = await createTestServer()
+    const send = (headers: Record<string, string>) =>
+      context.auth.handler(
+        new Request("http://localhost:3000/api/auth/token", {
+          method: "POST",
+          headers: { "sec-fetch-site": "same-origin", ...headers },
+          ...(headers["content-type"] ? { body: "{}" } : {})
+        })
+      )
+
+    expect((await send({})).status).toBe(415)
+    expect((await send({ "content-type": "application/json" })).status).toBe(
+      200
+    )
+  })
+
   it("documents both the cookie and the redirect on the callback's 302", () => {
     const callback = responsesOf("/callback/{provider}", "get")["302"]
 
@@ -273,7 +326,7 @@ describe("buildOpenAPIDocument, given a real config", () => {
       enum: ["user", "guest", "admin"]
     })
     for (const field of [
-      "email",
+      "emailAddress",
       "phoneNumber",
       "name",
       "image",

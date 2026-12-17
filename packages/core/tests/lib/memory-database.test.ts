@@ -13,7 +13,7 @@ const user = async (fields: Record<string, unknown> = {}) => {
   const row = await db.insert({
     table: "users",
     values: {
-      email: null,
+      emailAddress: null,
       phoneNumber: null,
       name: null,
       image: null,
@@ -67,32 +67,35 @@ const read = <T extends "users" | "sessions" | "verifications" | "rateLimits">(
 
 describe("insert", () => {
   it("returns the stored row and names it when the caller did not", async () => {
-    const created = await user({ email: "ada@example.com" })
+    const created = await user({ emailAddress: "ada@example.com" })
 
     expect(created.id).toEqual(expect.any(String))
-    expect(created.email).toBe("ada@example.com")
+    expect(created.emailAddress).toBe("ada@example.com")
     expect(db.users()).toHaveLength(1)
   })
 
   it("keeps an id the caller supplied, which is what generateId produces", async () => {
-    const created = await user({ id: "user_ada", email: "ada@example.com" })
+    const created = await user({
+      id: "user_ada",
+      emailAddress: "ada@example.com"
+    })
 
     expect(created.id).toBe("user_ada")
     expect(await read("users", { id: { eq: "user_ada" } })).toHaveLength(1)
   })
 
   it("refuses a duplicate email, the constraint the contract requires", async () => {
-    await user({ email: "ada@example.com" })
+    await user({ emailAddress: "ada@example.com" })
 
     // Core reads before it inserts, so this constraint — not core — is what
     // decides the race between two first sign-ins for one address.
-    await expect(user({ email: "ada@example.com" })).rejects.toThrow(
+    await expect(user({ emailAddress: "ada@example.com" })).rejects.toThrow(
       /unique constraint/
     )
   })
 
   it("refuses a duplicate provider identity", async () => {
-    const owner = await user({ email: "ada@example.com" })
+    const owner = await user({ emailAddress: "ada@example.com" })
     const link = {
       userId: owner.id,
       provider: "github",
@@ -125,9 +128,9 @@ describe("insert", () => {
 
 describe("select", () => {
   beforeEach(async () => {
-    await user({ email: "ada@example.com", name: "Ada", type: "admin" })
-    await user({ email: "grace@example.com", name: "Grace" })
-    await user({ email: "alan@example.com", name: "Alan" })
+    await user({ emailAddress: "ada@example.com", name: "Ada", type: "admin" })
+    await user({ emailAddress: "grace@example.com", name: "Grace" })
+    await user({ emailAddress: "alan@example.com", name: "Alan" })
   })
 
   it("matches on every column given, and only on equality", async () => {
@@ -203,17 +206,21 @@ describe("select", () => {
   })
 
   it("hands back copies, so a caller cannot edit the table by mutating a row", async () => {
-    const [row] = await read("users", { email: { eq: "ada@example.com" } })
+    const [row] = await read("users", {
+      emailAddress: { eq: "ada@example.com" }
+    })
     if (row) row.name = "mutated"
 
-    const [stored] = await read("users", { email: { eq: "ada@example.com" } })
+    const [stored] = await read("users", {
+      emailAddress: { eq: "ada@example.com" }
+    })
     expect(stored?.name).toBe("Ada")
   })
 })
 
 describe("update", () => {
   it("applies the given fields to every match and leaves the rest alone", async () => {
-    const ada = await user({ email: "ada@example.com", name: "Ada" })
+    const ada = await user({ emailAddress: "ada@example.com", name: "Ada" })
 
     await db.update({
       table: "users",
@@ -223,11 +230,11 @@ describe("update", () => {
 
     const [stored] = await read("users", { id: { eq: ada.id } })
     expect(stored?.name).toBe("Ada Lovelace")
-    expect(stored?.email).toBe("ada@example.com")
+    expect(stored?.emailAddress).toBe("ada@example.com")
   })
 
   it("refuses a set with nothing defined in it, as a query builder would", async () => {
-    const ada = await user({ email: "ada@example.com" })
+    const ada = await user({ emailAddress: "ada@example.com" })
 
     // Core strips undefined and skips the call when nothing is left, so this
     // failing here is how a regression in that rule surfaces in the suite
@@ -242,14 +249,14 @@ describe("update", () => {
   })
 
   it("refuses an update that would duplicate a unique value", async () => {
-    await user({ email: "ada@example.com" })
-    const grace = await user({ email: "grace@example.com" })
+    await user({ emailAddress: "ada@example.com" })
+    const grace = await user({ emailAddress: "grace@example.com" })
 
     await expect(
       db.update({
         table: "users",
         where: { id: { eq: grace.id } },
-        values: { email: "ada@example.com" }
+        values: { emailAddress: "ada@example.com" }
       })
     ).rejects.toThrow(/unique constraint/)
   })
@@ -257,7 +264,7 @@ describe("update", () => {
 
 describe("delete", () => {
   it("returns what it removed, which is how core answers 404 rather than 204", async () => {
-    const ada = await user({ email: "ada@example.com" })
+    const ada = await user({ emailAddress: "ada@example.com" })
 
     const removed = await db.delete({
       table: "users",
@@ -288,8 +295,8 @@ describe("delete", () => {
   })
 
   it("matches on every column, so an id that belongs to someone else matches nothing", async () => {
-    const ada = await user({ email: "ada@example.com" })
-    const grace = await user({ email: "grace@example.com" })
+    const ada = await user({ emailAddress: "ada@example.com" })
+    const grace = await user({ emailAddress: "grace@example.com" })
     const session = await db.insert({
       table: "sessions",
       values: {
@@ -317,7 +324,7 @@ describe("delete", () => {
 
 describe("reset", () => {
   it("empties every table", async () => {
-    await user({ email: "ada@example.com" })
+    await user({ emailAddress: "ada@example.com" })
     await bucket("key")
 
     db.reset()

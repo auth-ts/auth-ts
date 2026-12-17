@@ -14,7 +14,7 @@ still theirs.
 await authClient.signInAsGuest()
 
 // Later, while still signed in as the guest:
-await authClient.sendSignInCode({ email })
+await authClient.sendSignInCode({ emailAddress })
 const { user } = await authClient.signInWithCode({ code })
 ```
 

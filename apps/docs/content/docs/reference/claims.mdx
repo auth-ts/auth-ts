@@ -46,7 +46,7 @@ names large providers use where the registry has none.
 Make someone an admin in SQL. No endpoint can change `type`:
 
 ```sql
-update "users" set "type" = 'admin' where "email" = 'you@example.com';
+update "users" set "type" = 'admin' where "emailAddress" = 'you@example.com';
 ```
 
 Their next token carries `"type": "admin"`.

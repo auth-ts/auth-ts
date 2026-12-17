@@ -69,7 +69,7 @@ describe("generateId", () => {
 
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
 

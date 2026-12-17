@@ -3,7 +3,7 @@ import { findOrCreateUser } from "../../src/user/find-or-create-user"
 import { createTestInternals } from "../helpers/create-test-internals"
 import { insertUser, selectRows } from "../helpers/rows"
 
-const ada = { kind: "email", value: "ada@example.com" } as const
+const ada = { kind: "emailAddress", value: "ada@example.com" } as const
 
 describe("findOrCreateUser", () => {
   it("creates the user on a first sign-in, with the columns core owns spelled out", async () => {
@@ -14,7 +14,7 @@ describe("findOrCreateUser", () => {
     })
 
     expect(created).toBe(true)
-    expect(user.email).toBe("ada@example.com")
+    expect(user.emailAddress).toBe("ada@example.com")
     expect(user.type).toBe("user")
     expect(user.phoneNumber).toBeNull()
     expect(db.users()).toHaveLength(1)
@@ -58,10 +58,10 @@ describe("findOrCreateUser", () => {
 
   it("never rewrites type, so signing in cannot demote an administrator", async () => {
     const { internals, db } = await createTestInternals()
-    await insertUser(db, { email: "admin@example.com", type: "admin" })
+    await insertUser(db, { emailAddress: "admin@example.com", type: "admin" })
 
     const { user: signedIn } = await findOrCreateUser(internals, {
-      identifier: { kind: "email", value: "admin@example.com" }
+      identifier: { kind: "emailAddress", value: "admin@example.com" }
     })
 
     expect(signedIn.type).toBe("admin")
@@ -96,7 +96,7 @@ describe("findOrCreateUser", () => {
     expect(first.user.id).toBe(second.user.id)
     expect([first.created, second.created].sort()).toEqual([false, true])
     expect(
-      await selectRows(db, "users", { email: { eq: ada.value } })
+      await selectRows(db, "users", { emailAddress: { eq: ada.value } })
     ).toHaveLength(1)
   })
 
@@ -108,6 +108,6 @@ describe("findOrCreateUser", () => {
     })
 
     expect(user.phoneNumber).toBe("+15550100")
-    expect(user.email).toBeNull()
+    expect(user.emailAddress).toBeNull()
   })
 })

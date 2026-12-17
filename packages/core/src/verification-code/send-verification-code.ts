@@ -135,10 +135,10 @@ async function deliver(
 ) {
   const { config } = internals
 
-  if (identifier.kind === "email") {
+  if (identifier.kind === "emailAddress") {
     if (!config.email) throw new AuthApiError("channelNotConfigured")
     await config.email.sendCode({
-      email: identifier.value,
+      emailAddress: identifier.value,
       code,
       locale,
       purpose,

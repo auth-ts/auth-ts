@@ -13,7 +13,10 @@ import { createTestInternals } from "../helpers/create-test-internals"
 import { required } from "../helpers/required"
 import { selectRow, selectRows } from "../helpers/rows"
 
-const emailIdentifier = { kind: "email", value: "ada@example.com" } as const
+const emailIdentifier = {
+  kind: "emailAddress",
+  value: "ada@example.com"
+} as const
 
 /** Every code stored for the identifier, one per attempt that asked. */
 const storedCodes = (db: MemoryDatabase) =>
@@ -34,14 +37,14 @@ describe("resolveCodeIdentifier", () => {
     // Never modified: what the user typed is what is stored and shown.
     const { internals } = await createTestInternals()
     expect(
-      resolveCodeIdentifier(internals, { email: "ada@example.com" })
-    ).toEqual({ kind: "email", value: "ada@example.com" })
+      resolveCodeIdentifier(internals, { emailAddress: "ada@example.com" })
+    ).toEqual({ kind: "emailAddress", value: "ada@example.com" })
 
     const invalid = expect.objectContaining({
       code: "invalidEmailAddress",
       status: 400
     })
-    for (const email of [
+    for (const emailAddress of [
       "Ada@Example.COM",
       " ada@example.com ",
       "ada",
@@ -50,9 +53,10 @@ describe("resolveCodeIdentifier", () => {
       "ada@example",
       `${"a".repeat(101 - "@example.com".length)}@example.com`
     ]) {
-      expect(() => resolveCodeIdentifier(internals, { email }), email).toThrow(
-        invalid
-      )
+      expect(
+        () => resolveCodeIdentifier(internals, { emailAddress }),
+        emailAddress
+      ).toThrow(invalid)
     }
   })
 
@@ -63,7 +67,7 @@ describe("resolveCodeIdentifier", () => {
     expect(() => resolveCodeIdentifier(internals, {})).toThrow(invalid)
     expect(() =>
       resolveCodeIdentifier(internals, {
-        email: "ada@example.com",
+        emailAddress: "ada@example.com",
         phoneNumber: "+15555550123"
       })
     ).toThrow(invalid)
@@ -269,7 +273,7 @@ describe("sendVerificationCode", () => {
     })
     const to = (address: string) =>
       sendVerificationCode(internals, {
-        deliverTo: { kind: "email", value: address },
+        deliverTo: { kind: "emailAddress", value: address },
         key: address,
         purpose: "signIn",
         limit: { key: `send:${address}`, bucket: "sends" },

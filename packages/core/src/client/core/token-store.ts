@@ -50,14 +50,7 @@ export interface TokenStore {
   singleFlight<Result>(refresh: () => Promise<Result>): Promise<Result>
 }
 
-/**
- * Creates the token store.
- *
- * The token lives in a closure variable and nowhere else — never
- * `localStorage`, never `sessionStorage`. A persisted bearer token turns any
- * cross-site scripting flaw into a credential an attacker can exfiltrate and
- * keep using after the tab is closed; in memory, it dies with the page.
- */
+/** Keeps the access token in memory. */
 export function createTokenStore(log?: LeveledLogger): TokenStore {
   let state: TokenState | null = null
   let inFlight: Promise<unknown> | null = null

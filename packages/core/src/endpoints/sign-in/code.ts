@@ -103,7 +103,7 @@ export const signInWithCode = defineEndpoint({
     ])
     // Stored numbers are E.164, which has no @
     const identifier: CodeIdentifier = {
-      kind: stored.identifier.includes("@") ? "email" : "phoneNumber",
+      kind: stored.identifier.includes("@") ? "emailAddress" : "phoneNumber",
       value: stored.identifier
     }
     const { user, created } =
@@ -117,7 +117,7 @@ export const signInWithCode = defineEndpoint({
     const issued = await issueSession(internals, {
       user,
       headers,
-      amr: [identifier.kind === "email" ? "otp" : "sms"],
+      amr: [identifier.kind === "emailAddress" ? "otp" : "sms"],
       caller: active
     })
     if (!created) await notifySignedIn(internals, { ...issued, headers })

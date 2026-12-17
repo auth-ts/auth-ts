@@ -197,7 +197,7 @@ export type Database = {
       users: {
         Row: {
           createdAt: string
-          email: string | null
+          emailAddress: string | null
           id: string
           image: string | null
           name: string | null
@@ -208,7 +208,7 @@ export type Database = {
         }
         Insert: {
           createdAt?: string
-          email?: string | null
+          emailAddress?: string | null
           id?: string
           image?: string | null
           name?: string | null
@@ -219,7 +219,7 @@ export type Database = {
         }
         Update: {
           createdAt?: string
-          email?: string | null
+          emailAddress?: string | null
           id?: string
           image?: string | null
           name?: string | null

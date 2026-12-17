@@ -53,7 +53,7 @@ export async function deleteUser(internals: AuthInternals, user: AuthUser) {
     }
   } while (identities.length === PAGE_SIZE)
 
-  for (const identifier of [user.email, user.phoneNumber]) {
+  for (const identifier of [user.emailAddress, user.phoneNumber]) {
     if (!identifier) continue
     await internals.db.delete({
       table: "verifications",

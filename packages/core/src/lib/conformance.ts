@@ -68,7 +68,7 @@ const bucket = (key: string) => ({
 const person = (fields: Record<string, unknown> = {}) => ({
   createdAt: new Date(),
   updatedAt: new Date(),
-  email: null,
+  emailAddress: null,
   phoneNumber: null,
   name: null,
   image: null,
@@ -92,7 +92,7 @@ async function withUser(
   const user = await create(
     db,
     "users",
-    person({ email: `${unique()}@example.test`, ...fields })
+    person({ emailAddress: `${unique()}@example.test`, ...fields })
   )
   try {
     await run(user)
@@ -153,33 +153,36 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
   {
     name: "insert returns the row as stored, with an id",
     async run(db) {
-      const email = `${unique()}@example.test`
-      const row = await create(db, "users", person({ email }))
+      const emailAddress = `${unique()}@example.test`
+      const row = await create(db, "users", person({ emailAddress }))
       try {
         expect(
           typeof row.id === "string" && row.id.length > 0,
           "the returned row has no id. Core reads the id back rather than assuming one, so an insert that drops it breaks every sign-in."
         )
         expect(
-          row.email === email,
+          row.emailAddress === emailAddress,
           "the returned row does not carry the value it was given"
         )
       } finally {
-        await db.delete({ table: "users", where: { email: { eq: email } } })
+        await db.delete({
+          table: "users",
+          where: { emailAddress: { eq: emailAddress } }
+        })
       }
     }
   },
   {
     name: "select matches on every column given, and only on equality",
     async run(db) {
-      const email = `${unique()}@example.test`
+      const emailAddress = `${unique()}@example.test`
       await withUser(
         db,
         async () => {
           const matching = (name: string) =>
             db.select({
               table: "users",
-              where: { email: { eq: email }, name: { eq: name } },
+              where: { emailAddress: { eq: emailAddress }, name: { eq: name } },
               limit: 10,
               orderBy: { id: "asc" }
             })
@@ -193,7 +196,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
             "every column in a where has to match. This one matched a row on some of them, which would let one person's code verify against another's identifier."
           )
         },
-        { email, name: "Ada" }
+        { emailAddress, name: "Ada" }
       )
     }
   },
@@ -340,7 +343,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
                 "a losing guest claim MUST NOT overwrite the stored winner"
               )
             },
-            { type: "guest", email: null }
+            { type: "guest", emailAddress: null }
           )
         )
       )
@@ -415,7 +418,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
   {
     name: "update applies the values it is given, and touches nothing else",
     async run(db) {
-      const email = `${unique()}@example.test`
+      const emailAddress = `${unique()}@example.test`
       await withUser(
         db,
         async (row) => {
@@ -426,7 +429,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
           })
           const [updated] = await db.select({
             table: "users",
-            where: { email: { eq: email } },
+            where: { emailAddress: { eq: emailAddress } },
             limit: 10,
             orderBy: { id: "asc" }
           })
@@ -437,31 +440,35 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
             "update did not apply its values"
           )
           expect(
-            updated?.email === email,
+            updated?.emailAddress === emailAddress,
             "update changed a column it was not given. Core sends only what changed, and expects the rest to survive."
           )
         },
-        { email, name: "Ada" }
+        { emailAddress, name: "Ada" }
       )
     }
   },
   {
     name: "delete returns what it removed, and nothing when it matched nothing",
     async run(db) {
-      const email = `${unique()}@example.test`
-      await create(db, "users", person({ email }))
+      const emailAddress = `${unique()}@example.test`
+      await create(db, "users", person({ emailAddress }))
 
       const removed = await db.delete({
         table: "users",
-        where: { email: { eq: email } }
+        where: { emailAddress: { eq: emailAddress } }
       })
       expect(
-        removed.length === 1 && removed[0]?.email === email,
+        removed.length === 1 && removed[0]?.emailAddress === emailAddress,
         "delete must return the rows it removed. A single-use code is spent by this, and a revoke answers 404 from it — an empty return makes both fail open."
       )
       expect(
-        (await db.delete({ table: "users", where: { email: { eq: email } } }))
-          .length === 0,
+        (
+          await db.delete({
+            table: "users",
+            where: { emailAddress: { eq: emailAddress } }
+          })
+        ).length === 0,
         "delete matched nothing but did not return an empty result"
       )
     }
@@ -492,17 +499,18 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
       )
   },
   {
-    name: "users.email is unique",
+    name: "users.emailAddress is unique",
     async run(db) {
-      const email = `${unique()}@example.test`
+      const emailAddress = `${unique()}@example.test`
       await withUser(
         db,
         () =>
           refuses(
-            () => db.insert({ table: "users", values: person({ email }) }),
-            "a second user was inserted with the same email. Core reads before it inserts, so this constraint is what decides the race between two first sign-ins — without it they become two accounts for one person."
+            () =>
+              db.insert({ table: "users", values: person({ emailAddress }) }),
+            "a second user was inserted with the same email address. Core reads before it inserts, so this constraint is what decides the race between two first sign-ins — without it they become two accounts for one person."
           ),
-        { email }
+        { emailAddress }
       )
     }
   },

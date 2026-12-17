@@ -39,7 +39,7 @@ export interface ChangedNotificationContext {
 export interface EmailChangedNotificationContext
   extends ChangedNotificationContext {
   /** The address that was replaced. */
-  email: string
+  emailAddress: string
 }
 
 /** What a phone-number-changed notification is told. */
@@ -52,7 +52,7 @@ export interface PhoneNumberChangedNotificationContext
 /** What a signed-in notification is told. */
 export interface SignedInNotificationContext {
   /** The account's address. */
-  email: string
+  emailAddress: string
   /** The user who signed in. */
   user: AuthUser
   /** The new session: `userAgent`, `ipAddress`, `createdAt` and `amr`. */
@@ -66,7 +66,9 @@ export interface SignedInNotificationContext {
 /** Email delivery. Setting it enables email sign-in. */
 export interface EmailOptions {
   /** Sends a verification code by email. */
-  sendCode(context: SendCodeContext & { email: string }): Promise<void> | void
+  sendCode(
+    context: SendCodeContext & { emailAddress: string }
+  ): Promise<void> | void
   /** Tells an existing account that someone signed in. A failure is logged. */
   sendSignedInNotification?(
     context: SignedInNotificationContext

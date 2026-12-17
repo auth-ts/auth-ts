@@ -142,7 +142,7 @@ export const google: OAuthProvider = {
     return {
       providerUserId: claims.sub,
       ...(email ? { label: email } : {}),
-      ...(usable ? { email } : {}),
+      ...(usable ? { emailAddress: email } : {}),
       ...(claims.name ? { name: claims.name } : {}),
       ...(claims.picture ? { image: claims.picture } : {}),
       tokens: readTokens(token)

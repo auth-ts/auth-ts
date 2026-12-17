@@ -6,8 +6,8 @@ import { currentAttempt, rememberAttempt } from "../lib/session-storage"
 
 /** Exactly one identifier: whichever you pass selects the channel. */
 export type SendSignInCodeInput =
-  | { email: string; phoneNumber?: never }
-  | { phoneNumber: string; email?: never }
+  | { emailAddress: string; phoneNumber?: never }
+  | { phoneNumber: string; emailAddress?: never }
 
 /** The code, and any declared sign-up fields. */
 export interface SignInWithCodeInput {

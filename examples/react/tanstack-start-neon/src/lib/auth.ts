@@ -9,7 +9,7 @@ export const auth = createAuth({
   // The key in .env predates the ES256 default
   jwt: { alg: "RS256" },
   email: {
-    sendCode: ({ email, code, purpose }) => {
+    sendCode: ({ emailAddress, code, purpose }) => {
       const [subject, intro] =
         purpose === "emailChange"
           ? [
@@ -19,21 +19,21 @@ export const auth = createAuth({
           : ["Sign in to your account", "Your sign-in code is"]
       if (process.env.NODE_ENV === "development") {
         console.log(
-          `To ${email}: ${subject}\n${intro}: ${code}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
+          `To ${emailAddress}: ${subject}\n${intro}: ${code}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
         )
       }
     },
-    sendEmailChangedNotification: ({ email }) => {
+    sendEmailChangedNotification: ({ emailAddress }) => {
       if (process.env.NODE_ENV === "development") {
         console.log(
-          `Your account email address was recently updated (${email}): This email address is no longer tied to your account.`
+          `Your account email address was recently updated (${emailAddress}): This email address is no longer tied to your account.`
         )
       }
     },
-    sendSignedInNotification: ({ email, session }) => {
+    sendSignedInNotification: ({ emailAddress, session }) => {
       if (process.env.NODE_ENV === "development") {
         console.log(
-          `New sign-in to your account (${email}): We detected a recent login to your account. If this wasn't you, please secure your account immediately. Session ${session.id}, ${session.userAgent ?? "unknown device"}`
+          `New sign-in to your account (${emailAddress}): We detected a recent login to your account. If this wasn't you, please secure your account immediately. Session ${session.id}, ${session.userAgent ?? "unknown device"}`
         )
       }
     }

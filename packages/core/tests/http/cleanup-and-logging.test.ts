@@ -20,11 +20,14 @@ const isSweep = ({ where }: { where: object }) =>
 describe("sweeping", () => {
   type TestContext = Awaited<ReturnType<typeof createTestServer>>
 
-  const sendCode = (email = "ada@example.com") =>
-    request("POST", "/api/auth/sign-in/send-code", { body: { email } })
+  const sendCode = (emailAddress = "ada@example.com") =>
+    request("POST", "/api/auth/sign-in/send-code", { body: { emailAddress } })
 
-  const signIn = async (context: TestContext, email = "ada@example.com") => {
-    await context.auth.handler(sendCode(email))
+  const signIn = async (
+    context: TestContext,
+    emailAddress = "ada@example.com"
+  ) => {
+    await context.auth.handler(sendCode(emailAddress))
     return context.auth.handler(
       request("POST", "/api/auth/sign-in/code", {
         body: { code: required(context.sentCodes.at(-1), "code").code }
@@ -131,7 +134,7 @@ describe("an unhandled throw", () => {
 
     const response = await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" },
+        body: { emailAddress: "ada@example.com" },
         headers: { "accept-language": "de" }
       })
     )
@@ -160,7 +163,7 @@ describe("an unhandled throw", () => {
       const context = await createTestServer({ ...failing, ...options })
       const response = await context.auth.handler(
         request("POST", "/api/auth/sign-in/send-code", {
-          body: { email: "ada@example.com" },
+          body: { emailAddress: "ada@example.com" },
           headers
         })
       )
@@ -189,7 +192,7 @@ describe("an unhandled throw", () => {
 
     const response = await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     const body = await response.text()
@@ -223,7 +226,7 @@ describe("security events", () => {
     const context = await createTestServer()
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     const code = required(context.sentCodes.at(-1), "code").code
@@ -256,7 +259,7 @@ describe("logging redaction", () => {
 
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     const sent = required(context.sentCodes.at(-1), "sent code")
@@ -303,12 +306,12 @@ describe("logging redaction", () => {
 
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     await settle()
@@ -322,7 +325,7 @@ describe("logging redaction", () => {
 
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     await context.auth.handler(
@@ -339,12 +342,12 @@ describe("logging redaction", () => {
 
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
 

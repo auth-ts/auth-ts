@@ -30,7 +30,7 @@ import {
 } from "../../verification-code/resolve-code-identifier"
 import { sendVerificationCode } from "../../verification-code/send-verification-code"
 
-type IdentifierKind = "email" | "phoneNumber"
+type IdentifierKind = "emailAddress" | "phoneNumber"
 
 /** Body accepted by `POST /user/<route>/send-code`. */
 export type SendUpdateCodeInput<K extends IdentifierKind> = CallerInput &
@@ -299,7 +299,7 @@ function updateEndpoints<K extends IdentifierKind>(spec: UpdateSpec<K>) {
 }
 
 const email = updateEndpoints({
-  kind: "email",
+  kind: "emailAddress",
   route: "update-email",
   purpose: "emailChange",
   taken: "emailTaken",
@@ -312,7 +312,7 @@ const email = updateEndpoints({
   },
   notify: (config, previous, context) =>
     config.email?.sendEmailChangedNotification?.({
-      email: previous,
+      emailAddress: previous,
       ...context
     })
 })

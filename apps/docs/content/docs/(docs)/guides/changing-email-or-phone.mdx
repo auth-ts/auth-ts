@@ -8,17 +8,17 @@ address, one to confirm the new address. The account keeps its old address
 until the new one is confirmed.
 
 ```ts
-const sent = await authClient.sendEmailUpdateCode({ email: newEmail })
+const sent = await authClient.sendEmailUpdateCode({ emailAddress: newEmail })
 
 if (sent.status === "verificationRequired") {
   await authClient.sendIdentityCode()
   await authClient.verifyIdentity({ code: await askForCode() })
-  await authClient.sendEmailUpdateCode({ email: newEmail })
+  await authClient.sendEmailUpdateCode({ emailAddress: newEmail })
 }
 
 const result = await authClient.verifyEmailUpdate({ code: await askForCode() })
 if (result.status === "updated") {
-  result.user.email // the new address
+  result.user.emailAddress // the new address
 }
 ```
 

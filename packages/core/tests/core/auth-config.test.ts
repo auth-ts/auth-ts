@@ -173,7 +173,7 @@ describe("construction failures", () => {
 
   it("rejects a reserved key declared as an additional field", () => {
     for (const reserved of [
-      "email",
+      "emailAddress",
       "type",
       "id",
       "name",

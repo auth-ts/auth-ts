@@ -304,7 +304,7 @@ describe("oauth callback", () => {
       const { auth, db } = context
       await auth.handler(
         request("POST", "/api/auth/sign-in/send-code", {
-          body: { email: "victim@example.com" }
+          body: { emailAddress: "victim@example.com" }
         })
       )
       const signedIn = await auth.handler(
@@ -390,7 +390,7 @@ describe("oauth callback", () => {
         await auth.handler(
           request("POST", "/api/auth/sign-in/send-code", {
             origin,
-            body: { email: "victim@example.com" }
+            body: { emailAddress: "victim@example.com" }
           })
         )
         const signedIn = await auth.handler(
@@ -429,7 +429,7 @@ describe("oauth callback", () => {
       )
 
       expect(response.headers.get("location")).toBe("/")
-      expect(db.users()[0]?.email).toBe(
+      expect(db.users()[0]?.emailAddress).toBe(
         intent === "connect" ? "victim@example.com" : "ada@example.com"
       )
       expect(db.rows("identities")[0]?.userId).toBe(db.users()[0]?.id)
@@ -472,7 +472,7 @@ describe("oauth callback", () => {
         })
       )
       expect(accepted.headers.get("location")).toBe("/")
-      expect(db.users()[0]?.email).toBe("ada@example.com")
+      expect(db.users()[0]?.emailAddress).toBe("ada@example.com")
     }
   )
 
@@ -498,7 +498,7 @@ describe("oauth callback", () => {
     expect(readRefreshCookie(response) !== undefined).toBe(true)
 
     const [user] = db.users()
-    expect(user?.email).toBe("ada@example.com")
+    expect(user?.emailAddress).toBe("ada@example.com")
     expect(user?.name).toBe("Ada")
     expect(user?.type).toBe("user")
     expect(db.sessions()[0]?.amr).toEqual(["fed"])
@@ -525,7 +525,7 @@ describe("oauth callback", () => {
     await signIn()
 
     expect(sentNotifications).toHaveLength(1)
-    expect(sentNotifications[0]?.email).toBe("ada@example.com")
+    expect(sentNotifications[0]?.emailAddress).toBe("ada@example.com")
     expect(sentNotifications[0]?.session.id).toBe(db.sessions().at(-1)?.id)
     expect(sentNotifications[0]?.session.amr).toEqual(["fed"])
   })
@@ -823,7 +823,7 @@ describe("oauth callback", () => {
   it("merges a guest into the account a provider identity is already linked to, without moving the link", async () => {
     const context = await createTestServer({ ...OAUTH_OPTIONS, guest: true })
     const { auth, db } = context
-    const owner = await insertUser(db, { email: "owner@example.com" })
+    const owner = await insertUser(db, { emailAddress: "owner@example.com" })
     await db.insert({
       table: "identities",
       values: {
@@ -837,7 +837,7 @@ describe("oauth callback", () => {
     })
     // A different account holds the email GitHub now reports — the exact
     // situation where resolving by email alone would re-point the link.
-    const other = await insertUser(db, { email: "other@example.com" })
+    const other = await insertUser(db, { emailAddress: "other@example.com" })
     const guestResponse = await auth.handler(
       request("POST", "/api/auth/sign-in/guest")
     )
@@ -932,14 +932,14 @@ describe("oauth callback", () => {
       id: { eq: guest.id }
     })) as unknown as Record<string, unknown>
     expect(upgraded.type).toBe("user")
-    expect(upgraded.email).toBe("ada@example.com")
+    expect(upgraded.emailAddress).toBe("ada@example.com")
     expect(upgraded.plan).toBe("pro")
   })
 
   it("treats a guest's connect as a sign-in: merges into the linked account rather than refusing", async () => {
     const context = await createTestServer({ ...OAUTH_OPTIONS, guest: true })
     const { auth, db } = context
-    const owner = await insertUser(db, { email: "owner@example.com" })
+    const owner = await insertUser(db, { emailAddress: "owner@example.com" })
     await db.insert({
       table: "identities",
       values: {
@@ -1004,7 +1004,7 @@ describe("oauth callback", () => {
       const context = await createTestServer({ ...OAUTH_OPTIONS, guest: true })
       const { auth, db } = context
       const owner = linked
-        ? await insertUser(db, { email: "grace@example.com" })
+        ? await insertUser(db, { emailAddress: "grace@example.com" })
         : undefined
       if (owner) {
         await db.insert({
@@ -1033,7 +1033,7 @@ describe("oauth callback", () => {
       const cookies = refreshCookieFor(guestRefresh)
       const sent = await auth.handler(
         request("POST", "/api/auth/sign-in/send-code", {
-          body: { email: "ada@example.com" }
+          body: { emailAddress: "ada@example.com" }
         })
       )
       const { attempt } = (await sent.json()) as { attempt: string }
@@ -1091,8 +1091,8 @@ describe("oauth callback", () => {
         token: string
       }
 
-      expect(otpBody.user.email).toBe("ada@example.com")
-      expect(oauthBody.user.email).toBe("grace@example.com")
+      expect(otpBody.user.emailAddress).toBe("ada@example.com")
+      expect(oauthBody.user.emailAddress).toBe("grace@example.com")
       expect(otpBody.user.id).not.toBe(oauthBody.user.id)
       if (owner) expect(oauthBody.user.id).toBe(owner.id)
       expect(
@@ -1135,7 +1135,7 @@ describe("oauth callback", () => {
         expect([otpBody.user.id, oauthBody.user.id]).toContain(storedGuest.id)
       } else {
         expect(storedGuest.primaryUserId).toBe(owner?.id)
-        expect(storedGuest.email).toBeNull()
+        expect(storedGuest.emailAddress).toBeNull()
       }
     }
   )
@@ -1171,7 +1171,7 @@ describe("oauth callback", () => {
     expect(response.status).toBe(302)
     const upgraded = await selectRow(db, "users", { id: { eq: guest.id } })
     expect(upgraded?.type).toBe("user")
-    expect(upgraded?.email).toBe("ada@example.com")
+    expect(upgraded?.emailAddress).toBe("ada@example.com")
     expect(upgraded?.primaryUserId).toBeNull()
     expect(
       (
@@ -1420,7 +1420,7 @@ describe("oauth callback", () => {
     const { auth, db, sentCodes } = await createTestServer(OAUTH_OPTIONS)
     await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     await auth.handler(
@@ -1458,7 +1458,7 @@ describe("connect and disconnect", () => {
   ) => {
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
+        body: { emailAddress: "ada@example.com" }
       })
     )
     const verifyResponse = await context.auth.handler(
@@ -1623,7 +1623,7 @@ describe("connect and disconnect", () => {
   it("refuses to re-point a provider identity already linked elsewhere", async () => {
     const context = await createTestServer(OAUTH_OPTIONS)
     const firstUser = await insertUser(context.db, {
-      email: "first@example.com"
+      emailAddress: "first@example.com"
     })
     await context.db.insert({
       table: "identities",
@@ -1779,7 +1779,7 @@ describe("google", () => {
     expect(response.status).toBe(302)
     expect(readRefreshCookie(response) !== undefined).toBe(true)
     expect(db.users()[0]).toMatchObject({
-      email: "ada@example.com",
+      emailAddress: "ada@example.com",
       name: "Ada",
       image: "https://lh3.example/ada"
     })

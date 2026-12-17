@@ -6,9 +6,9 @@ import { selectRow } from "../helpers/rows"
 
 type TestContext = Awaited<ReturnType<typeof createTestServer>>
 
-async function signIn(context: TestContext, email: string) {
+async function signIn(context: TestContext, emailAddress: string) {
   await context.auth.handler(
-    request("POST", "/api/auth/sign-in/send-code", { body: { email } })
+    request("POST", "/api/auth/sign-in/send-code", { body: { emailAddress } })
   )
   const response = await context.auth.handler(
     request("POST", "/api/auth/sign-in/code", {
@@ -52,7 +52,7 @@ describe("what a request body may name", () => {
 
     const response = await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com", plan: "enterprise" }
+        body: { emailAddress: "ada@example.com", plan: "enterprise" }
       })
     )
 
@@ -101,7 +101,7 @@ describe("what a request body may name", () => {
     const response = await context.auth.handler(
       request("POST", "/api/auth/user", {
         token: ada.token,
-        body: { email: "someone-else@example.com" }
+        body: { emailAddress: "someone-else@example.com" }
       })
     )
 
@@ -141,7 +141,7 @@ describe("how large a request body may be", () => {
       }
     })
   const padded = (bytes: number) => {
-    const head = '{"email":"ada@example.com","pad":"'
+    const head = '{"emailAddress":"ada@example.com","pad":"'
     return `${head}${"x".repeat(bytes - head.length - 2)}"}`
   }
 

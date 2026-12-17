@@ -48,8 +48,8 @@ export const authDatabase = defineAuthDatabase({
   async select({ table, where, limit }) {
     switch (table) {
       case "users":
-        return run(`select * from "users" where "email" = $1 limit $2`, [
-          where.email?.eq,
+        return run(`select * from "users" where "emailAddress" = $1 limit $2`, [
+          where.emailAddress?.eq,
           limit
         ])
       // ...

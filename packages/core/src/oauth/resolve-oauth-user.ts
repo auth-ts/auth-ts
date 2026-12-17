@@ -68,7 +68,7 @@ export async function resolveOAuthUser(
     }
   }
 
-  if (!identity.email) {
+  if (!identity.emailAddress) {
     internals.log.warn(
       "oauth identity had no verified email and no existing identity",
       { provider }
@@ -80,13 +80,13 @@ export async function resolveOAuthUser(
   // name and picture on their first OAuth sign-in.
   const resolved = guest
     ? await convertGuest(internals, guest, {
-        identifier: { kind: "email", value: identity.email },
+        identifier: { kind: "emailAddress", value: identity.emailAddress },
         ...(identity.name ? { name: identity.name } : {}),
         ...(identity.image ? { image: identity.image } : {}),
         additionalFields
       })
     : await findOrCreateUser(internals, {
-        identifier: { kind: "email", value: identity.email },
+        identifier: { kind: "emailAddress", value: identity.emailAddress },
         ...(identity.name ? { name: identity.name } : {}),
         ...(identity.image ? { image: identity.image } : {}),
         additionalFields

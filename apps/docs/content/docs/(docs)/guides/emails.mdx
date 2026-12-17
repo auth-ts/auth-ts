@@ -24,9 +24,9 @@ const subjects = {
 
 createAuth({
   email: {
-    sendCode: async ({ email, code, purpose }) => {
+    sendCode: async ({ emailAddress, code, purpose }) => {
       await yourEmailProvider.send({
-        to: email,
+        to: emailAddress,
         subject: subjects[purpose],
         text: `Your code is ${code}. If you didn't ask for it, ignore this email.`
       })
@@ -51,9 +51,9 @@ like `Host` for multi-tenant branding.
 createAuth({
   email: {
     sendCode,
-    sendSignedInNotification: async ({ email, session }) => {
+    sendSignedInNotification: async ({ emailAddress, session }) => {
       await yourEmailProvider.send({
-        to: email,
+        to: emailAddress,
         subject: "New sign-in to your account",
         text: `Signed in from ${session.userAgent ?? "an unknown device"}.`
       })

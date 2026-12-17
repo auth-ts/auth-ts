@@ -22,7 +22,7 @@ export const users = pgTable.withRLS(
   "users",
   {
     id: uuid("id").primaryKey().default(sql`uuidv7()`),
-    email: text("email").unique(),
+    emailAddress: text("emailAddress").unique(),
     phoneNumber: text("phoneNumber").unique(),
     name: text("name"),
     image: text("image"),

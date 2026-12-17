@@ -35,7 +35,7 @@ type StoredRow = Record<string, unknown> & { id: string }
  * fail a test — it creates two accounts for one person in production.
  */
 const UNIQUE_COLUMNS: { [T in AuthTable]?: string[][] } = {
-  users: [["email"], ["phoneNumber"]],
+  users: [["emailAddress"], ["phoneNumber"]],
   rateLimits: [["key"]],
   identities: [["provider", "providerUserId"]]
 }

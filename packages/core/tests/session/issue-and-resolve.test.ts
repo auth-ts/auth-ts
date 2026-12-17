@@ -26,7 +26,7 @@ const cookieHeaderOf = (issued: { headers: Headers; user: { id: string } }) =>
 describe("issueSession", () => {
   it("sets a cookie with every security attribute and no Domain", async () => {
     const { internals, db } = await createTestInternals()
-    const user = await insertUser(db, { email: "ada@example.com" })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
 
     const issued = await issueSession(internals, {
       user,
@@ -45,7 +45,7 @@ describe("issueSession", () => {
 
   it("writes the readable hint beside the cookie, expiring together", async () => {
     const { internals, db } = await createTestInternals()
-    const user = await insertUser(db, { email: "ada@example.com" })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
 
     const issued = await issueSession(internals, {
       user,
@@ -73,7 +73,7 @@ describe("issueSession", () => {
       cookie: { hintDomain: "example.com" }
     })
     const issuedCross = await issueSession(cross.internals, {
-      user: await insertUser(cross.db, { email: "ada@example.com" }),
+      user: await insertUser(cross.db, { emailAddress: "ada@example.com" }),
       amr: ["otp"],
       headers: new Headers({ origin: "https://app.example.com" })
     })
@@ -88,7 +88,7 @@ describe("issueSession", () => {
     // silently refuses.
     const hostOnly = await createTestInternals({})
     const issuedHostOnly = await issueSession(hostOnly.internals, {
-      user: await insertUser(hostOnly.db, { email: "ada@example.com" }),
+      user: await insertUser(hostOnly.db, { emailAddress: "ada@example.com" }),
       amr: ["otp"],
       headers: new Headers({ origin: "https://app.example.com" })
     })
@@ -103,7 +103,7 @@ describe("issueSession", () => {
 
   it("hands out id.secret and stores only the hash of the secret", async () => {
     const { internals, db } = await createTestInternals()
-    const user = await insertUser(db, { email: "ada@example.com" })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
 
     const issued = await issueSession(internals, {
       user,
@@ -130,8 +130,8 @@ describe("issueSession", () => {
     // user's session id into a cookie of its own and then signs in must not
     // get that session retired as one of "its" superseded ones.
     const { internals, db } = await createTestInternals()
-    const ada = await insertUser(db, { email: "ada@example.com" })
-    const grace = await insertUser(db, { email: "grace@example.com" })
+    const ada = await insertUser(db, { emailAddress: "ada@example.com" })
+    const grace = await insertUser(db, { emailAddress: "grace@example.com" })
     await issueSession(internals, {
       user: ada,
       amr: ["otp"],
@@ -157,7 +157,7 @@ describe("issueSession", () => {
     const { internals, db } = await createTestInternals({
       ipAddress: { trustedProxies: 1 }
     })
-    const user = await insertUser(db, { email: "ada@example.com" })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
     const headers = new Headers({
       "user-agent": "TestBrowser/1.0",
       "x-forwarded-for": "9.9.9.9, 203.0.113.7"
@@ -176,7 +176,7 @@ describe("issueSession", () => {
 
   it("keeps Secure for a request that names localhost", async () => {
     const { internals, db } = await createTestInternals()
-    const user = await insertUser(db, { email: "ada@example.com" })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
 
     const issued = await issueSession(internals, {
       user,
@@ -196,7 +196,7 @@ describe("issueSession", () => {
     const { internals, db } = await createTestInternals({
       baseURL: "http://localhost:3000"
     })
-    const user = await insertUser(db, { email: "ada@example.com" })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
 
     const issued = await issueSession(internals, {
       user,
@@ -215,7 +215,7 @@ describe("issueSession", () => {
 
   it("prefixes the cookie with __Host- wherever Secure and Path=/ apply", async () => {
     const { internals, db } = await createTestInternals()
-    const user = await insertUser(db, { email: "ada@example.com" })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
 
     const issued = await issueSession(internals, {
       user,
@@ -229,7 +229,7 @@ describe("issueSession", () => {
   it("mints an access token that verifies and carries sub, type, and role", async () => {
     const { internals, db } = await createTestInternals()
     const user = await insertUser(db, {
-      email: "ada@example.com",
+      emailAddress: "ada@example.com",
       type: "user"
     })
 
@@ -260,7 +260,7 @@ describe("issueSession", () => {
         }
       }
     })
-    const user = await insertUser(db, { email: "ada@example.com" })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
 
     const issued = await issueSession(internals, {
       user,
@@ -287,7 +287,7 @@ describe("issueSession", () => {
     const { internals, db } = await createTestInternals({
       jwt: { claims: () => ({ sub: "somebody-else" }) }
     })
-    const user = await insertUser(db, { email: "ada@example.com" })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
 
     await expect(
       issueSession(internals, {
@@ -301,7 +301,7 @@ describe("issueSession", () => {
   it("never puts primaryUserId in the token", async () => {
     const { internals, db } = await createTestInternals()
     const guest = await insertUser(db, { type: "guest" })
-    const real = await insertUser(db, { email: "ada@example.com" })
+    const real = await insertUser(db, { emailAddress: "ada@example.com" })
     await db.update({
       table: "users",
       where: { id: { eq: guest.id } },
@@ -325,7 +325,7 @@ describe("issueSession", () => {
 
   it("writes no accounts cookie when multiUser is off", async () => {
     const { internals, db } = await createTestInternals()
-    const user = await insertUser(db, { email: "ada@example.com" })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
 
     const issued = await issueSession(internals, {
       user,
@@ -342,7 +342,7 @@ describe("issueSession", () => {
 describe("resolveSession", () => {
   it("resolves a freshly issued cookie back to its user", async () => {
     const { internals, db } = await createTestInternals()
-    const user = await insertUser(db, { email: "ada@example.com" })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
@@ -359,7 +359,7 @@ describe("resolveSession", () => {
 
   it("ignores a refresh token presented as a bearer: the cookie is its only carrier", async () => {
     const { internals, db } = await createTestInternals()
-    const user = await insertUser(db, { email: "ada@example.com" })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
@@ -381,7 +381,7 @@ describe("resolveSession", () => {
 
   it("returns null for a revoked session", async () => {
     const { internals, db } = await createTestInternals()
-    const user = await insertUser(db, { email: "ada@example.com" })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
@@ -401,7 +401,7 @@ describe("resolveSession", () => {
 
   it("refuses the right id with the wrong secret", async () => {
     const { internals, db } = await createTestInternals()
-    const user = await insertUser(db, { email: "ada@example.com" })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
     await issueSession(internals, {
       user,
       amr: ["otp"],
@@ -430,7 +430,7 @@ describe("resolveSession", () => {
     const { internals, db } = await createTestInternals({
       session: { ttl: "1s" }
     })
-    const user = await insertUser(db, { email: "ada@example.com" })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
@@ -463,7 +463,7 @@ describe("resolveSession", () => {
       database: db,
       session: { ttl: "1h" }
     })
-    const user = await insertUser(db, { email: "ada@example.com" })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
@@ -482,7 +482,7 @@ describe("resolveSession", () => {
 
   it("refuses a session whose user no longer exists", async () => {
     const { internals, db } = await createTestInternals()
-    const user = await insertUser(db, { email: "ada@example.com" })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
@@ -510,7 +510,9 @@ describe("sliding behind waitUntil", () => {
       waitUntil: (promise) => deferred.push(promise),
       session: { sliding: true }
     })
-    const user = await insertUser(context.db, { email: "ada@example.com" })
+    const user = await insertUser(context.db, {
+      emailAddress: "ada@example.com"
+    })
     const issued = await issueSession(context.internals, {
       user,
       amr: ["otp"],
@@ -598,7 +600,7 @@ describe("sliding once an hour", () => {
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"))
     try {
       const { internals, db } = await createTestInternals()
-      const user = await insertUser(db, { email: "ada@example.com" })
+      const user = await insertUser(db, { emailAddress: "ada@example.com" })
       const issued = await issueSession(internals, {
         user,
         amr: ["otp"],
@@ -631,7 +633,7 @@ describe("sliding once an hour", () => {
 describe("resolveCallerSession", () => {
   const signedIn = async () => {
     const { internals, db } = await createTestInternals()
-    const user = await insertUser(db, { email: "ada@example.com" })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
     const issued = await issueSession(internals, {
       user,
       amr: ["otp"],
@@ -684,7 +686,7 @@ describe("resolveCallerSession", () => {
     // The bearer outlives the row it names by up to `jwt.ttl`, so a browser
     // that signed in again elsewhere must not be told it has no session.
     const { internals, db, token, cookie } = await signedIn()
-    const other = await insertUser(db, { email: "grace@example.com" })
+    const other = await insertUser(db, { emailAddress: "grace@example.com" })
     const reissued = await issueSession(internals, {
       user: other,
       amr: ["otp"],

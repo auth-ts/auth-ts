@@ -60,7 +60,9 @@ function TodosPage() {
           <h1 className="text-2xl font-semibold">Your todos</h1>
           <p className="text-sm text-base-content/60">
             Signed in as{" "}
-            {user.email ?? user.phoneNumber ?? `guest ${user.id.slice(0, 8)}`}
+            {user.emailAddress ??
+              user.phoneNumber ??
+              `guest ${user.id.slice(0, 8)}`}
           </p>
         </div>
         {todos.data ? (

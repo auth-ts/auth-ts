@@ -19,7 +19,7 @@ as `IS NULL`, as the examples below do.
 
 | table | unique | indexed | cleaned up by |
 | --- | --- | --- | --- |
-| `users` | `email`, `phoneNumber` | | never; it's yours |
+| `users` | `emailAddress`, `phoneNumber` | | never; it's yours |
 | `sessions` | | `userId`, `updatedAt` | `updatedAt` |
 | `verifications` | | `(identifier, purpose, attemptHash)`, `attemptHash`, `updatedAt` | `updatedAt` |
 | `rateLimits` | `key` | `updatedAt` | `updatedAt` |

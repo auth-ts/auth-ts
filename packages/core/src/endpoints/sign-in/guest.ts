@@ -86,7 +86,7 @@ export const signInAsGuest = defineEndpoint({
     // A brand new row every time, never a lookup: an anonymous account has no
     // identifier to find it by, which is exactly what makes it anonymous.
     const user = await insertRow(internals, "users", {
-      email: null,
+      emailAddress: null,
       phoneNumber: null,
       name: null,
       image: null,

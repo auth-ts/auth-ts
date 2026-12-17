@@ -15,13 +15,13 @@ export interface SendSignInCodeInput extends IdentifierBody {
 
 /** How `POST /sign-in/send-code` appears in the OpenAPI document. */
 export const sendSignInCodeDocs: EndpointDocs<SendSignInCodeInput> = {
-  description: "Send either an email or a phone number, not both.",
+  description: "Send either an email address or a phone number, not both.",
   tag: "Sign in",
   auth: "none",
   body: {
     type: "object",
     properties: {
-      email: {
+      emailAddress: {
         type: "string",
         format: "email",
         description:
@@ -69,7 +69,7 @@ export const sendSignInCode = defineEndpoint({
   path: "/sign-in/send-code",
   parse: async ({ request }): Promise<SendSignInCodeInput> => {
     const body = await readBody<IdentifierBody>(request, [
-      "email",
+      "emailAddress",
       "phoneNumber"
     ])
 

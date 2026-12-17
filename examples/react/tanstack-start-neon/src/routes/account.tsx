@@ -57,7 +57,7 @@ function AccountPage() {
   const navigate = useNavigate()
   const [notice, setNotice] = useState<Notice | null>(null)
   const verified = useVerifiedAction(
-    user?.email ?? user?.phoneNumber ?? "your address"
+    user?.emailAddress ?? user?.phoneNumber ?? "your address"
   )
 
   const report = useReportError()
@@ -89,7 +89,7 @@ function AccountPage() {
         <div>
           <h1 className="text-2xl font-semibold">Account</h1>
           <p className="text-sm text-base-content/60">
-            {user.email ?? user.phoneNumber ?? "Guest account"}
+            {user.emailAddress ?? user.phoneNumber ?? "Guest account"}
           </p>
         </div>
       </div>
@@ -99,7 +99,7 @@ function AccountPage() {
       <ProfileCard
         userId={user.id}
         name={user.name}
-        email={user.email}
+        emailAddress={user.emailAddress}
         setNotice={setNotice}
         runVerified={verified.run}
       />
@@ -107,7 +107,7 @@ function AccountPage() {
       <SessionsCard setNotice={setNotice} runVerified={verified.run} />
       <SwitchUserCard userId={user.id} setNotice={setNotice} />
       <SignOutButtons userId={user.id} signOut={signOut} />
-      {user.email || user.phoneNumber ? (
+      {user.emailAddress || user.phoneNumber ? (
         <DeleteCard runVerified={verified.run} />
       ) : null}
       {verified.dialog}
@@ -118,13 +118,13 @@ function AccountPage() {
 function ProfileCard({
   userId,
   name,
-  email,
+  emailAddress,
   setNotice,
   runVerified
 }: {
   userId: string
   name: string | null
-  email: string | null
+  emailAddress: string | null
   setNotice: SetNotice
   runVerified: RunVerified
 }) {
@@ -172,9 +172,9 @@ function ProfileCard({
             Save
           </button>
         </form>
-        {email ? (
+        {emailAddress ? (
           <div className="flex items-center justify-between gap-4 text-sm">
-            <span className="text-base-content/70">{email}</span>
+            <span className="text-base-content/70">{emailAddress}</span>
             <button
               type="button"
               onClick={() => setChangingEmail(true)}
@@ -416,7 +416,7 @@ function SwitchUserCard({
           {users.data.map((signedIn) => (
             <li key={signedIn.id} className="list-row items-center">
               <span className="list-col-grow text-sm">
-                {signedIn.email ?? `Guest ${signedIn.id.slice(0, 8)}`}
+                {signedIn.emailAddress ?? `Guest ${signedIn.id.slice(0, 8)}`}
               </span>
               {signedIn.id === userId ? (
                 <span className="badge badge-soft badge-sm">current</span>
