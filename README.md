@@ -11,7 +11,7 @@ Free forever. No limits, no service, no company. Built on
   that trusts a JWKS URL, like Neon, Supabase or PostgREST
 - Connected accounts with refreshed provider tokens
 - Rate limiting, CSRF protection and code guessing limits
-- No adapter packages: six tables and four functions you write
+- No adapter packages: five tables and four functions you write
 - Runs on Node 20+, Cloudflare Workers, Deno and Bun
 
 ## Packages

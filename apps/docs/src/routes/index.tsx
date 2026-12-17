@@ -77,7 +77,7 @@ const FEATURES = [
   {
     icon: Database,
     title: "Your tables",
-    body: "Six tables in your own database, reached through four functions. No adapters."
+    body: "Five tables in your own database, reached through four functions. No adapters."
   },
   {
     icon: KeyRound,

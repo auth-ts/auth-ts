@@ -3,8 +3,8 @@ title: Connected accounts
 description: Call a user's GitHub or Google API with their permission.
 ---
 
-Ask for the scopes you need, and auth.ts stores the provider's tokens and
-refreshes them for you.
+Ask for the scopes you need, and auth.ts stores the provider's tokens,
+encrypted with `AUTH_SECRET`, and refreshes them for you.
 
 ## Ask for access
 
@@ -39,9 +39,10 @@ Get a live token by identity id, then call the provider from the browser:
 ```ts
 const { data: google } = await postgrest
   .from("identities")
-  .select()
+  .select("id")
   .eq("provider", "google")
   .single()
+  .throwOnError()
 
 const { token } = await authClient.getProviderToken({ id: google.id })
 
@@ -52,11 +53,23 @@ const events = await fetch(
 ```
 
 Ask for a token each time instead of storing it. The server refreshes it when
-needed; the refresh token never leaves the server.
+needed; the refresh token never leaves the server. Name the columns you
+select: the token columns on `identities` are
+[not granted](/docs/data/row-level-security#hide-the-provider-tokens).
 
 On the server, `auth.getProviderToken({ token, id })` does the same.
 Background jobs with no signed-in user can use
 `auth.getProviderRefreshToken(identityId)`.
+
+## How tokens are stored
+
+Access and refresh tokens are encrypted with AES-256-GCM before they're
+written, each under its own random nonce. The key is derived from
+`AUTH_SECRET` with HKDF-SHA-256. A stored value that doesn't decrypt is an
+error; it's never returned as it is.
+
+Changing `AUTH_SECRET` makes the stored tokens unreadable. Users then connect
+the provider again.
 
 ## When access is gone
 

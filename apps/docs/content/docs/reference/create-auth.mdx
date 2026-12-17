@@ -56,10 +56,13 @@ so a broken config fails at startup, not on the first sign-in. It returns the
 
 ## Network
 
-<auto-type-table path="lib/ip-address.ts" name="IpAddressOptions" />
+See [Deploying](/docs/guides/deploying) for the `ipAddressHeader` that fits
+your host.
 
-See [Deploying](/docs/guides/deploying) for which `ipAddress` setting fits your
-host.
+## Logging
+
+`logger` is called with the level, the message and the rest of the line. See
+[Logs](/docs/guides/deploying#logs) for the lines and their fields.
 
 ## Localization
 

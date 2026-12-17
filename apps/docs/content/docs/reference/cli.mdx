@@ -1,17 +1,19 @@
 ---
 title: CLI
-description: Generate your signing key and jwks.json.
+description: Generate your signing key, secret and jwks.json.
 ---
 
 ```bash
 npx @auth-ts/cli keygen
 ```
 
-`keygen` prints a new private key and its public key set, then asks whether to
-save them:
+`keygen` prints a new private key, a secret and the public key set, then asks
+whether to save them:
 
 ```text
 JWT_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
+
+AUTH_SECRET=...
 
 jwks.json
 { "keys": [{ "kty": "EC", "crv": "P-256", "alg": "ES256", "use": "sig", "kid": "...", ... }] }
@@ -19,12 +21,18 @@ jwks.json
 Write /your/app/.env and /your/app/public/jwks.json? [y/N]
 ```
 
-Yes appends `JWT_PRIVATE_KEY` to `.env` and writes `public/jwks.json`. No, or
-piping the output, writes nothing. Only the two values go to stdout.
+Yes appends `JWT_PRIVATE_KEY` and `AUTH_SECRET` to `.env` and writes
+`public/jwks.json`. No, or piping the output, writes nothing. Only the three
+values go to stdout.
 
-If `.env` already sets `JWT_PRIVATE_KEY`, it asks before replacing it, even with
-`--yes`. A new key must be deployed with its own `jwks.json`, so keeping the
-old key also keeps the old file. This protection recognizes indentation,
+`AUTH_SECRET` is 32 random bytes. It encrypts the provider tokens
+[connected accounts](/docs/guides/connected-accounts) store, and is required
+only when `providers` is set.
+
+If `.env` already sets either variable, it asks before replacing it, even with
+`--yes`, and adds the one that's missing. A new key must be deployed with its
+own `jwks.json`, so keeping the old key also keeps the old file. A new secret
+can't decrypt tokens stored under the old one. This protection recognizes indentation,
 `export`, spaces around `=`, and quoted multiline values. Approved replacement
 updates every assignment of the variable, including duplicates, while preserving
 its indentation, `export` prefix and spacing around `=`. An unreadable env file
@@ -36,7 +44,7 @@ stops the command before either file is written.
 | --- | --- | --- |
 | `--alg ES256\|RS256` | `ES256` | Signing algorithm. Match `jwt.alg` on the server. |
 | `--out DIR` | `public` | Where `jwks.json` goes. |
-| `--env FILE` | `.env` | Which env file the key is appended to. |
+| `--env FILE` | `.env` | Which env file the variables are appended to. |
 | `--yes`, `-y` | off | Write without asking, except to replace a key. |
 
 To rotate keys, see [Rotating keys](/docs/guides/key-rotation).

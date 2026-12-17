@@ -17,7 +17,6 @@ import {
 import { drizzle } from "drizzle-orm/node-postgres"
 import {
   identities,
-  identitySecrets,
   rateLimits,
   sessions,
   users,
@@ -31,8 +30,7 @@ const tables = {
   sessions,
   verifications,
   rateLimits,
-  identities,
-  identitySecrets
+  identities
 }
 
 const columnsOf = (table: AuthTable): Record<string, Column> =>

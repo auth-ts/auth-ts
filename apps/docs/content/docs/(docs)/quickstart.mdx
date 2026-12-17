@@ -25,8 +25,9 @@ You need an app with a server route that takes a `Request` and returns a
 npx @auth-ts/cli keygen
 ```
 
-Answer yes. It appends `JWT_PRIVATE_KEY` to `.env` and writes the public key
-set to `public/jwks.json`, which your app then serves at `/jwks.json`.
+Answer yes. It appends `JWT_PRIVATE_KEY` and `AUTH_SECRET` to `.env` and
+writes the public key set to `public/jwks.json`, which your app then serves at
+`/jwks.json`.
 
 </Step>
 <Step>

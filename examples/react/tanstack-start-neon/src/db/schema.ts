@@ -160,6 +160,16 @@ export const identities = pgTable.withRLS(
     providerUserId: text("providerUserId").notNull(),
     label: text("label"),
     scope: text("scope"),
+    accessToken: text("accessToken"),
+    accessTokenExpiresAt: timestamp("accessTokenExpiresAt", {
+      withTimezone: true,
+      mode: "string"
+    }),
+    refreshToken: text("refreshToken"),
+    refreshTokenExpiresAt: timestamp("refreshTokenExpiresAt", {
+      withTimezone: true,
+      mode: "string"
+    }),
     createdAt: timestamp("createdAt", { withTimezone: true, mode: "string" })
       .notNull()
       .defaultNow(),
@@ -185,35 +195,6 @@ export const identities = pgTable.withRLS(
       using: authUuid(table.userId)
     })
   ]
-)
-
-// No policy, ever: these are secrets
-export const identitySecrets = pgTable.withRLS(
-  "identitySecrets",
-  {
-    id: uuid("id").primaryKey().default(sql`uuidv7()`),
-    identityId: uuid("identityId")
-      .notNull()
-      .references(() => identities.id, { onDelete: "cascade" }),
-    accessToken: text("accessToken"),
-    accessTokenExpiresAt: timestamp("accessTokenExpiresAt", {
-      withTimezone: true,
-      mode: "string"
-    }),
-    refreshToken: text("refreshToken"),
-    refreshTokenExpiresAt: timestamp("refreshTokenExpiresAt", {
-      withTimezone: true,
-      mode: "string"
-    }),
-    createdAt: timestamp("createdAt", { withTimezone: true, mode: "string" })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp("updatedAt", { withTimezone: true, mode: "string" })
-      .notNull()
-      .defaultNow()
-      .$onUpdate(() => new Date().toISOString())
-  },
-  (table) => [uniqueIndex("identitySecretsIdentityIndex").on(table.identityId)]
 )
 
 export const todos = pgTable.withRLS(

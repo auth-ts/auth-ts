@@ -80,7 +80,7 @@ describe("row ownership", () => {
     async (table) => {
       const rows = await asUser(ada, () =>
         client.query<{ userId?: string; id: string }>(
-          `select * from "${table}"`
+          `select ${table === "users" ? '"id"' : '"id", "userId"'} from "${table}"`
         )
       )
 

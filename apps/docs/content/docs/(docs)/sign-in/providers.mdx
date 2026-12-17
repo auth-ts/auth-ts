@@ -69,6 +69,10 @@ export const auth = createAuth({
 })
 ```
 
+Providers need `AUTH_SECRET`, which encrypts the tokens they return.
+[`keygen`](/docs/reference/cli) adds it to `.env` beside your signing key;
+`createAuth` throws without it.
+
 GitHub asks for `read:user user:email`, and Google for `openid email profile`.
 Add more with `scopes`; see [Connected accounts](/docs/guides/connected-accounts).
 
@@ -84,7 +88,8 @@ when `email_verified` is true.
 
 ## Errors
 
-A failed sign-in returns to `errorRedirect` with `?error=<code>`:
+A failed sign-in returns to `errorRedirect` with `?error=<code>` and the
+`requestId` that names it in the server's logs:
 
 | code | when |
 | --- | --- |

@@ -228,7 +228,10 @@ function ProfileCard({
 
 function ProvidersCard({ setNotice }: { setNotice: SetNotice }) {
   const identities = useQuery(
-    client.from("identities").select().order("provider", { ascending: true })
+    client
+      .from("identities")
+      .select("id,provider,label")
+      .order("provider", { ascending: true })
   )
 
   // By id: one provider, many identities

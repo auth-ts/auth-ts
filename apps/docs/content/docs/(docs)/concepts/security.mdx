@@ -10,7 +10,7 @@ Every defense below has a test. Most follow
 | --- | --- | --- |
 | Guessing a code | Codes bound to one flow token, five guesses then one a minute, scrypt-hashed | none |
 | Flooding an inbox | Five codes per address, then one every 30 minutes | none |
-| A leaked database | Session secrets, flow tokens and codes stored only as hashes | none |
+| A leaked database | Session secrets, flow tokens and codes stored only as hashes; provider tokens encrypted | `AUTH_SECRET` |
 | Cross-site scripting | Refresh token in an `HttpOnly` cookie, which scripts can't read; a slight advantage | sanitized input and a CSP |
 | Cross-site requests | `Sec-Fetch-Site` checked on every write, `Content-Type: application/json` required, bearer tokens | `trustedOrigins` for other origins |
 | Planting a cookie from a subdomain | `__Host-` cookies with no `Domain` | none |
@@ -19,8 +19,8 @@ Every defense below has a test. Most follow
 | Open redirects | Only same-site paths are followed | none |
 | A hijacked session locking the owner out | Signing out other devices, changing email or phone, and deleting the account each need a fresh code | none |
 | Users promoting themselves | `type` never changes through an endpoint | the [column grant](/docs/data/row-level-security) |
-| Reading auth tables through your data API | Codes, rate limits and provider tokens in tables with no policy | the [policies](/docs/data/row-level-security) |
-| A spoofed client IP | Forwarded headers trusted only as configured | `ipAddress` |
+| Reading auth tables through your data API | Codes and rate limits in tables with no policy; provider tokens in columns with no grant | the [policies and grants](/docs/data/row-level-security) |
+| A spoofed client IP | Read from the one header your host sets, and only when it's an IP address | `ipAddressHeader` |
 
 ## Details
 
@@ -83,6 +83,10 @@ is verified against Google's keys.
 Only verified emails count, because an unverified one would let anyone claim an
 existing account. Connecting a provider must finish in the session that started
 it, and an identity linked to one user is never moved to another.
+
+Provider tokens are stored encrypted: AES-256-GCM with a random 96-bit nonce
+for each value, under a key derived from `AUTH_SECRET` with HKDF-SHA-256. A
+value that doesn't decrypt is an error, never returned as it is.
 
 </Accordion>
 <Accordion title="Sensitive actions">

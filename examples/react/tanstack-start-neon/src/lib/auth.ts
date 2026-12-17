@@ -44,12 +44,18 @@ export const auth = createAuth({
   ...(process.env.NODE_ENV === "development"
     ? { trustedOrigins: ["http://localhost:3001"] }
     : {}),
-  providers: {
-    github: {
-      clientId: process.env.GITHUB_CLIENT_ID as string,
-      clientSecret: process.env.GITHUB_CLIENT_SECRET as string
-    }
-  }
+  // Off until both are in .env
+  ...(process.env.GITHUB_CLIENT_ID && process.env.AUTH_SECRET
+    ? {
+        secret: process.env.AUTH_SECRET,
+        providers: {
+          github: {
+            clientId: process.env.GITHUB_CLIENT_ID,
+            clientSecret: process.env.GITHUB_CLIENT_SECRET as string
+          }
+        }
+      }
+    : {})
 })
 
 export type Auth = typeof auth

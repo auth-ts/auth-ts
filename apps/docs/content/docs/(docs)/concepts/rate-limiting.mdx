@@ -3,19 +3,26 @@ title: Rate limiting
 description: The built-in limits, and how long guessing a code takes.
 ---
 
-auth.ts limits sign-in abuse: sending codes and guessing them. It isn't a
-general API rate limiter; put that in front of your app.
+auth.ts limits sending codes and guessing them, and limits the requests one
+client IP makes to its own endpoints. It doesn't limit the rest of your app.
 
 | bucket | keyed on | default |
 | --- | --- | --- |
 | `guesses` | the address or user | 5, then 1 a minute |
 | `sends` | the address | 5, then 1 every 30 minutes |
 | `identitySends` | the user | 5, then 1 a minute |
-| `guestsPerIP` | the client IP | 30, then 1 every 2 minutes |
+| `requests` | the client IP | 100, then 1 a second |
 
 Each is a token bucket: it starts full, each request takes one token, and
 tokens come back at the refill rate. A refused request answers `rateLimited`
 with `retryAfter` in seconds. The limits can't be switched off.
+
+## Requests
+
+`requests` is taken from on every request to the handler, whatever the
+endpoint, before anything else runs. The IP comes from
+[one header](/docs/guides/deploying#client-ip-address). A request without it
+isn't limited.
 
 ## Guessing a code
 

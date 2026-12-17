@@ -111,6 +111,14 @@ export const identities = pgTable.withRLS(
     providerUserId: text("providerUserId").notNull(),
     label: text("label"),
     scope: text("scope"),
+    accessToken: text("accessToken"),
+    accessTokenExpiresAt: timestamp("accessTokenExpiresAt", {
+      withTimezone: true
+    }),
+    refreshToken: text("refreshToken"),
+    refreshTokenExpiresAt: timestamp("refreshTokenExpiresAt", {
+      withTimezone: true
+    }),
     ...timestamps
   },
   (table) => [
@@ -118,20 +126,3 @@ export const identities = pgTable.withRLS(
     index().on(table.userId)
   ]
 )
-
-export const identitySecrets = pgTable.withRLS("identitySecrets", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  identityId: uuid("identityId")
-    .notNull()
-    .unique()
-    .references(() => identities.id, { onDelete: "cascade" }),
-  accessToken: text("accessToken"),
-  accessTokenExpiresAt: timestamp("accessTokenExpiresAt", {
-    withTimezone: true
-  }),
-  refreshToken: text("refreshToken"),
-  refreshTokenExpiresAt: timestamp("refreshTokenExpiresAt", {
-    withTimezone: true
-  }),
-  ...timestamps
-})

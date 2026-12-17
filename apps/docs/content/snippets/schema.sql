@@ -68,26 +68,18 @@ create table "identities" (
   "providerUserId" text not null,
   "label" text,
   "scope" text,
+  "accessToken" text,
+  "accessTokenExpiresAt" timestamptz,
+  "refreshToken" text,
+  "refreshTokenExpiresAt" timestamptz,
   "createdAt" timestamptz not null default now(),
   "updatedAt" timestamptz not null default now(),
   unique ("provider", "providerUserId")
 );
 create index on "identities" ("userId");
 
-create table "identitySecrets" (
-  "id" uuid primary key default gen_random_uuid(),
-  "identityId" uuid not null unique references "identities" on delete cascade,
-  "accessToken" text,
-  "accessTokenExpiresAt" timestamptz,
-  "refreshToken" text,
-  "refreshTokenExpiresAt" timestamptz,
-  "createdAt" timestamptz not null default now(),
-  "updatedAt" timestamptz not null default now()
-);
-
 alter table "users" enable row level security;
 alter table "sessions" enable row level security;
 alter table "verifications" enable row level security;
 alter table "rateLimits" enable row level security;
 alter table "identities" enable row level security;
-alter table "identitySecrets" enable row level security;

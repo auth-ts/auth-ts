@@ -71,10 +71,9 @@ GitHub is in real use. Google is the part with no real-world evidence behind it.
 - [ ] Register the deployed origin's callback URL with each OAuth provider. The
       redirect URI is derived per request, so nothing is configured on this side
       — but the provider only redirects to a URI listed in its own console.
-- [ ] Confirm a client IP is being derived — sign in and check `session.ipAddress`
-      is set. Nothing to configure where the platform overwrites
-      `x-forwarded-for`; behind an appending proxy, set `ipAddress.trustedProxies`
-      or point `ipAddress.headers` at the header the edge controls.
+- [ ] Confirm a client IP is being read — sign in and check `session.ipAddress`
+      is set. Nothing to configure on Cloudflare; elsewhere, set
+      `ipAddressHeader` to the header the host overwrites.
 
 ### Publish the packages
 
@@ -177,11 +176,9 @@ ownership — two users, each seeing only their own rows, with `userId` derived
 from the verified token rather than sent by the client. A new deployment still
 has to do the things that are easy to skip:
 
-- **Set `ipAddress.trustedProxies` to your proxy count.** IP-keyed rate limits
-  derive nothing until you declare your topology — the forwarded header is
-  client-controlled, so the real address is read from a fixed offset from the
-  right rather than the spoofable leftmost entry, and only after validating it
-  as an IP. Default zero means no IP limiting (per-identifier limits still hold).
+- **Set `ipAddressHeader` unless you deploy to Cloudflare.** The client IP is
+  read from one header, `cf-connecting-ip` by default. Without it there is no
+  per-request limit (the limits on codes still hold).
 - **Check what your database grants by default.** Neon gives the `authenticated`
   role full access to everything in `public` when the Data API is enabled, so the
   auth tables have to be explicitly protected. The demo enables row-level

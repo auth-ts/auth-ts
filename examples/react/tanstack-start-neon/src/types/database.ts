@@ -38,31 +38,43 @@ export type Database = {
       }
       identities: {
         Row: {
+          accessToken: string | null
+          accessTokenExpiresAt: string | null
           createdAt: string
           id: string
           label: string | null
           provider: string
           providerUserId: string
+          refreshToken: string | null
+          refreshTokenExpiresAt: string | null
           scope: string | null
           updatedAt: string
           userId: string
         }
         Insert: {
+          accessToken?: string | null
+          accessTokenExpiresAt?: string | null
           createdAt?: string
           id?: string
           label?: string | null
           provider: string
           providerUserId: string
+          refreshToken?: string | null
+          refreshTokenExpiresAt?: string | null
           scope?: string | null
           updatedAt?: string
           userId: string
         }
         Update: {
+          accessToken?: string | null
+          accessTokenExpiresAt?: string | null
           createdAt?: string
           id?: string
           label?: string | null
           provider?: string
           providerUserId?: string
+          refreshToken?: string | null
+          refreshTokenExpiresAt?: string | null
           scope?: string | null
           updatedAt?: string
           userId?: string
@@ -73,47 +85,6 @@ export type Database = {
             columns: ["userId"]
             isOneToOne: false
             referencedRelation: "users"
-            referencedColumns: ["id"]
-          }
-        ]
-      }
-      identitySecrets: {
-        Row: {
-          accessToken: string | null
-          accessTokenExpiresAt: string | null
-          createdAt: string
-          id: string
-          identityId: string
-          refreshToken: string | null
-          refreshTokenExpiresAt: string | null
-          updatedAt: string
-        }
-        Insert: {
-          accessToken?: string | null
-          accessTokenExpiresAt?: string | null
-          createdAt?: string
-          id?: string
-          identityId: string
-          refreshToken?: string | null
-          refreshTokenExpiresAt?: string | null
-          updatedAt?: string
-        }
-        Update: {
-          accessToken?: string | null
-          accessTokenExpiresAt?: string | null
-          createdAt?: string
-          id?: string
-          identityId?: string
-          refreshToken?: string | null
-          refreshTokenExpiresAt?: string | null
-          updatedAt?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "identitySecrets_identityId_identities_id_fkey"
-            columns: ["identityId"]
-            isOneToOne: false
-            referencedRelation: "identities"
             referencedColumns: ["id"]
           }
         ]

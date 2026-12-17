@@ -28,8 +28,9 @@ export const auth = createAuth({
 })
 ```
 
-Guest sign-ins are limited to 30 per IP, then one every two minutes
-(`rateLimit.guestsPerIP`).
+Guest sign-in has no limit of its own. It shares the
+[per-request limit](/docs/concepts/rate-limiting#requests) with every other
+endpoint.
 
 ## Upgrading a guest
 

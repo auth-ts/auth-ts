@@ -7,6 +7,7 @@ description: A checklist for going to production.
 
 - [ ] `sendCode` uses a real email or SMS provider, not `console.log`.
 - [ ] `JWT_PRIVATE_KEY` is set, and `jwks.json` is deployed with it.
+- [ ] `AUTH_SECRET` is set, if you use OAuth providers.
 - [ ] Your data API points at your production `jwks.json`.
 - [ ] The [auth tables are protected](/docs/data/row-level-security).
 - [ ] [`authDatabaseChecks`](/docs/guides/testing) pass against the production database.
@@ -14,21 +15,21 @@ description: A checklist for going to production.
 
 ## Client IP address
 
-The IP is used for per-IP rate limits and stored on each session. Most hosts
-overwrite `x-forwarded-for` with a single address, which works with no
-configuration. Otherwise, set `ipAddress`:
+The IP is used for the per-request rate limit and stored on each session. It's
+read from one header, `cf-connecting-ip` by default, so Cloudflare needs no
+configuration. On another host, set `ipAddressHeader` to the header it sets:
 
-| host | setting |
+| host | `ipAddressHeader` |
 | --- | --- |
-| Cloudflare | `{ headers: ["cf-connecting-ip"] }` |
-| Akamai | `{ headers: ["true-client-ip"] }` |
-| nginx, Railway | `{ headers: ["x-real-ip"] }` |
-| Vercel, or proxies you can count | `{ trustedProxies: 1 }` |
-| Proxies you run | `{ trustedProxies: ["10.0.0.0/24"] }` |
+| Cloudflare | `cf-connecting-ip`, the default |
+| Akamai | `true-client-ip` |
+| Fly.io | `fly-client-ip` |
+| nginx, Railway, Vercel | `x-real-ip` |
 
-When a header lists several addresses and you've set nothing, none is trusted,
-because the first one could be anything the client sent. The per-address code
-guessing limit works either way.
+Name only a header your host overwrites on every request. When the header is
+missing, or isn't one IP address, there's no IP: the per-request limit is
+skipped and `sessions.ipAddress` stays null. That's the case in local
+development. The limits on codes work either way.
 
 ## Cloudflare Workers
 
@@ -81,5 +82,50 @@ origin if it's separate. Nothing needs `unsafe-inline` or `unsafe-eval`.
 
 ## Logs
 
+Every request gets an id. Each log line the request writes carries that id and
+the client IP, and every failed response carries it as `requestId`. A failed
+provider sign-in carries it in the redirect, beside `?error=`.
+
 Set `requestIdHeader` to your host's request id header, like `cf-ray` on
-Cloudflare, so an unexpected error's `requestId` matches a log line.
+Cloudflare, to use the host's id. Without it each request gets a random one.
+
+The default logger writes one JSON object per line:
+
+```json
+{"level":"info","timestamp":1797379200,"message":"signupStarted","requestId":"k3t7wq2m9xhd5s8rbn4vc6yzaeuf3gj2","clientIpAddress":"203.0.113.7","signupSessionId":"0193c2f1-7a44-7c1e-9d0b-5e2f8a6b4c10","emailAddress":"ada@example.com"}
+```
+
+`logLevel` picks which lines are written:
+
+| level | adds |
+| --- | --- |
+| `error` | `requestError`: something threw. The line has the `action` and the error; the response has neither. |
+| `warn` | The default. Refused origins, used-up rate limits and bad provider state. |
+| `info` | One event per step of a flow, and one line per email or SMS sent. |
+| `debug` | `actionSuccessResult` or `actionErrorResult` for every request. |
+
+The events, by flow:
+
+| flow | events |
+| --- | --- |
+| Sign up | `signupStarted`, `signupEmailAddressVerified`, `signupEmailAddressVerificationFailed`, `signupCompletedWithoutPasskeyRegistration` |
+| Sign in with a code | `emailCodeSigninStarted`, `emailCodeSigninEmailCodeVerificationFailed`, `emailCodeSigninCompleted` |
+| Identity check | `identityVerificationEmailCodeIssued`, `identityVerificationEmailCodeVerificationFailed`, `identityVerificationEmailCodeVerificationCompleted` |
+| Email change | `emailAddressUpdateStarted`, `emailAddressUpdateNewEmailAddressVerificationFailed`, `emailAddressUpdateCompleted` |
+| Session revocation | `sessionRevocationStarted`, `sessionRevocationCompleted` |
+| Account deletion | `accountDeletionStarted`, `accountDeletionCompleted`, `userDeleted` |
+| Sign out | `signedOut` |
+| Guests | `guestSigninCompleted`, `guestConverted`, `guestMerged` |
+| Providers | `providerSigninCompleted`, `providerConnected`, `providerCallbackFailed` |
+| Messages | `requestEmail`, `requestSms` |
+
+Phone flows use the same names with `phoneCode`, `PhoneCode`, `PhoneNumber` and
+`phoneNumberUpdate` in place of the email words.
+
+An event names who it is about: `userId`, `authSessionId`, the flow's own id
+such as `signupSessionId`, and the email address or phone number. No line
+holds a code, a token or a secret. Addresses are personal data, so they are
+only written from `info` down.
+
+Pass `logger` to send the lines somewhere else. It gets the level, the
+message and the rest of the line as an object.

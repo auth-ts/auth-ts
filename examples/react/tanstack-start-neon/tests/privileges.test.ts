@@ -11,7 +11,7 @@ import * as schema from "../src/db/schema"
 const client = new PGlite()
 
 /** RLS with no policy denies everything. */
-const SERVER_ONLY = ["verifications", "rateLimits", "identitySecrets"]
+const SERVER_ONLY = ["verifications", "rateLimits"]
 
 /** Denial needs a row to deny. */
 const seedRow: Record<string, string> = {
@@ -19,16 +19,30 @@ const seedRow: Record<string, string> = {
                values ('k', 4, now())`,
   verifications: `insert into "verifications"
                     ("verifyingAction", "emailAddress", "emailCodeHash", "emailCodeSalt")
-                  values ('signup', 'a@example.test', 'x', 'y')`,
-  identitySecrets: `insert into "users" ("id") values (uuidv7());
-    insert into "identities" ("id", "userId", "provider", "providerUserId")
-      select uuidv7(), "id", 'github', 'p1' from "users" limit 1;
-    insert into "identitySecrets" ("identityId", "accessToken")
-      select "id", 'provider-access-token' from "identities" limit 1`
+                  values ('signup', 'a@example.test', 'x', 'y')`
 }
 
 /** No column here is a secret. */
-const READABLE = ["users", "sessions", "identities"]
+const READABLE = ["users", "sessions"]
+
+/** Every identities column but the tokens. */
+const IDENTITY_COLUMNS = [
+  "id",
+  "userId",
+  "provider",
+  "providerUserId",
+  "label",
+  "scope",
+  "createdAt",
+  "updatedAt"
+]
+
+const TOKEN_COLUMNS = [
+  "accessToken",
+  "accessTokenExpiresAt",
+  "refreshToken",
+  "refreshTokenExpiresAt"
+]
 
 /** Exact: new columns are granted by default. */
 const WRITABLE: Record<string, string[]> = {
@@ -55,7 +69,7 @@ beforeAll(async () => {
   await client.exec(sql("triggers.sql"))
 
   // A grant is unreachable without a policy
-  for (const table of READABLE) {
+  for (const table of [...READABLE, "identities"]) {
     await client.exec(
       `create policy "read" on "${table}" for select to authenticated using (true)`
     )
@@ -69,6 +83,66 @@ describe("privileges.sql", () => {
       await expect(
         client.exec(`select * from "${table}"`)
       ).resolves.toBeDefined()
+    } finally {
+      await client.exec("reset role")
+    }
+  })
+
+  it("lets identities be read in exactly the columns it grants", async () => {
+    const granted = await client.query<{ column_name: string }>(
+      `select column_name from information_schema.column_privileges
+       where grantee = 'authenticated' and privilege_type = 'SELECT'
+         and table_name = 'identities'`
+    )
+    const columns = await client.query<{ column_name: string }>(
+      `select column_name from information_schema.columns
+       where table_name = 'identities'`
+    )
+
+    expect(granted.rows.map((row) => row.column_name).sort()).toEqual(
+      [...IDENTITY_COLUMNS].sort()
+    )
+    expect(columns.rows.map((row) => row.column_name).sort()).toEqual(
+      [...IDENTITY_COLUMNS, ...TOKEN_COLUMNS].sort()
+    )
+  })
+
+  it("keeps provider tokens from the Data API role", async () => {
+    await client.exec(`
+      insert into "users" ("id") values (uuidv7());
+      insert into "identities"
+        ("userId", "provider", "providerUserId", "accessToken", "refreshToken")
+      select "id", 'github', 'p1', 'encrypted-access', 'encrypted-refresh'
+        from "users" limit 1`)
+
+    await client.exec("set role authenticated")
+    try {
+      const visible = await client.query(
+        `select ${IDENTITY_COLUMNS.map((column) => `"${column}"`).join(", ")}
+           from "identities"`
+      )
+      expect(visible.rows).toHaveLength(1)
+      expect(JSON.stringify(visible.rows)).not.toContain("encrypted-")
+
+      await expect(client.exec(`select * from "identities"`)).rejects.toThrow(
+        /permission denied/
+      )
+      for (const column of TOKEN_COLUMNS) {
+        await expect(
+          client.exec(`select "${column}" from "identities"`),
+          column
+        ).rejects.toThrow(/permission denied/)
+        await expect(
+          client.exec(
+            `select "id" from "identities" where "${column}" is not null`
+          ),
+          column
+        ).rejects.toThrow(/permission denied/)
+        await expect(
+          client.exec(`delete from "identities" returning "${column}"`),
+          column
+        ).rejects.toThrow(/permission denied/)
+      }
     } finally {
       await client.exec("reset role")
     }

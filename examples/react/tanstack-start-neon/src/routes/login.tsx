@@ -27,8 +27,14 @@ export const Route = createFileRoute("/login")({
     ]
   }),
   component: LoginPage,
-  validateSearch: (search: Record<string, unknown>): { error?: string } =>
-    typeof search.error === "string" ? { error: search.error } : {}
+  validateSearch: (
+    search: Record<string, unknown>
+  ): { error?: string; requestId?: string } => ({
+    ...(typeof search.error === "string" ? { error: search.error } : {}),
+    ...(typeof search.requestId === "string"
+      ? { requestId: search.requestId }
+      : {})
+  })
 })
 
 /** Messages for `?error=` codes. */
@@ -50,10 +56,14 @@ function LoginPage() {
   const [emailAddress, setEmailAddress] = useState("")
   const [code, setCode] = useState("")
   const [stage, setStage] = useState<"email" | "code">("email")
-  const { error } = Route.useSearch()
+  const { error, requestId } = Route.useSearch()
   const [notice, setNotice] = useState<Notice | null>(
     error
-      ? { text: signInFailures[error] ?? "That sign-in failed.", tone: "error" }
+      ? {
+          text: signInFailures[error] ?? "That sign-in failed.",
+          tone: "error",
+          ...(requestId ? { requestId } : {})
+        }
       : null
   )
   const [cooldown, startCooldown] = useCountdown()

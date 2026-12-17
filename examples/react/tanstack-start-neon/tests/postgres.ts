@@ -6,7 +6,6 @@ import {
 import { drizzle } from "drizzle-orm/pglite"
 import {
   identities,
-  identitySecrets,
   rateLimits,
   sessions,
   users,
@@ -28,8 +27,7 @@ const statements = await generateMigration(
     sessions,
     verifications,
     rateLimits,
-    identities,
-    identitySecrets
+    identities
   })
 )
 for (const statement of statements) await client.exec(statement)

@@ -44,15 +44,14 @@ Without the policies below, any signed-in user could read every account and
 every flow in progress.
 </Callout>
 
-Row-level security is already on for all six tables if you used the
+Row-level security is already on for all five tables if you used the
 [schema](/docs/database). A table with no policy is closed to everyone but its
 owner, and your server connects as the owner.
 
-Three tables get no policy, ever:
+Two tables get no policy, ever:
 
 - `verifications` holds flows in progress: addresses, token and code hashes
 - `rateLimits` holds addresses and IPs
-- `identitySecrets` holds provider tokens
 
 Three get ownership policies, because an account page reads them:
 
@@ -72,16 +71,28 @@ create policy "disconnect identities" on "identities" for delete to authenticate
   using ((select auth.user_id()::uuid) = "userId");
 ```
 
-Nothing in these three tables can sign anyone in. `sessions.secretHash` is a
-hash; the session token itself is never stored.
+`sessions.secretHash` is a hash; the session token itself is never stored.
 
 Don't `force` row-level security on the auth tables. The server must still read
 every row.
 
+### Hide the provider tokens
+
+Policies pick rows, not columns. `identities` holds each provider's tokens,
+encrypted, and no user needs them: the server hands out a live access token
+through `getProviderToken`. Grant every column but those four:
+
+```sql
+revoke select on "identities" from authenticated;
+grant select ("id", "userId", "provider", "providerUserId", "label", "scope", "createdAt", "updatedAt") on "identities" to authenticated;
+```
+
+A query must now name its columns. `select *` on `identities` is refused.
+
 ### Limit which user columns can change
 
-Policies pick rows, not columns. Without this, a user could set their own
-`type` to `admin` or change `emailAddress`:
+Without this, a user could set their own `type` to `admin` or change
+`emailAddress`:
 
 ```sql
 revoke update on table "users" from authenticated;
@@ -92,7 +103,12 @@ grant update ("name", "image", "updatedAt") on table "users" to authenticated;
 
 ```sql
 set local role authenticated;
-select count(*) from "identitySecrets"; -- must be 0
+select count(*) from "verifications"; -- must be 0
+```
+
+```sql
+set local role authenticated;
+select "accessToken" from "identities"; -- must fail: permission denied
 ```
 
 ## Claims in policies
