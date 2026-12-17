@@ -43,13 +43,12 @@ const verify = async (server: TestServer, code: string) => {
 const argon2idInput = (
   code: string,
   nonce: Uint8Array,
-  memory = 16384,
-  passes = 3
+  memory = 16384
 ): Argon2idInput => ({
   message: new TextEncoder().encode(code),
   nonce,
   memory,
-  passes,
+  passes: 3,
   parallelism: 1,
   tagLength: 32
 })
@@ -80,15 +79,13 @@ describe("a code under the hash setting", () => {
   it("is hashed by a supplied Argon2id function, at the configured parameters", async () => {
     const argon2id = vi.fn(standInArgon2id)
     const server = await createTestServer({
-      hash: { algorithm: "argon2id", memory: 32768, passes: 4, argon2id }
+      hash: { algorithm: "argon2id", memory: 32768, argon2id }
     })
     const { code, hash, salt } = await sendCode(server)
 
-    expect(hash).toBe(
-      toHex(standInArgon2id(argon2idInput(code, salt, 32768, 4)))
-    )
+    expect(hash).toBe(toHex(standInArgon2id(argon2idInput(code, salt, 32768))))
     expect(argon2id.mock.calls.at(-1)).toEqual([
-      argon2idInput(code, salt, 32768, 4)
+      argon2idInput(code, salt, 32768)
     ])
     expect(await verify(server, "22222222")).toEqual([401, "incorrectCode"])
     expect((await verify(server, code))[0]).toBe(200)

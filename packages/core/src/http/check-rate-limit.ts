@@ -1,11 +1,12 @@
 import { RATE_LIMIT_NAMES } from "../core/auth-config"
 import type { AuthInternals } from "../core/auth-internals"
-import type { RateLimitBucket, RateLimitName } from "../core/auth-options"
+import type { RateLimitBucket } from "../core/auth-options"
 import { insertRow } from "../lib/insert-row"
 import { parseDuration } from "../lib/parse-duration"
 import { selectOne } from "../lib/select-one"
 import { sweepExpired } from "../lib/sweep-expired"
 import { AuthApiError } from "./auth-api-error"
+import type { MemoryRateLimitName } from "./memory-rate-limit"
 
 const TRIES = 10
 
@@ -87,10 +88,12 @@ async function consumeRow(
 /** Takes one token, or throws `rateLimited`. */
 export async function checkRateLimit(
   internals: AuthInternals,
-  name: RateLimitName,
+  name: MemoryRateLimitName,
   key: string
 ) {
-  const { customStorage, storage, [name]: bucket } = internals.config.rateLimit
+  const { customStorage, storage } = internals.config.rateLimit
+  const bucket =
+    internals.config.rateLimit[name === "addressGuesses" ? "guesses" : name]
   const { allowed, retryAfter } = customStorage
     ? await customStorage.consume(key, {
         capacity: bucket.capacity,
@@ -98,7 +101,7 @@ export async function checkRateLimit(
       })
     : storage === "database"
       ? await consumeRow(internals, key, bucket)
-      : internals.rateLimits[name].consume(key)
+      : internals.rateLimits.consume(name, key)
   if (allowed) return
 
   internals.log[name === "requests" ? "debug" : "warn"]("rate limit exceeded", {

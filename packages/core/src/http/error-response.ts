@@ -56,6 +56,20 @@ export const ERROR_STATUS = {
   passkeyNotFound: 404,
   /** The passkey belongs to another user. */
   userMismatch: 403,
+  /** The flow was started from another session. */
+  sessionMismatch: 403,
+  /** The email update already has an address. */
+  newEmailAddressAlreadySet: 409,
+  /** The email update has no address yet. */
+  newEmailAddressNotSet: 409,
+  /** The phone update already has a number. */
+  newPhoneNumberAlreadySet: 409,
+  /** The phone update has no number yet. */
+  newPhoneNumberNotSet: 409,
+  /** The identity check has no emailed code. */
+  emailCodeNotIssued: 409,
+  /** The identity check has no texted code. */
+  phoneCodeNotIssued: 409,
   /** Authenticator data that fails a WebAuthn check. */
   invalidWebauthnAuthenticatorData: 400,
   /** Client data that is not valid JSON. */

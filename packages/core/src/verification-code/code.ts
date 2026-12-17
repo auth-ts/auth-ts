@@ -50,7 +50,7 @@ export async function verifyCode(
   guessKey: string,
   failed: string,
   tags: Record<string, unknown>,
-  limit: "guesses" | "resetGuesses" = "guesses"
+  limit: "guesses" | "addressGuesses" | "resetGuesses" = "guesses"
 ) {
   const hash = flow.emailCodeHash ?? flow.phoneCodeHash
   const salt = flow.emailCodeSalt ?? flow.phoneCodeSalt

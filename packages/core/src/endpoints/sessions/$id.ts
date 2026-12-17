@@ -36,7 +36,7 @@ export const revokeSessionDocs: EndpointDocs<RevokeSessionInput, "id"> = {
     204: { description: "Revoked.", setsCookie: "cleared" },
     401: {
       description:
-        "`invalidCode`: no live revocation for this session; `unauthenticated` when not signed in.",
+        "`invalidCode`: no live revocation; `unauthenticated` when not signed in.",
       schema: "AuthError"
     },
     403: "VerificationRequired",

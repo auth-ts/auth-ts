@@ -281,7 +281,7 @@ export const verifyPasswordReset = defineEndpoint({
 export const setPasswordResetNewPasswordDocs: EndpointDocs<SetPasswordResetNewPasswordInput> =
   {
     description:
-      "Sets the account's password and signs in. A refused password leaves the reset open. Other sessions stay signed in. The account's other resets end.",
+      "Sets the account's password and signs in. A refused password leaves the reset open. Attempts are limited per account, together with password sign-in. Other sessions stay signed in. The account's other resets end.",
     tag: "Sign in",
     auth: "none",
     body: {
@@ -311,7 +311,8 @@ export const setPasswordResetNewPasswordDocs: EndpointDocs<SetPasswordResetNewPa
       409: {
         description: "`conflict`: the account is gone.",
         schema: "AuthError"
-      }
+      },
+      429: "RateLimited"
     }
   }
 
@@ -343,6 +344,7 @@ export const setPasswordResetNewPassword = defineEndpoint({
       ? await selectOne(internals, "users", { id: { eq: flow.userId } })
       : null
     if (!user) throw new AuthApiError("conflict")
+    await checkRateLimit(internals, "passwords", `password:${user.id}`)
     const password = await hashUserPassword(
       internals,
       await verifyNewUserPassword(internals, input.newPassword)

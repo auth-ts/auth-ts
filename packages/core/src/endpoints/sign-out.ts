@@ -1,12 +1,14 @@
 import { AuthApiError } from "../http/auth-api-error"
 import { defineEndpoint } from "../http/define-endpoint"
 import { readBody } from "../http/read-body"
+import { selectOne } from "../lib/select-one"
 import type { EndpointDocs } from "../openapi/endpoint-docs"
 import type { CallerInput } from "../session/authenticate"
 import { authenticate } from "../session/authenticate"
 import { deleteSessions } from "../session/delete-sessions"
 import { presentedSessions } from "../session/presented-sessions"
 import { clearedRefreshCookies } from "../session/session-cookies"
+import { sessionAge } from "../session/session-token"
 
 /**
  * How far a sign-out reaches, for each user it applies to.
@@ -55,7 +57,12 @@ export const signOutDocs: EndpointDocs<SignOutInput> = {
   },
   responses: {
     204: { description: "Signed out.", setsCookie: "cleared" },
-    401: "Unauthenticated",
+    401: {
+      description:
+        "`unauthenticated`: not signed in, or the session is revoked or expired. Its cookie is cleared.",
+      setsCookie: "cleared",
+      schema: "AuthError"
+    },
     404: "NotFound"
   }
 }
@@ -90,6 +97,20 @@ export const signOut = defineEndpoint({
   run: async (internals, input: SignOutInput) => {
     const headers = input.headers ?? new Headers()
     const caller = await authenticate(internals, input)
+    const live = await selectOne(internals, "sessions", {
+      id: { eq: caller.sessionId },
+      ...sessionAge(internals).live
+    })
+    if (!live) {
+      throw new AuthApiError("unauthenticated", {
+        headers: cookieHeaders(
+          clearedRefreshCookies(internals, {
+            headers,
+            userIds: [caller.userId]
+          })
+        )
+      })
+    }
 
     const scope = input.scope ?? "local"
 
@@ -148,14 +169,22 @@ export const signOut = defineEndpoint({
 
     // One cookie per user, so signing one out clears exactly its own and the
     // rest keep theirs. The hint moves to whoever is left, or retires.
-    const responseHeaders = new Headers()
-    for (const cookie of clearedRefreshCookies(internals, {
-      headers,
-      ...(input.userId === undefined ? {} : { userIds: [input.userId] })
-    })) {
-      responseHeaders.append("set-cookie", cookie)
+    return {
+      data: undefined,
+      status: 204,
+      headers: cookieHeaders(
+        clearedRefreshCookies(internals, {
+          headers,
+          ...(input.userId === undefined ? {} : { userIds: [input.userId] })
+        })
+      )
     }
-
-    return { data: undefined, status: 204, headers: responseHeaders }
   }
 })
+
+function cookieHeaders(cookies: string[]) {
+  const headers = new Headers()
+  for (const cookie of cookies) headers.append("set-cookie", cookie)
+
+  return headers
+}

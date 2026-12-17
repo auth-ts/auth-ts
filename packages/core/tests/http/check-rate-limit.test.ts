@@ -28,7 +28,7 @@ const consume = (internals: AuthInternals, key = KEY) =>
 
 describe.each(STORAGES)("checkRateLimit, %s storage", (storage) => {
   beforeEach(() => {
-    vi.useFakeTimers()
+    vi.useFakeTimers({ now: new Date("2026-01-01T12:00:00.000Z") })
   })
   afterEach(() => {
     vi.useRealTimers()
@@ -248,6 +248,70 @@ describe("checkRateLimit, memory storage", () => {
       await consume(internals, other(index))
     }
     expect(await consume(internals)).toBeNull()
+  })
+
+  it("holds code guesses per user and per address in separate 1,000-key maps", async () => {
+    const { internals } = await createTestInternals({
+      rateLimit: { guesses: { capacity: 1, refill: "1h" } }
+    })
+    const guess = (name: "guesses" | "addressGuesses", key: string) =>
+      checkRateLimit(internals, name, key).then(
+        () => true,
+        () => false
+      )
+
+    expect(await guess("guesses", "guess:user_1")).toBe(true)
+    expect(await guess("addressGuesses", "guess:ada@example.com")).toBe(true)
+    for (let index = 0; index < 999; index++) {
+      await guess("addressGuesses", `guess:${index}@example.com`)
+    }
+    expect(await guess("guesses", "guess:user_1")).toBe(false)
+    expect(await guess("addressGuesses", "guess:ada@example.com")).toBe(false)
+
+    await guess("addressGuesses", "guess:999@example.com")
+    await guess("addressGuesses", "guess:1000@example.com")
+    expect(await guess("guesses", "guess:user_1")).toBe(false)
+    expect(await guess("addressGuesses", "guess:0@example.com")).toBe(true)
+
+    for (let index = 0; index < 1000; index++) {
+      await guess("guesses", `guess:user_${index + 2}`)
+    }
+    expect(await guess("guesses", "guess:user_1")).toBe(true)
+    expect(await guess("addressGuesses", "guess:1000@example.com")).toBe(false)
+  })
+
+  it("counts one key apart in the two guess maps", async () => {
+    const { internals } = await createTestInternals({
+      rateLimit: { guesses: { capacity: 1, refill: "1h" } }
+    })
+    const guess = (name: "guesses" | "addressGuesses") =>
+      checkRateLimit(internals, name, "guess:same").then(
+        () => true,
+        () => false
+      )
+
+    expect(await guess("guesses")).toBe(true)
+    expect(await guess("guesses")).toBe(false)
+    expect(await guess("addressGuesses")).toBe(true)
+    expect(await guess("addressGuesses")).toBe(false)
+  })
+
+  it("keeps both kinds of guess in one database bucket per key", async () => {
+    const { internals, db } = await createTestInternals({
+      rateLimit: { storage: "database", guesses: { capacity: 2, refill: "1h" } }
+    })
+    const guess = (name: "guesses" | "addressGuesses") =>
+      checkRateLimit(internals, name, "guess:same").then(
+        () => true,
+        () => false
+      )
+
+    expect(await guess("guesses")).toBe(true)
+    expect(await guess("addressGuesses")).toBe(true)
+    expect(await guess("guesses")).toBe(false)
+    expect((await selectRows(db, "rateLimits")).map(({ key }) => key)).toEqual([
+      "guess:same"
+    ])
   })
 
   it("holds 10,000 keys for the per-request limit", async () => {

@@ -107,7 +107,7 @@ const deletionToken = {
 
 const invalidToken = (noun: string) =>
   ({
-    description: `\`invalidCode\`: no live ${noun} for this session; \`unauthenticated\` when not signed in.`,
+    description: `\`invalidCode\`: no live ${noun}; \`unauthenticated\` when not signed in.`,
     schema: "AuthError"
   }) as const
 

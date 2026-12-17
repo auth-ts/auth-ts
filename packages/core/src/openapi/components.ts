@@ -153,7 +153,7 @@ export const componentResponses: Record<
   } as ReturnType<typeof failure>,
   Forbidden: failure("The origin is not one this server serves."),
   VerificationRequired: failure(
-    "The action needs identity confirmed first, or the origin is not one this server serves. `code` says which."
+    "The action needs identity confirmed first (`verificationRequired`), was started from another session (`sessionMismatch`), or the origin is not one this server serves. `code` says which."
   ),
   Conflict: failure(
     "That provider identity is already linked to a different user."

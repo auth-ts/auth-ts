@@ -70,6 +70,8 @@ const email = {
   field: "newEmailAddress",
   purpose: "emailChange",
   taken: "emailTaken",
+  alreadySet: "newEmailAddressAlreadySet",
+  notSet: "newEmailAddressNotSet",
   noun: "email address",
   unset: { emailAddress: { eq: null } },
   noCode: { emailCodeHash: null, emailCodeSalt: null },
@@ -103,6 +105,8 @@ const phone = {
   field: "newPhoneNumber",
   purpose: "phoneChange",
   taken: "phoneNumberTaken",
+  alreadySet: "newPhoneNumberAlreadySet",
+  notSet: "newPhoneNumberNotSet",
   noun: "phone number",
   unset: { phoneNumber: { eq: null } },
   noCode: { phoneCodeHash: null, phoneCodeSalt: null },
@@ -158,7 +162,7 @@ async function setNewIdentifier(
     input,
     spec.verifyingAction
   )
-  if (flow[spec.kind]) throw new AuthApiError("conflict")
+  if (flow[spec.kind]) throw new AuthApiError(spec.alreadySet)
   const identifier = await availableIdentifier(internals, spec, value)
   await checkRateLimit(internals, "sends", `send:${identifier.value}`)
 
@@ -191,7 +195,7 @@ async function sendUpdateCode(
     spec.verifyingAction
   )
   const value = flow[spec.kind]
-  if (!value) throw new AuthApiError("conflict")
+  if (!value) throw new AuthApiError(spec.notSet)
   await checkRateLimit(internals, "sends", `send:${value}`)
 
   const { code, stored } = await generateCode(internals, spec.kind)
@@ -225,7 +229,7 @@ async function verifyUpdate(
   )
   const code = requireCode(input.code)
   const value = flow[spec.kind]
-  if (!value) throw new AuthApiError("conflict")
+  if (!value) throw new AuthApiError(spec.notSet)
   const name = flowName(spec.verifyingAction)
   const tags = {
     authSessionId: caller.sessionId,
@@ -239,11 +243,12 @@ async function verifyUpdate(
     code,
     `guess:${value}`,
     spec.failed,
-    tags
+    tags,
+    "addressGuesses"
   )
 
-  await claimAction(internals, flow.id, checkedCode)
   await availableIdentifier(internals, spec, value)
+  await claimAction(internals, flow.id, checkedCode)
   const invalidateCodes = async () => {
     await internals.db.update({
       table: "verifications",
@@ -308,7 +313,7 @@ const tokenProperty = (spec: UpdateSpec) => ({
 const refused = {
   401: {
     description:
-      "`invalidCode`: no live update for this session; `unauthenticated` when not signed in.",
+      "`invalidCode`: no live update; `unauthenticated` when not signed in.",
     schema: "AuthError"
   },
   403: "VerificationRequired"
@@ -369,7 +374,7 @@ function setDocs(spec: UpdateSpec): AnyEndpointDocs {
       400: "InvalidField",
       ...refused,
       409: {
-        description: `\`${spec.taken}\` when the ${spec.noun} belongs to an account; \`conflict\` when one is already set.`,
+        description: `\`${spec.taken}\` when the ${spec.noun} belongs to an account; \`${spec.alreadySet}\` when one is already set; \`conflict\` when another request set it meanwhile.`,
         schema: "AuthError"
       },
       429: "RateLimited"
@@ -387,7 +392,7 @@ function sendCodeDocs(spec: UpdateSpec): AnyEndpointDocs {
       204: { description: "Accepted for delivery." },
       ...refused,
       409: {
-        description: `\`conflict\`: no new ${spec.noun} is set.`,
+        description: `\`${spec.notSet}\`: no new ${spec.noun} is set.`,
         schema: "AuthError"
       },
       429: "RateLimited"
@@ -425,7 +430,7 @@ function verifyDocs(spec: UpdateSpec): AnyEndpointDocs {
       },
       403: "VerificationRequired",
       409: {
-        description: `\`${spec.taken}\` when the ${spec.noun} now belongs to an account; \`conflict\` when none is set.`,
+        description: `\`${spec.taken}\` when the ${spec.noun} now belongs to an account, which leaves the update open; \`${spec.notSet}\` when none is set.`,
         schema: "AuthError"
       },
       429: "RateLimited"

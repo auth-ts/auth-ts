@@ -159,6 +159,114 @@ const seedExpired = async (server: Server) => {
 const keys = (server: Server) =>
   server.db.rows("rateLimits").map((row) => row.key)
 
+describe("the daily clear of the memory limits", () => {
+  const limits = {
+    sends: { capacity: 1, refill: "48h" },
+    guesses: { capacity: 1, refill: "48h" },
+    requests: { capacity: 1, refill: "48h" }
+  } as const
+  const probes = (server: Server) => {
+    const send = () => server.auth.handler(sendTo("ada@example.com"))
+    const guess = () =>
+      server.auth.handler(
+        request("POST", "/api/auth/sign-in/code", {
+          body: { code: "WRONG234" }
+        })
+      )
+    const visit = () =>
+      server.auth.handler(
+        request("GET", "/api/auth/openapi.json", {
+          headers: { "cf-connecting-ip": "203.0.113.7" }
+        })
+      )
+
+    return async () => [
+      (await send()).status,
+      (await guess()).status,
+      (await visit()).status
+    ]
+  }
+  const at = (time: string) => vi.setSystemTime(new Date(time))
+
+  it("clears every limit but requests on the first use after the UTC date changes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    try {
+      at("2026-03-04T23:55:00.000Z")
+      const server = await createTestServer({
+        openapi: true,
+        rateLimit: limits
+      })
+      const statuses = probes(server)
+
+      expect(await statuses()).toEqual([200, 401, 200])
+      expect(await statuses()).toEqual([429, 429, 429])
+
+      at("2026-03-04T23:59:59.999Z")
+      expect(await statuses()).toEqual([429, 429, 429])
+
+      at("2026-03-05T00:00:00.000Z")
+      expect(await statuses()).toEqual([200, 401, 429])
+      expect(await statuses()).toEqual([429, 429, 429])
+
+      at("2026-03-05T00:04:00.000Z")
+      expect(await statuses()).toEqual([429, 429, 429])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("leaves the limits alone across midnight with cleanup manual", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    try {
+      at("2026-03-04T23:59:50.000Z")
+      const server = await createTestServer({
+        cleanup: "manual",
+        openapi: true,
+        rateLimit: limits
+      })
+      const statuses = probes(server)
+      expect(await statuses()).toEqual([200, 401, 200])
+
+      at("2026-03-05T00:00:10.000Z")
+      expect(await statuses()).toEqual([429, 429, 429])
+
+      await server.auth.cleanup()
+      expect(await statuses()).toEqual([200, 401, 429])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe("the two code guess limits", () => {
+  it("does not spend a new address's guesses on a user whose id reads the same", async () => {
+    const server = await createTestServer({
+      generateId: (table) =>
+        table === "users" ? "grace@example.com" : crypto.randomUUID(),
+      rateLimit: { guesses: { capacity: 1, refill: "1h" } }
+    })
+    await signInTo(server, "ada@example.com")
+    expect(server.db.users()[0]?.id).toBe("grace@example.com")
+    const guess = async (emailAddress: string) => {
+      await server.auth.handler(sendTo(emailAddress))
+      return server.auth.handler(
+        request("POST", "/api/auth/sign-in/code", {
+          body: { code: "WRONG234" }
+        })
+      )
+    }
+
+    expect((await guess("ada@example.com")).status).toBe(401)
+    expect((await guess("ada@example.com")).status).toBe(429)
+    const fresh = await guess("grace@example.com")
+    expect(fresh.status).toBe(401)
+    expect(((await fresh.json()) as { code: string }).code).toBe(
+      "incorrectCode"
+    )
+    expect((await guess("grace@example.com")).status).toBe(429)
+  })
+})
+
 describe("manual cleanup", () => {
   it("deletes nothing expired during requests", async () => {
     const server = await createTestServer({

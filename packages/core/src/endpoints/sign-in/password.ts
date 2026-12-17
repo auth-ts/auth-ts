@@ -1,4 +1,5 @@
 import { AuthApiError } from "../../http/auth-api-error"
+import { checkRateLimit } from "../../http/check-rate-limit"
 import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
 import { validateAdditionalFields } from "../../http/validate-additional-fields"
@@ -143,7 +144,7 @@ export const signInWithPassword = defineEndpoint({
 /** OpenAPI metadata for `POST /sign-in/set-password`. */
 export const setSignupPasswordDocs: EndpointDocs<SetSignupPasswordInput> = {
   description:
-    "Creates the account for an address /sign-in/code verified, and signs in. A refused password leaves the sign-up open.",
+    "Creates the account for an address /sign-in/code verified, and signs in. A refused password leaves the sign-up open. Attempts are limited per address.",
   tag: "Sign in",
   auth: "none",
   additionalFields: "nested",
@@ -177,9 +178,10 @@ export const setSignupPasswordDocs: EndpointDocs<SetSignupPasswordInput> = {
     },
     409: {
       description:
-        "`emailTaken`: an account was created for the address after this sign-up started.",
+        "`emailTaken`: an account was created for the address after this sign-up started; `conflict`: another request finished or cancelled this sign-up, or took the address, at the same moment.",
       schema: "AuthError"
-    }
+    },
+    429: "RateLimited"
   }
 }
 
@@ -215,6 +217,7 @@ export const setSignupPassword = defineEndpoint({
     if (!flow.emailAddressVerified || !emailAddress) {
       throw new AuthApiError("emailAddressNotVerified")
     }
+    await checkRateLimit(internals, "passwords", `password:${emailAddress}`)
     const checked = await verifyNewUserPassword(internals, input.password)
     if (
       await selectOne(internals, "users", {
@@ -229,7 +232,7 @@ export const setSignupPassword = defineEndpoint({
       table: "verifications",
       where: { id: { eq: flow.id }, emailAddressVerified: { eq: true } }
     })
-    if (!claimed) throw new AuthApiError("invalidCode")
+    if (!claimed) throw new AuthApiError("conflict")
     const identity = {
       identifier: { kind: "emailAddress" as const, value: emailAddress },
       additionalFields
@@ -238,7 +241,7 @@ export const setSignupPassword = defineEndpoint({
       active?.user.type === "guest"
         ? await convertGuest(internals, active.user, identity)
         : await findOrCreateUser(internals, identity)
-    if (!signedUp.created) throw new AuthApiError("emailTaken")
+    if (!signedUp.created) throw new AuthApiError("conflict")
     await insertUserPassword(internals, signedUp.user.id, password)
 
     const issued = await issueSession(internals, {

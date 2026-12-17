@@ -239,12 +239,11 @@ describe("construction failures", () => {
   it("rejects a hash setting that belongs to the other algorithm", () => {
     for (const hash of [
       { memory: 16384 },
-      { passes: 3 },
-      { algorithm: "scrypt", memory: 16384, passes: 3 } as const,
+      { algorithm: "scrypt", memory: 16384 } as const,
       { cost: 12, memory: 16384 }
     ]) {
       expect(() => createAuth({ ...baseOptions(), hash })).toThrow(
-        /hash\.memory and hash\.passes belong to argon2id/
+        /hash\.memory belongs to argon2id/
       )
     }
     for (const cost of [12, 14]) {
@@ -268,18 +267,22 @@ describe("construction failures", () => {
     }
   })
 
-  it("rejects argon2id passes below 3, above 10 or fractional", () => {
-    for (const passes of [2, 11, 3.5, Number.NaN, 0]) {
-      expect(() =>
-        createAuth({
-          ...baseOptions(),
-          hash: { algorithm: "argon2id", passes, argon2id: standInArgon2id }
-        })
-      ).toThrow(/hash\.passes must be an integer from 3 to 10/)
-    }
+  it("has no passes setting", () => {
+    const hash = {
+      algorithm: "argon2id",
+      // @ts-expect-error passes is not a setting
+      passes: 4,
+      argon2id: standInArgon2id
+    } satisfies AuthOptions["hash"]
+
+    expect(createAuth({ ...baseOptions(), hash }).config.hash).toEqual({
+      algorithm: "argon2id",
+      memory: 16384,
+      argon2id: standInArgon2id
+    })
   })
 
-  it("hashes with argon2id at 16 MiB and 3 passes by default, up to the bounds", () => {
+  it("hashes with argon2id at 16 MiB by default, up to the bounds", () => {
     const argon2id = standInArgon2id
 
     expect(
@@ -287,13 +290,13 @@ describe("construction failures", () => {
         ...baseOptions(),
         hash: { algorithm: "argon2id", argon2id }
       }).config.hash
-    ).toEqual({ algorithm: "argon2id", memory: 16384, passes: 3, argon2id })
+    ).toEqual({ algorithm: "argon2id", memory: 16384, argon2id })
     expect(
       createAuth({
         ...baseOptions(),
-        hash: { algorithm: "argon2id", memory: 1048576, passes: 10, argon2id }
+        hash: { algorithm: "argon2id", memory: 1048576, argon2id }
       }).config.hash
-    ).toEqual({ algorithm: "argon2id", memory: 1048576, passes: 10, argon2id })
+    ).toEqual({ algorithm: "argon2id", memory: 1048576, argon2id })
   })
 
   it("keeps hash.argon2id beside scrypt", () => {
@@ -359,7 +362,7 @@ describe("construction failures", () => {
       expect(
         createAuth({ ...baseOptions(), hash: { algorithm: "argon2id" } }).config
           .hash
-      ).toEqual({ algorithm: "argon2id", memory: 16384, passes: 3 })
+      ).toEqual({ algorithm: "argon2id", memory: 16384 })
     }
   )
 

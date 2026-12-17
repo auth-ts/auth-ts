@@ -291,7 +291,7 @@ export interface RateLimitOptions {
    */
   identitySends?: RateLimitBucket
   /**
-   * Password attempts per user, from anyone.
+   * Password attempts and sets, per user.
    * @default { capacity: 5, refill: "1m" }
    */
   passwords?: RateLimitBucket
@@ -348,11 +348,6 @@ export interface HashOptions {
    * @default 16384
    */
   memory?: number
-  /**
-   * argon2id: passes, 3 to 10.
-   * @default 3
-   */
-  passes?: number
   /**
    * Computes Argon2id where the runtime cannot.
    * @default `node:crypto`'s `argon2`
@@ -473,7 +468,7 @@ export interface AuthOptions<
    */
   logger?: Logger
   /**
-   * `"manual"` leaves expired rows to `auth.cleanup()`.
+   * `"manual"` leaves cleanup to `auth.cleanup()`.
    * @default "auto"
    */
   cleanup?: "auto" | "manual"

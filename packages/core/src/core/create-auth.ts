@@ -27,7 +27,7 @@ import { sessionAge } from "../session/session-token"
 import { isBearerTransport } from "../shared/session-transport"
 import { expiredFlows } from "../verification-code/flow"
 import type { AuthConfig } from "./auth-config"
-import { RATE_LIMIT_NAMES, resolveAuthConfig } from "./auth-config"
+import { resolveAuthConfig } from "./auth-config"
 import type { AdditionalFieldsSchema, AuthUser } from "./auth-database"
 import type { AuthInternals } from "./auth-internals"
 import { createAuthInternals, scopeToRequest } from "./auth-internals"
@@ -243,9 +243,7 @@ export function createAuth<
           })
         }
       } finally {
-        for (const name of RATE_LIMIT_NAMES) {
-          if (name !== "requests") internals.rateLimits[name].clear()
-        }
+        internals.rateLimits.clear()
       }
     }
   }

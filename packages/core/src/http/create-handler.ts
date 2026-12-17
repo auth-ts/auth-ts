@@ -1,6 +1,5 @@
 import type { AuthInternals } from "../core/auth-internals"
 import { scopeToRequest } from "../core/auth-internals"
-import { getIpAddress } from "../lib/ip-address"
 import {
   isBearerTransport,
   SESSION_TRANSPORT_HEADER
@@ -80,9 +79,13 @@ export async function handleRequest(
   )
 
   try {
-    const ipAddress = getIpAddress(request.headers, config.ipAddressHeader)
-    if (ipAddress) {
-      await checkRateLimit(scoped, "requests", `request:${ipAddress}`)
+    const clientIPAddress = request.headers.get(config.ipAddressHeader)
+    if (clientIPAddress) {
+      await checkRateLimit(
+        scoped,
+        "requests",
+        `request:${clientIPAddress.slice(0, 100)}`
+      )
     }
     if (request.method !== endpoint.method) {
       throw new AuthApiError("methodNotAllowed", {

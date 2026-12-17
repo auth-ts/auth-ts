@@ -163,9 +163,9 @@ function resolveHash(options: HashOptions = {}): AuthConfig["hash"] {
     throw new AuthConfigError("hash.argon2id must be a function.")
   }
   if (algorithm === "scrypt") {
-    if (options.memory !== undefined || options.passes !== undefined) {
+    if (options.memory !== undefined) {
       throw new AuthConfigError(
-        "hash.memory and hash.passes belong to argon2id. With scrypt, set hash.cost."
+        "hash.memory belongs to argon2id. With scrypt, set hash.cost."
       )
     }
     const cost = options.cost ?? 12
@@ -180,18 +180,14 @@ function resolveHash(options: HashOptions = {}): AuthConfig["hash"] {
   }
   if (options.cost !== undefined) {
     throw new AuthConfigError(
-      "hash.cost belongs to scrypt. With argon2id, set hash.memory and hash.passes."
+      "hash.cost belongs to scrypt. With argon2id, set hash.memory."
     )
   }
   const memory = options.memory ?? 16384
-  const passes = options.passes ?? 3
   if (!Number.isInteger(memory) || memory < 16384 || memory > 1048576) {
     throw new AuthConfigError(
       "hash.memory must be an integer from 16384 to 1048576, in KiB."
     )
-  }
-  if (!Number.isInteger(passes) || passes < 3 || passes > 10) {
-    throw new AuthConfigError("hash.passes must be an integer from 3 to 10.")
   }
   if (!argon2id && !hasBuiltinArgon2id()) {
     throw new AuthConfigError(
@@ -199,7 +195,7 @@ function resolveHash(options: HashOptions = {}): AuthConfig["hash"] {
     )
   }
 
-  return { algorithm, memory, passes, ...supplied }
+  return { algorithm, memory, ...supplied }
 }
 
 /** What a missing `AUTH_SECRET` is told. */

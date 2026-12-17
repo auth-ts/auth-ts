@@ -82,7 +82,9 @@ export async function requireVerifiedAction(
     readFlowToken(internals, input, ACTION_TOKEN_FIELDS[verifyingAction]),
     [verifyingAction]
   )
-  if (flow.sessionId !== caller.sessionId) throw new AuthApiError("invalidCode")
+  if (flow.sessionId !== caller.sessionId) {
+    throw new AuthApiError("sessionMismatch")
+  }
   if (!flow.identityVerified) throw new AuthApiError("verificationRequired")
 
   return { caller, user, flow }

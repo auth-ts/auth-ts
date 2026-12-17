@@ -212,7 +212,7 @@ export const deleteUserDocs: EndpointDocs<DeleteUserInput> = {
     204: { description: "Deleted.", setsCookie: "cleared" },
     401: {
       description:
-        "`invalidCode`: no live deletion for this session; `unauthenticated` when not signed in.",
+        "`invalidCode`: no live deletion; `unauthenticated` when not signed in.",
       schema: "AuthError"
     },
     403: "VerificationRequired"

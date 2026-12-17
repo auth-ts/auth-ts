@@ -108,7 +108,7 @@ describe("changing the email address", () => {
     const again = await setNew(server, token, "other@example.com")
 
     expect(again.status).toBe(409)
-    expect(await codeOf(again)).toBe("conflict")
+    expect(await codeOf(again)).toBe("newEmailAddressAlreadySet")
     expect(flows(server)[0]?.emailAddress).toBe(NEW)
     expect(server.sentCodes.at(-1)?.destination).toBe(NEW)
     expect((await step(server, token, "verify", { code })).status).toBe(200)
@@ -133,11 +133,11 @@ describe("changing the email address", () => {
 
     const resend = await step(server, token, "send-code")
     expect(resend.status).toBe(409)
-    expect(await codeOf(resend)).toBe("conflict")
+    expect(await codeOf(resend)).toBe("newEmailAddressNotSet")
 
     const verify = await step(server, token, "verify", { code: "AAAAAAAA" })
     expect(verify.status).toBe(409)
-    expect(await codeOf(verify)).toBe("conflict")
+    expect(await codeOf(verify)).toBe("newEmailAddressNotSet")
     expect(server.sentCodes).toHaveLength(sent)
   })
 
@@ -170,7 +170,6 @@ describe("changing the email address", () => {
     expect(await codeOf(taken)).toBe("emailTaken")
     expect(flows(server)[0]?.emailAddress).toBeNull()
 
-    // Claimed between the send and the verify: the re-check is what catches it.
     await setNew(server, token)
     const code = lastCode(server)
     await insertUser(server.db, { emailAddress: NEW })
@@ -178,7 +177,44 @@ describe("changing the email address", () => {
     expect(late.status).toBe(409)
     expect(await codeOf(late)).toBe("emailTaken")
     expect(server.db.users()[0]?.emailAddress).toBe(OLD)
+    expect(flows(server)).toHaveLength(1)
+    expect(readSetCookies(late).get(UPDATE_COOKIE)).toBeUndefined()
+  })
+
+  it("keeps the flow after emailTaken, so the same code works once the address is free", async () => {
+    const { server, token } = await verifiedUpdate()
+    await setNew(server, token)
+    const code = lastCode(server)
+    await insertUser(server.db, { emailAddress: NEW })
+    expect(await codeOf(await step(server, token, "verify", { code }))).toBe(
+      "emailTaken"
+    )
+
+    await server.db.delete({
+      table: "users",
+      where: { emailAddress: { eq: NEW } }
+    })
+    const retried = await step(server, token, "verify", { code })
+
+    expect(retried.status).toBe(200)
+    expect(server.db.users()[0]?.emailAddress).toBe(NEW)
     expect(flows(server)).toEqual([])
+  })
+
+  it("keeps the flow after emailTaken, so it can be cancelled", async () => {
+    const { server, token } = await verifiedUpdate()
+    await setNew(server, token)
+    const code = lastCode(server)
+    await insertUser(server.db, { emailAddress: NEW })
+    expect(await codeOf(await step(server, token, "verify", { code }))).toBe(
+      "emailTaken"
+    )
+
+    const cancelled = await step(server, token, "cancel")
+
+    expect(cancelled.status).toBe(204)
+    expect(flows(server)).toEqual([])
+    expect(server.db.users()[0]?.emailAddress).toBe(OLD)
   })
 
   it("answers emailTaken when another account wins the address mid-update", async () => {
@@ -298,8 +334,9 @@ describe("changing the email address", () => {
 
     const elsewhere = await setNew(server, other.token)
 
-    expect(elsewhere.status).toBe(401)
-    expect(await codeOf(elsewhere)).toBe("invalidCode")
+    expect(elsewhere.status).toBe(403)
+    expect(await codeOf(elsewhere)).toBe("sessionMismatch")
+    expect(flows(server)).toHaveLength(1)
     expect((await setNew(server, token)).status).toBe(204)
   })
 
@@ -349,9 +386,9 @@ describe("changing the email address", () => {
       Array.from({ length: 6 }, () => step(server, token, "verify", { code }))
     )
 
-    expect(responses.map((response) => response.status).sort()).toEqual([
-      200, 401, 401, 401, 401, 401
-    ])
+    const statuses = responses.map((response) => response.status).sort()
+    expect(statuses[0]).toBe(200)
+    for (const status of statuses.slice(1)) expect([401, 409]).toContain(status)
     expect(server.sentEmailChanges).toHaveLength(1)
     expect(flows(server)).toEqual([])
   })
@@ -444,8 +481,8 @@ describe("changing the email address", () => {
         body: { code: identityCode, identityVerificationSessionToken }
       })
     )
-    expect(staleIdentity.status).toBe(401)
-    expect(await codeOf(staleIdentity)).toBe("invalidCode")
+    expect(staleIdentity.status).toBe(409)
+    expect(await codeOf(staleIdentity)).toBe("emailCodeNotIssued")
 
     expect(
       flows(server).map((flow) => [
@@ -711,6 +748,14 @@ describe("changing the phone number", () => {
     expect(early.status).toBe(401)
     await startVerifiedAction(server, token, "/user/update-phone/start")
 
+    for (const unset of [
+      await call("send-code"),
+      await call("verify", { code: "AAAAAAAA" })
+    ]) {
+      expect(unset.status).toBe(409)
+      expect(await codeOf(unset)).toBe("newPhoneNumberNotSet")
+    }
+
     const taken = await call("set-new-phone-number", {
       newPhoneNumber: "+1 (555) 010-0199"
     })
@@ -737,7 +782,7 @@ describe("changing the phone number", () => {
       newPhoneNumber: "+15550100111"
     })
     expect(again.status).toBe(409)
-    expect(await codeOf(again)).toBe("conflict")
+    expect(await codeOf(again)).toBe("newPhoneNumberAlreadySet")
 
     const wrong = await call("verify", { code: "WRONG234" })
     expect(wrong.status).toBe(401)
@@ -755,6 +800,52 @@ describe("changing the phone number", () => {
       readSetCookies(done).get("__Host-auth-ts.phone-number-update")?.attributes
     ).toContain("Max-Age=0")
     expect(flows(server)).toEqual([])
+  })
+
+  it("keeps the flow after phoneNumberTaken, to retry or cancel", async () => {
+    const texts: { phoneNumber: string; code: string }[] = []
+    const server = await createTestServer({
+      sms: { sendCode: (context) => void texts.push(context) }
+    })
+    const { token } = await signInWithCode(server, OLD)
+    const call = (path: string, body?: Record<string, unknown>) =>
+      server.auth.handler(
+        request("POST", `/api/auth/user/update-phone/${path}`, { token, body })
+      )
+    await startVerifiedAction(server, token, "/user/update-phone/start")
+    await call("set-new-phone-number", { newPhoneNumber: "+15550100100" })
+    const { code } = required(texts.at(-1), "text")
+    await insertUser(server.db, { phoneNumber: "+15550100100" })
+
+    const taken = await call("verify", { code })
+    expect(taken.status).toBe(409)
+    expect(await codeOf(taken)).toBe("phoneNumberTaken")
+    expect(flows(server)).toHaveLength(1)
+
+    await server.db.delete({
+      table: "users",
+      where: { phoneNumber: { eq: "+15550100100" } }
+    })
+    await insertUser(server.db, { phoneNumber: "+15550100100" })
+    expect(await codeOf(await call("verify", { code }))).toBe(
+      "phoneNumberTaken"
+    )
+    expect((await call("cancel")).status).toBe(204)
+    expect(flows(server)).toEqual([])
+
+    await startVerifiedAction(server, token, "/user/update-phone/start")
+    await call("set-new-phone-number", { newPhoneNumber: "+15550100111" })
+    const next = required(texts.at(-1), "text").code
+    await insertUser(server.db, { phoneNumber: "+15550100111" })
+    expect(await codeOf(await call("verify", { code: next }))).toBe(
+      "phoneNumberTaken"
+    )
+    await server.db.delete({
+      table: "users",
+      where: { phoneNumber: { eq: "+15550100111" } }
+    })
+    expect((await call("verify", { code: next })).status).toBe(200)
+    expect(server.db.users()[0]?.phoneNumber).toBe("+15550100111")
   })
 
   it("stops texted codes for the old number, and tells it", async () => {

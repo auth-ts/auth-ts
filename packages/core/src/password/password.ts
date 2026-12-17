@@ -87,7 +87,7 @@ export async function hashUserPassword(
   const parameters =
     hash.algorithm === "scrypt"
       ? `scrypt$${hash.cost}`
-      : `argon2id$m=${hash.memory},t=${hash.passes},p=1`
+      : `argon2id$m=${hash.memory},t=3,p=1`
 
   return {
     passwordHash: `${parameters}$${toHex(await hashCode(hash, password, salt))}`,
@@ -96,7 +96,7 @@ export async function hashUserPassword(
 }
 
 const STORED_HASH =
-  /^(?:scrypt\$(?<cost>1[2-9]|20)|argon2id\$m=(?<memory>[1-9]\d{4,6}),t=(?<passes>[3-9]|10),p=1)\$(?<hash>[0-9a-f]{64})$/
+  /^(?:scrypt\$(?<cost>1[2-9]|20)|argon2id\$m=(?<memory>[1-9]\d{4,6}),t=3,p=1)\$(?<hash>[0-9a-f]{64})$/
 
 const passwordRow = (userId: string) => ({
   userId: { eq: userId },
@@ -176,7 +176,7 @@ export async function verifyUserPassword(
   const parameters: HashParameters | undefined = groups?.cost
     ? { algorithm: "scrypt", cost: Number(groups.cost) }
     : memory >= 16384 && memory <= 1048576
-      ? { algorithm: "argon2id", memory, passes: Number(groups?.passes) }
+      ? { algorithm: "argon2id", memory }
       : undefined
   if (
     !stored.passwordSalt ||
@@ -199,9 +199,7 @@ export async function verifyUserPassword(
   const weaker =
     parameters.algorithm === "scrypt"
       ? hash.algorithm !== "scrypt" || parameters.cost < hash.cost
-      : hash.algorithm !== "argon2id" ||
-        parameters.memory < hash.memory ||
-        parameters.passes < hash.passes
+      : hash.algorithm !== "argon2id" || parameters.memory < hash.memory
   if (correct && weaker) {
     try {
       await internals.db.update({

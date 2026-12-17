@@ -1,4 +1,5 @@
 import { AuthApiError } from "../../http/auth-api-error"
+import { checkRateLimit } from "../../http/check-rate-limit"
 import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
@@ -107,7 +108,7 @@ export const cancelPasswordUpdate = defineEndpoint({
 export const setPasswordUpdateNewPasswordDocs: EndpointDocs<SetPasswordUpdateNewPasswordInput> =
   {
     description:
-      "Sets the password, once the update's identity is verified. A refused password leaves the update open. Every session stays signed in. The account's password resets end.",
+      "Sets the password, once the update's identity is verified. A refused password leaves the update open. Attempts are limited per account, together with password sign-in. Every session stays signed in. The account's password resets end.",
     tag: "User",
     auth: "bearer",
     body: {
@@ -127,10 +128,11 @@ export const setPasswordUpdateNewPasswordDocs: EndpointDocs<SetPasswordUpdateNew
       },
       401: {
         description:
-          "`invalidCode`: no live update for this session; `unauthenticated` when not signed in.",
+          "`invalidCode`: no live update; `unauthenticated` when not signed in.",
         schema: "AuthError"
       },
-      403: "VerificationRequired"
+      403: "VerificationRequired",
+      429: "RateLimited"
     }
   }
 
@@ -153,6 +155,7 @@ export const setPasswordUpdateNewPassword = defineEndpoint({
       input,
       "password_update"
     )
+    await checkRateLimit(internals, "passwords", `password:${user.id}`)
     const password = await hashUserPassword(
       internals,
       await verifyNewUserPassword(internals, input.newPassword)

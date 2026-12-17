@@ -20,15 +20,25 @@ export function hexToBytes(hex: string) {
 /** One algorithm and its parameters. */
 export type HashParameters =
   | { algorithm: "scrypt"; cost: number }
-  | { algorithm: "argon2id"; memory: number; passes: number }
+  | { algorithm: "argon2id"; memory: number }
 
 const KNOWN_ANSWER =
   "5b83956135427d78c6e0bb6a9e1b4e6b051b031d7db2b5bac47a7b74aa727076"
 
 const checked = new WeakSet<object>()
 
-const cpus =
-  globalThis.navigator?.hardwareConcurrency ?? Number.POSITIVE_INFINITY
+function cpuCount() {
+  const count = globalThis.navigator?.hardwareConcurrency
+  if (count) return count
+  try {
+    // Node 20 has no navigator
+    return process.getBuiltinModule("node:os").availableParallelism()
+  } catch {
+    return 1
+  }
+}
+
+const cpus = cpuCount()
 let hashing = 0
 
 /** A random 32-byte salt. */
@@ -88,7 +98,7 @@ export async function hashCode(
       message: textEncoder.encode(code),
       nonce: salt,
       memory: parameters.memory,
-      passes: parameters.passes,
+      passes: 3,
       parallelism: 1,
       tagLength: 32
     }

@@ -20,7 +20,7 @@ type Argon2 = (
 ) => void
 
 const SCRYPT = { algorithm: "scrypt", cost: 12 } as const
-const ARGON2ID = { algorithm: "argon2id", memory: 16384, passes: 3 } as const
+const ARGON2ID = { algorithm: "argon2id", memory: 16384 } as const
 const realScrypt = nodeCrypto.scrypt
 const realArgon2 = nodeCrypto.argon2
 
@@ -75,14 +75,69 @@ describe("hash concurrency", () => {
     nodeCrypto.argon2 = realArgon2
     syncBuiltinESMExports()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   it("runs no more hashes at once than there are CPUs", async () => {
     await expect(peakOf(2, 7)).resolves.toBe(2)
   })
 
-  it("does not cap where the CPU count cannot be read", async () => {
-    await expect(peakOf(undefined, 7)).resolves.toBe(7)
+  it("caps at the runtime's CPU count where navigator is missing", async () => {
+    const getBuiltinModule = process.getBuiltinModule
+    vi.spyOn(process, "getBuiltinModule").mockImplementation(((id: string) =>
+      id === "node:os"
+        ? { availableParallelism: () => 3 }
+        : getBuiltinModule(id)) as typeof process.getBuiltinModule)
+
+    await expect(peakOf(undefined, 7)).resolves.toBe(3)
+  })
+
+  it("caps at the runtime's CPU count where navigator has none", async () => {
+    vi.spyOn(process, "getBuiltinModule").mockImplementation((() => ({
+      availableParallelism: () => 2
+    })) as unknown as typeof process.getBuiltinModule)
+    const { count, during } = counter()
+    nodeCrypto.scrypt = ((_value, _salt, keyLength, _options, callback) => {
+      during(() => callback(null, new Uint8Array(keyLength)))
+    }) as Scrypt as typeof realScrypt
+    syncBuiltinESMExports()
+    vi.resetModules()
+    vi.stubGlobal("navigator", {})
+    const { hashCode } = await import("../../src/lib/hash")
+
+    await Promise.all(
+      Array.from({ length: 7 }, () =>
+        hashCode(SCRYPT, "code", new Uint8Array(32))
+      )
+    )
+    expect(count.peak).toBe(2)
+  })
+
+  it("runs one hash at a time where no CPU count can be read", async () => {
+    vi.spyOn(process, "getBuiltinModule").mockImplementation(() => {
+      throw new TypeError("process.getBuiltinModule is not a function")
+    })
+
+    await expect(peakOf(undefined, 7)).resolves.toBe(1)
+  })
+
+  it("never runs uncapped, whatever the runtime reports", async () => {
+    vi.stubGlobal("navigator", undefined)
+    vi.resetModules()
+    const os = process.getBuiltinModule("node:os")
+    const { hashCode } = await import("../../src/lib/hash")
+    const { count, during } = counter()
+    nodeCrypto.scrypt = ((_value, _salt, keyLength, _options, callback) => {
+      during(() => callback(null, new Uint8Array(keyLength)))
+    }) as Scrypt as typeof realScrypt
+    syncBuiltinESMExports()
+
+    await Promise.all(
+      Array.from({ length: os.availableParallelism() + 3 }, () =>
+        hashCode(SCRYPT, "code", new Uint8Array(32))
+      )
+    )
+    expect(count.peak).toBe(os.availableParallelism())
   })
 
   it("frees the slot when a hash fails", async () => {

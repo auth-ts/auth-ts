@@ -121,7 +121,7 @@ function assertionRelyingPartyId(
     : null
 }
 
-function registrationRelyingPartyIds(
+function relyingPartyIds(
   internals: AuthInternals,
   input: WebauthnRequestInput
 ) {
@@ -191,7 +191,7 @@ export async function parsePasskeyRegistration(
     !attestedCredential ||
     !(await sharedAuthenticatorChecks(
       authenticator,
-      registrationRelyingPartyIds(internals, input)
+      relyingPartyIds(internals, input)
     )) ||
     (credentialProtectionPolicy !== CREDENTIAL_PROTECTION_POLICY_UNDEFINED &&
       credentialProtectionPolicy !==
@@ -240,13 +240,24 @@ export async function verifyPasskeyAssertion(
   } catch {
     throw new AuthApiError("invalidWebauthnAuthenticatorData")
   }
+  if (
+    authenticator.attestedCredential ||
+    !(await sharedAuthenticatorChecks(
+      authenticator,
+      relyingPartyIds(internals, input)
+    )) ||
+    authenticator.credentialProtectionPolicy !==
+      CREDENTIAL_PROTECTION_POLICY_UNDEFINED
+  ) {
+    throw new AuthApiError("invalidWebauthnAuthenticatorData")
+  }
+
   let client: ReturnType<typeof parseClientDataJSON>
   try {
     client = parseClientDataJSON(clientDataJSON)
   } catch {
     throw new AuthApiError("invalidWebauthnClientDataJSON")
   }
-
   const relyingPartyId = assertionRelyingPartyId(
     internals,
     input,
@@ -254,10 +265,7 @@ export async function verifyPasskeyAssertion(
   )
   if (
     relyingPartyId === null ||
-    authenticator.attestedCredential ||
     !(await sharedAuthenticatorChecks(authenticator, [relyingPartyId])) ||
-    authenticator.credentialProtectionPolicy !==
-      CREDENTIAL_PROTECTION_POLICY_UNDEFINED ||
     client.type !== "webauthn.get" ||
     !constantTimeEqual(client.challenge, expectedChallenge) ||
     client.crossOrigin

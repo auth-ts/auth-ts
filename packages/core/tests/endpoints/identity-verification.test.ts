@@ -253,6 +253,13 @@ describe("the identity code", () => {
     const { token } = (await signedIn.json()) as { token: string }
     const tokens = await start(server, token, "/user/delete/start")
 
+    for (const early of [
+      await call(server, "/user/verify/revoke-code", token, tokens),
+      await call(server, "/user/verify", token, { ...tokens, code: "AAAAAAAA" })
+    ]) {
+      expect(early.status).toBe(409)
+      expect(await codeOf(early)).toBe("phoneCodeNotIssued")
+    }
     await call(server, "/user/verify/send-code", token, tokens)
 
     expect(texts[1]?.phoneNumber).toBe("+15555550123")
@@ -306,7 +313,7 @@ describe("the identity code", () => {
 
     const early = await call(server, "/user/verify/revoke-code", token, body)
     expect(early.status).toBe(409)
-    expect(await codeOf(early)).toBe("conflict")
+    expect(await codeOf(early)).toBe("emailCodeNotIssued")
 
     await call(server, "/user/verify/send-code", token, body)
     const code = lastCode(server)
@@ -318,8 +325,8 @@ describe("the identity code", () => {
     })
 
     const spent = await call(server, "/user/verify", token, { ...body, code })
-    expect(spent.status).toBe(401)
-    expect(await codeOf(spent)).toBe("invalidCode")
+    expect(spent.status).toBe(409)
+    expect(await codeOf(spent)).toBe("emailCodeNotIssued")
 
     await call(server, "/user/verify/send-code", token, body)
     const verified = await call(server, "/user/verify", token, {
@@ -488,15 +495,23 @@ describe("verifying identity", () => {
       other.token,
       tokens
     )
-    expect(sent.status).toBe(401)
+    expect(sent.status).toBe(403)
+    expect(await codeOf(sent)).toBe("sessionMismatch")
     const verified = await call(server, "/user/verify", other.token, {
       ...tokens,
       code
     })
-    expect(verified.status).toBe(401)
-    expect(await codeOf(verified)).toBe("invalidCode")
+    expect(verified.status).toBe(403)
+    expect(await codeOf(verified)).toBe("sessionMismatch")
+    for (const path of ["/user/verify/revoke-code", "/user/verify/cancel"]) {
+      const refused = await call(server, path, other.token, tokens)
+      expect(refused.status).toBe(403)
+      expect(await codeOf(refused)).toBe("sessionMismatch")
+    }
     const confirmed = await call(server, "/user", other.token, tokens, "DELETE")
-    expect(confirmed.status).toBe(401)
+    expect(confirmed.status).toBe(403)
+    expect(await codeOf(confirmed)).toBe("sessionMismatch")
+    expect(flows(server)).toHaveLength(2)
 
     const owner = await call(server, "/user/verify", token, { ...tokens, code })
     expect(owner.status).toBe(200)
@@ -532,8 +547,9 @@ describe("verifying identity", () => {
       code: "AAAAAAAA"
     })
 
-    expect(response.status).toBe(401)
-    expect(await codeOf(response)).toBe("invalidCode")
+    expect(response.status).toBe(409)
+    expect(await codeOf(response)).toBe("emailCodeNotIssued")
+    expect(flows(server)).toHaveLength(2)
   })
 
   it("verifies once: a second verify and a second send find nothing", async () => {

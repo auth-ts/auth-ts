@@ -1,15 +1,67 @@
-/** One limit's buckets, held in memory. */
-export interface MemoryRateLimit {
-  consume(key: string): { allowed: boolean; retryAfter: number | null }
+import type { AuthConfig } from "../core/auth-config"
+import { RATE_LIMIT_NAMES } from "../core/auth-config"
+import type { RateLimitName } from "../core/auth-options"
+import { parseDuration } from "../lib/parse-duration"
+
+/** Address guesses get their own memory map. */
+export type MemoryRateLimitName = RateLimitName | "addressGuesses"
+
+/** Every limit's buckets, held in memory. */
+export interface MemoryRateLimits {
+  consume(
+    name: MemoryRateLimitName,
+    key: string
+  ): { allowed: boolean; retryAfter: number | null }
+  /** Empties every limit but `requests`. */
   clear(): void
 }
 
-/** A token bucket per key, in memory. */
-export function createMemoryRateLimit(
+const DAY = 86_400_000
+
+/** One memory map per limit. */
+export function createMemoryRateLimits(config: AuthConfig): MemoryRateLimits {
+  const names: MemoryRateLimitName[] = [...RATE_LIMIT_NAMES, "addressGuesses"]
+  const limits = Object.fromEntries(
+    names.map((name) => {
+      const bucket =
+        config.rateLimit[name === "addressGuesses" ? "guesses" : name]
+
+      return [
+        name,
+        createMemoryRateLimit(
+          name === "requests" ? 10_000 : 1_000,
+          bucket.capacity,
+          parseDuration(bucket.refill)
+        )
+      ]
+    })
+  ) as Record<MemoryRateLimitName, ReturnType<typeof createMemoryRateLimit>>
+  const clear = () => {
+    for (const name of names) {
+      if (name !== "requests") limits[name].clear()
+    }
+  }
+  let day = Math.floor(Date.now() / DAY)
+
+  return {
+    consume(name, key) {
+      const today = Math.floor(Date.now() / DAY)
+      if (config.cleanup === "auto" && today !== day) {
+        day = today
+        clear()
+      }
+
+      return limits[name].consume(key)
+    },
+    clear
+  }
+}
+
+function createMemoryRateLimit(
   maxItemCount: number,
   maxTokenCount: number,
   refillInterval: number
-): MemoryRateLimit {
+) {
   // Insertion order is oldest to newest
   const nodes = new Map<
     string,
@@ -17,7 +69,7 @@ export function createMemoryRateLimit(
   >()
 
   return {
-    consume(key) {
+    consume(key: string) {
       const now = Date.now()
       const node = nodes.get(key)
       if (!node) {

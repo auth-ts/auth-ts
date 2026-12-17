@@ -27,9 +27,7 @@ export const getReference = defineEndpoint({
       data: undefined,
       headers: new Headers({
         "content-type": "text/html; charset=utf-8",
-        // The author's directives that leave Scalar working
-        "content-security-policy":
-          "base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        "content-security-policy": `default-src 'none'; script-src ${SCALAR}; style-src 'unsafe-inline'; font-src https://fonts.scalar.com; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`
       }),
       // The scripts sit inside an explicit body. Left to float, they parse into
       // the head and run while `document.body` is still null, which the viewer

@@ -17,7 +17,7 @@ import {
 } from "../helpers/stand-in-argon2id"
 
 const SCRYPT = { algorithm: "scrypt", cost: 12 } as const
-const ARGON2ID = { algorithm: "argon2id", memory: 16384, passes: 3 } as const
+const ARGON2ID = { algorithm: "argon2id", memory: 16384 } as const
 const builtin = hasBuiltinArgon2id()
 
 afterEach(() => {
@@ -93,21 +93,17 @@ describe.runIf(builtin)("hashCode with the built-in Argon2id", () => {
     ).not.toEqual(hash)
   })
 
-  it("follows the configured memory and passes", async () => {
+  it("follows the configured memory, always at 3 passes", async () => {
     const salt = new Uint8Array(32).fill(7)
 
     await expect(
-      hashCode(
-        { algorithm: "argon2id", memory: 32768, passes: 4 },
-        "ABCD2345",
-        salt
-      )
+      hashCode({ algorithm: "argon2id", memory: 32768 }, "ABCD2345", salt)
     ).resolves.toEqual(
       derive({
         message: new TextEncoder().encode("ABCD2345"),
         nonce: salt,
         memory: 32768,
-        passes: 4,
+        passes: 3,
         parallelism: 1,
         tagLength: 32
       })
@@ -183,15 +179,14 @@ describe("hashCode with a supplied Argon2id function", () => {
     expect(
       await hashCode({ ...SCRYPT, argon2id }, "ABCD2345", salt, {
         algorithm: "argon2id",
-        memory: 65536,
-        passes: 4
+        memory: 65536
       })
     ).toEqual(
       standInArgon2id({
         message: new TextEncoder().encode("ABCD2345"),
         nonce: salt,
         memory: 65536,
-        passes: 4,
+        passes: 3,
         parallelism: 1,
         tagLength: 32
       })
@@ -218,8 +213,7 @@ describe("hashCode with a supplied Argon2id function", () => {
     await hashCode(hash, "ABCD2345", generateHashingSalt())
     await hashCode({ ...SCRYPT, argon2id }, "ABCD2345", new Uint8Array(32), {
       algorithm: "argon2id",
-      memory: 16384,
-      passes: 3
+      memory: 16384
     })
     expect(argon2id).toHaveBeenCalledTimes(4)
   })

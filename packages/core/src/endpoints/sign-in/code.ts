@@ -157,7 +157,8 @@ export const signInWithCode = defineEndpoint({
       code,
       `guess:${guessKey}`,
       EVENTS[kind][flow.userId ? "signInFailed" : "signupFailed"],
-      tags
+      tags,
+      flow.userId ? "guesses" : "addressGuesses"
     )
 
     if (

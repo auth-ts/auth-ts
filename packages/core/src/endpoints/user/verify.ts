@@ -83,7 +83,13 @@ const NO_CODE = {
 
 const invalidToken = {
   description:
-    "`invalidCode`: no live identity check for this session; `unauthenticated` when not signed in.",
+    "`invalidCode`: no live identity check; `unauthenticated` when not signed in.",
+  schema: "AuthError"
+} as const
+
+const sessionMismatch = {
+  description:
+    "`sessionMismatch`: the action was started from another session; `forbiddenOrigin` for an origin this server does not serve.",
   schema: "AuthError"
 } as const
 
@@ -98,8 +104,9 @@ async function identityCheck(
     VERIFIED_ACTIONS,
     true
   )
-  if (!flow.verifyingActionId || flow.sessionId !== caller.sessionId) {
-    throw new AuthApiError("invalidCode")
+  if (!flow.verifyingActionId) throw new AuthApiError("invalidCode")
+  if (flow.sessionId !== caller.sessionId) {
+    throw new AuthApiError("sessionMismatch")
   }
 
   const identifier = accountIdentifier(user)
@@ -108,6 +115,10 @@ async function identityCheck(
     caller,
     identifier,
     flow,
+    notIssued:
+      identifier?.kind === "phoneNumber"
+        ? ("phoneCodeNotIssued" as const)
+        : ("emailCodeNotIssued" as const),
     actionId: flow.verifyingActionId,
     tags: {
       authSessionId: caller.sessionId,
@@ -159,6 +170,7 @@ export const sendIdentityCodeDocs: EndpointDocs<IdentityVerificationInput> = {
   responses: {
     204: { description: "Accepted for delivery." },
     401: invalidToken,
+    403: sessionMismatch,
     409: "GuestCannotReceiveCode",
     429: "RateLimited"
   }
@@ -227,7 +239,12 @@ export const revokeIdentityCodeDocs: EndpointDocs<IdentityVerificationInput> = {
   responses: {
     204: { description: "The code no longer works." },
     401: invalidToken,
-    409: { description: "`conflict`: no code was sent.", schema: "AuthError" }
+    403: sessionMismatch,
+    409: {
+      description:
+        "`emailCodeNotIssued` or `phoneCodeNotIssued`: no code was sent.",
+      schema: "AuthError"
+    }
   }
 }
 
@@ -243,9 +260,9 @@ export const revokeIdentityCode = defineEndpoint({
     return { ...body, headers: request.headers }
   },
   run: async (internals, input: IdentityVerificationInput) => {
-    const { flow } = await identityCheck(internals, input)
+    const { flow, notIssued } = await identityCheck(internals, input)
     if (!flow.emailCodeHash && !flow.phoneCodeHash) {
-      throw new AuthApiError("conflict")
+      throw new AuthApiError(notIssued)
     }
 
     const [revoked] = await internals.db.update({
@@ -282,7 +299,13 @@ export const verifyIdentityDocs: EndpointDocs<VerifyIdentityInput> = {
     400: "InvalidField",
     401: {
       description:
-        "`incorrectCode` for a wrong code; `invalidCode` when no code was sent or the check is missing, expired or used; `unauthenticated` when not signed in.",
+        "`incorrectCode` for a wrong code; `invalidCode` when the check is missing, expired or used; `unauthenticated` when not signed in.",
+      schema: "AuthError"
+    },
+    403: sessionMismatch,
+    409: {
+      description:
+        "`emailCodeNotIssued` or `phoneCodeNotIssued`: no code was sent.",
       schema: "AuthError"
     },
     429: "RateLimited"
@@ -302,7 +325,13 @@ export const verifyIdentity = defineEndpoint({
     return { ...body, headers: request.headers }
   },
   run: async (internals, input: VerifyIdentityInput) => {
-    const { caller, flow, tags } = await identityCheck(internals, input)
+    const { caller, flow, notIssued, tags } = await identityCheck(
+      internals,
+      input
+    )
+    if (!flow.emailCodeHash && !flow.phoneCodeHash) {
+      throw new AuthApiError(notIssued)
+    }
     const checkedCode = await verifyCode(
       internals,
       flow,
@@ -362,7 +391,8 @@ export const verifyIdentityWithPasskeyDocs: EndpointDocs<VerifyIdentityWithPassk
         schema: "AuthError"
       },
       403: {
-        description: "`userMismatch`: the passkey is another user's.",
+        description:
+          "`userMismatch`: the passkey is another user's; `sessionMismatch`: the action was started from another session.",
         schema: "AuthError"
       },
       404: {
@@ -444,6 +474,7 @@ export const verifyIdentityWithPasswordDocs: EndpointDocs<VerifyIdentityWithPass
           "`incorrectPassword` for a wrong password or an account with none; `invalidCode` when the check is missing, expired or used; `unauthenticated` when not signed in.",
         schema: "AuthError"
       },
+      403: sessionMismatch,
       429: "RateLimited"
     }
   }
@@ -496,7 +527,8 @@ export const cancelIdentityVerificationDocs: EndpointDocs<IdentityVerificationIn
         setsCookie: "cleared",
         schema: verifyingActionSchema
       },
-      401: invalidToken
+      401: invalidToken,
+      403: sessionMismatch
     }
   }
 

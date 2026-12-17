@@ -31,6 +31,8 @@ const PASSWORD = "correct horse battery"
 const NEW_PASSWORD = "staple battery horse"
 const BEARER = { "x-auth-transport": "bearer" }
 
+const ROOMY = { passwords: { capacity: 100, refill: "1m" } } as const
+
 const passwords = (overrides: Partial<AuthOptions> = {}) =>
   createTestServer({
     password: { verifyPasswordStrength: () => true },
@@ -81,7 +83,7 @@ const settings = () =>
     .mock.calls.map(([hash, , , parameters = hash]) =>
       parameters.algorithm === "scrypt"
         ? `scrypt ${parameters.cost}`
-        : `argon2id ${parameters.memory} ${parameters.passes}`
+        : `argon2id ${parameters.memory}`
     )
 
 const passwordRows = (server: TestServer) =>
@@ -334,6 +336,24 @@ describe("password sign-up", () => {
       )
     ).toEqual([409, "emailTaken"])
     expect(passwordRows(server)).toHaveLength(0)
+  })
+
+  it("answers conflict when the address is taken while the password hashes", async () => {
+    const server = await passwords()
+    await verifySignup(server)
+    vi.mocked(hashCode).mockImplementationOnce(async () => {
+      await insertUser(server.db, { emailAddress: EMAIL })
+      return new Uint8Array(32)
+    })
+
+    expect(
+      await errorOf(
+        await post(server, "/sign-in/set-password", { password: PASSWORD })
+      )
+    ).toEqual([409, "conflict"])
+    expect(passwordRows(server)).toHaveLength(0)
+    expect(server.db.users()).toHaveLength(1)
+    expect(server.db.sessions()).toHaveLength(0)
   })
 
   it("keeps a verified sign-up whose address was taken, without hashing", async () => {
@@ -719,20 +739,19 @@ function changingDuringRehash() {
 const argon2idInput = (
   password: string,
   passwordSalt: string,
-  memory = 16384,
-  passes = 3
+  memory = 16384
 ): Argon2idInput => ({
   message: new TextEncoder().encode(password),
   nonce: Uint8Array.from(Buffer.from(passwordSalt, "hex")),
   memory,
-  passes,
+  passes: 3,
   parallelism: 1,
   tagLength: 32
 })
 
-const standInHash = (memory: number, passes: number, password = PASSWORD) =>
-  `argon2id$m=${memory},t=${passes},p=1$${toHex(
-    standInArgon2id(argon2idInput(password, "09".repeat(32), memory, passes))
+const standInHash = (memory: number, password = PASSWORD) =>
+  `argon2id$m=${memory},t=3,p=1$${toHex(
+    standInArgon2id(argon2idInput(password, "09".repeat(32), memory))
   )}`
 
 describe("argon2id with a supplied function", () => {
@@ -764,19 +783,19 @@ describe("argon2id with a supplied function", () => {
       401,
       "incorrectPassword"
     ])
-    expect(settings()).toEqual(["argon2id 16384 3", "argon2id 16384 3"])
+    expect(settings()).toEqual(["argon2id 16384", "argon2id 16384"])
     expect(storedPassword(server).passwordHash).toBe(passwordHash)
   })
 
-  it("stores the configured memory and passes", async () => {
+  it("stores the configured memory, always at 3 passes", async () => {
     const server = await at(
-      { algorithm: "argon2id", memory: 32768, passes: 4 },
+      { algorithm: "argon2id", memory: 32768 },
       createMemoryDatabase()
     )
     await signUp(server)
 
     expect(storedPassword(server).passwordHash).toMatch(
-      /^argon2id\$m=32768,t=4,p=1\$[0-9a-f]{64}$/
+      /^argon2id\$m=32768,t=3,p=1\$[0-9a-f]{64}$/
     )
     expect((await signIn(server)).status).toBe(200)
   })
@@ -789,7 +808,7 @@ describe("argon2id with a supplied function", () => {
 
     vi.mocked(hashCode).mockClear()
     expect((await signIn(server)).status).toBe(200)
-    expect(settings()).toEqual(["scrypt 12", "argon2id 16384 3"])
+    expect(settings()).toEqual(["scrypt 12", "argon2id 16384"])
     const after = { ...storedPassword(server) }
     expect(after.passwordHash).toMatch(
       /^argon2id\$m=16384,t=3,p=1\$[0-9a-f]{64}$/
@@ -799,7 +818,7 @@ describe("argon2id with a supplied function", () => {
 
     vi.mocked(hashCode).mockClear()
     expect((await signIn(server)).status).toBe(200)
-    expect(settings()).toEqual(["argon2id 16384 3"])
+    expect(settings()).toEqual(["argon2id 16384"])
     expect(storedPassword(server)).toEqual(after)
     expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
   })
@@ -823,7 +842,7 @@ describe("argon2id with a supplied function", () => {
 
     vi.mocked(hashCode).mockClear()
     expect((await signIn(server)).status).toBe(200)
-    expect(settings()).toEqual(["argon2id 16384 3", "scrypt 13"])
+    expect(settings()).toEqual(["argon2id 16384", "scrypt 13"])
     expect(storedPassword(server).passwordHash).toMatch(
       /^scrypt\$13\$[0-9a-f]{64}$/
     )
@@ -833,56 +852,37 @@ describe("argon2id with a supplied function", () => {
     expect(settings()).toEqual(["scrypt 13"])
   })
 
-  it.each([
-    ["more memory", [16384, 3], [32768, 3]],
-    ["more passes", [16384, 3], [16384, 4]],
-    ["more passes and less memory", [65536, 3], [16384, 4]],
-    ["more memory and fewer passes", [16384, 5], [32768, 3]]
-  ] as const)(
-    "rehashes once the setting has %s",
-    async (_, [storedMemory, storedPasses], [memory, passes]) => {
-      const server = await at(
-        { algorithm: "argon2id", memory, passes },
-        createMemoryDatabase()
-      )
-      await insertUserWithPassword(
-        server,
-        standInHash(storedMemory, storedPasses),
-        "09".repeat(32)
-      )
+  it("rehashes once the setting has more memory", async () => {
+    const server = await at(
+      { algorithm: "argon2id", memory: 32768 },
+      createMemoryDatabase()
+    )
+    await insertUserWithPassword(server, standInHash(16384), "09".repeat(32))
 
-      vi.mocked(hashCode).mockClear()
-      expect((await signIn(server)).status).toBe(200)
-      expect(settings()).toEqual([
-        `argon2id ${storedMemory} ${storedPasses}`,
-        `argon2id ${memory} ${passes}`
-      ])
-      expect(storedPassword(server).passwordHash).toMatch(
-        new RegExp(`^argon2id\\$m=${memory},t=${passes},p=1\\$[0-9a-f]{64}$`)
-      )
-      expect((await signIn(server)).status).toBe(200)
-    }
-  )
+    vi.mocked(hashCode).mockClear()
+    expect((await signIn(server)).status).toBe(200)
+    expect(settings()).toEqual(["argon2id 16384", "argon2id 32768"])
+    expect(storedPassword(server).passwordHash).toMatch(
+      /^argon2id\$m=32768,t=3,p=1\$[0-9a-f]{64}$/
+    )
+    expect((await signIn(server)).status).toBe(200)
+  })
 
   it.each([
-    ["the same", [16384, 3]],
-    ["more memory", [32768, 3]],
-    ["more passes", [16384, 4]],
-    ["the most a row may ask for", [1048576, 10]]
-  ] as const)(
-    "leaves a password stored with %s",
-    async (_, [storedMemory, storedPasses]) => {
-      const server = await at({ algorithm: "argon2id" }, createMemoryDatabase())
-      const passwordHash = standInHash(storedMemory, storedPasses)
-      await insertUserWithPassword(server, passwordHash, "09".repeat(32))
+    ["the same", 16384],
+    ["more memory", 32768],
+    ["the most a row may ask for", 1048576]
+  ] as const)("leaves a password stored with %s", async (_, storedMemory) => {
+    const server = await at({ algorithm: "argon2id" }, createMemoryDatabase())
+    const passwordHash = standInHash(storedMemory)
+    await insertUserWithPassword(server, passwordHash, "09".repeat(32))
 
-      vi.mocked(hashCode).mockClear()
-      expect((await signIn(server)).status).toBe(200)
-      expect(settings()).toEqual([`argon2id ${storedMemory} ${storedPasses}`])
-      expect(storedPassword(server).passwordHash).toBe(passwordHash)
-      expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
-    }
-  )
+    vi.mocked(hashCode).mockClear()
+    expect((await signIn(server)).status).toBe(200)
+    expect(settings()).toEqual([`argon2id ${storedMemory}`])
+    expect(storedPassword(server).passwordHash).toBe(passwordHash)
+    expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
+  })
 
   it("lets a password change made during the rehash win", async () => {
     const { changed, database } = changingDuringRehash()
@@ -978,7 +978,7 @@ describe("an argon2id password nothing here can compute", () => {
 
   it("does the same where the built-in is there and throws", async () => {
     const server = await passwords()
-    await insertUserWithPassword(server, standInHash(16384, 3), "09".repeat(32))
+    await insertUserWithPassword(server, standInHash(16384), "09".repeat(32))
     vi.spyOn(process, "getBuiltinModule").mockReturnValue({
       argon2Sync: () => {
         throw new Error("ERR_CRYPTO_ARGON2_NOT_SUPPORTED")
@@ -1025,7 +1025,7 @@ describe.runIf(builtin)("argon2id built into the runtime", () => {
 
     vi.mocked(hashCode).mockClear()
     expect((await signIn(server)).status).toBe(200)
-    expect(settings()).toEqual(["argon2id 16384 3", "scrypt 12"])
+    expect(settings()).toEqual(["argon2id 16384", "scrypt 12"])
     expect(storedPassword(server).passwordHash).toMatch(
       /^scrypt\$12\$[0-9a-f]{64}$/
     )
@@ -1116,6 +1116,18 @@ describe("a stored password hash", () => {
     [
       "argon2id passes above 10",
       `argon2id$m=16384,t=11,p=1$${HEX}`,
+      SALT,
+      "argon2id"
+    ],
+    [
+      "argon2id at 4 passes",
+      `argon2id$m=16384,t=4,p=1$${HEX}`,
+      SALT,
+      "argon2id"
+    ],
+    [
+      "argon2id at 10 passes",
+      `argon2id$m=16384,t=10,p=1$${HEX}`,
       SALT,
       "argon2id"
     ],
@@ -1247,7 +1259,7 @@ describe("password rules", () => {
   })
 
   it("applies the rules to a reset and an update", async () => {
-    const server = await passwords()
+    const server = await passwords({ rateLimit: ROOMY })
     const { token } = await signUp(server)
 
     await verifyReset(server)
@@ -1989,12 +2001,154 @@ describe("identity verification by password", () => {
   })
 })
 
+describe.each(["memory", "database"] as const)(
+  "the limit on setting a password, %s storage",
+  (storage) => {
+    const limited = async () => {
+      const verifyPasswordStrength = vi.fn(() => false)
+      const server = await passwords({
+        password: { verifyPasswordStrength },
+        rateLimit: { storage }
+      })
+
+      return { server, verifyPasswordStrength }
+    }
+    const accept = (strength: ReturnType<typeof vi.fn>) => {
+      strength.mockReturnValue(true)
+      vi.setSystemTime(Date.now() + 61_000)
+    }
+    const keys = (server: TestServer) =>
+      server.db.rows("rateLimits").map((row) => row.key)
+
+    async function refusesTheSixth(
+      strength: ReturnType<typeof vi.fn>,
+      set: () => Promise<Response>
+    ) {
+      vi.useFakeTimers({ toFake: ["Date"] })
+      for (let attempt = 0; attempt < 5; attempt++) {
+        expect(await errorOf(await set())).toEqual([400, "weakPassword"])
+      }
+      vi.mocked(hashCode).mockClear()
+      strength.mockClear()
+
+      const refused = await set()
+
+      expect(refused.status).toBe(429)
+      expect(refused.headers.get("retry-after")).toBe("60")
+      expect(await refused.json()).toMatchObject({
+        code: "rateLimited",
+        retryAfter: 60
+      })
+      expect(hashCode).not.toHaveBeenCalled()
+      expect(strength).not.toHaveBeenCalled()
+    }
+
+    it("refuses the sixth sign-up password in a minute, per address", async () => {
+      const { server, verifyPasswordStrength } = await limited()
+      await verifySignup(server)
+      const set = () =>
+        post(server, "/sign-in/set-password", { password: PASSWORD })
+
+      await refusesTheSixth(verifyPasswordStrength, set)
+
+      expect(server.db.users()).toHaveLength(0)
+      expect(server.db.rows("verifications")).toHaveLength(1)
+      if (storage === "database")
+        expect(keys(server)).toContain(`password:${EMAIL}`)
+      accept(verifyPasswordStrength)
+      expect((await set()).status).toBe(200)
+    })
+
+    it("refuses the sixth reset password in a minute, per user", async () => {
+      const { server, verifyPasswordStrength } = await limited()
+      const user = await insertUser(server.db, { emailAddress: EMAIL })
+      await verifyReset(server)
+      const set = () =>
+        post(server, "/reset-password/set-new-password", {
+          newPassword: NEW_PASSWORD
+        })
+
+      await refusesTheSixth(verifyPasswordStrength, set)
+
+      expect(passwordRows(server)).toHaveLength(0)
+      expect(server.db.rows("verifications")).toHaveLength(1)
+      if (storage === "database")
+        expect(keys(server)).toContain(`password:${user.id}`)
+      accept(verifyPasswordStrength)
+      expect((await set()).status).toBe(200)
+    })
+
+    it("refuses the sixth updated password in a minute, per user", async () => {
+      const { server, verifyPasswordStrength } = await limited()
+      await insertUser(server.db, { emailAddress: EMAIL })
+      const { token, user } = await signInWithCode(server, EMAIL)
+      await startVerifiedAction(server, token, "/user/update-password/start")
+      const set = () =>
+        post(
+          server,
+          "/user/update-password/set-new-password",
+          { newPassword: NEW_PASSWORD },
+          { token }
+        )
+
+      await refusesTheSixth(verifyPasswordStrength, set)
+
+      expect(passwordRows(server)).toHaveLength(0)
+      expect(server.db.rows("verifications")).toHaveLength(1)
+      if (storage === "database")
+        expect(keys(server)).toContain(`password:${user.id}`)
+      accept(verifyPasswordStrength)
+      expect((await set()).status).toBe(204)
+    })
+
+    it("spends one budget on a user's sign-ins and sets", async () => {
+      const server = await passwords({ rateLimit: { storage } })
+      await signUp(server)
+      await verifyReset(server)
+      const set = () =>
+        post(server, "/reset-password/set-new-password", { newPassword: "x" })
+
+      for (let attempt = 0; attempt < 3; attempt++) {
+        expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
+      }
+      for (let attempt = 0; attempt < 2; attempt++) {
+        expect(await errorOf(await set())).toEqual([400, "invalidPassword"])
+      }
+
+      expect(await errorOf(await signIn(server))).toEqual([429, "rateLimited"])
+      expect(await errorOf(await set())).toEqual([429, "rateLimited"])
+    })
+
+    it("refuses a set once sign-in attempts have spent the budget", async () => {
+      const server = await passwords({ rateLimit: { storage } })
+      const { token } = await signUp(server)
+      await startVerifiedAction(server, token, "/user/update-password/start")
+      for (let attempt = 0; attempt < 5; attempt++) {
+        expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
+      }
+
+      expect(
+        await errorOf(
+          await post(
+            server,
+            "/user/update-password/set-new-password",
+            { newPassword: NEW_PASSWORD },
+            { token }
+          )
+        )
+      ).toEqual([429, "rateLimited"])
+      expect((await signIn(server, NEW_PASSWORD)).status).toBe(429)
+    })
+  }
+)
+
 describe("the password columns", () => {
   it("never leave the server in a response, a cookie, a token, a notification or a log", async () => {
     const claimed: unknown[] = []
     const { privateKeyPem } = await generateTestKeys("ES256")
     const server = await passwords({
       multiUser: true,
+      rateLimit: ROOMY,
       jwt: {
         privateKey: privateKeyPem,
         claims: (user, session) => {
@@ -2560,7 +2714,10 @@ describe("a database error that quotes its parameters", () => {
 describe("password flows that race, cross or go stale", () => {
   const NEW_EMAIL = "ada@new.example.com"
 
-  async function race(submit: (password: string) => Promise<Response>) {
+  async function race(
+    submit: (password: string) => Promise<Response>,
+    lostWith: readonly [number, string] = [401, "invalidCode"]
+  ) {
     const candidates = [NEW_PASSWORD, "battery staple correct"] as const
     const responses = await Promise.all(candidates.map(submit))
     const winner = responses.findIndex(({ status }) => status < 300)
@@ -2568,7 +2725,7 @@ describe("password flows that race, cross or go stale", () => {
     expect(responses.filter(({ status }) => status < 300)).toHaveLength(1)
     expect(
       await errorOf(required(responses[1 - winner], "losing response"))
-    ).toEqual([401, "invalidCode"])
+    ).toEqual(lostWith)
 
     return {
       won: required(candidates[winner], "winning password"),
@@ -2642,8 +2799,9 @@ describe("password flows that race, cross or go stale", () => {
     const server = await passwords()
     await verifySignup(server)
 
-    const { won, lost } = await race((password) =>
-      post(server, "/sign-in/set-password", { password })
+    const { won, lost } = await race(
+      (password) => post(server, "/sign-in/set-password", { password }),
+      [409, "conflict"]
     )
 
     expect(server.db.users()).toHaveLength(1)
@@ -2671,7 +2829,7 @@ describe("password flows that race, cross or go stale", () => {
   })
 
   it("sets one password from a double-submitted update", async () => {
-    const server = await passwords()
+    const server = await passwords({ rateLimit: ROOMY })
     const { token } = await signUp(server)
     await verifyWithPassword(server, token, "/user/update-password/start")
 

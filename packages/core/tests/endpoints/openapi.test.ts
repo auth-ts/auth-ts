@@ -30,9 +30,13 @@ describe("the OpenAPI endpoints", () => {
     const reference = await auth.handler(request("GET", "/api/auth/reference"))
     expect(reference.status).toBe(200)
     expect(reference.headers.get("content-type")).toContain("text/html")
+    const html = await reference.text()
+    const [, script] = /<script src="([^"]+)"/.exec(html) ?? []
+    expect(script).toMatch(/^https:\/\/cdn\.jsdelivr\.net\/npm\/@scalar\//)
     expect(reference.headers.get("content-security-policy")).toBe(
-      "base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+      `default-src 'none'; script-src ${script}; style-src 'unsafe-inline'; font-src https://fonts.scalar.com; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`
     )
+    expect(html.match(/<script[^>]*>[^<]+<\/script>/g)).toBeNull()
   })
 
   it("builds the document once per server, not per request", async () => {

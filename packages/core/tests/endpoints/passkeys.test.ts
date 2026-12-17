@@ -879,6 +879,30 @@ describe("signing in with a passkey", () => {
       400,
       "invalidWebauthnClientDataJSON"
     ],
+    [
+      "no user verification and client data that is not JSON",
+      { flags: AUTHENTICATOR_FLAG.UP, clientData: "{" },
+      400,
+      "invalidWebauthnAuthenticatorData"
+    ],
+    [
+      "another RP ID and client data that is not JSON",
+      { rpId: "evil.example.com", clientData: "{" },
+      400,
+      "invalidWebauthnAuthenticatorData"
+    ],
+    [
+      "an extension and client data of another type",
+      { extensions: credProtect(3), type: "payment.get" },
+      400,
+      "invalidWebauthnAuthenticatorData"
+    ],
+    [
+      "trailing bytes and client data that is not JSON",
+      { trailing: new Uint8Array(1), clientData: "{" },
+      400,
+      "invalidWebauthnAuthenticatorData"
+    ],
     ["a tampered signature", { tamper: true }, 401, "invalidWebauthnSignature"],
     [
       "a signature that is not ASN.1",
@@ -1540,6 +1564,18 @@ describe("verifying identity with a passkey", () => {
       400,
       "invalidWebauthnClientDataJSON"
     ],
+    [
+      "no user verification and client data that is not JSON",
+      { flags: AUTHENTICATOR_FLAG.UP, clientData: "[" },
+      400,
+      "invalidWebauthnAuthenticatorData"
+    ],
+    [
+      "another RP ID and client data that is not JSON",
+      { rpId: "evil.example.com", clientData: "[" },
+      400,
+      "invalidWebauthnAuthenticatorData"
+    ],
     ["a tampered signature", { tamper: true }, 401, "invalidWebauthnSignature"]
   ])("refuses an assertion with %s", async (_, options, status, code) => {
     const { server, token, authenticator } = await userWithPasskey()
@@ -1640,8 +1676,8 @@ describe("verifying identity with a passkey", () => {
       body: await authenticator.assertion(challenge)
     })
 
-    expect(response.status).toBe(401)
-    expect(await codeOf(response)).toBe("invalidCode")
+    expect(response.status).toBe(403)
+    expect(await codeOf(response)).toBe("sessionMismatch")
   })
 
   it("expires with the identity check", async () => {

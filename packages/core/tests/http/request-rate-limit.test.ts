@@ -126,8 +126,6 @@ describe.each(["memory", "database"] as const)(
       for (const options of [
         {},
         from(""),
-        from("junk"),
-        from("9.9.9.9, 203.0.113.7"),
         from("203.0.113.7", "x-forwarded-for"),
         from("203.0.113.7", "x-real-ip")
       ]) {
@@ -139,6 +137,65 @@ describe.each(["memory", "database"] as const)(
         }
       }
       expect(await selectRows(db, "rateLimits")).toHaveLength(0)
+    })
+
+    it("limits a header value that is not a well-formed address", async () => {
+      for (const value of [
+        "203.0.113.7:54321",
+        "9.9.9.9, 203.0.113.7",
+        "junk"
+      ]) {
+        const { auth, db } = await createTestServer({
+          openapi: true,
+          rateLimit: { storage, requests: { capacity: 1, refill: "1s" } }
+        })
+        const send = () =>
+          auth.handler(request("GET", "/api/auth/openapi.json", from(value)))
+
+        expect((await send()).status, value).toBe(200)
+        expect((await send()).status, value).toBe(429)
+        expect(
+          (await selectRows(db, "rateLimits")).map(({ key }) => key)
+        ).toEqual(storage === "database" ? [`request:${value}`] : [])
+      }
+    })
+
+    it("keys a long header value on its first 100 characters", async () => {
+      const { auth, db } = await createTestServer({
+        openapi: true,
+        rateLimit: { storage, requests: { capacity: 1, refill: "1s" } }
+      })
+      const send = (value: string) =>
+        auth.handler(request("GET", "/api/auth/openapi.json", from(value)))
+
+      expect((await send(`${"a".repeat(100)}b`)).status).toBe(200)
+      expect((await send(`${"a".repeat(100)}c`)).status).toBe(429)
+      expect(
+        (await selectRows(db, "rateLimits")).map(({ key }) => key)
+      ).toEqual(storage === "database" ? [`request:${"a".repeat(100)}`] : [])
+    })
+
+    it("keeps a malformed header value out of the session row", async () => {
+      const server = await createTestServer({ rateLimit: { storage } })
+      const malformed = from("203.0.113.7:54321")
+
+      await server.auth.handler(
+        request("POST", "/api/auth/sign-in/send-code", {
+          ...malformed,
+          body: { emailAddress: "ada@example.com" }
+        })
+      )
+      const response = await server.auth.handler(
+        request("POST", "/api/auth/sign-in/code", {
+          ...malformed,
+          body: { code: server.sentCodes.at(-1)?.code }
+        })
+      )
+
+      expect(response.status).toBe(200)
+      expect(
+        server.db.sessions().map(({ ipAddress }) => ipAddress ?? null)
+      ).toEqual([null])
     })
 
     it("reads the header ipAddressHeader names", async () => {
