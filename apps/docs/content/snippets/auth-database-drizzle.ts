@@ -78,5 +78,37 @@ export const authDatabase = defineAuthDatabase({
       .where(buildWhere(table, where))
       .returning(),
   delete: ({ table, where }) =>
-    db.delete(tables[table]).where(buildWhere(table, where)).returning()
+    db.delete(tables[table]).where(buildWhere(table, where)).returning(),
+  transaction: (writes) =>
+    db.transaction(async (tx) => {
+      const results = []
+      for (const write of writes) {
+        if ("insert" in write) {
+          const { table, values } = write.insert
+          const [row] = await tx
+            .insert(tables[table])
+            .values(values)
+            .returning()
+          results.push(row)
+        } else if ("update" in write) {
+          const { table, where, values } = write.update
+          results.push(
+            await tx
+              .update(tables[table])
+              .set(values)
+              .where(buildWhere(table, where))
+              .returning()
+          )
+        } else {
+          const { table, where } = write.delete
+          results.push(
+            await tx
+              .delete(tables[table])
+              .where(buildWhere(table, where))
+              .returning()
+          )
+        }
+      }
+      return results
+    })
 })

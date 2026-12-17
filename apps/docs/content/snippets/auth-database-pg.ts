@@ -1,5 +1,9 @@
-import { type AuthWhere, defineAuthDatabase } from "@auth-ts/core"
-import { Pool } from "pg"
+import {
+  type AuthWhere,
+  type AuthWrite,
+  defineAuthDatabase
+} from "@auth-ts/core"
+import { Pool, type PoolClient } from "pg"
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL })
 
@@ -19,6 +23,40 @@ function buildWhere(where: AuthWhere, params: unknown[]) {
   return clauses.join(" and ") || "true"
 }
 
+async function run(client: Pool | PoolClient, write: AuthWrite) {
+  if ("insert" in write) {
+    const { table, values } = write.insert
+    const columns = Object.keys(values).map((column) => `"${column}"`)
+    const placeholders = columns.map((_, index) => `$${index + 1}`)
+    const { rows } = await client.query(
+      `insert into "${table}" (${columns.join(", ")}) values (${placeholders.join(", ")}) returning *`,
+      Object.values(values)
+    )
+    return rows[0]
+  }
+
+  if ("update" in write) {
+    const { table, where, values } = write.update
+    const params = Object.values(values)
+    const set = Object.keys(values)
+      .map((column, index) => `"${column}" = $${index + 1}`)
+      .join(", ")
+    const { rows } = await client.query(
+      `update "${table}" set ${set} where ${buildWhere(where, params)} returning *`,
+      params
+    )
+    return rows
+  }
+
+  const { table, where } = write.delete
+  const params: unknown[] = []
+  const { rows } = await client.query(
+    `delete from "${table}" where ${buildWhere(where, params)} returning *`,
+    params
+  )
+  return rows
+}
+
 export const authDatabase = defineAuthDatabase({
   async select({ table, where, limit, orderBy }) {
     const params: unknown[] = []
@@ -32,34 +70,23 @@ export const authDatabase = defineAuthDatabase({
     return rows
   },
 
-  async insert({ table, values }) {
-    const columns = Object.keys(values).map((column) => `"${column}"`)
-    const placeholders = columns.map((_, index) => `$${index + 1}`)
-    const { rows } = await pool.query(
-      `insert into "${table}" (${columns.join(", ")}) values (${placeholders.join(", ")}) returning *`,
-      Object.values(values)
-    )
-    return rows[0]
-  },
+  insert: (input) => run(pool, { insert: input }),
+  update: (input) => run(pool, { update: input }),
+  delete: (input) => run(pool, { delete: input }),
 
-  async update({ table, where, values }) {
-    const params = Object.values(values)
-    const set = Object.keys(values)
-      .map((column, index) => `"${column}" = $${index + 1}`)
-      .join(", ")
-    const { rows } = await pool.query(
-      `update "${table}" set ${set} where ${buildWhere(where, params)} returning *`,
-      params
-    )
-    return rows
-  },
-
-  async delete({ table, where }) {
-    const params: unknown[] = []
-    const { rows } = await pool.query(
-      `delete from "${table}" where ${buildWhere(where, params)} returning *`,
-      params
-    )
-    return rows
+  async transaction(writes) {
+    const client = await pool.connect()
+    try {
+      await client.query("begin")
+      const results = []
+      for (const write of writes) results.push(await run(client, write))
+      await client.query("commit")
+      return results
+    } catch (error) {
+      await client.query("rollback")
+      throw error
+    } finally {
+      client.release()
+    }
   }
 })

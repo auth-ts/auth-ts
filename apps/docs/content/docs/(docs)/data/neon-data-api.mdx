@@ -62,6 +62,18 @@ Set the Data API's allowed origins to your domain. That stops other websites
 from calling it from a visitor's browser. It doesn't stop a leaked token used
 from a server or script; row-level security does that.
 
+## As the auth database
+
+An [`AuthDatabase`](/docs/database#all-or-nothing) written against the Data
+API has no `transaction`. Each request runs on its own, and nothing groups
+several writes. Leave it out.
+
+auth.ts then runs each change's writes one at a time. It orders them so a
+failure part-way leaves no code or session usable, but it can leave part of
+the change done. A password reset that fails after signing out the old
+sessions keeps the old password, and the reset starts again. An email change
+that fails while stopping old codes keeps the new address and logs the error.
+
 ## drizzle-kit push
 
 Limit it to your schema, or it offers to drop Neon's `auth` schema:

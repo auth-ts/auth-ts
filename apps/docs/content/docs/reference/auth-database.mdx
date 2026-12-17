@@ -1,10 +1,11 @@
 ---
 title: AuthDatabase
-description: The contract your four database functions implement.
+description: The contract your database functions implement.
 ---
 
-auth.ts reads and writes six tables through four functions you write. Every
-query is one of them, against one table, matching named columns. There are no
+auth.ts reads and writes six tables through four functions you write, and an
+optional fifth. Every query is one of the four, against one table, matching
+named columns. There are no
 joins, no `OR` and no expressions. For working implementations, see
 [Database](/docs/database).
 
@@ -38,7 +39,13 @@ joins, no `OR` and no expressions. For working implementations, see
    same row must not both get it back; that is what makes a code single-use.
 6. **Nothing relies on cascade.** auth.ts deletes a user's or session's rows
    itself, table by table. Foreign keys are optional.
-7. **Nothing receives request headers.** For multiple tenants, create one
+7. **`transaction` is optional, and applies all of its writes or none.** Each
+   write is `{ insert }`, `{ update }` or `{ delete }`, holding the input that
+   function takes. It MUST resolve to each write's result in order, as that
+   function would return it. A failing write, a unique violation included, MUST
+   throw with nothing applied. Without it, auth.ts runs the same writes one at
+   a time.
+8. **Nothing receives request headers.** For multiple tenants, create one
    `auth` per tenant and close over the tenant in the functions.
 
 `createdAt` and `updatedAt` are written by auth.ts, so your columns need no

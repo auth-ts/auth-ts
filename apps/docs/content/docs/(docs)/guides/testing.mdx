@@ -20,7 +20,9 @@ describe("authDatabase", () => {
 
 Each check cleans up after itself, so it's safe against your real database.
 Run it there at least once: the unique constraints and `delete ... returning`
-are the things most likely to be wrong, and a mock can't show either.
+are the things most likely to be wrong, and a mock can't show either. If you
+wrote `transaction`, one check makes a write fail part-way and checks that
+nothing was applied.
 
 With [`rateLimit.storage: "database"`](/docs/concepts/rate-limiting#storage),
 run the `rateLimits` checks too:
@@ -72,3 +74,11 @@ const auth = createAuth({
 ```
 
 Capturing the code in `sendCode` lets a test sign in without an inbox.
+
+The in-memory store has `transaction`. To test against a store without it:
+
+```ts
+import { createMemoryDatabase } from "@auth-ts/core/testing"
+// ---cut---
+createMemoryDatabase({ transaction: false })
+```

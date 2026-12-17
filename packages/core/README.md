@@ -168,6 +168,7 @@ memory are emptied once a day. With `cleanup: "manual"` both are left for
 `auth.cleanup()`, which you call on your own schedule.
 
 `createMemoryDatabase` is exported from the same entry, for testing the code above
-`AuthDatabase` rather than `AuthDatabase` itself.
+`AuthDatabase` rather than `AuthDatabase` itself. It has the optional
+`transaction`; `createMemoryDatabase({ transaction: false })` leaves it out.
 
 Full documentation: [authts.dev](https://authts.dev)

@@ -1,11 +1,12 @@
 ---
 title: Database
-description: The six tables and the four functions that connect them.
+description: The six tables and the functions that connect them.
 ---
 
 auth.ts has no database adapters. You create six tables and write four
 functions (`select`, `insert`, `update` and `delete`) that run its queries
-against them. Every query matches named columns by equality, and a few compare
+against them, and a fifth, `transaction`, if your database can apply several
+writes at once. Every query matches named columns by equality, and a few compare
 `createdAt` or `updatedAt` with `lt` or `gt`, so the four functions are short in
 any driver. The examples use Postgres, but any database
 with unique constraints and atomic updates and deletes that return the affected
@@ -113,7 +114,7 @@ import { auth } from "./lib/auth"
 setInterval(() => auth.cleanup().catch(console.error), 24 * 60 * 60 * 1000)
 ```
 
-## The four functions
+## The functions
 
 <include meta='tab="Drizzle" title="lib/auth-database.ts"'>../../snippets/auth-database-drizzle.ts</include>
 
@@ -121,6 +122,52 @@ setInterval(() => auth.cleanup().catch(console.error), 24 * 60 * 60 * 1000)
 
 `defineAuthDatabase` types the functions so they need no casts. The rules they
 follow are on the [AuthDatabase reference](/docs/reference/auth-database).
+
+### All or nothing
+
+`select`, `insert`, `update` and `delete` are required. `transaction` is
+optional. It gets a list of writes, each `{ insert }`, `{ update }` or
+`{ delete }` with the input those functions take. It applies all of them or
+none, and returns each one's result in order.
+
+With it, an account change and its cleanup land together. Changing an email
+address also stops the codes sent to the old one, and a password reset also
+signs out the old sessions. Without it, auth.ts runs the writes one by one, in
+an order where a failure part-way leaves nothing usable.
+
+Use your driver's atomic call:
+
+| driver | call |
+| --- | --- |
+| node-postgres, Drizzle on node-postgres | `begin` and `commit` on one client, or `db.transaction` |
+| Drizzle on neon-http or D1 | `db.batch` |
+| Cloudflare D1 | `env.DB.batch` |
+| MongoDB | a session's `withTransaction`, on a replica set |
+| SurrealDB | `BEGIN` and `COMMIT` in one query |
+
+On D1, build the statement each write would run and batch them:
+
+```ts
+import type { AuthWrite } from "@auth-ts/core"
+
+declare const env: {
+  DB: { batch(statements: unknown[]): Promise<{ results: any[] }[]> }
+}
+declare function statement(write: AuthWrite): unknown
+// ---cut---
+export const authDatabase = defineAuthDatabase({
+  // select, insert, update, delete
+  transaction: async (writes) => {
+    const results = await env.DB.batch(writes.map(statement))
+    return results.map(({ results: rows }, index) =>
+      "insert" in writes[index] ? rows[0] : rows
+    )
+  }
+})
+```
+
+Leave `transaction` out when your database has no such call, such as the
+[Neon Data API](/docs/data/neon-data-api#as-the-auth-database).
 
 ### Timestamps as strings
 
@@ -137,7 +184,7 @@ export const authDatabase = defineAuthDatabase({
 ### Different column names
 
 The table and column names above are fixed. If yours differ, map them inside
-the four functions.
+the functions.
 
 ## Test it
 
