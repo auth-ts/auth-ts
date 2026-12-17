@@ -60,7 +60,8 @@ const { user } = await authClient.signInWithPasskey({
 It resolves when the user picks a passkey, and waits up to an hour. Call
 `controller.abort()` when the page goes away. A button that calls
 `signInWithPasskey()` ends the waiting request itself, since browsers allow
-one at a time.
+one at a time. The newest call wins even when the earlier one has not opened
+its prompt yet. The earlier call rejects with an `AbortError`.
 
 Where the browser has no passkey autofill, the call rejects with a
 `NotSupportedError`.
@@ -137,7 +138,7 @@ only. The user's device keeps its copy, which now answers `passkeyNotFound`.
 
 | method | when |
 | --- | --- |
-| `cancelPasskeySignIn` | A sign-in is waiting. Also closes the prompt. |
+| `cancelPasskeySignIn` | A sign-in is starting or waiting. Also closes the prompt. |
 | `cancelIdentityVerification` | Before identity is verified. |
 | `cancelPasskeyRegistration`, `cancelPasskeyDeletion` | After identity is verified. |
 

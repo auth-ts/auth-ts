@@ -76,7 +76,8 @@ the provider again.
 ## When access is gone
 
 `providerReconnectRequired` means the user revoked access, or it expired.
-Send them through `connectProvider` again:
+The stored tokens are cleared only then. Send them through `connectProvider`
+again:
 
 ```ts
 try {
@@ -87,6 +88,10 @@ try {
   }
 }
 ```
+
+`providerUnavailable` means the provider failed in another way: an outage, an
+error page or a rejected client secret. The stored tokens are kept; try again
+later.
 
 ## Errors when connecting
 

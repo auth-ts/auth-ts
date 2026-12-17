@@ -27,8 +27,8 @@ A user with a [passkey](/docs/sign-in/passkeys) can verify with
 one to the same address. The new address can be set once; to change it, cancel
 and start again. The update expires an hour after it starts.
 
-When another account takes the new address before its code is verified,
-`verifyEmailUpdate` answers `emailTaken` and the update stays open. Cancel it,
+When another account takes the new address before its code is verified, even
+at the same moment, `verifyEmailUpdate` answers `emailTaken` and the update stays open. Cancel it,
 or verify again once the address is free.
 
 Your `sendCode` receives `purpose: "identity"` for the first code and

@@ -16,24 +16,25 @@ description: A checklist for going to production.
 
 ## Client IP address
 
-The IP is used for the per-request rate limit and stored on each session. It's
-read from one header, `cf-connecting-ip` by default, so Cloudflare needs no
-configuration. On another host, set `ipAddressHeader` to the header it sets:
+Set `ipAddressHeader` to the header your host puts the client IP in. The IP is
+used for the per-request rate limit and stored on each session. The default is
+`cf-connecting-ip`, so Cloudflare needs no setting.
 
-| host | `ipAddressHeader` |
-| --- | --- |
-| Cloudflare | `cf-connecting-ip`, the default |
-| Akamai | `true-client-ip` |
-| Fly.io | `fly-client-ip` |
-| nginx, Railway, Vercel | `x-real-ip` |
+| host | `ipAddressHeader` | source |
+| --- | --- | --- |
+| Cloudflare | `cf-connecting-ip`, the default | [HTTP headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/) |
+| Fly.io | `fly-client-ip` | [Request headers](https://docs.fly.io/networking/request-headers) |
+| Railway | `x-real-ip` | [Specs and limits](https://docs.railway.com/networking/public-networking/specs-and-limits) |
+| Vercel | `x-real-ip` | [Request headers](https://vercel.com/docs/headers/request-headers) |
 
-Name only a header your host overwrites on every request. When the header is
-missing, the per-request limit is skipped and `sessions.ipAddress` stays null.
-That's the case in local development. The limits on codes work either way.
+Behind your own proxy, have it set one header to the client address on every
+request, and name that header.
 
-The per-request limit is keyed on the header's value as it is, so a value that
-isn't one IP address is still limited. `sessions.ipAddress` is set only when
-the value is one IP address.
+Name only a header your host overwrites on every request. A value that isn't
+one IP address counts as missing. When the header is missing, the per-request
+limit is skipped and `sessions.ipAddress` stays null. That's the case in local
+development. The first request without it logs a warning, once per process.
+The limits on codes work either way.
 
 ## Cloudflare Workers
 
@@ -72,10 +73,12 @@ createAuth({ baseURL: "https://your.app" /* ... */ })
 
 `baseURL` is optional. When set, it also decides cookie security, never the
 request: cookies are `Secure`, except when `baseURL` is plain-HTTP `localhost`,
-`127.0.0.1` or `::1`. When not set, each request decides, and only a plain-HTTP
-request to one of those hosts drops `Secure`. Set `baseURL` in production,
-especially behind a reverse proxy, where a request can look like plain-HTTP
-`localhost`.
+`127.0.0.1` or `::1`. When not set, each request decides. `Secure` is dropped
+only for a plain-HTTP request to one of those hosts whose `Origin` header, if
+the browser sent one, is plain-HTTP on one of them too. Behind a reverse proxy
+that forwards an https site to `http://localhost`, the browser's `Origin` still
+names the https site, so cookies stay `Secure`. Set `baseURL` in production
+anyway, so no request decides.
 
 Behind a proxy that rewrites the host, either set `baseURL` or turn on
 `trustedProxyHeaders` to read `X-Forwarded-Host`. Only do the latter if every
@@ -121,7 +124,7 @@ The default logger writes one JSON object per line:
 | --- | --- |
 | `silent` | Nothing is written. |
 | `error` | Something threw: `requestError` for a request, or a line named for the work that failed. The line has where it happened, like the `action`, and `errorName`, the type of what was thrown. An `AuthConfigError`, a setting auth.ts refused, also has its `error` text. The response has none of these. |
-| `warn` | The default. Refused origins, used-up rate limits and bad provider state. |
+| `warn` | The default. Refused origins, used-up rate limits, bad provider state and a missing client IP. |
 | `info` | One event per step of a flow, and one line per email or SMS sent. |
 | `debug` | `actionSuccessResult` or `actionErrorResult` for every request. For everything that threw, a second line with `error`, the thrown text. |
 

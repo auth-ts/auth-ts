@@ -60,6 +60,9 @@ createAuthClient({ basePath: "/auth" })
 
 OAuth callback URLs follow it, so update them in your provider settings too.
 
+Use `"/"` to mount at the root of an origin. Routes are then `/token`,
+`/sign-in/code` and so on, and `iss` is `baseURL` itself.
+
 ## Serving `jwks.json`
 
 `keygen` writes `public/jwks.json`, which most frameworks serve at

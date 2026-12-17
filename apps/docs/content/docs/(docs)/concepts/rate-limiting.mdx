@@ -22,9 +22,9 @@ with `retryAfter` in seconds. The limits can't be switched off.
 ## Requests
 
 `requests` is taken from on every request to the handler, whatever the
-endpoint, before anything else runs. The key is the value of
-[one header](/docs/guides/deploying#client-ip-address), whatever it holds,
-cut to 100 characters. A request without the header isn't limited.
+endpoint, before anything else runs. The key is the client IP from
+[one header](/docs/guides/deploying#client-ip-address). A request without the
+header, or with a value that isn't one IP address, isn't limited.
 
 ## Guessing a code
 

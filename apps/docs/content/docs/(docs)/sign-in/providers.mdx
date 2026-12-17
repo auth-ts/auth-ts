@@ -100,12 +100,19 @@ A failed sign-in returns to `errorRedirect` with `?error=<code>` and the
 | `providerUnavailable` | The provider timed out or returned an error. |
 | `providerConflict` | Another user linked that provider account at the same moment. |
 
-Always pass `errorRedirect`. Without it, failures go to `baseURL`, or show as
-JSON when that isn't set.
+Pass `errorRedirect` to show failures where the user started. Without it, a
+failed sign-in returns to `/` with the code in `?error=`. A callback that
+arrives with no sign-in in progress answers JSON, or goes to `baseURL` when it
+is set.
 
-`redirect` and `errorRedirect` must be paths on your own site, like
-`/dashboard`. Anything else becomes `/`. Dot segments are resolved first, so
-`/a/../b` is followed as `/b`.
+`redirect` and `errorRedirect` are paths on your own site, like `/dashboard`,
+or full URLs on an origin in `trustedOrigins`. Anything else becomes `/`. Dot
+segments are resolved first, so `/a/../b` is followed as `/b`.
+
+When the auth server is on another origin, the browser client turns a path
+into a full URL on the page's own origin before it sends it, so the browser
+comes back to your app, not the auth server. Without `redirect` or
+`errorRedirect`, it comes back to your app's `/`.
 
 ## Options
 

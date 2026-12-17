@@ -19,7 +19,7 @@ Every defense below has a test. Most follow
 | Planting a cookie from a subdomain | `__Host-` cookies with no `Domain` | none |
 | OAuth code injection | State cookie, PKCE on every exchange, a nonce for Google | none |
 | Taking over an account with an unverified email | Only verified provider emails are accepted | none |
-| Open redirects | Only same-site paths are followed | none |
+| Open redirects | Only paths on the site and URLs on `trustedOrigins` are followed | none |
 | A hijacked session locking the owner out | Signing out other devices, changing email, phone or password, changing passkeys and deleting the account each need a fresh code, a passkey or the password | none |
 | Users promoting themselves | No endpoint sets `admin`, and `POST /user` refuses `type`; a guest who signs in becomes `user` | the [column grant](/docs/data/row-level-security) |
 | Reading auth tables through your data API | Codes and rate limits in tables with no policy; password hashes and provider tokens in columns with no grant | the [policies and grants](/docs/data/row-level-security) |
@@ -131,9 +131,10 @@ never falls back to a browser cookie. Ordinary authenticated routes require JWTs
 The refresh cookie is `HttpOnly`, `Secure`, `SameSite=Lax`, with no `Domain`
 and a `__Host-` prefix. `Secure` and the prefix are dropped only on plain-HTTP
 `localhost`, `127.0.0.1` or `::1`. `baseURL` is optional. When set, it decides
-this, never the request. When not set, each request's URL decides. Set
-`baseURL` in production, especially behind a reverse proxy, where a request
-can look like plain-HTTP `localhost`. The prefix is also dropped when
+this, never the request. When not set, each request's URL decides, and a
+browser `Origin` header that isn't plain-HTTP on one of those hosts keeps
+`Secure`. Set `baseURL` in production, especially behind a reverse proxy, where
+a request can look like plain-HTTP `localhost`. The prefix is also dropped when
 `cookie.path` is narrowed. Each session has its own cookie, named for its
 user and session. The name only selects the cookie: it counts when its token
 matches a live session with that id and user. The session id alone proves

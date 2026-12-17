@@ -41,7 +41,7 @@ When a guest signs in with a code or a provider, one of two things happens:
   happens when they set the password.
 - **The email already has an account.** They're signed in to that account
   instead. The guest row gets `primaryUserId` set to that account's id, and the
-  guest's session ends.
+  guest's session and its cookie end.
 
 In the second case, moving the guest's data is up to you. For example:
 
@@ -52,6 +52,9 @@ update "todos" set "userId" = u."primaryUserId"
    and u."type" = 'guest'
    and u."primaryUserId" is not null;
 ```
+
+Run it when `primaryUserId` is set, for example from a trigger on `users`, as
+the example app does.
 
 Guests can't change an email they don't have, or verify their identity, so
 starting an [account action](/docs/guides/account-page#verifying-identity) that
