@@ -139,13 +139,7 @@ function parseKeygenArgs(args: string[]): KeygenArgs {
   }
 }
 
-/**
- * Asks before writing anything.
- *
- * Only when someone is there to answer: piped or redirected, there is no
- * prompt and nothing is written, so `keygen > keys.txt` cannot hang waiting on
- * a question nobody will see. `--yes` is how a script says write them.
- */
+// Without a terminal, nobody can answer
 async function confirm(question: string) {
   if (!process.stdin.isTTY) return false
 

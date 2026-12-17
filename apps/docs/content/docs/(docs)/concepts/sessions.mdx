@@ -17,8 +17,10 @@ createAuth({ session: { ttl: "12h", sliding: false } /* ... */ })
 ## How a session signed in
 
 Each session records its sign-in method in `amr`: `otp` for an email code,
-`sms` for a texted code, `pwd` for a password, `pop` for a passkey, `fed` for
-a provider and `anonymous` for a guest. Every token the session gets carries it, so a policy
+`sms` for a texted code, `pwd` for a password sign-in, `pop` for a passkey, `fed` for
+a provider and `anonymous` for a guest. Setting a password at sign-up or in a
+password reset records `otp`, because the emailed code is what was proven.
+Every token the session gets carries it, so a policy
 or route can require one. See [Token claims](/docs/reference/claims).
 
 ## Revocation takes up to an hour

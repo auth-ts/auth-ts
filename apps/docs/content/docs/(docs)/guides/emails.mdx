@@ -39,9 +39,11 @@ createAuth({
 ```
 
 `formattedCode` is the code grouped for reading, like `ABCD-EFGH`; `code` is
-the same code without the hyphen. Users may enter either. `locale` is the
-request's language, and `headers` has the rest of the request, like `Host` for
-multi-tenant branding.
+the same code without the hyphen. Users may enter either. `locale` is the key of
+`localization.messages` that matches the request's language, or
+`localization.defaultLocale`, which is `"en"` unless set. With no
+`localization.messages` it is always the default. `headers` has the rest of the
+request, like `Host` for multi-tenant branding.
 
 ## Notifications
 

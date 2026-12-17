@@ -86,7 +86,8 @@ const passkey = await authClient.setPasskeyName({
 
 `setPasskeyWebauthnCredential` opens the browser's prompt and creates the
 passkey. `userName` labels it in the user's password manager; pass their email
-address. `relyingPartyName` is your app's name, the page's hostname by default.
+address. `relyingPartyName` is your app's name. It defaults to the relying party
+id: `relyingPartyId` when set, the page's hostname otherwise.
 
 `passkeyNameSuggestion` is the product that holds the passkey, like
 `1Password`, or `null` when it isn't a known one. A name is 1 to 50 printable

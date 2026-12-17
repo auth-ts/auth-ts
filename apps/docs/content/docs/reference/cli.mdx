@@ -22,8 +22,10 @@ Write /your/app/.env and /your/app/public/jwks.json? [y/N]
 ```
 
 Yes appends `JWT_PRIVATE_KEY` and `AUTH_SECRET` to `.env` and writes
-`public/jwks.json`. No, or piping the output, writes nothing. Only the three
-values go to stdout.
+`public/jwks.json`. No writes nothing. The question goes to stderr and is asked
+whenever stdin is a terminal, so `keygen > keys.txt` still asks. When stdin
+isn't a terminal, as in CI, it isn't asked and nothing is written without
+`--yes`. Only the three values go to stdout.
 
 `AUTH_SECRET` is 32 random bytes. It encrypts the provider tokens
 [connected accounts](/docs/guides/connected-accounts) store, and is required

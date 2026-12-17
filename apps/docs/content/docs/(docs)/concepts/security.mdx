@@ -21,7 +21,7 @@ Every defense below has a test. Most follow
 | Taking over an account with an unverified email | Only verified provider emails are accepted | none |
 | Open redirects | Only same-site paths are followed | none |
 | A hijacked session locking the owner out | Signing out other devices, changing email, phone or password, changing passkeys and deleting the account each need a fresh code, a passkey or the password | none |
-| Users promoting themselves | `type` never changes through an endpoint | the [column grant](/docs/data/row-level-security) |
+| Users promoting themselves | No endpoint sets `admin`, and `POST /user` refuses `type`; a guest who signs in becomes `user` | the [column grant](/docs/data/row-level-security) |
 | Reading auth tables through your data API | Codes and rate limits in tables with no policy; password hashes and provider tokens in columns with no grant | the [policies and grants](/docs/data/row-level-security) |
 | A spoofed client IP | Read from the one header your host sets, and stored on a session only when it's an IP address | `ipAddressHeader` |
 
@@ -45,8 +45,9 @@ flow and code; they can't replace or use yours.
 
 Every row names its flow, so a sign-in code can't verify an identity and a
 token is refused at any other flow's steps. Finishing or cancelling a flow
-deletes its row, so a code works once. Email addresses are validated, never
-rewritten: capitals are rejected rather than lowercased.
+deletes its row, so a code works once. A typed email address is validated, never
+rewritten: capitals are rejected rather than lowercased. An address from a
+provider is lowercased before it is matched.
 
 </Accordion>
 <Accordion title="Text message codes">
@@ -147,7 +148,7 @@ is narrowed. PKCE means an intercepted code is useless, and Google's ID token
 is verified against Google's keys.
 
 Only verified emails count, because an unverified one would let anyone claim an
-existing account. Connecting a provider must finish in the session that started
+existing account. Connecting a provider must be finished by the user who started
 it, and an identity linked to one user is never moved to another.
 
 Provider tokens are stored encrypted: AES-256-GCM with a random 96-bit nonce

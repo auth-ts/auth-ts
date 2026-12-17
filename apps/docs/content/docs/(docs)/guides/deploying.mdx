@@ -119,6 +119,7 @@ The default logger writes one JSON object per line:
 
 | level | adds |
 | --- | --- |
+| `silent` | Nothing is written. |
 | `error` | `requestError`: something threw. The line has the `action` and the error; the response has neither. |
 | `warn` | The default. Refused origins, used-up rate limits and bad provider state. |
 | `info` | One event per step of a flow, and one line per email or SMS sent. |
@@ -128,10 +129,18 @@ The events, by flow:
 
 | flow | events |
 | --- | --- |
-| Sign up | `signupStarted`, `signupEmailAddressVerified`, `signupEmailAddressVerificationFailed`, `signupCompletedWithoutPasskeyRegistration` |
+| Sign up | `signupStarted`, `signupEmailAddressVerified`, `signupEmailAddressVerificationFailed`, then `signupCompleted` for an email address with `password` on, `signupCompletedWithoutPasskeyRegistration` otherwise |
 | Sign in with a code | `emailCodeSigninStarted`, `emailCodeSigninEmailCodeVerificationFailed`, `emailCodeSigninCompleted` |
+| Sign in with a password | `signinPasswordVerificationFailed`, `signedIn` |
+| Sign in with a passkey | `passkeySigninStarted`, `passkeySigninSignatureVerificationFailed`, `passkeySigninCompleted` |
+| Password reset | `passwordResetStarted`, `passwordResetCodeVerificationFailed`, `passwordResetCodeVerified`, `passwordResetCompleted` |
 | Identity check | `identityVerificationEmailCodeIssued`, `identityVerificationEmailCodeVerificationFailed`, `identityVerificationEmailCodeVerificationCompleted` |
+| Identity check with a passkey | `identityVerificationPasskeyWebauthnSignatureVerificationFailed`, `identityVerificationPasskeyVerificationCompleted` |
+| Identity check with a password | `<action>UserPasswordVerificationFailed`, `<action>UserPasswordVerified`, where `<action>` is the action being checked: `emailAddressUpdate`, `passwordUpdate`, `passkeyRegistration`, `passkeyDeletion`, `sessionRevocation` or `accountDeletion` |
 | Email change | `emailAddressUpdateStarted`, `emailAddressUpdateNewEmailAddressVerificationFailed`, `emailAddressUpdateCompleted` |
+| Password change | `passwordUpdateStarted`, `passwordUpdateCompleted` |
+| Passkey registration | `passkeyRegistrationStarted`, `passkeyRegistrationCompleted` |
+| Passkey deletion | `passkeyDeletionStarted`, `passkeyDeletionCompleted` |
 | Session revocation | `sessionRevocationStarted`, `sessionRevocationCompleted` |
 | Account deletion | `accountDeletionStarted`, `accountDeletionCompleted`, `userDeleted` |
 | Sign out | `signedOut` |

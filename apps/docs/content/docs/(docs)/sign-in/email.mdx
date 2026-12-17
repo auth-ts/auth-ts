@@ -70,9 +70,11 @@ export const auth = createAuth({
 | code | when |
 | --- | --- |
 | `invalidEmailAddress` | The address isn't lowercase, has no dotted domain, or is over 100 characters. |
+| `invalidField` | Both `emailAddress` and `phoneNumber` were sent, or neither. |
+| `channelNotConfigured` | `email` isn't set on the server. |
 | `rateLimited` | Too many codes or guesses. `error.retryAfter` is in seconds. |
 | `invalidCode` | The sign-in expired, was cancelled or already used, or was started in another browser. |
-| `conflict` | Another request finished or cancelled the sign-in at the same moment. |
+| `conflict` | For an address that has an account: another request finished or cancelled the sign-in at the same moment, or the account was deleted as the sign-in completed. A new address that loses the same race answers `invalidCode`. |
 | `incorrectCode` | The code is wrong. |
 | `emailTaken` | An account was created for the address after the code was sent. Start again. |
 

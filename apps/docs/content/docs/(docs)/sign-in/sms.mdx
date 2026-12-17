@@ -58,11 +58,11 @@ without `+` is rejected with `invalidField`.
 
 | code | when |
 | --- | --- |
-| `invalidField` | The number isn't E.164, or both `emailAddress` and `phoneNumber` were sent. |
+| `invalidField` | The number isn't E.164, or both `emailAddress` and `phoneNumber` were sent, or neither. |
 | `channelNotConfigured` | `sms` isn't set on the server. |
 | `rateLimited` | Too many codes or guesses. `error.retryAfter` is in seconds. |
 | `invalidCode` | The sign-in expired, was cancelled or already used, or was started in another browser. |
-| `conflict` | Another request finished or cancelled the sign-in at the same moment. |
+| `conflict` | For a number that has an account: another request finished or cancelled the sign-in at the same moment, or the account was deleted as the sign-in completed. A new number that loses the same race answers `invalidCode`. |
 | `incorrectCode` | The code is wrong. |
 | `phoneNumberTaken` | An account was created for the number after the code was sent. Start again. |
 

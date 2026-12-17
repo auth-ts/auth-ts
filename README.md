@@ -20,7 +20,7 @@ Free forever. No limits, no service, no company. Built on
 | package | |
 | --- | --- |
 | [`@auth-ts/core`](packages/core) | The server, plus the browser client at `@auth-ts/core/client`. Depends only on `jose`. |
-| [`@auth-ts/cli`](packages/cli) | `npx @auth-ts/cli keygen` generates your signing key and `jwks.json`. |
+| [`@auth-ts/cli`](packages/cli) | `npx @auth-ts/cli keygen` generates your signing key, `AUTH_SECRET` and `jwks.json`. |
 
 ## Quickstart
 
@@ -29,7 +29,8 @@ npm install @auth-ts/core
 npx @auth-ts/cli keygen
 ```
 
-`keygen` saves `JWT_PRIVATE_KEY` to `.env` and the public key set to
+`keygen` prints `JWT_PRIVATE_KEY`, `AUTH_SECRET` and the public key set. After a
+yes, or with `--yes`, it writes the two variables to `.env` and the key set to
 `public/jwks.json`.
 
 Create the server. `authDatabase` is four functions against your own tables;

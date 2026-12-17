@@ -30,8 +30,10 @@ the browser queries your database directly.
 
 ## Does it run on edge runtimes?
 
-Yes. It uses Web Crypto and `jose`, with no `node:` imports except
-`node:crypto` for hashing codes and passwords. Its `scrypt`, the default, is in
+Yes. It uses Web Crypto and `jose`. Where `navigator.hardwareConcurrency` is
+missing, it reads the CPU count from `node:os` through
+`process.getBuiltinModule`, if the runtime has it. The only `node:` import is
+`node:crypto`, for hashing codes and passwords. Its `scrypt`, the default, is in
 Node, Bun, Deno and Cloudflare Workers, and each hash uses 4 MiB, which fits
 the Workers free plan. Argon2id is an option; see
 [where it runs](/docs/sign-in/passwords#where-argon2id-runs).

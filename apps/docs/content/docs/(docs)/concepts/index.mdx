@@ -27,9 +27,12 @@ require an access JWT; the native transport ignores cookies.
 
 ## The hint cookie
 
-Beside the refresh cookie, auth.ts sets `auth-ts.hint` to the active user ID or `out`, which
-scripts can read. A signed-out visitor makes no request at all: the client sees
-`out` and answers `null` without asking the server. It carries no credential.
+Beside the refresh cookie, auth.ts sets `auth-ts.hint` to the active user ID, which
+scripts can read. When no session is left, auth.ts deletes the hint, or sets it
+to `out` when `cookie.hintDomain` is set. A signed-out visitor makes no request
+at all: the client sees `out` or no hint and answers `null` without asking the
+server. Only a client on a different origin from the auth server asks when the
+hint is missing. The hint carries no credential.
 
 ## Where tokens are kept
 

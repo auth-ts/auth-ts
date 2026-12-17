@@ -14,6 +14,14 @@ Answer yes to replace `JWT_PRIVATE_KEY`, then deploy the new key and the new
 `public/jwks.json` together. On Supabase, also
 [import the new key](/docs/data/supabase).
 
+`keygen` also makes a new `AUTH_SECRET`, and asks separately before replacing
+the one in `.env`. Answer no to that question: a new secret makes stored
+[provider tokens](/docs/guides/connected-accounts#how-tokens-are-stored)
+unreadable.
+
+`keygen` alone makes an ES256 key. A project on RS256 or EdDSA passes
+[`--alg`](/docs/reference/cli#algorithms).
+
 ## What users notice
 
 Almost nothing. Sessions don't depend on the signing key, so nobody is signed
