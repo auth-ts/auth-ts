@@ -77,8 +77,9 @@ const auth = createAuth({
 Capturing the code in `sendCode` lets a test sign in without an inbox.
 
 The in-memory store has `transaction`. It applies every write in one step at
-the end, so no other request sees part of it. To test against a store without
-it:
+the end, so no other request sees part of it. It never calls `insert`,
+`update` or `delete`, so wrap `transaction` itself to observe or fail it. To
+test against a store without it:
 
 ```ts
 import { createMemoryDatabase } from "@auth-ts/core/testing"
