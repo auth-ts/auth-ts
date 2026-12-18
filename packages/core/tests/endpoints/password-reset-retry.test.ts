@@ -521,6 +521,30 @@ describe.each([
       expect(server.sentPasswordUpdates).toHaveLength(1)
     })
 
+    it("finds those flows past the first 100 rows", async () => {
+      const { server, set, aroundPasswordWrite } = await interruptedReset()
+      const flow = server.db.rows("verifications").find((row) => row.sessionId)
+      for (let index = 0; index < 100; index++) {
+        await server.db.insert({
+          table: "verifications",
+          values: {
+            ...required(flow, "an email update flow"),
+            id: crypto.randomUUID(),
+            sessionId: null,
+            createdAt: new Date(index)
+          }
+        })
+      }
+      aroundPasswordWrite(loseReply)
+
+      expect((await set(NEW_PASSWORD)).status).toBe(200)
+
+      expect(
+        server.db.rows("verifications").filter((row) => row.sessionId)
+      ).toEqual([])
+      expect(server.db.rows("verifications")).toHaveLength(100)
+    })
+
     it("still signs in when deleting those flows fails", async () => {
       const { server, set, aroundPasswordWrite } = await interruptedReset()
       const select = server.db.select.bind(server.db)

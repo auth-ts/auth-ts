@@ -442,33 +442,44 @@ export const setPasswordResetNewPassword = defineEndpoint({
         older
           ? deleteSessionFlows(internals, older)
           : // A lost reply hides which sessions ended
-            internals.db
-              .select({
-                table: "verifications",
-                where: owned,
-                limit: 100,
-                orderBy: { createdAt: "asc" }
-              })
-              .then((flows) =>
-                Promise.all(
-                  [
-                    ...new Set(
-                      flows.flatMap(({ sessionId }) =>
-                        sessionId ? [sessionId] : []
-                      )
-                    )
-                  ].map(async (id) => {
+            (async () => {
+              const read = new Set<string>()
+              const checked = new Set<string>()
+              let after: Date | undefined
+              while (true) {
+                const flows = await internals.db.select({
+                  table: "verifications",
+                  where: after
+                    ? {
+                        ...owned,
+                        // Rereads the last millisecond for ties
+                        createdAt: { gt: new Date(after.getTime() - 1) }
+                      }
+                    : owned,
+                  limit: 100,
+                  orderBy: { createdAt: "asc" }
+                })
+                const fresh = flows.filter(({ id }) => !read.has(id))
+                if (!fresh.length) return
+                const ended = await Promise.all(
+                  fresh.map(async ({ id, sessionId }) => {
+                    read.add(id)
+                    if (!sessionId || checked.has(sessionId)) return []
+                    checked.add(sessionId)
                     const [live] = await internals.db.select({
                       table: "sessions",
-                      where: { id: { eq: id } },
+                      where: { id: { eq: sessionId } },
                       limit: 1,
                       orderBy: { createdAt: "desc" }
                     })
-                    return live ? [] : [{ id }]
+                    return live ? [] : [{ id: sessionId }]
                   })
                 )
-              )
-              .then((ended) => deleteSessionFlows(internals, ended.flat())),
+                await deleteSessionFlows(internals, ended.flat())
+                if (flows.length < 100) return
+                after = flows.at(-1)?.createdAt
+              }
+            })(),
         deleteSessions(internals, owned)
       ])
       for (const result of settled) {
