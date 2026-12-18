@@ -137,8 +137,10 @@ also returns a `passkeyVerificationChallenge`, which the client keeps for
 Server refusals are an `AuthError` with a stable `code`. Branch on the code;
 the message is translatable and may change. Invalid native configuration,
 unsupported provider navigation and superseded account changes raise a local
-`Error` before an unsafe result can be used. A passkey prompt the user closes
-rejects with the browser's own `DOMException`.
+`Error` before an unsafe result can be used. A sign-in whose request is in
+flight when `signOut`, `switchUser` or `deleteUser` starts is superseded: the
+client signs its new session out and rejects the call. A passkey prompt the
+user closes rejects with the browser's own `DOMException`.
 
 ```ts
 import { isAuthError } from "@auth-ts/core/client"

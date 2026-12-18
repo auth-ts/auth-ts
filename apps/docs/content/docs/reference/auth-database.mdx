@@ -21,7 +21,8 @@ joins, no `OR` and no expressions. For working implementations, see
    `passkeyWebauthnCredentialId`, `passkeyCosePublicKey` and
    `passkeyWebauthnAuthenticatorId`. No other condition is `null`. Ids arrive
    from requests and cookies, so a value the column cannot hold, such as a
-   malformed UUID, MUST match nothing rather than throw.
+   malformed UUID, MUST match nothing rather than throw, inside a
+   `transaction` too.
 
    ```ts
    const where = { userId: { eq: id }, updatedAt: { gt: cutoff } }

@@ -23,10 +23,25 @@ function buildWhere(where: AuthWhere, params: unknown[]) {
   return clauses.join(" and ") || "true"
 }
 
-// 22P02: a value its column cannot hold
-function matchNothing(error: { code?: string }): never[] {
-  if (error.code === "22P02") return []
-  throw error
+// Postgres throws on a malformed uuid
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const uuidColumns = [
+  "id",
+  "userId",
+  "sessionId",
+  "primaryUserId",
+  "verifyingActionId",
+  "passkeyId"
+]
+
+function matchesNothing(where: AuthWhere) {
+  return Object.entries(where).some(
+    ([column, condition]) =>
+      uuidColumns.includes(column) &&
+      "eq" in condition &&
+      condition.eq !== null &&
+      !uuid.test(String(condition.eq))
+  )
 }
 
 async function run(client: Pool | PoolClient, write: AuthWrite) {
@@ -43,6 +58,7 @@ async function run(client: Pool | PoolClient, write: AuthWrite) {
 
   if ("update" in write) {
     const { table, where, values } = write.update
+    if (matchesNothing(where)) return []
     const params = Object.values(values)
     const set = Object.keys(values)
       .map((column, index) => `"${column}" = $${index + 1}`)
@@ -55,6 +71,7 @@ async function run(client: Pool | PoolClient, write: AuthWrite) {
   }
 
   const { table, where } = write.delete
+  if (matchesNothing(where)) return []
   const params: unknown[] = []
   const { rows } = await client.query(
     `delete from "${table}" where ${buildWhere(where, params)} returning *`,
@@ -65,21 +82,21 @@ async function run(client: Pool | PoolClient, write: AuthWrite) {
 
 export const authDatabase = defineAuthDatabase({
   async select({ table, where, limit, orderBy }) {
+    if (matchesNothing(where)) return []
     const params: unknown[] = []
     const order = Object.entries(orderBy)
       .map(([column, direction]) => `"${column}" ${direction}`)
       .join(", ")
-    return pool
-      .query(
-        `select * from "${table}" where ${buildWhere(where, params)} order by ${order} limit ${limit}`,
-        params
-      )
-      .then(({ rows }) => rows, matchNothing)
+    const { rows } = await pool.query(
+      `select * from "${table}" where ${buildWhere(where, params)} order by ${order} limit ${limit}`,
+      params
+    )
+    return rows
   },
 
   insert: (input) => run(pool, { insert: input }),
-  update: (input) => run(pool, { update: input }).catch(matchNothing),
-  delete: (input) => run(pool, { delete: input }).catch(matchNothing),
+  update: (input) => run(pool, { update: input }),
+  delete: (input) => run(pool, { delete: input }),
 
   async transaction(writes) {
     const client = await pool.connect()
