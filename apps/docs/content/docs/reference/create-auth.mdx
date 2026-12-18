@@ -56,8 +56,8 @@ emails are on `email`, and `passkey` sets the
 <auto-type-table path="core/auth-options.ts" name="JwtOptions" />
 
 `jwt.alg` is `ES256`, `RS256` or `EdDSA`. A key of another kind makes
-`createAuth` throw. See [Algorithms](/docs/reference/cli#algorithms) for which
-services document each.
+`createAuth` throw, and so does a value that is not a PKCS#8 PEM. See
+[Algorithms](/docs/reference/cli#algorithms) for which services document each.
 
 <auto-type-table path="core/auth-options.ts" name="JwksOptions" />
 
