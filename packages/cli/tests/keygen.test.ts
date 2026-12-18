@@ -1,5 +1,13 @@
-import { execFileSync } from "node:child_process"
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { execFileSync, spawnSync } from "node:child_process"
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile
+} from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { parseEnv } from "node:util"
@@ -337,6 +345,31 @@ describe("auth-ts keygen", () => {
     await expect(
       jwtVerify(token, createLocalJWKSet(published))
     ).resolves.toBeDefined()
+  })
+
+  it.each([
+    [0o644, true],
+    [0o600, false]
+  ])("with an env file of mode %o, warns: %s", async (mode, warns) => {
+    const path = join(directory, "keys.fixture")
+    await writeFile(path, "EXISTING=1\n")
+    await chmod(path, mode)
+    const { stderr } = spawnSync(
+      "tsx",
+      [
+        "--tsconfig",
+        tsconfig,
+        entry,
+        "keygen",
+        "--yes",
+        "--env",
+        "keys.fixture"
+      ],
+      { cwd: directory, encoding: "utf8" }
+    )
+
+    expect(/chmod 600 \S*keys\.fixture/.test(stderr)).toBe(warns)
+    expect((await stat(path)).mode & 0o777).toBe(mode)
   })
 
   it("honours --out and --env", async () => {

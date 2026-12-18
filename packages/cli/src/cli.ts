@@ -1,3 +1,4 @@
+import { stat } from "node:fs/promises"
 import { resolve } from "node:path"
 import { createInterface } from "node:readline/promises"
 import { parseArgs } from "node:util"
@@ -178,6 +179,16 @@ async function runKeygen(args: string[]) {
   }
 
   await writeEnvFile(options.envPath, values, replace)
+  if (
+    process.platform !== "win32" &&
+    (await stat(options.envPath)).mode & 0o077
+  ) {
+    console.error(
+      say.warn(
+        `Other accounts can read ${options.envPath}. Run chmod 600 ${options.envPath}.`
+      )
+    )
+  }
 
   // The kept key needs its own jwks.json.
   const keptKey =
