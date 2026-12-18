@@ -35,7 +35,7 @@ This relies on the column grant that lets users change only `name` and
 ```ts
 const { data: sessions } = await postgrest
   .from("sessions")
-  .select()
+  .select("id,userAgent,ipAddress,createdAt")
   .order("createdAt", { ascending: false })
 
 // The token names this device's session.

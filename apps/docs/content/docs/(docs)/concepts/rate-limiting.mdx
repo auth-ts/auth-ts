@@ -92,9 +92,10 @@ limit is full, a new key replaces the bucket with the most tokens left, the
 least recently used among equals. A refilled bucket goes first, and an emptied
 one only when every bucket is empty. A new key is never refused.
 
-Every limit but `requests` is emptied once a day, the first time a limit is
-taken from after midnight UTC. With `cleanup: "manual"` they are emptied only
-by [`auth.cleanup()`](/docs/database#cleanup).
+Full buckets are dropped once a day, the first time a limit is taken from
+after midnight UTC. A bucket with tokens spent is kept. With
+`cleanup: "manual"` they are dropped only by
+[`auth.cleanup()`](/docs/database#cleanup).
 
 <Callout type="warn">
 On Cloudflare Workers and other serverless hosts, each instance has its own

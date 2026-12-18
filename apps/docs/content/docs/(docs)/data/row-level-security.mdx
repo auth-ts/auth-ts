@@ -78,8 +78,6 @@ The delete policy leaves out the row that holds a
 [password](/docs/sign-in/passwords). Without that, a signed-in user could
 delete their password with no identity check.
 
-`sessions.secretHash` is a hash; the session token itself is never stored.
-
 `sessions` and `passkeys` get no delete policy. Signing out a device and
 deleting a passkey each need a verified identity, so they go through auth.ts.
 
@@ -100,6 +98,16 @@ grant select ("id", "userId", "provider", "providerUserId", "label", "scope", "c
 
 A query must now name its columns. `select *` on `identities` is refused, and
 so is filtering or sorting by a withheld column.
+
+### Hide the session secret hashes
+
+`sessions.secretHash` is a hash, and the session token itself is never stored.
+No page needs the hash, so grant every column but that one:
+
+```sql
+revoke select on "sessions" from authenticated;
+grant select ("id", "userId", "userAgent", "ipAddress", "amr", "createdAt", "updatedAt") on "sessions" to authenticated;
+```
 
 ### Hide the passkey public keys
 

@@ -70,18 +70,18 @@ yourself.
 ## Cleanup
 
 Expired `sessions` and `verifications` rows, and full `rateLimits` rows, are
-deleted automatically on the requests that insert new ones. The rate limits
-counted in memory, except `requests`, are emptied once a day. To do both on
-your own schedule instead, set `cleanup`:
+deleted automatically on the requests that insert new ones. Full buckets
+counted in memory are dropped once a day. To do both on your own schedule
+instead, set `cleanup`:
 
 ```ts
 createAuth({ cleanup: "manual" /* ... */ })
 ```
 
-Nothing is then deleted or emptied during requests. Call `auth.cleanup()`
-yourself, once a day or so. It deletes the same expired rows, and empties the
-rate limits counted in memory, except `requests`. It never deletes users, and
-it works with either setting.
+Nothing is then deleted or dropped during requests. Call `auth.cleanup()`
+yourself, once a day or so. It deletes the same expired rows and drops the
+same full buckets in memory. It never deletes users, and it works with either
+setting.
 
 On Cloudflare Workers, call it from a
 [Cron Trigger](https://developers.cloudflare.com/workers/configuration/cron-triggers/):

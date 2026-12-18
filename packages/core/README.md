@@ -163,8 +163,8 @@ Rate limits are counted in memory by default. With
 `rateLimit.storage: "database"` they are rows in a `rateLimits` table; run
 `rateLimitDatabaseChecks`, from the same entry, against it too.
 
-Expired rows are deleted as new ones are inserted, and the limits counted in
-memory are emptied once a day. With `cleanup: "manual"` both are left for
+Expired rows are deleted as new ones are inserted, and full buckets counted in
+memory are dropped once a day. With `cleanup: "manual"` both are left for
 `auth.cleanup()`, which you call on your own schedule.
 
 `createMemoryDatabase` is exported from the same entry, for testing the code above
