@@ -112,8 +112,9 @@ createAuth({ rateLimit: { storage: "database" } /* ... */ })
 Each bucket is one row in [`rateLimits`](/docs/database). Taking a token reads
 the row, then updates it only if it's unchanged, so two requests can't both
 take the last token. Your database needs no atomic increment. A request that
-loses the race ten times while tokens remain is let through and logged as
-`rate limit contended`, so a burst on one key may admit a few extra requests.
+loses the race waits a few random milliseconds and tries again. After ten lost
+tries it answers `rateLimited` and logs `rate limit contended`, so a burst never
+gets past the limit.
 Full buckets are deleted by [cleanup](/docs/database#cleanup).
 
 ### Custom store

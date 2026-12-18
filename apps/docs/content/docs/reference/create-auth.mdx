@@ -55,8 +55,12 @@ emails are on `email`, and `passkey` sets the
 
 <auto-type-table path="core/auth-options.ts" name="JwtOptions" />
 
-`jwt.alg` is `ES256`, `RS256` or `EdDSA`. A key of another kind makes
-`createAuth` throw, and so does a value that is not a PKCS#8 PEM. See
+`jwt.alg` is `ES256`, `RS256` or `EdDSA`. `createAuth` throws unless the key
+is one `-----BEGIN PRIVATE KEY-----` block with only whitespace around it,
+whose body is valid base64 holding a PKCS#8 key of the kind `jwt.alg` needs,
+exactly as long as its header says. `createAuth` is synchronous and importing
+a key is not, so a key that passes with wrong bytes inside still fails on first
+use: the first time a token is signed or checked. See
 [Algorithms](/docs/reference/cli#algorithms) for which services document each.
 
 <auto-type-table path="core/auth-options.ts" name="JwksOptions" />
