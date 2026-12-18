@@ -119,6 +119,10 @@ into a full URL on the page's own origin before it sends it, so the browser
 comes back to your app, not the auth server. Without `redirect` or
 `errorRedirect`, it comes back to your app's `/`.
 
+Provider sign-in needs the state cookie, so it runs in browsers only for now.
+A start or connect sent with `X-Auth-Transport: bearer` answers `invalidField`;
+see [Native apps](/docs/guides/native-apps#provider-sign-in).
+
 ## Options
 
 <auto-type-table path="core/auth-options.ts" name="ProviderCredentials" />

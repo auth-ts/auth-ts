@@ -116,7 +116,10 @@ valid until expiry where an API verifies only their signature and expiration.
 
 Native provider sign-in and account connection require a system-browser return
 flow that is not implemented yet. The SDK rejects these methods before starting
-an OAuth request. Native runtimes may have cookie stores, but an app's networking
+an OAuth request. The server refuses them too: `POST /sign-in/provider/<provider>`
+and `POST /identities/connect/<provider>` with `X-Auth-Transport: bearer`
+answer `invalidField`, since bearer transport drops the state cookie the
+callback checks. Native runtimes may have cookie stores, but an app's networking
 store and the system browser's store are not reliably shared.
 
 ## Migration

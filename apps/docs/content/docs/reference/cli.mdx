@@ -7,25 +7,25 @@ description: Generate your signing key, secret and jwks.json.
 npx @auth-ts/cli keygen
 ```
 
-`keygen` prints a new private key, a secret and the public key set, then asks
-whether to save them:
+`keygen` makes a new private key, a secret and the public key set, asks
+whether to save them, then prints them:
 
 ```text
+Write /your/app/.env and /your/app/public/jwks.json? [y/N]
 JWT_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
 
 AUTH_SECRET=...
 
 jwks.json
 { "keys": [{ "kty": "EC", "crv": "P-256", "alg": "ES256", "use": "sig", "kid": "...", ... }] }
-
-Write /your/app/.env and /your/app/public/jwks.json? [y/N]
 ```
 
 Yes appends `JWT_PRIVATE_KEY` and `AUTH_SECRET` to `.env` and writes
 `public/jwks.json`. No writes nothing. The question goes to stderr and is asked
 whenever stdin is a terminal, so `keygen > keys.txt` still asks. When stdin
 isn't a terminal, as in CI, it isn't asked and nothing is written without
-`--yes`. Only the three values go to stdout.
+`--yes`. Only the values go to stdout: all three when nothing is written,
+otherwise only the ones written.
 
 `AUTH_SECRET` is 32 random bytes. It encrypts the provider tokens
 [connected accounts](/docs/guides/connected-accounts) store, and is required
@@ -33,7 +33,8 @@ only when `providers` is set.
 
 If `.env` already sets either variable, it asks before replacing it, even with
 `--yes`, and adds the one that's missing. A new key must be deployed with its
-own `jwks.json`, so keeping the old key also keeps the old file. A new secret
+own `jwks.json`, so keeping the old key also keeps the old file. A value it
+keeps is not printed, and keeping the key leaves out the new key set too. A new secret
 can't decrypt tokens stored under the old one. This protection recognizes indentation,
 `export`, spaces around `=`, and quoted multiline values. Approved replacement
 updates every assignment of the variable, including duplicates, while preserving
