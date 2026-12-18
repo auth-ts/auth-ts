@@ -84,11 +84,14 @@ async function consumeRow(
       values: { tokenCount: tokenCount - 1, lastRefilledAt, updatedAt: now }
     })
     if (written) return { allowed: true, retryAfter: null }
+    // Random backoff spreads out racing requests
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.random() * Math.min(2 ** attempt, 32))
+    )
   }
 
-  // Every lost race last read tokens
   internals.log.warn("rate limit contended", { key: key.split(":")[0] })
-  return { allowed: true, retryAfter: null }
+  throw new AuthApiError("rateLimited", { retryAfter: 1 })
 }
 
 /** Takes one token, or throws `rateLimited`. */

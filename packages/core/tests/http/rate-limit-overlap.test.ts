@@ -49,7 +49,7 @@ it.each([
   }
 )
 
-it("allows a request that loses every write race while tokens remain", async () => {
+it("refuses a request that loses every write race", async () => {
   const database = createMemoryDatabase()
   const contended: MemoryDatabase = {
     ...database,
@@ -65,6 +65,29 @@ it("allows a request that loses every write race while tokens remain", async () 
   await checkRateLimit(internals, "sends", "send:ada@example.com")
   await expect(
     checkRateLimit(internals, "sends", "send:ada@example.com")
-  ).resolves.toBeUndefined()
+  ).rejects.toMatchObject({ code: "rateLimited" })
   expect(warn).toHaveBeenCalledWith("rate limit contended", { key: "send" })
 })
+
+it.each([10, 100])(
+  "admits no more than a bucket of %i holds in a concurrent burst",
+  async (capacity) => {
+    vi.useFakeTimers({
+      now: new Date("2026-01-01T12:00:00.000Z"),
+      toFake: ["Date"]
+    })
+    const { internals } = await createTestInternals({
+      rateLimit: { storage: "database", sends: { capacity, refill: "1h" } }
+    })
+    const results = await Promise.all(
+      Array.from({ length: 128 }, () =>
+        checkRateLimit(internals, "sends", "send:ada@example.com").then(
+          () => true,
+          () => false
+        )
+      )
+    )
+
+    expect(results.filter(Boolean).length).toBeLessThanOrEqual(capacity)
+  }
+)

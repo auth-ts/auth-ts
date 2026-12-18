@@ -374,7 +374,9 @@ export function resolveAuthConfig(options: AuthOptions): AuthConfig {
 
   const privateKey = (
     options.jwt?.privateKey ?? readEnvironmentVariable("JWT_PRIVATE_KEY")
-  )?.replaceAll("\\n", "\n")
+  )
+    ?.replaceAll("\\n", "\n")
+    .trim()
   if (!privateKey) {
     throw new AuthConfigError(
       "Missing signing key. Set jwt.privateKey or the JWT_PRIVATE_KEY environment variable."

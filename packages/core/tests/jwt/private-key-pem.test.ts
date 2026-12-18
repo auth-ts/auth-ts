@@ -14,6 +14,11 @@ afterEach(() => {
 const keys = await generateTestKeys()
 const escaped = keys.privateKeyPem.trimEnd().replace(/\n/g, "\\n")
 
+const pkcs8 = {
+  privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  publicKeyEncoding: { type: "spki", format: "pem" }
+} as const
+
 const options = (privateKey?: string, alg?: JwtAlgorithm) => ({
   database: createMemoryDatabase(),
   guest: true,
@@ -101,6 +106,66 @@ describe("a private key PEM", () => {
     expect(create).toThrow(
       "jwt.privateKey is not a PKCS#8 private key PEM. `npx @auth-ts/cli keygen` prints one."
     )
+  })
+
+  it.each(
+    (
+      [
+        [
+          "ES256",
+          generateKeyPairSync("ec", { namedCurve: "P-256", ...pkcs8 })
+            .privateKey
+        ],
+        [
+          "RS256",
+          generateKeyPairSync("rsa", { modulusLength: 2048, ...pkcs8 })
+            .privateKey
+        ],
+        ["EdDSA", generateKeyPairSync("ed25519", pkcs8).privateKey]
+      ] as const
+    ).flatMap(([alg, pem]) => {
+      const body = pem.replace(/-----[^-]+-----|\s/g, "")
+      return [
+        ["without delimiters", alg, body],
+        ["with the wrong label", alg, pem.replaceAll("PRIVATE", "PUBLIC")],
+        [
+          "with text after the end line",
+          alg,
+          `${pem}-----BEGIN PRIVATE KEY-----`
+        ],
+        [
+          "cut short",
+          alg,
+          `-----BEGIN PRIVATE KEY-----\n${body.slice(0, -8)}\n-----END PRIVATE KEY-----`
+        ]
+      ] as const
+    })
+  )("refuses a key %s for %s at construction", (_name, alg, privateKey) => {
+    expect(() => createAuth(options(privateKey, alg))).toThrow(
+      "jwt.privateKey is not a PKCS#8 private key PEM. `npx @auth-ts/cli keygen` prints one."
+    )
+  })
+
+  it("refuses a key of a kind it does not know", () => {
+    const dsa = generateKeyPairSync("dsa", {
+      modulusLength: 1024,
+      divisorLength: 160,
+      ...pkcs8
+    }).privateKey
+
+    expect(() => createAuth(options(dsa))).toThrow(
+      "jwt.privateKey is a key of another kind, but jwt.alg is ES256, which needs an EC P-256 key."
+    )
+  })
+
+  it("signs with a key that has blank lines around it", async () => {
+    const auth = createAuth(options(`\n  ${keys.privateKeyPem}\n\n`))
+
+    const response = await auth.handler(
+      request("POST", "/api/auth/sign-in/guest")
+    )
+
+    expect(response.status).toBe(200)
   })
 
   it("names JWT_PRIVATE_KEY when its value does not decode", () => {

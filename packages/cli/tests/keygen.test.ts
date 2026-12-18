@@ -511,6 +511,8 @@ describe("auth-ts keygen", () => {
 
   it("prints only the message when it fails", async () => {
     await writeFile(join(directory, "keys.fixture.lock"), "")
+    const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1" }
+    delete env.FORCE_COLOR
 
     const failure = spawnSync(
       "tsx",
@@ -523,12 +525,12 @@ describe("auth-ts keygen", () => {
         "--env",
         "keys.fixture"
       ],
-      { cwd: directory, encoding: "utf8" }
+      { cwd: directory, encoding: "utf8", env }
     )
 
     expect(failure.status).toBe(1)
     expect(failure.stderr).toMatch(
-      /^Another keygen is writing \S+keys\.fixture\. If none is running, delete \S+keys\.fixture\.lock\.\n$/
+      /^Another keygen is writing .+keys\.fixture\. If none is running, delete .+keys\.fixture\.lock\.\n$/
     )
   })
 

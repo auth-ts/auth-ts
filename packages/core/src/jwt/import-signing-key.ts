@@ -47,21 +47,31 @@ export function requireKeyFitsAlgorithm(
   algorithm: JwtAlgorithm,
   source: string
 ) {
-  const der = base64ToBytes(privateKeyPem.replace(/-----[^-]+-----|\s/g, ""))
-  // PKCS#8: version 0 or 1, then the algorithm
-  const algorithmId =
-    /^30(?:[0-7].|81..|82....|83......)02010[01]30..(06.+)/.exec(
-      der ? toHex(der) : ""
+  const body =
+    /^\s*-----BEGIN PRIVATE KEY-----([^-]*)-----END PRIVATE KEY-----\s*$/.exec(
+      privateKeyPem
     )?.[1]
-  if (!algorithmId) {
+  const der = body === undefined ? null : base64ToBytes(body.replace(/\s/g, ""))
+  // PKCS#8: length, version 0 or 1, algorithm
+  const [, length = "", algorithmId] =
+    /^30([0-7].|81..|82....|83......)02010[01]30(?:[0-7].|81..|82....)(06.+)/.exec(
+      der ? toHex(der) : ""
+    ) ?? []
+  const declared = Number.parseInt(
+    length.length > 2 ? length.slice(2) : length,
+    16
+  )
+  if (!der || !algorithmId || der.length !== 1 + length.length / 2 + declared) {
     throw new AuthConfigError(
       `${source} is not a PKCS#8 private key PEM. \`npx @auth-ts/cli keygen\` prints one.`
     )
   }
-  const kind = KEY_KINDS.find(([prefix]) => algorithmId.startsWith(prefix))
-  if (kind && kind[1] !== FITTING_KEY[algorithm]) {
+  const kind =
+    KEY_KINDS.find(([prefix]) => algorithmId.startsWith(prefix))?.[1] ??
+    "a key of another kind"
+  if (kind !== FITTING_KEY[algorithm]) {
     throw new AuthConfigError(
-      `${source} is ${kind[1]}, but jwt.alg is ${algorithm}, which needs ${FITTING_KEY[algorithm]}.`
+      `${source} is ${kind}, but jwt.alg is ${algorithm}, which needs ${FITTING_KEY[algorithm]}.`
     )
   }
 }
