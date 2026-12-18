@@ -1,12 +1,15 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process"
 import {
   chmod,
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
   readFile,
   rm,
   stat,
+  symlink,
+  utimes,
   writeFile
 } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -184,6 +187,41 @@ describe("env assignments", () => {
     ).toEqual(["A", "C"])
     expect(await readFile(path, "utf8")).toBe("A=new\nB=old\nC=new\n")
   })
+
+  it("leaves the file whole when its write fails", async () => {
+    const path = join(directory, "keys.fixture")
+    await writeFile(path, "A=old\n")
+    await mkdir(`${path}.${process.pid}.tmp`)
+
+    await expect(writeEnvFile(path, { A: "new" }, ["A"])).rejects.toThrow()
+    expect(await readFile(path, "utf8")).toBe("A=old\n")
+  })
+
+  it("does not rewrite a file it leaves unchanged", async () => {
+    const path = join(directory, "keys.fixture")
+    await writeFile(path, "A=old\n")
+    const before = new Date("2020-01-01T00:00:00Z")
+    await utimes(path, before, before)
+
+    expect(await writeEnvFile(path, { A: "new" })).toEqual([])
+    expect((await stat(path)).mtime).toEqual(before)
+  })
+
+  it.skipIf(process.platform === "win32")(
+    "keeps an existing file's mode and a symlink to it",
+    async () => {
+      const target = join(directory, "real.fixture")
+      const path = join(directory, "keys.fixture")
+      await writeFile(target, "A=old\n")
+      await chmod(target, 0o640)
+      await symlink(target, path)
+
+      expect(await writeEnvFile(path, { A: "new" }, ["A"])).toEqual(["A"])
+      expect((await lstat(path)).isSymbolicLink()).toBe(true)
+      expect(await readFile(target, "utf8")).toBe("A=new\n")
+      expect((await stat(target)).mode & 0o777).toBe(0o640)
+    }
+  )
 
   it.skipIf(process.platform === "win32")(
     "creates a missing file readable only by its owner",

@@ -1,4 +1,13 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import {
+  chmod,
+  mkdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile
+} from "node:fs/promises"
 import { resolve } from "node:path"
 import type { Jwks } from "./keygen"
 
@@ -60,6 +69,21 @@ export async function writeEnvFile(
     written.push(name)
   }
 
-  await writeFile(path, contents, { mode: 0o600 })
+  if (written.length === 0) return written
+
+  const target = await realpath(path).catch(() => path)
+  const mode = await stat(target).then(
+    ({ mode }) => mode & 0o777,
+    () => 0o600
+  )
+  const staged = `${target}.${process.pid}.tmp`
+  try {
+    await writeFile(staged, contents, { mode })
+    await chmod(staged, mode)
+    await rename(staged, target)
+  } catch (error) {
+    await rm(staged, { force: true }).catch(() => {})
+    throw error
+  }
   return written
 }
