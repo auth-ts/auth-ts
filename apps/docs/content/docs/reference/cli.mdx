@@ -50,7 +50,7 @@ set is moved into place last. If a write fails, the old key and its
 saved and its key set stays under the `.tmp` name: rename it to `jwks.json`.
 
 Only one `keygen` writes an env file at a time. It holds `.env.lock` beside
-the file while it writes; if a crashed run left one behind, delete it. An env
+the real file, after following symlinks, while it writes; if a crashed run left one behind, delete it. An env
 file that is a symlink to a missing file is refused, so create the target
 first.
 
