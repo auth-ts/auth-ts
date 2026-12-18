@@ -38,7 +38,10 @@ signing out clear them; after restarting the app, start the flow again.
 
 A native sign-in request carries `X-Auth-Transport: bearer`. Successful sign-in
 returns `sessionToken` and `multiUser` alongside `token` and `user`. The SDK saves
-the session credential and returns the user and access JWT. Browser responses
+the session credential and returns the user and access JWT. If
+`sessionStorage` throws while saving it, the SDK reads storage again. When the
+credential was saved, the sign-in succeeds. Otherwise the SDK ends the new
+session on the server and rejects with the storage error. Browser responses
 keep the session credential in an HttpOnly cookie instead.
 
 The transport header grants no authority. A native exchange must prove possession
