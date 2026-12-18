@@ -34,26 +34,10 @@ export async function findOrCreateUser(
 
   const existing = await find()
   if (existing) {
-    const missing = {
-      ...(name !== undefined && existing.name === null ? { name } : {}),
-      ...(image !== undefined && existing.image === null ? { image } : {})
+    return {
+      user: await fillProfile(internals, existing, input),
+      created: false
     }
-    const columns = Object.keys(missing)
-    if (columns.length === 0) return { user: existing, created: false }
-
-    const [filled] = await internals.db.update({
-      table: "users",
-      where: {
-        id: { eq: existing.id },
-        ...Object.fromEntries(columns.map((column) => [column, { eq: null }]))
-      },
-      values: { ...missing, updatedAt: new Date() }
-    })
-    const user =
-      filled ??
-      (await selectOne(internals, "users", { id: { eq: existing.id } }))
-    if (!user) throw new AuthApiError("conflict")
-    return { user, created: false }
   }
 
   try {
@@ -74,6 +58,36 @@ export async function findOrCreateUser(
   } catch (error) {
     const raced = await find()
     if (!raced) throw error
-    return { user: raced, created: false }
+    return {
+      user: await fillProfile(internals, raced, { name, image }),
+      created: false
+    }
   }
+}
+
+/** Fills a user's empty name and image. */
+export async function fillProfile(
+  internals: AuthInternals,
+  user: AuthUser,
+  { name, image }: Pick<FindOrCreateUserInput, "name" | "image">
+): Promise<AuthUser> {
+  const missing = {
+    ...(name !== undefined && user.name === null ? { name } : {}),
+    ...(image !== undefined && user.image === null ? { image } : {})
+  }
+  const columns = Object.keys(missing)
+  if (columns.length === 0) return user
+
+  const [filled] = await internals.db.update({
+    table: "users",
+    where: {
+      id: { eq: user.id },
+      ...Object.fromEntries(columns.map((column) => [column, { eq: null }]))
+    },
+    values: { ...missing, updatedAt: new Date() }
+  })
+  const current =
+    filled ?? (await selectOne(internals, "users", { id: { eq: user.id } }))
+  if (!current) throw new AuthApiError("conflict")
+  return current
 }

@@ -29,6 +29,8 @@ export interface SignTokenContext {
   algorithm: JwtAlgorithm
   kid: string
   ttl: Duration
+  /** Signing time in milliseconds; defaults to now. */
+  now?: number
   /** Claims merged under the caller's — caller wins. */
   claims: Record<string, unknown>
   /** Default `iss`; a caller-supplied `iss` wins. */
@@ -54,7 +56,7 @@ export async function signToken(
     ...rest
   }
 
-  const issuedAt = Math.floor(Date.now() / 1000)
+  const issuedAt = Math.floor((context.now ?? Date.now()) / 1000)
   const signer = new SignJWT(payload)
     .setProtectedHeader({ alg: context.algorithm, kid: context.kid })
     .setIssuedAt(issuedAt)

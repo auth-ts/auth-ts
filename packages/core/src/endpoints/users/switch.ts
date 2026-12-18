@@ -68,6 +68,7 @@ export const switchUser = defineEndpoint({
     if (!user) throw notFound()
 
     const token = await mintAccessToken(internals, user, session)
+    if (!token) throw notFound()
     const responseHeaders = new Headers()
     // Renews only this session's own cookie
     for (const cookie of [

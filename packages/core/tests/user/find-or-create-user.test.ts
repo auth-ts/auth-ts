@@ -141,6 +141,23 @@ describe("findOrCreateUser", () => {
     ).toHaveLength(1)
   })
 
+  it("fills the winner's empty profile when it loses the first sign-in race", async () => {
+    const { internals, db } = await createTestInternals()
+
+    await Promise.all([
+      findOrCreateUser(internals, { identifier: ada }),
+      findOrCreateUser(internals, {
+        identifier: ada,
+        name: "Ada",
+        image: "https://example.com/ada.png"
+      })
+    ])
+
+    expect(db.users()).toMatchObject([
+      { name: "Ada", image: "https://example.com/ada.png" }
+    ])
+  })
+
   it("answers conflict when the user is deleted before the profile write", async () => {
     const { internals, db } = await createTestInternals()
     const existing = await insertUser(db, { emailAddress: ada.value })

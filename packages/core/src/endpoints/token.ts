@@ -4,7 +4,11 @@ import { defineEndpoint } from "../http/define-endpoint"
 import { readBody } from "../http/read-body"
 import type { EndpointDocs } from "../openapi/endpoint-docs"
 import { mintAccessToken } from "../session/issue-session"
-import type { HeadersInput, ResolvedSession } from "../session/resolve-session"
+import type {
+  CookieSessions,
+  HeadersInput,
+  ResolvedSession
+} from "../session/resolve-session"
 import {
   resolveBearerSession,
   resolveSession
@@ -57,11 +61,26 @@ export const getToken = defineEndpoint({
     const bearer = isBearerTransport(input.headers)
     const headers = new Headers()
     let resolved: ResolvedSession | null
+    let token: string | null
     if (bearer) {
       resolved = await resolveBearerSession(internals, input.headers)
-      if (!resolved) throw unauthenticated()
+      token =
+        resolved &&
+        (await mintAccessToken(internals, resolved.user, resolved.session))
+      if (!token) throw unauthenticated()
     } else {
-      const cookies = await resolveSession(internals, input.headers)
+      let cookies: CookieSessions
+      // A session ending before signing reads as expired
+      do {
+        cookies = await resolveSession(internals, input.headers)
+        token =
+          cookies.resolved &&
+          (await mintAccessToken(
+            internals,
+            cookies.resolved.user,
+            cookies.resolved.session
+          ))
+      } while (cookies.resolved && !token)
       resolved = cookies.resolved
       for (const cookie of cookies.gone)
         headers.append("set-cookie", clearRefreshCookie(internals, cookie))
@@ -90,15 +109,11 @@ export const getToken = defineEndpoint({
           hintCookie(internals, kept.name, kept.value)
         )
     }
-    if (!resolved) return { data: null, headers }
+    if (!resolved || !token) return { data: null, headers }
 
     return {
       data: {
-        token: await mintAccessToken(
-          internals,
-          resolved.user,
-          resolved.session
-        ),
+        token,
         user: resolved.user,
         ...(bearer ? { multiUser: config.multiUser } : {})
       } satisfies TokenResult,

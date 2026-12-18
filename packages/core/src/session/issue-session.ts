@@ -1,12 +1,13 @@
 import { requireOwnedClaimsAbsent } from "../core/auth-config"
 import type { AuthSession, AuthUser } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
+import { unauthenticated } from "../http/auth-api-error"
 import { AuthConfigError } from "../http/auth-config-error"
 import { signToken } from "../jwt/sign-token"
 import { toHex } from "../lib/hash"
 import { insertedRow, stampRow } from "../lib/insert-row"
 import { errorName } from "../lib/logger"
-import { parseDuration } from "../lib/parse-duration"
+import { parseDuration, parseDurationSeconds } from "../lib/parse-duration"
 import { sweepExpired } from "../lib/sweep-expired"
 import { REFRESH_AHEAD_MS } from "../shared/refresh-ahead"
 import {
@@ -89,7 +90,11 @@ export async function issueSession(
   })
   // Retire sessions this cookie write orphans
   const [token, , held] = await Promise.all([
-    inserted.then((session) => mintAccessToken(internals, user, session)),
+    inserted.then(async (session) => {
+      const signed = await mintAccessToken(internals, user, session)
+      if (!signed) throw unauthenticated()
+      return signed
+    }),
     sweepExpired(internals, "sessions", sessionAge(internals).stale),
     presentedSessions(internals, readRefreshCookies(internals, headers), {
       live: false,
@@ -196,7 +201,7 @@ function accessTokenClaims(user: AuthUser, session: AuthSession) {
   }
 }
 
-/** Signs a session's access token. */
+/** Signs a session's access token; null once it has ended. */
 export async function mintAccessToken(
   internals: AuthInternals,
   user: AuthUser,
@@ -210,13 +215,17 @@ export async function mintAccessToken(
       : config.jwt.claims
   const sessionTtl = parseDuration(config.session.ttl)
   const jwtTtl = parseDuration(config.jwt.ttl)
+  const now = Date.now()
   // Stale tokens slide the session
   const slideDue =
     session.updatedAt.getTime() +
     sessionTtl / 2 +
     Math.min(sessionTtl / 2, REFRESH_AHEAD_MS) -
-    Date.now()
-  const sessionLeft = session.createdAt.getTime() + sessionTtl - Date.now()
+    now
+  const sessionLeft =
+    Math.ceil((session.createdAt.getTime() + sessionTtl) / 1000) -
+    Math.floor(now / 1000)
+  if (!config.session.sliding && sessionLeft <= 0) return null
 
   return signToken(
     {
@@ -227,9 +236,10 @@ export async function mintAccessToken(
         ? slideDue < jwtTtl
           ? `${Math.ceil(slideDue / 1000)}s`
           : config.jwt.ttl
-        : sessionLeft < jwtTtl
-          ? `${Math.floor(sessionLeft / 1000)}s`
+        : sessionLeft < parseDurationSeconds(config.jwt.ttl)
+          ? `${sessionLeft}s`
           : config.jwt.ttl,
+      now,
       claims,
       ...(config.issuer ? { issuer: config.issuer } : {}),
       ...(config.jwt.audience ? { audience: config.jwt.audience } : {})

@@ -2,7 +2,7 @@ import type { AuthUser } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
 import { selectOne } from "../lib/select-one"
 import type { FindOrCreateUserInput } from "../user/find-or-create-user"
-import { findOrCreateUser } from "../user/find-or-create-user"
+import { fillProfile, findOrCreateUser } from "../user/find-or-create-user"
 
 /** Identity verified while completing a guest sign-in. */
 export type GuestIdentity = FindOrCreateUserInput
@@ -19,7 +19,7 @@ export async function convertGuest(
   guest: AuthUser,
   input: GuestIdentity
 ): Promise<GuestConversion> {
-  const { identifier, name, image, additionalFields } = input
+  const { identifier, additionalFields } = input
   const find = () =>
     selectOne(internals, "users", {
       [identifier.kind]: { eq: identifier.value }
@@ -27,25 +27,24 @@ export async function convertGuest(
 
   const existing = await find()
   if (existing) {
-    if (existing.id === guest.id) {
-      return findOrCreateUser(internals, input)
+    return {
+      user: await fillProfile(internals, existing, input),
+      created: false
     }
-    return { user: existing, created: false }
   }
 
   const values = Object.fromEntries(
     Object.entries({
       ...additionalFields,
       [identifier.kind]: identifier.value,
-      name,
-      image,
       type: "user",
       updatedAt: new Date()
     }).filter(([, value]) => value !== undefined)
   )
 
+  let upgraded: AuthUser | undefined
   try {
-    const [upgraded] = await internals.db.update({
+    ;[upgraded] = await internals.db.update({
       table: "users",
       where: {
         id: { eq: guest.id },
@@ -54,17 +53,15 @@ export async function convertGuest(
       },
       values
     })
-    if (upgraded) {
-      internals.log.info("guestConverted", { userId: upgraded.id })
-      return { user: upgraded, created: true }
-    }
   } catch (error) {
     const raced = await find()
     if (!raced) throw error
-    return { user: raced, created: false }
+    return { user: await fillProfile(internals, raced, input), created: false }
   }
+  if (!upgraded) return findOrCreateUser(internals, input)
 
-  return findOrCreateUser(internals, input)
+  internals.log.info("guestConverted", { userId: upgraded.id })
+  return { user: await fillProfile(internals, upgraded, input), created: true }
 }
 
 /** Records the guest's first merge destination. */
