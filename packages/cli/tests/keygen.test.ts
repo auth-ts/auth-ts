@@ -172,8 +172,16 @@ describe("env assignments", () => {
       path
     )
     expect(await readFile(path, "utf8")).toBe('JWT_PRIVATE_KEY="replacement"\n')
-    expect((await stat(path)).mode & 0o777).toBe(0o600)
   })
+
+  it.skipIf(process.platform === "win32")(
+    "creates a missing file readable only by its owner",
+    async () => {
+      const path = join(directory, "missing.fixture")
+      await writeEnvFile(path, { JWT_PRIVATE_KEY: '"replacement"' })
+      expect((await stat(path)).mode & 0o777).toBe(0o600)
+    }
+  )
 
   it("propagates non-missing read errors", async () => {
     const path = join(directory, "unreadable.fixture")
@@ -347,7 +355,7 @@ describe("auth-ts keygen", () => {
     ).resolves.toBeDefined()
   })
 
-  it.each([
+  it.skipIf(process.platform === "win32").each([
     [0o644, "keys.fixture", true],
     [0o620, "keys.fixture", true],
     [0o600, "keys.fixture", false],
