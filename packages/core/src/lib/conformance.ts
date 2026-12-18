@@ -552,6 +552,36 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
       )
   },
   {
+    name: "users.id is unique",
+    async run(db) {
+      const id = crypto.randomUUID()
+      const emailAddress = `${unique()}@example.test`
+      await create(db, "users", person({ id, emailAddress }))
+      try {
+        await refuses(
+          () =>
+            db.insert({
+              table: "users",
+              values: person({ id, emailAddress: `${unique()}@example.test` })
+            }),
+          "a second user was inserted with an id already in use. id must be the primary key: with generateId, a repeated id would otherwise replace an account instead of failing."
+        )
+        const [stored] = await db.select({
+          table: "users",
+          where: { id: { eq: id } },
+          limit: 2,
+          orderBy: { id: "asc" }
+        })
+        expect(
+          stored?.emailAddress === emailAddress,
+          "an insert with an id already in use changed the stored row. It must throw and leave that row as it was."
+        )
+      } finally {
+        await db.delete({ table: "users", where: { id: { eq: id } } })
+      }
+    }
+  },
+  {
     name: "users.emailAddress is unique",
     async run(db) {
       const emailAddress = `${unique()}@example.test`

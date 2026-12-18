@@ -49,8 +49,6 @@ export async function listUsers(
     ).map(reviveUser)
   if (!(await sessionStore.read()).multiUser)
     throw new AuthError("notFound", 404, "Multiple accounts are not enabled.")
-  // A fallback mid-request would reject it
-  await internals.requireToken()
   const accounts = Object.entries((await sessionStore.read()).accounts)
   const batches: string[][] = []
   for (const [, token] of accounts) {
@@ -70,6 +68,7 @@ export async function listUsers(
         method: "GET",
         path: "/users",
         authenticated: true,
+        anyUser: true,
         headers: { [SESSIONS_HEADER]: batch.join(",") }
       })
     )

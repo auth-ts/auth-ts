@@ -378,7 +378,12 @@ export interface AuthOptions<
    * @remarks `AuthDatabase`
    */
   database: AuthDatabase<NoInfer<S>>
-  /** Mints row ids. Leave unset to let your column defaults fill them. */
+  /**
+   * Mints row ids. Leave unset to let your column defaults fill them.
+   * A session id MUST be at most 256 characters, so each stored credential
+   * fits one `X-Auth-Sessions` header; a longer one throws `AuthConfigError`
+   * at sign-in, before the session is written.
+   */
   generateId?: (table: AuthTable) => string | Promise<string>
   /** Email code sign-in. */
   email?: EmailOptions

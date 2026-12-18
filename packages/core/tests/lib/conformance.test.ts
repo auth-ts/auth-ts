@@ -51,6 +51,22 @@ describe("authDatabaseChecks", () => {
     ])
   })
 
+  it("catches an insert that replaces the row holding its id", async () => {
+    const db = createMemoryDatabase()
+    const failed = await failures({
+      ...db,
+      insert: async (input) => {
+        const { id } = input.values
+        if (input.table === "users" && id) {
+          await db.delete({ table: "users", where: { id: { eq: id } } })
+        }
+        return db.insert(input)
+      }
+    })
+
+    expect(failed).toEqual(["users.id is unique"])
+  })
+
   it("passes without a rateLimits table", async () => {
     const db = createMemoryDatabase()
     const refuse = (input: { table: string }) => {

@@ -31,17 +31,24 @@ export async function stampRow<T extends AuthTable>(
   >
 }
 
+/** Throws unless an insert returned its row. */
+export function insertedRow<R>(table: AuthTable, row: R | undefined): R {
+  if (!row) throw new Error(`insert into ${table} returned no row`)
+
+  return row
+}
+
 /** Inserts a row, stamping timestamps and id. */
 export async function insertRow<T extends AuthTable>(
   internals: AuthInternals,
   table: T,
   values: Unstamped<T>
 ): Promise<AuthRow<"date", AdditionalFieldsSchema, T>> {
-  const row = await internals.db.insert({
+  return insertedRow(
     table,
-    values: await stampRow(internals, table, values)
-  })
-  if (!row) throw new Error(`insert into ${table} returned no row`)
-
-  return row
+    await internals.db.insert({
+      table,
+      values: await stampRow(internals, table, values)
+    })
+  )
 }

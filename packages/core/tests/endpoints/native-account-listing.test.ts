@@ -5,6 +5,7 @@ import type { SessionStorage } from "../../src/client/lib/session-storage"
 import { createSessionStore } from "../../src/client/lib/session-storage"
 import type { AuthOptions } from "../../src/core/auth-options"
 import {
+  MAX_SESSION_ID_LENGTH,
   MAX_SESSIONS,
   MAX_SESSIONS_LENGTH,
   SESSIONS_HEADER
@@ -71,12 +72,13 @@ const sizes = (lists: string[]) => lists.map((list) => list.split(",").length)
 const guests = (context: { db: { users(): Array<{ type: string }> } }) =>
   context.db.users().filter(({ type }) => type === "guest")
 
-function sessionIds(padding: string) {
+function sessionIds(padding: (index: number) => string) {
   let next = 0
-  return (table: string) =>
-    table === "sessions"
-      ? `s${String(next++).padStart(3, "0")},${padding}`
-      : crypto.randomUUID()
+  return (table: string) => {
+    if (table !== "sessions") return crypto.randomUUID()
+    const index = next++
+    return `s${String(index).padStart(3, "0")},${padding(index)}`
+  }
 }
 
 afterEach(() => {
@@ -93,6 +95,31 @@ describe("native listUsers after the active account ended", () => {
 
     expect(ids(await start().listUsers())).toEqual([ada])
     expect(await stored()).toEqual([ada])
+  })
+
+  it("lists the live account on the first call of a running client", async () => {
+    const { start, signIn, end, stored } = await nativeApp()
+    const client = start()
+    const ada = await signIn(client, "ada@example.com")
+    const bob = await signIn(client, "bob@example.com")
+    await end(bob)
+
+    expect(ids(await client.listUsers())).toEqual([ada])
+    expect(await stored()).toEqual([ada])
+  })
+
+  it("still refuses a running client's update after the fallback", async () => {
+    const { context, start, signIn, end } = await nativeApp()
+    const client = start()
+    const ada = await signIn(client, "ada@example.com")
+    const bob = await signIn(client, "bob@example.com")
+    await end(bob)
+
+    await expect(client.updateUser({ name: "Bob" })).rejects.toMatchObject({
+      code: "userMismatch",
+      status: 403
+    })
+    expect(context.db.users().find(({ id }) => id === ada)?.name).toBeNull()
   })
 })
 
@@ -153,22 +180,24 @@ describe("native listUsers batches", { timeout: 30_000 }, () => {
   })
 
   it.each([
-    [2676, [3, 1]],
-    [2677, [2, 2]]
+    [5, [4, 1]],
+    [6, [3, 2]]
   ])(
-    "fits encoded credentials of padding %i as %j",
-    async (length, expected) => {
+    "fits encoded credentials with a fourth padded by %i as %j",
+    async (fourth, expected) => {
       vi.spyOn(crypto, "getRandomValues").mockImplementation((array) => array)
       const { lists, start, signInMany } = await nativeApp({
-        generateId: sessionIds("x".repeat(length))
+        generateId: sessionIds(
+          (index) => "€".repeat(221) + "x".repeat(index === 3 ? fourth : 4)
+        )
       })
       const client = start()
-      const users = await signInMany(client, 4)
+      const users = await signInMany(client, 5)
 
       expect(ids(await client.listUsers())).toEqual([...users].sort())
       expect(sizes(lists)).toEqual(expected)
       expect(lists[0]?.length).toBe(
-        expected[0] === 3 ? MAX_SESSIONS_LENGTH : 5463
+        expected[0] === 4 ? MAX_SESSIONS_LENGTH : 6143
       )
     }
   )
@@ -177,7 +206,7 @@ describe("native listUsers batches", { timeout: 30_000 }, () => {
 describe("native listUsers with free-form session ids", () => {
   it("lists ids holding a comma, a space and a dot", async () => {
     const { start, signIn, end, stored } = await nativeApp({
-      generateId: sessionIds("a b.c")
+      generateId: sessionIds(() => "a b.c")
     })
     const client = start()
     const ada = await signIn(client, "ada@example.com")
@@ -208,5 +237,45 @@ describe("native listUsers with free-form session ids", () => {
 
     expect(response.status).toBe(400)
     expect(await response.json()).toMatchObject({ code: "invalidField" })
+  })
+})
+
+describe(`native session ids up to ${MAX_SESSION_ID_LENGTH} characters`, () => {
+  it("lists accounts whose ids are the longest allowed", async () => {
+    const { lists, start, signIn } = await nativeApp({
+      generateId: sessionIds(() => "€".repeat(MAX_SESSION_ID_LENGTH - 5))
+    })
+    const client = start()
+    const ada = await signIn(client, "ada@example.com")
+    const bob = await signIn(client, "bob@example.com")
+
+    expect(ids(await client.listUsers())).toEqual([ada, bob].sort())
+    expect(sizes(lists)).toEqual([2])
+  })
+
+  it("refuses a longer id at sign-in before writing the session", async () => {
+    let length = 36
+    const { context, start, signIn, stored } = await nativeApp({
+      generateId: (table) =>
+        table === "sessions" ? "s".repeat(length) : crypto.randomUUID()
+    })
+    const ada = await signIn(start(), "ada@example.com")
+    const sessions = context.db.sessions()
+    length = MAX_SESSION_ID_LENGTH + 1
+
+    await expect(signIn(start(), "ada@example.com")).rejects.toMatchObject({
+      code: "internalError",
+      status: 500
+    })
+    expect(context.db.sessions()).toEqual(sessions)
+    expect(await stored()).toEqual([ada])
+    expect(context.logCalls).toContainEqual(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          errorName: "AuthConfigError",
+          error: expect.stringContaining("generateId")
+        })
+      })
+    )
   })
 })

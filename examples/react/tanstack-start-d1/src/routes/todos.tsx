@@ -7,8 +7,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { createFileRoute } from "@tanstack/react-router"
 import { useState } from "react"
 
+import type { Notice } from "../components/notice"
+import { NoticeAlert } from "../components/notice"
 import { PendingSpinner } from "../components/pending-spinner"
 import { SignedOutCard } from "../components/signed-out-card"
+import { UNEXPECTED } from "../hooks/use-report-error"
 import { useUser } from "../hooks/use-user"
 import { addTodo, deleteTodo, listTodos, setTodoCompleted } from "../lib/data"
 
@@ -29,11 +32,16 @@ function TodosPage() {
   const { data: user, isPending } = useUser()
   const queryClient = useQueryClient()
   const todos = useQuery({ queryKey: ["todos"], queryFn: () => listTodos() })
-  const onSuccess = () => queryClient.invalidateQueries({ queryKey: ["todos"] })
-  const add = useMutation({ mutationFn: addTodo, onSuccess })
-  const toggle = useMutation({ mutationFn: setTodoCompleted, onSuccess })
-  const remove = useMutation({ mutationFn: deleteTodo, onSuccess })
   const [title, setTitle] = useState("")
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const callbacks = {
+    onMutate: () => setNotice(null),
+    onError: () => setNotice({ text: UNEXPECTED, tone: "error" }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["todos"] })
+  }
+  const add = useMutation({ mutationFn: addTodo, ...callbacks })
+  const toggle = useMutation({ mutationFn: setTodoCompleted, ...callbacks })
+  const remove = useMutation({ mutationFn: deleteTodo, ...callbacks })
 
   if (isPending) return <PendingSpinner />
 
@@ -68,9 +76,15 @@ function TodosPage() {
         className="join w-full"
         onSubmit={(event) => {
           event.preventDefault()
-          if (!title.trim()) return
-          add.mutate({ data: title.trim() })
-          setTitle("")
+          const submitted = title.trim()
+          if (!submitted) return
+          add.mutate(
+            { data: submitted },
+            {
+              onSuccess: () =>
+                setTitle((draft) => (draft.trim() === submitted ? "" : draft))
+            }
+          )
         }}
       >
         <input
@@ -88,6 +102,8 @@ function TodosPage() {
           Add
         </button>
       </form>
+
+      {notice ? <NoticeAlert notice={notice} /> : null}
 
       {todos.isError ? (
         <div role="alert" className="alert alert-error alert-soft text-sm">

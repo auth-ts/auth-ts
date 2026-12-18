@@ -99,6 +99,15 @@ describe("insert", () => {
     ).rejects.toThrow(/unique constraint/)
   })
 
+  it("refuses an id already in use and keeps the stored row", async () => {
+    const ada = await user({ id: "user_ada", emailAddress: "ada@example.com" })
+
+    await expect(
+      user({ id: "user_ada", emailAddress: "grace@example.com" })
+    ).rejects.toThrow(/unique constraint on users\(id\)/)
+    expect(db.users()).toEqual([ada])
+  })
+
   it("lets many rows share a null identifier, because guests have none", async () => {
     await user({ type: "guest" })
     await user({ type: "guest" })
@@ -390,6 +399,70 @@ describe("transaction", () => {
       ["ada@example.com", null],
       ["linus@example.com", null]
     ])
+  })
+
+  it("refuses an id already in use and keeps every stored row", async () => {
+    const ada = await user({ emailAddress: "ada@example.com" })
+    const linus = await user({ emailAddress: "linus@example.com" })
+
+    await expect(
+      transaction()([
+        {
+          insert: {
+            table: "users",
+            values: person("grace@example.com", ada.id)
+          }
+        },
+        { insert: { table: "users", values: person("linus@example.com") } }
+      ])
+    ).rejects.toThrow(/unique/)
+
+    expect(db.users()).toEqual([ada, linus])
+  })
+
+  it("hides its writes until it commits, and keeps a concurrent update to the same row", async () => {
+    const ada = await user({ emailAddress: "ada@example.com" })
+
+    const pending = transaction()([
+      {
+        update: {
+          table: "users",
+          where: { id: { eq: ada.id } },
+          values: { name: "Ada" }
+        }
+      },
+      { insert: { table: "users", values: person("ada@example.com") } }
+    ])
+    const [seen] = await read("users", { id: { eq: ada.id } })
+    await db.update({
+      table: "users",
+      where: { id: { eq: ada.id } },
+      values: { name: "Grace" }
+    })
+
+    await expect(pending).rejects.toThrow(/unique/)
+    expect(seen?.name).toBeNull()
+    expect(db.users().map((row) => row.name)).toEqual(["Grace"])
+  })
+
+  it("keeps a concurrent delete of a row it updated", async () => {
+    const ada = await user({ emailAddress: "ada@example.com" })
+    const linus = await user({ emailAddress: "linus@example.com" })
+
+    const pending = transaction()([
+      {
+        update: {
+          table: "users",
+          where: { id: { eq: ada.id } },
+          values: { name: "Ada" }
+        }
+      },
+      { insert: { table: "users", values: person("linus@example.com") } }
+    ])
+    await db.delete({ table: "users", where: { id: { eq: ada.id } } })
+
+    await expect(pending).rejects.toThrow(/unique/)
+    expect(db.users()).toEqual([linus])
   })
 
   it("is left out on request", () => {

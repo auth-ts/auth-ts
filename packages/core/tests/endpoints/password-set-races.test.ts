@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { MemoryDatabase } from "../../src/lib/memory-database"
+import { createMemoryDatabase } from "../../src/lib/memory-database"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
 import { request } from "../helpers/request"
@@ -318,7 +319,12 @@ describe("two password writes for one account at once", () => {
   )
 
   it("ends the account's other resets before it sets the password", async () => {
-    const server = await passwords()
+    // A transaction hides the order
+    const server = await createTestServer({
+      database: createMemoryDatabase({ transaction: false }),
+      password: { verifyPasswordStrength: () => true },
+      rateLimit: { passwords: { capacity: 100, refill: "1m" } }
+    })
     await signUp(server)
     const first = await verifiedReset(server)
     const second = await verifiedReset(server)

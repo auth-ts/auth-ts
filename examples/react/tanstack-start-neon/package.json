@@ -39,6 +39,7 @@
     "cf": "1.1.0",
     "daisyui": "5.8.3",
     "drizzle-kit": "1.0.0-rc.4",
+    "happy-dom": "21.0.4",
     "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
     "vitest": "5.1.2"

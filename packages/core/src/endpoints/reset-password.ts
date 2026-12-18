@@ -2,6 +2,7 @@ import { AuthApiError } from "../http/auth-api-error"
 import { checkRateLimit } from "../http/check-rate-limit"
 import { defineEndpoint } from "../http/define-endpoint"
 import { readBody } from "../http/read-body"
+import { errorName } from "../lib/logger"
 import { selectOne } from "../lib/select-one"
 import type { EndpointDocs } from "../openapi/endpoint-docs"
 import {
@@ -390,8 +391,19 @@ export const setPasswordResetNewPassword = defineEndpoint({
         write
       ]
     )
-    await deleteSessionFlows(internals, older)
-    await deleteSessions(internals, owned)
+    await notifyPasswordUpdated(internals, updated, headers)
+    // The reset stands even if these fail
+    const settled = await Promise.allSettled([
+      deleteSessionFlows(internals, older),
+      deleteSessions(internals, owned)
+    ])
+    for (const result of settled) {
+      if (result.status === "rejected") {
+        internals.log.error("password reset cleanup failed", {
+          errorName: errorName(result.reason)
+        })
+      }
+    }
 
     const issued = await issueSession(internals, {
       user: updated,
@@ -405,7 +417,6 @@ export const setPasswordResetNewPassword = defineEndpoint({
       emailAddress: updated.emailAddress,
       authSessionId: issued.session.id
     })
-    await notifyPasswordUpdated(internals, updated, headers)
 
     return {
       data: {

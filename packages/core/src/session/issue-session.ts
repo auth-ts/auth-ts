@@ -1,14 +1,18 @@
 import { requireOwnedClaimsAbsent } from "../core/auth-config"
 import type { AuthSession, AuthUser } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
+import { AuthConfigError } from "../http/auth-config-error"
 import { signToken } from "../jwt/sign-token"
 import { toHex } from "../lib/hash"
-import { insertRow } from "../lib/insert-row"
+import { insertedRow, stampRow } from "../lib/insert-row"
 import { errorName } from "../lib/logger"
 import { parseDuration } from "../lib/parse-duration"
 import { sweepExpired } from "../lib/sweep-expired"
 import { REFRESH_AHEAD_MS } from "../shared/refresh-ahead"
-import { isBearerTransport } from "../shared/session-transport"
+import {
+  isBearerTransport,
+  MAX_SESSION_ID_LENGTH
+} from "../shared/session-transport"
 import { mergeGuestInto } from "./convert-guest"
 import { deleteSessions } from "./delete-sessions"
 import { presentedSessions } from "./presented-sessions"
@@ -58,11 +62,20 @@ export async function issueSession(
   const bearer = isBearerTransport(headers)
   const { secret, secretHash } = await generateSessionSecret()
 
-  const inserted = insertRow(internals, "sessions", {
+  const inserted = stampRow(internals, "sessions", {
     userId: user.id,
     secretHash,
     amr,
     ...sessionStamp(internals, headers)
+  }).then(async (values) => {
+    if (values.id !== undefined && values.id.length > MAX_SESSION_ID_LENGTH)
+      throw new AuthConfigError(
+        `generateId returned a session id longer than ${MAX_SESSION_ID_LENGTH} characters.`
+      )
+    return insertedRow(
+      "sessions",
+      await internals.db.insert({ table: "sessions", values })
+    )
   })
   // Retire sessions this cookie write orphans
   const [token, , held] = await Promise.all([

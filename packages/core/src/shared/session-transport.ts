@@ -14,3 +14,6 @@ export const MAX_SESSIONS = 50
 
 /** Longest `SESSIONS_HEADER` value, in characters. */
 export const MAX_SESSIONS_LENGTH = 8192
+
+/** Longest session id `generateId` may return. */
+export const MAX_SESSION_ID_LENGTH = 256

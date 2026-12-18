@@ -12,8 +12,11 @@ import {
 import { createFileRoute } from "@tanstack/react-router"
 import { useState } from "react"
 
+import type { Notice } from "../components/notice"
+import { NoticeAlert } from "../components/notice"
 import { PendingSpinner } from "../components/pending-spinner"
 import { SignedOutCard } from "../components/signed-out-card"
+import { UNEXPECTED } from "../hooks/use-report-error"
 import { useUser } from "../hooks/use-user"
 import { client } from "../lib/client"
 
@@ -35,10 +38,25 @@ function TodosPage() {
   const todos = useQuery(
     client.from("todos").select().order("createdAt", { ascending: false })
   )
-  const add = useInsertMutation(client.from("todos"), ["id"], null)
-  const toggle = useUpdateMutation(client.from("todos"), ["id"], null)
-  const remove = useDeleteMutation(client.from("todos"), ["id"], null)
   const [title, setTitle] = useState("")
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const callbacks = {
+    onMutate: () => setNotice(null),
+    onError: () => setNotice({ text: UNEXPECTED, tone: "error" })
+  }
+  const add = useInsertMutation(client.from("todos"), ["id"], null, callbacks)
+  const toggle = useUpdateMutation(
+    client.from("todos"),
+    ["id"],
+    null,
+    callbacks
+  )
+  const remove = useDeleteMutation(
+    client.from("todos"),
+    ["id"],
+    null,
+    callbacks
+  )
 
   if (isPending) return <PendingSpinner />
 
@@ -74,9 +92,12 @@ function TodosPage() {
         className="join w-full"
         onSubmit={(event) => {
           event.preventDefault()
-          if (!title.trim()) return
-          add.mutate([{ title: title.trim() }])
-          setTitle("")
+          const submitted = title.trim()
+          if (!submitted) return
+          add.mutate([{ title: submitted }], {
+            onSuccess: () =>
+              setTitle((draft) => (draft.trim() === submitted ? "" : draft))
+          })
         }}
       >
         <input
@@ -94,6 +115,8 @@ function TodosPage() {
           Add
         </button>
       </form>
+
+      {notice ? <NoticeAlert notice={notice} /> : null}
 
       {todos.isError ? (
         <div role="alert" className="alert alert-error alert-soft text-sm">

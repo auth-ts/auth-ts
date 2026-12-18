@@ -5,8 +5,7 @@ import type {
   AuthRow,
   AuthSession,
   AuthTable,
-  AuthUser,
-  AuthWriteResult
+  AuthUser
 } from "../core/auth-database"
 
 /** An in-memory {@link AuthDatabase} with helpers for tests. */
@@ -56,7 +55,7 @@ function compare(left: unknown, right: unknown) {
 export function createMemoryDatabase(
   options: { transaction?: boolean } = {}
 ): MemoryDatabase {
-  const tables = new Map<AuthTable, Map<string, StoredRow>>()
+  let tables = new Map<AuthTable, Map<string, StoredRow>>()
 
   const tableOf = (table: AuthTable) => {
     let rows = tables.get(table)
@@ -94,6 +93,11 @@ export function createMemoryDatabase(
   const find = (table: AuthTable, where: Record<string, unknown>) =>
     [...tableOf(table).values()].filter((row) => matches(row, where))
 
+  const violation = (table: AuthTable, columns: string[]) =>
+    new Error(
+      `duplicate key value violates unique constraint on ${table}(${columns.join(", ")})`
+    )
+
   const assertUnique = (table: AuthTable, row: StoredRow) => {
     for (const columns of UNIQUE_COLUMNS[table] ?? []) {
       const values = columns.map((column) => row[column])
@@ -105,12 +109,90 @@ export function createMemoryDatabase(
           stored.id !== row.id &&
           columns.every((column, index) => stored[column] === values[index])
       )
-      if (conflicting) {
-        throw new Error(
-          `duplicate key value violates unique constraint on ${table}(${columns.join(", ")})`
-        )
-      }
+      if (conflicting) throw violation(table, columns)
     }
+  }
+
+  const apply = {
+    insert({ table, values }: { table: AuthTable; values: object }) {
+      const stored: StoredRow = {
+        ...values,
+        id: (values as { id?: string }).id ?? crypto.randomUUID()
+      }
+      if (tableOf(table).has(stored.id)) throw violation(table, ["id"])
+      assertUnique(table, stored)
+      tableOf(table).set(stored.id, stored)
+
+      return { ...stored }
+    },
+
+    update({
+      table,
+      where,
+      values
+    }: {
+      table: AuthTable
+      where: Record<string, unknown>
+      values: object
+    }) {
+      const defined = Object.entries(values).filter(
+        ([, value]) => value !== undefined
+      )
+      if (defined.length === 0) {
+        throw new Error(`update on ${table} was given no values to set`)
+      }
+
+      return find(table, where).map((row) => {
+        const updated = { ...row, ...Object.fromEntries(defined) }
+        assertUnique(table, updated)
+        tableOf(table).set(row.id, updated)
+
+        return { ...updated }
+      })
+    },
+
+    delete({
+      table,
+      where
+    }: {
+      table: AuthTable
+      where: Record<string, unknown>
+    }) {
+      const removed = find(table, where)
+      for (const row of removed) tableOf(table).delete(row.id)
+
+      return removed.map((row) => ({ ...row }))
+    }
+  }
+
+  type Step = [keyof typeof apply, never]
+  const staged = new WeakMap<
+    object,
+    { received: (Step | undefined)[]; index: number }
+  >()
+
+  const replay = (steps: (Step | undefined)[]) => {
+    const shared = tables
+    tables = new Map([...shared].map(([table, rows]) => [table, new Map(rows)]))
+    try {
+      return [
+        steps.map((step) => step && apply[step[0]](step[1])),
+        tables
+      ] as const
+    } finally {
+      tables = shared
+    }
+  }
+
+  // A transaction's write waits for its commit
+  const write = (kind: Step[0], input: object) => {
+    const slot = staged.get(input)
+    if (!slot) return apply[kind](input as never) as never
+
+    slot.received[slot.index] = [kind, input as never]
+    return replay(slot.received.slice(0, slot.index + 1))[0][
+      slot.index
+    ] as never
   }
 
   // Generic row returns need `as never`.
@@ -128,39 +210,16 @@ export function createMemoryDatabase(
         .map((row) => ({ ...row })) as never
     },
 
-    async insert({ table, values }) {
-      const stored: StoredRow = {
-        ...(values as Record<string, unknown>),
-        id: (values as { id?: string }).id ?? crypto.randomUUID()
-      }
-      assertUnique(table, stored)
-      tableOf(table).set(stored.id, stored)
-
-      return { ...stored } as never
+    async insert(input) {
+      return write("insert", input)
     },
 
-    async update({ table, where, values }) {
-      const defined = Object.entries(values).filter(
-        ([, value]) => value !== undefined
-      )
-      if (defined.length === 0) {
-        throw new Error(`update on ${table} was given no values to set`)
-      }
-
-      return find(table, where).map((row) => {
-        const updated = { ...row, ...Object.fromEntries(defined) }
-        assertUnique(table, updated)
-        tableOf(table).set(row.id, updated)
-
-        return { ...updated }
-      }) as never
+    async update(input) {
+      return write("update", input)
     },
 
-    async delete({ table, where }) {
-      const removed = find(table, where)
-      for (const row of removed) tableOf(table).delete(row.id)
-
-      return removed.map((row) => ({ ...row })) as never
+    async delete(input) {
+      return write("delete", input)
     },
 
     rows: (table) =>
@@ -173,35 +232,26 @@ export function createMemoryDatabase(
   }
   if (options.transaction === false) return database
 
-  // Undoes its own writes, never concurrent ones
   database.transaction = async (writes) => {
-    const undo: (() => void)[] = []
-    const results: AuthWriteResult[] = []
-    try {
-      for (const write of writes) {
-        if ("insert" in write) {
-          const row = await database.insert(write.insert)
-          if (row) undo.push(() => tableOf(write.insert.table).delete(row.id))
-          results.push(row)
-          continue
-        }
-        const { table, where } = "update" in write ? write.update : write.delete
-        const before = find(table, where)
-        undo.push(() => {
-          for (const row of before) tableOf(table).set(row.id, row)
-        })
-        results.push(
-          await ("update" in write
-            ? database.update(write.update)
-            : database.delete(write.delete))
-        )
+    const received: (Step | undefined)[] = writes.map(() => undefined)
+    const returned: unknown[] = []
+    for (const [index, step] of writes.entries()) {
+      const [kind, input] = Object.entries(step)[0] as Step
+      staged.set(input, { received, index })
+      try {
+        // Through the methods, so tests can intercept
+        returned.push(await database[kind](input))
+      } finally {
+        staged.delete(input)
       }
-    } catch (error) {
-      for (const step of undo.reverse()) step()
-      throw error
     }
 
-    return results
+    const [results, next] = replay(received)
+    tables = next
+
+    return received.map((step, index) =>
+      step ? results[index] : returned[index]
+    ) as never
   }
 
   return database

@@ -13,6 +13,8 @@ export interface FetchJsonOptions {
   bearer?: string
   authenticated?: boolean
   headers?: Record<string, string>
+  // Read-only: the answer ignores the caller
+  anyUser?: boolean
 }
 
 /** Sends a request and unwraps the response. */
@@ -61,11 +63,12 @@ export function createFetchJson(
     body,
     authenticated,
     bearer: providedBearer,
-    headers: extraHeaders
+    headers: extraHeaders,
+    anyUser
   }: FetchJsonOptions) => {
     const generation = getGeneration()
     const send = async (bearer: string | undefined) => {
-      if (authenticated && generation !== getGeneration())
+      if (authenticated && !anyUser && generation !== getGeneration())
         throw new AuthError(
           "unauthenticated",
           401,
@@ -93,7 +96,7 @@ export function createFetchJson(
       }
     }
 
-    const holder = authenticated && subject(getHeldToken())
+    const holder = authenticated && !anyUser && subject(getHeldToken())
     const sent =
       providedBearer ??
       (path === "/token"
@@ -119,7 +122,8 @@ export function createFetchJson(
         )
       clearToken()
       const renewed = await ensureToken()
-      if (!sent || subject(renewed) !== subject(sent)) throw userMismatch()
+      if (!sent || (!anyUser && subject(renewed) !== subject(sent)))
+        throw userMismatch()
       response = await send(renewed)
       failure = await readError(response)
     }
