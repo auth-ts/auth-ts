@@ -184,9 +184,12 @@ export function scopeToRequest(
   requestURL?: string
 ): AuthInternals & { requestId: string } {
   const { config } = internals
+  const platformId =
+    config.requestIdHeader && headers?.get(config.requestIdHeader)
   const requestId =
-    (config.requestIdHeader && headers?.get(config.requestIdHeader)) ||
-    randomRequestId()
+    platformId && /^[\w.:-]{1,128}$/.test(platformId)
+      ? platformId
+      : randomRequestId()
   const scoped = {
     ...internals,
     requestId,

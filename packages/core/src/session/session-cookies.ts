@@ -13,7 +13,7 @@ import {
   readHints,
   winningHint
 } from "../shared/hint-cookie"
-import { splitSessionToken } from "../shared/session-transport"
+import { MAX_SESSIONS, splitSessionToken } from "../shared/session-transport"
 
 /** A refresh cookie; its name only selects. */
 export interface RefreshCookie {
@@ -46,7 +46,7 @@ function decodeSegment(segment: string) {
   }
 }
 
-/** Refresh cookies whose name and token agree. */
+/** Up to `MAX_SESSIONS` agreeing cookies, hinted user's first. */
 export function readRefreshCookies(internals: AuthInternals, headers: Headers) {
   const cookies = new Map<string, RefreshCookie>()
 
@@ -68,7 +68,14 @@ export function readRefreshCookies(internals: AuthInternals, headers: Headers) {
     }
   }
 
+  const hinted = winningHint(readHints(headers.get("cookie")))?.userId
+  // Each costs a store read
   return [...cookies.values()]
+    .sort(
+      (first, second) =>
+        Number(second.userId === hinted) - Number(first.userId === hinted)
+    )
+    .slice(0, MAX_SESSIONS)
 }
 
 function cookieMaxAge({ session }: AuthConfig) {

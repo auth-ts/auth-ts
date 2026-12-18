@@ -169,6 +169,24 @@ describe("request ids", () => {
     expect(linesOf(server, "8f2a-LHR").length).toBeGreaterThan(0)
   })
 
+  it.each([
+    ["a 128-character id", "a.b:c_d-".repeat(16), true],
+    ["a 129-character id", "x".repeat(129), false],
+    ["markup", "<script>", false],
+    ["a space", "8f2a LHR", false],
+    ["a query", "x&error=y", false]
+  ])("uses the platform's id only when safe: %s", async (_, value, kept) => {
+    const server = await createTestServer({ requestIdHeader: "x-request-id" })
+
+    const response = await server.auth.handler(
+      request("GET", "/api/auth/user", { headers: { "x-request-id": value } })
+    )
+    const { requestId } = (await response.json()) as { requestId: string }
+
+    if (kept) expect(requestId).toBe(value)
+    else expect(requestId).toMatch(REQUEST_ID)
+  })
+
   it("puts it on a failed provider callback's redirect", async () => {
     const server = await createTestServer({
       baseURL: "https://app.example.com",

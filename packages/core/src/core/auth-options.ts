@@ -454,7 +454,11 @@ export interface AuthOptions<
   ipAddressHeader?: string
   /** Exact origins, besides this one, allowed to make state-changing requests and use passkeys. Never `*`. */
   trustedOrigins?: string[]
-  /** Your platform's request id header, like `cf-ray`. */
+  /**
+   * Your platform's request id header, like `cf-ray`. A value counts only if
+   * it is 1 to 128 ASCII letters, digits, `_`, `.`, `:` or `-`; any other gets a
+   * random id.
+   */
   requestIdHeader?: string
   /**
    * Serves `{basePath}/openapi.json` and a browsable `{basePath}/reference`.
