@@ -5,6 +5,7 @@ import { getIpAddress } from "../lib/ip-address"
 import { parseDuration } from "../lib/parse-duration"
 import { selectOne } from "../lib/select-one"
 import { base64ToBytes, bytesToBase64 } from "../shared/base64url"
+import { splitSessionToken } from "../shared/session-transport"
 
 // Lucia's auth_session.ts, 0BSD
 /** Session id and SHA-256 of secret. */
@@ -21,27 +22,25 @@ export async function generateSessionSecret() {
   return { secret, secretHash }
 }
 
-/** Joins an id and its secret. */
+/** Joins an id and its secret, header-safe. */
 export function createSessionToken(
   sessionId: string,
   sessionSecret: Uint8Array
 ) {
-  return `${sessionId}.${bytesToBase64(sessionSecret)}`
+  return `${encodeURIComponent(sessionId)}.${bytesToBase64(sessionSecret)}`
 }
 
 /** Parses `id.secret`, hashing the secret. */
 export async function parseSessionToken(
   authSessionToken: string
 ): Promise<SessionCredential | null> {
-  // Base64 has no dot; ids may.
-  const separator = authSessionToken.lastIndexOf(".")
-  if (separator === -1) {
+  const split = splitSessionToken(authSessionToken)
+  if (!split) {
     return null
   }
-  const authSessionId = authSessionToken.slice(0, separator)
-  const encodedAuthSessionSecret = authSessionToken.slice(separator + 1)
+  const authSessionId = split.id
 
-  const authSessionSecret = base64ToBytes(encodedAuthSessionSecret)
+  const authSessionSecret = base64ToBytes(split.secret)
   if (!authSessionSecret) {
     return null
   }

@@ -13,6 +13,7 @@ import {
   readHints,
   winningHint
 } from "../shared/hint-cookie"
+import { splitSessionToken } from "../shared/session-transport"
 
 /** A refresh cookie; its name only selects. */
 export interface RefreshCookie {
@@ -62,8 +63,7 @@ export function readRefreshCookies(internals: AuthInternals, headers: Headers) {
         .split(".")
         .map(decodeSegment)
       if (!userId || !sessionId || rest.length > 0) continue
-      if (!token.startsWith(`${sessionId}.`)) continue
-      if (token.lastIndexOf(".") !== sessionId.length) continue
+      if (splitSessionToken(token)?.id !== sessionId) continue
       cookies.set(selector, { userId, sessionId, token })
     }
   }

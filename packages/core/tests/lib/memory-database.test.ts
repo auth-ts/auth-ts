@@ -242,6 +242,50 @@ describe("update", () => {
       })
     ).rejects.toThrow(/unique constraint/)
   })
+
+  it("changes no row when any row it would write breaks a unique constraint", async () => {
+    const ada = await user({ emailAddress: "ada@example.com" })
+    const grace = await user({ emailAddress: "grace@example.com" })
+
+    await expect(
+      db.update({
+        table: "users",
+        where: { type: { eq: "user" } },
+        values: { emailAddress: "linus@example.com" }
+      })
+    ).rejects.toThrow(/unique constraint/)
+
+    expect(db.users()).toEqual([ada, grace])
+  })
+
+  it("refuses to give a row an id already in use", async () => {
+    const ada = await user({ emailAddress: "ada@example.com" })
+    const grace = await user({ emailAddress: "grace@example.com" })
+
+    await expect(
+      db.update({
+        table: "users",
+        where: { id: { eq: grace.id } },
+        values: { id: ada.id, emailAddress: "linus@example.com" }
+      })
+    ).rejects.toThrow(/unique constraint on users\(id\)/)
+
+    expect(db.users()).toEqual([ada, grace])
+  })
+
+  it("moves a row to a new id in place", async () => {
+    const ada = await user({ emailAddress: "ada@example.com" })
+    const grace = await user({ emailAddress: "grace@example.com" })
+
+    await db.update({
+      table: "users",
+      where: { id: { eq: ada.id } },
+      values: { id: "lovelace" }
+    })
+
+    expect(await read("users", { id: { eq: ada.id } })).toEqual([])
+    expect(db.users()).toEqual([{ ...ada, id: "lovelace" }, grace])
+  })
 })
 
 describe("delete", () => {
@@ -463,6 +507,74 @@ describe("transaction", () => {
 
     await expect(pending).rejects.toThrow(/unique/)
     expect(db.users()).toEqual([linus])
+  })
+
+  it("refuses an update that gives a row an id already in use", async () => {
+    const ada = await user({ emailAddress: "ada@example.com" })
+    const grace = await user({ emailAddress: "grace@example.com" })
+
+    await expect(
+      transaction()([
+        {
+          update: {
+            table: "users",
+            where: { id: { eq: grace.id } },
+            values: { id: ada.id }
+          }
+        }
+      ])
+    ).rejects.toThrow(/unique constraint on users\(id\)/)
+
+    expect(db.users()).toEqual([ada, grace])
+  })
+
+  it("keeps a concurrent update that reuses one of its inputs", async () => {
+    const ada = await user({ emailAddress: "ada@example.com" })
+    const rename = {
+      table: "users",
+      where: { id: { eq: ada.id } },
+      values: { name: "Ada" }
+    } as const
+
+    const pending = transaction()([
+      { update: rename },
+      { insert: { table: "users", values: person("ada@example.com") } }
+    ])
+    await db.update(rename)
+
+    await expect(pending).rejects.toThrow(/unique/)
+    expect(db.users().map((row) => row.name)).toEqual(["Ada"])
+  })
+
+  it("applies a write that outlives its step on its own", async () => {
+    const ada = await user({ emailAddress: "ada@example.com" })
+    const update = db.update.bind(db)
+    let late: Promise<unknown> | undefined
+    db.update = async (input) => {
+      const rows = await update(input)
+      late = new Promise((resolve) => setTimeout(resolve)).then(() =>
+        update(input)
+      )
+      return rows
+    }
+
+    await transaction()([
+      {
+        update: {
+          table: "users",
+          where: { id: { eq: ada.id } },
+          values: { name: "Ada" }
+        }
+      }
+    ])
+    await update({
+      table: "users",
+      where: { id: { eq: ada.id } },
+      values: { name: "Grace" }
+    })
+    await late
+
+    expect(db.users().map((row) => row.name)).toEqual(["Ada"])
   })
 
   it("is left out on request", () => {

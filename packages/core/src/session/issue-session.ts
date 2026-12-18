@@ -68,14 +68,20 @@ export async function issueSession(
     amr,
     ...sessionStamp(internals, headers)
   }).then(async (values) => {
-    if (values.id !== undefined && values.id.length > MAX_SESSION_ID_LENGTH)
-      throw new AuthConfigError(
-        `generateId returned a session id longer than ${MAX_SESSION_ID_LENGTH} characters.`
-      )
-    return insertedRow(
+    const row = insertedRow(
       "sessions",
       await internals.db.insert({ table: "sessions", values })
     )
+    if (row.id.length > MAX_SESSION_ID_LENGTH) {
+      await deleteSessions(internals, {
+        id: { eq: row.id },
+        secretHash: { eq: secretHash }
+      })
+      throw new AuthConfigError(
+        `A session id is longer than ${MAX_SESSION_ID_LENGTH} characters. Make generateId, or the database's default id, shorter.`
+      )
+    }
+    return row
   })
   // Retire sessions this cookie write orphans
   const [token, , held] = await Promise.all([

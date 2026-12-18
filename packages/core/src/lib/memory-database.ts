@@ -98,13 +98,17 @@ export function createMemoryDatabase(
       `duplicate key value violates unique constraint on ${table}(${columns.join(", ")})`
     )
 
-  const assertUnique = (table: AuthTable, row: StoredRow) => {
+  const assertUnique = (
+    table: AuthTable,
+    rows: Map<string, StoredRow>,
+    row: StoredRow
+  ) => {
     for (const columns of UNIQUE_COLUMNS[table] ?? []) {
       const values = columns.map((column) => row[column])
       if (values.some((value) => value === null || value === undefined))
         continue
 
-      const conflicting = [...tableOf(table).values()].some(
+      const conflicting = [...rows.values()].some(
         (stored) =>
           stored.id !== row.id &&
           columns.every((column, index) => stored[column] === values[index])
@@ -120,7 +124,7 @@ export function createMemoryDatabase(
         id: (values as { id?: string }).id ?? crypto.randomUUID()
       }
       if (tableOf(table).has(stored.id)) throw violation(table, ["id"])
-      assertUnique(table, stored)
+      assertUnique(table, tableOf(table), stored)
       tableOf(table).set(stored.id, stored)
 
       return { ...stored }
@@ -142,13 +146,23 @@ export function createMemoryDatabase(
         throw new Error(`update on ${table} was given no values to set`)
       }
 
-      return find(table, where).map((row) => {
-        const updated = { ...row, ...Object.fromEntries(defined) }
-        assertUnique(table, updated)
-        tableOf(table).set(row.id, updated)
+      const updated = new Map(
+        find(table, where).map((row) => [
+          row.id,
+          { ...row, ...Object.fromEntries(defined) }
+        ])
+      )
+      const next = new Map(
+        [...tableOf(table)].map(([id, row]) => {
+          const written = updated.get(id) ?? row
+          return [written.id, written]
+        })
+      )
+      if (next.size < tableOf(table).size) throw violation(table, ["id"])
+      for (const row of updated.values()) assertUnique(table, next, row)
+      tables.set(table, next)
 
-        return { ...updated }
-      })
+      return [...updated.values()].map((row) => ({ ...row }))
     },
 
     delete({
@@ -166,10 +180,8 @@ export function createMemoryDatabase(
   }
 
   type Step = [keyof typeof apply, never]
-  const staged = new WeakMap<
-    object,
-    { received: (Step | undefined)[]; index: number }
-  >()
+  type Slot = { received: (Step | undefined)[]; index: number; open: boolean }
+  const inTransaction = Symbol("transaction step")
 
   const replay = (steps: (Step | undefined)[]) => {
     const shared = tables
@@ -186,8 +198,8 @@ export function createMemoryDatabase(
 
   // A transaction's write waits for its commit
   const write = (kind: Step[0], input: object) => {
-    const slot = staged.get(input)
-    if (!slot) return apply[kind](input as never) as never
+    const slot = (input as { [inTransaction]?: Slot })[inTransaction]
+    if (!slot?.open) return apply[kind](input as never) as never
 
     slot.received[slot.index] = [kind, input as never]
     return replay(slot.received.slice(0, slot.index + 1))[0][
@@ -236,13 +248,19 @@ export function createMemoryDatabase(
     const received: (Step | undefined)[] = writes.map(() => undefined)
     const returned: unknown[] = []
     for (const [index, step] of writes.entries()) {
-      const [kind, input] = Object.entries(step)[0] as Step
-      staged.set(input, { received, index })
+      const [kind, input] = Object.entries(step)[0] as [Step[0], object]
+      const slot = { received, index, open: true }
       try {
         // Through the methods, so tests can intercept
-        returned.push(await database[kind](input))
+        returned.push(
+          await database[kind](
+            Object.defineProperty({ ...input }, inTransaction, {
+              value: slot
+            }) as never
+          )
+        )
       } finally {
-        staged.delete(input)
+        slot.open = false
       }
     }
 

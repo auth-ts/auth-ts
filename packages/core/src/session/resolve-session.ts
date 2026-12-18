@@ -3,7 +3,10 @@ import type { AuthInternals } from "../core/auth-internals"
 import { selectOne } from "../lib/select-one"
 import { base64ToBytes } from "../shared/base64url"
 import { readHints, winningHint } from "../shared/hint-cookie"
-import { isBearerTransport } from "../shared/session-transport"
+import {
+  isBearerTransport,
+  splitSessionToken
+} from "../shared/session-transport"
 import type { CallerInput } from "./authenticate"
 import { verifyBearer } from "./authenticate"
 import { deleteSessions } from "./delete-sessions"
@@ -149,11 +152,8 @@ export async function resolveBearerSession(
   headers: Headers
 ): Promise<ResolvedSession | null> {
   const token = headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]
-  if (
-    !token ||
-    base64ToBytes(token.slice(token.lastIndexOf(".") + 1))?.length !== 32
-  )
-    return null
+  const secret = token && splitSessionToken(token)?.secret
+  if (!secret || base64ToBytes(secret)?.length !== 32) return null
   const session = await validateSessionToken(internals, token, headers)
   if (!session) return null
   const user = await selectOne(internals, "users", {

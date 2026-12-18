@@ -2947,7 +2947,7 @@ describe("password flows that race, cross or go stale", () => {
     const server = await passwords()
     await signUp(server)
     await verifyReset(server)
-    loseClaim(server.db)
+    loseClaim(server.db, "update")
 
     expect(
       await errorOf(

@@ -16,7 +16,8 @@ import {
   isBearerTransport,
   MAX_SESSIONS,
   MAX_SESSIONS_LENGTH,
-  SESSIONS_HEADER
+  SESSIONS_HEADER,
+  splitSessionToken
 } from "../shared/session-transport"
 
 /** OpenAPI metadata for `GET /users`. */
@@ -26,7 +27,7 @@ export const listUsersDocs: EndpointDocs<never> = {
   auth: "bearer",
   headers: {
     [SESSIONS_HEADER]: {
-      description: `Bearer transport only; ignored under cookie transport. The session credentials the app holds, each percent-encoded, comma-separated: at most ${MAX_SESSIONS}, ${MAX_SESSIONS_LENGTH} characters in all. Each session counts for the user its row names.`,
+      description: `Bearer transport only; ignored under cookie transport. The session credentials the app holds, as issued, comma-separated: at most ${MAX_SESSIONS}, ${MAX_SESSIONS_LENGTH} characters in all. Each session counts for the user its row names.`,
       schema: { type: "string" }
     }
   },
@@ -50,22 +51,16 @@ function headerSessions(headers: Headers): RefreshCookie[] {
   if (value.length > MAX_SESSIONS_LENGTH || items.length > MAX_SESSIONS)
     throw new AuthApiError("invalidField")
 
-  return items.map((item) => {
-    let token: string
-    try {
-      token = decodeURIComponent(item)
-    } catch {
-      throw new AuthApiError("invalidField")
-    }
-    const separator = token.lastIndexOf(".")
+  return items.map((token) => {
+    const split = splitSessionToken(token)
     if (
-      separator < 1 ||
-      /\s/.test(item) ||
-      base64ToBytes(token.slice(separator + 1))?.length !== 32
+      !split ||
+      /\s/.test(token) ||
+      base64ToBytes(split.secret)?.length !== 32
     )
       throw new AuthApiError("invalidField")
     // The session row names the owner.
-    return { userId: "", sessionId: token.slice(0, separator), token }
+    return { userId: "", sessionId: split.id, token }
   })
 }
 

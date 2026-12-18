@@ -1,4 +1,5 @@
 import type { TokenResult } from "../../endpoints/token"
+import { splitSessionToken } from "../../shared/session-transport"
 import type { AuthClientInternals } from "../core/auth-client-internals"
 import { AuthError } from "../lib/auth-error"
 import { decodeToken } from "../lib/decode-token"
@@ -154,8 +155,7 @@ export function createGetToken(internals: AuthClientInternals): RefreshToken {
       const sameUser = credential && claims && claims.sub === stored.active
       if (
         held &&
-        (!sameUser ||
-          claims?.sid !== credential.slice(0, credential.lastIndexOf(".")))
+        (!sameUser || claims?.sid !== splitSessionToken(credential)?.id)
       ) {
         // Same user signing in again: no change
         if (!sameUser) internals.tokenStore.invalidate()

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { AuthDatabase } from "../../src/core/auth-database"
 import { defineAuthDatabase } from "../../src/core/auth-database"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
+import { MAX_SESSION_ID_LENGTH } from "../../src/shared/session-transport"
 import { authDatabaseChecks, rateLimitDatabaseChecks } from "../../src/testing"
 
 async function failures(db: AuthDatabase) {
@@ -48,6 +49,29 @@ describe("authDatabaseChecks", () => {
 
     expect(failed).toEqual([
       "transaction, when present, applies every write in order or none"
+    ])
+  })
+
+  it("catches a generated session id over the limit", async () => {
+    const db = createMemoryDatabase()
+    const failed = await failures({
+      ...db,
+      insert: (input) =>
+        db.insert(
+          input.table === "sessions"
+            ? {
+                ...input,
+                values: {
+                  ...input.values,
+                  id: "s".repeat(MAX_SESSION_ID_LENGTH + 1)
+                }
+              }
+            : input
+        )
+    })
+
+    expect(failed).toEqual([
+      `sessions.id, when generated, is a string of at most ${MAX_SESSION_ID_LENGTH} characters`
     ])
   })
 

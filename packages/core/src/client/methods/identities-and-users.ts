@@ -52,27 +52,44 @@ export async function listUsers(
   const accounts = Object.entries((await sessionStore.read()).accounts)
   const batches: string[][] = []
   for (const [, token] of accounts) {
-    const credential = encodeURIComponent(token)
     const batch = batches.at(-1)
     if (
       batch &&
       batch.length < MAX_SESSIONS &&
-      [...batch, credential].join(",").length <= MAX_SESSIONS_LENGTH
+      [...batch, token].join(",").length <= MAX_SESSIONS_LENGTH
     )
-      batch.push(credential)
-    else batches.push([credential])
+      batch.push(token)
+    else batches.push([token])
   }
-  const listed = await Promise.all(
-    batches.map((batch) =>
-      internals.fetchJson<AuthUser[]>({
-        method: "GET",
-        path: "/users",
-        authenticated: true,
-        anyUser: true,
-        headers: { [SESSIONS_HEADER]: batch.join(",") }
-      })
+  const list = (bearer: string) =>
+    Promise.allSettled(
+      batches.map((batch) =>
+        internals.fetchJson<AuthUser[]>({
+          method: "GET",
+          path: "/users",
+          bearer,
+          headers: { [SESSIONS_HEADER]: batch.join(",") }
+        })
+      )
     )
-  )
+  const sent = await internals.requireToken()
+  let settled = await list(sent)
+  // Every batch shares one fallback
+  if (
+    settled.some(
+      (batch) =>
+        batch.status === "rejected" &&
+        batch.reason instanceof AuthError &&
+        batch.reason.code === "unauthenticated"
+    )
+  ) {
+    if (internals.tokenStore.get()?.token === sent) internals.tokenStore.clear()
+    settled = await list(await internals.requireToken())
+  }
+  const listed = settled.map((batch) => {
+    if (batch.status === "rejected") throw batch.reason
+    return batch.value
+  })
   const users = [
     ...new Map(
       listed.flat().map((user) => [user.id, reviveUser(user)])

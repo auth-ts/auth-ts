@@ -15,5 +15,20 @@ export const MAX_SESSIONS = 50
 /** Longest `SESSIONS_HEADER` value, in characters. */
 export const MAX_SESSIONS_LENGTH = 8192
 
-/** Longest session id `generateId` may return. */
-export const MAX_SESSION_ID_LENGTH = 256
+/** Longest session id, generated or stored. */
+export const MAX_SESSION_ID_LENGTH = 128
+
+/** Splits `id.secret`, decoding the id. */
+export function splitSessionToken(token: string) {
+  // Base64 has no dot; ids may.
+  const separator = token.lastIndexOf(".")
+  if (separator < 1) return null
+  try {
+    return {
+      id: decodeURIComponent(token.slice(0, separator)),
+      secret: token.slice(separator + 1)
+    }
+  } catch {
+    return null
+  }
+}

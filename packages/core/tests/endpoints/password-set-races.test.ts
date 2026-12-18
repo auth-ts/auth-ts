@@ -123,26 +123,33 @@ async function claimBothThenFinishInTurn(
   first: Submit,
   second: Submit
 ) {
-  const remove = db.delete.bind(db)
   const firstClaimed = gate()
   const secondClaimed = gate()
   const firstAnswered = gate()
   let claims = 0
-  vi.spyOn(db, "delete").mockImplementation(async (query) => {
-    const rows = await remove(query)
-    if (query.table === "verifications" && "identityVerified" in query.where) {
-      claims += 1
-      if (claims === 1) {
-        firstClaimed.open()
-        await secondClaimed.opened
-      } else if (claims === 2) {
-        secondClaimed.open()
-        await firstAnswered.opened
+  for (const method of ["delete", "update"] as const) {
+    const write = db[method].bind(db) as MemoryDatabase["delete"]
+    vi.spyOn(db, method).mockImplementation((async (
+      query: Parameters<MemoryDatabase["delete"]>[0]
+    ) => {
+      const rows = await write(query)
+      if (
+        query.table === "verifications" &&
+        "identityVerified" in query.where
+      ) {
+        claims += 1
+        if (claims === 1) {
+          firstClaimed.open()
+          await secondClaimed.opened
+        } else if (claims === 2) {
+          secondClaimed.open()
+          await firstAnswered.opened
+        }
       }
-    }
 
-    return rows
-  })
+      return rows
+    }) as never)
+  }
 
   const winning = first(FIRST)
   await firstClaimed.opened

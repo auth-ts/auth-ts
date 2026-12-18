@@ -4,6 +4,7 @@ import { createAuthClient } from "../../src/client/core/create-auth-client"
 import type { SessionStorage } from "../../src/client/lib/session-storage"
 import { createSessionStore } from "../../src/client/lib/session-storage"
 import type { AuthOptions } from "../../src/core/auth-options"
+import { createMemoryDatabase } from "../../src/lib/memory-database"
 import {
   MAX_SESSION_ID_LENGTH,
   MAX_SESSIONS,
@@ -180,24 +181,28 @@ describe("native listUsers batches", { timeout: 30_000 }, () => {
   })
 
   it.each([
-    [5, [4, 1]],
-    [6, [3, 2]]
+    [7, [7, 1]],
+    [8, [6, 2]]
   ])(
-    "fits encoded credentials with a fourth padded by %i as %j",
-    async (fourth, expected) => {
-      vi.spyOn(crypto, "getRandomValues").mockImplementation((array) => array)
+    "fits credentials with a seventh padded by %i as %j",
+    async (seventh, expected) => {
+      let next = 0
       const { lists, start, signInMany } = await nativeApp({
-        generateId: sessionIds(
-          (index) => "€".repeat(221) + "x".repeat(index === 3 ? fourth : 4)
-        )
+        generateId: (table) => {
+          if (table !== "sessions") return crypto.randomUUID()
+          const index = next++
+          return index === 6
+            ? `${index}${"€".repeat(111)}${"x".repeat(seventh)}`
+            : `${index}${"€".repeat(MAX_SESSION_ID_LENGTH - 1)}`
+        }
       })
       const client = start()
-      const users = await signInMany(client, 5)
+      const users = await signInMany(client, 8)
 
       expect(ids(await client.listUsers())).toEqual([...users].sort())
       expect(sizes(lists)).toEqual(expected)
       expect(lists[0]?.length).toBe(
-        expected[0] === 4 ? MAX_SESSIONS_LENGTH : 6143
+        expected[0] === 7 ? MAX_SESSIONS_LENGTH : 7139
       )
     }
   )
@@ -222,7 +227,7 @@ describe("native listUsers with free-form session ids", () => {
 
   it.each([
     ["a broken escape", "%E0%A4%A.AAAA"],
-    ["raw whitespace", "a b.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA%3D"]
+    ["raw whitespace", "a b.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="]
   ])("refuses %s as malformed", async (_, sessions) => {
     const { context, start, signIn } = await nativeApp()
     await signIn(start(), "ada@example.com")
@@ -253,7 +258,7 @@ describe(`native session ids up to ${MAX_SESSION_ID_LENGTH} characters`, () => {
     expect(sizes(lists)).toEqual([2])
   })
 
-  it("refuses a longer id at sign-in before writing the session", async () => {
+  it("refuses a longer generated id at sign-in, keeping no session", async () => {
     let length = 36
     const { context, start, signIn, stored } = await nativeApp({
       generateId: (table) =>
@@ -277,5 +282,109 @@ describe(`native session ids up to ${MAX_SESSION_ID_LENGTH} characters`, () => {
         })
       })
     )
+  })
+})
+
+describe("native session ids outside ASCII", () => {
+  it("survive restart, refresh, switch and sign-out", async () => {
+    const { context, start, signIn, stored } = await nativeApp({
+      generateId: sessionIds(() => "€ a.b%")
+    })
+    const client = start()
+    const ada = await signIn(client, "ada@example.com")
+    const bob = await signIn(client, "bob@example.com")
+
+    const restarted = start()
+    expect(await restarted.getToken()).toEqual(expect.any(String))
+    expect((await restarted.refresh())?.user.id).toBe(bob)
+    expect((await restarted.switchUser({ userId: ada })).id).toBe(ada)
+    expect(ids(await restarted.listUsers())).toEqual([ada, bob].sort())
+
+    await restarted.signOut({ userId: ada })
+    expect(await stored()).toEqual([bob])
+    expect(context.db.sessions().map(({ userId }) => userId)).toEqual([bob])
+    await restarted.signOut()
+    expect(await stored()).toEqual([])
+    expect(context.db.sessions()).toEqual([])
+  })
+})
+
+describe("session ids the database generates", () => {
+  it("refuses a stored id over the limit and removes its row", async () => {
+    const db = createMemoryDatabase()
+    let length = 36
+    const { context, start, signIn, stored } = await nativeApp({
+      database: {
+        ...db,
+        insert: (input) =>
+          db.insert(
+            input.table === "sessions"
+              ? {
+                  ...input,
+                  values: { ...input.values, id: "s".repeat(length) }
+                }
+              : input
+          )
+      } as typeof db
+    })
+    const ada = await signIn(start(), "ada@example.com")
+    const sessions = context.db.sessions()
+    length = MAX_SESSION_ID_LENGTH + 1
+
+    await expect(signIn(start(), "ada@example.com")).rejects.toMatchObject({
+      code: "internalError",
+      status: 500
+    })
+    expect(context.db.sessions()).toEqual(sessions)
+    expect(await stored()).toEqual([ada])
+    expect(context.logCalls).toContainEqual(
+      expect.objectContaining({
+        data: expect.objectContaining({ errorName: "AuthConfigError" })
+      })
+    )
+  })
+})
+
+describe("native listUsers fallback across batches", {
+  timeout: 30_000
+}, () => {
+  it("falls back once when a late batch also answers 401", async () => {
+    const { context, lists, start, signInMany, end, stored } = await nativeApp({
+      generateId: sessionIds(() => ",".repeat(MAX_SESSION_ID_LENGTH - 5))
+    })
+    const client = start()
+    const users = await signInMany(client, 20)
+    const active = required(users.at(-1), "active")
+    await end(active)
+    const live = users.filter((id) => id !== active).sort()
+
+    let retried = () => {}
+    const retry = new Promise<void>((resolve) => {
+      retried = resolve
+    })
+    let first: string | undefined
+    let refreshed = false
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      const incoming = new Request(String(url), init)
+      const path = new URL(incoming.url).pathname
+      const response = await context.auth.handler(incoming)
+      if (path === "/api/auth/token") refreshed = true
+      if (path !== "/api/auth/users") return response
+      const sent = incoming.headers.get(SESSIONS_HEADER) ?? ""
+      first ??= sent
+      lists.push(sent)
+      if (sent !== first && response.status === 401)
+        await Promise.race([
+          retry,
+          new Promise((resolve) => setTimeout(resolve, 200))
+        ])
+      else if (refreshed && response.ok) retried()
+      return response
+    })
+
+    expect(ids(await client.listUsers())).toEqual(live)
+    expect(await stored()).toEqual(live)
+    expect(lists).toHaveLength(4)
+    expect(lists.slice(2).sort()).toEqual(lists.slice(0, 2).sort())
   })
 })

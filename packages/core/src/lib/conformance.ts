@@ -6,6 +6,7 @@ import type {
   AuthTable,
   AuthWhere
 } from "../core/auth-database"
+import { MAX_SESSION_ID_LENGTH } from "../shared/session-transport"
 
 /** One contract requirement and its check. */
 export interface AuthDatabaseCheck {
@@ -525,6 +526,26 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
         "delete matched nothing but did not return an empty result"
       )
     }
+  },
+  {
+    name: `sessions.id, when generated, is a string of at most ${MAX_SESSION_ID_LENGTH} characters`,
+    run: (db) =>
+      withUser(db, async (owner) => {
+        const held = await create(db, "sessions", session(owner.id, unique()))
+        try {
+          expect(
+            typeof held.id === "string" &&
+              held.id.length > 0 &&
+              held.id.length <= MAX_SESSION_ID_LENGTH,
+            `the session id your database generated is not a string of 1 to ${MAX_SESSION_ID_LENGTH} characters. Every request carries it, so sign-in refuses a longer one.`
+          )
+        } finally {
+          await db.delete({
+            table: "sessions",
+            where: { id: { eq: held.id } }
+          })
+        }
+      })
   },
   {
     name: "delete matches on every column, so someone else's id matches nothing",

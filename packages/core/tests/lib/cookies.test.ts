@@ -470,7 +470,7 @@ describe("ids inside a cookie name", () => {
     ["cookie separators", "a;b=c d", "x=y; (z),'!*"],
     ["both at once", "a.b;c%2E", "d.e=f%"]
   ])("round-trip with %s", (_, userId, sessionId) => {
-    const token = `${sessionId}.secret`
+    const token = `${encodeURIComponent(sessionId)}.secret`
     const name = refreshCookieName(config, { userId, sessionId })
     expect(name).toMatch(/^auth-ts\.refresh\.[^.;=, ()]+\.[^.;=, ()]+$/)
 
