@@ -84,6 +84,9 @@ Add more with `scopes`; see [Connected accounts](/docs/guides/connected-accounts
   `image`.
 - After that, the provider account signs in to the same user even if its email
   changes.
+- If another user links the provider account during the sign-in, it answers
+  `providerConflict` and changes no account. A guest stays a guest, and a user
+  it created is removed unless another sign-in already uses it.
 
 Only verified addresses count: GitHub's primary verified address, and Google's
 when `email_verified` is true.
