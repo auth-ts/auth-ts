@@ -208,6 +208,19 @@ describe("env assignments", () => {
   })
 
   it.skipIf(process.platform === "win32")(
+    "creates a symlink's missing target and keeps the link",
+    async () => {
+      const target = join(directory, "real.fixture")
+      const path = join(directory, "keys.fixture")
+      await symlink("real.fixture", path)
+
+      expect(await writeEnvFile(path, { A: "new" })).toEqual(["A"])
+      expect((await lstat(path)).isSymbolicLink()).toBe(true)
+      expect(await readFile(target, "utf8")).toBe("A=new\n")
+    }
+  )
+
+  it.skipIf(process.platform === "win32")(
     "keeps an existing file's mode and a symlink to it",
     async () => {
       const target = join(directory, "real.fixture")

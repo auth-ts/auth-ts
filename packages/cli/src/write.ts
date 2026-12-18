@@ -2,13 +2,14 @@ import {
   chmod,
   mkdir,
   readFile,
+  readlink,
   realpath,
   rename,
   rm,
   stat,
   writeFile
 } from "node:fs/promises"
-import { resolve } from "node:path"
+import { dirname, resolve } from "node:path"
 import type { Jwks } from "./keygen"
 
 const ENV_ASSIGNMENT =
@@ -71,7 +72,12 @@ export async function writeEnvFile(
 
   if (written.length === 0) return written
 
-  const target = await realpath(path).catch(() => path)
+  const target = await realpath(path).catch(() =>
+    readlink(path).then(
+      (link) => resolve(dirname(path), link),
+      () => path
+    )
+  )
   const mode = await stat(target).then(
     ({ mode }) => mode & 0o777,
     () => 0o600
