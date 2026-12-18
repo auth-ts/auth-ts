@@ -439,7 +439,36 @@ export const setPasswordResetNewPassword = defineEndpoint({
       await notifyPasswordUpdated(internals, updated, headers)
       // The reset stands even if these fail
       const settled = await Promise.allSettled([
-        deleteSessionFlows(internals, older ?? []),
+        older
+          ? deleteSessionFlows(internals, older)
+          : // A lost reply hides which sessions ended
+            internals.db
+              .select({
+                table: "verifications",
+                where: owned,
+                limit: 100,
+                orderBy: { createdAt: "asc" }
+              })
+              .then((flows) =>
+                Promise.all(
+                  [
+                    ...new Set(
+                      flows.flatMap(({ sessionId }) =>
+                        sessionId ? [sessionId] : []
+                      )
+                    )
+                  ].map(async (id) => {
+                    const [live] = await internals.db.select({
+                      table: "sessions",
+                      where: { id: { eq: id } },
+                      limit: 1,
+                      orderBy: { createdAt: "desc" }
+                    })
+                    return live ? [] : [{ id }]
+                  })
+                )
+              )
+              .then((ended) => deleteSessionFlows(internals, ended.flat())),
         deleteSessions(internals, owned)
       ])
       for (const result of settled) {

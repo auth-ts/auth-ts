@@ -393,6 +393,9 @@ async function storeSignIn(
             bearer: result.token
           })
           .catch(() => {})
+        // The cached token's session may have ended
+        if (internals.tokenStore.generation() === generation)
+          internals.tokenStore.clear()
         throw error
       }
       previous ??= held
@@ -428,7 +431,9 @@ async function storeSignIn(
         }
       }
     }
-    await internals.revokeReplaced()
+    await internals.revokeReplaced().catch(() => {
+      internals.log.warn("Replaced session revocation could not complete")
+    })
   }
   if (internals.tokenStore.generation() !== generation)
     throw new Error("The sign-in was superseded by an account change.")

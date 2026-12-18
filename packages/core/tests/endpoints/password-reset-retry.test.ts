@@ -7,6 +7,7 @@ import { createTestServer } from "../helpers/create-test-server"
 import { generateTestKeys } from "../helpers/generate-test-keys"
 import { request } from "../helpers/request"
 import { required } from "../helpers/required"
+import { insertUser } from "../helpers/rows"
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -78,7 +79,7 @@ const writesPassword = (writes: readonly AuthWrite[]) =>
     Object.values(write).some(({ table }) => table === "identities")
   )
 
-async function verifiedReset(transaction: boolean) {
+async function verifiedReset(transaction: boolean, firstPassword = false) {
   const { privateKeyPem } = await generateTestKeys("ES256")
   const claims = { failing: false }
   const database = createMemoryDatabase({ transaction })
@@ -115,14 +116,24 @@ async function verifiedReset(transaction: boolean) {
       }
     }
   })
+  if (firstPassword) await insertUser(server.db, { emailAddress: EMAIL })
   await post(server, "/sign-in/send-code", { emailAddress: EMAIL }, {})
-  await post(server, "/sign-in/code", { code: lastCode(server) }, {})
-  expect(
-    (await post(server, "/sign-in/set-password", { password: PASSWORD }, {}))
-      .status
-  ).toBe(200)
-  expect((await signIn(server, PASSWORD)).status).toBe(200)
-  expect(server.db.sessions()).toHaveLength(2)
+  let signedIn = await post(
+    server,
+    "/sign-in/code",
+    { code: lastCode(server) },
+    {}
+  )
+  if (!firstPassword) {
+    expect(
+      (await post(server, "/sign-in/set-password", { password: PASSWORD }, {}))
+        .status
+    ).toBe(200)
+    signedIn = await signIn(server, PASSWORD)
+  }
+  expect(signedIn.status).toBe(200)
+  const { token } = (await signedIn.json()) as { token: string }
+  expect(server.db.sessions()).toHaveLength(firstPassword ? 1 : 2)
   const started = await post(server, "/reset-password/start", {
     emailAddress: EMAIL
   })
@@ -153,16 +164,21 @@ async function verifiedReset(transaction: boolean) {
       passwordWrite.around = around
       return
     }
-    const update = server.db.update.bind(server.db)
+    const method = firstPassword ? "insert" : "update"
+    const write = server.db[method].bind(server.db) as (
+      query: unknown
+    ) => Promise<unknown>
     let armed = true
-    vi.spyOn(server.db, "update").mockImplementation(async (query) => {
-      if (!armed || query.table !== "identities") return update(query)
+    vi.spyOn(server.db, method as "update").mockImplementation((async (query: {
+      table: AuthTable
+    }) => {
+      if (!armed || query.table !== "identities") return write(query)
       armed = false
-      return around(() => update(query))
-    })
+      return around(() => write(query))
+    }) as never)
   }
 
-  return { server, claims, set, failPasswordWrite, aroundPasswordWrite }
+  return { server, token, claims, set, failPasswordWrite, aroundPasswordWrite }
 }
 
 describe.each([true, false])(
@@ -465,5 +481,71 @@ describe.each([true, false])(
         expect(server.sentPasswordUpdates).toEqual([])
       }
     )
+  }
+)
+
+describe.each([
+  [true, false],
+  [false, false],
+  [true, true],
+  [false, true]
+])(
+  "a reset whose password write loses its reply during an email update (transaction: %s, first password: %s)",
+  (transaction, firstPassword) => {
+    async function interruptedReset() {
+      const reset = await verifiedReset(transaction, firstPassword)
+      const { server, token } = reset
+      const started = await server.auth.handler(
+        request("POST", "/api/auth/user/update-email/start", {
+          token,
+          headers: BEARER
+        })
+      )
+      expect(started.status).toBe(200)
+      expect(
+        server.db.rows("verifications").filter((row) => row.sessionId)
+      ).toHaveLength(2)
+      return reset
+    }
+
+    it("deletes the flows of the sessions it ended", async () => {
+      const { server, set, aroundPasswordWrite } = await interruptedReset()
+      aroundPasswordWrite(loseReply)
+
+      expect((await set(NEW_PASSWORD)).status).toBe(200)
+
+      expect(server.db.rows("verifications")).toEqual([])
+      expect(server.db.sessions()).toMatchObject([{ amr: ["otp"] }])
+      await vi.waitFor(() => expect(server.sentPasswordUpdates).toHaveLength(1))
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      expect(server.sentPasswordUpdates).toHaveLength(1)
+    })
+
+    it("still signs in when deleting those flows fails", async () => {
+      const { server, set, aroundPasswordWrite } = await interruptedReset()
+      const select = server.db.select.bind(server.db)
+      aroundPasswordWrite(async (write) => {
+        await write()
+        vi.spyOn(server.db, "select").mockImplementation(async (query) => {
+          if (query.table === "verifications") {
+            throw new Error("connection reset")
+          }
+          return select(query)
+        })
+        throw new Error("connection reset")
+      })
+
+      expect((await set(NEW_PASSWORD)).status).toBe(200)
+      vi.mocked(server.db.select).mockRestore()
+
+      expect(server.db.sessions()).toMatchObject([{ amr: ["otp"] }])
+      expect(
+        server.logCalls.filter(
+          (call) => call.message === "password reset cleanup failed"
+        )
+      ).not.toEqual([])
+      await vi.waitFor(() => expect(server.sentPasswordUpdates).toHaveLength(1))
+      expect((await signIn(server, NEW_PASSWORD)).status).toBe(200)
+    })
   }
 )

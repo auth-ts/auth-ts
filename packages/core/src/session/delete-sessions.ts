@@ -8,7 +8,7 @@ import type { AuthInternals } from "../core/auth-internals"
 /** Deletes the flows of deleted sessions. */
 export function deleteSessionFlows(
   internals: AuthInternals,
-  sessions: AuthSession[]
+  sessions: Pick<AuthSession, "id">[]
 ) {
   return Promise.all(
     sessions.map((session) =>
