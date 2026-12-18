@@ -19,6 +19,7 @@ export const getJwksDocs: EndpointDocs<never> = {
 export const getJwks = defineEndpoint({
   method: "GET",
   path: "/jwks",
+  head: true,
   requires: "jwks",
   run: async (internals) => {
     const json = internals.config.jwks?.json

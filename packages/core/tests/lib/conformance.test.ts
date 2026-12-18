@@ -112,6 +112,22 @@ describe("authDatabaseChecks", () => {
     ])
   })
 
+  it("catches a transaction that throws on an id its column cannot hold", async () => {
+    const db = createMemoryDatabase()
+    const failed = await failures({
+      ...db,
+      transaction: async (writes) => {
+        if (JSON.stringify(writes).includes("not-an-id"))
+          throw new Error('invalid input syntax for type uuid: "not-an-id"')
+        return db.transaction?.(writes) ?? []
+      }
+    })
+
+    expect(failed).toEqual([
+      "an id the column cannot hold matches nothing, without throwing"
+    ])
+  })
+
   it("passes without a rateLimits table", async () => {
     const db = createMemoryDatabase()
     const refuse = (input: { table: string }) => {

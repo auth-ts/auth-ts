@@ -94,7 +94,7 @@ async function respond(
     if (!methodMatches(endpoint, request)) {
       throw new AuthApiError("methodNotAllowed", {
         headers: new Headers({
-          allow: endpoint.method === "GET" ? "GET, HEAD" : endpoint.method
+          allow: endpoint.head ? "GET, HEAD" : endpoint.method
         })
       })
     }

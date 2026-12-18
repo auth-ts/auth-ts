@@ -114,6 +114,7 @@ export async function switchUser(
   internals: AuthClientInternals,
   input: SwitchUserInput
 ): Promise<AuthUser> {
+  internals.accountChanges += 1
   const generation = internals.tokenStore.invalidate()
   if (internals.sessionStore) {
     const stored = await internals.sessionStore.read()

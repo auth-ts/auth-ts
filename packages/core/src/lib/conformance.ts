@@ -662,6 +662,23 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
           "a lookup by an id your column cannot hold, such as a non-UUID string on a uuid column, threw or returned rows. Ids arrive from requests and cookies, so a throw answers 500 to anyone who sends one; it must match nothing."
         )
       }
+      const results = await db.transaction
+        ?.call(db, [
+          {
+            update: {
+              table: "verifications",
+              where: { id: malformed },
+              values: { identityVerified: true }
+            }
+          },
+          { delete: { table: "sessions", where: { id: malformed } } }
+        ])
+        .catch(() => undefined)
+      expect(
+        !db.transaction ||
+          results?.every((rows) => Array.isArray(rows) && rows.length === 0),
+        "a transaction whose writes name an id your column cannot hold threw or changed rows. Each such write must match nothing, as it does outside a transaction."
+      )
     }
   },
   {

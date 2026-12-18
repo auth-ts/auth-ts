@@ -18,6 +18,7 @@ export const getDiscoveryDocs: EndpointDocs<never> = {
 export const getDiscovery = defineEndpoint({
   method: "GET",
   path: "/.well-known/openid-configuration",
+  head: true,
   requires: "baseURL",
   run: async (internals) => {
     const { issuer, basePath, baseURL, jwks } = internals.config

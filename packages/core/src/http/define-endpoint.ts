@@ -27,6 +27,8 @@ export interface EndpointDefinition<Input, Data> {
   path: string
   /** When unmet, the route answers 404. */
   requires?: EndpointRequirement
+  /** Also serves HEAD; GET must change nothing. */
+  head?: true
   /** The only code that reads the body. */
   parse?: (context: ParseContext) => Promise<Input> | Input
   /** Never sees a `Request`, so callable in-process. */
@@ -45,6 +47,7 @@ export interface AnyEndpoint {
   method: EndpointMethod
   path: string
   requires?: EndpointRequirement
+  head?: true
   parse?: (context: ParseContext) => Promise<unknown> | unknown
   run: (
     internals: AuthInternals,

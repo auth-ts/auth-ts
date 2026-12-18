@@ -11,6 +11,7 @@ const SCALAR_INTEGRITY =
 export const getReference = defineEndpoint({
   method: "GET",
   path: "/reference",
+  head: true,
   requires: "openapi",
   run: async (internals) => {
     const specURL = joinBasePath(internals.config.basePath, "/openapi.json")

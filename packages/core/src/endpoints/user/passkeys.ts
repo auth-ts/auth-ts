@@ -195,6 +195,7 @@ export const listPasskeysDocs: EndpointDocs<never> = {
 export const listPasskeys = defineEndpoint({
   method: "GET",
   path: "/user/passkeys",
+  head: true,
   parse: ({ request }): CallerInput => ({ headers: request.headers }),
   run: async (internals, input: CallerInput) => {
     const { caller } = await authenticateUser(internals, input)

@@ -25,6 +25,8 @@ export interface AuthClientInternals {
   exchangeSession: (token: string) => Promise<TokenResult | null>
   revokeReplaced: () => Promise<Array<{ userId: string; error: unknown }>>
   flowTokens: FlowTokens
+  // Sign-out, switch and deletion advance it
+  accountChanges: number
   passkeySignIn?: PasskeySignInAttempt & { createdAt: number }
   passkeySignInStart?: Promise<PasskeySignInAttempt>
   passkeySignInCall?: AbortController
@@ -98,6 +100,7 @@ export function createAuthClientInternals(
       return failures
     },
     flowTokens: {},
+    accountChanges: 0,
     log,
     locale: config.locale
   }

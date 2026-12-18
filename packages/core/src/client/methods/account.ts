@@ -53,6 +53,7 @@ export async function signOut(
   input: SignOutInput = {}
 ): Promise<void> {
   const scope = input.scope === undefined ? "local" : input.scope
+  internals.accountChanges += 1
   const generation = internals.sessionStore
     ? internals.tokenStore.invalidate()
     : internals.tokenStore.generation()
@@ -469,6 +470,7 @@ export async function cancelUserDeletion(
 export async function deleteUser(
   internals: AuthClientInternals
 ): Promise<void> {
+  internals.accountChanges += 1
   const stored = await internals.sessionStore?.read()
   const generation = internals.tokenStore.generation()
   const { accountDeletionSessionToken } = internals.flowTokens

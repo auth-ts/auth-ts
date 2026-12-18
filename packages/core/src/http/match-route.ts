@@ -52,7 +52,7 @@ export function matchRoute(
 
     if (!methodMatches(route.endpoint, request)) {
       allowed.add(route.endpoint.method)
-      if (route.endpoint.method === "GET") allowed.add("HEAD")
+      if (route.endpoint.head) allowed.add("HEAD")
       continue
     }
 
@@ -67,11 +67,11 @@ export function matchRoute(
   )
 }
 
-/** HEAD serves GET endpoints. */
+/** HEAD serves read-only GET endpoints. */
 export function methodMatches(endpoint: AnyEndpoint, request: Request) {
   return (
     request.method === endpoint.method ||
-    (request.method === "HEAD" && endpoint.method === "GET")
+    (request.method === "HEAD" && endpoint.head === true)
   )
 }
 

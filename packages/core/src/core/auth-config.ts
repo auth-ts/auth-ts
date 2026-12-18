@@ -85,7 +85,10 @@ const RESERVED_USER_FIELDS = [
   "type",
   "primaryUserId",
   "name",
-  "image"
+  "image",
+  "headers",
+  "token",
+  "requestURL"
 ] as const
 
 const DEFAULT_RATE_LIMIT: Record<RateLimitName, RateLimitBucket> = {

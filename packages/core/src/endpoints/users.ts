@@ -68,6 +68,7 @@ function headerSessions(headers: Headers): RefreshCookie[] {
 export const listUsers = defineEndpoint({
   method: "GET",
   path: "/users",
+  head: true,
   requires: "multiUser",
   parse: ({ request }): CallerInput => ({ headers: request.headers }),
   run: async (internals, input: CallerInput) => {

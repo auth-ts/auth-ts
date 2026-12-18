@@ -11,6 +11,7 @@ const documents = new WeakMap<
 export const getOpenAPIDocument = defineEndpoint({
   method: "GET",
   path: "/openapi.json",
+  head: true,
   requires: "openapi",
   run: async (internals) => {
     let document = documents.get(internals.config)
