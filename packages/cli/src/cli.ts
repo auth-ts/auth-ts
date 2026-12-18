@@ -1,4 +1,4 @@
-import { rename, rm, stat } from "node:fs/promises"
+import { rename, rm, stat, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { createInterface } from "node:readline/promises"
 import { parseArgs } from "node:util"
@@ -171,25 +171,37 @@ async function runKeygen(args: string[]) {
       else kept.push(name)
     }
 
-    const staged = kept.includes("JWT_PRIVATE_KEY")
-      ? undefined
-      : await stageKeySet(options.directory, jwks)
-    try {
-      written = await writeEnvFile(
-        options.envPath,
-        Object.fromEntries(
-          Object.entries(values).filter(([name]) => !kept.includes(name))
-        ),
-        approved
+    // One writer, so key and set match.
+    const lock = `${options.envPath}.lock`
+    await writeFile(lock, "", { flag: "wx" }).catch((error) => {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+      throw new Error(
+        `Another keygen is writing ${options.envPath}. If none is running, delete ${lock}.`
       )
-    } catch (error) {
-      if (staged) await rm(staged, { force: true })
-      throw error
-    }
-    if (staged && written.includes("JWT_PRIVATE_KEY")) {
-      await rename(staged, jwksPath)
-    } else if (staged) {
-      await rm(staged, { force: true })
+    })
+    try {
+      const staged = kept.includes("JWT_PRIVATE_KEY")
+        ? undefined
+        : await stageKeySet(options.directory, jwks)
+      try {
+        written = await writeEnvFile(
+          options.envPath,
+          Object.fromEntries(
+            Object.entries(values).filter(([name]) => !kept.includes(name))
+          ),
+          approved
+        )
+      } catch (error) {
+        if (staged) await rm(staged, { force: true })
+        throw error
+      }
+      if (staged && written.includes("JWT_PRIVATE_KEY")) {
+        await rename(staged, jwksPath)
+      } else if (staged) {
+        await rm(staged, { force: true })
+      }
+    } finally {
+      await rm(lock, { force: true })
     }
   }
 

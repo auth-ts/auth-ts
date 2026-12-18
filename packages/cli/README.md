@@ -18,7 +18,8 @@ Existing assignments are recognized with indentation, `export`, or spaces
 around `=`. Keeping a key also keeps its existing `jwks.json`. Approved
 replacement updates every assignment of that variable, including duplicates.
 The key set and the env file are each written to a temporary file first and
-moved into place, so neither is left half written. The key set moves last,
+moved into place, so neither is left half written. A `.lock` file beside the
+env file keeps two runs from mixing their key and key set. The key set moves last,
 after the env file holds its key. If that move fails, the key set stays beside
 `jwks.json` under a `.tmp` name; rename it to `jwks.json`.
 

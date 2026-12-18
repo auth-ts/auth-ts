@@ -208,15 +208,20 @@ describe("env assignments", () => {
   })
 
   it.skipIf(process.platform === "win32")(
-    "creates a symlink's missing target and keeps the link",
+    "refuses a symlink chain to a missing file and keeps the links",
     async () => {
-      const target = join(directory, "real.fixture")
       const path = join(directory, "keys.fixture")
-      await symlink("real.fixture", path)
+      await symlink("middle.fixture", path)
+      await symlink("real.fixture", join(directory, "middle.fixture"))
 
-      expect(await writeEnvFile(path, { A: "new" })).toEqual(["A"])
+      await expect(writeEnvFile(path, { A: "new" })).rejects.toThrow(
+        /links to a missing file/
+      )
       expect((await lstat(path)).isSymbolicLink()).toBe(true)
-      expect(await readFile(target, "utf8")).toBe("A=new\n")
+      expect(
+        (await lstat(join(directory, "middle.fixture"))).isSymbolicLink()
+      ).toBe(true)
+      await expect(lstat(join(directory, "real.fixture"))).rejects.toThrow()
     }
   )
 
@@ -486,7 +491,31 @@ describe("auth-ts keygen", () => {
     expect(failure.status).not.toBe(0)
     expect(failure.stderr).toContain("ENOENT")
     expect(failure.stdout).toBe("")
-    expect(await readdir(join(directory, "public"))).toEqual([])
+    expect(await readdir(join(directory, "public")).catch(() => [])).toEqual([])
+  })
+
+  it("refuses to write while another keygen holds the lock", async () => {
+    await writeFile(join(directory, "keys.fixture.lock"), "")
+
+    expect(() => run(["keygen", "--yes"])).toThrow(
+      expect.objectContaining({
+        stdout: "",
+        stderr: expect.stringContaining("Another keygen is writing")
+      })
+    )
+    await expect(
+      readFile(join(directory, "keys.fixture"))
+    ).rejects.toMatchObject({ code: "ENOENT" })
+    expect(await readdir(directory)).toEqual(["keys.fixture.lock"])
+  })
+
+  it("releases the lock once it has written", async () => {
+    run(["keygen", "--yes"])
+
+    expect((await readdir(directory)).sort()).toEqual([
+      "keys.fixture",
+      "public"
+    ])
   })
 
   it("prints and saves nothing when the key set cannot be written, so a retry writes both", async () => {
