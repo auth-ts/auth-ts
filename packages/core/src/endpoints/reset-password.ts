@@ -446,6 +446,7 @@ export const setPasswordResetNewPassword = defineEndpoint({
               const read = new Set<string>()
               const checked = new Set<string>()
               let after: Date | undefined
+              let past = false
               while (true) {
                 const flows = await internals.db.select({
                   table: "verifications",
@@ -453,14 +454,22 @@ export const setPasswordResetNewPassword = defineEndpoint({
                     ? {
                         ...owned,
                         // Rereads the last millisecond for ties
-                        createdAt: { gt: new Date(after.getTime() - 1) }
+                        createdAt: {
+                          gt: past ? after : new Date(after.getTime() - 1)
+                        }
                       }
                     : owned,
                   limit: 100,
                   orderBy: { createdAt: "asc" }
                 })
                 const fresh = flows.filter(({ id }) => !read.has(id))
-                if (!fresh.length) return
+                if (!fresh.length) {
+                  if (past || flows.length < 100) return
+                  // A full tied page skips its millisecond
+                  past = true
+                  continue
+                }
+                past = false
                 const ended = await Promise.all(
                   fresh.map(async ({ id, sessionId }) => {
                     read.add(id)
