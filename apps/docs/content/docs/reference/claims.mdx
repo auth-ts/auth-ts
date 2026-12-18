@@ -23,7 +23,7 @@ description: What's in the JWT your database reads.
 | `type` | `guest`, `user` or `admin`. auth.ts writes only the first two. |
 | `amr` | How the session signed in, as an array. |
 | `iat` | When the token was signed. |
-| `exp` | When it expires, `jwt.ttl` after `iat`. |
+| `exp` | When it expires, at most `jwt.ttl` after `iat`. |
 | `iss` | `<baseURL><basePath>`, only when `baseURL` is set. |
 | `aud` | `jwt.audience`, only when it's set. |
 

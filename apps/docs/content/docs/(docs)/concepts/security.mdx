@@ -69,7 +69,8 @@ Passwords are off unless you set `password`. A password is 10 to 100 printable
 ASCII characters with no space at either end, and is never trimmed or changed.
 There are no complexity rules. A new password is refused when the Pwned
 Passwords range API lists it; only the first five characters of its SHA-1 hash
-are sent. When the API can't be reached, no password can be set.
+are sent. When the API errors or doesn't answer within 5 seconds, the password
+is accepted and a warning is logged.
 
 Each password is stored under a slow hash with its own 32-byte salt, and
 compared in constant time. The default is scrypt at 4 MiB, because that runs

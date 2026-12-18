@@ -35,7 +35,7 @@ declare global {
   const auth: Auth
   const authClient: AuthClient
   const authDatabase: AuthDatabase
-  // Partial, because fragments elide options with /* ... */.
+  // Partial: fragments elide options
   function createAuth<
     S extends AdditionalFieldsSchema = AdditionalFieldsSchema
   >(options: Partial<AuthOptions<S>>): Auth<S>

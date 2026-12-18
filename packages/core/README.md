@@ -121,9 +121,9 @@ await authClient.setPasswordUpdateNewPassword({ newPassword })
 
 A password is 10 to 100 printable ASCII characters with no space at either end,
 and refused when the Pwned Passwords range API lists it. Only the first five
-characters of its SHA-1 hash leave the server. Setting a password fails when
-that API cannot be reached; pass `password.verifyPasswordStrength` to check
-another way.
+characters of its SHA-1 hash leave the server. When that API does not answer
+within 5 seconds or answers an error, the password is accepted and a warning
+is logged; pass `password.verifyPasswordStrength` to check another way.
 
 Codes and passwords are hashed with scrypt at 4 MiB, which runs on the
 Cloudflare Workers free plan. `hash: { algorithm: "argon2id" }` gives the
