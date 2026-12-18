@@ -66,6 +66,13 @@ function failOnce(
   }) as never)
 }
 
+type Around = <T>(write: () => Promise<T>) => Promise<T>
+
+const loseReply: Around = async (write) => {
+  await write()
+  throw new Error("connection reset")
+}
+
 const writesPassword = (writes: readonly AuthWrite[]) =>
   writes.some((write) =>
     Object.values(write).some(({ table }) => table === "identities")
@@ -76,12 +83,19 @@ async function verifiedReset(transaction: boolean) {
   const claims = { failing: false }
   const database = createMemoryDatabase({ transaction })
   const commit = database.transaction?.bind(database)
-  const passwordWrite = { failing: false }
+  const passwordWrite: { failing: boolean; around?: Around } = {
+    failing: false
+  }
   if (commit) {
     database.transaction = async (writes) => {
       if (passwordWrite.failing && writesPassword(writes)) {
         passwordWrite.failing = false
         throw new Error("connection reset")
+      }
+      const { around } = passwordWrite
+      if (around && writesPassword(writes)) {
+        passwordWrite.around = undefined
+        return around(() => commit(writes))
       }
       return commit(writes)
     }
@@ -134,7 +148,21 @@ async function verifiedReset(transaction: boolean) {
     else failOnce(server.db, "update", "identities")
   }
 
-  return { server, claims, set, failPasswordWrite }
+  const aroundPasswordWrite = (around: Around) => {
+    if (commit) {
+      passwordWrite.around = around
+      return
+    }
+    const update = server.db.update.bind(server.db)
+    let armed = true
+    vi.spyOn(server.db, "update").mockImplementation(async (query) => {
+      if (!armed || query.table !== "identities") return update(query)
+      armed = false
+      return around(() => update(query))
+    })
+  }
+
+  return { server, claims, set, failPasswordWrite, aroundPasswordWrite }
 }
 
 describe.each([true, false])(
@@ -324,5 +352,118 @@ describe.each([true, false])(
           .status
       ).toBe(200)
     })
+  }
+)
+
+describe.each([true, false])(
+  "a reset whose password write commits but loses its reply (transaction: %s)",
+  (transaction) => {
+    it("signs in and notifies once", async () => {
+      const { server, set, aroundPasswordWrite } =
+        await verifiedReset(transaction)
+      const replaced = storedHash(server)
+      aroundPasswordWrite(loseReply)
+
+      const response = await set(NEW_PASSWORD)
+
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject({
+        token: expect.any(String),
+        sessionToken: expect.any(String)
+      })
+      expect(storedHash(server)).not.toBe(replaced)
+      expect(server.db.sessions()).toMatchObject([{ amr: ["otp"] }])
+      expect(server.db.rows("verifications")).toEqual([])
+      await vi.waitFor(() => expect(server.sentPasswordUpdates).toHaveLength(1))
+      expect(await errorOf(await set(NEW_PASSWORD))).toEqual([
+        401,
+        "invalidCode"
+      ])
+      expect((await signIn(server, NEW_PASSWORD)).status).toBe(200)
+      expect((await signIn(server, PASSWORD)).status).toBe(401)
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      expect(server.sentPasswordUpdates).toHaveLength(1)
+    })
+
+    it("finishes on a retry when signing in also fails", async () => {
+      const { server, claims, set, aroundPasswordWrite } =
+        await verifiedReset(transaction)
+      aroundPasswordWrite(loseReply)
+      claims.failing = true
+
+      expect((await set(NEW_PASSWORD)).status).toBe(500)
+      expect(server.db.sessions()).toEqual([])
+
+      expect((await set(NEW_PASSWORD)).status).toBe(200)
+      expect(server.db.sessions()).toMatchObject([{ amr: ["otp"] }])
+      expect(server.db.rows("verifications")).toEqual([])
+      await vi.waitFor(() => expect(server.sentPasswordUpdates).toHaveLength(1))
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      expect(server.sentPasswordUpdates).toHaveLength(1)
+    })
+
+    it("leaves things as they are when it cannot read the password back", async () => {
+      const { server, set, aroundPasswordWrite } =
+        await verifiedReset(transaction)
+      const replaced = storedHash(server)
+      const select = server.db.select.bind(server.db)
+      aroundPasswordWrite(async (write) => {
+        await write()
+        vi.spyOn(server.db, "select").mockImplementation(async (query) => {
+          if (query.table === "identities") throw new Error("connection reset")
+          return select(query)
+        })
+        throw new Error("connection reset")
+      })
+
+      expect((await set(NEW_PASSWORD)).status).toBe(500)
+      vi.mocked(server.db.select).mockRestore()
+
+      expect(storedHash(server)).not.toBe(replaced)
+      expect(resets(server)).toEqual([])
+      expect(
+        server.logCalls.filter(
+          (call) => call.message === "password reset restore failed"
+        )
+      ).not.toEqual([])
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      expect(server.sentPasswordUpdates).toEqual([])
+      expect((await signIn(server, NEW_PASSWORD)).status).toBe(200)
+    })
+
+    it.each([
+      ["arrives", false],
+      ["is lost", true]
+    ])(
+      "keeps the reset closed after a competing change when its reply %s",
+      async (_name, lost) => {
+        const { server, set, aroundPasswordWrite } =
+          await verifiedReset(transaction)
+        const competing = "scrypt$14$competing"
+        aroundPasswordWrite(async (write) => {
+          await server.db.update({
+            table: "identities",
+            where: { provider: { eq: "password" } },
+            values: { passwordHash: competing }
+          })
+          const rows = await write()
+          if (lost) throw new Error("connection reset")
+          return rows
+        })
+
+        const response = await set(NEW_PASSWORD)
+
+        expect(await errorOf(response)).toEqual(
+          lost ? [500, "internalError"] : [409, "conflict"]
+        )
+        expect(storedHash(server)).toBe(competing)
+        expect(resets(server)).toEqual([])
+        expect(server.db.sessions()).not.toContainEqual(
+          expect.objectContaining({ amr: ["otp"] })
+        )
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        expect(server.sentPasswordUpdates).toEqual([])
+      }
+    )
   }
 )

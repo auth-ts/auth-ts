@@ -388,9 +388,18 @@ export const setPasswordResetNewPassword = defineEndpoint({
         }
       })
       if (!claimed) throw new AuthApiError("conflict")
-      const restore = async (error: unknown): Promise<never> => {
+      const restore = async (error: unknown): Promise<[]> => {
         // Another write may have ended this reset
-        const current = await selectUserPassword(internals, user.id)
+        const current = await selectUserPassword(internals, user.id).catch(
+          (reread: unknown) => {
+            internals.log.error("password reset restore failed", {
+              errorName: errorName(reread)
+            })
+            throw error
+          }
+        )
+        // Committed, though its reply was lost
+        if (current?.passwordHash === password.passwordHash) return []
         if (current?.passwordHash === replaced?.passwordHash) await reopen(flow)
         throw error
       }
@@ -430,7 +439,7 @@ export const setPasswordResetNewPassword = defineEndpoint({
       await notifyPasswordUpdated(internals, updated, headers)
       // The reset stands even if these fail
       const settled = await Promise.allSettled([
-        deleteSessionFlows(internals, older),
+        deleteSessionFlows(internals, older ?? []),
         deleteSessions(internals, owned)
       ])
       for (const result of settled) {

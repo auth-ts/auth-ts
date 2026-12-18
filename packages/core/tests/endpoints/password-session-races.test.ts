@@ -147,7 +147,7 @@ describe("a password reset that crashes after its write", () => {
     })
     const started = new Date()
 
-    expect((await reset(server)).status).toBe(500)
+    expect((await reset(server)).status).toBe(transaction ? 500 : 200)
     crashing.mockRestore()
     recover()
 

@@ -5,6 +5,7 @@ import type { FlowTokens } from "../../verification-code/flow"
 import type { AuthClientInternals } from "../core/auth-client-internals"
 import { AuthError } from "../lib/auth-error"
 import { reviveUser } from "../lib/revive-user"
+import type { StoredSessions } from "../lib/session-storage"
 import { runWebauthn } from "../lib/webauthn"
 
 /** Exactly one identifier: whichever you pass selects the channel. */
@@ -371,13 +372,32 @@ async function storeSignIn(
   if (internals.sessionStore) {
     if (!result.sessionToken || typeof result.multiUser !== "boolean")
       throw new Error("The server did not return a native session credential.")
-    const previous = await internals.sessionStore.read()
-    const stored = await internals.sessionStore.put(
-      user.id,
-      result.sessionToken,
-      result.multiUser,
-      () => internals.tokenStore.generation() === generation
-    )
+    let previous: StoredSessions | undefined
+    let stored: boolean
+    try {
+      previous = await internals.sessionStore.read()
+      stored = await internals.sessionStore.put(
+        user.id,
+        result.sessionToken,
+        result.multiUser,
+        () => internals.tokenStore.generation() === generation
+      )
+    } catch (error) {
+      const held = await internals.sessionStore.read().catch(() => undefined)
+      if (!held || held.accounts[user.id] !== result.sessionToken) {
+        await internals
+          .fetchJson({
+            method: "POST",
+            path: "/sign-out",
+            body: {},
+            bearer: result.token
+          })
+          .catch(() => {})
+        throw error
+      }
+      previous ??= held
+      stored = true
+    }
     if (!stored) {
       await internals.fetchJson({
         method: "POST",
