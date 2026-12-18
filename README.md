@@ -108,6 +108,7 @@ packages/core                  @auth-ts/core
 packages/cli                   @auth-ts/cli
 apps/docs                      authts.dev
 examples/react/tanstack-start-neon   TanStack Start + Neon example
+examples/react/tanstack-start-d1     TanStack Start + Cloudflare D1 example
 ```
 
 ```bash

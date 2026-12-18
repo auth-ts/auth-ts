@@ -54,7 +54,7 @@ update "todos" set "userId" = u."primaryUserId"
 ```
 
 Run it when `primaryUserId` is set, for example from a trigger on `users`, as
-the example app does. auth.ts sets it only once the sign-in succeeds. A retry
+the example apps do. auth.ts sets it only once the sign-in succeeds. A retry
 after a failed sign-in sets the same value again, so run it on every write to
 the column, not only when the value changes. A Postgres
 `after update of "primaryUserId"` trigger does that.
