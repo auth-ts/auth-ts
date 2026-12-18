@@ -12,7 +12,8 @@ import {
   getColumns,
   isNull,
   operators,
-  orderByOperators
+  orderByOperators,
+  sql
 } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/node-postgres"
 import {
@@ -38,19 +39,24 @@ const tables = {
 const columnsOf = (table: AuthTable): Record<string, Column> =>
   getColumns(tables[table])
 
-const buildWhere = (table: AuthTable, where: AuthWhere) =>
-  and(
+// Postgres throws on a malformed uuid
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+const buildWhere = (table: AuthTable, where: AuthWhere) => {
+  const columns = columnsOf(table)
+
+  return and(
     ...Object.entries(where).flatMap(([name, condition]) =>
       Object.entries(condition).map(([operator, value]) =>
         operator === "eq" && value === null
-          ? isNull(columnsOf(table)[name])
-          : operators[operator as AuthDatabaseOperator](
-              columnsOf(table)[name],
-              value
-            )
+          ? isNull(columns[name])
+          : columns[name].getSQLType() === "uuid" && !uuid.test(String(value))
+            ? sql`false`
+            : operators[operator as AuthDatabaseOperator](columns[name], value)
       )
     )
   )
+}
 
 const buildOrderBy = (table: AuthTable, orderBy: AuthOrderBy) =>
   Object.entries(orderBy).map(([name, direction]) =>
