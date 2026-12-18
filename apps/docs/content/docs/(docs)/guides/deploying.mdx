@@ -117,6 +117,8 @@ provider sign-in carries it in the redirect, beside `?error=`.
 
 Set `requestIdHeader` to your host's request id header, like `cf-ray` on
 Cloudflare, to use the host's id. Without it each request gets a random one.
+A request whose header is not 1 to 128 ASCII letters, digits, `_`, `.`, `:` or
+`-` gets a random one too.
 
 The default logger writes one JSON object per line:
 

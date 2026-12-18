@@ -47,6 +47,8 @@ await authClient.signOut() // everyone in this browser
 Each session has its own refresh cookie. It is named
 `__Host-auth-ts.refresh.<userId>.<sessionId>` when cookies are `Secure` and
 `cookie.path` is `/`, and `auth-ts.refresh.<userId>.<sessionId>` otherwise.
+A request reads at most 50 refresh cookies, the active user's first, and
+ignores the rest.
 
 Only the active user's session is in use. A user who isn't active stays signed
 in for `session.ttl` after they were last active, then drops out of
