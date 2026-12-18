@@ -46,6 +46,11 @@ When a guest signs in with a code or a provider, one of two things happens:
 Either way, a provider's name and picture fill only an empty `name` or `image`
 on the account signed in to.
 
+A provider sign-in that fails partway can leave the provider account linked to
+the guest. Its next sign-in, from any browser, upgrades that guest. If the email
+has an account by then, only a sign-in from the guest's browser sets
+`primaryUserId`.
+
 In the second case, moving the guest's data is up to you. For example:
 
 ```sql
