@@ -62,7 +62,7 @@ Create the tables from the same schema you deploy, such as
 ## Testing code that uses auth
 
 For code above the database, use the in-memory store. It enforces the same
-unique constraints:
+unique constraints and refuses an `id` already in use:
 
 ```ts
 import { createMemoryDatabase } from "@auth-ts/core/testing"
@@ -75,7 +75,9 @@ const auth = createAuth({
 
 Capturing the code in `sendCode` lets a test sign in without an inbox.
 
-The in-memory store has `transaction`. To test against a store without it:
+The in-memory store has `transaction`. It applies every write in one step at
+the end, so no other request sees part of it. To test against a store without
+it:
 
 ```ts
 import { createMemoryDatabase } from "@auth-ts/core/testing"

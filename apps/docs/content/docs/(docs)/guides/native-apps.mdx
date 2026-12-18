@@ -76,8 +76,9 @@ tokens.
 With `multiUser: true` on the server, the same `listUsers`, `switchUser` and
 `signOut` methods manage locally stored accounts. Listing sends every stored
 credential to `GET /users` in `X-Auth-Sessions` headers, split across requests
-when they exceed one header's limits. It never changes the active account and
-doesn't count as use; switching commits only after the target validates. With `multiUser` disabled, a new sign-in replaces the
+when they exceed one header's limits. It changes the active account only when
+that account's session has ended, as a token refresh does, and doesn't count
+as use; switching commits only after the target validates. With `multiUser` disabled, a new sign-in replaces the
 previously held accounts.
 
 Signing in again as a user the app already holds replaces that user's session

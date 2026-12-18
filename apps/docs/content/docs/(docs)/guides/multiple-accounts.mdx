@@ -65,6 +65,7 @@ place of the refresh cookies a browser sends. The server checks them the way it
 checks those cookies, so listing doesn't count as use, and the SDK removes the
 credentials of accounts no answer lists. One header takes at most 50
 credentials and 8192 characters, so the SDK splits more across several
-requests. `switchUser` exchanges the selected credential before committing
+requests. When the active account's session has ended, listing moves to
+another stored account, as a token refresh does. `switchUser` exchanges the selected credential before committing
 the switch. `signOut` revokes each targeted session before removing it from
 storage. See [Native apps](/docs/guides/native-apps).
