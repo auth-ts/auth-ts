@@ -18,6 +18,10 @@ export interface AuthClientConfig {
   logger?: Logger
 }
 
+// Loopback, *.localhost and private IPv4 ranges
+const LOCAL_HOST =
+  /^(.+\.)?localhost$|^127\.0\.0\.1$|^\[::1\]$|^10\.\d+\.\d+\.\d+$|^192\.168\.\d+\.\d+$|^172\.(1[6-9]|2\d|3[01])\.\d+\.\d+$/
+
 /** Applies defaults. */
 export function resolveAuthClientConfig(
   options: AuthClientOptions = {}
@@ -36,13 +40,10 @@ export function resolveAuthClientConfig(
       url.hash ||
       url.pathname !== "/" ||
       (url.protocol !== "https:" &&
-        !(
-          url.protocol === "http:" &&
-          ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
-        ))
+        !(url.protocol === "http:" && LOCAL_HOST.test(url.hostname)))
     ) {
       throw new Error(
-        "sessionStorage requires an HTTPS origin or HTTP loopback origin."
+        "sessionStorage requires an HTTPS origin, or HTTP to a loopback or private network address."
       )
     }
   }
