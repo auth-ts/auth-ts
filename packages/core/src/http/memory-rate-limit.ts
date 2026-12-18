@@ -73,13 +73,13 @@ function createMemoryRateLimit(
       const now = Date.now()
       const node = nodes.get(key)
       if (!node) {
-        if (nodes.size === maxItemCount) {
+        if (nodes.size >= maxItemCount) {
           let evicted = ""
-          let mostTokens = -1
+          let mostTokens = Number.NEGATIVE_INFINITY
           for (const [oldKey, old] of nodes) {
             const tokens =
               old.tokenCount +
-              Math.floor((now - old.lastRefilledAt) / refillInterval)
+              Math.floor(Math.max(0, now - old.lastRefilledAt) / refillInterval)
             if (tokens > mostTokens) {
               evicted = oldKey
               mostTokens = tokens
@@ -93,8 +93,9 @@ function createMemoryRateLimit(
         return { allowed: true, retryAfter: null }
       }
 
+      // A clock moved back refills nothing
       const tokenRefillCount = Math.floor(
-        (now - node.lastRefilledAt) / refillInterval
+        Math.max(0, now - node.lastRefilledAt) / refillInterval
       )
       node.tokenCount = Math.min(
         node.tokenCount + tokenRefillCount,

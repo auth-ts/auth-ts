@@ -301,6 +301,23 @@ describe("checkRateLimit, memory storage", () => {
     expect(await consume(internals, other(2))).toBeNull()
   })
 
+  it("still evicts after the clock moves back", async () => {
+    vi.useFakeTimers({ now: new Date("2026-01-01T12:00:00.000Z") })
+    const { internals } = await createTestInternals({
+      rateLimit: { sends: { capacity: 1, refill: "1h" } }
+    })
+    const other = (index: number) => `send:${index}@example.com`
+    for (let index = 0; index < 1000; index++) {
+      await consume(internals, other(index))
+    }
+
+    vi.setSystemTime(Date.now() - 1000)
+
+    expect(await consume(internals, other(1000))).toBeNull()
+    expect(await consume(internals, other(0))).toBeNull()
+    expect(await consume(internals, other(2))).toBe(3601)
+  })
+
   it("holds code guesses per user and per address in separate 1,000-key maps", async () => {
     const { internals } = await createTestInternals({
       rateLimit: { guesses: { capacity: 1, refill: "1h" } }

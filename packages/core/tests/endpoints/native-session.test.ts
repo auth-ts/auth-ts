@@ -262,6 +262,25 @@ describe("native bearer sessions", () => {
     expect(await second.refresh()).toBeNull()
   })
 
+  it("signs no one out for an empty userId or a null scope", async () => {
+    const context = await createTestServer({ multiUser: true })
+    connect(context)
+    const client = createAuthClient({
+      baseURL: origin,
+      sessionStorage: memory().storage
+    })
+    await signIn(context, client, "ada@example.com")
+    await signIn(context, client, "bob@example.com")
+
+    await expect(
+      client.signOut({ scope: "global", userId: "" })
+    ).rejects.toThrow()
+    await expect(client.signOut({ scope: null as never })).rejects.toThrow()
+
+    expect(context.db.sessions()).toHaveLength(2)
+    expect(await client.listUsers()).toHaveLength(2)
+  })
+
   it("carries flow tokens without cookies", async () => {
     const context = await createTestServer({ multiUser: true })
     const seen = connect(context)

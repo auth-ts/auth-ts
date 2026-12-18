@@ -52,7 +52,7 @@ export async function signOut(
   internals: AuthClientInternals,
   input: SignOutInput = {}
 ): Promise<void> {
-  const scope = input.scope ?? "local"
+  const scope = input.scope === undefined ? "local" : input.scope
   const generation = internals.sessionStore
     ? internals.tokenStore.invalidate()
     : internals.tokenStore.generation()
@@ -101,7 +101,10 @@ export async function signOut(
     await internals.fetchJson({
       method: "POST",
       path: "/sign-out",
-      body: { scope, ...(input.userId ? { userId: input.userId } : {}) },
+      body: {
+        scope,
+        ...(input.userId === undefined ? {} : { userId: input.userId })
+      },
       authenticated: true
     })
   } catch (error) {

@@ -242,6 +242,23 @@ describe("signOut", () => {
     })
   })
 
+  it("sends an empty userId or a null scope as given", async () => {
+    server.on("POST", "/api/auth/sign-out", { status: 404 })
+    server.on("POST", "/api/auth/sign-out", { status: 400 })
+    const client = await signedIn()
+
+    await expect(
+      client.signOut({ scope: "global", userId: "" })
+    ).rejects.toThrow()
+    expect(server.requests.at(-1)?.body).toEqual({
+      scope: "global",
+      userId: ""
+    })
+
+    await expect(client.signOut({ scope: null as never })).rejects.toThrow()
+    expect(server.requests.at(-1)?.body).toEqual({ scope: null })
+  })
+
   it("clears the token, since signing out is what was asked for", async () => {
     server.on("POST", "/api/auth/sign-in/code", {
       body: { user },
