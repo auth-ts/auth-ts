@@ -13,7 +13,7 @@ import { validateRedirect } from "../lib/validate-redirect"
 import { decodeBase64url, encodeBase64url } from "../shared/base64url"
 import { codeChallengeS256, createCodeVerifier } from "./pkce"
 
-// Also checked against `issuedAt`, not just `Max-Age`.
+// Checked against `issuedAt`, not only `Max-Age`.
 const OAUTH_STATE_TTL = "10m"
 
 // Clock skew allowed between hosts.

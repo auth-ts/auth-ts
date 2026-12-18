@@ -158,7 +158,7 @@ const seedExpired = async (server: Server) => {
 const keys = (server: Server) =>
   server.db.rows("rateLimits").map((row) => row.key)
 
-describe("the daily clear of the memory limits", () => {
+describe("the daily prune of the memory limits", () => {
   const limits = {
     sends: { capacity: 1, refill: "48h" },
     guesses: { capacity: 1, refill: "48h" },
@@ -187,10 +187,10 @@ describe("the daily clear of the memory limits", () => {
   }
   const at = (time: string) => vi.setSystemTime(new Date(time))
 
-  it("clears every limit but requests on the first use after the UTC date changes", async () => {
+  it("keeps spent buckets across the UTC date change", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     try {
-      at("2026-03-04T23:55:00.000Z")
+      at("2026-03-04T23:59:00.000Z")
       const server = await createTestServer({
         openapi: true,
         rateLimit: limits
@@ -200,11 +200,7 @@ describe("the daily clear of the memory limits", () => {
       expect(await statuses()).toEqual([200, 401, 200])
       expect(await statuses()).toEqual([429, 429, 429])
 
-      at("2026-03-04T23:59:59.999Z")
-      expect(await statuses()).toEqual([429, 429, 429])
-
       at("2026-03-05T00:00:00.000Z")
-      expect(await statuses()).toEqual([200, 401, 429])
       expect(await statuses()).toEqual([429, 429, 429])
 
       at("2026-03-05T00:04:00.000Z")
@@ -214,7 +210,7 @@ describe("the daily clear of the memory limits", () => {
     }
   })
 
-  it("leaves the limits alone across midnight with cleanup manual", async () => {
+  it("keeps spent buckets across midnight and cleanup with cleanup manual", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     try {
       at("2026-03-04T23:59:50.000Z")
@@ -230,7 +226,7 @@ describe("the daily clear of the memory limits", () => {
       expect(await statuses()).toEqual([429, 429, 429])
 
       await server.auth.cleanup()
-      expect(await statuses()).toEqual([200, 401, 429])
+      expect(await statuses()).toEqual([429, 429, 429])
     } finally {
       vi.useRealTimers()
     }
@@ -357,7 +353,7 @@ describe.each(["auto", "manual"] as const)(
       }
     )
 
-    it("clears the memory limits, except the per-request one", async () => {
+    it("keeps spent memory buckets", async () => {
       const server = await createTestServer({
         cleanup,
         openapi: true,
@@ -391,25 +387,34 @@ describe.each(["auto", "manual"] as const)(
 
       await server.auth.cleanup()
 
-      expect(await statuses()).toEqual([200, 401, 429])
+      expect(await statuses()).toEqual([429, 429, 429])
     })
 
-    it("rejects when a delete fails, with the memory limits still cleared", async () => {
-      const server = await createTestServer({
-        cleanup,
-        rateLimit: { sends: { capacity: 1, refill: "1h" } }
-      })
-      const send = async () =>
-        (await server.auth.handler(sendTo("ada@example.com"))).status
-      expect([await send(), await send()]).toEqual([200, 429])
-      const deletes = vi
-        .spyOn(server.db, "delete")
-        .mockRejectedValueOnce(new Error("connection lost"))
+    it("rejects when a delete fails, with full memory buckets still dropped", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] })
+      try {
+        const server = await createTestServer({
+          cleanup,
+          rateLimit: { sends: { capacity: 1, refill: "1h" } }
+        })
+        const send = async () =>
+          (await server.auth.handler(sendTo("ada@example.com"))).status
+        expect([await send(), await send()]).toEqual([200, 429])
+        vi.setSystemTime(Date.now() + 3_600_000)
+        vi.spyOn(server.db, "delete").mockRejectedValueOnce(
+          new Error("connection lost")
+        )
+        const deleted = vi.spyOn(Map.prototype, "delete")
 
-      await expect(server.auth.cleanup()).rejects.toThrow("connection lost")
-      deletes.mockRestore()
+        await expect(server.auth.cleanup()).rejects.toThrow("connection lost")
 
-      expect(await send()).toBe(200)
+        expect(deleted.mock.calls.map(([key]) => key)).toContain(
+          "send:ada@example.com"
+        )
+      } finally {
+        vi.restoreAllMocks()
+        vi.useRealTimers()
+      }
     })
   }
 )

@@ -12,8 +12,8 @@ export interface MemoryRateLimits {
     name: MemoryRateLimitName,
     key: string
   ): { allowed: boolean; retryAfter: number | null }
-  /** Empties every limit but `requests`. */
-  clear(): void
+  /** Drops buckets refilled to capacity. */
+  prune(): void
 }
 
 const DAY = 86_400_000
@@ -36,10 +36,8 @@ export function createMemoryRateLimits(config: AuthConfig): MemoryRateLimits {
       ]
     })
   ) as Record<MemoryRateLimitName, ReturnType<typeof createMemoryRateLimit>>
-  const clear = () => {
-    for (const name of names) {
-      if (name !== "requests") limits[name].clear()
-    }
+  const prune = () => {
+    for (const name of names) limits[name].prune()
   }
   let day = Math.floor(Date.now() / DAY)
 
@@ -48,12 +46,12 @@ export function createMemoryRateLimits(config: AuthConfig): MemoryRateLimits {
       const today = Math.floor(Date.now() / DAY)
       if (config.cleanup === "auto" && today !== day) {
         day = today
-        clear()
+        prune()
       }
 
       return limits[name].consume(key)
     },
-    clear
+    prune
   }
 }
 
@@ -67,6 +65,12 @@ function createMemoryRateLimit(
     string,
     { tokenCount: number; lastRefilledAt: number }
   >()
+  const tokensAt = (
+    node: { tokenCount: number; lastRefilledAt: number },
+    now: number
+  ) =>
+    node.tokenCount +
+    Math.floor(Math.max(0, now - node.lastRefilledAt) / refillInterval)
 
   return {
     consume(key: string) {
@@ -77,9 +81,7 @@ function createMemoryRateLimit(
           let evicted = ""
           let mostTokens = Number.NEGATIVE_INFINITY
           for (const [oldKey, old] of nodes) {
-            const tokens =
-              old.tokenCount +
-              Math.floor(Math.max(0, now - old.lastRefilledAt) / refillInterval)
+            const tokens = tokensAt(old, now)
             if (tokens > mostTokens) {
               evicted = oldKey
               mostTokens = tokens
@@ -117,8 +119,11 @@ function createMemoryRateLimit(
 
       return { allowed: true, retryAfter: null }
     },
-    clear() {
-      nodes.clear()
+    prune() {
+      const now = Date.now()
+      for (const [key, node] of nodes) {
+        if (tokensAt(node, now) >= maxTokenCount) nodes.delete(key)
+      }
     }
   }
 }

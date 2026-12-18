@@ -2,7 +2,7 @@ import { exportJWK, generateKeyPair, SignJWT } from "jose"
 import { vi } from "vitest"
 
 export interface StubGitHubIdentity {
-  id: number
+  id?: number | string | null
   name?: string
   login?: string
   avatarURL?: string

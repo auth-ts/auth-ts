@@ -626,7 +626,10 @@ function SessionsCard({
   verifyIdentity: VerifyIdentity
 }) {
   const sessions = useQuery(
-    client.from("sessions").select().order("createdAt", { ascending: false })
+    client
+      .from("sessions")
+      .select("id,userAgent,ipAddress")
+      .order("createdAt", { ascending: false })
   )
   const revalidateSessions = useRevalidateTables([{ table: "sessions" }])
   const report = useReportError()

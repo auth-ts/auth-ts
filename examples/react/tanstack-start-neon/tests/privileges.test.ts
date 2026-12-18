@@ -23,7 +23,7 @@ const seedRow: Record<string, string> = {
 }
 
 // No column here is a secret.
-const READABLE = ["users", "sessions"]
+const READABLE = ["users"]
 
 const PASSWORD_COLUMNS = ["passwordHash", "passwordSalt"]
 
@@ -44,6 +44,17 @@ const TOKEN_COLUMNS = [
   "accessTokenExpiresAt",
   "refreshToken",
   "refreshTokenExpiresAt"
+]
+
+// Every sessions column but the secret hash.
+const SESSION_COLUMNS = [
+  "id",
+  "userId",
+  "userAgent",
+  "ipAddress",
+  "amr",
+  "createdAt",
+  "updatedAt"
 ]
 
 // Every passkeys column but the public key.
@@ -84,7 +95,7 @@ beforeAll(async () => {
   await client.exec(sql("triggers.sql"))
 
   // A grant is unreachable without a policy
-  for (const table of [...READABLE, "identities", "passkeys"]) {
+  for (const table of [...READABLE, "sessions", "identities", "passkeys"]) {
     await client.exec(
       `create policy "read" on "${table}" for select to authenticated using (true)`
     )
@@ -104,6 +115,7 @@ describe("privileges.sql", () => {
   })
 
   it.each([
+    ["sessions", SESSION_COLUMNS, ["secretHash"]],
     ["identities", IDENTITY_COLUMNS, [...TOKEN_COLUMNS, ...PASSWORD_COLUMNS]],
     ["passkeys", PASSKEY_COLUMNS, ["cosePublicKey"]]
   ])(
@@ -209,6 +221,36 @@ describe("privileges.sql", () => {
       await expect(
         client.exec(`select "cosePublicKey" from "passkeys"`)
       ).rejects.toThrow(/permission denied/)
+    } finally {
+      await client.exec("reset role")
+    }
+  })
+
+  it("keeps session secret hashes from the Data API role", async () => {
+    await client.exec(`
+      insert into "users" ("id") values (uuidv7());
+      insert into "sessions" ("userId", "secretHash")
+      select "id", 'secret-session-hash' from "users" limit 1`)
+
+    await client.exec("set role authenticated")
+    try {
+      const visible = await client.query(
+        `select "id", "userAgent", "ipAddress" from "sessions"
+          order by "createdAt" desc`
+      )
+      expect(visible.rows).toHaveLength(1)
+      expect(JSON.stringify(visible.rows)).not.toContain("secret-")
+
+      for (const statement of [
+        `select * from "sessions"`,
+        `select "secretHash" from "sessions"`,
+        `select "id" from "sessions" where "secretHash" is not null`,
+        `select "id" from "sessions" order by "secretHash"`
+      ]) {
+        await expect(client.exec(statement), statement).rejects.toThrow(
+          /permission denied/
+        )
+      }
     } finally {
       await client.exec("reset role")
     }

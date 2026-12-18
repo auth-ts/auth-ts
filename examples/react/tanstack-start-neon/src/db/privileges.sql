@@ -5,6 +5,9 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
 GRANT SELECT, UPDATE, INSERT, DELETE ON TABLES TO authenticated;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
 
+revoke select on "sessions" from authenticated;
+grant select ("id", "userId", "userAgent", "ipAddress", "amr", "createdAt", "updatedAt") on "sessions" to authenticated;
+
 revoke select on "identities" from authenticated;
 grant select ("id", "userId", "provider", "providerUserId", "label", "scope", "createdAt", "updatedAt") on "identities" to authenticated;
 

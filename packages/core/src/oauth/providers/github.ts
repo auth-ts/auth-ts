@@ -17,7 +17,7 @@ import type {
 import { isProviderUnavailable, providerRejected } from "./provider-response"
 
 interface GitHubUser {
-  id: number
+  id: unknown
   name?: string | null
   login: string
   avatar_url?: string | null
@@ -91,6 +91,11 @@ export const github: OAuthProvider = {
     })
     if (!profileResponse.ok) throw providerRejected(profileResponse)
     const profile = (await profileResponse.json()) as GitHubUser
+    if (
+      !Number.isFinite(profile.id) &&
+      (typeof profile.id !== "string" || profile.id === "")
+    )
+      throw new AuthApiError("providerRejected")
 
     const emailResponse = await fetch("https://api.github.com/user/emails", {
       headers: authorization,

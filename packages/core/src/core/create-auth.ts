@@ -82,7 +82,7 @@ export interface Auth<S extends AdditionalFieldsSchema = AdditionalFieldsSchema>
   decodeToken: typeof decodeToken
   /** One connected account's provider refresh token, for background jobs. */
   getProviderRefreshToken: (identityId: string) => Promise<string | null>
-  /** Deletes expired rows and clears memory rate limits. */
+  /** Deletes expired rows and full memory rate limit buckets. */
   cleanup: () => Promise<void>
 }
 
@@ -176,7 +176,7 @@ export function createAuth<
           algorithm: resolved.jwt.alg,
           kid,
           ttl: resolved.jwt.ttl,
-          // Claims functions need a user and session.
+          // Claim functions need user and session.
           claims:
             typeof resolved.jwt.claims === "function"
               ? {}
@@ -217,7 +217,7 @@ export function createAuth<
           })
         }
       } finally {
-        internals.rateLimits.clear()
+        internals.rateLimits.prune()
       }
     }
   }

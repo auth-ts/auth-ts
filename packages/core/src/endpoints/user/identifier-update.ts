@@ -298,11 +298,17 @@ async function verifyUpdate(
     },
     ...(atomic ? cleanup : [])
   ]).catch(async (error: unknown) => {
-    await internals.db.update({
-      table: "verifications",
-      where: { id, identityVerified: { eq: false } },
-      values: { identityVerified: true }
-    })
+    await internals.db
+      .update({
+        table: "verifications",
+        where: { id, identityVerified: { eq: false } },
+        values: { identityVerified: true }
+      })
+      .catch((restore: unknown) => {
+        internals.log.error(`${name} restore failed`, {
+          errorName: errorName(restore)
+        })
+      })
     await availableIdentifier(internals, spec, value)
     throw error
   })
