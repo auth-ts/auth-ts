@@ -8,7 +8,7 @@
     "preview": "vite preview",
     "deploy": "cf deploy",
     "db:push": "drizzle-kit push && node --env-file-if-exists=.env src/db/apply-sql.ts",
-    "generate-types": "npx @neondatabase/neon-js gen-types --db-url \"$DATABASE_URL\" --output src/types/database.ts",
+    "generate-types": "pnpm dlx @neondatabase/neon-js gen-types --db-url \"$DATABASE_URL\" --output src/types/database.ts",
     "test:lib": "vitest run",
     "test:types": "cf workers types && tsc -p tsconfig.json",
     "keygen": "auth-ts keygen --alg RS256"

@@ -54,6 +54,32 @@ describe("matchRoute", () => {
     )
   })
 
+  it.each([
+    ["the public key set", "/api/auth/jwks"],
+    ["a refused read", "/api/auth/users"]
+  ])("answers HEAD on %s as GET does, without a body", async (_, path) => {
+    const { auth } = await createTestServer({
+      multiUser: true,
+      jwks: { json: { keys: [] } }
+    })
+
+    const get = await auth.handler(request("GET", path))
+    const head = await auth.handler(request("HEAD", path))
+
+    expect(head.status).toBe(get.status)
+    expect([...head.headers]).toEqual([...get.headers])
+    expect(await head.text()).toBe("")
+  })
+
+  it("answers HEAD on a directly mounted GET handler", async () => {
+    const { auth } = await createTestServer({ jwks: { json: { keys: [] } } })
+
+    const head = await auth.handlers.getJwks(request("HEAD", "/api/auth/jwks"))
+
+    expect(head.status).toBe(200)
+    expect(await head.text()).toBe("")
+  })
+
   it("refuses the wrong method on a directly mounted handler before parsing", async () => {
     const { auth } = await createTestServer()
     const response = await auth.handlers.sendSignInCode(
@@ -116,7 +142,7 @@ describe("matchRoute", () => {
       requestId: expect.any(String)
     })
     expect(foreign.status).toBe(405)
-    expect(foreign.headers.get("allow")).toBe("GET")
+    expect(foreign.headers.get("allow")).toBe("GET, HEAD")
     expect(foreign.headers.get("cache-control")).toBe(
       "no-cache, no-store, must-revalidate"
     )

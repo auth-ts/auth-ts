@@ -14,7 +14,8 @@ import {
   getColumns,
   isNull,
   operators,
-  orderByOperators
+  orderByOperators,
+  sql
 } from "drizzle-orm"
 import type { AnyPgTable } from "drizzle-orm/pg-core"
 
@@ -26,6 +27,9 @@ const authSchema = schema satisfies Record<AuthTable, AnyPgTable>
 const columnsOf = (table: AuthTable): Record<string, Column> =>
   getColumns(authSchema[table])
 
+// Postgres throws on a malformed uuid
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 const buildWhere = (table: AuthTable, where: AuthWhere<"string">) => {
   const columns = columnsOf(table)
 
@@ -34,7 +38,9 @@ const buildWhere = (table: AuthTable, where: AuthWhere<"string">) => {
       Object.entries(condition).map(([operator, value]) =>
         operator === "eq" && value === null
           ? isNull(columns[name])
-          : operators[operator as AuthDatabaseOperator](columns[name], value)
+          : columns[name].getSQLType() === "uuid" && !uuid.test(String(value))
+            ? sql`false`
+            : operators[operator as AuthDatabaseOperator](columns[name], value)
       )
     )
   )

@@ -50,8 +50,9 @@ export function matchRoute(
     const params = matchSegments(route.segments, requestSegments)
     if (!params) continue
 
-    if (route.endpoint.method !== request.method) {
+    if (!methodMatches(route.endpoint, request)) {
       allowed.add(route.endpoint.method)
+      if (route.endpoint.method === "GET") allowed.add("HEAD")
       continue
     }
 
@@ -63,6 +64,14 @@ export function matchRoute(
     allowed.size
       ? { headers: new Headers({ allow: [...allowed].join(", ") }) }
       : {}
+  )
+}
+
+/** HEAD serves GET endpoints. */
+export function methodMatches(endpoint: AnyEndpoint, request: Request) {
+  return (
+    request.method === endpoint.method ||
+    (request.method === "HEAD" && endpoint.method === "GET")
   )
 }
 

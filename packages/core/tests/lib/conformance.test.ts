@@ -88,6 +88,30 @@ describe("authDatabaseChecks", () => {
     expect(failed).toEqual(["users.id is unique"])
   })
 
+  it("catches a store that throws on an id its column cannot hold", async () => {
+    const db = createMemoryDatabase()
+    const uuid = /^[0-9a-f-]{36}$/
+    const holdable = (where: object) => {
+      const id = (where as { id?: { eq?: unknown } }).id?.eq
+      if (typeof id === "string" && !uuid.test(id)) {
+        throw new Error('invalid input syntax for type uuid: "not-an-id"')
+      }
+    }
+    const failed = await failures(
+      defineAuthDatabase({
+        ...db,
+        select: async (input) => {
+          holdable(input.where)
+          return db.select(input)
+        }
+      })
+    )
+
+    expect(failed).toEqual([
+      "an id the column cannot hold matches nothing, without throwing"
+    ])
+  })
+
   it("passes without a rateLimits table", async () => {
     const db = createMemoryDatabase()
     const refuse = (input: { table: string }) => {

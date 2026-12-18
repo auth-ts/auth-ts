@@ -14,7 +14,7 @@ import type { AnyEndpoint } from "./define-endpoint"
 import { requirementMet } from "./endpoint-requirement"
 import { ERROR_STATUS, errorResponse } from "./error-response"
 import { getErrorMessage } from "./get-error-message"
-import { matchEndpointParams, pathSegments } from "./match-route"
+import { matchEndpointParams, methodMatches, pathSegments } from "./match-route"
 import { resolveLocale } from "./resolve-locale"
 
 /** A mounted endpoint: what the consumer's framework calls. */
@@ -39,8 +39,26 @@ export function createHandler(
 
 let warnedMissingIpAddress = false
 
-/** Serves one request with one endpoint. */
+/** Serves one request with one endpoint; HEAD gets GET's headers. */
 export async function handleRequest(
+  internals: AuthInternals,
+  endpoint: AnyEndpoint,
+  request: Request,
+  params: Record<string, string>,
+  routeError?: AuthApiError
+): Promise<Response> {
+  const response = await respond(
+    internals,
+    endpoint,
+    request,
+    params,
+    routeError
+  )
+
+  return request.method === "HEAD" ? new Response(null, response) : response
+}
+
+async function respond(
   internals: AuthInternals,
   endpoint: AnyEndpoint,
   request: Request,
@@ -73,9 +91,11 @@ export async function handleRequest(
       })
     }
     if (routeError) throw routeError
-    if (request.method !== endpoint.method) {
+    if (!methodMatches(endpoint, request)) {
       throw new AuthApiError("methodNotAllowed", {
-        headers: new Headers({ allow: endpoint.method })
+        headers: new Headers({
+          allow: endpoint.method === "GET" ? "GET, HEAD" : endpoint.method
+        })
       })
     }
     const transport = request.headers.get(SESSION_TRANSPORT_HEADER)

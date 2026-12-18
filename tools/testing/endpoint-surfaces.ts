@@ -56,7 +56,6 @@ function functionBody(source: string, from: number) {
   return source.slice(opening)
 }
 
-/** `/identities/${encodeURIComponent(input.id)}` reads as `/identities/$`. */
 function normalizePath(path: string) {
   return path.replace(/\$\{[^}]*\}/g, "$")
 }

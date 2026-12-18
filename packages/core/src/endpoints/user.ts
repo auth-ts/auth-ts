@@ -63,7 +63,14 @@ export const updateUser = defineEndpoint({
   run: async (internals, input: UpdateUserInput) => {
     const { user: current } = await authenticateUser(internals, input)
 
-    const { headers: _headers, token: _token, name, image, ...rest } = input
+    const {
+      headers: _headers,
+      token: _token,
+      requestURL: _requestURL,
+      name,
+      image,
+      ...rest
+    } = input
     for (const value of [name, image]) {
       if (value !== undefined && typeof value !== "string") {
         throw new AuthApiError("invalidField")

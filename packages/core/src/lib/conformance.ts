@@ -604,6 +604,67 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
       )
   },
   {
+    name: "an id the column cannot hold matches nothing, without throwing",
+    async run(db) {
+      const malformed = { eq: "not-an-id" }
+      const lookups: (() => Promise<unknown[]>)[] = [
+        () =>
+          db.select({
+            table: "users",
+            where: { id: malformed },
+            limit: 1,
+            orderBy: { id: "asc" }
+          }),
+        () =>
+          db.select({
+            table: "sessions",
+            where: { id: malformed, userId: malformed },
+            limit: 1,
+            orderBy: { id: "asc" }
+          }),
+        () =>
+          db.select({
+            table: "verifications",
+            where: { id: malformed },
+            limit: 1,
+            orderBy: { id: "asc" }
+          }),
+        () =>
+          db.select({
+            table: "passkeys",
+            where: { id: malformed, userId: malformed },
+            limit: 1,
+            orderBy: { id: "asc" }
+          }),
+        () =>
+          db.select({
+            table: "identities",
+            where: { id: malformed, userId: malformed },
+            limit: 1,
+            orderBy: { id: "asc" }
+          }),
+        () =>
+          db.update({
+            table: "verifications",
+            where: { id: malformed },
+            values: { identityVerified: true }
+          }),
+        () =>
+          db.delete({
+            table: "sessions",
+            where: { id: malformed, userId: malformed }
+          })
+      ]
+      for (const lookup of lookups) {
+        const rows = await lookup().catch(() => undefined)
+        expect(
+          rows?.length === 0,
+          "a lookup by an id your column cannot hold, such as a non-UUID string on a uuid column, threw or returned rows. Ids arrive from requests and cookies, so a throw answers 500 to anyone who sends one; it must match nothing."
+        )
+      }
+    }
+  },
+  {
     name: "users.id is unique",
     async run(db) {
       const id = crypto.randomUUID()

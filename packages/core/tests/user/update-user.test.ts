@@ -101,6 +101,19 @@ describe("updateUser", () => {
     expect(db.users()).toEqual([])
   })
 
+  it("called in process, ignores the request URL", async () => {
+    const server = await createTestServer()
+    const { token } = await signInWithCode(server)
+
+    const updated = await server.auth.updateUser({
+      headers: new Headers({ authorization: `Bearer ${token}` }),
+      requestURL: "https://example.com/settings",
+      name: "Ada"
+    })
+
+    expect(updated.name).toBe("Ada")
+  })
+
   it("answers unauthenticated when the user is deleted mid-request", async () => {
     const server = await createTestServer()
     const { token, user } = await signInWithCode(server)
