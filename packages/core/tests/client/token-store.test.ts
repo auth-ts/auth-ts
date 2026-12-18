@@ -22,6 +22,13 @@ describe("createTokenStore", () => {
       vi.useRealTimers()
     }
   })
+
+  it("refreshes a one-second token at once, since iat rounds down", () => {
+    const store = createTokenStore()
+    store.set(fakeAccessToken({ lifetimeSeconds: 1 }))
+
+    expect(store.mustRefresh()).toBe(true)
+  })
 })
 
 it("keeps a newer flight when an invalidated flight finishes", async () => {

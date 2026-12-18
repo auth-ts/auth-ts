@@ -133,7 +133,11 @@ describe("a guest signing in with a provider", () => {
 
     const user = await selectRow(server.db, "users", { id: { eq: guest.id } })
     expect(edited).toBe(true)
-    expect(user).toMatchObject({ type: "user", name: "Mine" })
+    expect(user).toMatchObject({
+      type: "user",
+      name: "Mine",
+      image: "https://img.example/octocat.png"
+    })
   })
 
   it("fills the existing account's empty name and image when merging", async () => {

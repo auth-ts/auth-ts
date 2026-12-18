@@ -75,19 +75,17 @@ export async function fillProfile(
     ...(name !== undefined && user.name === null ? { name } : {}),
     ...(image !== undefined && user.image === null ? { image } : {})
   }
-  const columns = Object.keys(missing)
-  if (columns.length === 0) return user
-
-  const [filled] = await internals.db.update({
-    table: "users",
-    where: {
-      id: { eq: user.id },
-      ...Object.fromEntries(columns.map((column) => [column, { eq: null }]))
-    },
-    values: { ...missing, updatedAt: new Date() }
-  })
-  const current =
-    filled ?? (await selectOne(internals, "users", { id: { eq: user.id } }))
-  if (!current) throw new AuthApiError("conflict")
+  let current: AuthUser | null = user
+  // One write each: an edit skips only its column
+  for (const [column, value] of Object.entries(missing)) {
+    const [filled] = await internals.db.update({
+      table: "users",
+      where: { id: { eq: user.id }, [column]: { eq: null } },
+      values: { [column]: value, updatedAt: new Date() }
+    })
+    current =
+      filled ?? (await selectOne(internals, "users", { id: { eq: user.id } }))
+    if (!current) throw new AuthApiError("conflict")
+  }
   return current
 }

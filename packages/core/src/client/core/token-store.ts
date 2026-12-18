@@ -67,8 +67,8 @@ export function createTokenStore(log?: LeveledLogger): TokenStore {
     isExpiringSoon() {
       if (!state) return true
 
-      // Elapsed time, not `exp`: device clocks drift.
-      const lifetime = state.expiresAt - state.issuedAt
+      // Elapsed, as clocks drift; less iat's rounding
+      const lifetime = state.expiresAt - state.issuedAt - 1000
       const elapsed = Date.now() - state.receivedAt
       const ahead = Math.min(REFRESH_AHEAD_MS, lifetime / 2)
 
@@ -78,7 +78,7 @@ export function createTokenStore(log?: LeveledLogger): TokenStore {
     mustRefresh() {
       if (!state) return true
 
-      const lifetime = state.expiresAt - state.issuedAt
+      const lifetime = state.expiresAt - state.issuedAt - 1000
       const blocking = Math.min(REFRESH_BLOCKING_MS, lifetime / 4)
 
       return Date.now() - state.receivedAt >= lifetime - blocking
