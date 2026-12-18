@@ -1,4 +1,4 @@
-import { notFound } from "../../../http/auth-api-error"
+import { AuthApiError, notFound } from "../../../http/auth-api-error"
 import { defineEndpoint } from "../../../http/define-endpoint"
 import { readBody } from "../../../http/read-body"
 import { getProvider } from "../../../oauth/providers/get-provider"
@@ -6,6 +6,7 @@ import { startProviderFlow } from "../../../oauth/start-provider-flow"
 import type { EndpointDocs } from "../../../openapi/endpoint-docs"
 import type { CallerInput } from "../../../session/authenticate"
 import { authenticate } from "../../../session/authenticate"
+import { isBearerTransport } from "../../../shared/session-transport"
 import type { SignInWithProviderInput } from "../../sign-in/provider/$provider"
 
 /** Input for connecting a provider. */
@@ -44,7 +45,11 @@ export const connectProviderDocs: EndpointDocs<
       setsCookie: "state",
       schema: "AuthorizeURL"
     },
-    400: "InvalidField",
+    400: {
+      description:
+        "`invalidField` for a redirect that is not a string, or under bearer transport, which drops the state cookie the callback needs.",
+      schema: "AuthError"
+    },
     401: "Unauthenticated",
     404: "NotFound",
     409: "Conflict"
@@ -70,6 +75,7 @@ export const connectProvider = defineEndpoint({
     }
   },
   run: async (internals, input: ConnectProviderInput) => {
+    if (isBearerTransport(input.headers)) throw new AuthApiError("invalidField")
     const caller = await authenticate(internals, input)
     const configured = getProvider(internals.config.providers, input.provider)
     if (!configured) throw notFound()

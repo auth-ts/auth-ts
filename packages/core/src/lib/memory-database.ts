@@ -69,7 +69,9 @@ export function createMemoryDatabase(
   const order = (stored: unknown, bound: unknown) =>
     stored instanceof Date && bound instanceof Date
       ? stored.getTime() - bound.getTime()
-      : Number(stored) - Number(bound)
+      : typeof stored === "string" && typeof bound === "string"
+        ? compare(stored, bound)
+        : Number(stored) - Number(bound)
 
   const operators: Record<
     string,

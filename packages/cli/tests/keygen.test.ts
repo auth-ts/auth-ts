@@ -419,6 +419,46 @@ describe("auth-ts keygen", () => {
     ).rejects.toMatchObject({ code: "ENOENT" })
   })
 
+  it("prints only what it writes when the env file keeps its key", async () => {
+    const path = join(directory, "keys.fixture")
+    await writeFile(path, 'JWT_PRIVATE_KEY="original"\n')
+
+    const stdout = run(["keygen", "--yes"])
+
+    expect(stdout).not.toContain("JWT_PRIVATE_KEY")
+    expect(stdout).not.toContain("jwks.json")
+    expect(stdout).toContain(
+      `AUTH_SECRET=${parseEnv(await readFile(path, "utf8")).AUTH_SECRET}`
+    )
+  })
+
+  it("prints only the key and its set when the env file keeps its secret", async () => {
+    const path = join(directory, "keys.fixture")
+    await writeFile(path, "AUTH_SECRET=original\n")
+
+    const stdout = run(["keygen", "--yes"])
+
+    expect(stdout).not.toContain("AUTH_SECRET")
+    const printed = (
+      stdout.match(/^JWT_PRIVATE_KEY="(.+)"$/m)?.[1] ?? ""
+    ).replace(/\\n/g, "\n")
+    expect(parseEnv(await readFile(path, "utf8")).JWT_PRIVATE_KEY).toBe(printed)
+    expect(
+      JSON.parse(stdout.slice(stdout.indexOf("jwks.json") + "jwks.json".length))
+    ).toEqual(
+      JSON.parse(await readFile(join(directory, "public/jwks.json"), "utf8"))
+    )
+  })
+
+  it("prints nothing when the env file keeps both", async () => {
+    await writeFile(
+      join(directory, "keys.fixture"),
+      'AUTH_SECRET=original\nJWT_PRIVATE_KEY="original"\n'
+    )
+
+    expect(run(["keygen", "--yes"])).toBe("")
+  })
+
   it("will not replace a secret the env file already has, even with --yes", async () => {
     const path = join(directory, "keys.fixture")
     await writeFile(path, "AUTH_SECRET=original\n")

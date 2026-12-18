@@ -11,9 +11,10 @@ const USAGE = `Usage: npx @auth-ts/cli <command>
 Commands:
   keygen [--alg ES256|RS256|EdDSA] [--out DIR] [--env FILE] [--yes]
 
-Prints a signing key, a secret that encrypts provider tokens and the public
-key set, then asks whether to keep them.
-Nothing is written unless you say so.
+Makes a signing key, a secret that encrypts provider tokens and the public
+key set, asks whether to keep them, then prints them.
+Nothing is written unless you say so. Once written, only what was written
+is printed.
 
   --alg   ES256 (default), RS256 or EdDSA
   --out   where jwks.json goes, default public
@@ -143,15 +144,6 @@ async function runKeygen(args: string[]) {
   const options = parseKeygenArgs(args)
   const { privateKeyPem, secret, jwks } = await keygen(options)
 
-  const variable = (name: string, value: string) =>
-    `${out.name(name)}${out.punctuation("=")}${out.value(value)}\n`
-
-  console.log(variable("JWT_PRIVATE_KEY", quoteForEnv(privateKeyPem)))
-  console.log(variable("AUTH_SECRET", secret))
-  console.log(
-    `${out.name("jwks.json")}\n${highlightJson(JSON.stringify(jwks, null, 2), out)}`
-  )
-
   const values = {
     JWT_PRIVATE_KEY: quoteForEnv(privateKeyPem),
     AUTH_SECRET: secret
@@ -160,25 +152,42 @@ async function runKeygen(args: string[]) {
   const write =
     options.yes ||
     (await confirm(
-      `\nWrite ${say.path(options.envPath)} and ${say.path(`${options.directory}/jwks.json`)}?`
+      `Write ${say.path(options.envPath)} and ${say.path(`${options.directory}/jwks.json`)}?`
     ))
-  if (!write) return
 
   // Replacing a live key always asks.
-  const alreadySet = await existingEnvNames(
-    options.envPath,
-    Object.keys(values)
-  )
-  const replace: string[] = []
-  for (const name of alreadySet) {
-    const overwrite = await confirm(
-      `${name} is already set in ${options.envPath}. Overwrite it?`
-    )
-    if (overwrite) replace.push(name)
-    else console.error(say.warn(`Left ${name} as it was.`))
+  const kept: string[] = []
+  if (write) {
+    for (const name of await existingEnvNames(
+      options.envPath,
+      Object.keys(values)
+    )) {
+      if (
+        await confirm(
+          `${name} is already set in ${options.envPath}. Overwrite it?`
+        )
+      )
+        continue
+      kept.push(name)
+      console.error(say.warn(`Left ${name} as it was.`))
+    }
   }
 
-  await writeEnvFile(options.envPath, values, replace)
+  const written = Object.fromEntries(
+    Object.entries(values).filter(([name]) => !kept.includes(name))
+  )
+  const keptKey = kept.includes("JWT_PRIVATE_KEY")
+  for (const [name, value] of Object.entries(written)) {
+    console.log(`${out.name(name)}${out.punctuation("=")}${out.value(value)}\n`)
+  }
+  if (!keptKey) {
+    console.log(
+      `${out.name("jwks.json")}\n${highlightJson(JSON.stringify(jwks, null, 2), out)}`
+    )
+  }
+  if (!write) return
+
+  await writeEnvFile(options.envPath, written, Object.keys(written))
   if (
     process.platform !== "win32" &&
     (await stat(options.envPath)).mode & 0o077
@@ -192,9 +201,6 @@ async function runKeygen(args: string[]) {
   }
 
   // The kept key needs its own jwks.json.
-  const keptKey =
-    alreadySet.includes("JWT_PRIVATE_KEY") &&
-    !replace.includes("JWT_PRIVATE_KEY")
   if (keptKey) {
     console.error(
       say.warn(
