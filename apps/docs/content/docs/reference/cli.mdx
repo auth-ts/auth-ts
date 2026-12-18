@@ -42,9 +42,11 @@ its indentation, `export` prefix and spacing around `=`. A variable added to the
 env file after the question is left alone. An unreadable env file
 stops the command before either file is written.
 
-The new key set is written beside `jwks.json` under a `.tmp` name first, then
-the env file, then the key set is moved into place. If a write fails, the old
-key and its `jwks.json` stay together. If only the move fails, the new key is
+The new key set is written beside `jwks.json` under a `.tmp` name first. The
+env file is then written the same way and moved into place, so it is never
+left half written, and it is not touched when nothing in it changes. The key
+set is moved into place last. If a write fails, the old key and its
+`jwks.json` stay together. If only the move fails, the new key is
 saved and its key set stays under the `.tmp` name: rename it to `jwks.json`.
 
 A new `.env` is created readable only by you. An existing one keeps its
