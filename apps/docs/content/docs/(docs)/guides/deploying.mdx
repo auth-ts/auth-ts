@@ -99,7 +99,8 @@ createAuth({ trustedOrigins: ["https://app.example.com"] /* ... */ })
 
 auth.ts sends no CORS headers; set them where you already do. The response to
 the preflight must allow credentials and the `authorization` and
-`content-type` headers, and must echo the origin rather than `*`. Both must be
+`content-type` headers, and must echo the origin rather than `*`. Send
+`Vary: Origin` on every response, so a cache keeps one copy per origin. Both must be
 on one registrable domain for the cookie to work, and `cookie.hintDomain`
 should name it.
 
