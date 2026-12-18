@@ -4,7 +4,6 @@ import { AuthApiError } from "../http/auth-api-error"
 import type { AdditionalFieldValues } from "../http/validate-additional-fields"
 import { insertRow } from "../lib/insert-row"
 import { selectOne } from "../lib/select-one"
-import { updateUser } from "./update-user"
 
 /** Which identifier a sign-in proved, and its normalized value. */
 export interface UserIdentifier {
@@ -35,7 +34,24 @@ export async function findOrCreateUser(
 
   const existing = await find()
   if (existing) {
-    const user = await updateUser(internals, existing, { name, image })
+    const missing = {
+      ...(name !== undefined && existing.name === null ? { name } : {}),
+      ...(image !== undefined && existing.image === null ? { image } : {})
+    }
+    const columns = Object.keys(missing)
+    if (columns.length === 0) return { user: existing, created: false }
+
+    const [filled] = await internals.db.update({
+      table: "users",
+      where: {
+        id: { eq: existing.id },
+        ...Object.fromEntries(columns.map((column) => [column, { eq: null }]))
+      },
+      values: { ...missing, updatedAt: new Date() }
+    })
+    const user =
+      filled ??
+      (await selectOne(internals, "users", { id: { eq: existing.id } }))
     if (!user) throw new AuthApiError("conflict")
     return { user, created: false }
   }

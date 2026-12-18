@@ -182,20 +182,6 @@ describe("access token lifetimes the session does not shorten", () => {
     }
   })
 
-  it("leaves a session that does not slide alone", async () => {
-    const { client, token, lifetimeOf, at } = await connect(false, {
-      session: { ttl: "30m", sliding: false }
-    })
-
-    expect(lifetimeOf(token)).toBe(60)
-    await at(20)
-    client.clearToken()
-    expect(lifetimeOf(await client.getToken())).toBe(60)
-    await at(31)
-    client.clearToken()
-    expect(await client.getToken()).toBeNull()
-  })
-
   it("accepts a session shorter than the client's refresh margin", async () => {
     const { client, token, lifetimeOf, at } = await connect(false, {
       session: { ttl: "40s" }
@@ -206,5 +192,40 @@ describe("access token lifetimes the session does not shorten", () => {
       await at(second / 60)
       expect(await client.getToken(), `second ${second}`).not.toBeNull()
     }
+  })
+})
+
+describe("a session that does not slide", () => {
+  it("issues no token that outlives the session", async () => {
+    const { client, token, lifetimeOf, at } = await connect(false, {
+      session: { ttl: "8h", sliding: false }
+    })
+    const end = Date.now() / 1000 + 8 * 60 * 60
+
+    expect(lifetimeOf(token)).toBe(60)
+    await at(7 * 60 + 59)
+    client.clearToken()
+    const late = await client.getToken()
+    expect(lifetimeOf(late)).toBe(1)
+    expect(
+      required(decodeToken(late ?? ""), "token").claims.exp
+    ).toBeLessThanOrEqual(end)
+    await at(8 * 60 + 1)
+    client.clearToken()
+    expect(await client.getToken()).toBeNull()
+  })
+
+  it("caps tokens at a session shorter than jwt.ttl", async () => {
+    const { client, token, lifetimeOf, at } = await connect(false, {
+      session: { ttl: "30m", sliding: false }
+    })
+
+    expect(lifetimeOf(token)).toBe(30)
+    await at(20)
+    client.clearToken()
+    expect(lifetimeOf(await client.getToken())).toBe(10)
+    await at(31)
+    client.clearToken()
+    expect(await client.getToken()).toBeNull()
   })
 })

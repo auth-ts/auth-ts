@@ -41,7 +41,7 @@ describe("findOrCreateUser", () => {
     expect(update).not.toHaveBeenCalled()
   })
 
-  it("moves name and image on a returning sign-in when the provider sent them", async () => {
+  it("fills only a missing name or image on a returning sign-in", async () => {
     const { internals } = await createTestInternals()
     await findOrCreateUser(internals, { identifier: ada, name: "Ada" })
 
@@ -51,8 +51,50 @@ describe("findOrCreateUser", () => {
       image: "https://img.example/a.png"
     })
 
-    expect(updated.name).toBe("Ada Lovelace")
+    expect(updated.name).toBe("Ada")
     expect(updated.image).toBe("https://img.example/a.png")
+  })
+
+  it("writes nothing when the user already has a name and image", async () => {
+    const { internals, db } = await createTestInternals()
+    await insertUser(db, {
+      emailAddress: ada.value,
+      name: "Ada",
+      image: "https://img.example/mine.png"
+    })
+    const update = vi.spyOn(db, "update")
+
+    const { user } = await findOrCreateUser(internals, {
+      identifier: ada,
+      name: "octocat",
+      image: "https://img.example/octocat.png"
+    })
+
+    expect(update).not.toHaveBeenCalled()
+    expect(user.name).toBe("Ada")
+    expect(user.image).toBe("https://img.example/mine.png")
+  })
+
+  it("keeps a name the user sets while the sign-in reads", async () => {
+    const { internals, db } = await createTestInternals()
+    const existing = await insertUser(db, { emailAddress: ada.value })
+    const update = db.update.bind(db)
+    vi.spyOn(db, "update").mockImplementationOnce(async (query) => {
+      await update({
+        table: "users",
+        where: { id: { eq: existing.id } },
+        values: { name: "Ada" }
+      })
+      return update(query)
+    })
+
+    const { user } = await findOrCreateUser(internals, {
+      identifier: ada,
+      name: "octocat"
+    })
+
+    expect(user.name).toBe("Ada")
+    expect(db.users()[0]?.name).toBe("Ada")
   })
 
   it("never rewrites type, so signing in cannot demote an administrator", async () => {

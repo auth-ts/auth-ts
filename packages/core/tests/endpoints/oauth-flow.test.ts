@@ -1374,6 +1374,34 @@ describe("oauth callback", () => {
     expect(db.users()).toHaveLength(1)
   })
 
+  it("keeps the name and image a user set when a provider links", async () => {
+    const { auth, db } = await createTestServer(OAUTH_OPTIONS)
+    await insertUser(db, {
+      emailAddress: "ada@example.com",
+      name: "Ada",
+      image: "https://img.example/mine.png"
+    })
+
+    const { stateCookie, state } = await startSignIn(auth)
+    stubGitHub({
+      id: 4242,
+      name: "octocat",
+      avatarURL: "https://img.example/octocat.png",
+      emails: verifiedEmails("ada@example.com")
+    })
+    const response = await auth.handler(
+      request("GET", `/api/auth/callback/github?code=abc&state=${state}`, {
+        cookies: { [STATE_COOKIE]: stateCookie }
+      })
+    )
+
+    expect(response.status).toBe(302)
+    expect(db.users()).toHaveLength(1)
+    expect(db.users()[0]?.name).toBe("Ada")
+    expect(db.users()[0]?.image).toBe("https://img.example/mine.png")
+    expect(db.rows("identities")).toHaveLength(1)
+  })
+
   it("links a verified email to an account that already signed up with a code", async () => {
     const { auth, db, sentCodes } = await createTestServer(OAUTH_OPTIONS)
     await auth.handler(

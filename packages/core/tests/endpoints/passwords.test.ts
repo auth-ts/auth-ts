@@ -1375,18 +1375,78 @@ describe("password rules", () => {
     expect((await signIn(server)).status).toBe(200)
   })
 
-  it("checks the breach list by hash prefix, and fails closed", async () => {
+  it.each([
+    [
+      "stalls",
+      () => {
+        vi.spyOn(AbortSignal, "timeout").mockReturnValue(
+          AbortSignal.abort(new DOMException("timed out", "TimeoutError"))
+        )
+        vi.stubGlobal(
+          "fetch",
+          (_url: string, init?: RequestInit) =>
+            new Promise((_resolve, reject) => {
+              const signal = init?.signal
+              if (signal?.aborted) reject(signal.reason)
+              signal?.addEventListener("abort", () => reject(signal.reason))
+            })
+        )
+      },
+      { errorName: "TimeoutError" }
+    ],
+    [
+      "answers 503",
+      () => {
+        vi.stubGlobal("fetch", async () => new Response("", { status: 503 }))
+      },
+      { status: 503 }
+    ]
+  ])(
+    "accepts every new password when the breach list %s, and warns",
+    async (_case, stub, data) => {
+      stub()
+      const server = await createTestServer({
+        password: true,
+        rateLimit: ROOMY
+      })
+      const warnings = () =>
+        server.logCalls.filter(
+          (call) => call.message === "password breach check unavailable"
+        )
+
+      const { token } = await signUp(server)
+      expect(warnings()).toMatchObject([{ level: "warn", data }])
+
+      await verifyWithPassword(server, token, "/user/update-password/start")
+      const updated = await post(
+        server,
+        "/user/update-password/set-new-password",
+        { newPassword: NEW_PASSWORD },
+        { token }
+      )
+      expect(updated.ok).toBe(true)
+      expect(warnings()).toHaveLength(2)
+
+      await verifyReset(server)
+      const reset = await post(server, "/reset-password/set-new-password", {
+        newPassword: PASSWORD
+      })
+      expect(reset.ok).toBe(true)
+      expect(warnings()).toHaveLength(3)
+      expect((await signIn(server)).status).toBe(200)
+    }
+  )
+
+  it("checks the breach list by hash prefix", async () => {
     const breached = createHash("sha1")
       .update("password12")
       .digest("hex")
       .toUpperCase()
     const fetched: string[] = []
-    let status = 200
     vi.stubGlobal("fetch", async (url: string) => {
       fetched.push(url)
       return new Response(
-        `0018A45C4D1DEF81644B54AB7F969B88D65:3\r\n${breached.slice(5)}:9\r\n`,
-        { status }
+        `0018A45C4D1DEF81644B54AB7F969B88D65:3\r\n${breached.slice(5)}:9\r\n`
       )
     })
     const server = await createTestServer({ password: true })
@@ -1408,14 +1468,6 @@ describe("password rules", () => {
       `https://api.pwnedpasswords.com/range/${breached.slice(0, 5).toLowerCase()}`
     ])
 
-    status = 503
-    expect(
-      (await post(server, "/sign-in/set-password", { password: PASSWORD }))
-        .status
-    ).toBe(500)
-    expect(server.db.users()).toHaveLength(0)
-
-    status = 200
     expect(
       (await post(server, "/sign-in/set-password", { password: PASSWORD }))
         .status
@@ -3342,9 +3394,14 @@ describe("password flows that race, cross or go stale", () => {
     expect(stored(server)).toEqual(before)
   })
 
-  it("sets no password when the breach lookup cannot be reached", async () => {
-    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("fetch failed")))
-    const server = await createTestServer({ password: true })
+  it("sets no password when the strength check throws", async () => {
+    const server = await createTestServer({
+      password: {
+        verifyPasswordStrength: () => {
+          throw new TypeError("check failed")
+        }
+      }
+    })
     await insertUser(server.db, { emailAddress: "grace@example.com" })
     const { token } = await signInWithCode(server, "grace@example.com")
     await verifySignup(server)

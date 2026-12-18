@@ -74,8 +74,20 @@ function createMemoryRateLimit(
       const node = nodes.get(key)
       if (!node) {
         if (nodes.size === maxItemCount) {
-          const oldest = nodes.keys().next()
-          if (!oldest.done) nodes.delete(oldest.value)
+          let fullAt = Number.POSITIVE_INFINITY
+          for (const [oldKey, old] of nodes) {
+            const oldFullAt =
+              old.lastRefilledAt +
+              (maxTokenCount - old.tokenCount) * refillInterval
+            if (oldFullAt <= now) {
+              nodes.delete(oldKey)
+              break
+            }
+            fullAt = Math.min(fullAt, oldFullAt)
+          }
+          if (nodes.size === maxItemCount) {
+            return { allowed: false, retryAfter: (fullAt - now) / 1000 }
+          }
         }
         nodes.set(key, { tokenCount: maxTokenCount - 1, lastRefilledAt: now })
 

@@ -7,7 +7,6 @@ import { hasBuiltinArgon2id } from "../lib/hash"
 import type { Logger, LogLevel } from "../lib/logger"
 import type { Duration } from "../lib/parse-duration"
 import { parseDuration } from "../lib/parse-duration"
-import { verifyUserPasswordStrength } from "../password/password"
 import { joinBasePath, normalizeBasePath } from "../shared/base-path"
 import type {
   AdditionalFieldsSchema,
@@ -40,7 +39,7 @@ export interface AuthConfig {
   email?: EmailOptions
   sms?: SmsOptions
   guest: boolean
-  password: Required<PasswordOptions> & { enabled: boolean }
+  password: PasswordOptions & { enabled: boolean }
   providers: ProvidersOptions
   secret?: string
   jwt: Required<Pick<JwtOptions, "privateKey" | "alg" | "ttl" | "claims">> &
@@ -127,8 +126,7 @@ function resolvePassword(
   options: AuthOptions["password"],
   email: EmailOptions | undefined
 ): AuthConfig["password"] {
-  const { verifyPasswordStrength = verifyUserPasswordStrength } =
-    typeof options === "object" ? options : {}
+  const { verifyPasswordStrength } = typeof options === "object" ? options : {}
 
   if (options && !email) {
     throw new AuthConfigError(

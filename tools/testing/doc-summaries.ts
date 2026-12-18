@@ -1,14 +1,6 @@
 import { readFileSync } from "node:fs"
 
-/**
- * Extracts the first line of each exported declaration's doc comment.
- *
- * Lives beside the gate that requires those comments to exist, and reads source
- * text the same way: TypeScript 7 ships no compiler API, so a regex over raw
- * lines is what there is. Used to hold an operation's OpenAPI summary to the
- * summary its endpoint already carries, rather than letting the two be written
- * twice and drift.
- */
+// TypeScript 7 ships no compiler API
 export function docSummaries(filePath: string) {
   return docSummariesInSource(readFileSync(filePath, "utf8"))
 }
@@ -16,12 +8,7 @@ export function docSummaries(filePath: string) {
 const EXPORTED_DECLARATION =
   /^\s*export (?:declare )?(?:abstract )?(?:async )?(?:function\*?|const|let|var|enum|class|interface|type) ([A-Za-z0-9_$]+)/
 
-/**
- * Where the doc comment above `index` opens, or null if there is none.
- *
- * Deliberately the same walk the presence gate does — a doc comment opens with
- * `/**` and nothing else — returning the cursor instead of discarding it.
- */
+// Same walk as the export gate
 function docCommentStart(lines: string[], index: number) {
   if (!(lines[index - 1]?.trim() ?? "").endsWith("*/")) return null
 
@@ -37,7 +24,6 @@ function docCommentStart(lines: string[], index: number) {
   return null
 }
 
-/** The extraction behind {@link docSummaries}, on source text. */
 export function docSummariesInSource(source: string) {
   const lines = source.split("\n")
   const summaries: Record<string, string> = {}
@@ -58,8 +44,7 @@ export function docSummariesInSource(source: string) {
         .replace(/^\*/, "")
         .trim()
 
-      // A blank line closes the summary; every block here opens with one
-      // sentence, then a blank, then the body.
+      // A blank line ends the summary
       if (text.length === 0 && body.length > 0) break
       if (text.startsWith("@")) break
       if (text.length > 0) body.push(text)

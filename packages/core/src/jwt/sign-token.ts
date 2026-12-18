@@ -19,7 +19,7 @@ export type SignTokenClaims = {
   sub?: never
   /** Always the signing time. */
   iat?: never
-  /** Always `iat` plus `jwt.ttl`. */
+  /** At most `iat` plus `jwt.ttl`. */
   exp?: never
 } & Record<string, unknown>
 

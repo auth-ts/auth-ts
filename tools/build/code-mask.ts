@@ -1,11 +1,4 @@
-/**
- * A predicate for "this offset is code", so the rewrite leaves comments alone.
- *
- * A doc comment may contain an example that imports something — the testing
- * entry's does — and an example is prose, not a specifier any build resolves.
- * Acting on one either fails the build over a path that was never meant to
- * resolve, or quietly rewrites documentation a reader is meant to copy.
- */
+// Doc examples may import; leave comments alone
 export function codeMask(contents: string) {
   const mask = new Uint8Array(contents.length).fill(1)
   let index = 0

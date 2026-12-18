@@ -19,6 +19,7 @@ import {
   toHex
 } from "../lib/hash"
 import { insertRow, stampRow } from "../lib/insert-row"
+import type { LeveledLogger } from "../lib/logger"
 import { errorName } from "../lib/logger"
 import { stampAfter, unchangedSince } from "../lib/row-stamp"
 import { selectOne } from "../lib/select-one"
@@ -31,18 +32,38 @@ export const NEW_PASSWORD_SCHEMA = {
     "10 to 100 printable ASCII characters, no space at either end, and not in a known breach."
 } as const
 
+const BREACH_CHECK_TIMEOUT = 5_000
+
 /** Whether no known breach holds the password. */
-export async function verifyUserPasswordStrength(password: string) {
+export async function verifyUserPasswordStrength(
+  password: string,
+  log: LeveledLogger
+) {
   const passwordHash = toHex(
     await crypto.subtle.digest("SHA-1", new TextEncoder().encode(password))
   )
   const hashPrefix = passwordHash.slice(0, 5)
-  const url = `https://api.pwnedpasswords.com/range/${hashPrefix}`
-  const response = await fetch(url)
-  if (response.status !== 200) {
-    throw new Error(`received status code ${response.status} from ${url}`)
+  let body: string
+  try {
+    const response = await fetch(
+      `https://api.pwnedpasswords.com/range/${hashPrefix}`,
+      { signal: AbortSignal.timeout(BREACH_CHECK_TIMEOUT) }
+    )
+    if (response.status !== 200) {
+      await response.body?.cancel()
+      log.warn("password breach check unavailable", {
+        status: response.status
+      })
+      return true
+    }
+    body = await response.text()
+  } catch (error) {
+    log.warn("password breach check unavailable", {
+      errorName: errorName(error)
+    })
+    return true
   }
-  for (const line of (await response.text()).split("\n")) {
+  for (const line of body.split("\n")) {
     if (passwordHash === hashPrefix + line.slice(0, 35).toLowerCase()) {
       return false
     }
@@ -74,9 +95,11 @@ export async function verifyNewUserPassword(
   if (!verifyUserPasswordPattern(password)) {
     throw new AuthApiError("invalidPassword")
   }
-  if (!(await internals.config.password.verifyPasswordStrength(password))) {
-    throw new AuthApiError("weakPassword")
-  }
+  const { verifyPasswordStrength } = internals.config.password
+  const strong = verifyPasswordStrength
+    ? await verifyPasswordStrength(password)
+    : await verifyUserPasswordStrength(password, internals.log)
+  if (!strong) throw new AuthApiError("weakPassword")
 
   return password
 }

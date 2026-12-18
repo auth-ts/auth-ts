@@ -61,7 +61,11 @@ export async function handleRequest(
       config.ipAddressHeader
     )
     if (clientIPAddress) {
-      await checkRateLimit(scoped, "requests", `request:${clientIPAddress}`)
+      await checkRateLimit(
+        scoped,
+        "requests",
+        `request:${clientNetwork(clientIPAddress)}`
+      )
     } else if (!warnedMissingIpAddress) {
       warnedMissingIpAddress = true
       scoped.log.warn("no client IP in ipAddressHeader; no per-IP limit", {
@@ -112,6 +116,36 @@ export async function handleRequest(
   } catch (error) {
     return toErrorResponse(scoped, error, locale, endpoint, request)
   }
+}
+
+function clientNetwork(address: string) {
+  if (!address.includes(":")) return address
+  const [head = "", tail] = address
+    .replace(
+      /(\d+)\.(\d+)\.(\d+)\.(\d+)$/,
+      (_, a, b, c, d) =>
+        `${(Number(a) * 256 + Number(b)).toString(16)}:${(Number(c) * 256 + Number(d)).toString(16)}`
+    )
+    .split("::")
+  const left = head ? head.split(":") : []
+  const right = tail ? tail.split(":") : []
+  const groups = [
+    ...left,
+    ...Array<string>(8 - left.length - right.length).fill("0"),
+    ...right
+  ].map((group) => Number.parseInt(group, 16))
+  if (
+    groups.slice(0, 5).every((group) => group === 0) &&
+    groups[5] === 0xffff
+  ) {
+    const [high = 0, low = 0] = groups.slice(6)
+    return [high >> 8, high & 255, low >> 8, low & 255].join(".")
+  }
+
+  return `${groups
+    .slice(0, 4)
+    .map((group) => group.toString(16))
+    .join(":")}::/64`
 }
 
 // Tokens MUST stay out of shared caches.

@@ -208,22 +208,27 @@ export async function mintAccessToken(
     typeof config.jwt.claims === "function"
       ? requireOwnedClaimsAbsent(await config.jwt.claims(user, session))
       : config.jwt.claims
+  const sessionTtl = parseDuration(config.session.ttl)
+  const jwtTtl = parseDuration(config.jwt.ttl)
   // Stale tokens slide the session
-  const halfLife = parseDuration(config.session.ttl) / 2
   const slideDue =
     session.updatedAt.getTime() +
-    halfLife +
-    Math.min(halfLife, REFRESH_AHEAD_MS) -
+    sessionTtl / 2 +
+    Math.min(sessionTtl / 2, REFRESH_AHEAD_MS) -
     Date.now()
+  const sessionLeft = session.createdAt.getTime() + sessionTtl - Date.now()
 
   return signToken(
     {
       signingKey,
       algorithm: config.jwt.alg,
       kid,
-      ttl:
-        config.session.sliding && slideDue < parseDuration(config.jwt.ttl)
+      ttl: config.session.sliding
+        ? slideDue < jwtTtl
           ? `${Math.ceil(slideDue / 1000)}s`
+          : config.jwt.ttl
+        : sessionLeft < jwtTtl
+          ? `${Math.floor(sessionLeft / 1000)}s`
           : config.jwt.ttl,
       claims,
       ...(config.issuer ? { issuer: config.issuer } : {}),

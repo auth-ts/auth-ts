@@ -113,7 +113,61 @@ describe.each(["memory", "database"] as const)(
         (await selectRows(db, "rateLimits")).map(({ key }) => key).sort()
       ).toEqual(
         storage === "database"
-          ? ["request:2001:db8::1", "request:203.0.113.7"]
+          ? ["request:2001:db8:0:0::/64", "request:203.0.113.7"]
+          : []
+      )
+    })
+
+    it("keys an IPv6 client by its /64, and a v4-mapped one as IPv4", async () => {
+      const { auth, db } = await createTestServer({
+        openapi: true,
+        rateLimit: { storage, requests: { capacity: 1, refill: "1h" } }
+      })
+      const status = async (ipAddress: string) =>
+        (
+          await auth.handler(
+            request("GET", "/api/auth/openapi.json", from(ipAddress))
+          )
+        ).status
+
+      expect(await status("2001:db8:1:2:3:4:5:6")).toBe(200)
+      for (const sameNetwork of [
+        "2001:db8:1:2::1",
+        "2001:DB8:1:2:FFFF::9",
+        "2001:0db8:0001:0002:0:0:0:1",
+        "2001:db8:1:2::203.0.113.7"
+      ]) {
+        expect(await status(sameNetwork), sameNetwork).toBe(429)
+      }
+      expect(await status("2001:db8:1:3::1")).toBe(200)
+      expect(await status("::1")).toBe(200)
+      expect(await status("0:0:0:0:ffff:ffff:ffff:ffff")).toBe(429)
+
+      expect(await status("203.0.113.7")).toBe(200)
+      for (const mapped of [
+        "::ffff:203.0.113.7",
+        "::FFFF:CB00:7107",
+        "0:0:0:0:0:ffff:cb00:7107"
+      ]) {
+        expect(await status(mapped), mapped).toBe(429)
+      }
+      expect(await status("203.0.113.8")).toBe(200)
+
+      for (let count = 0; count < 3; count++) {
+        expect(await status("fe80::1%eth0")).toBe(200)
+      }
+
+      expect(
+        (await selectRows(db, "rateLimits")).map(({ key }) => key).sort()
+      ).toEqual(
+        storage === "database"
+          ? [
+              "request:0:0:0:0::/64",
+              "request:2001:db8:1:2::/64",
+              "request:2001:db8:1:3::/64",
+              "request:203.0.113.7",
+              "request:203.0.113.8"
+            ]
           : []
       )
     })

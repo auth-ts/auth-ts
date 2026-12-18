@@ -420,7 +420,7 @@ export const setPasswordResetNewPassword = defineEndpoint({
         password,
         replaced,
         (write) => [
-          // Before the write, so a crash keeps none
+          // Before the write: a crash keeps none
           {
             delete: {
               table: "sessions",

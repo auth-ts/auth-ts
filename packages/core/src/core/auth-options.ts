@@ -180,7 +180,7 @@ export interface JwtOptions {
    */
   alg?: JwtAlgorithm
   /**
-   * Access-token lifetime, which is also the revocation delay. A sliding session caps it at half of `session.ttl` plus a minute.
+   * Access-token lifetime, which is also the revocation delay. A sliding session caps it at half of `session.ttl` plus a minute; a fixed one, at the time left.
    * @default "1h"
    */
   ttl?: Duration

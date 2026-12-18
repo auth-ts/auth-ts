@@ -1,29 +1,21 @@
 import { readFileSync } from "node:fs"
 
-/** One request a client method issues, as the source describes it. */
+// One request a client method issues
 export interface ClientCall {
   /** The method's name on `authClient`. */
   name: string
   method: string
-  /** Path under the mount, with `$` for each interpolated segment. */
+  /** Mount-relative, `$` per interpolated segment. */
   path: string
 }
 
-// An exported function is a client method under its own name; a `createX`
-// factory such as `createGetToken` provides `authClient.getToken`.
+// `createGetToken` provides `authClient.getToken`
 const EXPORTED_FUNCTION = /export (?:async )?function (\w+)\s*\(/g
 const NAMED_FUNCTION = /(?:async )?function (\w+)\s*\(/g
 const FETCH_METHOD = /method:\s*"(GET|POST|DELETE)"/
 const FETCH_PATH = /path:\s*(?:"([^"]*)"|`([^`]*)`)/
 
-/**
- * The body of the function whose parameter list opens at `from`.
- *
- * Two things sit between the signature and the body and both contain braces: a
- * default like `input: SignOutInput = {}`, and a return type like
- * `Promise<{ switchedTo: AuthUser } | null>`. The first is skipped by paren
- * matching, the second by ignoring any brace inside angle brackets.
- */
+// Skips braces in defaults and return types
 function functionBody(source: string, from: number) {
   let parens = 0
   let afterParameters = from
@@ -78,23 +70,11 @@ function requestIn(body: string) {
   return { method, path: normalizePath(path) }
 }
 
-/**
- * Every request the client issues, keyed by the method that issues it.
- *
- * Read from source text rather than by calling anything: the point is to compare
- * the paths the client has hard-coded against the routes the server declares,
- * and a running client would just agree with itself. TypeScript 7 ships no
- * compiler API, so this matches the regex-over-lines approach used beside it.
- *
- * A method that delegates to a helper in the same file is followed one hop, with
- * the helper's own path parameter substituted — which is how the two OAuth
- * methods, both of which go through one shared flow, are resolved.
- */
+// Follows one hop into same-file helpers
 export function clientCalls(filePath: string) {
   return clientCallsInSource(readFileSync(filePath, "utf8"))
 }
 
-/** The extraction behind {@link clientCalls}, on source text. */
 export function clientCallsInSource(source: string) {
   const helpers: Record<string, { method: string; path: string }> = {}
   NAMED_FUNCTION.lastIndex = 0
@@ -131,8 +111,7 @@ export function clientCallsInSource(source: string) {
       calls.push({
         name,
         method: request.method,
-        // The helper's own path is built from the argument, so substituting it
-        // is what turns `${path}/${provider}` into the real route.
+        // Substitutes the argument into the helper's path
         path: normalizePath(request.path.replace(/^\$/, delegated[1]))
       })
       break
@@ -146,25 +125,18 @@ export function clientCallsInSource(source: string) {
 export interface ServerRoute {
   name: string
   method: string
-  /** Path under the mount, with `$` for each dynamic segment. */
+  /** Mount-relative, `$` per dynamic segment. */
   path: string
 }
 
 const DEFINED_ENDPOINT =
   /export const (\w+) = defineEndpoint\(\{\s*method:\s*"(GET|POST|DELETE)",\s*path:\s*"([^"]*)"/g
 
-/**
- * Every route the server declares, read from the endpoint files.
- *
- * Read rather than imported so neither package has to depend on the other's
- * internals to check that the two agree: the registry is not public API, and
- * exporting it just to test the seam would make it one.
- */
+// Read, not imported: the registry is private
 export function serverRoutes(filePath: string) {
   return serverRoutesInSource(readFileSync(filePath, "utf8"))
 }
 
-/** The extraction behind {@link serverRoutes}, on source text. */
 export function serverRoutesInSource(source: string) {
   DEFINED_ENDPOINT.lastIndex = 0
 

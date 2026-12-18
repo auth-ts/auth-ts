@@ -2,36 +2,12 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import { codeMask } from "./code-mask"
 
-/**
- * Gives every relative specifier in the emitted declarations a real extension.
- *
- * Source imports are written plainly — `from "./sign-token"` — because an
- * extension that names a `.ts` file is noise in code a human reads, and the
- * bundler resolves it without help. Declarations are not read by the bundler
- * though. They are read by *other people's* compilers, and a consumer on
- * `"moduleResolution": "node16"` or `"nodenext"` follows Node's ESM rules, where
- * a relative specifier without an extension does not resolve at all. Shipping
- * `from "./sign-token"` in a `.d.ts` fails those consumers with TS2834 on every
- * line of the public API, so the extension is added on the way out instead of
- * being carried through the source.
- *
- * This replaces TypeScript's `rewriteRelativeImportExtensions`, which buys the
- * same correct output at the price of `.ts` extensions written throughout the
- * source. The rewrite happens once, here, on generated files nobody edits.
- *
- * Each specifier is resolved against what was actually emitted rather than
- * having `.js` pasted onto it, so a path that resolves to nothing fails the
- * build. That is the part worth keeping: the check that a published type import
- * points at a file that exists is exactly the check a `nodenext` consumer runs,
- * and running it here means finding out at build time instead of from an issue.
- */
+// nodenext consumers need extensions in declarations
 
-/** `import x from "./y"`, and the `export ... from` form. */
 const IMPORT_FROM =
   /((?:^|\s)(?:import|export)[^;]*?from\s*["'])([^"']+)(["'])/gm
-/** `import "./y"` — no bindings, so no `from` for the pattern above to find. */
 const SIDE_EFFECT_IMPORT = /((?:^|\s)import\s*["'])([^"']+)(["'])/gm
-/** `import("./y")` — how TypeScript writes a type it had to reach for inline. */
+// TypeScript's inline type imports
 const DYNAMIC_IMPORT = /(\bimport\(\s*["'])([^"']+)(["']\s*\))/g
 
 const SPECIFIER_PATTERNS = [IMPORT_FROM, SIDE_EFFECT_IMPORT, DYNAMIC_IMPORT]
@@ -45,14 +21,7 @@ function declarationFiles(directory: string): string[] {
   })
 }
 
-/**
- * The runtime specifier for a relative import, or null if nothing matches it.
- *
- * Both shapes TypeScript can emit are tried, in the order Node resolves them: a
- * sibling module, then a directory's index. The `.js` that comes back is the
- * name of the *runtime* file the declaration describes — `sign-token.d.ts`
- * types `sign-token.js` — which is what a consumer's compiler is looking for.
- */
+// Node's order: sibling module, then index
 function resolveSpecifier(fromFile: string, specifier: string) {
   const target = resolve(dirname(fromFile), specifier)
 
@@ -79,8 +48,7 @@ for (const filePath of declarationFiles(distributionRoot)) {
   let updated = contents
 
   for (const pattern of SPECIFIER_PATTERNS) {
-    // Recomputed per pass: a rewrite lengthens the file, so a mask built before
-    // it would be reading the wrong offsets by the next pattern.
+    // Each rewrite shifts later offsets
     const isCode = codeMask(updated)
 
     updated = updated.replace(
@@ -93,8 +61,7 @@ for (const filePath of declarationFiles(distributionRoot)) {
         offset: number
       ) => {
         if (!isCode[offset]) return match
-        // Only relative specifiers are ours to fix. A bare `jose` is the
-        // consumer's own resolution problem, and an extension is already right.
+        // Bare specifiers are the consumer's to resolve
         if (!specifier.startsWith(".")) return match
         if (/\.(js|mjs|cjs|json)$/.test(specifier)) return match
 
