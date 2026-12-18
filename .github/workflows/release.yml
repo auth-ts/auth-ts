@@ -134,9 +134,6 @@ jobs:
       contents: read
       # OIDC for trusted publishing and provenance.
       id-token: write
-    env:
-      # Empty unless the bootstrap secret exists.
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -173,19 +170,25 @@ jobs:
             console.log(`npm ${version}`);
           '
 
-      - name: Bootstrap token (first publish of a new package only)
-        if: ${{ env.NPM_TOKEN != '' }}
-        run: |
-          echo "::warning::Publishing with NPM_TOKEN. Once trusted publishing is configured for every package, delete the secret."
-          echo "//registry.npmjs.org/:_authToken=\${NPM_TOKEN}" > "$HOME/.npmrc"
-
       - run: pnpm install --frozen-lockfile
 
       # No cache: provenance must match this build.
       - run: pnpm nx run-many -t build --projects='packages/*' --skip-nx-cache
 
+      # Install and build never see the token.
+      - name: Bootstrap token (first publish of a new package only)
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -n "$NPM_TOKEN" ]; then
+            echo "::warning::Publishing with NPM_TOKEN. Once trusted publishing is configured for every package, delete the secret."
+            echo "//registry.npmjs.org/:_authToken=\${NPM_TOKEN}" > "$HOME/.npmrc"
+          fi
+
       - name: Publish
         env:
+          # Read by the bootstrap ~/.npmrc; empty otherwise.
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           FIRST_RELEASE: ${{ inputs.first-release }}
           NPM_CONFIG_PROVENANCE: "true"
         run: |

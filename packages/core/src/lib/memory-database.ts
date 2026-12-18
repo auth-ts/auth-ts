@@ -79,8 +79,8 @@ export function createMemoryDatabase(
       stored instanceof Date && value instanceof Date
         ? stored.getTime() === value.getTime()
         : stored === value,
-    lt: (stored, bound) => order(stored, bound) < 0,
-    gt: (stored, bound) => order(stored, bound) > 0
+    lt: (stored, bound) => stored != null && order(stored, bound) < 0,
+    gt: (stored, bound) => stored != null && order(stored, bound) > 0
   }
 
   const matches = (row: StoredRow, where: Record<string, unknown>) =>

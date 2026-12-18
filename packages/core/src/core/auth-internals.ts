@@ -11,6 +11,7 @@ import { getRequestOrigin } from "../lib/get-base-url"
 import { getIpAddress } from "../lib/ip-address"
 import type { LeveledLogger } from "../lib/logger"
 import { createLogger } from "../lib/logger"
+import { readCookie } from "../lib/parse-cookies"
 import { shouldUseSecureCookies } from "../lib/serialize-cookie"
 import type { AuthConfig } from "./auth-config"
 import { MISSING_SECRET } from "./auth-config"
@@ -206,7 +207,10 @@ export function scopeToRequest(
     shouldUseSecureCookies(
       url && getRequestOrigin(url, headers, config.trustedProxyHeaders)
     ) ||
-    (browserOrigin != null && shouldUseSecureCookies(browserOrigin))
+    (browserOrigin != null && shouldUseSecureCookies(browserOrigin)) ||
+    // Callbacks lack Origin; the state cookie decides
+    (headers && readCookie(headers, `__Host-${config.cookie.stateName}`)) !==
+      undefined
 
   return { ...scoped, secureCookies }
 }

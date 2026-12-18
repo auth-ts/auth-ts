@@ -201,6 +201,13 @@ describe("select", () => {
     })
     expect(stored?.name).toBe("Ada")
   })
+
+  it("never matches a null column on a range, as SQL does not", async () => {
+    await user({ emailAddress: "nameless@example.com" })
+
+    expect(await read("users", { name: { lt: new Date() } })).toEqual([])
+    expect(await read("users", { name: { gt: new Date(-1) } })).toEqual([])
+  })
 })
 
 describe("update", () => {

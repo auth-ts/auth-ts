@@ -63,10 +63,5 @@ export function shouldUseSecureCookies(url?: string) {
   const { protocol, hostname } = new URL(url)
   if (protocol === "https:") return true
 
-  return (
-    hostname !== "localhost" &&
-    hostname !== "127.0.0.1" &&
-    hostname !== "[::1]" &&
-    hostname !== "::1"
-  )
+  return !/^(.+\.)?localhost$|^127\.0\.0\.1$|^\[::1\]$/.test(hostname)
 }

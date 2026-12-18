@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { createTestServer } from "../helpers/create-test-server"
 import { readSetCookies, request, sessionIdOf } from "../helpers/request"
 import { required } from "../helpers/required"
+import { decodeState } from "../helpers/state-cookie"
+import { stubGitHub } from "../helpers/stub-provider-network"
 
 const EMAIL_ADDRESS = "ada@example.com"
 
@@ -59,6 +61,15 @@ const RELAXED: Array<Case & { label: string }> = [
   { label: "no baseURL at http://127.0.0.1", origin: "http://127.0.0.1:3000" },
   { label: "no baseURL at http://[::1]", origin: "http://[::1]:3000" },
   {
+    label: "no baseURL at http://app.localhost",
+    origin: "http://app.localhost:3000"
+  },
+  {
+    label: "an http://app.localhost baseURL",
+    baseURL: "http://app.localhost:3000",
+    origin: "https://app.example.com"
+  },
+  {
     label: "no baseURL at http://localhost, named by the browser",
     origin: "http://localhost:3000",
     headers: { origin: "http://localhost:3000" }
@@ -79,6 +90,10 @@ const SECURE: Array<Case & { label: string }> = [
   {
     label: "no baseURL over http off localhost",
     origin: "http://app.example.com"
+  },
+  {
+    label: "no baseURL over http at a host ending in localhost",
+    origin: "http://applocalhost:3000"
   },
   {
     label: "an https baseURL behind a proxy to http://localhost",
@@ -170,4 +185,74 @@ describe("Secure and the __Host- prefix", () => {
       })
     ).toBeNull()
   })
+})
+
+describe("a provider flow without baseURL", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it.each([
+    { page: "https://app.example.com", prefix: "__Host-", secure: true },
+    { page: "http://localhost:3000", prefix: "", secure: false }
+  ])(
+    "keeps one cookie name from a $page start to the next token",
+    async ({ page, prefix, secure }) => {
+      const { auth } = await createTestServer({
+        providers: {
+          github: { clientId: "client-id", clientSecret: "client-secret" }
+        }
+      })
+      const server = "http://localhost:8787"
+      const started = await auth.handler(
+        request("POST", "/api/auth/sign-in/provider/github", {
+          origin: server,
+          headers: { origin: page }
+        })
+      )
+      const stateName = `${prefix}auth-ts.state`
+      const stateCookie = required(
+        readSetCookies(started).get(stateName),
+        "state cookie"
+      ).value
+
+      stubGitHub({
+        id: 1,
+        emails: [{ email: "ada@example.com", primary: true, verified: true }]
+      })
+      const callback = await auth.handler(
+        request(
+          "GET",
+          `/api/auth/callback/github?code=abc&state=${decodeState(stateCookie).state}`,
+          { origin: server, cookies: { [stateName]: stateCookie } }
+        )
+      )
+      const location = required(callback.headers.get("location"), "location")
+      expect(new URL(location, page).searchParams.get("error")).toBeNull()
+
+      const written = [...readSetCookies(callback)]
+      const [refreshName, refresh] = required(
+        written.find(
+          ([name, { value }]) =>
+            name.startsWith(`${prefix}auth-ts.refresh.`) && value
+        ),
+        "refresh cookie"
+      )
+      for (const [, { attributes }] of written) {
+        expect(attributes.includes("Secure")).toBe(secure)
+      }
+      expect(readSetCookies(callback).get(stateName)?.value).toBe("")
+
+      const token = await auth.handler(
+        request("POST", "/api/auth/token", {
+          origin: server,
+          headers: { origin: page },
+          cookies: { [refreshName]: refresh.value }
+        })
+      )
+      expect(
+        ((await token.json()) as { token?: string } | null)?.token
+      ).toBeTruthy()
+    }
+  )
 })
