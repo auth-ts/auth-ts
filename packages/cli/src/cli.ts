@@ -183,9 +183,10 @@ async function runKeygen(args: string[]) {
     process.platform !== "win32" &&
     (await stat(options.envPath)).mode & 0o077
   ) {
+    const quoted = `'${options.envPath.replaceAll("'", "'\\''")}'`
     console.error(
       say.warn(
-        `Other accounts can read ${options.envPath}. Run chmod 600 ${options.envPath}.`
+        `Other accounts have access to ${options.envPath}. Run chmod 600 ${quoted}.`
       )
     )
   }

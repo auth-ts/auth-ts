@@ -348,29 +348,29 @@ describe("auth-ts keygen", () => {
   })
 
   it.each([
-    [0o644, true],
-    [0o600, false]
-  ])("with an env file of mode %o, warns: %s", async (mode, warns) => {
-    const path = join(directory, "keys.fixture")
-    await writeFile(path, "EXISTING=1\n")
-    await chmod(path, mode)
-    const { stderr } = spawnSync(
-      "tsx",
-      [
-        "--tsconfig",
-        tsconfig,
-        entry,
-        "keygen",
-        "--yes",
-        "--env",
-        "keys.fixture"
-      ],
-      { cwd: directory, encoding: "utf8" }
-    )
+    [0o644, "keys.fixture", true],
+    [0o620, "keys.fixture", true],
+    [0o600, "keys.fixture", false],
+    [0o640, "my key's.fixture", true]
+  ])(
+    "with an env file of mode %o named %s, warns: %s",
+    async (mode, name, warns) => {
+      const path = join(directory, name)
+      await writeFile(path, "EXISTING=1\n")
+      await chmod(path, mode)
+      const { stderr } = spawnSync(
+        "tsx",
+        ["--tsconfig", tsconfig, entry, "keygen", "--yes", "--env", name],
+        { cwd: directory, encoding: "utf8" }
+      )
 
-    expect(/chmod 600 \S*keys\.fixture/.test(stderr)).toBe(warns)
-    expect((await stat(path)).mode & 0o777).toBe(mode)
-  })
+      const quoted = `/${name.replaceAll("'", "'\\''")}'.`
+      expect(stderr.includes("chmod 600 '") && stderr.includes(quoted)).toBe(
+        warns
+      )
+      expect((await stat(path)).mode & 0o777).toBe(mode)
+    }
+  )
 
   it("honours --out and --env", async () => {
     run(["keygen", "--yes", "--out", "static", "--env", "custom.fixture"])
