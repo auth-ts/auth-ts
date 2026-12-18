@@ -133,6 +133,9 @@ A function returns the response body, never its cookies. A flow's first step
 sets its token as a cookie, so called directly it returns no token. The next
 step then fails with `invalidCode`.
 
+`signInWithProvider` and `connectProvider` can't be called directly. Their
+state cookie must reach the browser, so start them through `auth.handler`.
+
 Send `X-Auth-Transport: bearer` on the first step. Its result then carries the
 token. Pass that to the next step:
 
