@@ -78,8 +78,7 @@ export function createFetchJson(
       if (locale) headers.set("accept-language", locale)
       if (method !== "GET") headers.set("content-type", "application/json")
       if (bearer) headers.set("authorization", `Bearer ${bearer}`)
-      const bearerOnly = config.sessionStorage || omitCookies
-      if (bearerOnly) headers.set(SESSION_TRANSPORT_HEADER, "bearer")
+      if (config.sessionStorage) headers.set(SESSION_TRANSPORT_HEADER, "bearer")
 
       try {
         return await fetch(
@@ -87,7 +86,8 @@ export function createFetchJson(
           {
             method,
             headers,
-            credentials: bearerOnly ? "omit" : "include",
+            credentials:
+              config.sessionStorage || omitCookies ? "omit" : "include",
             ...(body === undefined ? {} : { body: JSON.stringify(body) })
           }
         )
