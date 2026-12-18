@@ -41,7 +41,11 @@ returns `sessionToken` and `multiUser` alongside `token` and `user`. The SDK sav
 the session credential and returns the user and access JWT. If
 `sessionStorage` throws while saving it, the SDK reads storage again. When the
 credential was saved, the sign-in succeeds. Otherwise the SDK ends the new
-session on the server and rejects with the storage error. Browser responses
+session on the server, drops its cached JWT and rejects with the storage error.
+The next `getToken` checks the stored credential, since the sign-in may have
+ended the session it replaced. Once the credential is saved, cleanup of replaced
+sessions can't fail the sign-in: a failure is logged as a warning and retried at
+the next sign-in or sign-out. Browser responses
 keep the session credential in an HttpOnly cookie instead.
 
 The transport header grants no authority. A native exchange must prove possession
