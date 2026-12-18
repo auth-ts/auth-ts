@@ -258,7 +258,10 @@ const [command, ...rest] = process.argv.slice(2)
 
 switch (command) {
   case "keygen":
-    await runKeygen(rest)
+    await runKeygen(rest).catch((error) => {
+      console.error(error instanceof Error ? error.message : String(error))
+      process.exit(1)
+    })
     break
   case undefined:
   case "help":

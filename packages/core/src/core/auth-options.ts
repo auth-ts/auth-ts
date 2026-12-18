@@ -170,7 +170,7 @@ export type JwtClaims =
 /** Token signing. */
 export interface JwtOptions {
   /**
-   * PKCS#8 private key PEM. Construction throws without one.
+   * PKCS#8 private key PEM. A literal `\n` counts as a newline, so the one-line value `keygen` writes works with any env loader. Construction throws without one, or when it is not a PKCS#8 PEM.
    * @default process.env.JWT_PRIVATE_KEY
    */
   privateKey?: string

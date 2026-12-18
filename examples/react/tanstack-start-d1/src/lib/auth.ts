@@ -1,5 +1,5 @@
 import { waitUntil } from "cloudflare:workers"
-import { createAuth } from "@auth-ts/core"
+import { AuthConfigError, createAuth } from "@auth-ts/core"
 import { authDatabase } from "./auth-database"
 import { TRUSTED_ORIGINS } from "./trusted-origins"
 
@@ -11,6 +11,11 @@ export const auth = createAuth({
   jwt: { alg: "RS256" },
   email: {
     sendCode: ({ emailAddress, formattedCode, purpose }) => {
+      if (process.env.NODE_ENV !== "development") {
+        throw new AuthConfigError(
+          "No email sender is configured. Replace console.log in sendCode with one."
+        )
+      }
       const [subject, intro] =
         purpose === "emailChange"
           ? [
@@ -20,11 +25,9 @@ export const auth = createAuth({
           : purpose === "passwordReset"
             ? ["Reset your account password", "Your password reset code is"]
             : ["Sign in to your account", "Your sign-in code is"]
-      if (process.env.NODE_ENV === "development") {
-        console.log(
-          `To ${emailAddress}: ${subject}\n${intro}: ${formattedCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
-        )
-      }
+      console.log(
+        `To ${emailAddress}: ${subject}\n${intro}: ${formattedCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
+      )
     },
     sendEmailChangedNotification: ({ emailAddress }) => {
       if (process.env.NODE_ENV === "development") {

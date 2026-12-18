@@ -48,3 +48,23 @@ it.each([
     expect([await first, second]).toEqual(expected)
   }
 )
+
+it("allows a request that loses every write race while tokens remain", async () => {
+  const database = createMemoryDatabase()
+  const contended: MemoryDatabase = {
+    ...database,
+    update: async (input) =>
+      input.table === "rateLimits" ? [] : database.update(input)
+  }
+  const { internals } = await createTestInternals({
+    database: contended,
+    rateLimit: { storage: "database", sends: { capacity: 100, refill: "1h" } }
+  })
+  const warn = vi.spyOn(internals.log, "warn")
+
+  await checkRateLimit(internals, "sends", "send:ada@example.com")
+  await expect(
+    checkRateLimit(internals, "sends", "send:ada@example.com")
+  ).resolves.toBeUndefined()
+  expect(warn).toHaveBeenCalledWith("rate limit contended", { key: "send" })
+})

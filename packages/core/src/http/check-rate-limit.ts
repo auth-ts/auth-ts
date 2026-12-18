@@ -86,8 +86,9 @@ async function consumeRow(
     if (written) return { allowed: true, retryAfter: null }
   }
 
+  // Every lost race last read tokens
   internals.log.warn("rate limit contended", { key: key.split(":")[0] })
-  throw new AuthApiError("rateLimited", { retryAfter: 1 })
+  return { allowed: true, retryAfter: null }
 }
 
 /** Takes one token, or throws `rateLimited`. */

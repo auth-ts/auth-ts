@@ -48,11 +48,17 @@ export function requireKeyFitsAlgorithm(
   source: string
 ) {
   const der = base64ToBytes(privateKeyPem.replace(/-----[^-]+-----|\s/g, ""))
-  // PKCS#8: version 0, then the algorithm
-  const algorithmId = /^30(?:[0-7].|81..|82....|83......)02010030..(06.+)/.exec(
-    der ? toHex(der) : ""
-  )?.[1]
-  const kind = KEY_KINDS.find(([prefix]) => algorithmId?.startsWith(prefix))
+  // PKCS#8: version 0 or 1, then the algorithm
+  const algorithmId =
+    /^30(?:[0-7].|81..|82....|83......)02010[01]30..(06.+)/.exec(
+      der ? toHex(der) : ""
+    )?.[1]
+  if (!algorithmId) {
+    throw new AuthConfigError(
+      `${source} is not a PKCS#8 private key PEM. \`npx @auth-ts/cli keygen\` prints one.`
+    )
+  }
+  const kind = KEY_KINDS.find(([prefix]) => algorithmId.startsWith(prefix))
   if (kind && kind[1] !== FITTING_KEY[algorithm]) {
     throw new AuthConfigError(
       `${source} is ${kind[1]}, but jwt.alg is ${algorithm}, which needs ${FITTING_KEY[algorithm]}.`

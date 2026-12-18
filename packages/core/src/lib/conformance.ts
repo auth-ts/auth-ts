@@ -228,7 +228,9 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
             orderBy: { createdAt: direction }
           })
 
-        const ascending = times.map((date) => date.getTime()).sort()
+        const ascending = times
+          .map((date) => date.getTime())
+          .sort((a, b) => a - b)
 
         expect(
           ordered(await page("asc", 10), ascending),

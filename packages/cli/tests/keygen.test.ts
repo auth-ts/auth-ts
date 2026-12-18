@@ -509,6 +509,29 @@ describe("auth-ts keygen", () => {
     expect(await readdir(directory)).toEqual(["keys.fixture.lock"])
   })
 
+  it("prints only the message when it fails", async () => {
+    await writeFile(join(directory, "keys.fixture.lock"), "")
+
+    const failure = spawnSync(
+      "tsx",
+      [
+        "--tsconfig",
+        tsconfig,
+        entry,
+        "keygen",
+        "--yes",
+        "--env",
+        "keys.fixture"
+      ],
+      { cwd: directory, encoding: "utf8" }
+    )
+
+    expect(failure.status).toBe(1)
+    expect(failure.stderr).toMatch(
+      /^Another keygen is writing \S+keys\.fixture\. If none is running, delete \S+keys\.fixture\.lock\.\n$/
+    )
+  })
+
   it.skipIf(process.platform === "win32")(
     "locks the file a symlinked env path points to",
     async () => {
