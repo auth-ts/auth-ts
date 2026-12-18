@@ -136,11 +136,10 @@ none, and returns each one's result in order.
 
 With it, an account change and its cleanup land together. Changing an email
 address also stops the codes sent to the old one, and a password reset also
-signs out the old sessions. A provider sign-in converts the guest, or creates
-the user, and links the provider account together; a new user needs
-`generateId` for this, since the link needs its id. Without `transaction`,
-auth.ts runs the writes one by one, in an order where a failure part-way leaves
-nothing usable.
+signs out the old sessions. A provider sign-in that creates a user also links
+the provider account in the same call; this needs `generateId`, since the link
+needs the user's id. Without `transaction`, auth.ts runs the writes one by
+one, in an order where a failure part-way leaves nothing usable.
 
 Use your driver's atomic call:
 
