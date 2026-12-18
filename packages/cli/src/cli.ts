@@ -4,7 +4,12 @@ import { createInterface } from "node:readline/promises"
 import { parseArgs } from "node:util"
 import type { JwtAlgorithm } from "@auth-ts/core"
 import { keygen } from "./keygen"
-import { existingEnvNames, stageKeySet, writeEnvFile } from "./write"
+import {
+  envFileTarget,
+  existingEnvNames,
+  stageKeySet,
+  writeEnvFile
+} from "./write"
 
 const USAGE = `Usage: npx @auth-ts/cli <command>
 
@@ -172,7 +177,7 @@ async function runKeygen(args: string[]) {
     }
 
     // One writer, so key and set match.
-    const lock = `${options.envPath}.lock`
+    const lock = `${await envFileTarget(options.envPath)}.lock`
     await writeFile(lock, "", { flag: "wx" }).catch((error) => {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
       throw new Error(

@@ -42,6 +42,16 @@ export async function existingEnvNames(path: string, names: string[]) {
   return names.filter((name) => assigned.has(name))
 }
 
+export async function envFileTarget(path: string) {
+  return realpath(path).catch(async (error) => {
+    if ((await lstat(path).catch(() => undefined))?.isSymbolicLink()) {
+      throw new Error(`${path} links to a missing file. Create it first.`)
+    }
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return path
+    throw error
+  })
+}
+
 export async function writeEnvFile(
   path: string,
   values: Record<string, string>,
@@ -72,13 +82,7 @@ export async function writeEnvFile(
 
   if (written.length === 0) return written
 
-  const target = await realpath(path).catch(async (error) => {
-    if ((await lstat(path).catch(() => undefined))?.isSymbolicLink()) {
-      throw new Error(`${path} links to a missing file. Create it first.`)
-    }
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return path
-    throw error
-  })
+  const target = await envFileTarget(path)
   const mode = await stat(target).then(
     ({ mode }) => mode & 0o777,
     () => 0o600

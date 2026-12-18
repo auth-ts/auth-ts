@@ -509,6 +509,22 @@ describe("auth-ts keygen", () => {
     expect(await readdir(directory)).toEqual(["keys.fixture.lock"])
   })
 
+  it.skipIf(process.platform === "win32")(
+    "locks the file a symlinked env path points to",
+    async () => {
+      await writeFile(join(directory, "real.fixture"), "")
+      await symlink("real.fixture", join(directory, "keys.fixture"))
+      await writeFile(join(directory, "real.fixture.lock"), "")
+
+      expect(() => run(["keygen", "--yes"])).toThrow(
+        expect.objectContaining({
+          stderr: expect.stringContaining("Another keygen is writing")
+        })
+      )
+      expect(await readFile(join(directory, "real.fixture"), "utf8")).toBe("")
+    }
+  )
+
   it("releases the lock once it has written", async () => {
     run(["keygen", "--yes"])
 
