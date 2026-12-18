@@ -512,15 +512,13 @@ describe("auth-ts keygen", () => {
     expect(stdout).toMatch(/^JWT_PRIVATE_KEY=/)
   })
 
-  it("rejects an unknown algorithm, command, or flag without writing anything", async () => {
-    for (const args of [
-      ["keygen", "--alg", "HS256"],
-      ["keygen", "--alg", "Ed25519"],
-      ["keygen", "--bogus"],
-      ["rotate"]
-    ]) {
-      expect(() => run(args)).toThrow(/Usage:/)
-    }
+  it.each([
+    [["keygen", "--alg", "HS256"]],
+    [["keygen", "--alg", "Ed25519"]],
+    [["keygen", "--bogus"]],
+    [["rotate"]]
+  ])("rejects %j without writing anything", async (args) => {
+    expect(() => run(args)).toThrow(/Usage:/)
     await expect(readFile(join(directory, "jwks.json"))).rejects.toThrow()
   })
 
