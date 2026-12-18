@@ -30,7 +30,11 @@ function fakeServer(
   signIns: ReturnType<typeof account>[],
   known = [...signIns]
 ) {
-  const signOuts: Array<{ authorization: string | null; body: unknown }> = []
+  const signOuts: Array<{
+    authorization: string | null
+    body: unknown
+    credentials?: RequestCredentials
+  }> = []
   const answered: Array<() => void> = []
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     const path = new URL(String(url), origin).pathname
@@ -51,7 +55,8 @@ function fakeServer(
     if (path.endsWith("/sign-out")) {
       signOuts.push({
         authorization,
-        body: JSON.parse(String(init?.body ?? "{}"))
+        body: JSON.parse(String(init?.body ?? "{}")),
+        credentials: init?.credentials
       })
       return new Response(null, { status: 204 })
     }
@@ -119,12 +124,16 @@ it("a native sign-in answered after an account switch keeps the switch", async (
   expect(stored.active).toBe("user-1")
   expect(Object.keys(stored.accounts).sort()).toEqual(["user-1", "user-2"])
   expect(signOuts).toEqual([
-    { authorization: `Bearer ${late.token}`, body: { userId: "user-3" } }
+    {
+      authorization: `Bearer ${late.token}`,
+      body: { userId: "user-3" },
+      credentials: "omit"
+    }
   ])
   expect(await client.getToken()).toBe(first.token)
 })
 
-it("a browser sign-in answered after a sign-out signs its own user out", async () => {
+it("a browser sign-in answered after a sign-out signs out only its own session", async () => {
   const first = account("user-1")
   const late = account("user-2")
   const { signOuts, answered } = fakeServer([late], [first, late])
@@ -137,6 +146,7 @@ it("a browser sign-in answered after a sign-out signs its own user out", async (
   await expect(pending).rejects.toThrow(/superseded/)
   expect(signOuts.at(-1)).toEqual({
     authorization: `Bearer ${late.token}`,
-    body: { userId: "user-2" }
+    body: { userId: "user-2" },
+    credentials: "omit"
   })
 })

@@ -364,7 +364,8 @@ async function storeSignIn(
       method: "POST",
       path: "/sign-out",
       body: { userId: user.id },
-      bearer: result.token
+      bearer: result.token,
+      omitCookies: true
     })
     throw new Error("The sign-in was superseded by an account change.")
   }

@@ -13,6 +13,7 @@ export interface FetchJsonOptions {
   bearer?: string
   authenticated?: boolean
   headers?: Record<string, string>
+  omitCookies?: boolean
 }
 
 /** Sends a request and unwraps the response. */
@@ -61,7 +62,8 @@ export function createFetchJson(
     body,
     authenticated,
     bearer: providedBearer,
-    headers: extraHeaders
+    headers: extraHeaders,
+    omitCookies
   }: FetchJsonOptions) => {
     const generation = getGeneration()
     const send = async (bearer: string | undefined) => {
@@ -76,7 +78,8 @@ export function createFetchJson(
       if (locale) headers.set("accept-language", locale)
       if (method !== "GET") headers.set("content-type", "application/json")
       if (bearer) headers.set("authorization", `Bearer ${bearer}`)
-      if (config.sessionStorage) headers.set(SESSION_TRANSPORT_HEADER, "bearer")
+      const bearerOnly = config.sessionStorage || omitCookies
+      if (bearerOnly) headers.set(SESSION_TRANSPORT_HEADER, "bearer")
 
       try {
         return await fetch(
@@ -84,7 +87,7 @@ export function createFetchJson(
           {
             method,
             headers,
-            credentials: config.sessionStorage ? "omit" : "include",
+            credentials: bearerOnly ? "omit" : "include",
             ...(body === undefined ? {} : { body: JSON.stringify(body) })
           }
         )
