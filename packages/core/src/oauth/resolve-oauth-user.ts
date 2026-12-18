@@ -35,10 +35,11 @@ export async function resolveOAuthUser(
       await linkIdentity(internals, linked.id, provider, identity)
       return { user: linked, created: false }
     }
-    await internals.db.delete({
+    const [dropped] = await internals.db.delete({
       table: "identities",
       where: { id: { eq: existing.id }, userId: { eq: existing.userId } }
     })
+    if (!dropped) throw new AuthApiError("providerConflict")
   }
 
   if (!identity.emailAddress) {

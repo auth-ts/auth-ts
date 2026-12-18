@@ -298,6 +298,16 @@ async function verifyUpdate(
     },
     ...(atomic ? cleanup : [])
   ]).catch(async (error: unknown) => {
+    const holder = await selectOne(internals, "users", {
+      [spec.kind]: { eq: value }
+    }).catch((reread: unknown) => {
+      internals.log.error(`${name} restore failed`, {
+        errorName: errorName(reread)
+      })
+      throw error
+    })
+    // Committed, though its reply was lost
+    if (holder?.id === user.id) return [[holder]] as const
     await internals.db
       .update({
         table: "verifications",
@@ -309,7 +319,7 @@ async function verifyUpdate(
           errorName: errorName(restore)
         })
       })
-    await availableIdentifier(internals, spec, value)
+    if (holder) throw new AuthApiError(spec.taken)
     throw error
   })
   if (!updated) throw unauthenticated()
