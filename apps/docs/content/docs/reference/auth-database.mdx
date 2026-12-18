@@ -15,9 +15,9 @@ joins, no `OR` and no expressions. For working implementations, see
 
 1. **`where` is a set of conditions that must all match.** Every column takes
    `{ eq }`. `createdAt` and `updatedAt` also take `{ lt }` and `{ gt }`, with
-   exclusive bounds. Six columns also accept `{ eq: null }`, which MUST
-   match SQL `IS NULL` semantics: `users.primaryUserId`, and on
-   `verifications`: `emailAddress`, `phoneNumber`,
+   exclusive bounds. Eight columns also accept `{ eq: null }`, which MUST
+   match SQL `IS NULL` semantics: `users.name`, `users.image`,
+   `users.primaryUserId`, and on `verifications`: `emailAddress`, `phoneNumber`,
    `passkeyWebauthnCredentialId`, `passkeyCosePublicKey` and
    `passkeyWebauthnAuthenticatorId`. No other condition is `null`.
 

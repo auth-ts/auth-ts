@@ -19,7 +19,9 @@ description: A checklist for going to production.
 Set `ipAddressHeader` to the header your host puts the client IP in. The IP is
 used for the per-request rate limit and stored on each session. The limit
 counts an IPv6 client by its /64 network, since one client often holds a whole
-/64. The default is `cf-connecting-ip`, so Cloudflare needs no setting.
+/64. Everyone behind one NAT or on one /64 shares a bucket, so a busy shared
+network may need a [higher refill rate](/docs/concepts/rate-limiting#requests).
+The default is `cf-connecting-ip`, so Cloudflare needs no setting.
 
 | host | `ipAddressHeader` | source |
 | --- | --- | --- |
