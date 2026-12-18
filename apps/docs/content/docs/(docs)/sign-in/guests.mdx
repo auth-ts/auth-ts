@@ -43,6 +43,9 @@ When a guest signs in with a code or a provider, one of two things happens:
   instead. The guest row gets `primaryUserId` set to that account's id, and the
   guest's session and its cookie end.
 
+Either way, a provider's name and picture fill only an empty `name` or `image`
+on the account signed in to.
+
 In the second case, moving the guest's data is up to you. For example:
 
 ```sql

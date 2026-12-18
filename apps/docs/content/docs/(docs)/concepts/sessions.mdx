@@ -38,8 +38,9 @@ For a fixed limit regardless of activity, turn sliding off:
 createAuth({ session: { ttl: "12h", sliding: false } /* ... */ })
 ```
 
-An access token then never outlasts its session. One issued less than
-`jwt.ttl` before the session ends expires with the session.
+An access token issued less than `jwt.ttl` before the session ends then
+expires with the session, rounded up to the next whole second, since `exp`
+counts whole seconds.
 
 ## How a session signed in
 
