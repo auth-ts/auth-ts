@@ -67,7 +67,8 @@ async function setup({
 }
 
 const accountWrite = (write: AuthWrite) =>
-  ("insert" in write && write.insert.table === "users") ||
+  ("insert" in write &&
+    (write.insert.table === "users" || write.insert.table === "identities")) ||
   ("update" in write && write.update.table === "users")
 
 describe.each([
@@ -240,7 +241,7 @@ describe("a first provider sign-in", () => {
     ])
   })
 
-  it("converts a guest and links the identity in one transaction", async () => {
+  it("links the identity before converting a guest", async () => {
     const { auth, db, signIn } = await setup({
       transaction: true,
       generateId: false
@@ -257,8 +258,8 @@ describe("a first provider sign-in", () => {
     ).toBeNull()
 
     expect(writes).toEqual([
-      "transaction update users",
-      "transaction insert identities",
+      "insert identities",
+      "update users",
       "update users"
     ])
   })
@@ -273,8 +274,9 @@ describe("a first provider sign-in", () => {
     )
     const guest = required(db.users()[0], "guest")
     let changed = false
-    beforeWrite(db, async (write, inTransaction) => {
-      if (changed || !inTransaction || !accountWrite(write)) return
+    beforeWrite(db, async (write) => {
+      if (changed || !("update" in write) || !("type" in write.update.where))
+        return
       changed = true
       await db.update({
         table: "users",

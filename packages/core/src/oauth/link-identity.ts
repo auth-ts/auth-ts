@@ -87,8 +87,7 @@ export async function linkIdentity(
         identity,
         stored
       )
-      insertedRow("identities", await internals.db.insert(insert))
-      return
+      return insertedRow("identities", await internals.db.insert(insert))
     } catch (error) {
       existing = await selectOne(internals, "identities", where)
       if (!existing) throw error
@@ -104,10 +103,10 @@ export async function linkIdentity(
       ...(label && label !== existing.label ? { label } : {}),
       ...stored
     }
-    if (Object.keys(values).length === 0) return
+    if (Object.keys(values).length === 0) return existing
 
     const updatedAt = stampAfter(existing.updatedAt)
-    const updated = await internals.db.update({
+    const [updated] = await internals.db.update({
       table: "identities",
       where: {
         id: { eq: existing.id },
@@ -116,7 +115,7 @@ export async function linkIdentity(
       },
       values: { ...values, updatedAt }
     })
-    if (updated.length > 0) return
+    if (updated) return updated
 
     existing = await selectOne(internals, "identities", where)
   }

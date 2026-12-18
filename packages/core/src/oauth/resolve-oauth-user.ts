@@ -1,10 +1,13 @@
 import type { AuthUser } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
 import { AuthApiError, isAuthApiError } from "../http/auth-api-error"
+import { insertedRow, stampRow } from "../lib/insert-row"
 import { errorName } from "../lib/logger"
 import { unchangedSince } from "../lib/row-stamp"
 import { selectOne } from "../lib/select-one"
+import { writeAll } from "../lib/write-all"
 import { convertGuest } from "../session/convert-guest"
+import type { UserLink } from "../user/find-or-create-user"
 import { findOrCreateUser } from "../user/find-or-create-user"
 import { encryptTokens, identityInsert, linkIdentity } from "./link-identity"
 import type { ProviderIdentity } from "./providers/oauth-provider"
@@ -59,68 +62,60 @@ export async function resolveOAuthUser(
     ...(identity.image ? { image: identity.image } : {}),
     additionalFields
   }
-  const link = internals.db.transaction
-    ? async (userId: string) =>
-        identityInsert(
-          internals,
-          userId,
-          provider,
-          identity,
-          identity.tokens ? await encryptTokens(internals, identity.tokens) : {}
-        )
-    : undefined
-  const resolved = await (guest
-    ? convertGuest(internals, guest, input, link)
-    : findOrCreateUser(internals, input, link)
-  ).catch(async (error: unknown) => {
-    if (link && (await selectOne(internals, "identities", where))) {
-      throw new AuthApiError("providerConflict")
-    }
-    throw error
-  })
-  if (resolved.linked) return resolved
+  const link: UserLink = {
+    claim: (userId) => linkIdentity(internals, userId, provider, identity),
+    create: async (values) => {
+      const row = await stampRow(internals, "users", values)
+      if (internals.db.transaction && row.id !== undefined) {
+        try {
+          const [user] = await writeAll(internals, [
+            { insert: { table: "users", values: row } },
+            await identityInsert(
+              internals,
+              row.id,
+              provider,
+              identity,
+              identity.tokens
+                ? await encryptTokens(internals, identity.tokens)
+                : {}
+            )
+          ])
+          return user
+        } catch (error) {
+          const found = await selectOne(internals, "identities", where)
+          if (found && found.userId !== row.id) {
+            throw new AuthApiError("providerConflict")
+          }
+          throw error
+        }
+      }
 
-  try {
-    await linkIdentity(internals, resolved.user.id, provider, identity)
-  } catch (error) {
-    if (
-      resolved.created &&
-      isAuthApiError(error) &&
-      error.code === "providerConflict"
-    ) {
-      await undoAccount(internals, resolved.user, guest).catch(
-        (undo: unknown) => {
-          internals.log.error("oauth sign-in restore failed", {
-            errorName: errorName(undo)
+      const user = insertedRow(
+        "users",
+        await internals.db.insert({ table: "users", values: row })
+      )
+      try {
+        await link.claim(user.id)
+      } catch (error) {
+        if (isAuthApiError(error) && error.code === "providerConflict") {
+          await undoUser(internals, user).catch((undo: unknown) => {
+            internals.log.error("oauth sign-in restore failed", {
+              errorName: errorName(undo)
+            })
           })
         }
-      )
+        throw error
+      }
+      return user
     }
-    throw error
   }
 
-  return resolved
+  return guest
+    ? convertGuest(internals, guest, input, link)
+    : findOrCreateUser(internals, input, link)
 }
 
-async function undoAccount(
-  internals: AuthInternals,
-  user: AuthUser,
-  guest: AuthUser | undefined
-) {
-  const unchanged = {
-    id: { eq: user.id },
-    updatedAt: unchangedSince(user.updatedAt)
-  }
-  if (user.id === guest?.id) {
-    const { id, createdAt, ...values } = guest
-    await internals.db.update({
-      table: "users",
-      where: { ...unchanged, type: { eq: "user" } },
-      values
-    })
-    return
-  }
-
+async function undoUser(internals: AuthInternals, user: AuthUser) {
   const owned = { userId: { eq: user.id } }
   // A racing sign-in may already use it
   const gained = await Promise.all([
@@ -132,5 +127,8 @@ async function undoAccount(
   ])
   if (gained.some(Boolean)) return
 
-  await internals.db.delete({ table: "users", where: unchanged })
+  await internals.db.delete({
+    table: "users",
+    where: { id: { eq: user.id }, updatedAt: unchangedSince(user.updatedAt) }
+  })
 }

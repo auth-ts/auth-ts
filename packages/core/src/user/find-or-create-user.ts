@@ -1,11 +1,9 @@
-import type { AuthUser } from "../core/auth-database"
+import type { AuthIdentity, AuthUser } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
 import { AuthApiError } from "../http/auth-api-error"
 import type { AdditionalFieldValues } from "../http/validate-additional-fields"
-import { insertedRow, stampRow } from "../lib/insert-row"
+import { insertRow } from "../lib/insert-row"
 import { selectOne } from "../lib/select-one"
-import { writeAll } from "../lib/write-all"
-import type { identityInsert } from "../oauth/link-identity"
 
 /** Which identifier a sign-in proved, and its normalized value. */
 export interface UserIdentifier {
@@ -22,12 +20,22 @@ export interface FindOrCreateUserInput {
   additionalFields?: AdditionalFieldValues
 }
 
+/** Links a provider account to the user a sign-in resolves. */
+export interface UserLink {
+  /** Links the user; runs before any change to it. */
+  claim: (userId: string) => Promise<AuthIdentity>
+  /** Inserts the user and links it. */
+  create: (
+    values: Parameters<typeof insertRow<"users">>[2]
+  ) => Promise<AuthUser>
+}
+
 /** Finds or creates; `type` and fields insert-only. */
 export async function findOrCreateUser(
   internals: AuthInternals,
   input: FindOrCreateUserInput,
-  link?: (userId: string) => ReturnType<typeof identityInsert>
-): Promise<{ user: AuthUser; created: boolean; linked?: boolean }> {
+  link?: UserLink
+): Promise<{ user: AuthUser; created: boolean }> {
   const { identifier, name, image, additionalFields } = input
 
   const find = () =>
@@ -37,6 +45,7 @@ export async function findOrCreateUser(
 
   const existing = await find()
   if (existing) {
+    await link?.claim(existing.id)
     return {
       user: await fillProfile(internals, existing, input),
       created: false
@@ -44,7 +53,7 @@ export async function findOrCreateUser(
   }
 
   try {
-    const values = await stampRow(internals, "users", {
+    const values = {
       emailAddress: null,
       phoneNumber: null,
       name: null,
@@ -54,26 +63,19 @@ export async function findOrCreateUser(
       [identifier.kind]: identifier.value,
       ...(name === undefined ? {} : { name }),
       ...(image === undefined ? {} : { image }),
-      type: "user"
-    })
-    if (link && values.id !== undefined) {
-      const [user] = await writeAll(internals, [
-        { insert: { table: "users", values } },
-        await link(values.id)
-      ])
-      return { user, created: true, linked: true }
+      type: "user" as const
     }
 
     return {
-      user: insertedRow(
-        "users",
-        await internals.db.insert({ table: "users", values })
-      ),
+      user: await (link
+        ? link.create(values)
+        : insertRow(internals, "users", values)),
       created: true
     }
   } catch (error) {
     const raced = await find()
     if (!raced) throw error
+    await link?.claim(raced.id)
     return {
       user: await fillProfile(internals, raced, { name, image }),
       created: false
