@@ -1,10 +1,10 @@
-import { stat } from "node:fs/promises"
+import { rename, rm, stat } from "node:fs/promises"
 import { resolve } from "node:path"
 import { createInterface } from "node:readline/promises"
 import { parseArgs } from "node:util"
 import type { JwtAlgorithm } from "@auth-ts/core"
 import { keygen } from "./keygen"
-import { existingEnvNames, writeEnvFile, writeKeySet } from "./write"
+import { existingEnvNames, stageKeySet, writeEnvFile } from "./write"
 
 const USAGE = `Usage: npx @auth-ts/cli <command>
 
@@ -155,39 +155,61 @@ async function runKeygen(args: string[]) {
       `Write ${say.path(options.envPath)} and ${say.path(`${options.directory}/jwks.json`)}?`
     ))
 
-  // Replacing a live key always asks.
-  const kept: string[] = []
+  const jwksPath = resolve(options.directory, "jwks.json")
+  let written = Object.keys(values)
   if (write) {
-    for (const name of await existingEnvNames(
-      options.envPath,
-      Object.keys(values)
-    )) {
+    // Replacing a live key always asks.
+    const approved: string[] = []
+    const kept: string[] = []
+    for (const name of await existingEnvNames(options.envPath, written)) {
       if (
         await confirm(
           `${name} is already set in ${options.envPath}. Overwrite it?`
         )
       )
-        continue
-      kept.push(name)
-      console.error(say.warn(`Left ${name} as it was.`))
+        approved.push(name)
+      else kept.push(name)
+    }
+
+    const staged = kept.includes("JWT_PRIVATE_KEY")
+      ? undefined
+      : await stageKeySet(options.directory, jwks)
+    try {
+      written = await writeEnvFile(
+        options.envPath,
+        Object.fromEntries(
+          Object.entries(values).filter(([name]) => !kept.includes(name))
+        ),
+        approved
+      )
+    } catch (error) {
+      if (staged) await rm(staged, { force: true })
+      throw error
+    }
+    if (staged && written.includes("JWT_PRIVATE_KEY")) {
+      await rename(staged, jwksPath)
+    } else if (staged) {
+      await rm(staged, { force: true })
     }
   }
 
-  const written = Object.fromEntries(
-    Object.entries(values).filter(([name]) => !kept.includes(name))
-  )
-  const keptKey = kept.includes("JWT_PRIVATE_KEY")
-  for (const [name, value] of Object.entries(written)) {
+  for (const [name, value] of Object.entries(values)) {
+    if (!written.includes(name)) continue
     console.log(`${out.name(name)}${out.punctuation("=")}${out.value(value)}\n`)
   }
-  if (!keptKey) {
+  const wroteKey = written.includes("JWT_PRIVATE_KEY")
+  if (wroteKey) {
     console.log(
       `${out.name("jwks.json")}\n${highlightJson(JSON.stringify(jwks, null, 2), out)}`
     )
   }
   if (!write) return
 
-  await writeEnvFile(options.envPath, written, Object.keys(written))
+  for (const name of Object.keys(values)) {
+    if (!written.includes(name)) {
+      console.error(say.warn(`Left ${name} as it was.`))
+    }
+  }
   if (
     process.platform !== "win32" &&
     (await stat(options.envPath)).mode & 0o077
@@ -201,16 +223,14 @@ async function runKeygen(args: string[]) {
   }
 
   // The kept key needs its own jwks.json.
-  if (keptKey) {
+  if (!wroteKey) {
     console.error(
       say.warn(
-        `Left ${options.directory}/jwks.json alone: it belongs to the key already in ${options.envPath}.`
+        `Left ${jwksPath} alone: it belongs to the key already in ${options.envPath}.`
       )
     )
     return
   }
-
-  const jwksPath = await writeKeySet(options.directory, jwks)
 
   console.error(
     `${say.ok("Wrote")} ${say.path(options.envPath)} ${say.ok("and")} ${say.path(jwksPath)}`

@@ -14,9 +14,9 @@ async function readExistingFile(path: string) {
   }
 }
 
-export async function writeKeySet(directory: string, jwks: Jwks) {
+export async function stageKeySet(directory: string, jwks: Jwks) {
   await mkdir(directory, { recursive: true })
-  const path = resolve(directory, "jwks.json")
+  const path = resolve(directory, `jwks.json.${process.pid}.tmp`)
   await writeFile(path, `${JSON.stringify(jwks, null, 2)}\n`)
 
   return path
@@ -38,6 +38,7 @@ export async function writeEnvFile(
   replace: string[] = []
 ) {
   let contents = await readExistingFile(path)
+  const written: string[] = []
 
   for (const [name, value] of Object.entries(values)) {
     const matches = [...contents.matchAll(ENV_ASSIGNMENT)].filter(
@@ -45,21 +46,20 @@ export async function writeEnvFile(
     )
 
     if (matches.length > 0) {
-      if (replace.includes(name)) {
-        for (const match of matches.reverse()) {
-          contents =
-            contents.slice(0, match.index) +
-            `${match[1]}${value}` +
-            contents.slice(match.index + match[0].length)
-        }
+      if (!replace.includes(name)) continue
+      for (const match of matches.reverse()) {
+        contents =
+          contents.slice(0, match.index) +
+          `${match[1]}${value}` +
+          contents.slice(match.index + match[0].length)
       }
-      continue
+    } else {
+      const separator = contents && !contents.endsWith("\n") ? "\n" : ""
+      contents = `${contents}${separator}${name}=${value}\n`
     }
-
-    const separator = contents && !contents.endsWith("\n") ? "\n" : ""
-    contents = `${contents}${separator}${name}=${value}\n`
+    written.push(name)
   }
 
   await writeFile(path, contents, { mode: 0o600 })
-  return path
+  return written
 }

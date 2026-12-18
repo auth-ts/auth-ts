@@ -9,13 +9,17 @@ npx @auth-ts/cli keygen
 `keygen` generates a signing key, the public key set that verifies tokens
 signed with it, and `AUTH_SECRET`. It asks whether to append `JWT_PRIVATE_KEY`
 and `AUTH_SECRET` to `.env` and write the key set to `public/jwks.json`, then
-prints what it writes, or all three when it writes nothing. Nothing is written
+prints what it wrote once the writes succeed, or all three when it writes
+nothing. Nothing is written
 unless you say yes or pass `--yes`, and a variable the env file already sets is
 never overwritten without being asked about first.
 
 Existing assignments are recognized with indentation, `export`, or spaces
 around `=`. Keeping a key also keeps its existing `jwks.json`. Approved
 replacement updates every assignment of that variable, including duplicates.
+The key set is written to a temporary file first and moved into place only
+after the env file holds its key. If that move fails, the key set stays beside
+`jwks.json` under a `.tmp` name; rename it to `jwks.json`.
 
 `--out` moves the key set, `--env` moves the variables, and `--alg RS256` or
 `--alg EdDSA` switches from the default ES256. `--yes` skips the save question;

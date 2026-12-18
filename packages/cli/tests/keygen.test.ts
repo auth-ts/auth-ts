@@ -1,8 +1,9 @@
-import { execFileSync, spawnSync } from "node:child_process"
+import { execFileSync, spawn, spawnSync } from "node:child_process"
 import {
   chmod,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rm,
   stat,
@@ -168,10 +169,20 @@ describe("env assignments", () => {
   it("creates a missing file", async () => {
     const path = join(directory, "missing.fixture")
     expect(await existingEnvNames(path, ["JWT_PRIVATE_KEY"])).toEqual([])
-    expect(await writeEnvFile(path, { JWT_PRIVATE_KEY: '"replacement"' })).toBe(
-      path
-    )
+    expect(
+      await writeEnvFile(path, { JWT_PRIVATE_KEY: '"replacement"' })
+    ).toEqual(["JWT_PRIVATE_KEY"])
     expect(await readFile(path, "utf8")).toBe('JWT_PRIVATE_KEY="replacement"\n')
+  })
+
+  it("returns only the names it wrote", async () => {
+    const path = join(directory, "keys.fixture")
+    await writeFile(path, "A=old\nB=old\n")
+
+    expect(
+      await writeEnvFile(path, { A: "new", B: "new", C: "new" }, ["A"])
+    ).toEqual(["A", "C"])
+    expect(await readFile(path, "utf8")).toBe("A=new\nB=old\nC=new\n")
   })
 
   it.skipIf(process.platform === "win32")(
@@ -313,6 +324,166 @@ describe("auth-ts keygen", () => {
       stdio: ["ignore", "pipe", "pipe"]
     })
   }
+
+  function converse(
+    args: string[],
+    steps: { prompt: string; edit?: () => Promise<void>; answer: string }[]
+  ) {
+    const child = spawn(
+      "tsx",
+      ["--tsconfig", tsconfig, entry, ...args, "--env", "keys.fixture"],
+      {
+        cwd: directory,
+        env: {
+          ...process.env,
+          NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=data:text/javascript,process.stdin.isTTY=true`
+        }
+      }
+    )
+    let stdout = ""
+    let stderr = ""
+    let asked = 0
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk
+    })
+    child.stderr.on("data", async (chunk) => {
+      stderr += chunk
+      const step = steps[asked]
+      if (!step || stderr.split(step.prompt).length - 1 <= asked) return
+      asked++
+      await step.edit?.()
+      child.stdin.write(`${step.answer}\n`)
+    })
+    return new Promise<{ stdout: string; stderr: string; code: number | null }>(
+      (done) => child.on("close", (code) => done({ stdout, stderr, code }))
+    )
+  }
+
+  it("leaves a secret added while asking about the key", async () => {
+    const path = join(directory, "keys.fixture")
+    await writeFile(path, 'JWT_PRIVATE_KEY="original"\n')
+
+    const { stdout, code } = await converse(
+      ["keygen"],
+      [
+        { prompt: "?", answer: "y" },
+        {
+          prompt: "?",
+          edit: () => writeFile(path, "AUTH_SECRET=other\n", { flag: "a" }),
+          answer: "y"
+        }
+      ]
+    )
+
+    expect(code).toBe(0)
+    const env = parseEnv(await readFile(path, "utf8"))
+    expect(env.AUTH_SECRET).toBe("other")
+    expect(stdout).not.toContain("AUTH_SECRET")
+    const printed = (
+      stdout.match(/^JWT_PRIVATE_KEY="(.+)"$/m)?.[1] ?? ""
+    ).replace(/\\n/g, "\n")
+    expect(env.JWT_PRIVATE_KEY).toBe(printed)
+    const token = await serverFor(printed).signToken({ userId: "user-1" })
+    const published = JSON.parse(
+      await readFile(join(directory, "public/jwks.json"), "utf8")
+    ) as Jwks
+    await expect(
+      jwtVerify(token, createLocalJWKSet(published))
+    ).resolves.toBeDefined()
+  })
+
+  it("leaves a key added while asking about the secret, and its key set", async () => {
+    const path = join(directory, "keys.fixture")
+    await writeFile(path, "AUTH_SECRET=original\n")
+
+    const { stdout, code } = await converse(
+      ["keygen"],
+      [
+        { prompt: "?", answer: "y" },
+        {
+          prompt: "?",
+          edit: () =>
+            writeFile(path, 'JWT_PRIVATE_KEY="other"\n', { flag: "a" }),
+          answer: "n"
+        }
+      ]
+    )
+
+    expect(code).toBe(0)
+    expect(await readFile(path, "utf8")).toBe(
+      'AUTH_SECRET=original\nJWT_PRIVATE_KEY="other"\n'
+    )
+    expect(stdout).toBe("")
+    expect(await readdir(join(directory, "public"))).toEqual([])
+  })
+
+  it("prints and saves nothing when the env file cannot be written", async () => {
+    const failure = spawnSync(
+      "tsx",
+      [
+        "--tsconfig",
+        tsconfig,
+        entry,
+        "keygen",
+        "--yes",
+        "--env",
+        "missing/keys.fixture"
+      ],
+      { cwd: directory, encoding: "utf8" }
+    )
+
+    expect(failure.status).not.toBe(0)
+    expect(failure.stderr).toContain("ENOENT")
+    expect(failure.stdout).toBe("")
+    expect(await readdir(join(directory, "public"))).toEqual([])
+  })
+
+  it("prints and saves nothing when the key set cannot be written, so a retry writes both", async () => {
+    await writeFile(join(directory, "blocked"), "")
+
+    expect(() => run(["keygen", "--yes", "--out", "blocked/public"])).toThrow(
+      expect.objectContaining({ stdout: "" })
+    )
+    await expect(
+      readFile(join(directory, "keys.fixture"))
+    ).rejects.toMatchObject({ code: "ENOENT" })
+
+    const stdout = run(["keygen", "--yes"])
+    const printed = (
+      stdout.match(/^JWT_PRIVATE_KEY="(.+)"$/m)?.[1] ?? ""
+    ).replace(/\\n/g, "\n")
+    const token = await serverFor(printed).signToken({ userId: "user-1" })
+    const published = JSON.parse(
+      await readFile(join(directory, "public/jwks.json"), "utf8")
+    ) as Jwks
+    await expect(
+      jwtVerify(token, createLocalJWKSet(published))
+    ).resolves.toBeDefined()
+  })
+
+  it("keeps the staged key set beside jwks.json when it cannot replace it", async () => {
+    await mkdir(join(directory, "public/jwks.json"), { recursive: true })
+
+    expect(() => run(["keygen", "--yes"])).toThrow(
+      expect.objectContaining({ stdout: "" })
+    )
+
+    const privateKeyPem = (
+      parseEnv(await readFile(join(directory, "keys.fixture"), "utf8"))
+        .JWT_PRIVATE_KEY ?? ""
+    ).replace(/\\n/g, "\n")
+    const staged = (await readdir(join(directory, "public"))).filter(
+      (name) => name !== "jwks.json"
+    )
+    expect(staged).toHaveLength(1)
+    const token = await serverFor(privateKeyPem).signToken({ userId: "user-1" })
+    const published = JSON.parse(
+      await readFile(join(directory, "public", staged[0] ?? ""), "utf8")
+    ) as Jwks
+    await expect(
+      jwtVerify(token, createLocalJWKSet(published))
+    ).resolves.toBeDefined()
+  })
 
   it("prints all three and writes nothing without an answer", async () => {
     const stdout = run(["keygen"])
