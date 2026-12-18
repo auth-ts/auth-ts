@@ -46,8 +46,12 @@ function decodeSegment(segment: string) {
   }
 }
 
-/** Up to `MAX_SESSIONS` agreeing cookies, hinted user's first. */
-export function readRefreshCookies(internals: AuthInternals, headers: Headers) {
+/** Up to `limit` agreeing cookies, hinted user's first. */
+export function readRefreshCookies(
+  internals: AuthInternals,
+  headers: Headers,
+  limit = MAX_SESSIONS
+) {
   const cookies = new Map<string, RefreshCookie>()
 
   // A plain name beside `__Host-` is planted
@@ -75,7 +79,7 @@ export function readRefreshCookies(internals: AuthInternals, headers: Headers) {
       (first, second) =>
         Number(second.userId === hinted) - Number(first.userId === hinted)
     )
-    .slice(0, MAX_SESSIONS)
+    .slice(0, limit)
 }
 
 function cookieMaxAge({ session }: AuthConfig) {
@@ -150,7 +154,10 @@ export function clearedRefreshCookies(
   internals: AuthInternals,
   { headers, userIds }: { headers?: Headers; userIds?: readonly string[] }
 ) {
-  const presented = headers ? readRefreshCookies(internals, headers) : []
+  // Clearing reads no store, so no cap
+  const presented = headers
+    ? readRefreshCookies(internals, headers, Number.POSITIVE_INFINITY)
+    : []
   const retiring = presented.filter(
     ({ userId }) => !userIds || userIds.includes(userId)
   )
