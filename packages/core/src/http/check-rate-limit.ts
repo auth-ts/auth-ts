@@ -52,8 +52,10 @@ async function consumeRow(
       return { allowed: true, retryAfter: null }
     }
 
+    // A newer request may have stamped it
     const tokenRefillCount = Math.floor(
-      (now.getTime() - node.lastRefilledAt.getTime()) / refillInterval
+      Math.max(0, now.getTime() - node.lastRefilledAt.getTime()) /
+        refillInterval
     )
     const tokenCount = Math.min(
       node.tokenCount + tokenRefillCount,

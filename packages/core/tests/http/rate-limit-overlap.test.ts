@@ -1,0 +1,50 @@
+import { afterEach, expect, it, vi } from "vitest"
+import { checkRateLimit } from "../../src/http/check-rate-limit"
+import type { MemoryDatabase } from "../../src/lib/memory-database"
+import { createMemoryDatabase } from "../../src/lib/memory-database"
+import { createTestInternals } from "../helpers/create-test-internals"
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+it.each([
+  [2, [true, true]],
+  [1, [3601, true]]
+])(
+  "counts a read that a newer request overtook (capacity %i)",
+  async (capacity, expected) => {
+    vi.useFakeTimers({ now: new Date("2026-01-01T12:00:00.000Z") })
+    const database = createMemoryDatabase()
+    let release = () => {}
+    let held = false
+    const delayed: MemoryDatabase = {
+      ...database,
+      select: async (input) => {
+        if (input.table === "rateLimits" && !held) {
+          held = true
+          await new Promise<void>((resolve) => {
+            release = resolve
+          })
+        }
+        return database.select(input)
+      }
+    }
+    const { internals } = await createTestInternals({
+      database: delayed,
+      rateLimit: { storage: "database", sends: { capacity, refill: "1h" } }
+    })
+    const consume = () =>
+      checkRateLimit(internals, "sends", "send:ada@example.com").then(
+        () => true,
+        (error: { retryAfter?: number }) => error.retryAfter ?? false
+      )
+
+    const first = consume()
+    await vi.advanceTimersByTimeAsync(5)
+    const second = await consume()
+    release()
+
+    expect([await first, second]).toEqual(expected)
+  }
+)
