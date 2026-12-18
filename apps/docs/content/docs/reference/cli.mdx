@@ -25,7 +25,7 @@ Yes appends `JWT_PRIVATE_KEY` and `AUTH_SECRET` to `.env` and writes
 whenever stdin is a terminal, so `keygen > keys.txt` still asks. When stdin
 isn't a terminal, as in CI, it isn't asked and nothing is written without
 `--yes`. Only the values go to stdout: all three when nothing is written,
-otherwise only the ones written.
+otherwise only the ones written, once every write has succeeded.
 
 `AUTH_SECRET` is 32 random bytes. It encrypts the provider tokens
 [connected accounts](/docs/guides/connected-accounts) store, and is required
@@ -38,8 +38,14 @@ keeps is not printed, and keeping the key leaves out the new key set too. A new 
 can't decrypt tokens stored under the old one. This protection recognizes indentation,
 `export`, spaces around `=`, and quoted multiline values. Approved replacement
 updates every assignment of the variable, including duplicates, while preserving
-its indentation, `export` prefix and spacing around `=`. An unreadable env file
+its indentation, `export` prefix and spacing around `=`. A variable added to the
+env file after the question is left alone. An unreadable env file
 stops the command before either file is written.
+
+The new key set is written beside `jwks.json` under a `.tmp` name first, then
+the env file, then the key set is moved into place. If a write fails, the old
+key and its `jwks.json` stay together. If only the move fails, the new key is
+saved and its key set stays under the `.tmp` name: rename it to `jwks.json`.
 
 A new `.env` is created readable only by you. An existing one keeps its
 permissions; if other accounts have any access to it, `keygen` warns and prints the
