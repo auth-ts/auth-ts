@@ -58,9 +58,9 @@ base64url text.
 
 Ids can be any string. The defaults above fill them; set
 [`generateId`](/docs/reference/create-auth) to mint your own. A session id
-must be at most 256 characters, so a native app can send each stored
-credential in one header. A longer one throws `AuthConfigError` at sign-in,
-before the session is written.
+must be at most 128 characters, whether `generateId` or your database makes
+it, so a native app can send several stored credentials in one header. A
+longer one throws `AuthConfigError` at sign-in, and the session is deleted.
 
 auth.ts deletes a user's sessions, flows, passkeys and identities itself, so
 it works without foreign keys. The `on delete cascade` above covers rows you delete

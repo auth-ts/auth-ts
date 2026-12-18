@@ -60,12 +60,13 @@ answers with another user still signed in to this browser.
 Native clients store one opaque session credential per account in secure storage.
 The server's `multiUser` setting controls whether accounts are retained.
 `listUsers` sends the stored credentials in an `X-Auth-Sessions` header,
-each percent-encoded and comma-separated, with the active access token, in
+comma-separated as issued, with the active access token, in
 place of the refresh cookies a browser sends. The server checks them the way it
 checks those cookies, so listing doesn't count as use, and the SDK removes the
 credentials of accounts no answer lists. One header takes at most 50
 credentials and 8192 characters, so the SDK splits more across several
 requests. When the active account's session has ended, listing moves to
-another stored account, as a token refresh does. `switchUser` exchanges the selected credential before committing
+another stored account once, as a token refresh does, and repeats every request
+with that account's token. `switchUser` exchanges the selected credential before committing
 the switch. `signOut` revokes each targeted session before removing it from
 storage. See [Native apps](/docs/guides/native-apps).

@@ -7,7 +7,8 @@ description: Persistent sessions, short-lived JWTs, and where authorization happ
 
 **The refresh token is the session.** Browsers keep it in an `HttpOnly`, `Secure`,
 `SameSite=Lax` cookie. Native apps keep it in protected device storage. It's the session's row id and 32
-random bytes, joined as `id.secret`. Your database stores only a SHA-256 of the
+random bytes, joined as `id.secret`, with the id percent-encoded so the
+credential fits in a header or cookie. Your database stores only a SHA-256 of the
 secret, so a leaked table can't be replayed.
 
 **The access token is a JWT** your database verifies. The client keeps it in a

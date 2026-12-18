@@ -62,7 +62,8 @@ Create the tables from the same schema you deploy, such as
 ## Testing code that uses auth
 
 For code above the database, use the in-memory store. It enforces the same
-unique constraints and refuses an `id` already in use:
+unique constraints and refuses an `id` already in use. A write that breaks
+either changes no row:
 
 ```ts
 import { createMemoryDatabase } from "@auth-ts/core/testing"
