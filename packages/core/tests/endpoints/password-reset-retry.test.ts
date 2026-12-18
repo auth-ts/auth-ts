@@ -1,10 +1,16 @@
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { AuthTable, AuthWrite } from "../../src/core/auth-database"
+import type { MemoryDatabase } from "../../src/lib/memory-database"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
 import { generateTestKeys } from "../helpers/generate-test-keys"
 import { request } from "../helpers/request"
 import { required } from "../helpers/required"
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 const EMAIL = "ada@example.com"
 const PASSWORD = "correct horse battery"
@@ -37,63 +43,108 @@ const storedHash = (server: TestServer) =>
     "password row"
   ).passwordHash
 
+const resets = (server: TestServer) =>
+  server.db
+    .rows("verifications")
+    .filter((row) => row.verifyingAction === "password_reset")
+
+function failOnce(
+  db: MemoryDatabase,
+  method: "update" | "insert",
+  table: AuthTable
+) {
+  const write = db[method].bind(db) as (input: unknown) => Promise<unknown>
+  let failed = false
+  vi.spyOn(db, method as "update").mockImplementation((async (input: {
+    table: AuthTable
+  }) => {
+    if (!failed && input.table === table) {
+      failed = true
+      throw new Error("connection reset")
+    }
+    return write(input)
+  }) as never)
+}
+
+const writesPassword = (writes: readonly AuthWrite[]) =>
+  writes.some((write) =>
+    Object.values(write).some(({ table }) => table === "identities")
+  )
+
+async function verifiedReset(transaction: boolean) {
+  const { privateKeyPem } = await generateTestKeys("ES256")
+  const claims = { failing: false }
+  const database = createMemoryDatabase({ transaction })
+  const commit = database.transaction?.bind(database)
+  const passwordWrite = { failing: false }
+  if (commit) {
+    database.transaction = async (writes) => {
+      if (passwordWrite.failing && writesPassword(writes)) {
+        passwordWrite.failing = false
+        throw new Error("connection reset")
+      }
+      return commit(writes)
+    }
+  }
+  const server = await createTestServer({
+    database,
+    password: { verifyPasswordStrength: () => true },
+    rateLimit: { passwords: { capacity: 100, refill: "1m" } },
+    jwt: {
+      privateKey: privateKeyPem,
+      claims: async () => {
+        if (claims.failing) {
+          claims.failing = false
+          throw new Error("claims unavailable")
+        }
+        return {}
+      }
+    }
+  })
+  await post(server, "/sign-in/send-code", { emailAddress: EMAIL }, {})
+  await post(server, "/sign-in/code", { code: lastCode(server) }, {})
+  expect(
+    (await post(server, "/sign-in/set-password", { password: PASSWORD }, {}))
+      .status
+  ).toBe(200)
+  expect((await signIn(server, PASSWORD)).status).toBe(200)
+  expect(server.db.sessions()).toHaveLength(2)
+  const started = await post(server, "/reset-password/start", {
+    emailAddress: EMAIL
+  })
+  const { passwordResetSessionToken } = (await started.json()) as {
+    passwordResetSessionToken: string
+  }
+  expect(
+    (
+      await post(server, "/reset-password/verify", {
+        code: lastCode(server),
+        passwordResetSessionToken
+      })
+    ).status
+  ).toBe(204)
+  const set = (newPassword: string) =>
+    post(server, "/reset-password/set-new-password", {
+      newPassword,
+      passwordResetSessionToken
+    })
+
+  const failPasswordWrite = () => {
+    if (commit) passwordWrite.failing = true
+    else failOnce(server.db, "update", "identities")
+  }
+
+  return { server, claims, set, failPasswordWrite }
+}
+
 describe.each([true, false])(
   "a reset whose sign-in fails after the password is set (transaction: %s)",
   (transaction) => {
     it("finishes on a retry with the same password", async () => {
-      const { privateKeyPem } = await generateTestKeys("ES256")
-      let failing = false
-      const server = await createTestServer({
-        database: createMemoryDatabase({ transaction }),
-        password: { verifyPasswordStrength: () => true },
-        rateLimit: { passwords: { capacity: 100, refill: "1m" } },
-        jwt: {
-          privateKey: privateKeyPem,
-          claims: async () => {
-            if (failing) {
-              failing = false
-              throw new Error("claims unavailable")
-            }
-            return {}
-          }
-        }
-      })
-      await post(server, "/sign-in/send-code", { emailAddress: EMAIL }, {})
-      await post(server, "/sign-in/code", { code: lastCode(server) }, {})
-      expect(
-        (
-          await post(
-            server,
-            "/sign-in/set-password",
-            { password: PASSWORD },
-            {}
-          )
-        ).status
-      ).toBe(200)
-      expect((await signIn(server, PASSWORD)).status).toBe(200)
-      expect(server.db.sessions()).toHaveLength(2)
-      const started = await post(server, "/reset-password/start", {
-        emailAddress: EMAIL
-      })
-      const { passwordResetSessionToken } = (await started.json()) as {
-        passwordResetSessionToken: string
-      }
-      expect(
-        (
-          await post(server, "/reset-password/verify", {
-            code: lastCode(server),
-            passwordResetSessionToken
-          })
-        ).status
-      ).toBe(204)
-      const set = (newPassword: string) =>
-        post(server, "/reset-password/set-new-password", {
-          newPassword,
-          passwordResetSessionToken
-        })
+      const { server, claims, set } = await verifiedReset(transaction)
       const replaced = storedHash(server)
 
-      failing = true
+      claims.failing = true
       expect((await set(NEW_PASSWORD)).status).toBe(500)
 
       const written = storedHash(server)
@@ -128,6 +179,150 @@ describe.each([true, false])(
         401,
         "incorrectPassword"
       ])
+    })
+
+    it("finishes again after a retry's sign-in also fails", async () => {
+      const { server, claims, set } = await verifiedReset(transaction)
+
+      claims.failing = true
+      expect((await set(NEW_PASSWORD)).status).toBe(500)
+      claims.failing = true
+      expect((await set(NEW_PASSWORD)).status).toBe(500)
+      expect(server.db.sessions()).toEqual([])
+
+      expect((await set(NEW_PASSWORD)).status).toBe(200)
+      expect(server.db.sessions()).toHaveLength(1)
+      expect(server.db.rows("verifications")).toEqual([])
+    })
+
+    it("signs in once from two retries at the same moment", async () => {
+      const { server, claims, set } = await verifiedReset(transaction)
+      claims.failing = true
+      expect((await set(NEW_PASSWORD)).status).toBe(500)
+
+      const responses = await Promise.all([
+        set(NEW_PASSWORD),
+        set(NEW_PASSWORD)
+      ])
+
+      expect(responses.map(({ status }) => status).sort()).toEqual([200, 401])
+      const lost = required(
+        responses.find(({ status }) => status === 401),
+        "losing retry"
+      )
+      expect(await errorOf(lost)).toEqual([401, "invalidCode"])
+      expect(server.db.sessions()).toHaveLength(1)
+      expect(server.db.rows("verifications")).toEqual([])
+    })
+
+    it("refuses a retry that claims after another retry finished", async () => {
+      const { server, claims, set } = await verifiedReset(transaction)
+      claims.failing = true
+      expect((await set(NEW_PASSWORD)).status).toBe(500)
+      let answer = () => {}
+      const answered = new Promise<void>((resolve) => {
+        answer = resolve
+      })
+      const remove = server.db.delete.bind(server.db)
+      let claimed = 0
+      vi.spyOn(server.db, "delete").mockImplementation(async (query) => {
+        if (
+          query.table === "verifications" &&
+          "identityVerified" in query.where
+        ) {
+          claimed += 1
+          if (claimed === 2) await answered
+        }
+        return remove(query)
+      })
+      const retries = [set(NEW_PASSWORD), set(NEW_PASSWORD)]
+      for (const retry of retries) void retry.then(answer)
+
+      const [won, lost] = (await Promise.all(retries)).sort(
+        (left, right) => left.status - right.status
+      )
+
+      expect(claimed).toBe(2)
+      expect(required(won, "winning retry").status).toBe(200)
+      expect(await errorOf(required(lost, "losing retry"))).toEqual([
+        401,
+        "invalidCode"
+      ])
+      expect(server.db.sessions()).toHaveLength(1)
+      expect(server.db.rows("verifications")).toEqual([])
+    })
+  }
+)
+
+describe.each([true, false])(
+  "a reset whose password write fails (transaction: %s)",
+  (transaction) => {
+    it.each(["account update", "password write"] as const)(
+      "keeps the password and finishes on a retry after the %s fails",
+      async (step) => {
+        const { server, set, failPasswordWrite } =
+          await verifiedReset(transaction)
+        const replaced = storedHash(server)
+        if (step === "password write") failPasswordWrite()
+        else failOnce(server.db, "update", "users")
+
+        expect((await set(NEW_PASSWORD)).status).toBe(500)
+
+        expect(storedHash(server)).toBe(replaced)
+        expect(resets(server)).toHaveLength(1)
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        expect(server.sentPasswordUpdates).toEqual([])
+        expect((await signIn(server, PASSWORD)).status).toBe(200)
+
+        const retried = await set(NEW_PASSWORD)
+        expect(retried.status).toBe(200)
+        expect(storedHash(server)).not.toBe(replaced)
+        expect(server.db.sessions()).toMatchObject([{ amr: ["otp"] }])
+        expect(server.db.rows("verifications")).toEqual([])
+        await vi.waitFor(() =>
+          expect(server.sentPasswordUpdates).toHaveLength(1)
+        )
+        expect((await signIn(server, NEW_PASSWORD)).status).toBe(200)
+        expect((await signIn(server, PASSWORD)).status).toBe(401)
+      }
+    )
+
+    it("keeps the original expiry when it reopens the reset", async () => {
+      const { server, set, failPasswordWrite } =
+        await verifiedReset(transaction)
+      const [before] = resets(server)
+      failPasswordWrite()
+
+      expect((await set(NEW_PASSWORD)).status).toBe(500)
+
+      expect(resets(server)).toEqual([before])
+    })
+
+    it("leaves the password unchanged when it cannot reopen the reset", async () => {
+      const { server, set, failPasswordWrite } =
+        await verifiedReset(transaction)
+      const replaced = storedHash(server)
+      failPasswordWrite()
+      failOnce(server.db, "insert", "verifications")
+
+      expect((await set(NEW_PASSWORD)).status).toBe(500)
+
+      expect(storedHash(server)).toBe(replaced)
+      expect(resets(server)).toEqual([])
+      expect(
+        server.logCalls.filter(
+          (call) => call.message === "password reset restore failed"
+        )
+      ).not.toEqual([])
+      expect(await errorOf(await set(NEW_PASSWORD))).toEqual([
+        401,
+        "invalidCode"
+      ])
+      expect((await signIn(server, PASSWORD)).status).toBe(200)
+      expect(
+        (await post(server, "/reset-password/start", { emailAddress: EMAIL }))
+          .status
+      ).toBe(200)
     })
   }
 )

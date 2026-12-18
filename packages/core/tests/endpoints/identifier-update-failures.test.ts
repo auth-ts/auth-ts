@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import type { MemoryDatabase } from "../../src/lib/memory-database"
+import { beforeWrite } from "../helpers/before-write"
 import type { CapturedCode } from "../helpers/create-test-internals"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode, startVerifiedAction } from "../helpers/flows"
@@ -84,17 +85,14 @@ describe.each([
 
   function failOnce(db: MemoryDatabase, steps: Step[]) {
     const pending = [...steps]
-    for (const method of ["update", "delete"] as const) {
-      const original = db[method].bind(db)
-      vi.spyOn(db, method).mockImplementation(async (query: Query) => {
-        const next = pending[0]
-        if (next?.method === method && next.matches(query)) {
-          pending.shift()
-          throw new Error("connection reset")
-        }
-        return original(query as never)
-      })
-    }
+    beforeWrite(db, (write) => {
+      const [method, query] = Object.entries(write)[0] as [string, Query]
+      const next = pending[0]
+      if (next?.method === method && next.matches(query)) {
+        pending.shift()
+        throw new Error("connection reset")
+      }
+    })
   }
 
   const writesUser: Step = {

@@ -7,6 +7,7 @@ import {
   undocumentedExports,
   undocumentedExportsInSource
 } from "../../../tools/testing/undocumented-exports"
+import { MAX_SESSION_ID_LENGTH } from "../src/shared/session-transport"
 
 const sourceRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../src")
 
@@ -91,6 +92,21 @@ describe("public API documentation", () => {
     }
 
     expect(undocumented).toEqual([])
+  })
+
+  it("states the enforced session id limit, since the doc cannot import it", () => {
+    const generateId = sliceBetweenMarkers(
+      readFileSync(join(sourceRoot, "core/auth-options.ts"), "utf8"),
+      "* Mints row ids.",
+      "generateId?:"
+    )
+    const guide = readFileSync(
+      join(sourceRoot, "../../../apps/docs/content/docs/(docs)/database.mdx"),
+      "utf8"
+    )
+
+    expect(generateId).toContain(`1 to ${MAX_SESSION_ID_LENGTH} characters`)
+    expect(guide).toContain(`1 to ${MAX_SESSION_ID_LENGTH} characters`)
   })
 
   it("accepts only a doc comment, not any comment, above an export", () => {

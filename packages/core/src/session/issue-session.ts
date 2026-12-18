@@ -72,13 +72,17 @@ export async function issueSession(
       "sessions",
       await internals.db.insert({ table: "sessions", values })
     )
-    if (row.id.length > MAX_SESSION_ID_LENGTH) {
+    if (
+      typeof row.id !== "string" ||
+      !row.id ||
+      row.id.length > MAX_SESSION_ID_LENGTH
+    ) {
       await deleteSessions(internals, {
         id: { eq: row.id },
         secretHash: { eq: secretHash }
       })
       throw new AuthConfigError(
-        `A session id is longer than ${MAX_SESSION_ID_LENGTH} characters. Make generateId, or the database's default id, shorter.`
+        `A session id is empty or longer than ${MAX_SESSION_ID_LENGTH} characters. Make generateId, or the database's default id, return 1 to ${MAX_SESSION_ID_LENGTH} characters.`
       )
     }
     return row

@@ -345,6 +345,57 @@ describe("session ids the database generates", () => {
   })
 })
 
+describe("empty session ids", () => {
+  const fromGenerateId = (empty: () => boolean): Partial<AuthOptions> => ({
+    generateId: (table) =>
+      table === "sessions" && empty() ? "" : crypto.randomUUID()
+  })
+  const fromDatabase = (empty: () => boolean): Partial<AuthOptions> => {
+    const db = createMemoryDatabase()
+    return {
+      database: {
+        ...db,
+        insert: (input) =>
+          db.insert(
+            input.table === "sessions" && empty()
+              ? { ...input, values: { ...input.values, id: "" } }
+              : input
+          )
+      } as typeof db
+    }
+  }
+
+  it.each([
+    ["generateId", fromGenerateId],
+    ["the database", fromDatabase]
+  ])("refuses one from %s, keeping the working session", async (_, source) => {
+    let empty = false
+    const { context, start, signIn, stored } = await nativeApp(
+      source(() => empty)
+    )
+    const client = start()
+    const ada = await signIn(client, "ada@example.com")
+    const sessions = context.db.sessions()
+    empty = true
+
+    await expect(signIn(client, "ada@example.com")).rejects.toMatchObject({
+      code: "internalError",
+      status: 500
+    })
+    expect(context.db.sessions()).toEqual(sessions)
+    expect(await stored()).toEqual([ada])
+    expect((await start().refresh())?.user.id).toBe(ada)
+    expect(context.logCalls).toContainEqual(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          errorName: "AuthConfigError",
+          error: expect.stringContaining("empty")
+        })
+      })
+    )
+  })
+})
+
 describe("native listUsers fallback across batches", {
   timeout: 30_000
 }, () => {

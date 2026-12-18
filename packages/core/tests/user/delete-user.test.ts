@@ -1,8 +1,19 @@
 import { describe, expect, it, vi } from "vitest"
+import type { AuthDeleteInput } from "../../src/core/auth-database"
+import type { MemoryDatabase } from "../../src/lib/memory-database"
 import { deleteUser } from "../../src/user/delete-user"
+import { beforeWrite } from "../helpers/before-write"
 import { createTestInternals } from "../helpers/create-test-internals"
 import { required } from "../helpers/required"
 import { insertFlow, insertUser, selectRows } from "../helpers/rows"
+
+function recordDeletes(db: MemoryDatabase) {
+  const deletes: AuthDeleteInput[] = []
+  beforeWrite(db, (write) => {
+    if ("delete" in write) deletes.push(write.delete)
+  })
+  return deletes
+}
 
 async function seed() {
   const context = await createTestInternals()
@@ -61,14 +72,10 @@ describe("deleteUser", () => {
 
   it("deletes the children itself, so no cascade is required of the store", async () => {
     const { internals, db, user } = await seed()
-    const tables: string[] = []
-    const original = db.delete.bind(db)
-    db.delete = async (input) => {
-      tables.push(input.table)
-      return original(input)
-    }
+    const deletes = recordDeletes(db)
 
     await deleteUser(internals, user)
+    const tables = deletes.map((input) => input.table)
 
     expect(tables.slice(0, 3)).toEqual([
       "passkeys",
@@ -82,33 +89,29 @@ describe("deleteUser", () => {
   it("deletes the user's flows in one delete by userId", async () => {
     const { internals, db, user } = await seed()
     const other = await insertFlow(db, { userId: "someone-else" })
-    const remove = vi.spyOn(db, "delete")
+    const deletes = recordDeletes(db)
 
     await deleteUser(internals, user)
 
-    expect(
-      remove.mock.calls
-        .map(([input]) => input)
-        .filter((input) => input.table === "verifications")
-    ).toEqual([{ table: "verifications", where: { userId: { eq: user.id } } }])
+    expect(deletes.filter((input) => input.table === "verifications")).toEqual([
+      { table: "verifications", where: { userId: { eq: user.id } } }
+    ])
     expect(await selectRows(db, "verifications")).toEqual([other])
   })
 
   it("deletes the user's sessions in one delete, without listing them", async () => {
     const { internals, db, user } = await seed()
     const read = vi.spyOn(db, "select")
-    const remove = vi.spyOn(db, "delete")
+    const deletes = recordDeletes(db)
 
     await deleteUser(internals, user)
 
     expect(read.mock.calls.some(([input]) => input.table === "sessions")).toBe(
       false
     )
-    expect(
-      remove.mock.calls
-        .map(([input]) => input)
-        .filter((input) => input.table === "sessions")
-    ).toEqual([{ table: "sessions", where: { userId: { eq: user.id } } }])
+    expect(deletes.filter((input) => input.table === "sessions")).toEqual([
+      { table: "sessions", where: { userId: { eq: user.id } } }
+    ])
   })
 
   it("leaves other people's rows alone", async () => {

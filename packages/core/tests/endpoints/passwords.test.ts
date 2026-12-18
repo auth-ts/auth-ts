@@ -5,6 +5,7 @@ import type { AuthOptions, HashOptions } from "../../src/core/auth-options"
 import { hasBuiltinArgon2id, hashCode, toHex } from "../../src/lib/hash"
 import type { MemoryDatabase } from "../../src/lib/memory-database"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
+import { beforeWrite } from "../helpers/before-write"
 import { createTestInternals } from "../helpers/create-test-internals"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
@@ -172,12 +173,15 @@ function failing(table: "users" | "identities", transaction = true) {
       })
     )
   }
-  const { insert, update } = db
-  // In place, so transaction writes fail too
-  db.insert = (input) =>
-    state.down && input.table === table ? fail(input) : insert(input)
-  db.update = (input) =>
-    state.down && input.table === table ? fail(input) : update(input)
+  beforeWrite(db, (write) => {
+    const [kind, input] = Object.entries(write)[0] as [
+      string,
+      { table: string; values: object; where?: object }
+    ]
+    if (state.down && kind !== "delete" && input.table === table) {
+      return fail(input)
+    }
+  })
 
   return { database: db, state }
 }
@@ -1578,10 +1582,14 @@ describe("password reset", () => {
       const database = createMemoryDatabase({ transaction })
       const { insert } = database
       let raced = false
-      database.insert = async (input) => {
-        if (input.table === "identities" && !raced) {
+      beforeWrite(database, async (write) => {
+        if (
+          "insert" in write &&
+          write.insert.table === "identities" &&
+          !raced
+        ) {
           raced = true
-          const { userId } = input.values as { userId: string }
+          const { userId } = write.insert.values as { userId: string }
           await insert({
             table: "identities",
             values: {
@@ -1595,8 +1603,7 @@ describe("password reset", () => {
             }
           })
         }
-        return insert(input)
-      }
+      })
       const server = await passwords({ database })
       await insertUser(server.db, { emailAddress: EMAIL })
       await verifyReset(server)
@@ -2609,7 +2616,7 @@ describe("a database failure after the claim", () => {
       kept: 1
     }
   ])(
-    "leaves a reset with the old password and a spent flow, $when",
+    "leaves a reset open with the old password, $when",
     async ({ transaction, kept }) => {
       const { database, state } = failing("identities", transaction)
       const server = await passwords({ database })
@@ -2625,15 +2632,16 @@ describe("a database failure after the claim", () => {
       expect(failed.status).toBe(500)
       expect(readRefreshCookie(failed)).toBeUndefined()
       expect(server.db.sessions()).toHaveLength(kept)
+      expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
+      expect((await signIn(server)).status).toBe(200)
       expect(
-        await errorOf(
+        (
           await post(server, "/reset-password/set-new-password", {
             newPassword: NEW_PASSWORD
           })
-        )
-      ).toEqual([401, "invalidCode"])
-      expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
-      expect((await signIn(server)).status).toBe(200)
+        ).status
+      ).toBe(200)
+      expect((await signIn(server, NEW_PASSWORD)).status).toBe(200)
     }
   )
 
@@ -2947,7 +2955,7 @@ describe("password flows that race, cross or go stale", () => {
     const server = await passwords()
     await signUp(server)
     await verifyReset(server)
-    loseClaim(server.db, "update")
+    loseClaim(server.db)
 
     expect(
       await errorOf(

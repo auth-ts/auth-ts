@@ -9,6 +9,7 @@ import type { Auth } from "../../src/core/create-auth"
 import { createAuth } from "../../src/core/create-auth"
 import type { MemoryDatabase } from "../../src/lib/memory-database"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
+import { beforeWrite } from "./before-write"
 import type { CapturedCode } from "./create-test-internals"
 import { TEST_SECRET } from "./create-test-internals"
 import { generateTestKeys } from "./generate-test-keys"
@@ -59,6 +60,7 @@ export async function createTestServer(
   const { privateKeyPem } = await testKeys()
   const db =
     (overrides.database as MemoryDatabase | undefined) ?? createMemoryDatabase()
+  beforeWrite(db)
   const sentCodes: CapturedCode[] = []
   const sentNotifications: SignedInNotificationContext[] = []
   const sentEmailChanges: EmailChangedNotificationContext[] = []

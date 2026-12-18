@@ -284,7 +284,7 @@ export const verifyPasswordReset = defineEndpoint({
 export const setPasswordResetNewPasswordDocs: EndpointDocs<SetPasswordResetNewPasswordInput> =
   {
     description:
-      "Sets the account's password and signs in. A refused password leaves the reset open. Attempts are limited per account, together with password sign-in. Every other session of the account is signed out, and its other resets end. If signing in fails after the password is set, sending the same password again only signs in.",
+      "Sets the account's password and signs in. A refused password leaves the reset open. Attempts are limited per account, together with password sign-in. Every other session of the account is signed out, and its other resets end. If saving the password fails, the password is unchanged and the reset stays open. If signing in fails after the password is set, sending the same password again only signs in.",
     tag: "Sign in",
     auth: "none",
     body: {
@@ -350,6 +350,14 @@ export const setPasswordResetNewPassword = defineEndpoint({
       : null
     if (!user) throw new AuthApiError("conflict")
     const { emailCodeHash } = flow
+    const reopen = (row: typeof flow) =>
+      internals.db
+        .insert({ table: "verifications", values: row })
+        .catch((error: unknown) => {
+          internals.log.error("password reset restore failed", {
+            errorName: errorName(error)
+          })
+        })
     let account = user
     if (emailCodeHash === null) {
       const stored = await verifyUserPassword(
@@ -358,6 +366,11 @@ export const setPasswordResetNewPassword = defineEndpoint({
         input.newPassword
       )
       if (!stored?.correct) throw new AuthApiError("invalidCode")
+      const [claimed] = await internals.db.delete({
+        table: "verifications",
+        where: { id: { eq: flow.id }, identityVerified: { eq: true } }
+      })
+      if (!claimed) throw new AuthApiError("invalidCode")
     } else {
       await checkRateLimit(internals, "passwords", `password:${user.id}`)
       const replaced = await selectUserPassword(internals, user.id)
@@ -366,36 +379,32 @@ export const setPasswordResetNewPassword = defineEndpoint({
         await verifyNewUserPassword(internals, input.newPassword)
       )
 
-      // A null code marks the password set
-      const [claimed] = await internals.db.update({
+      const [claimed] = await internals.db.delete({
         table: "verifications",
         where: {
           id: { eq: flow.id },
           identityVerified: { eq: true },
           emailCodeHash: { eq: emailCodeHash }
-        },
-        values: { emailCodeHash: null, emailCodeSalt: null }
+        }
       })
       if (!claimed) throw new AuthApiError("conflict")
+      const restore = async (error: unknown): Promise<never> => {
+        // Another write may have ended this reset
+        const current = await selectUserPassword(internals, user.id)
+        if (current?.passwordHash === replaced?.passwordHash) await reopen(flow)
+        throw error
+      }
       // Refuses an account deleted meanwhile
-      const [updated] = await internals.db.update({
-        table: "users",
-        where: { id: { eq: user.id } },
-        values: { updatedAt: new Date() }
-      })
+      const [updated] = await internals.db
+        .update({
+          table: "users",
+          where: { id: { eq: user.id } },
+          values: { updatedAt: new Date() }
+        })
+        .catch(restore)
       if (!updated) throw new AuthApiError("conflict")
       account = updated
       const owned = { userId: { eq: user.id } }
-      const resets = {
-        ...owned,
-        verifyingAction: { eq: "password_reset" as const }
-      }
-      const twins = await internals.db.select({
-        table: "verifications",
-        where: { ...resets, createdAt: { eq: flow.createdAt } },
-        limit: 100,
-        orderBy: { id: "asc" }
-      })
       const [older] = await setUserPassword(
         internals,
         updated.id,
@@ -409,30 +418,15 @@ export const setPasswordResetNewPassword = defineEndpoint({
               where: { ...owned, createdAt: { lt: started } }
             }
           },
-          // Ends every reset but this one
           {
             delete: {
               table: "verifications",
-              where: { ...resets, createdAt: { lt: flow.createdAt } }
+              where: { ...owned, verifyingAction: { eq: "password_reset" } }
             }
           },
-          {
-            delete: {
-              table: "verifications",
-              where: { ...resets, createdAt: { gt: flow.createdAt } }
-            }
-          },
-          ...twins
-            .filter(({ id }) => id !== flow.id)
-            .map(({ id }) => ({
-              delete: {
-                table: "verifications" as const,
-                where: { id: { eq: id } }
-              }
-            })),
           write
         ]
-      )
+      ).catch(restore)
       await notifyPasswordUpdated(internals, updated, headers)
       // The reset stands even if these fail
       const settled = await Promise.allSettled([
@@ -453,14 +447,10 @@ export const setPasswordResetNewPassword = defineEndpoint({
       headers,
       amr: ["otp"],
       caller: active
+    }).catch(async (error: unknown) => {
+      await reopen({ ...flow, emailCodeHash: null, emailCodeSalt: null })
+      throw error
     })
-    await internals.db
-      .delete({ table: "verifications", where: { id: { eq: flow.id } } })
-      .catch((error: unknown) => {
-        internals.log.error("password reset cleanup failed", {
-          errorName: errorName(error)
-        })
-      })
     internals.log.info("passwordResetCompleted", {
       passwordResetSessionId: flow.id,
       userId: account.id,

@@ -528,7 +528,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
     }
   },
   {
-    name: `sessions.id, when generated, is a string of at most ${MAX_SESSION_ID_LENGTH} characters`,
+    name: `sessions.id, when generated, is a string of 1 to ${MAX_SESSION_ID_LENGTH} characters`,
     run: (db) =>
       withUser(db, async (owner) => {
         const held = await create(db, "sessions", session(owner.id, unique()))
@@ -537,7 +537,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
             typeof held.id === "string" &&
               held.id.length > 0 &&
               held.id.length <= MAX_SESSION_ID_LENGTH,
-            `the session id your database generated is not a string of 1 to ${MAX_SESSION_ID_LENGTH} characters. Every request carries it, so sign-in refuses a longer one.`
+            `the session id your database generated is not a string of 1 to ${MAX_SESSION_ID_LENGTH} characters. Every request carries it, so sign-in refuses an empty or longer one.`
           )
         } finally {
           await db.delete({

@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
+import type { AuthWrite } from "../../src/core/auth-database"
+import { beforeWrite } from "../helpers/before-write"
 import type { CapturedCode } from "../helpers/create-test-internals"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode, startVerifiedAction } from "../helpers/flows"
@@ -56,17 +58,18 @@ describe.each([
     return { server, user, call, code }
   }
 
+  const movesUser = (write: AuthWrite) =>
+    "update" in write &&
+    write.update.table === "users" &&
+    spec.kind in write.update.values
+
   const winsFirst = (server: Awaited<ReturnType<typeof settled>>["server"]) => {
-    const update = server.db.update.bind(server.db)
-    const spy = vi
-      .spyOn(server.db, "update")
-      .mockImplementation(async (query) => {
-        if (query.table === "users" && spec.kind in query.values) {
-          spy.mockRestore()
-          await insertUser(server.db, { [spec.kind]: spec.value })
-        }
-        return update(query)
-      })
+    const restore = beforeWrite(server.db, async (write) => {
+      if (movesUser(write)) {
+        restore()
+        await insertUser(server.db, { [spec.kind]: spec.value })
+      }
+    })
   }
 
   it("keeps the flow, so the same code completes it once the value is free", async () => {
@@ -103,16 +106,12 @@ describe.each([
 
   it("keeps the flow when the write fails for another reason", async () => {
     const { server, user, call, code } = await settled()
-    const update = server.db.update.bind(server.db)
-    const spy = vi
-      .spyOn(server.db, "update")
-      .mockImplementation(async (query) => {
-        if (query.table === "users" && spec.kind in query.values) {
-          spy.mockRestore()
-          throw new Error("connection reset")
-        }
-        return update(query)
-      })
+    const restore = beforeWrite(server.db, (write) => {
+      if (movesUser(write)) {
+        restore()
+        throw new Error("connection reset")
+      }
+    })
 
     expect((await call("verify", { code })).status).toBe(500)
     expect((await call("verify", { code })).status).toBe(200)

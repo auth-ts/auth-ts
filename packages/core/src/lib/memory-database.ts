@@ -179,34 +179,6 @@ export function createMemoryDatabase(
     }
   }
 
-  type Step = [keyof typeof apply, never]
-  type Slot = { received: (Step | undefined)[]; index: number; open: boolean }
-  const inTransaction = Symbol("transaction step")
-
-  const replay = (steps: (Step | undefined)[]) => {
-    const shared = tables
-    tables = new Map([...shared].map(([table, rows]) => [table, new Map(rows)]))
-    try {
-      return [
-        steps.map((step) => step && apply[step[0]](step[1])),
-        tables
-      ] as const
-    } finally {
-      tables = shared
-    }
-  }
-
-  // A transaction's write waits for its commit
-  const write = (kind: Step[0], input: object) => {
-    const slot = (input as { [inTransaction]?: Slot })[inTransaction]
-    if (!slot?.open) return apply[kind](input as never) as never
-
-    slot.received[slot.index] = [kind, input as never]
-    return replay(slot.received.slice(0, slot.index + 1))[0][
-      slot.index
-    ] as never
-  }
-
   // Generic row returns need `as never`.
   const database: MemoryDatabase = {
     async select({ table, where, limit, orderBy }) {
@@ -223,15 +195,15 @@ export function createMemoryDatabase(
     },
 
     async insert(input) {
-      return write("insert", input)
+      return apply.insert(input) as never
     },
 
     async update(input) {
-      return write("update", input)
+      return apply.update(input) as never
     },
 
     async delete(input) {
-      return write("delete", input)
+      return apply.delete(input) as never
     },
 
     rows: (table) =>
@@ -244,32 +216,22 @@ export function createMemoryDatabase(
   }
   if (options.transaction === false) return database
 
+  // Never through the methods, which wrappers replace
   database.transaction = async (writes) => {
-    const received: (Step | undefined)[] = writes.map(() => undefined)
-    const returned: unknown[] = []
-    for (const [index, step] of writes.entries()) {
-      const [kind, input] = Object.entries(step)[0] as [Step[0], object]
-      const slot = { received, index, open: true }
-      try {
-        // Through the methods, so tests can intercept
-        returned.push(
-          await database[kind](
-            Object.defineProperty({ ...input }, inTransaction, {
-              value: slot
-            }) as never
-          )
-        )
-      } finally {
-        slot.open = false
-      }
+    const shared = tables
+    tables = new Map([...shared].map(([table, rows]) => [table, new Map(rows)]))
+    try {
+      return writes.map((write) => {
+        const [kind, input] = Object.entries(write)[0] as [
+          keyof typeof apply,
+          never
+        ]
+        return apply[kind](input)
+      }) as never
+    } catch (error) {
+      tables = shared
+      throw error
     }
-
-    const [results, next] = replay(received)
-    tables = next
-
-    return received.map((step, index) =>
-      step ? results[index] : returned[index]
-    ) as never
   }
 
   return database

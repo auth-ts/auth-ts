@@ -5,6 +5,7 @@ import type { AuthOptions, SendCodeContext } from "../../src/core/auth-options"
 import type { LogLevel } from "../../src/lib/logger"
 import type { MemoryDatabase } from "../../src/lib/memory-database"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
+import { beforeWrite } from "./before-write"
 import { generateTestKeys } from "./generate-test-keys"
 
 export const TEST_SECRET = "auth-ts-test-secret-0123456789abcdefghij"
@@ -45,6 +46,7 @@ export async function createTestInternals(
   const { privateKeyPem } = await testKeys()
   const db =
     (overrides.database as MemoryDatabase | undefined) ?? createMemoryDatabase()
+  beforeWrite(db)
   const sentCodes: CapturedCode[] = []
   const logCalls: TestInternals["logCalls"] = []
 

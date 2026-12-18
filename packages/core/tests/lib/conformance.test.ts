@@ -52,26 +52,23 @@ describe("authDatabaseChecks", () => {
     ])
   })
 
-  it("catches a generated session id over the limit", async () => {
+  it.each([
+    ["over the limit", "s".repeat(MAX_SESSION_ID_LENGTH + 1)],
+    ["that is empty", ""]
+  ])("catches a generated session id %s", async (_, id) => {
     const db = createMemoryDatabase()
     const failed = await failures({
       ...db,
       insert: (input) =>
         db.insert(
           input.table === "sessions"
-            ? {
-                ...input,
-                values: {
-                  ...input.values,
-                  id: "s".repeat(MAX_SESSION_ID_LENGTH + 1)
-                }
-              }
+            ? { ...input, values: { ...input.values, id } }
             : input
         )
     })
 
     expect(failed).toEqual([
-      `sessions.id, when generated, is a string of at most ${MAX_SESSION_ID_LENGTH} characters`
+      `sessions.id, when generated, is a string of 1 to ${MAX_SESSION_ID_LENGTH} characters`
     ])
   })
 

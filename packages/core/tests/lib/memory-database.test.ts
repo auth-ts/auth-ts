@@ -420,10 +420,10 @@ describe("transaction", () => {
 
   it("keeps what another request wrote meanwhile", async () => {
     const ada = await user({ emailAddress: "ada@example.com" })
-    const update = db.update.bind(db)
-    db.update = async (input) => {
+    const commit = transaction()
+    db.transaction = async (writes) => {
       await user({ emailAddress: "linus@example.com" })
-      return update(input)
+      return commit(writes)
     }
 
     await expect(
@@ -546,35 +546,38 @@ describe("transaction", () => {
     expect(db.users().map((row) => row.name)).toEqual(["Ada"])
   })
 
-  it("applies a write that outlives its step on its own", async () => {
+  it.each([
+    [
+      "a shallow copy",
+      (write: (input: never) => Promise<unknown>) => (input: object) =>
+        write({ ...input } as never)
+    ],
+    [
+      "its destructured fields",
+      (write: (input: never) => Promise<unknown>) =>
+        ({ table, where, values }: Record<string, unknown>) =>
+          write({ table, where, values } as never)
+    ]
+  ])("applies nothing behind wrappers forwarding %s", async (_, forward) => {
     const ada = await user({ emailAddress: "ada@example.com" })
-    const update = db.update.bind(db)
-    let late: Promise<unknown> | undefined
-    db.update = async (input) => {
-      const rows = await update(input)
-      late = new Promise((resolve) => setTimeout(resolve)).then(() =>
-        update(input)
-      )
-      return rows
-    }
+    db.insert = forward(db.insert.bind(db)) as never
+    db.update = forward(db.update.bind(db)) as never
+    db.delete = forward(db.delete.bind(db)) as never
 
-    await transaction()([
-      {
-        update: {
-          table: "users",
-          where: { id: { eq: ada.id } },
-          values: { name: "Ada" }
-        }
-      }
-    ])
-    await update({
-      table: "users",
-      where: { id: { eq: ada.id } },
-      values: { name: "Grace" }
-    })
-    await late
+    await expect(
+      transaction()([
+        {
+          update: {
+            table: "users",
+            where: { id: { eq: ada.id } },
+            values: { name: "Ada" }
+          }
+        },
+        { insert: { table: "users", values: person("ada@example.com") } }
+      ])
+    ).rejects.toThrow(/unique/)
 
-    expect(db.users().map((row) => row.name)).toEqual(["Ada"])
+    expect(db.users()).toEqual([ada])
   })
 
   it("is left out on request", () => {

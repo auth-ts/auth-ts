@@ -10,21 +10,16 @@ import type {
 import type { MemoryDatabase } from "../../src/lib/memory-database"
 import { required } from "./required"
 
-export function loseClaim(
-  db: MemoryDatabase,
-  method: "delete" | "update" = "delete"
-) {
-  const write = db[method].bind(db) as MemoryDatabase["delete"]
+export function loseClaim(db: MemoryDatabase) {
+  const remove = db.delete.bind(db)
   let lost = false
-  vi.spyOn(db, method).mockImplementation((async (
-    query: Parameters<MemoryDatabase["delete"]>[0]
-  ) => {
+  vi.spyOn(db, "delete").mockImplementation(async (query) => {
     if (!lost && query.table === "verifications") {
       lost = true
-      await write(query)
+      await remove(query)
     }
-    return write(query)
-  }) as never)
+    return remove(query)
+  })
 }
 
 export async function insertUser(

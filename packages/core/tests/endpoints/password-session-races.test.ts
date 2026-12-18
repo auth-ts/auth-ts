@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
+import { beforeWrite } from "../helpers/before-write"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
 import { request } from "../helpers/request"
@@ -140,10 +141,15 @@ describe("a password reset that crashes after its write", () => {
 
         return rows
       })
+    const recover = beforeWrite(server.db, (write, inTransaction) => {
+      const table = "update" in write && write.update.table
+      if (inTransaction && table === "identities") throw new Error("crashed")
+    })
     const started = new Date()
 
     expect((await reset(server)).status).toBe(500)
     crashing.mockRestore()
+    recover()
 
     return { server, started }
   }

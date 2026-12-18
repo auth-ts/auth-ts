@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { PhoneNumberChangedNotificationContext } from "../../src/core/auth-options"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
+import { beforeWrite } from "../helpers/before-write"
 import type { CapturedCode } from "../helpers/create-test-internals"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
@@ -221,12 +222,14 @@ describe("changing the email address", () => {
     await setNew(server, token)
     const code = lastCode(server)
 
-    const update = server.db.update.bind(server.db)
-    vi.spyOn(server.db, "update").mockImplementation(async (query) => {
-      if (query.table === "users" && "emailAddress" in query.values) {
+    beforeWrite(server.db, async (write) => {
+      if (
+        "update" in write &&
+        write.update.table === "users" &&
+        "emailAddress" in write.update.values
+      ) {
         await insertUser(server.db, { emailAddress: NEW })
       }
-      return update(query)
     })
 
     const response = await step(server, token, "verify", { code })
@@ -463,9 +466,12 @@ describe("changing the email address", () => {
           .filter((flow) => flow.userId === user.id)
           .map((flow) => [flow.verifyingAction, flow.emailCodeHash])
       let beforeMove: ReturnType<typeof codes> | undefined
-      const update = server.db.update.bind(server.db)
-      vi.spyOn(server.db, "update").mockImplementation(async (query) => {
-        if (query.table === "users" && !beforeMove) {
+      beforeWrite(server.db, async (write) => {
+        if (
+          "update" in write &&
+          write.update.table === "users" &&
+          !beforeMove
+        ) {
           beforeMove = codes()
           await insertFlow(server.db, {
             userId: user.id,
@@ -473,13 +479,12 @@ describe("changing the email address", () => {
             emailCodeHash: "late",
             emailCodeSalt: "salt"
           })
-          await update({
+          await server.db.update({
             table: "verifications",
             where: { id: { eq: identityRow.id } },
             values: { emailCodeHash: "late", emailCodeSalt: "salt" }
           })
         }
-        return update(query)
       })
       const moved = await step(server, token, "verify", {
         code: lastCode(server)

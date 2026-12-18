@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import type { AuthUser } from "../../src/core/auth-database"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
 import { SESSION_TRANSPORT_HEADER } from "../../src/shared/session-transport"
+import { beforeWrite } from "../helpers/before-write"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode } from "../helpers/flows"
 import { request } from "../helpers/request"
@@ -96,10 +97,16 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
     let stale: { code: string; signInSessionToken: string } | undefined
     let staleIdentity: Record<string, string> | undefined
     const { method, matches } = afterCommit[step]
-    const update = server.db.update.bind(server.db)
-    const remove = server.db.delete.bind(server.db)
-    vi.spyOn(server.db, "update").mockImplementation(async (query) => {
-      if (query.table === "users" && spec.kind in query.values) {
+    beforeWrite(server.db, async (write) => {
+      const [kind, query] = Object.entries(write)[0] as [
+        string,
+        { table: string; where: Record<string, unknown>; values?: object }
+      ]
+      if (
+        kind === "update" &&
+        query.table === "users" &&
+        spec.kind in (query.values ?? {})
+      ) {
         if (!stale) {
           const signIn = await server.auth.handler(
             request("POST", "/api/auth/sign-in/send-code", {
@@ -126,12 +133,11 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
             code: required(server.sentCodes.at(-1), "identity code").code
           }
         }
-        const rows = await update(query)
         committed = true
-        return rows
+        return
       }
       if (
-        method === "update" &&
+        kind === method &&
         committed &&
         !failed &&
         query.table === "verifications" &&
@@ -140,20 +146,6 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
         failed = true
         throw new Error("database unavailable")
       }
-      return update(query)
-    })
-    vi.spyOn(server.db, "delete").mockImplementation(async (query) => {
-      if (
-        method === "delete" &&
-        committed &&
-        !failed &&
-        query.table === "verifications" &&
-        matches(query.where)
-      ) {
-        failed = true
-        throw new Error("database unavailable")
-      }
-      return remove(query)
     })
 
     const verify = () =>
