@@ -32,11 +32,13 @@ export async function resolveOAuthUser(
     providerUserId: { eq: identity.providerUserId }
   }
   const existing = await selectOne(internals, "identities", where)
+  const linked =
+    existing &&
+    (await selectOne(internals, "users", { id: { eq: existing.userId } }))
+  // Only an unfinished conversion links a guest
+  const stranded = linked?.type === "guest" ? existing : null
 
-  if (existing) {
-    const linked = await selectOne(internals, "users", {
-      id: { eq: existing.userId }
-    })
+  if (existing && !stranded) {
     if (linked) {
       await linkIdentity(internals, linked.id, provider, identity)
       return { user: linked, created: false }
@@ -63,7 +65,15 @@ export async function resolveOAuthUser(
     additionalFields
   }
   const link: UserLink = {
-    claim: (userId) => linkIdentity(internals, userId, provider, identity),
+    claim: async (userId) => {
+      if (stranded && userId !== stranded.userId) {
+        await internals.db.delete({
+          table: "identities",
+          where: { id: { eq: stranded.id }, userId: { eq: stranded.userId } }
+        })
+      }
+      return linkIdentity(internals, userId, provider, identity)
+    },
     create: async (values) => {
       const row = await stampRow(internals, "users", values)
       if (internals.db.transaction && row.id !== undefined) {
@@ -110,8 +120,9 @@ export async function resolveOAuthUser(
     }
   }
 
-  return guest
-    ? convertGuest(internals, guest, input, link)
+  const converting = stranded ? linked : guest
+  return converting
+    ? convertGuest(internals, converting, input, link)
     : findOrCreateUser(internals, input, link)
 }
 
