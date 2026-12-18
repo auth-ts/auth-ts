@@ -60,6 +60,6 @@ export async function writeEnvFile(
     contents = `${contents}${separator}${name}=${value}\n`
   }
 
-  await writeFile(path, contents)
+  await writeFile(path, contents, { mode: 0o600 })
   return path
 }

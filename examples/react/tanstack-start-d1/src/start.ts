@@ -11,19 +11,26 @@ const CORS_HEADERS = {
 
 const cors = createMiddleware().server(async ({ next, request }) => {
   const origin = request.headers.get("origin")
-  if (!origin || !TRUSTED_ORIGINS.includes(origin)) return next()
+  const trusted = origin !== null && TRUSTED_ORIGINS.includes(origin)
 
-  if (request.method === "OPTIONS") {
+  if (trusted && request.method === "OPTIONS") {
     return new Response(null, {
       status: 204,
-      headers: { ...CORS_HEADERS, "access-control-allow-origin": origin }
+      headers: {
+        ...CORS_HEADERS,
+        "access-control-allow-origin": origin,
+        vary: "origin"
+      }
     })
   }
 
   const result = await next()
-  result.response.headers.set("access-control-allow-origin", origin)
-  for (const [name, value] of Object.entries(CORS_HEADERS)) {
-    result.response.headers.set(name, value)
+  result.response.headers.append("vary", "origin")
+  if (trusted) {
+    result.response.headers.set("access-control-allow-origin", origin)
+    for (const [name, value] of Object.entries(CORS_HEADERS)) {
+      result.response.headers.set(name, value)
+    }
   }
 
   return result

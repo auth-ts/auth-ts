@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { parseEnv } from "node:util"
@@ -164,6 +164,7 @@ describe("env assignments", () => {
       path
     )
     expect(await readFile(path, "utf8")).toBe('JWT_PRIVATE_KEY="replacement"\n')
+    expect((await stat(path)).mode & 0o777).toBe(0o600)
   })
 
   it("propagates non-missing read errors", async () => {

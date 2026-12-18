@@ -79,3 +79,18 @@ describe("trusted origins", () => {
     expect(await answer.json()).toMatchObject({ code: "forbiddenOrigin" })
   })
 })
+
+describe("cors middleware", () => {
+  it.each([TRUSTED_ORIGINS[0], UNLISTED, null])(
+    "varies a GET by origin for %s",
+    async (origin) => {
+      const result = (await cors?.({
+        next: async () => ({ response: new Response("ok") }),
+        request: new Request("https://example.test/api/auth/jwks", {
+          headers: origin ? { origin } : {}
+        })
+      } as never)) as { response: Response }
+      expect(result.response.headers.get("vary")).toBe("origin")
+    }
+  )
+})
