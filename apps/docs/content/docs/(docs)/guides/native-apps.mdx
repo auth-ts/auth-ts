@@ -21,7 +21,10 @@ export const authClient = createAuthClient({
 })
 ```
 
-`baseURL` must be an HTTPS origin, or an HTTP loopback origin for local development.
+`baseURL` must be an HTTPS origin. For local development it may be plain HTTP to
+`localhost`, a `*.localhost` name, `127.0.0.1`, `[::1]` or a private network
+address, such as `10.0.2.2` from the Android emulator or `192.168.x.x` from a
+phone on your Wi-Fi.
 The SDK scopes storage keys by origin and auth mount, with separate credentials
 for each account. JWTs stay in memory. The SDK sends no cookies and does not read
 `Set-Cookie` responses.
