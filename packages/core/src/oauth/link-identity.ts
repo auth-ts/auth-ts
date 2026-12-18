@@ -2,7 +2,7 @@ import type { AuthIdentity } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
 import { AuthApiError } from "../http/auth-api-error"
 import { encrypt } from "../lib/encrypt"
-import { insertRow } from "../lib/insert-row"
+import { insertedRow, stampRow } from "../lib/insert-row"
 import { stampAfter } from "../lib/row-stamp"
 import { selectOne } from "../lib/select-one"
 import type {
@@ -34,23 +34,18 @@ export async function encryptTokens(
   }
 }
 
-/** Links a provider identity, or refreshes it. */
-export async function linkIdentity(
+/** The write that links a provider identity. */
+export async function identityInsert(
   internals: AuthInternals,
   userId: string,
   provider: string,
-  { providerUserId, label, tokens }: ProviderIdentity
+  { providerUserId, label }: ProviderIdentity,
+  stored: Partial<AuthIdentity>
 ) {
-  const where = {
-    provider: { eq: provider },
-    providerUserId: { eq: providerUserId }
-  }
-  const stored = tokens ? await encryptTokens(internals, tokens) : {}
-  let existing = await selectOne(internals, "identities", where)
-
-  if (!existing) {
-    try {
-      await insertRow(internals, "identities", {
+  return {
+    insert: {
+      table: "identities" as const,
+      values: await stampRow(internals, "identities", {
         userId,
         provider,
         providerUserId,
@@ -64,6 +59,35 @@ export async function linkIdentity(
         passwordSalt: null,
         ...stored
       })
+    }
+  }
+}
+
+/** Links a provider identity, or refreshes it. */
+export async function linkIdentity(
+  internals: AuthInternals,
+  userId: string,
+  provider: string,
+  identity: ProviderIdentity
+) {
+  const { providerUserId, label, tokens } = identity
+  const where = {
+    provider: { eq: provider },
+    providerUserId: { eq: providerUserId }
+  }
+  const stored = tokens ? await encryptTokens(internals, tokens) : {}
+  let existing = await selectOne(internals, "identities", where)
+
+  if (!existing) {
+    try {
+      const { insert } = await identityInsert(
+        internals,
+        userId,
+        provider,
+        identity,
+        stored
+      )
+      insertedRow("identities", await internals.db.insert(insert))
       return
     } catch (error) {
       existing = await selectOne(internals, "identities", where)

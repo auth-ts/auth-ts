@@ -2,8 +2,10 @@ import type { AuthUser } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
 import { AuthApiError } from "../http/auth-api-error"
 import type { AdditionalFieldValues } from "../http/validate-additional-fields"
-import { insertRow } from "../lib/insert-row"
+import { insertedRow, stampRow } from "../lib/insert-row"
 import { selectOne } from "../lib/select-one"
+import { writeAll } from "../lib/write-all"
+import type { identityInsert } from "../oauth/link-identity"
 
 /** Which identifier a sign-in proved, and its normalized value. */
 export interface UserIdentifier {
@@ -23,8 +25,9 @@ export interface FindOrCreateUserInput {
 /** Finds or creates; `type` and fields insert-only. */
 export async function findOrCreateUser(
   internals: AuthInternals,
-  input: FindOrCreateUserInput
-): Promise<{ user: AuthUser; created: boolean }> {
+  input: FindOrCreateUserInput,
+  link?: (userId: string) => ReturnType<typeof identityInsert>
+): Promise<{ user: AuthUser; created: boolean; linked?: boolean }> {
   const { identifier, name, image, additionalFields } = input
 
   const find = () =>
@@ -41,7 +44,7 @@ export async function findOrCreateUser(
   }
 
   try {
-    const user = await insertRow(internals, "users", {
+    const values = await stampRow(internals, "users", {
       emailAddress: null,
       phoneNumber: null,
       name: null,
@@ -53,8 +56,21 @@ export async function findOrCreateUser(
       ...(image === undefined ? {} : { image }),
       type: "user"
     })
+    if (link && values.id !== undefined) {
+      const [user] = await writeAll(internals, [
+        { insert: { table: "users", values } },
+        await link(values.id)
+      ])
+      return { user, created: true, linked: true }
+    }
 
-    return { user, created: true }
+    return {
+      user: insertedRow(
+        "users",
+        await internals.db.insert({ table: "users", values })
+      ),
+      created: true
+    }
   } catch (error) {
     const raced = await find()
     if (!raced) throw error
