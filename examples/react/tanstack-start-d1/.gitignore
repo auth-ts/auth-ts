@@ -1,0 +1,14 @@
+node_modules
+
+.DS_Store
+.cache
+.env
+.env.*
+!.env.example
+.output
+.nitro
+.tanstack
+.wrangler
+dist
+*.tsbuildinfo
+.cloudflare

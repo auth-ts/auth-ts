@@ -1,0 +1,57 @@
+{
+  "name": "tanstack-start-d1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf d1 migrations apply 00000000-0000-4000-8000-000000000000 --local --dir drizzle --pattern 'drizzle/*/migration.sql' < /dev/null && cf dev",
+    "build": "cf build",
+    "preview": "vite preview",
+    "deploy": "cf deploy",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "cf d1 migrations apply --dir drizzle --pattern 'drizzle/*/migration.sql'",
+    "test:lib": "vitest run",
+    "test:types": "cf workers types && tsc -p tsconfig.json",
+    "keygen": "auth-ts keygen --alg RS256"
+  },
+  "dependencies": {
+    "@auth-ts/core": "workspace:*",
+    "@heroicons/react": "^2.2.0",
+    "@tanstack/react-query": "5.108.7",
+    "@tanstack/react-router": "1.171.0",
+    "@tanstack/react-start": "1.170.1",
+    "drizzle-orm": "1.0.0-rc.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@auth-ts/cli": "workspace:*",
+    "@cloudflare/vite-plugin": "2.1.0",
+    "@tailwindcss/vite": "4.3.5",
+    "@tanstack/start-storage-context": "1.167.42",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "cf": "1.1.0",
+    "daisyui": "5.8.3",
+    "drizzle-kit": "1.0.0-rc.4",
+    "miniflare": "5.20261210.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  },
+  "nx": {
+    "targets": {
+      "build": {
+        "outputs": [
+          "{projectRoot}/dist",
+          "{projectRoot}/.cloudflare/output"
+        ]
+      },
+      "test:types": {
+        "outputs": [
+          "{projectRoot}/.cloudflare/types"
+        ]
+      }
+    }
+  }
+}
