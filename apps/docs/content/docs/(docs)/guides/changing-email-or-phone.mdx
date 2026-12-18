@@ -44,6 +44,8 @@ After the change:
 
 Once the account has moved, the verify returns the user even if a cleanup step
 after it fails. Verifying or cancelling that update again answers `invalidCode`.
+If the database saves the change but its reply is lost, the verify reads the
+account back and finishes the same way.
 
 ## Cancelling
 
