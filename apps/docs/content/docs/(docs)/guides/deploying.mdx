@@ -76,11 +76,13 @@ createAuth({ baseURL: "https://your.app" /* ... */ })
 
 `baseURL` is optional. When set, it also decides cookie security, never the
 request: cookies are `Secure`, except when `baseURL` is plain-HTTP `localhost`,
-`127.0.0.1` or `::1`. When not set, each request decides. `Secure` is dropped
-only for a plain-HTTP request to one of those hosts whose `Origin` header, if
-the browser sent one, is plain-HTTP on one of them too. Behind a reverse proxy
-that forwards an https site to `http://localhost`, the browser's `Origin` still
-names the https site, so cookies stay `Secure`. Set `baseURL` in production
+a subdomain of it, `127.0.0.1` or `::1`. When not set, each request decides.
+`Secure` is dropped only for a plain-HTTP request to one of those hosts whose
+`Origin` header, if the browser sent one, is plain-HTTP on one of them too, and
+which carries no `__Host-` state cookie. Behind a reverse proxy that forwards an
+https site to `http://localhost`, the browser's `Origin` still names the https
+site, so cookies stay `Secure`. The OAuth callback carries no `Origin`, so it
+follows the state cookie the flow started with. Set `baseURL` in production
 anyway, so no request decides.
 
 Behind a proxy that rewrites the host, either set `baseURL` or turn on

@@ -76,6 +76,7 @@ export const authDatabase = defineAuthDatabase({
 
   async transaction(writes) {
     const client = await pool.connect()
+    let broken = false
     try {
       await client.query("begin")
       const results = []
@@ -83,10 +84,14 @@ export const authDatabase = defineAuthDatabase({
       await client.query("commit")
       return results
     } catch (error) {
-      await client.query("rollback")
+      try {
+        await client.query("rollback")
+      } catch {
+        broken = true
+      }
       throw error
     } finally {
-      client.release()
+      client.release(broken)
     }
   }
 })
