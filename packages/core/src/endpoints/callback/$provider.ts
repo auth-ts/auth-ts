@@ -211,7 +211,6 @@ export const callbackProvider = defineEndpoint({
       }
       throw new AuthApiError(error.code, {
         status: error.status,
-        message: error.message,
         headers,
         ...(error.retryAfter === undefined
           ? {}

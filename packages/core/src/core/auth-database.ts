@@ -253,7 +253,7 @@ export type AuthCondition<V> =
   { eq: V } | { lt: V } | { gt: V } | { lt: V; gt: V }
 
 type NullableColumn<T extends AuthTable> = T extends "users"
-  ? "primaryUserId"
+  ? "name" | "image" | "primaryUserId"
   : T extends "verifications"
     ?
         | "emailAddress"

@@ -233,44 +233,72 @@ describe("checkRateLimit, memory storage", () => {
   it("keeps an emptied bucket however many other keys are touched", async () => {
     vi.useFakeTimers({ now: new Date("2026-01-01T12:00:00.000Z") })
     const { internals } = await createTestInternals({
-      rateLimit: { sends: { capacity: 1, refill: "1h" } }
-    })
-    const other = (index: number) => `send:${index}@example.com`
-
-    await consume(internals)
-    expect(await consume(internals)).toBe(3600)
-    for (let index = 0; index < 999; index++) {
-      expect(await consume(internals, other(index))).toBeNull()
-    }
-    for (let index = 999; index < 2000; index++) {
-      expect(await consume(internals, other(index))).toBe(3600)
-    }
-
-    expect(await consume(internals)).toBe(3600)
-  })
-
-  it("holds 1,000 keys per limit, dropping the oldest full bucket", async () => {
-    vi.useFakeTimers({ now: new Date("2026-01-01T12:00:00.000Z") })
-    const { internals } = await createTestInternals({
       rateLimit: { sends: { capacity: 2, refill: "1h" } }
     })
     const other = (index: number) => `send:${index}@example.com`
 
     await consume(internals)
     await consume(internals)
-    vi.advanceTimersByTime(30 * 60_000)
-    for (let index = 0; index < 999; index++) {
+    expect(await consume(internals)).toBe(3600)
+    for (let index = 0; index < 2000; index++) {
+      expect(await consume(internals, other(index))).toBeNull()
+    }
+
+    expect(await consume(internals)).toBe(3600)
+  })
+
+  it("lets a new address in after one client touched 1,000", async () => {
+    vi.useFakeTimers({ now: new Date("2026-01-01T12:00:00.000Z") })
+    const { internals } = await createTestInternals()
+    const other = (index: number) => `send:${index}@example.com`
+
+    for (let index = 0; index < 1000; index++) {
+      expect(await consume(internals, other(index))).toBeNull()
+    }
+
+    expect(await consume(internals)).toBeNull()
+  })
+
+  it("drops the bucket with the most tokens, oldest first among equals", async () => {
+    vi.useFakeTimers({ now: new Date("2026-01-01T12:00:00.000Z") })
+    const { internals } = await createTestInternals({
+      rateLimit: { sends: { capacity: 3, refill: "1h" } }
+    })
+    const other = (index: number) => `send:${index}@example.com`
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await consume(internals, other(0))
+    }
+    for (let index = 1; index < 1000; index++) {
       await consume(internals, other(index))
     }
-    expect(await consume(internals, other(999))).toBe(3600)
 
-    vi.advanceTimersByTime(60 * 60_000)
+    expect(await consume(internals, other(1000))).toBeNull()
+    expect(await consume(internals, other(0))).toBe(3600)
     expect(await consume(internals, other(999))).toBeNull()
-    expect(await consume(internals)).toBeNull()
-    expect(await consume(internals)).toBe(1800)
-    expect(await consume(internals, other(998))).toBeNull()
-    expect(await consume(internals, other(998))).toBeNull()
-    expect(await consume(internals, other(998))).toBe(3600)
+    expect(await consume(internals, other(999))).toBeNull()
+    expect(await consume(internals, other(999))).toBe(3600)
+    expect(await consume(internals, other(1))).toBeNull()
+    expect(await consume(internals, other(1))).toBeNull()
+    expect(await consume(internals, other(1))).toBeNull()
+  })
+
+  it("drops the oldest bucket when every bucket is empty", async () => {
+    vi.useFakeTimers({ now: new Date("2026-01-01T12:00:00.000Z") })
+    const { internals } = await createTestInternals({
+      rateLimit: { sends: { capacity: 1, refill: "1h" } }
+    })
+    const other = (index: number) => `send:${index}@example.com`
+
+    for (let index = 0; index < 1000; index++) {
+      await consume(internals, other(index))
+    }
+    expect(await consume(internals, other(0))).toBe(3600)
+
+    expect(await consume(internals, other(1000))).toBeNull()
+    expect(await consume(internals, other(1))).toBeNull()
+    expect(await consume(internals, other(0))).toBe(3600)
+    expect(await consume(internals, other(2))).toBeNull()
   })
 
   it("holds code guesses per user and per address in separate 1,000-key maps", async () => {
@@ -289,7 +317,7 @@ describe("checkRateLimit, memory storage", () => {
         true
       )
     }
-    expect(await guess("addressGuesses", "guess:1000@example.com")).toBe(false)
+    expect(await guess("addressGuesses", "guess:1000@example.com")).toBe(true)
     expect(await guess("guesses", "guess:user_2")).toBe(true)
     expect(await guess("guesses", "guess:user_1")).toBe(false)
   })
@@ -341,8 +369,9 @@ describe("checkRateLimit, memory storage", () => {
     for (let index = 0; index < 10_000; index++) {
       expect(await from(index)).toBe(true)
     }
-    expect(await from(10_000)).toBe(false)
-    expect(await from(0)).toBe(false)
+    expect(await from(10_000)).toBe(true)
+    expect(await from(1)).toBe(false)
+    expect(await from(0)).toBe(true)
   })
 })
 

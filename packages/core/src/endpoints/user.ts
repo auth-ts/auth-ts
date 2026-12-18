@@ -64,14 +64,9 @@ export const updateUser = defineEndpoint({
     const { user: current } = await authenticateUser(internals, input)
 
     const { headers: _headers, token: _token, name, image, ...rest } = input
-    for (const [field, value] of [
-      ["name", name],
-      ["image", image]
-    ] as const) {
+    for (const value of [name, image]) {
       if (value !== undefined && typeof value !== "string") {
-        throw new AuthApiError("invalidField", {
-          message: `${field} must be a string.`
-        })
+        throw new AuthApiError("invalidField")
       }
     }
     for (const rejected of [
@@ -82,9 +77,7 @@ export const updateUser = defineEndpoint({
       "primaryUserId"
     ]) {
       if (rejected in rest) {
-        throw new AuthApiError("invalidField", {
-          message: `${rejected} cannot be changed here.`
-        })
+        throw new AuthApiError("invalidField")
       }
     }
 
@@ -98,9 +91,7 @@ export const updateUser = defineEndpoint({
       image === undefined &&
       Object.keys(additionalFields).length === 0
     ) {
-      throw new AuthApiError("invalidField", {
-        message: "Provide at least one field to update."
-      })
+      throw new AuthApiError("invalidField")
     }
 
     const user = await updateUserFields(internals, current, {

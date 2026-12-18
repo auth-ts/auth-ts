@@ -293,11 +293,11 @@ function requirePasskey(
   return { relyingPartyId }
 }
 
-function requireProviders(providers: ProvidersOptions) {
-  for (const [name, credentials] of Object.entries(providers) as Array<
-    [string, ProviderCredentials | undefined]
-  >) {
-    if (!credentials) continue
+function requireProviders(providers: ProvidersOptions): ProvidersOptions {
+  const configured = (
+    Object.entries(providers) as Array<[string, ProviderCredentials | null]>
+  ).filter((entry): entry is [string, ProviderCredentials] => !!entry[1])
+  for (const [name, credentials] of configured) {
     if (name === "password") {
       throw new AuthConfigError(
         'providers.password is reserved. An identities row with provider "password" holds an account\'s password.'
@@ -312,7 +312,7 @@ function requireProviders(providers: ProvidersOptions) {
       }
     }
   }
-  return providers
+  return Object.fromEntries(configured)
 }
 
 function resolveRateLimit(

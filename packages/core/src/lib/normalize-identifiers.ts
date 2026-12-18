@@ -1,3 +1,5 @@
+import { AuthApiError } from "../http/auth-api-error"
+
 // The author's email_address.go, MIT
 /** Whether an address can identify an account. */
 export function verifyAccountIdentifierEmailAddressPattern(email: string) {
@@ -69,9 +71,7 @@ function verifyEmailAddressDomainPart(part: string) {
 export function normalizePhone(phoneNumber: string) {
   const stripped = phoneNumber.replace(/[\s\-().]/g, "")
   if (!/^\+\d{6,15}$/.test(stripped)) {
-    throw new TypeError(
-      "Phone numbers must be E.164 — a leading + and 6 to 15 digits, e.g. +15551234567."
-    )
+    throw new AuthApiError("invalidField")
   }
   return stripped
 }

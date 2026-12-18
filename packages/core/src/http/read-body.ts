@@ -9,17 +9,13 @@ export async function readBody<T>(
 ): Promise<T> {
   const parsed = parse(await readCapped(request))
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new AuthApiError("invalidField", {
-      message: "The body must be a JSON object."
-    })
+    throw new AuthApiError("invalidField")
   }
   const body = parsed as Record<string, unknown>
 
   for (const key of Object.keys(body)) {
     if (!accepted.includes(key)) {
-      throw new AuthApiError("invalidField", {
-        message: `${key} is not accepted here.`
-      })
+      throw new AuthApiError("invalidField")
     }
   }
 

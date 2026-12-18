@@ -41,8 +41,11 @@ async function consumeRow(
           tokenCount: bucket.capacity - 1,
           lastRefilledAt: now
         })
-      } catch {
-        continue
+      } catch (error) {
+        if (await selectOne(internals, "rateLimits", { key: { eq: key } })) {
+          continue
+        }
+        throw error
       }
       await sweepExpired(internals, "rateLimits", fullBuckets(internals))
 

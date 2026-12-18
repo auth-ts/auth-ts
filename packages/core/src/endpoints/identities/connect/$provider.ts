@@ -44,6 +44,7 @@ export const connectProviderDocs: EndpointDocs<
       setsCookie: "state",
       schema: "AuthorizeURL"
     },
+    400: "InvalidField",
     401: "Unauthenticated",
     404: "NotFound",
     409: "Conflict"

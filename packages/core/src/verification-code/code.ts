@@ -36,7 +36,7 @@ export async function generateCode(
 /** Refuses a body without a code. */
 export function requireCode(code: unknown) {
   if (typeof code !== "string" || code.length === 0) {
-    throw new AuthApiError("invalidField", { message: "A code is required." })
+    throw new AuthApiError("invalidField")
   }
 
   return code

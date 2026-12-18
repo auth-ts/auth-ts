@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { AuthApiError } from "../../src/http/auth-api-error"
 import {
   normalizePhone,
   verifyAccountIdentifierEmailAddressPattern
@@ -50,12 +51,12 @@ describe("normalizePhone", () => {
   })
 
   it("requires a leading + rather than guessing a country", () => {
-    expect(() => normalizePhone("5551234567")).toThrow(TypeError)
+    expect(() => normalizePhone("5551234567")).toThrow(AuthApiError)
   })
 
   it("rejects values that are not plausibly dialable", () => {
-    expect(() => normalizePhone("+123")).toThrow(TypeError)
-    expect(() => normalizePhone("+1234567890123456")).toThrow(TypeError)
-    expect(() => normalizePhone("+1555abc4567")).toThrow(TypeError)
+    expect(() => normalizePhone("+123")).toThrow(AuthApiError)
+    expect(() => normalizePhone("+1234567890123456")).toThrow(AuthApiError)
+    expect(() => normalizePhone("+1555abc4567")).toThrow(AuthApiError)
   })
 })

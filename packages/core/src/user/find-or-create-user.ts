@@ -71,17 +71,20 @@ export async function fillProfile(
   user: AuthUser,
   { name, image }: Pick<FindOrCreateUserInput, "name" | "image">
 ): Promise<AuthUser> {
-  const missing = {
-    ...(name !== undefined && user.name === null ? { name } : {}),
-    ...(image !== undefined && user.image === null ? { image } : {})
-  }
   let current: AuthUser | null = user
-  // One write each: an edit skips only its column
-  for (const [column, value] of Object.entries(missing)) {
+  // Separate writes: an edit skips one column
+  for (const fill of [
+    ...(name !== undefined && user.name === null
+      ? [{ where: { name: { eq: null } }, values: { name } }]
+      : []),
+    ...(image !== undefined && user.image === null
+      ? [{ where: { image: { eq: null } }, values: { image } }]
+      : [])
+  ]) {
     const [filled] = await internals.db.update({
       table: "users",
-      where: { id: { eq: user.id }, [column]: { eq: null } },
-      values: { [column]: value, updatedAt: new Date() }
+      where: { id: { eq: user.id }, ...fill.where },
+      values: { ...fill.values, updatedAt: new Date() }
     })
     current =
       filled ?? (await selectOne(internals, "users", { id: { eq: user.id } }))

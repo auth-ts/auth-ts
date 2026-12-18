@@ -137,9 +137,7 @@ async function availableIdentifier(
   value: unknown
 ) {
   if (typeof value !== "string" || value.length === 0) {
-    throw new AuthApiError("invalidField", {
-      message: `A ${spec.noun} is required.`
-    })
+    throw new AuthApiError("invalidField")
   }
   const identifier = resolveCodeIdentifier(internals, { [spec.kind]: value })
   if (

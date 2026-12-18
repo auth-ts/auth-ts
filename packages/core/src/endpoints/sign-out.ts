@@ -47,6 +47,7 @@ export const signOutDocs: EndpointDocs<SignOutInput> = {
   },
   responses: {
     204: { description: "Signed out.", setsCookie: "signedOut" },
+    400: "InvalidField",
     401: {
       description:
         "`unauthenticated`: not signed in, or the session is revoked or expired. Its cookie is cleared.",
@@ -70,6 +71,13 @@ export const signOut = defineEndpoint({
     return { ...body, headers: request.headers }
   },
   run: async (internals, input: SignOutInput) => {
+    if (
+      input.scope !== undefined &&
+      input.scope !== "local" &&
+      input.scope !== "global"
+    ) {
+      throw new AuthApiError("invalidField")
+    }
     const headers = input.headers ?? new Headers()
     const caller = await authenticate(internals, input)
     const live = await selectOne(internals, "sessions", {

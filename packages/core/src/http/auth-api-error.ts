@@ -6,8 +6,8 @@ import { getErrorMessage } from "./get-error-message"
  * The error every endpoint throws when it cannot complete.
  *
  * Over HTTP, the handler sends it as the error envelope in the request's
- * locale. In-process, catch it and switch on `code`. `.message` defaults to
- * the English text for the code.
+ * locale. In-process, catch it and switch on `code`. `.message` is the English
+ * text for the code.
  */
 export class AuthApiError extends Error {
   /** The stable, machine-readable reason. */
@@ -24,20 +24,18 @@ export class AuthApiError extends Error {
     options: {
       status?: number
       retryAfter?: number
-      message?: string
       headers?: Headers
     } = {}
   ) {
     super(
-      options.message ??
-        getErrorMessage(
-          code,
-          undefined,
-          undefined,
-          options.retryAfter === undefined
-            ? {}
-            : { retryAfter: options.retryAfter }
-        )
+      getErrorMessage(
+        code,
+        undefined,
+        undefined,
+        options.retryAfter === undefined
+          ? {}
+          : { retryAfter: options.retryAfter }
+      )
     )
     this.name = "AuthApiError"
     this.code = code

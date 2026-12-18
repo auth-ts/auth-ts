@@ -88,9 +88,7 @@ export async function verifyNewUserPassword(
   password: unknown
 ) {
   if (typeof password !== "string") {
-    throw new AuthApiError("invalidField", {
-      message: "A password is required."
-    })
+    throw new AuthApiError("invalidField")
   }
   if (!verifyUserPasswordPattern(password)) {
     throw new AuthApiError("invalidPassword")
@@ -227,9 +225,7 @@ export async function verifyUserPassword(
   password: unknown
 ) {
   if (typeof password !== "string") {
-    throw new AuthApiError("invalidField", {
-      message: "A password is required."
-    })
+    throw new AuthApiError("invalidField")
   }
   const user = await selectOne(internals, "users", where)
   if (!user) return null

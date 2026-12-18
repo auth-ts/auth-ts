@@ -29,9 +29,7 @@ export function resolveCodeIdentifier(
     typeof body.phoneNumber === "string" && body.phoneNumber.trim().length > 0
 
   if (hasEmail === hasPhone) {
-    throw new AuthApiError("invalidField", {
-      message: "Provide exactly one of emailAddress or phoneNumber."
-    })
+    throw new AuthApiError("invalidField")
   }
 
   if (hasEmail) {
@@ -45,15 +43,9 @@ export function resolveCodeIdentifier(
 
   if (!internals.config.sms) throw new AuthApiError("channelNotConfigured")
 
-  try {
-    return {
-      kind: "phoneNumber",
-      value: normalizePhone(body.phoneNumber as string)
-    }
-  } catch (error) {
-    throw new AuthApiError("invalidField", {
-      message: (error as Error).message
-    })
+  return {
+    kind: "phoneNumber",
+    value: normalizePhone(body.phoneNumber as string)
   }
 }
 

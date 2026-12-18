@@ -27,9 +27,7 @@ export function validateAdditionalFields(
   if (value === undefined || value === null) return {}
 
   if (typeof value !== "object" || Array.isArray(value)) {
-    throw new AuthApiError("invalidField", {
-      message: "additionalFields must be an object."
-    })
+    throw new AuthApiError("invalidField")
   }
 
   const validated: AdditionalFieldValues = {}
@@ -41,15 +39,11 @@ export function validateAdditionalFields(
 
     const declaredType = schema[fieldName]
     if (!declaredType) {
-      throw new AuthApiError("invalidField", {
-        message: `Unknown field: ${fieldName}.`
-      })
+      throw new AuthApiError("invalidField")
     }
 
     if (typeof fieldValue !== declaredType) {
-      throw new AuthApiError("invalidField", {
-        message: `Field ${fieldName} must be a ${declaredType}.`
-      })
+      throw new AuthApiError("invalidField")
     }
 
     validated[fieldName] = fieldValue as string | number | boolean

@@ -70,7 +70,7 @@ export const getToken = defineEndpoint({
       if (!token) throw unauthenticated()
     } else {
       let cookies: CookieSessions
-      // A session ending before signing reads as expired
+      // A session ending mid-signing reads as expired
       do {
         cookies = await resolveSession(internals, input.headers)
         token =

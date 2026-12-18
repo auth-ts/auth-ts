@@ -403,6 +403,37 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
     }
   },
   {
+    name: "an empty name or image fills once, matching null",
+    run: (db) =>
+      withUser(db, async (user) => {
+        for (const fill of [
+          (name: string) => ({
+            where: { name: { eq: null } },
+            values: { name }
+          }),
+          (image: string) => ({
+            where: { image: { eq: null } },
+            values: { image }
+          })
+        ]) {
+          const sets = await Promise.all(
+            [unique(), unique()].map((value) => {
+              const { where, values } = fill(value)
+              return db.update({
+                table: "users",
+                where: { id: { eq: user.id }, ...where },
+                values
+              })
+            })
+          )
+          expect(
+            sets.flat().length === 1,
+            "competing fills on a null name or image MUST change exactly one row"
+          )
+        }
+      })
+  },
+  {
     name: "a range matches on order, and only within its bounds",
     async run(db) {
       const identifier = `${unique()}@example.test`

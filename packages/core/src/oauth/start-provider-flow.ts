@@ -1,5 +1,6 @@
 import type { AuthInternals } from "../core/auth-internals"
 import type { AuthorizeURLResult } from "../endpoints/sign-in/provider/$provider"
+import { AuthApiError } from "../http/auth-api-error"
 import { configuredOrigins } from "../http/check-origin"
 import { validateRedirect } from "../lib/validate-redirect"
 import { getCallbackURL } from "./callback-url"
@@ -23,6 +24,12 @@ export async function startProviderFlow(
   input: StartProviderFlowInput,
   payload: Pick<OAuthStatePayload, "intent" | "additionalFields" | "userId">
 ) {
+  for (const field of ["redirect", "errorRedirect"] as const) {
+    if (input[field] !== undefined && typeof input[field] !== "string") {
+      throw new AuthApiError("invalidField")
+    }
+  }
+
   const redirectURI = getCallbackURL(
     internals.config,
     input.provider,

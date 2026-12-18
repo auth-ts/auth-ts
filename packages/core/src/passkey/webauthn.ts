@@ -70,15 +70,13 @@ export const generateWebauthnChallenge = () =>
   bytesToBase64url(crypto.getRandomValues(new Uint8Array(32)))
 
 /** The bytes of a base64url body field. */
-export function requireWebauthnBytes(value: unknown, field: string) {
+export function requireWebauthnBytes(value: unknown) {
   const bytes =
     typeof value === "string" && value.length > 0
       ? base64urlToBytes(value)
       : null
   if (!bytes) {
-    throw new AuthApiError("invalidField", {
-      message: `${field} must be base64url.`
-    })
+    throw new AuthApiError("invalidField")
   }
 
   return bytes
@@ -172,8 +170,7 @@ export async function parsePasskeyRegistration(
   input: WebauthnRequestInput & { webauthnAuthenticatorData: string }
 ) {
   const authenticatorData = requireWebauthnBytes(
-    input.webauthnAuthenticatorData,
-    "webauthnAuthenticatorData"
+    input.webauthnAuthenticatorData
   )
   let authenticator: WebauthnAuthenticator
   try {
@@ -217,17 +214,10 @@ export async function verifyPasskeyAssertion(
   challenge: string | null
 ) {
   const authenticatorData = requireWebauthnBytes(
-    input.webauthnAuthenticatorData,
-    "webauthnAuthenticatorData"
+    input.webauthnAuthenticatorData
   )
-  const clientDataJSON = requireWebauthnBytes(
-    input.webauthnClientDataJSON,
-    "webauthnClientDataJSON"
-  )
-  const signature = requireWebauthnBytes(
-    input.webauthnSignature,
-    "webauthnSignature"
-  )
+  const clientDataJSON = requireWebauthnBytes(input.webauthnClientDataJSON)
+  const signature = requireWebauthnBytes(input.webauthnSignature)
   const cosePublicKey = base64urlToBytes(passkey.cosePublicKey)
   const expectedChallenge = challenge ? base64urlToBytes(challenge) : null
   if (!cosePublicKey || !expectedChallenge) {
@@ -288,9 +278,7 @@ export async function selectPasskeyByWebauthnCredentialId(
 ) {
   const passkey = await selectOne(internals, "passkeys", {
     webauthnCredentialId: {
-      eq: bytesToBase64url(
-        requireWebauthnBytes(webauthnCredentialId, "webauthnCredentialId")
-      )
+      eq: bytesToBase64url(requireWebauthnBytes(webauthnCredentialId))
     }
   })
   if (!passkey) throw new AuthApiError("passkeyNotFound")
