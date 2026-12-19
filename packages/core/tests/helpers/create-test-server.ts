@@ -30,6 +30,7 @@ const FLOW_COOKIES = [
 
 export interface TestServer {
   auth: Auth
+  rawHandler: Auth["handler"]
   db: MemoryDatabase
   sentCodes: CapturedCode[]
   sentNotifications: SignedInNotificationContext[]
@@ -129,6 +130,7 @@ export async function createTestServer(
 
   return {
     auth: { ...auth, handler },
+    rawHandler: auth.handler,
     db,
     sentCodes,
     sentNotifications,

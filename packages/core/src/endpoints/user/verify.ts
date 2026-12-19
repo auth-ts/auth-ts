@@ -24,7 +24,6 @@ import {
   verifyCode
 } from "../../verification-code/code"
 import {
-  clearFlowTokens,
   FLOW_TOKEN_SCHEMA,
   flowName,
   LOST_CLAIM,
@@ -155,10 +154,7 @@ async function completeIdentityVerification(
   const data: IdentityVerificationResult = {
     verifyingAction: flow.verifyingAction
   }
-  return {
-    data,
-    headers: clearFlowTokens(internals, ["identityVerificationSessionToken"])
-  }
+  return { data }
 }
 
 /** OpenAPI metadata for `POST /user/verify/send-code`. */
@@ -294,7 +290,6 @@ export const verifyIdentityDocs: EndpointDocs<VerifyIdentityInput> = {
   responses: {
     200: {
       description: "Verified. Names the action to continue.",
-      setsCookie: "cleared",
       schema: verifyingActionSchema
     },
     400: "InvalidField",
@@ -378,7 +373,6 @@ export const verifyIdentityWithPasskeyDocs: EndpointDocs<VerifyIdentityWithPassk
     responses: {
       200: {
         description: "Verified. Names the action to continue.",
-        setsCookie: "cleared",
         schema: verifyingActionSchema
       },
       400: {
@@ -467,7 +461,6 @@ export const verifyIdentityWithPasswordDocs: EndpointDocs<VerifyIdentityWithPass
     responses: {
       200: {
         description: "Verified. Names the action to continue.",
-        setsCookie: "cleared",
         schema: verifyingActionSchema
       },
       400: "InvalidField",
@@ -527,7 +520,6 @@ export const cancelIdentityVerificationDocs: EndpointDocs<IdentityVerificationIn
     responses: {
       200: {
         description: "Cancelled. Names the action that was dropped.",
-        setsCookie: "cleared",
         schema: verifyingActionSchema
       },
       401: invalidToken,
@@ -554,12 +546,6 @@ export const cancelIdentityVerification = defineEndpoint({
     const data: IdentityVerificationResult = {
       verifyingAction: flow.verifyingAction
     }
-    return {
-      data,
-      headers: clearFlowTokens(internals, [
-        "identityVerificationSessionToken",
-        ACTION_TOKEN_FIELDS[flow.verifyingAction]
-      ])
-    }
+    return { data }
   }
 })

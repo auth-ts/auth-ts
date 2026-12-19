@@ -12,11 +12,7 @@ import {
   verifyNewUserPassword
 } from "../../password/password"
 import type { CallerInput } from "../../session/authenticate"
-import {
-  clearFlowTokens,
-  FLOW_TOKEN_SCHEMA,
-  LOST_CLAIM
-} from "../../verification-code/flow"
+import { FLOW_TOKEN_SCHEMA, LOST_CLAIM } from "../../verification-code/flow"
 import {
   cancelAction,
   claimAction,
@@ -84,7 +80,7 @@ export const cancelPasswordUpdateDocs: EndpointDocs<PasswordUpdateInput> = {
   auth: "bearer",
   body: updateToken,
   responses: {
-    204: { description: "Cancelled.", setsCookie: "cleared" },
+    204: { description: "Cancelled." },
     401: "Unauthenticated",
     403: "VerificationRequired",
     409: LOST_CLAIM
@@ -123,7 +119,7 @@ export const setPasswordUpdateNewPasswordDocs: EndpointDocs<SetPasswordUpdateNew
       required: ["newPassword"]
     },
     responses: {
-      204: { description: "The password is set.", setsCookie: "cleared" },
+      204: { description: "The password is set." },
       400: {
         description:
           "`invalidPassword` for a password outside the rules; `weakPassword` for one found in a breach; `invalidField` for a missing one.",
@@ -208,10 +204,6 @@ export const setPasswordUpdateNewPassword = defineEndpoint({
       input.headers ?? new Headers()
     )
 
-    return {
-      data: undefined,
-      status: 204,
-      headers: clearFlowTokens(internals, ["passwordUpdateSessionToken"])
-    }
+    return { data: undefined, status: 204 }
   }
 })

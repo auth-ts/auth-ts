@@ -68,9 +68,7 @@ describe("verification code sign-in over HTTP", () => {
     expect(await auth.verifyToken(body.token)).toBeTruthy()
 
     expect(db.rows("verifications")).toEqual([])
-    expect(
-      readSetCookies(verifyResponse).get(SIGN_IN_COOKIE)?.attributes
-    ).toContain("Max-Age=0")
+    expect(readSetCookies(verifyResponse).has(SIGN_IN_COOKIE)).toBe(false)
 
     const cookie = readRefreshCookie(verifyResponse)
     expect(cookie?.attributes).toContain("HttpOnly")
@@ -374,9 +372,7 @@ describe("verification code sign-in over HTTP", () => {
         cookies: { [name]: cookie.value }
       })
       expect(verified.status).toBe(200)
-      expect(readSetCookies(verified).get(name)?.attributes).toContain(
-        "Max-Age=0"
-      )
+      expect(readSetCookies(verified).has(name)).toBe(false)
     }
   )
 
@@ -751,9 +747,7 @@ describe("verification code sign-in over HTTP", () => {
     )
 
     expect(cancelled.status).toBe(204)
-    expect(readSetCookies(cancelled).get(SIGN_IN_COOKIE)?.attributes).toContain(
-      "Max-Age=0"
-    )
+    expect(readSetCookies(cancelled).has(SIGN_IN_COOKIE)).toBe(false)
     expect(server.db.rows("verifications")).toHaveLength(1)
     expect((await verify(server.auth, attempt)).status).toBe(401)
 

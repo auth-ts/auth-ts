@@ -24,7 +24,6 @@ import {
   verifyCode
 } from "../verification-code/code"
 import {
-  clearFlowTokens,
   createFlow,
   FLOW_TOKEN_SCHEMA,
   issueFlowTokens,
@@ -154,7 +153,7 @@ export const cancelPasswordResetDocs: EndpointDocs<PasswordResetInput> = {
     properties: { passwordResetSessionToken: FLOW_TOKEN_SCHEMA }
   },
   responses: {
-    204: { description: "Cancelled.", setsCookie: "cleared" },
+    204: { description: "Cancelled." },
     401: invalidToken
   }
 }
@@ -183,11 +182,7 @@ export const cancelPasswordReset = defineEndpoint({
     })
     if (!deleted) throw new AuthApiError("invalidCode")
 
-    return {
-      data: undefined,
-      status: 204,
-      headers: clearFlowTokens(internals, ["passwordResetSessionToken"])
-    }
+    return { data: undefined, status: 204 }
   }
 })
 
@@ -524,11 +519,7 @@ export const setPasswordResetNewPassword = defineEndpoint({
           ? { sessionToken: issued.sessionToken, multiUser: issued.multiUser }
           : {})
       },
-      headers: clearFlowTokens(
-        internals,
-        ["passwordResetSessionToken"],
-        issued.headers
-      )
+      headers: issued.headers
     }
   }
 })

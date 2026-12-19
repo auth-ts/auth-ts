@@ -20,7 +20,6 @@ import {
   verifyCode
 } from "../../verification-code/code"
 import {
-  clearFlowTokens,
   FLOW_TOKEN_SCHEMA,
   flowName,
   LOST_CLAIM
@@ -356,12 +355,7 @@ async function verifyUpdate(
     )
   }
 
-  return {
-    data: updated,
-    headers: clearFlowTokens(internals, [
-      ACTION_TOKEN_FIELDS[spec.verifyingAction]
-    ])
-  }
+  return { data: updated }
 }
 
 const tokenProperty = (spec: UpdateSpec) => ({
@@ -411,7 +405,7 @@ function cancelDocs(spec: UpdateSpec): AnyEndpointDocs {
     auth: "bearer",
     body: { type: "object", properties: tokenProperty(spec) },
     responses: {
-      204: { description: "Cancelled.", setsCookie: "cleared" },
+      204: { description: "Cancelled." },
       ...refused,
       409: LOST_CLAIM
     }
@@ -478,7 +472,6 @@ function verifyDocs(spec: UpdateSpec): AnyEndpointDocs {
     responses: {
       200: {
         description: `The user, carrying the new ${spec.noun}.`,
-        setsCookie: "cleared",
         schema: "User"
       },
       400: "InvalidField",

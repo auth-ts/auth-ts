@@ -12,7 +12,7 @@ afterEach(() => {
 async function fullBrowser(count = MAX_SESSIONS) {
   vi.useFakeTimers({ toFake: ["Date"] })
   const browser = await openBrowser({ multiUser: true })
-  const handler = vi.spyOn(browser.server.auth, "handler")
+  const handler = vi.spyOn(browser.server, "rawHandler")
   const signIn = async (index: number) => {
     vi.setSystemTime(Date.now() + 1000)
     await browser.signIn(`user-${index}@example.com`)

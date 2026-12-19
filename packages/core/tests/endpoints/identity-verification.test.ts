@@ -414,9 +414,7 @@ describe("verifying identity", () => {
       expect(await response.json()).toEqual({
         verifyingAction: action.verifyingAction
       })
-      expect(
-        readSetCookies(response).get(IDENTITY_COOKIE)?.attributes
-      ).toContain("Max-Age=0")
+      expect(readSetCookies(response).has(IDENTITY_COOKIE)).toBe(false)
       expect(readSetCookies(response).has(action.cookie)).toBe(false)
       expect(flows(server)).toHaveLength(1)
       expect(flows(server)[0]).toMatchObject({
@@ -1022,8 +1020,8 @@ describe("cancelling", () => {
         verifyingAction: action.verifyingAction
       })
       const cookies = readSetCookies(cancelled)
-      expect(cookies.get(IDENTITY_COOKIE)?.attributes).toContain("Max-Age=0")
-      expect(cookies.get(action.cookie)?.attributes).toContain("Max-Age=0")
+      expect(cookies.has(IDENTITY_COOKIE)).toBe(false)
+      expect(cookies.has(action.cookie)).toBe(false)
       expect(flows(server)).toEqual([])
     }
   )
@@ -1041,9 +1039,7 @@ describe("cancelling", () => {
       )
 
       expect(cancelled.status).toBe(204)
-      expect(
-        readSetCookies(cancelled).get(action.cookie)?.attributes
-      ).toContain("Max-Age=0")
+      expect(readSetCookies(cancelled).has(action.cookie)).toBe(false)
       expect(flows(server)).toEqual([])
     }
   )

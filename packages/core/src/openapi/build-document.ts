@@ -139,9 +139,7 @@ function cookieDescription(
     case "state":
       return "Writes the OAuth state cookie, HttpOnly and SameSite=Lax."
     case "flow":
-      return "Writes each flow token as a cookie for an hour: HttpOnly, SameSite=Lax, Path=/ and `__Host-` prefixed over HTTPS. Bearer transport gets them in the body instead."
-    case "cleared":
-      return "Clears the flow's token cookie."
+      return "Writes each flow token as a cookie for an hour: HttpOnly, SameSite=Lax, Path=/ and `__Host-` prefixed over HTTPS. Bearer transport gets them in the body instead. Ending a flow leaves its cookie, which then no longer works."
   }
 }
 

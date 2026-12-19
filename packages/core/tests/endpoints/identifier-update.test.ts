@@ -78,9 +78,7 @@ describe("changing the email address", () => {
       ((await response.json()) as { emailAddress: string }).emailAddress
     ).toBe(NEW)
     expect(server.db.users()[0]?.emailAddress).toBe(NEW)
-    expect(readSetCookies(response).get(UPDATE_COOKIE)?.attributes).toContain(
-      "Max-Age=0"
-    )
+    expect(readSetCookies(response).has(UPDATE_COOKIE)).toBe(false)
     expect(flows(server)).toEqual([])
     expect(server.sentEmailChanges[0]?.emailAddress).toBe(OLD)
     expect(server.sentEmailChanges[0]?.user.emailAddress).toBe(NEW)
@@ -820,9 +818,9 @@ describe("changing the phone number", () => {
     expect(server.db.users()[0]?.phoneNumber).toBe("+15550100100")
     expect(server.db.users()[0]?.emailAddress).toBe(OLD)
     expect(told).toEqual([])
-    expect(
-      readSetCookies(done).get("__Host-auth-ts.phone-number-update")?.attributes
-    ).toContain("Max-Age=0")
+    expect(readSetCookies(done).has("__Host-auth-ts.phone-number-update")).toBe(
+      false
+    )
     expect(flows(server)).toEqual([])
   })
 

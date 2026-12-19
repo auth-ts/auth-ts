@@ -61,7 +61,7 @@ export const cancelSessionRevocationDocs: EndpointDocs<CancelSessionRevocationIn
       properties: { sessionRevocationSessionToken: FLOW_TOKEN_SCHEMA }
     },
     responses: {
-      204: { description: "Cancelled.", setsCookie: "cleared" },
+      204: { description: "Cancelled." },
       401: "Unauthenticated",
       403: "VerificationRequired",
       409: LOST_CLAIM

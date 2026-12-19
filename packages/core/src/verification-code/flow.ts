@@ -6,11 +6,7 @@ import { insertRow } from "../lib/insert-row"
 import { requestCookies } from "../lib/parse-cookies"
 import { parseDuration } from "../lib/parse-duration"
 import { selectOne } from "../lib/select-one"
-import {
-  acceptedCookieNames,
-  clearCookie,
-  serializeCookie
-} from "../lib/serialize-cookie"
+import { acceptedCookieNames, serializeCookie } from "../lib/serialize-cookie"
 import { sweepExpired } from "../lib/sweep-expired"
 import {
   createSessionToken,
@@ -185,20 +181,4 @@ export function issueFlowTokens(
   }
 
   return { data: {} as FlowTokens, headers: cookies }
-}
-
-/** Clears flow token cookies. */
-export function clearFlowTokens(
-  internals: AuthInternals,
-  fields: FlowTokenField[],
-  cookies = new Headers()
-) {
-  for (const field of fields) {
-    cookies.append(
-      "set-cookie",
-      clearCookie(COOKIE_NAMES[field], "/", internals.secureCookies)
-    )
-  }
-
-  return cookies
 }

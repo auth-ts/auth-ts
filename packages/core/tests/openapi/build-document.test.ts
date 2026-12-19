@@ -254,12 +254,8 @@ describe("buildOpenAPIDocument", () => {
       )?.headers?.["Set-Cookie"]?.description
 
     expect(setCookie("/sign-in/provider/{provider}", "post")).toContain("state")
-    expect(setCookie("/reset-password/cancel", "post")).toBe(
-      "Clears the flow's token cookie."
-    )
-    expect(setCookie("/sessions/{id}", "delete")).toBe(
-      "Clears the flow's token cookie."
-    )
+    expect(setCookie("/reset-password/cancel", "post")).toBeUndefined()
+    expect(setCookie("/sessions/{id}", "delete")).toBeUndefined()
     expect(setCookie("/sign-in/code", "post")).toBe(
       "Writes `auth-ts.refresh.<userId>.<sessionId>`, HttpOnly and SameSite=Lax, and a new `auth-ts.hint.<stamp>`. Clears the cookies of the sessions it replaces and the older hints."
     )

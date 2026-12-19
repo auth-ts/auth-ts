@@ -599,9 +599,8 @@ describe("revoking a device, deleting the account", () => {
       required(readRefreshCookie(response), "cleared").attributes
     ).toContain("Max-Age=0")
     expect(
-      readSetCookies(response).get("__Host-auth-ts.account-deletion")
-        ?.attributes
-    ).toContain("Max-Age=0")
+      readSetCookies(response).has("__Host-auth-ts.account-deletion")
+    ).toBe(false)
   })
 
   it("refuses outright without a verified deletion, never a 2xx and never a side effect", async () => {
@@ -745,9 +744,8 @@ describe("revoking a device, deleting the account", () => {
     const revoked = await revoke(context, owner.token, id)
     expect(revoked.status).toBe(204)
     expect(
-      readSetCookies(revoked).get("__Host-auth-ts.session-revocation")
-        ?.attributes
-    ).toContain("Max-Age=0")
+      readSetCookies(revoked).has("__Host-auth-ts.session-revocation")
+    ).toBe(false)
     expect(context.db.sessions()).toHaveLength(1)
     const refreshed = await context.auth.handler(
       request("POST", "/api/auth/token", {

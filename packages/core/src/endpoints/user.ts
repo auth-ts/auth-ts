@@ -9,11 +9,7 @@ import { clearedRefreshCookies } from "../session/session-cookies"
 // Aliased: this file exports `updateUser` and `deleteUser`.
 import { deleteUser as deleteUserAndRows } from "../user/delete-user"
 import { updateUser as updateUserFields } from "../user/update-user"
-import {
-  clearFlowTokens,
-  FLOW_TOKEN_SCHEMA,
-  LOST_CLAIM
-} from "../verification-code/flow"
+import { FLOW_TOKEN_SCHEMA, LOST_CLAIM } from "../verification-code/flow"
 import {
   cancelAction,
   claimAction,
@@ -165,7 +161,7 @@ export const cancelUserDeletionDocs: EndpointDocs<DeleteUserInput> = {
   auth: "bearer",
   body: deletionToken,
   responses: {
-    204: { description: "Cancelled.", setsCookie: "cleared" },
+    204: { description: "Cancelled." },
     401: "Unauthenticated",
     403: "VerificationRequired",
     409: LOST_CLAIM
@@ -232,16 +228,15 @@ export const deleteUser = defineEndpoint({
       accountDeletionSessionId: flow.id
     })
 
-    const responseHeaders = clearFlowTokens(internals, [
-      "accountDeletionSessionToken"
-    ])
-    for (const cookie of clearedRefreshCookies(internals, {
+    const cleared = clearedRefreshCookies(internals, {
       headers,
       userIds: [user.id]
-    })) {
-      responseHeaders.append("set-cookie", cookie)
-    }
+    })
 
-    return { data: undefined, status: 204, headers: responseHeaders }
+    return {
+      data: undefined,
+      status: 204,
+      headers: new Headers(cleared.map((cookie) => ["set-cookie", cookie]))
+    }
   }
 })

@@ -24,7 +24,6 @@ import { resolveCallerSession } from "../../session/resolve-session"
 import type { UserLink } from "../../user/find-or-create-user"
 import { findOrCreateUser, undoUser } from "../../user/find-or-create-user"
 import {
-  clearFlowTokens,
   FLOW_TOKEN_SCHEMA,
   readFlowToken,
   validateFlowToken
@@ -371,11 +370,7 @@ export const setSignupPassword = defineEndpoint({
           ? { sessionToken: issued.sessionToken, multiUser: issued.multiUser }
           : {})
       },
-      headers: clearFlowTokens(
-        internals,
-        ["signInSessionToken"],
-        issued.headers
-      )
+      headers: issued.headers
     }
   }
 })

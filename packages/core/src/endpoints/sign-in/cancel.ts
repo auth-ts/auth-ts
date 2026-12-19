@@ -3,7 +3,6 @@ import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import {
-  clearFlowTokens,
   FLOW_TOKEN_SCHEMA,
   LOST_CLAIM,
   readFlowToken,
@@ -27,7 +26,7 @@ export const cancelSignInDocs: EndpointDocs<CancelSignInInput> = {
     properties: { signInSessionToken: FLOW_TOKEN_SCHEMA }
   },
   responses: {
-    204: { description: "Cancelled.", setsCookie: "cleared" },
+    204: { description: "Cancelled." },
     401: {
       description: "`invalidCode`: no such attempt.",
       schema: "AuthError"
@@ -59,10 +58,6 @@ export const cancelSignIn = defineEndpoint({
     })
     if (!deleted) throw new AuthApiError("conflict")
 
-    return {
-      data: undefined,
-      status: 204,
-      headers: clearFlowTokens(internals, ["signInSessionToken"])
-    }
+    return { data: undefined, status: 204 }
   }
 })

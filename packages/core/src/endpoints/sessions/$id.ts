@@ -5,11 +5,7 @@ import { selectOne } from "../../lib/select-one"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import type { CallerInput } from "../../session/authenticate"
 import { deleteSessions } from "../../session/delete-sessions"
-import {
-  clearFlowTokens,
-  FLOW_TOKEN_SCHEMA,
-  LOST_CLAIM
-} from "../../verification-code/flow"
+import { FLOW_TOKEN_SCHEMA, LOST_CLAIM } from "../../verification-code/flow"
 import {
   claimAction,
   requireVerifiedAction
@@ -34,7 +30,7 @@ export const revokeSessionDocs: EndpointDocs<RevokeSessionInput, "id"> = {
     properties: { sessionRevocationSessionToken: FLOW_TOKEN_SCHEMA }
   },
   responses: {
-    204: { description: "Revoked.", setsCookie: "cleared" },
+    204: { description: "Revoked." },
     401: {
       description:
         "`invalidCode`: no live revocation; `unauthenticated` when not signed in.",
@@ -80,10 +76,6 @@ export const revokeSession = defineEndpoint({
       revokedAuthSessionId: input.id
     })
 
-    return {
-      data: undefined,
-      status: 204,
-      headers: clearFlowTokens(internals, ["sessionRevocationSessionToken"])
-    }
+    return { data: undefined, status: 204 }
   }
 })

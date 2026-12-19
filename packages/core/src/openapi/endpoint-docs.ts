@@ -25,7 +25,6 @@ export interface EndpointResponse {
     | "accounts"
     | "state"
     | "flow"
-    | "cleared"
   redirect?: true
   contentType?: "text/html"
 }

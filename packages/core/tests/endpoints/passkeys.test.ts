@@ -262,9 +262,8 @@ describe("registering a passkey", () => {
       createdAt: stored?.createdAt.toISOString()
     })
     expect(
-      readSetCookies(named).get("__Host-auth-ts.passkey-registration")
-        ?.attributes
-    ).toContain("Max-Age=0")
+      readSetCookies(named).has("__Host-auth-ts.passkey-registration")
+    ).toBe(false)
     expect(flows(server)).toEqual([])
 
     const [session] = server.db.sessions()
@@ -1471,9 +1470,8 @@ describe("verifying identity with a passkey", () => {
       verifyingAction: "account_deletion"
     })
     expect(
-      readSetCookies(verified).get("__Host-auth-ts.identity-verification")
-        ?.attributes
-    ).toContain("Max-Age=0")
+      readSetCookies(verified).has("__Host-auth-ts.identity-verification")
+    ).toBe(false)
     expect(flows(server)).toHaveLength(1)
     expect(flows(server)[0]).toMatchObject({
       verifyingAction: "account_deletion",
@@ -1783,9 +1781,9 @@ describe("deleting a passkey", () => {
     })
 
     expect(deleted.status).toBe(204)
-    expect(
-      readSetCookies(deleted).get("__Host-auth-ts.passkey-deletion")?.attributes
-    ).toContain("Max-Age=0")
+    expect(readSetCookies(deleted).has("__Host-auth-ts.passkey-deletion")).toBe(
+      false
+    )
     expect(passkeys(server)).toEqual([])
     expect(flows(server)).toEqual([])
     expect(events(server, "passkeyDeletionCompleted")[0]?.data).toMatchObject({

@@ -13,7 +13,6 @@ import { resolveCallerSession } from "../../session/resolve-session"
 import { findOrCreateUser } from "../../user/find-or-create-user"
 import { requireCode, verifyCode } from "../../verification-code/code"
 import {
-  clearFlowTokens,
   FLOW_TOKEN_SCHEMA,
   flowName,
   readFlowToken,
@@ -242,11 +241,7 @@ export const signInWithCode = defineEndpoint({
           ? { sessionToken: issued.sessionToken, multiUser: issued.multiUser }
           : {})
       },
-      headers: clearFlowTokens(
-        internals,
-        ["signInSessionToken"],
-        issued.headers
-      )
+      headers: issued.headers
     }
   }
 })

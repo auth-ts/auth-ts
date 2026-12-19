@@ -14,11 +14,7 @@ import type { WebauthnRequestInput } from "../../passkey/webauthn"
 import { parsePasskeyRegistration } from "../../passkey/webauthn"
 import type { CallerInput } from "../../session/authenticate"
 import { authenticateUser } from "../../session/authenticate"
-import {
-  clearFlowTokens,
-  FLOW_TOKEN_SCHEMA,
-  LOST_CLAIM
-} from "../../verification-code/flow"
+import { FLOW_TOKEN_SCHEMA, LOST_CLAIM } from "../../verification-code/flow"
 import {
   cancelAction,
   claimAction,
@@ -256,7 +252,7 @@ export const cancelPasskeyRegistrationDocs: EndpointDocs<PasskeyRegistrationInpu
     auth: "bearer",
     body: { type: "object", properties: registrationToken },
     responses: {
-      204: { description: "Cancelled.", setsCookie: "cleared" },
+      204: { description: "Cancelled." },
       401: "Unauthenticated",
       403: "VerificationRequired",
       409: LOST_CLAIM
@@ -397,7 +393,6 @@ export const setPasskeyNameDocs: EndpointDocs<SetPasskeyNameInput> = {
   responses: {
     200: {
       description: "Registered.",
-      setsCookie: "cleared",
       schema: passkeySchema
     },
     400: {
@@ -485,10 +480,7 @@ export const setPasskeyName = defineEndpoint({
     })
     await notifyPasskeyChanged(internals, "Registered", user, name, headers)
 
-    return {
-      data: toPasskey(passkey),
-      headers: clearFlowTokens(internals, ["passkeyRegistrationSessionToken"])
-    }
+    return { data: toPasskey(passkey) }
   }
 })
 
@@ -564,7 +556,7 @@ export const cancelPasskeyDeletionDocs: EndpointDocs<PasskeyDeletionInput> = {
   auth: "bearer",
   body: deletionToken,
   responses: {
-    204: { description: "Cancelled.", setsCookie: "cleared" },
+    204: { description: "Cancelled." },
     401: "Unauthenticated",
     403: "VerificationRequired"
   }
@@ -594,7 +586,7 @@ export const deletePasskeyDocs: EndpointDocs<DeletePasskeyInput, "id"> = {
   params: { id: "The passkey the deletion was started for." },
   body: deletionToken,
   responses: {
-    204: { description: "Deleted.", setsCookie: "cleared" },
+    204: { description: "Deleted." },
     401: invalidToken("deletion"),
     403: "VerificationRequired",
     404: {
@@ -656,10 +648,6 @@ export const deletePasskey = defineEndpoint({
       headers
     )
 
-    return {
-      data: undefined,
-      status: 204,
-      headers: clearFlowTokens(internals, ["passkeyDeletionSessionToken"])
-    }
+    return { data: undefined, status: 204 }
   }
 })

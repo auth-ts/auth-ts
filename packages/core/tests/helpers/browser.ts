@@ -1,11 +1,7 @@
 import { expect, vi } from "vitest"
 import { createAuthClient } from "../../src/client/core/create-auth-client"
 import type { AuthOptions } from "../../src/core/auth-options"
-import {
-  HINT_COOKIE_NAME,
-  readHints,
-  winningHint
-} from "../../src/shared/hint-cookie"
+import { readHints, winningHint } from "../../src/shared/hint-cookie"
 import { createTestServer } from "./create-test-server"
 import { refreshCookieUser } from "./request"
 import { required } from "./required"
@@ -111,7 +107,7 @@ export async function openBrowser(
     const incoming = new Request(input as string, { ...init, headers })
     const path = new URL(incoming.url).pathname.replace("/api/auth", "")
     asked.push(path)
-    const response = await server.auth.handler(incoming)
+    const response = await server.rawHandler(incoming)
     const hold = held.find((entry) => entry.path === path && !entry.reached)
     if (hold) {
       hold.reached = true
@@ -135,7 +131,9 @@ export async function openBrowser(
     receive: (setCookie: string, from = auth) => write(setCookie, from),
     refreshCookies: () =>
       visible(auth)
-        .filter(({ name }) => !name.startsWith(HINT_COOKIE_NAME))
+        .filter(({ name }) =>
+          name.replace(/^__Host-/, "").startsWith("auth-ts.refresh.")
+        )
         .map(({ name }) => refreshCookieUser(name)),
     async navigate(page: (request: Request) => Promise<Response>) {
       const response = await page(
@@ -149,7 +147,7 @@ export async function openBrowser(
       return response
     },
     async visit(url: string) {
-      const response = await server.auth.handler(
+      const response = await server.rawHandler(
         new Request(url, {
           headers: {
             cookie: cookieHeader(new URL(url).origin),

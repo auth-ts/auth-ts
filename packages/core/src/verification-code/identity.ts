@@ -8,7 +8,6 @@ import { ACTION_TOKEN_FIELDS } from "../shared/action-token-fields"
 import type { verifyCode } from "./code"
 import type { FlowTokens } from "./flow"
 import {
-  clearFlowTokens,
   createFlow,
   flowName,
   issueFlowTokens,
@@ -147,9 +146,5 @@ export async function cancelAction(
   )
   await deleteAction(internals, flow.id)
 
-  return {
-    data: undefined,
-    status: 204,
-    headers: clearFlowTokens(internals, [ACTION_TOKEN_FIELDS[verifyingAction]])
-  }
+  return { data: undefined, status: 204 }
 }
