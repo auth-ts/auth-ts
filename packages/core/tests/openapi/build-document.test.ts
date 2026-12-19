@@ -266,7 +266,7 @@ describe("buildOpenAPIDocument", () => {
       "Writes a new `auth-ts.hint.<stamp>` naming the active user and clears the older ones. Re-sends that user's `auth-ts.refresh.<userId>.<sessionId>`, which renews its lifetime."
     )
     expect(setCookie("/token", "post")).toBe(
-      "Re-sends `auth-ts.refresh.<userId>.<sessionId>` for the answered session, and the `auth-ts.hint.<stamp>` it was sent if that names the same user, which renews their lifetime. Clears the cookies of sessions that have ended, older hints, and every hint when nobody is signed in. Never writes a new hint."
+      "Re-sends `auth-ts.refresh.<userId>.<sessionId>` for the answered session, and the winning `auth-ts.hint.<stamp>` it was sent if that names any user, which renews their lifetime. Clears the cookies of sessions that have ended, older hints, and every hint when nobody is signed in. Never writes a new hint."
     )
   })
 

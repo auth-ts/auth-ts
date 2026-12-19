@@ -129,7 +129,7 @@ function cookieDescription(
     case "refresh":
       return `Writes \`${name}.<userId>.<sessionId>\`, HttpOnly and SameSite=Lax, and a new \`auth-ts.hint.<stamp>\`. Clears the cookies of the sessions it replaces and the older hints.`
     case "renewed":
-      return `Re-sends \`${name}.<userId>.<sessionId>\` for the answered session, and the \`auth-ts.hint.<stamp>\` it was sent if that names the same user, which renews their lifetime. Clears the cookies of sessions that have ended, older hints, and every hint when nobody is signed in. Never writes a new hint.`
+      return `Re-sends \`${name}.<userId>.<sessionId>\` for the answered session, and the winning \`auth-ts.hint.<stamp>\` it was sent if that names any user, which renews their lifetime. Clears the cookies of sessions that have ended, older hints, and every hint when nobody is signed in. Never writes a new hint.`
     case "signedOut":
       return `Clears every \`${name}.<userId>.<sessionId>\` cookie of the users signed out. Clears the \`auth-ts.hint.<stamp>\` cookies, or replaces them with a new one when the active user changes.`
     case "hint":
