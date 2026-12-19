@@ -1,0 +1,114 @@
+---
+title: Email code
+description: Sign in with a one-time code sent by email.
+---
+
+The user enters their email, you send an eight-character code, and they enter
+it back. New addresses get an account on first sign-in. With
+[passwords](/docs/sign-in/passwords) on, a new address sets a password first.
+
+## Full example
+
+```ts title="sign-in.ts"
+import { isAuthError } from "@auth-ts/core/client"
+import { authClient } from "./lib/auth-client"
+
+export async function sendCode(emailAddress: string) {
+  await authClient.sendSignInCode({ emailAddress })
+}
+
+export async function verifyCode(code: string) {
+  try {
+    const { user } = await authClient.signInWithCode({ code })
+    return user
+  } catch (error) {
+    if (isAuthError(error)) return error.message
+    throw error
+  }
+}
+
+export async function cancel() {
+  await authClient.cancelSignIn()
+}
+```
+
+Each `sendSignInCode` starts a sign-in with its own code, tied to the browser
+that asked through an HttpOnly cookie. Calling it again starts a new one with a
+new code. `cancelSignIn` deletes the sign-in, and an unfinished one expires
+after an hour.
+
+## Enable it
+
+Pass an `email.sendCode` function. `formattedCode` is the code grouped for
+reading, like `ABCD-EFGH`. `purpose` says why the code was sent, so each email
+can read differently:
+
+```ts title="lib/auth.ts"
+export const auth = createAuth({
+  database: authDatabase,
+  email: {
+    sendCode: async ({ emailAddress, formattedCode, purpose }) => {
+      const subject =
+        purpose === "emailChange"
+          ? "Verify your new email address"
+          : "Your sign-in code"
+
+      await yourEmailProvider.send({
+        to: emailAddress,
+        subject,
+        text: `Your code is ${formattedCode}. If you didn't ask for it, ignore this email.`
+      })
+    }
+  }
+})
+```
+
+<auto-type-table path="core/auth-options.ts" name="SendCodeContext" />
+
+## Errors
+
+| code | when |
+| --- | --- |
+| `invalidEmailAddress` | The address isn't lowercase, has no dotted domain, or is over 100 characters. |
+| `invalidField` | Both `emailAddress` and `phoneNumber` were sent, or neither. |
+| `channelNotConfigured` | `email` isn't set on the server. |
+| `rateLimited` | Too many codes or guesses. `error.retryAfter` is in seconds. |
+| `invalidCode` | The sign-in expired, was cancelled or already used, or was started in another browser. |
+| `conflict` | For an address that has an account: another request finished or cancelled the sign-in at the same moment, or the account was deleted as the sign-in completed. A new address that loses the same race answers `invalidCode`. |
+| `incorrectCode` | The code is wrong. |
+| `emailTaken` | An account was created for the address after the code was sent. Start again. |
+
+Messages come in English and can be [translated](/docs/guides/emails#translating-messages).
+Branch on `error.code`, never on the message.
+
+## Code format
+
+Codes are eight characters from `A`–`Z` and `2`–`9`, leaving out `I`, `O`, `0`
+and `1`. Users may type them in either case, with or without the hyphen or
+spaces. For phone autofill, use digits:
+
+```ts
+createAuth({ verificationCode: { alphabet: "numeric" } /* ... */ })
+```
+
+`verificationCode.length` takes 6 to 12.
+
+Five wrong guesses per address are allowed, then one a minute. See
+[Rate limiting](/docs/concepts/rate-limiting) for the odds.
+
+## Testing
+
+In tests, capture the code from `sendCode` instead of sending an email:
+
+```ts
+let lastCode = ""
+
+createAuth({
+  email: { sendCode: ({ code }) => void (lastCode = code) }
+  // ...
+})
+```
+
+## Options
+
+<auto-type-table path="core/auth-options.ts" name="EmailOptions" />

@@ -1,0 +1,685 @@
+import { describe, expect, it, vi } from "vitest"
+import { verifyToken } from "../../src/jwt/verify-token"
+import { toHex } from "../../src/lib/hash"
+import { issueSession } from "../../src/session/issue-session"
+import {
+  resolveCallerSession,
+  resolveSession
+} from "../../src/session/resolve-session"
+import { createTestInternals } from "../helpers/create-test-internals"
+import {
+  isHint,
+  readRefreshCookie,
+  readSetCookies,
+  refreshCookie,
+  refreshEntryOf
+} from "../helpers/request"
+import { required } from "../helpers/required"
+import { insertUser, selectRow, selectRows } from "../helpers/rows"
+
+const refreshTokenOf = (issued: { headers: Headers }) =>
+  required(readRefreshCookie(issued), "refresh cookie").value
+
+const cookieHeaderOf = (issued: { headers: Headers; user: { id: string } }) =>
+  `${refreshCookie(issued.user.id, refreshTokenOf(issued))}=${refreshTokenOf(issued)}`
+
+const resolve = async (...input: Parameters<typeof resolveSession>) =>
+  (await resolveSession(...input)).resolved
+
+describe("issueSession", () => {
+  it("sets a cookie with every security attribute and no Domain", async () => {
+    const { internals, db } = await createTestInternals()
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+
+    const issued = await issueSession(internals, {
+      user,
+      amr: ["otp"],
+      headers: new Headers()
+    })
+    const cookie = readRefreshCookie(issued)
+
+    expect(cookie?.attributes).toContain("HttpOnly")
+    expect(cookie?.attributes).toContain("SameSite=Lax")
+    expect(cookie?.attributes).toContain("Secure")
+    expect(cookie?.attributes).toContain("Path=/")
+    expect(cookie?.attributes.toLowerCase()).not.toContain("domain")
+  })
+
+  it("writes the readable hint beside the cookie, both for 400 days", async () => {
+    const { internals, db } = await createTestInternals()
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+
+    const issued = await issueSession(internals, {
+      user,
+      amr: ["otp"],
+      headers: new Headers()
+    })
+    const cookies = readSetCookies(issued)
+    const [name, hint] = required(
+      [...cookies].find(([cookie]) => isHint(cookie)),
+      "hint cookie"
+    )
+
+    expect(Number(name.replace("auth-ts.hint.", ""))).toBeCloseTo(
+      Date.now(),
+      -3
+    )
+    expect(hint.value).toBe(`user.${issued.user.id}`)
+    expect(hint.attributes).not.toContain("HttpOnly")
+    expect(hint.attributes).toContain("Path=/")
+    expect(hint.attributes.toLowerCase()).not.toContain("domain")
+    expect(refreshEntryOf(cookies)?.attributes).toContain("Max-Age=34560000")
+    expect(hint.attributes).toContain("Max-Age=34560000")
+  })
+
+  it("scopes the hint to the domain configured, and to none by default", async () => {
+    const cross = await createTestInternals({
+      cookie: { hintDomain: "example.com" }
+    })
+    const issuedCross = await issueSession(cross.internals, {
+      user: await insertUser(cross.db, { emailAddress: "ada@example.com" }),
+      amr: ["otp"],
+      headers: new Headers({ origin: "https://app.example.com" })
+    })
+
+    expect(
+      required(
+        [...readSetCookies(issuedCross)].find(([name]) => isHint(name)),
+        "hint"
+      )[1].attributes
+    ).toContain("Domain=example.com")
+
+    const hostOnly = await createTestInternals({})
+    const issuedHostOnly = await issueSession(hostOnly.internals, {
+      user: await insertUser(hostOnly.db, { emailAddress: "ada@example.com" }),
+      amr: ["otp"],
+      headers: new Headers({ origin: "https://app.example.com" })
+    })
+
+    expect(
+      required(
+        [...readSetCookies(issuedHostOnly)].find(([name]) => isHint(name)),
+        "hint"
+      )[1].attributes.toLowerCase()
+    ).not.toContain("domain")
+  })
+
+  it("hands out id.secret and stores only the hash of the secret", async () => {
+    const { internals, db } = await createTestInternals()
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+
+    const issued = await issueSession(internals, {
+      user,
+      amr: ["otp"],
+      headers: new Headers()
+    })
+    const refreshToken = refreshTokenOf(issued)
+    const stored = required(db.sessions()[0], "stored session")
+    const [id, secret = ""] = refreshToken.split(".")
+
+    expect(id).toBe(stored.id)
+    // Thirty-two bytes as standard, padded base64.
+    expect(secret).toMatch(/^[A-Za-z0-9+/]{43}=$/)
+    expect(stored.secretHash).toBe(
+      toHex(
+        await crypto.subtle.digest("SHA-256", Buffer.from(secret, "base64"))
+      )
+    )
+    expect(JSON.stringify(db.sessions())).not.toContain(secret)
+  })
+
+  it("leaves a session alone when a cookie merely names its id", async () => {
+    const { internals, db } = await createTestInternals()
+    const ada = await insertUser(db, { emailAddress: "ada@example.com" })
+    const grace = await insertUser(db, { emailAddress: "grace@example.com" })
+    await issueSession(internals, {
+      user: ada,
+      amr: ["otp"],
+      headers: new Headers()
+    })
+    const adas = required(db.sessions()[0], "ada's session")
+
+    await issueSession(internals, {
+      user: grace,
+      amr: ["otp"],
+      headers: new Headers({
+        cookie: `${refreshCookie(ada.id, `${adas.id}.AAAA`)}=${adas.id}.AAAA`
+      })
+    })
+
+    expect(
+      await selectRow(db, "sessions", { id: { eq: adas.id } })
+    ).toBeTruthy()
+  })
+
+  it("stamps user agent and the client ip from the platform header", async () => {
+    const { internals, db } = await createTestInternals()
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+    const headers = new Headers({
+      "user-agent": "TestBrowser/1.0",
+      "cf-connecting-ip": "203.0.113.7"
+    })
+
+    await issueSession(internals, {
+      user,
+      amr: ["otp"],
+      headers
+    })
+    const [stored] = db.sessions()
+
+    expect(stored?.userAgent).toBe("TestBrowser/1.0")
+    expect(stored?.ipAddress).toBe("203.0.113.7")
+  })
+
+  it("relaxes Secure for a plain-http localhost baseURL", async () => {
+    const { internals, db } = await createTestInternals({
+      baseURL: "http://localhost:3000"
+    })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+
+    const issued = await issueSession(internals, {
+      user,
+      amr: ["otp"],
+      headers: new Headers({ host: "app.example.com" })
+    })
+
+    const [name, cookie] = required(
+      [...readSetCookies(issued)].find(([name]) => name.includes("refresh")),
+      "refresh cookie"
+    )
+    expect(cookie.attributes).not.toContain("Secure")
+    expect(name).toBe(`auth-ts.refresh.${user.id}.${issued.session.id}`)
+  })
+
+  it("prefixes the cookie with __Host- wherever Secure and Path=/ apply", async () => {
+    const { internals, db } = await createTestInternals()
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+
+    const issued = await issueSession(internals, {
+      user,
+      amr: ["otp"],
+      headers: new Headers()
+    })
+
+    expect([...readSetCookies(issued).keys()]).toContain(
+      `__Host-auth-ts.refresh.${user.id}.${issued.session.id}`
+    )
+  })
+
+  it("mints an access token that verifies and carries sub, type, and role", async () => {
+    const { internals, db } = await createTestInternals()
+    const user = await insertUser(db, {
+      emailAddress: "ada@example.com",
+      type: "user"
+    })
+
+    const issued = await issueSession(internals, {
+      user,
+      amr: ["otp"],
+      headers: new Headers()
+    })
+    const { verificationKeys } = await internals.keys()
+    const claims = await verifyToken(
+      { keys: verificationKeys, algorithm: "ES256" },
+      issued.token
+    )
+
+    expect(claims?.sub).toBe(user.id)
+    expect(claims?.type).toBe("user")
+    expect(claims?.role).toBe("authenticated")
+  })
+
+  it("derives claims per token when jwt.claims is a function", async () => {
+    const seen: Array<{ userId: string; sessionId: string }> = []
+    const { internals, db } = await createTestInternals({
+      jwt: {
+        claims: (user, session) => {
+          seen.push({ userId: user.id, sessionId: session.id })
+
+          return { role: "authenticated", organizationIds: [`org-${user.id}`] }
+        }
+      }
+    })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+
+    const issued = await issueSession(internals, {
+      user,
+      amr: ["otp"],
+      headers: new Headers()
+    })
+    const { verificationKeys } = await internals.keys()
+    const claims = await verifyToken(
+      { keys: verificationKeys, algorithm: "ES256" },
+      issued.token
+    )
+
+    expect(claims?.organizationIds).toEqual([`org-${user.id}`])
+    expect(claims?.role).toBe("authenticated")
+    const session = await selectRow(db, "sessions", { userId: { eq: user.id } })
+    expect(seen).toEqual([
+      { userId: user.id, sessionId: required(session, "session").id }
+    ])
+  })
+
+  it("refuses a server-owned claim the function returned, not just a configured one", async () => {
+    const { internals, db } = await createTestInternals({
+      jwt: { claims: () => ({ sub: "somebody-else" }) }
+    })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+
+    await expect(
+      issueSession(internals, {
+        user,
+        amr: ["otp"],
+        headers: new Headers()
+      })
+    ).rejects.toThrow(/jwt\.claims.*"sub"/)
+  })
+
+  it("never puts primaryUserId in the token", async () => {
+    const { internals, db } = await createTestInternals()
+    const guest = await insertUser(db, { type: "guest" })
+    const real = await insertUser(db, { emailAddress: "ada@example.com" })
+    await db.update({
+      table: "users",
+      where: { id: { eq: guest.id } },
+      values: { primaryUserId: real.id }
+    })
+    const converted = await selectRow(db, "users", { id: { eq: guest.id } })
+
+    const issued = await issueSession(internals, {
+      user: required(converted, "converted guest"),
+      amr: ["otp"],
+      headers: new Headers()
+    })
+    const { verificationKeys } = await internals.keys()
+    const claims = await verifyToken(
+      { keys: verificationKeys, algorithm: "ES256" },
+      issued.token
+    )
+
+    expect(claims).not.toHaveProperty("primaryUserId")
+  })
+
+  it("writes no accounts cookie when multiUser is off", async () => {
+    const { internals, db } = await createTestInternals()
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+
+    const issued = await issueSession(internals, {
+      user,
+      amr: ["otp"],
+      headers: new Headers()
+    })
+
+    expect(readSetCookies(issued).has("__Host-auth-ts.refresh.accounts")).toBe(
+      false
+    )
+  })
+})
+
+describe("resolveSession", () => {
+  it("resolves a freshly issued cookie back to its user", async () => {
+    const { internals, db } = await createTestInternals()
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+    const issued = await issueSession(internals, {
+      user,
+      amr: ["otp"],
+      headers: new Headers()
+    })
+
+    const headers = new Headers({
+      cookie: cookieHeaderOf(issued)
+    })
+    const resolved = await resolve(internals, headers)
+
+    expect(resolved?.user.id).toBe(user.id)
+  })
+
+  it("ignores a refresh token presented as a bearer: the cookie is its only carrier", async () => {
+    const { internals, db } = await createTestInternals()
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+    const issued = await issueSession(internals, {
+      user,
+      amr: ["otp"],
+      headers: new Headers()
+    })
+
+    const resolved = await resolve(
+      internals,
+      new Headers({ authorization: `Bearer ${refreshTokenOf(issued)}` })
+    )
+
+    expect(resolved).toBeNull()
+  })
+
+  it("returns null with no credential at all", async () => {
+    const { internals } = await createTestInternals()
+    expect(await resolve(internals, new Headers())).toBeNull()
+  })
+
+  it("returns null for a revoked session", async () => {
+    const { internals, db } = await createTestInternals()
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+    const issued = await issueSession(internals, {
+      user,
+      amr: ["otp"],
+      headers: new Headers()
+    })
+    const [stored] = db.sessions()
+    await db.delete({
+      table: "sessions",
+      where: { id: { eq: required(stored, "stored session").id } }
+    })
+
+    const headers = new Headers({
+      cookie: cookieHeaderOf(issued)
+    })
+    expect(await resolve(internals, headers)).toBeNull()
+  })
+
+  it("refuses the right id with the wrong secret", async () => {
+    const { internals, db } = await createTestInternals()
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+    await issueSession(internals, {
+      user,
+      amr: ["otp"],
+      headers: new Headers()
+    })
+    const stored = required(db.sessions()[0], "stored session")
+
+    for (const token of [
+      `${stored.id}.AAAA`,
+      `${stored.id}.`,
+      `${stored.id}.***`,
+      `${stored.id}.AAAA.AAAA`,
+      stored.id
+    ]) {
+      const headers = new Headers({
+        cookie: `${refreshCookie(user.id, token)}=${token}`
+      })
+      expect(await resolve(internals, headers)).toBeNull()
+    }
+  })
+
+  it("refuses an expired session without extending it", async () => {
+    const { internals, db } = await createTestInternals({
+      session: { ttl: "1s" }
+    })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+    const issued = await issueSession(internals, {
+      user,
+      amr: ["otp"],
+      headers: new Headers()
+    })
+
+    const [stored] = db.sessions()
+    await db.update({
+      table: "sessions",
+      where: { id: { eq: required(stored, "stored session").id } },
+      values: { updatedAt: new Date(0) }
+    })
+
+    const resolved = await resolve(
+      internals,
+      new Headers({ cookie: cookieHeaderOf(issued) })
+    )
+
+    expect(resolved).toBeNull()
+    const [after] = await selectRows(db, "sessions")
+    expect(required(after, "session").updatedAt.getTime()).toBe(0)
+  })
+
+  it("applies a shortened session.ttl to sessions already issued", async () => {
+    const { internals, db } = await createTestInternals({
+      session: { ttl: "10d" }
+    })
+    const shortened = await createTestInternals({
+      database: db,
+      session: { ttl: "1h" }
+    })
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+    const issued = await issueSession(internals, {
+      user,
+      amr: ["otp"],
+      headers: new Headers()
+    })
+    await db.update({
+      table: "sessions",
+      where: {},
+      values: { updatedAt: new Date(Date.now() - 2 * 3_600_000) }
+    })
+    const headers = new Headers({ cookie: cookieHeaderOf(issued) })
+
+    expect(await resolve(shortened.internals, headers)).toBeNull()
+    expect(await resolve(internals, headers)).toBeTruthy()
+  })
+
+  it("refuses a session whose user no longer exists", async () => {
+    const { internals, db } = await createTestInternals()
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+    const issued = await issueSession(internals, {
+      user,
+      amr: ["otp"],
+      headers: new Headers()
+    })
+
+    const [stored] = db.sessions()
+    await db.update({
+      table: "sessions",
+      where: { id: { eq: required(stored, "stored session").id } },
+      values: { userId: "vanished-user" }
+    })
+
+    const headers = new Headers({
+      cookie: cookieHeaderOf(issued)
+    })
+    expect(await resolve(internals, headers)).toBeNull()
+  })
+})
+
+describe("sliding with waitUntil", () => {
+  const signedIn = async () => {
+    const deferred: Promise<unknown>[] = []
+    const context = await createTestInternals({
+      waitUntil: (promise) => deferred.push(promise),
+      session: { sliding: true }
+    })
+    const user = await insertUser(context.db, {
+      emailAddress: "ada@example.com"
+    })
+    const issued = await issueSession(context.internals, {
+      user,
+      amr: ["otp"],
+      headers: new Headers()
+    })
+
+    return {
+      ...context,
+      deferred,
+      user,
+      headers: new Headers({ cookie: cookieHeaderOf(issued) })
+    }
+  }
+
+  it("slides before it answers, not behind waitUntil", async () => {
+    const { internals, db, headers } = await signedIn()
+    const stale = new Date(Date.now() - 2 * 3_600_000)
+    await db.update({
+      table: "sessions",
+      where: {},
+      values: { updatedAt: stale }
+    })
+
+    const resolved = await resolve(internals, headers)
+
+    expect(resolved?.session.updatedAt.getTime()).toBeGreaterThan(
+      stale.getTime()
+    )
+    const [after] = db.sessions()
+    expect(required(after, "session").updatedAt.getTime()).toBeGreaterThan(
+      stale.getTime()
+    )
+  })
+
+  it("cannot revive a session revoked between the read and the deferred write", async () => {
+    const { internals, db, deferred, user, headers } = await signedIn()
+
+    let open = () => {}
+    const gate = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    const realUpdate = db.update.bind(db)
+    vi.spyOn(db, "update").mockImplementation(async (input) => {
+      await gate
+      return realUpdate(input)
+    })
+
+    const resolved = await resolve(internals, headers)
+    expect(resolved?.user.id).toBe(user.id)
+
+    await db.delete({ table: "sessions", where: {} })
+    open()
+    await Promise.all(deferred)
+
+    expect(db.sessions()).toHaveLength(0)
+  })
+
+  it("fails rather than answer when the slide write fails", async () => {
+    const { internals, db, headers } = await signedIn()
+    await db.update({
+      table: "sessions",
+      where: {},
+      values: { updatedAt: new Date(Date.now() - 2 * 3_600_000) }
+    })
+    vi.spyOn(db, "update").mockRejectedValue(new Error("connection lost"))
+
+    await expect(resolve(internals, headers)).rejects.toThrow("connection lost")
+  })
+})
+
+describe("sliding once an hour", () => {
+  it("reads on every refresh and writes the row at most once an hour", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"))
+    try {
+      const { internals, db } = await createTestInternals()
+      const user = await insertUser(db, { emailAddress: "ada@example.com" })
+      const issued = await issueSession(internals, {
+        user,
+        amr: ["otp"],
+        headers: new Headers()
+      })
+      const headers = new Headers({ cookie: cookieHeaderOf(issued) })
+      const update = vi.spyOn(db, "update")
+      const sessionWrites = () =>
+        update.mock.calls.filter(([input]) => input.table === "sessions")
+      const row = () => required(db.sessions()[0], "session")
+      const atSignIn = row().updatedAt.getTime()
+
+      vi.advanceTimersByTime(30 * 60_000)
+      expect(await resolve(internals, headers)).not.toBeNull()
+      expect(sessionWrites()).toHaveLength(0)
+      expect(row().updatedAt.getTime()).toBe(atSignIn)
+
+      vi.advanceTimersByTime(31 * 60_000)
+      expect(await resolve(internals, headers)).not.toBeNull()
+      expect(sessionWrites()).toHaveLength(1)
+      expect(row().updatedAt.getTime()).toBeGreaterThan(atSignIn)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe("resolveCallerSession", () => {
+  const signedIn = async () => {
+    const { internals, db } = await createTestInternals()
+    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+    const issued = await issueSession(internals, {
+      user,
+      amr: ["otp"],
+      headers: new Headers()
+    })
+
+    return {
+      internals,
+      db,
+      user,
+      token: issued.token,
+      cookie: new Headers({
+        cookie: cookieHeaderOf(issued)
+      })
+    }
+  }
+
+  it("reads the session and its user in one wave", async () => {
+    const { internals, db, token } = await signedIn()
+    const tables: string[] = []
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const originalSelect = db.select.bind(db)
+    db.select = async (input) => {
+      tables.push(input.table)
+      if (tables.length === 2) release()
+      await gate
+      return originalSelect(input)
+    }
+
+    const resolved = await resolveCallerSession(internals, { token })
+
+    expect(resolved?.session).toBeDefined()
+    expect(tables.slice(0, 2).sort()).toEqual(["sessions", "users"])
+  })
+
+  it("reads the session the token names, without touching it", async () => {
+    const { internals, db, user, token } = await signedIn()
+    const before = required(db.sessions()[0], "session").updatedAt
+
+    const resolved = await resolveCallerSession(internals, { token })
+
+    expect(resolved?.user.id).toBe(user.id)
+    expect(required(db.sessions()[0], "session").updatedAt).toEqual(before)
+  })
+
+  it("falls back to the cookie when the token names a session that is gone", async () => {
+    const { internals, db, token, cookie } = await signedIn()
+    const other = await insertUser(db, { emailAddress: "grace@example.com" })
+    const reissued = await issueSession(internals, {
+      user: other,
+      amr: ["otp"],
+      headers: new Headers()
+    })
+    await db.delete({
+      table: "sessions",
+      where: { userId: { eq: required(db.users()[0], "ada").id } }
+    })
+
+    const headers = new Headers({
+      cookie: cookieHeaderOf(reissued),
+      authorization: `Bearer ${token}`
+    })
+    const resolved = await resolveCallerSession(internals, { headers })
+
+    expect(resolved?.user.id).toBe(other.id)
+    expect(cookie.get("cookie")).toBeTruthy()
+  })
+
+  it("falls back to the cookie when there is no token at all", async () => {
+    const { internals, user, cookie } = await signedIn()
+
+    expect(
+      (await resolveCallerSession(internals, { headers: cookie }))?.user.id
+    ).toBe(user.id)
+  })
+
+  it("returns null when neither credential resolves", async () => {
+    const { internals } = await createTestInternals()
+
+    expect(await resolveCallerSession(internals, {})).toBeNull()
+    expect(
+      await resolveCallerSession(internals, { headers: new Headers() })
+    ).toBeNull()
+  })
+})

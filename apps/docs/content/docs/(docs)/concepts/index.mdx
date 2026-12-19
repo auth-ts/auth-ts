@@ -1,0 +1,122 @@
+---
+title: How it works
+description: Persistent sessions, short-lived JWTs, and where authorization happens.
+---
+
+## Two tokens
+
+**The refresh token is the session.** Browsers keep it in an `HttpOnly`, `Secure`,
+`SameSite=Lax` cookie. Native apps keep it in protected device storage. It's the session's row id and 32
+random bytes, joined as `id.secret`, with the id percent-encoded so the
+credential fits in a header or cookie. Your database stores only a SHA-256 of the
+secret, so a leaked table can't be replayed.
+
+**The access token is a JWT** your database verifies. The client keeps it in a
+variable for at most an hour and never writes it to storage.
+
+## The flow
+
+1. Signing in stores the persistent session credential and returns the first JWT.
+2. When the access token nears expiry, the client exchanges the session credential for
+   a fresh JWT at `POST /token`. Browsers send the cookie; native clients send
+   the opaque credential as a bearer.
+3. Every other request, to auth.ts or your data API, carries the access token
+   as a bearer.
+
+The browser token exchange enforces origin checks. Other authenticated routes
+require an access JWT; the native transport ignores cookies.
+
+## The hint cookie
+
+Beside the refresh cookie, auth.ts sets a cookie that scripts can read. It
+says who is active, so a signed-out visitor costs no request. It carries no
+credential.
+
+The cookie is named `auth-ts.hint.<stamp>`. Its value is `user.` followed by
+the active user ID, percent-encoded, or `out` when nobody is signed in. The
+stamp is a whole number: the server's clock in milliseconds, or one more than
+the greatest stamp the request carried when that is larger.
+
+A browser can hold several hints. The greatest stamp wins, on the server and
+in the client. Two hints with the same stamp and different values cancel out:
+the client asks the server, and the server answers for the newest session.
+
+Only the server writes a hint. The client never sets or extends one. It only
+deletes a hint after the server answered `null` for it.
+
+Signing in and switching users write a hint under a new stamp and clear the
+older ones by name. So does a sign-out that changes who is active. Signing out
+the last user clears the hints, or writes `out` under a new stamp when
+`cookie.hintDomain` is set.
+
+A token refresh that answers for anyone re-sends the winning hint when it
+names a user: same name, same value, a fresh lifetime. It does so even when that
+user was signed out elsewhere and the refresh answered for another, so the hint
+never lapses while someone here stays signed in. It never makes a new
+stamp. A refresh that answers late can therefore only rewrite an older name,
+which loses to any newer one. The next refresh clears the older name.
+
+A signed-out visitor makes no request at all: the client sees `out` or no hint
+and answers `null` without asking the server. It believes `out` only when no
+other hint names a user; otherwise it asks. Only a client on a different
+origin from the auth server asks when the hint is missing. It asks once per
+page load and answers `null` after that, until it signs someone in or a hint
+appears. Without `cookie.hintDomain` that client never sees a hint, so a
+sign-in made in another tab shows after a reload.
+
+## Cookie lifetimes
+
+Each session has its own refresh cookie, named
+`<cookie.name>.<userId>.<sessionId>`. The name only selects a cookie. A cookie
+counts when its token matches a live session with that ID and that user.
+
+Signing in writes the new session's cookie and clears the cookies of the
+sessions it replaces. A token refresh re-sends the cookie of the session it
+answered for, with the same value. Switching users re-sends the target
+session's cookie. Signing out clears every cookie of the users it signs out.
+
+Each cookie lasts 400 days from its last write, or `session.ttl` when that is
+longer. Every refresh renews the refresh cookie and the hint, so a session in
+use stays signed in. A session that isn't used for `session.ttl` ends. The
+next refresh answers `null` and clears its cookie and the hint.
+
+The renewal is the `Set-Cookie` headers on the response to `POST /token`. An
+app that never refreshes from the browser must
+[forward them](/docs/reference/server#renewing-cookies-on-the-server).
+
+When no hint arrives with the cookies, the server answers for the most
+recently created session among them.
+
+A refresh only ever re-sends its own session's cookie, so one that answers
+late can't undo a newer sign-in or change the active user. It can put back the
+cookie of a session that has since ended. The next refresh that reads that
+cookie clears it. When a user has more than one cookie, their newest live
+session answers.
+
+A refresh that finds no session clears the cookies of the sessions that ended
+and every hint that names a user. It writes nothing new. The client also
+deletes the hint it asked about, by its exact name. A hint that outlives its
+session costs one request, and a sign-in that landed in between keeps its
+hint, even for the same user.
+
+If a hint can't be cleared, the client asks about it once per page load and
+answers `null` after that, until a newer hint appears.
+
+## Where tokens are kept
+
+The access token stays in memory and dies with the page. The refresh cookie is
+`HttpOnly`, so a script can't read it, though an injected script can still send
+requests that carry it. That is a slight advantage: cookies and `localStorage`
+give a similar overall level of security, and a client given
+[`sessionStorage`](/docs/reference/client) may keep its credential there.
+Either way, sanitize what you render and set a Content Security Policy.
+
+## Where the token is checked
+
+Wherever you decide access: in your API routes with `verifyToken`, or in your
+database with row-level security. The user object in the browser is only for
+display. If someone tampers with it, they see the wrong name and nothing else,
+because the server and database read the verified token, not the client.
+
+auth.ts follows [Lucia](https://lucia-auth.com)'s session patterns and the
+guidance in [Pilcrow's Auth Book](https://auth.pilcrowonpaper.com).
