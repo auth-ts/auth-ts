@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AuthUser, AuthWrite } from "../../src/core/auth-database"
+import type { MemoryDatabase } from "../../src/lib/memory-database"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
 import { beforeWrite } from "../helpers/before-write"
 import type { TestServer } from "../helpers/create-test-server"
@@ -34,17 +35,15 @@ const insertsPassword = (write: AuthWrite) =>
   write.insert.table === "identities" &&
   write.insert.values.provider === "password"
 
-async function signUpFailing(
+const insertsUser = (write: AuthWrite) =>
+  "insert" in write && write.insert.table === "users"
+
+async function signUp(
   options: { transaction: boolean; generateId: boolean; guest?: boolean },
-  failing: (write: AuthWrite) => boolean
+  prepare: (database: MemoryDatabase) => void
 ) {
   const database = createMemoryDatabase({ transaction: options.transaction })
-  const failed: AuthWrite[] = []
-  beforeWrite(database, (write) => {
-    if (!failing(write)) return
-    failed.push(write)
-    throw new Error("database unavailable")
-  })
+  prepare(database)
   const server = await createTestServer({
     database,
     guest: true,
@@ -71,45 +70,105 @@ async function signUpFailing(
     { cookies }
   )
 
-  return { server, response, failed, guest }
+  return { server, response, guest }
 }
 
-describe.each([
+async function signUpFailing(
+  options: { transaction: boolean; generateId: boolean; guest?: boolean },
+  failing: (write: AuthWrite) => boolean
+) {
+  const failed: AuthWrite[] = []
+  const signedUp = await signUp(options, (database) => {
+    beforeWrite(database, (write) => {
+      if (!failing(write)) return
+      failed.push(write)
+      throw new Error("database unavailable")
+    })
+  })
+
+  return { ...signedUp, failed }
+}
+
+async function signUpLosing(
+  options: { transaction: boolean; generateId: boolean; guest?: boolean },
+  losing: (write: AuthWrite) => boolean,
+  prepare: (database: MemoryDatabase) => void = () => {}
+) {
+  const lost: AuthWrite[] = []
+  const signedUp = await signUp(options, (database) => {
+    prepare(database)
+    const { transaction } = database
+    const insert = database.insert.bind(database)
+    vi.spyOn(database, "insert").mockImplementation(async (input) => {
+      const row = await insert(input)
+      if (lost.length === 0 && losing({ insert: input } as AuthWrite)) {
+        lost.push({ insert: input } as AuthWrite)
+        throw new Error("connection reset")
+      }
+      return row
+    })
+    if (transaction) {
+      database.transaction = async (writes) => {
+        const results = await transaction.call(database, writes)
+        if (lost.length === 0 && writes.some(losing)) {
+          lost.push(...writes)
+          throw new Error("connection reset")
+        }
+        return results
+      }
+    }
+  })
+
+  return { ...signedUp, lost }
+}
+
+const signInWithPassword = (server: TestServer) =>
+  post(server, "/sign-in/password", {
+    emailAddress: EMAIL,
+    password: PASSWORD
+  })
+
+const OPTIONS = [
   { transaction: true, generateId: true },
   { transaction: true, generateId: false },
   { transaction: false, generateId: true },
   { transaction: false, generateId: false }
-])("a sign-up whose password insert fails (%o)", (options) => {
-  it("leaves no account without a password", async () => {
-    const { server, response, failed } = await signUpFailing(
-      options,
-      insertsPassword
-    )
+]
 
-    expect(response.status).toBe(500)
-    expect(failed).toHaveLength(1)
-    expect(server.db.users()).toEqual([])
-    expect(server.db.rows("identities")).toEqual([])
-    expect(server.db.sessions()).toEqual([])
-  })
+describe.each(OPTIONS)(
+  "a sign-up whose password insert fails (%o)",
+  (options) => {
+    it("leaves no account without a password", async () => {
+      const { server, response, failed } = await signUpFailing(
+        options,
+        insertsPassword
+      )
 
-  it("leaves a guest a guest", async () => {
-    const { server, response, guest } = await signUpFailing(
-      { ...options, guest: true },
-      insertsPassword
-    )
+      expect(response.status).toBe(500)
+      expect(failed).toHaveLength(1)
+      expect(server.db.users()).toEqual([])
+      expect(server.db.rows("identities")).toEqual([])
+      expect(server.db.sessions()).toEqual([])
+    })
 
-    expect(response.status).toBe(500)
-    expect(server.db.users()).toEqual([
-      expect.objectContaining({
-        id: guest?.id,
-        type: "guest",
-        emailAddress: null
-      })
-    ])
-    expect(server.db.rows("identities")).toEqual([])
-  })
-})
+    it("leaves a guest a guest", async () => {
+      const { server, response, guest } = await signUpFailing(
+        { ...options, guest: true },
+        insertsPassword
+      )
+
+      expect(response.status).toBe(500)
+      expect(server.db.users()).toEqual([
+        expect.objectContaining({
+          id: guest?.id,
+          type: "guest",
+          emailAddress: null
+        })
+      ])
+      expect(server.db.rows("identities")).toEqual([])
+    })
+  }
+)
 
 it("logs an undo that fails", async () => {
   const { server, response } = await signUpFailing(
@@ -127,4 +186,148 @@ it("logs an undo that fails", async () => {
       data: expect.objectContaining({ errorName: "Error" })
     })
   )
+})
+
+describe.each(OPTIONS)(
+  "a sign-up whose password insert loses its reply (%o)",
+  (options) => {
+    it("signs up with the password", async () => {
+      const { server, response, lost } = await signUpLosing(
+        options,
+        insertsPassword
+      )
+
+      expect(lost).not.toEqual([])
+      expect(response.status).toBe(200)
+      const [user] = server.db.users()
+      expect(server.db.users()).toEqual([
+        expect.objectContaining({ type: "user", emailAddress: EMAIL })
+      ])
+      expect(server.db.rows("identities")).toEqual([
+        expect.objectContaining({ provider: "password", userId: user?.id })
+      ])
+      expect((await signInWithPassword(server)).status).toBe(200)
+    })
+
+    it("upgrades a guest with the password", async () => {
+      const { server, response, guest, lost } = await signUpLosing(
+        { ...options, guest: true },
+        insertsPassword
+      )
+
+      expect(lost).not.toEqual([])
+      expect(response.status).toBe(200)
+      expect(server.db.users()).toEqual([
+        expect.objectContaining({
+          id: guest?.id,
+          type: "user",
+          emailAddress: EMAIL
+        })
+      ])
+      expect(server.db.rows("identities")).toEqual([
+        expect.objectContaining({ provider: "password", userId: guest?.id })
+      ])
+      expect((await signInWithPassword(server)).status).toBe(200)
+    })
+  }
+)
+
+describe.each(OPTIONS.filter((options) => options.generateId))(
+  "a sign-up whose user insert loses its reply (%o)",
+  (options) => {
+    it("signs up with the password", async () => {
+      const { server, response, lost } = await signUpLosing(
+        options,
+        insertsUser
+      )
+
+      expect(lost).not.toEqual([])
+      expect(response.status).toBe(200)
+      const [user] = server.db.users()
+      expect(server.db.users()).toEqual([
+        expect.objectContaining({ type: "user", emailAddress: EMAIL })
+      ])
+      expect(server.db.rows("identities")).toEqual([
+        expect.objectContaining({ provider: "password", userId: user?.id })
+      ])
+      expect((await signInWithPassword(server)).status).toBe(200)
+    })
+  }
+)
+
+describe.each(OPTIONS.filter((options) => !options.generateId))(
+  "a sign-up whose user insert loses its reply without generateId (%o)",
+  (options) => {
+    it("leaves an account without a password to reset", async () => {
+      const { server, response, lost } = await signUpLosing(
+        options,
+        insertsUser
+      )
+
+      expect(lost).not.toEqual([])
+      expect(response.status).toBe(409)
+      expect(server.db.users()).toEqual([
+        expect.objectContaining({ type: "user", emailAddress: EMAIL })
+      ])
+      expect(server.db.rows("identities")).toEqual([])
+      expect((await signInWithPassword(server)).status).toBe(401)
+      await post(server, "/sign-in/send-code", { emailAddress: EMAIL })
+      const signedIn = await post(server, "/sign-in/code", {
+        code: lastCode(server)
+      })
+      expect(signedIn.status).toBe(200)
+      expect(readRefreshCookie(signedIn)).toBeDefined()
+      const started = await post(server, "/reset-password/start", {
+        emailAddress: EMAIL
+      })
+      const { passwordResetSessionToken } = (await started.json()) as {
+        passwordResetSessionToken: string
+      }
+      await post(server, "/reset-password/verify", {
+        code: lastCode(server),
+        passwordResetSessionToken
+      })
+      const reset = await post(server, "/reset-password/set-new-password", {
+        newPassword: PASSWORD,
+        passwordResetSessionToken
+      })
+      expect(reset.status).toBe(200)
+      expect((await signInWithPassword(server)).status).toBe(200)
+    })
+  }
+)
+
+it("keeps a user whose lost password reply it cannot check", async () => {
+  const { server, response, lost } = await signUpLosing(
+    { transaction: false, generateId: true },
+    insertsPassword,
+    (database) => {
+      const select = database.select.bind(database)
+      let failing = true
+      vi.spyOn(database, "select").mockImplementation(async (input) => {
+        if (
+          failing &&
+          input.table === "identities" &&
+          "provider" in input.where
+        ) {
+          failing = false
+          throw new Error("database unavailable")
+        }
+        return select(input)
+      })
+    }
+  )
+
+  expect(lost).not.toEqual([])
+  expect(response.status).toBe(409)
+  expect(server.logCalls).toContainEqual(
+    expect.objectContaining({
+      level: "error",
+      message: "password sign-up restore failed",
+      data: expect.objectContaining({ errorName: "Error" })
+    })
+  )
+  expect(server.db.users()).toHaveLength(1)
+  expect(server.db.rows("identities")).toHaveLength(1)
+  expect((await signInWithPassword(server)).status).toBe(200)
 })

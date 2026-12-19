@@ -5,7 +5,6 @@ import { readBody } from "../../http/read-body"
 import { validateAdditionalFields } from "../../http/validate-additional-fields"
 import { insertedRow, stampRow } from "../../lib/insert-row"
 import { errorName } from "../../lib/logger"
-import { unchangedSince } from "../../lib/row-stamp"
 import { selectOne } from "../../lib/select-one"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import {
@@ -22,7 +21,7 @@ import { issueSession } from "../../session/issue-session"
 import { notifySignedIn } from "../../session/notify-signed-in"
 import { resolveCallerSession } from "../../session/resolve-session"
 import type { UserLink } from "../../user/find-or-create-user"
-import { findOrCreateUser } from "../../user/find-or-create-user"
+import { findOrCreateUser, undoUser } from "../../user/find-or-create-user"
 import {
   clearFlowTokens,
   FLOW_TOKEN_SCHEMA,
@@ -257,46 +256,75 @@ export const setSignupPassword = defineEndpoint({
       additionalFields
     }
     const guest = active?.user.type === "guest" ? active.user : undefined
+    const restore = async (
+      userId: string,
+      error: unknown,
+      undo?: () => Promise<unknown>
+    ) => {
+      const stored = await selectUserPassword(internals, userId).catch(
+        (reread: unknown) => {
+          internals.log.error("password sign-up restore failed", {
+            errorName: errorName(reread)
+          })
+          throw error
+        }
+      )
+      // Committed, though its reply was lost
+      if (stored?.passwordHash === password.passwordHash) return stored
+      if (stored) throw new AuthApiError("conflict")
+      await undo?.().catch((undone: unknown) => {
+        internals.log.error("password sign-up restore failed", {
+          errorName: errorName(undone)
+        })
+      })
+      throw error
+    }
     const link: UserLink = {
       claim: async (userId) => {
         if (userId !== guest?.id) throw new AuthApiError("conflict")
-        return insertUserPassword(internals, userId, password)
+        return insertUserPassword(internals, userId, password).catch(
+          (error: unknown) => restore(userId, error)
+        )
       },
       create: async (values) => {
         const row = await stampRow(internals, "users", values)
-        if (internals.db.transaction && row.id !== undefined) {
-          const [user] = await setUserPassword(
-            internals,
-            row.id,
-            password,
-            undefined,
-            (write) => [{ insert: { table: "users", values: row } }, write]
-          )
-          return user
+        const { id } = row
+        if (internals.db.transaction && id !== undefined) {
+          try {
+            const [user] = await setUserPassword(
+              internals,
+              id,
+              password,
+              undefined,
+              (write) => [{ insert: { table: "users", values: row } }, write]
+            )
+            return user
+          } catch (error) {
+            await restore(id, error)
+            const user = await selectOne(internals, "users", { id: { eq: id } })
+            if (!user) throw error
+            return user
+          }
         }
 
-        const user = insertedRow(
-          "users",
-          await internals.db.insert({ table: "users", values: row })
+        const user = await internals.db
+          .insert({ table: "users", values: row })
+          .then(
+            (inserted) => insertedRow("users", inserted),
+            async (error: unknown) => {
+              // Only a generated id proves ownership
+              const found =
+                id === undefined
+                  ? null
+                  : await selectOne(internals, "users", { id: { eq: id } })
+              if (!found) throw error
+              return found
+            }
+          )
+        await insertUserPassword(internals, user.id, password).catch(
+          (error: unknown) =>
+            restore(user.id, error, () => undoUser(internals, user))
         )
-        try {
-          await insertUserPassword(internals, user.id, password)
-        } catch (error) {
-          await internals.db
-            .delete({
-              table: "users",
-              where: {
-                id: { eq: user.id },
-                updatedAt: unchangedSince(user.updatedAt)
-              }
-            })
-            .catch((undo: unknown) => {
-              internals.log.error("password sign-up restore failed", {
-                errorName: errorName(undo)
-              })
-            })
-          throw error
-        }
         return user
       }
     }

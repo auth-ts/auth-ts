@@ -3,12 +3,11 @@ import type { AuthInternals } from "../core/auth-internals"
 import { AuthApiError, isAuthApiError } from "../http/auth-api-error"
 import { insertedRow, stampRow } from "../lib/insert-row"
 import { errorName } from "../lib/logger"
-import { unchangedSince } from "../lib/row-stamp"
 import { selectOne } from "../lib/select-one"
 import { writeAll } from "../lib/write-all"
 import { convertGuest } from "../session/convert-guest"
 import type { UserLink } from "../user/find-or-create-user"
-import { findOrCreateUser } from "../user/find-or-create-user"
+import { findOrCreateUser, undoUser } from "../user/find-or-create-user"
 import { encryptTokens, identityInsert, linkIdentity } from "./link-identity"
 import type { ProviderIdentity } from "./providers/oauth-provider"
 
@@ -124,22 +123,4 @@ export async function resolveOAuthUser(
   return converting
     ? convertGuest(internals, converting, input, link)
     : findOrCreateUser(internals, input, link)
-}
-
-async function undoUser(internals: AuthInternals, user: AuthUser) {
-  const owned = { userId: { eq: user.id } }
-  // A racing sign-in may already use it
-  const gained = await Promise.all([
-    selectOne(internals, "identities", owned),
-    selectOne(internals, "sessions", owned),
-    selectOne(internals, "passkeys", owned),
-    selectOne(internals, "verifications", owned),
-    selectOne(internals, "users", { primaryUserId: { eq: user.id } })
-  ])
-  if (gained.some(Boolean)) return
-
-  await internals.db.delete({
-    table: "users",
-    where: { id: { eq: user.id }, updatedAt: unchangedSince(user.updatedAt) }
-  })
 }
