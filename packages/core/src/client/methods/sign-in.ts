@@ -4,6 +4,7 @@ import type { PasskeySignInAttempt } from "../../endpoints/sign-in/passkey"
 import type { FlowTokens } from "../../verification-code/flow"
 import type { AuthClientInternals } from "../core/auth-client-internals"
 import { AuthError } from "../lib/auth-error"
+import { endFlow } from "../lib/end-flow"
 import { reviveUser } from "../lib/revive-user"
 import type { StoredSessions } from "../lib/session-storage"
 import { runWebauthn, type WebauthnAssertion } from "../lib/webauthn"
@@ -81,12 +82,16 @@ export async function cancelSignIn(
   internals: AuthClientInternals
 ): Promise<void> {
   const { signInSessionToken } = internals.flowTokens
-  await internals.fetchJson({
-    method: "POST",
-    path: "/sign-in/cancel",
-    body: { signInSessionToken }
-  })
-  delete internals.flowTokens.signInSessionToken
+  await endFlow(
+    internals,
+    () =>
+      internals.fetchJson({
+        method: "POST",
+        path: "/sign-in/cancel",
+        body: { signInSessionToken }
+      }),
+    () => ["signInSessionToken"]
+  )
 }
 
 /** `POST /sign-in/code`; stores the token it returns. */
@@ -160,12 +165,16 @@ export async function cancelPasswordReset(
   internals: AuthClientInternals
 ): Promise<void> {
   const { passwordResetSessionToken } = internals.flowTokens
-  await internals.fetchJson({
-    method: "POST",
-    path: "/reset-password/cancel",
-    body: { passwordResetSessionToken }
-  })
-  delete internals.flowTokens.passwordResetSessionToken
+  await endFlow(
+    internals,
+    () =>
+      internals.fetchJson({
+        method: "POST",
+        path: "/reset-password/cancel",
+        body: { passwordResetSessionToken }
+      }),
+    () => ["passwordResetSessionToken"]
+  )
 }
 
 /** `POST /reset-password/verify`. */

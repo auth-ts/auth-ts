@@ -9,6 +9,7 @@ import type { FlowTokenField, FlowTokens } from "../../verification-code/flow"
 import type { AuthClientInternals } from "../core/auth-client-internals"
 import { AuthError } from "../lib/auth-error"
 import { decodeToken } from "../lib/decode-token"
+import { endFlow } from "../lib/end-flow"
 import { reviveUser } from "../lib/revive-user"
 import { runWebauthn } from "../lib/webauthn"
 import type { PasskeyPromptInput, SetNewPasswordInput } from "./sign-in"
@@ -210,32 +211,21 @@ export async function revokeIdentityCode(
   )
 }
 
-async function endIdentityVerification(
-  internals: AuthClientInternals,
-  request: () => Promise<unknown>,
-  cancels = false
-) {
-  const tokens = { ...internals.flowTokens }
-  const challenge = internals.passkeyVerificationChallenge
-  const result = (await request()) as IdentityVerificationResult
-  const fields: FlowTokenField[] = ["identityVerificationSessionToken"]
-  if (cancels) fields.push(ACTION_TOKEN_FIELDS[result.verifyingAction])
-  for (const field of fields)
-    if (internals.flowTokens[field] === tokens[field])
-      delete internals.flowTokens[field]
-  if (internals.passkeyVerificationChallenge === challenge)
-    delete internals.passkeyVerificationChallenge
-
-  return result
-}
-
 /** `POST /user/verify`. */
 export async function verifyIdentity(
   internals: AuthClientInternals,
   input: VerifyCodeInput
 ): Promise<IdentityVerificationResult> {
-  return endIdentityVerification(internals, () =>
-    post(internals, "/user/verify", "identityVerificationSessionToken", input)
+  return endFlow(
+    internals,
+    () =>
+      post(
+        internals,
+        "/user/verify",
+        "identityVerificationSessionToken",
+        input
+      ),
+    () => ["identityVerificationSessionToken"]
   )
 }
 
@@ -264,13 +254,16 @@ export async function verifyIdentityWithPasskey(
         signal
       })
   )
-  return endIdentityVerification(internals, () =>
-    post(
-      internals,
-      "/user/verify/passkey",
-      "identityVerificationSessionToken",
-      assertion
-    )
+  return endFlow(
+    internals,
+    () =>
+      post(
+        internals,
+        "/user/verify/passkey",
+        "identityVerificationSessionToken",
+        assertion
+      ),
+    () => ["identityVerificationSessionToken"]
   )
 }
 
@@ -284,13 +277,16 @@ export async function verifyIdentityWithPassword(
   internals: AuthClientInternals,
   input: VerifyIdentityWithPasswordInput
 ): Promise<IdentityVerificationResult> {
-  return endIdentityVerification(internals, () =>
-    post(
-      internals,
-      "/user/verify/password",
-      "identityVerificationSessionToken",
-      input
-    )
+  return endFlow(
+    internals,
+    () =>
+      post(
+        internals,
+        "/user/verify/password",
+        "identityVerificationSessionToken",
+        input
+      ),
+    () => ["identityVerificationSessionToken"]
   )
 }
 
@@ -305,12 +301,16 @@ export async function startPasswordUpdate(
 export async function cancelPasswordUpdate(
   internals: AuthClientInternals
 ): Promise<void> {
-  await post(
+  await endFlow(
     internals,
-    "/user/update-password/cancel",
-    "passwordUpdateSessionToken"
+    () =>
+      post(
+        internals,
+        "/user/update-password/cancel",
+        "passwordUpdateSessionToken"
+      ),
+    () => ["passwordUpdateSessionToken"]
   )
-  delete internals.flowTokens.passwordUpdateSessionToken
 }
 
 /** `POST /user/update-password/set-new-password`. */
@@ -318,20 +318,24 @@ export async function setPasswordUpdateNewPassword(
   internals: AuthClientInternals,
   input: SetNewPasswordInput
 ): Promise<void> {
-  await post(
+  await endFlow(
     internals,
-    "/user/update-password/set-new-password",
-    "passwordUpdateSessionToken",
-    input
+    () =>
+      post(
+        internals,
+        "/user/update-password/set-new-password",
+        "passwordUpdateSessionToken",
+        input
+      ),
+    () => ["passwordUpdateSessionToken"]
   )
-  delete internals.flowTokens.passwordUpdateSessionToken
 }
 
 /** `POST /user/verify/cancel`. */
 export async function cancelIdentityVerification(
   internals: AuthClientInternals
 ): Promise<IdentityVerificationResult> {
-  return endIdentityVerification(
+  return endFlow(
     internals,
     () =>
       post(
@@ -339,7 +343,10 @@ export async function cancelIdentityVerification(
         "/user/verify/cancel",
         "identityVerificationSessionToken"
       ),
-    true
+    (result: IdentityVerificationResult) => [
+      "identityVerificationSessionToken",
+      ACTION_TOKEN_FIELDS[result.verifyingAction]
+    ]
   )
 }
 
@@ -354,12 +361,16 @@ export async function startEmailUpdate(
 export async function cancelEmailUpdate(
   internals: AuthClientInternals
 ): Promise<void> {
-  await post(
+  await endFlow(
     internals,
-    "/user/update-email/cancel",
-    "emailAddressUpdateSessionToken"
+    () =>
+      post(
+        internals,
+        "/user/update-email/cancel",
+        "emailAddressUpdateSessionToken"
+      ),
+    () => ["emailAddressUpdateSessionToken"]
   )
-  delete internals.flowTokens.emailAddressUpdateSessionToken
 }
 
 /** `POST /user/update-email/set-new-email-address`. */
@@ -391,15 +402,19 @@ export async function verifyEmailUpdate(
   internals: AuthClientInternals,
   input: VerifyCodeInput
 ): Promise<AuthUser> {
-  const user = await post(
+  const user = await endFlow<AuthUser>(
     internals,
-    "/user/update-email/verify",
-    "emailAddressUpdateSessionToken",
-    input
+    () =>
+      post(
+        internals,
+        "/user/update-email/verify",
+        "emailAddressUpdateSessionToken",
+        input
+      ),
+    () => ["emailAddressUpdateSessionToken"]
   )
-  delete internals.flowTokens.emailAddressUpdateSessionToken
 
-  return reviveUser(user as AuthUser)
+  return reviveUser(user)
 }
 
 /** `POST /user/update-phone/start`. */
@@ -413,12 +428,16 @@ export async function startPhoneUpdate(
 export async function cancelPhoneUpdate(
   internals: AuthClientInternals
 ): Promise<void> {
-  await post(
+  await endFlow(
     internals,
-    "/user/update-phone/cancel",
-    "phoneNumberUpdateSessionToken"
+    () =>
+      post(
+        internals,
+        "/user/update-phone/cancel",
+        "phoneNumberUpdateSessionToken"
+      ),
+    () => ["phoneNumberUpdateSessionToken"]
   )
-  delete internals.flowTokens.phoneNumberUpdateSessionToken
 }
 
 /** `POST /user/update-phone/set-new-phone-number`. */
@@ -450,15 +469,19 @@ export async function verifyPhoneUpdate(
   internals: AuthClientInternals,
   input: VerifyCodeInput
 ): Promise<AuthUser> {
-  const user = await post(
+  const user = await endFlow<AuthUser>(
     internals,
-    "/user/update-phone/verify",
-    "phoneNumberUpdateSessionToken",
-    input
+    () =>
+      post(
+        internals,
+        "/user/update-phone/verify",
+        "phoneNumberUpdateSessionToken",
+        input
+      ),
+    () => ["phoneNumberUpdateSessionToken"]
   )
-  delete internals.flowTokens.phoneNumberUpdateSessionToken
 
-  return reviveUser(user as AuthUser)
+  return reviveUser(user)
 }
 
 /** `POST /user/delete/start`. */
@@ -472,8 +495,11 @@ export async function startUserDeletion(
 export async function cancelUserDeletion(
   internals: AuthClientInternals
 ): Promise<void> {
-  await post(internals, "/user/delete/cancel", "accountDeletionSessionToken")
-  delete internals.flowTokens.accountDeletionSessionToken
+  await endFlow(
+    internals,
+    () => post(internals, "/user/delete/cancel", "accountDeletionSessionToken"),
+    () => ["accountDeletionSessionToken"]
+  )
 }
 
 /** `DELETE /user`, then forgets the session. */
@@ -513,12 +539,16 @@ export async function startSessionRevocation(
 export async function cancelSessionRevocation(
   internals: AuthClientInternals
 ): Promise<void> {
-  await post(
+  await endFlow(
     internals,
-    "/sessions/revoke/cancel",
-    "sessionRevocationSessionToken"
+    () =>
+      post(
+        internals,
+        "/sessions/revoke/cancel",
+        "sessionRevocationSessionToken"
+      ),
+    () => ["sessionRevocationSessionToken"]
   )
-  delete internals.flowTokens.sessionRevocationSessionToken
 }
 
 /** `DELETE /sessions/:id`. */
@@ -527,13 +557,17 @@ export async function revokeSession(
   { id }: RevokeSessionInput
 ): Promise<void> {
   const { sessionRevocationSessionToken } = internals.flowTokens
-  await internals.fetchJson({
-    method: "DELETE",
-    path: `/sessions/${encodeURIComponent(id)}`,
-    body: { sessionRevocationSessionToken },
-    authenticated: true
-  })
-  delete internals.flowTokens.sessionRevocationSessionToken
+  await endFlow(
+    internals,
+    () =>
+      internals.fetchJson({
+        method: "DELETE",
+        path: `/sessions/${encodeURIComponent(id)}`,
+        body: { sessionRevocationSessionToken },
+        authenticated: true
+      }),
+    () => ["sessionRevocationSessionToken"]
+  )
 }
 
 /** Input for creating the passkey. */
@@ -591,12 +625,16 @@ export async function startPasskeyRegistration(
 export async function cancelPasskeyRegistration(
   internals: AuthClientInternals
 ): Promise<void> {
-  await post(
+  await endFlow(
     internals,
-    "/user/passkeys/register/cancel",
-    "passkeyRegistrationSessionToken"
+    () =>
+      post(
+        internals,
+        "/user/passkeys/register/cancel",
+        "passkeyRegistrationSessionToken"
+      ),
+    () => ["passkeyRegistrationSessionToken"]
   )
-  delete internals.flowTokens.passkeyRegistrationSessionToken
 }
 
 /** Creates the passkey, then posts its credential. */
@@ -644,15 +682,19 @@ export async function setPasskeyName(
   internals: AuthClientInternals,
   input: SetPasskeyNameInput
 ): Promise<Passkey> {
-  const passkey = await post(
+  const passkey = await endFlow<Passkey>(
     internals,
-    "/user/passkeys/register/set-passkey-name",
-    "passkeyRegistrationSessionToken",
-    input
+    () =>
+      post(
+        internals,
+        "/user/passkeys/register/set-passkey-name",
+        "passkeyRegistrationSessionToken",
+        input
+      ),
+    () => ["passkeyRegistrationSessionToken"]
   )
-  delete internals.flowTokens.passkeyRegistrationSessionToken
 
-  return revivePasskey(passkey as Passkey)
+  return revivePasskey(passkey)
 }
 
 /** `POST /user/passkeys/delete/start`. */
@@ -667,12 +709,16 @@ export async function startPasskeyDeletion(
 export async function cancelPasskeyDeletion(
   internals: AuthClientInternals
 ): Promise<void> {
-  await post(
+  await endFlow(
     internals,
-    "/user/passkeys/delete/cancel",
-    "passkeyDeletionSessionToken"
+    () =>
+      post(
+        internals,
+        "/user/passkeys/delete/cancel",
+        "passkeyDeletionSessionToken"
+      ),
+    () => ["passkeyDeletionSessionToken"]
   )
-  delete internals.flowTokens.passkeyDeletionSessionToken
 }
 
 /** `DELETE /user/passkeys/:id`. */
@@ -681,11 +727,15 @@ export async function deletePasskey(
   { id }: DeletePasskeyInput
 ): Promise<void> {
   const { passkeyDeletionSessionToken } = internals.flowTokens
-  await internals.fetchJson({
-    method: "DELETE",
-    path: `/user/passkeys/${encodeURIComponent(id)}`,
-    body: { passkeyDeletionSessionToken },
-    authenticated: true
-  })
-  delete internals.flowTokens.passkeyDeletionSessionToken
+  await endFlow(
+    internals,
+    () =>
+      internals.fetchJson({
+        method: "DELETE",
+        path: `/user/passkeys/${encodeURIComponent(id)}`,
+        body: { passkeyDeletionSessionToken },
+        authenticated: true
+      }),
+    () => ["passkeyDeletionSessionToken"]
+  )
 }
