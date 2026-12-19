@@ -223,6 +223,7 @@ describe.each(flows)("native storage failing during $name", (flow) => {
     await client.signOut()
     expect(await device.store.read()).toEqual({
       accounts: {},
+      activated: [],
       multiUser: false,
       replaced: []
     })
@@ -244,6 +245,7 @@ describe("native storage failing before writing another user's sign-in", () => {
     expect(await client.getToken()).toBeNull()
     expect(await device.store.read()).toEqual({
       accounts: {},
+      activated: [],
       multiUser: false,
       replaced: []
     })

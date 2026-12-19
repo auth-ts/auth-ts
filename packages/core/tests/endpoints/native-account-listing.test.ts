@@ -57,13 +57,39 @@ async function nativeApp(options: Partial<AuthOptions> = {}) {
   }
   const end = (userId: string) =>
     context.db.delete({ table: "sessions", where: { userId: { eq: userId } } })
+  // Storage written before the cap
+  const plant = async (emailAddress: string) => {
+    const other = new Map<string, string>()
+    const userId = await signIn(
+      createAuthClient({
+        baseURL: origin,
+        sessionStorage: {
+          getItem: async (key) => other.get(key) ?? null,
+          setItem: async (key, value) => {
+            other.set(key, value)
+          },
+          removeItem: async (key) => {
+            other.delete(key)
+          }
+        }
+      }),
+      emailAddress
+    )
+    const [key, raw] = required([...items].at(0), "stored sessions")
+    const data = JSON.parse(raw)
+    data.accounts[userId] = JSON.parse(
+      required(other.get(key), "planted")
+    ).accounts[userId]
+    items.set(key, JSON.stringify(data))
+    return userId
+  }
   const stored = async () =>
     Object.keys(
       (await createSessionStore(sessionStorage, origin, "/api/auth").read())
         .accounts
     ).sort()
 
-  return { context, lists, start, signIn, signInMany, end, stored }
+  return { context, lists, start, signIn, signInMany, plant, end, stored }
 }
 
 const ids = (users: Array<{ id: string }>) => users.map(({ id }) => id).sort()
@@ -164,9 +190,10 @@ describe("native listUsers batches", { timeout: 30_000 }, () => {
   })
 
   it(`splits ${MAX_SESSIONS + 1} credentials and removes an ended one`, async () => {
-    const { lists, start, signInMany, end, stored } = await nativeApp()
+    const { lists, start, signInMany, plant, end, stored } = await nativeApp()
     const client = start()
-    const users = await signInMany(client, MAX_SESSIONS + 1)
+    const users = await signInMany(client, MAX_SESSIONS)
+    users.push(await plant("planted@example.com"))
 
     expect(ids(await client.listUsers())).toEqual([...users].sort())
     expect(sizes(lists)).toEqual([MAX_SESSIONS, 1])

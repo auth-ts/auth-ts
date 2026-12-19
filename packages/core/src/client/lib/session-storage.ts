@@ -1,4 +1,5 @@
 import { encodeBase64url } from "../../shared/base64url"
+import { MAX_SESSIONS } from "../../shared/session-transport"
 
 /** Use platform-protected storage for persistent credentials. */
 export interface SessionStorage {
@@ -12,6 +13,8 @@ export interface StoredSessions {
   active?: string
   multiUser: boolean
   accounts: Record<string, string>
+  /** Account ids, least recently active first. */
+  activated: string[]
   replaced: Array<{ userId: string; token: string }>
 }
 
@@ -64,9 +67,21 @@ export function createSessionStore(
                 ([, token]) => typeof token === "string" && token.length > 0
               )
             )
+            const listed = new Set(
+              Array.isArray(data.activated)
+                ? data.activated.filter(
+                    (id) =>
+                      typeof id === "string" && Object.hasOwn(accounts, id)
+                  )
+                : []
+            )
             return {
               accounts,
               multiUser: data.multiUser === true,
+              activated: [
+                ...Object.keys(accounts).filter((id) => !listed.has(id)),
+                ...listed
+              ],
               replaced: Array.isArray(data.replaced)
                 ? data.replaced.filter(
                     (held) =>
@@ -83,7 +98,7 @@ export function createSessionStore(
         }
       } catch {}
     }
-    return { accounts: {}, multiUser: false, replaced: [] }
+    return { accounts: {}, multiUser: false, activated: [], replaced: [] }
   }
   const mutate = <T>(change: (data: StoredSessions) => T): Promise<T> => {
     const pending = (queues.get(key) ?? Promise.resolve())
@@ -124,6 +139,18 @@ export function createSessionStore(
         })
         data.active = userId
         data.multiUser = multiUser
+        data.activated = [
+          ...data.activated.filter((id) => id !== userId),
+          userId
+        ]
+        for (const id of data.activated.splice(
+          0,
+          data.activated.length - MAX_SESSIONS
+        )) {
+          const dropped = data.accounts[id]
+          if (dropped) data.replaced.push({ userId: id, token: dropped })
+          delete data.accounts[id]
+        }
         return true
       })
     },
@@ -131,6 +158,10 @@ export function createSessionStore(
       return mutate((data) => {
         if (!current(data) || data.accounts[userId] !== token) return false
         data.active = userId
+        data.activated = [
+          ...data.activated.filter((id) => id !== userId),
+          userId
+        ]
         return true
       })
     },
@@ -138,6 +169,7 @@ export function createSessionStore(
       return mutate((data) => {
         if (data.accounts[userId] !== token) return
         delete data.accounts[userId]
+        data.activated = data.activated.filter((id) => id !== userId)
         if (data.active === userId) {
           if (data.multiUser) data.active = Object.keys(data.accounts)[0]
           else delete data.active

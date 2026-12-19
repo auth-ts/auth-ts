@@ -12,7 +12,8 @@ import { sweepExpired } from "../lib/sweep-expired"
 import { REFRESH_AHEAD_MS } from "../shared/refresh-ahead"
 import {
   isBearerTransport,
-  MAX_SESSION_ID_LENGTH
+  MAX_SESSION_ID_LENGTH,
+  MAX_SESSIONS
 } from "../shared/session-transport"
 import { mergeGuestInto } from "./convert-guest"
 import { deleteSessions } from "./delete-sessions"
@@ -62,6 +63,11 @@ export async function issueSession(
   const { config } = internals
   const bearer = isBearerTransport(headers)
   const { secret, secretHash } = await generateSessionSecret()
+  const cookies = readRefreshCookies(
+    internals,
+    headers,
+    Number.POSITIVE_INFINITY
+  )
 
   const inserted = stampRow(internals, "sessions", {
     userId: user.id,
@@ -96,7 +102,7 @@ export async function issueSession(
       return signed
     }),
     sweepExpired(internals, "sessions", sessionAge(internals).stale),
-    presentedSessions(internals, readRefreshCookies(internals, headers), {
+    presentedSessions(internals, cookies.slice(0, MAX_SESSIONS), {
       live: false,
       read: config.multiUser
     })
@@ -123,6 +129,29 @@ export async function issueSession(
       credential ? [[credential.id, toHex(credential.secretHash)] as const] : []
     )
   )
+  // Unread cookies count as least recently used
+  const lastUse = new Map<string, number>(
+    cookies.flatMap(({ userId }) =>
+      userId === user.id ? [] : [[userId, 0] as const]
+    )
+  )
+  for (const { userId, session } of held)
+    if (lastUse.has(userId) && session?.userId === userId)
+      lastUse.set(
+        userId,
+        Math.max(lastUse.get(userId) ?? 0, session.updatedAt.getTime())
+      )
+  const evicted = new Set(
+    config.multiUser && !bearer
+      ? [...lastUse]
+          .sort(([, first], [, second]) => first - second)
+          .slice(0, Math.max(0, lastUse.size - MAX_SESSIONS + 1))
+          .map(([userId]) => userId)
+      : []
+  )
+  for (const { userId, session, credential } of held)
+    if (evicted.has(userId) && session?.userId === userId && credential)
+      superseded.set(credential.id, toHex(credential.secretHash))
   if (
     caller &&
     (caller.user.type === "guest" ||
@@ -166,10 +195,11 @@ export async function issueSession(
       multiUser: config.multiUser
     }
 
-  for (const cookie of held) {
+  for (const cookie of [...held, ...cookies.slice(MAX_SESSIONS)]) {
     if (
       cookie.userId === user.id ||
-      stranded.includes(cookie) ||
+      evicted.has(cookie.userId) ||
+      stranded.some((strand) => strand === cookie) ||
       superseded.has(cookie.sessionId)
     )
       responseHeaders.append(

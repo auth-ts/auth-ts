@@ -151,6 +151,7 @@ describe("signing in again as a user native storage already holds", () => {
     expect(device.server.db.sessions()).toEqual([])
     expect(await device.store.read()).toEqual({
       accounts: {},
+      activated: [],
       multiUser: false,
       replaced: []
     })
@@ -221,6 +222,7 @@ describe("signing out while a replaced session cannot be revoked", () => {
     ])
     expect(await device.store.read()).toEqual({
       accounts: {},
+      activated: [],
       multiUser: true,
       replaced: [{ userId: ada.user.id, token: replaced }]
     })
