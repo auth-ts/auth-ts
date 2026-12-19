@@ -142,6 +142,11 @@ password with the user; both need `generateId`, since the second write needs
 the user's id. Without `transaction`, auth.ts runs the writes one by one, in an
 order where a failure part-way leaves nothing usable. A password sign-up that
 writes them one by one deletes the new user when its password fails to save.
+When a write is saved but its reply is lost, the sign-up reads the user back
+by its `generateId` id, and the password by its hash, and finishes. Without
+`generateId` it cannot tell its own user from one another sign-in created at
+the same moment. That sign-up throws `conflict` and leaves an account with no
+password, which signs in with a code and sets one with a password reset.
 
 Use your driver's atomic call:
 
