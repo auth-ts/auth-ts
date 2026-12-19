@@ -20,10 +20,10 @@ export interface Caller {
 export async function verifyBearer(
   internals: AuthInternals,
   input: CallerInput
-): Promise<{
-  caller: Caller | null
-  reason: "missing" | "expired" | "invalid"
-}> {
+): Promise<
+  | { caller: Caller }
+  | { caller: null; reason: "missing" | "expired" | "invalid" }
+> {
   const { headers } = input
   // Bearer scheme is case-insensitive (RFC 6750).
   const bearer =
@@ -48,8 +48,7 @@ export async function verifyBearer(
     typeof verdict.claims.sid === "string"
   ) {
     return {
-      caller: { userId: verdict.claims.sub, sessionId: verdict.claims.sid },
-      reason: "missing"
+      caller: { userId: verdict.claims.sub, sessionId: verdict.claims.sid }
     }
   }
 
@@ -64,10 +63,12 @@ export async function authenticate(
   internals: AuthInternals,
   input: CallerInput
 ): Promise<Caller> {
-  const { caller, reason } = await verifyBearer(internals, input)
-  if (caller) return caller
+  const verdict = await verifyBearer(internals, input)
+  if (verdict.caller) return verdict.caller
 
-  internals.log.debug("refusing a request with no live token", { reason })
+  internals.log.debug("refusing a request with no live token", {
+    reason: verdict.reason
+  })
 
   throw unauthenticated()
 }

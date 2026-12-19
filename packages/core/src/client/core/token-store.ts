@@ -86,9 +86,16 @@ export function createTokenStore(log?: LeveledLogger): TokenStore {
 
     async singleFlight<Result>(refresh: () => Promise<Result>) {
       if (!inFlight) {
-        const pending = refresh().finally(() => {
-          if (inFlight === pending) inFlight = null
-        })
+        const started = generation
+        const pending: Promise<unknown> = refresh()
+          .then((result) =>
+            inFlight && inFlight !== pending && generation === started
+              ? inFlight
+              : result
+          )
+          .finally(() => {
+            if (inFlight === pending) inFlight = null
+          })
         inFlight = pending
       }
 

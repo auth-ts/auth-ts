@@ -239,10 +239,11 @@ export async function cancelPasskeySignIn(
   internals.passkeySignInCall?.abort()
   internals.webauthnRequest?.abort()
   const attempt = (await start?.catch(() => undefined)) ?? held
+  if (!attempt) return
   await internals.fetchJson({
     method: "POST",
     path: "/sign-in/passkey/cancel",
-    body: { passkeySigninAttemptId: attempt?.passkeySigninAttemptId }
+    body: { passkeySigninAttemptId: attempt.passkeySigninAttemptId }
   })
 }
 

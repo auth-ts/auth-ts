@@ -477,6 +477,59 @@ describe("a refused token", () => {
     ).toHaveLength(1)
   })
 
+  it("lets two refused calls share the newer refresh instead of failing one", async () => {
+    const scripted = globalThis.fetch
+    const gates: Array<() => void> = []
+    let bothAsked = () => {}
+    const asked = new Promise<void>((resolve) => {
+      bothAsked = resolve
+    })
+    vi.stubGlobal(
+      "fetch",
+      async (input: string | URL | Request, init?: RequestInit) => {
+        if (String(input).endsWith("/api/auth/token")) {
+          await new Promise<void>((resolve) => {
+            gates.push(resolve)
+            if (gates.length === 2) bothAsked()
+          })
+        }
+        return scripted(input, init)
+      }
+    )
+    const refused = {
+      status: 401,
+      body: { code: "unauthenticated", message: "You are not signed in." }
+    }
+    server.on("POST", "/api/auth/sign-in/code", {
+      body: { user },
+      token: fakeAccessToken({ sessionId: "session-1" })
+    })
+    server.on("GET", "/api/auth/users", refused)
+    server.on("GET", "/api/auth/users", refused)
+    server.on("GET", "/api/auth/users", { body: [] })
+    server.on("POST", "/api/auth/token", {
+      body: { user },
+      token: fakeAccessToken({ sessionId: "session-2" })
+    })
+    const client = createAuthClient()
+
+    try {
+      await client.signInWithCode({ code: "123456" })
+      const both = Promise.allSettled([client.listUsers(), client.listUsers()])
+      await asked
+      gates[0]?.()
+      for (let tick = 0; tick < 50; tick++) await Promise.resolve()
+      gates[1]?.()
+
+      expect(await both).toEqual([
+        { status: "fulfilled", value: [] },
+        { status: "fulfilled", value: [] }
+      ])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("gives up when the refresh is refused too, rather than looping", async () => {
     const refused = {
       status: 401,
@@ -657,6 +710,55 @@ describe("refresh", () => {
       expect(
         server.requests.filter((request) => request.path === "/api/auth/token")
       ).toHaveLength(2)
+    } finally {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
+
+  it("never hands a refresh from before a sign-out the one after it", async () => {
+    const scripted = globalThis.fetch
+    const gates: Array<() => void> = []
+    vi.stubGlobal(
+      "fetch",
+      async (input: string | URL | Request, init?: RequestInit) => {
+        if (String(input).endsWith("/api/auth/token"))
+          await new Promise<void>((resolve) => gates.push(resolve))
+        return scripted(input, init)
+      }
+    )
+    vi.useFakeTimers()
+    server.on("POST", "/api/auth/sign-in/code", {
+      body: { user },
+      token: fakeAccessToken()
+    })
+    server.on("POST", "/api/auth/sign-out", { status: 204 })
+    server.on("POST", "/api/auth/token", {
+      body: { user },
+      token: fakeAccessToken()
+    })
+    server.on("POST", "/api/auth/token", {
+      body: { user: { ...user, id: "user-2" } },
+      token: fakeAccessToken({ userId: "user-2", sessionId: "session-2" })
+    })
+    const client = createAuthClient()
+
+    try {
+      const nearingExpiry = await client.signInWithCode({ code: "123456" })
+      const onRefresh = vi.fn()
+      vi.setSystemTime(Date.now() + 545_000)
+      expect(await client.getToken({ onRefresh })).toBe(nearingExpiry.token)
+
+      await client.signOut()
+      const after = client.refresh()
+      for (let tick = 0; tick < 10; tick++) await Promise.resolve()
+      gates[0]?.()
+      for (let tick = 0; tick < 500; tick++) await Promise.resolve()
+      gates[1]?.()
+      await after
+      for (let tick = 0; tick < 50; tick++) await Promise.resolve()
+
+      expect(onRefresh).not.toHaveBeenCalled()
     } finally {
       vi.unstubAllGlobals()
       vi.useRealTimers()

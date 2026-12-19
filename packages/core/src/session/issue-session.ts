@@ -118,7 +118,14 @@ export async function issueSession(
     })
     .catch(async (error: unknown) => {
       const orphan = await inserted.catch(() => null)
-      if (orphan) await deleteSessions(internals, { id: { eq: orphan.id } })
+      if (orphan)
+        await deleteSessions(internals, { id: { eq: orphan.id } }).catch(
+          (cleanup: unknown) => {
+            internals.log.error("orphaned session cleanup failed", {
+              errorName: errorName(cleanup)
+            })
+          }
+        )
       throw error
     })
   const session = await inserted

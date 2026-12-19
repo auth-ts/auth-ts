@@ -222,14 +222,16 @@ export async function setUserPassword<const W extends readonly AuthWrite[]>(
 export async function verifyUserPassword(
   internals: AuthInternals,
   where: AuthWhere<"date", AdditionalFieldsSchema, "users">,
-  password: unknown
+  password: unknown,
+  { rateLimited = true } = {}
 ) {
   if (typeof password !== "string") {
     throw new AuthApiError("invalidField")
   }
   const user = await selectOne(internals, "users", where)
   if (!user) return null
-  await checkRateLimit(internals, "passwords", `password:${user.id}`)
+  if (rateLimited)
+    await checkRateLimit(internals, "passwords", `password:${user.id}`)
 
   const stored = await selectUserPassword(internals, user.id)
   if (!stored) return { userId: user.id, correct: false }

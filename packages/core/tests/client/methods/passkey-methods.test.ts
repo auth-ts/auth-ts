@@ -155,9 +155,9 @@ describe("passkeys against the real server, through a native adapter", () => {
     await client.cancelPasskeySignIn()
 
     expect(server.db.rows("verifications")).toEqual([])
-    await expect(client.cancelPasskeySignIn()).rejects.toMatchObject({
-      code: "passkeySigninAttemptNotFound"
-    })
+    const sent = vi.mocked(globalThis.fetch).mock.calls.length
+    await expect(client.cancelPasskeySignIn()).resolves.toBeUndefined()
+    expect(vi.mocked(globalThis.fetch).mock.calls).toHaveLength(sent)
 
     await client.startPasskeyRegistration()
     await client.sendIdentityCode()

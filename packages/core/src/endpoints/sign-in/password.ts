@@ -133,7 +133,8 @@ export const signInWithPassword = defineEndpoint({
             await verifyUserPassword(
               internals,
               { id: { eq: user.id } },
-              input.password
+              input.password,
+              { rateLimited: false }
             )
           )?.correct
         ) {
