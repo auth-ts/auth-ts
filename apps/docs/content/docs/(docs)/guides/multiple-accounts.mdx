@@ -36,7 +36,9 @@ only that user's session, and a sign-in that fails keeps it. The exception is
 `signInAsGuest`, which answers `guestRequiresSignOut` while anyone is signed in.
 
 A browser holds at most 50 users. Signing in a 51st signs out the user here
-who was used least recently, never the active one: their session ends and
+who was used least recently, never the active one. "Used" is approximate: a
+session records its last use only now and then, so switching to a user may not
+count. Their session ends and
 their refresh cookie is cleared in the same response. Signing in again as a
 user already here signs no one out. Sign-ins that overlap can leave a few more
 than 50; the next sign-in brings the browser back to 50.
@@ -53,8 +55,10 @@ await authClient.signOut() // everyone in this browser
 Each session has its own refresh cookie. It is named
 `__Host-auth-ts.refresh.<userId>.<sessionId>` when cookies are `Secure` and
 `cookie.path` is `/`, and `auth-ts.refresh.<userId>.<sessionId>` otherwise.
-A request reads at most 64 refresh cookies, the active user's first, which
-covers every user a browser can hold, overlapping sign-ins included.
+A request reads at most 64 refresh cookies, the active user's first. That
+covers 50 users plus a few overlapping sign-ins. If more than 14 sign-ins
+overlap, signing everyone out clears every cookie but may leave a session past
+the 64th running on the server until it expires.
 
 Only the active user's session is in use. A user who isn't active stays signed
 in for `session.ttl` after they were last active, then drops out of
