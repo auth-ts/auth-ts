@@ -24,7 +24,7 @@ export interface FindOrCreateUserInput {
 /** Links a provider account to the user a sign-in resolves. */
 export interface UserLink {
   /** Links the user; runs before any change to it. */
-  claim: (userId: string) => Promise<AuthIdentity | undefined>
+  claim: (userId: string) => Promise<AuthIdentity>
   /** Inserts the user and links it. */
   create: (
     values: Parameters<typeof insertRow<"users">>[2]
