@@ -222,6 +222,7 @@ export async function verifyIdentity(
     input
   )
   delete internals.flowTokens.identityVerificationSessionToken
+  delete internals.passkeyVerificationChallenge
 
   return result as IdentityVerificationResult
 }
@@ -329,6 +330,7 @@ export async function cancelIdentityVerification(
   )) as IdentityVerificationResult
   delete internals.flowTokens.identityVerificationSessionToken
   delete internals.flowTokens[ACTION_TOKEN_FIELDS[result.verifyingAction]]
+  delete internals.passkeyVerificationChallenge
 
   return result
 }

@@ -89,12 +89,15 @@ const assignmentFixtures = [
     source: 'JWT_PRIVATE_KEY="first"\r\nexport JWT_PRIVATE_KEY = "second"\r\n',
     replaced:
       'JWT_PRIVATE_KEY="replacement"\r\nexport JWT_PRIVATE_KEY = "replacement"\r\n'
-  },
-  {
-    name: "empty assignment",
-    source: "JWT_PRIVATE_KEY=\n",
-    replaced: 'JWT_PRIVATE_KEY="replacement"\n'
   }
+]
+
+const emptyAssignments = [
+  "JWT_PRIVATE_KEY=\n",
+  'JWT_PRIVATE_KEY=""\n',
+  "JWT_PRIVATE_KEY=''\n",
+  "JWT_PRIVATE_KEY = \r\n",
+  "JWT_PRIVATE_KEY= # set by keygen\n"
 ]
 
 describe("env assignments", () => {
@@ -130,6 +133,42 @@ describe("env assignments", () => {
       expect(parseEnv(contents).JWT_PRIVATE_KEY).toBe("replacement")
     }
   )
+
+  it.each(emptyAssignments)(
+    "writes over an empty assignment without approval: %j",
+    async (source) => {
+      const path = join(directory, "keys.fixture")
+      await writeFile(path, `OTHER=keep\n${source}LAST=keep\n`)
+
+      expect(Object.hasOwn(parseEnv(source), "JWT_PRIVATE_KEY")).toBe(true)
+      expect(parseEnv(source).JWT_PRIVATE_KEY).toBe("")
+      expect(await existingEnvNames(path, ["JWT_PRIVATE_KEY"])).toEqual([])
+      expect(
+        await writeEnvFile(path, { JWT_PRIVATE_KEY: '"replacement"' })
+      ).toEqual(["JWT_PRIVATE_KEY"])
+      const contents = await readFile(path, "utf8")
+      expect(contents.match(/JWT_PRIVATE_KEY/g)).toHaveLength(1)
+      expect(parseEnv(contents)).toEqual({
+        OTHER: "keep",
+        JWT_PRIVATE_KEY: "replacement",
+        LAST: "keep"
+      })
+    }
+  )
+
+  it("keeps a name set when any of its assignments has a value", async () => {
+    const path = join(directory, "keys.fixture")
+    const source = 'JWT_PRIVATE_KEY=""\nJWT_PRIVATE_KEY="original"\n'
+    await writeFile(path, source)
+
+    expect(await existingEnvNames(path, ["JWT_PRIVATE_KEY"])).toEqual([
+      "JWT_PRIVATE_KEY"
+    ])
+    expect(
+      await writeEnvFile(path, { JWT_PRIVATE_KEY: '"replacement"' })
+    ).toEqual([])
+    expect(await readFile(path, "utf8")).toBe(source)
+  })
 
   it.each([
     '# JWT_PRIVATE_KEY="original"\n',
@@ -742,13 +781,60 @@ describe("auth-ts keygen", () => {
     )
   })
 
-  it("prints nothing when the env file keeps both", async () => {
-    await writeFile(
-      join(directory, "keys.fixture"),
-      'AUTH_SECRET=original\nJWT_PRIVATE_KEY="original"\n'
+  it("fails with --yes when the env file sets both, saying how to replace them", async () => {
+    const path = join(directory, "keys.fixture")
+    const original = 'AUTH_SECRET=original\nJWT_PRIVATE_KEY="original"\n'
+    await writeFile(path, original)
+    const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1" }
+    delete env.FORCE_COLOR
+
+    const failure = spawnSync(
+      "tsx",
+      [
+        "--tsconfig",
+        tsconfig,
+        entry,
+        "keygen",
+        "--yes",
+        "--env",
+        "keys.fixture"
+      ],
+      { cwd: directory, encoding: "utf8", env }
     )
 
-    expect(run(["keygen", "--yes"])).toBe("")
+    expect(failure.status).toBe(1)
+    expect(failure.stdout).toBe("")
+    expect(failure.stderr).toMatch(
+      /^JWT_PRIVATE_KEY and AUTH_SECRET are already set in .+keys\.fixture\. To replace them, run keygen in a terminal\.\n$/
+    )
+    expect(await readFile(path, "utf8")).toBe(original)
+    expect(await readdir(directory)).toEqual(["keys.fixture"])
+  })
+
+  it("fills the names a copied example leaves empty, with --yes", async () => {
+    const path = join(directory, "keys.fixture")
+    await writeFile(
+      path,
+      'DATABASE_URL="postgresql://host/db"\nJWT_PRIVATE_KEY=\nAUTH_SECRET=""\nGITHUB_CLIENT_ID=""\n'
+    )
+
+    const stdout = run(["keygen", "--yes"])
+
+    const env = parseEnv(await readFile(path, "utf8"))
+    expect(env.AUTH_SECRET).toBe(stdout.match(/^AUTH_SECRET=(.+)$/m)?.[1])
+    const printed = (
+      stdout.match(/^JWT_PRIVATE_KEY="(.+)"$/m)?.[1] ?? ""
+    ).replace(/\\n/g, "\n")
+    expect(env.JWT_PRIVATE_KEY).toBe(printed)
+    expect(env.DATABASE_URL).toBe("postgresql://host/db")
+    expect(env.GITHUB_CLIENT_ID).toBe("")
+    const token = await serverFor(printed).signToken({ userId: "user-1" })
+    const published = JSON.parse(
+      await readFile(join(directory, "public/jwks.json"), "utf8")
+    ) as Jwks
+    await expect(
+      jwtVerify(token, createLocalJWKSet(published))
+    ).resolves.toBeDefined()
   })
 
   it("will not replace a secret the env file already has, even with --yes", async () => {
@@ -766,7 +852,7 @@ describe("auth-ts keygen", () => {
     run(["keygen", "--yes"])
     const first = await readFile(join(directory, "public/jwks.json"), "utf8")
 
-    run(["keygen", "--yes"])
+    expect(() => run(["keygen", "--yes"])).toThrow(/already set/)
 
     expect(await readFile(join(directory, "public/jwks.json"), "utf8")).toBe(
       first
@@ -784,7 +870,7 @@ describe("auth-ts keygen", () => {
       const published = '{"keys":[]}\n'
       await writeFile(jwksPath, published)
 
-      run(["keygen", "--yes"])
+      expect(() => run(["keygen", "--yes"])).toThrow(/already set/)
 
       expect(await readFile(path, "utf8")).toBe(original)
       expect(await readFile(jwksPath, "utf8")).toBe(published)
@@ -808,7 +894,7 @@ describe("auth-ts keygen", () => {
       userId: "existing-user"
     })
 
-    run(["keygen", "--yes"])
+    expect(() => run(["keygen", "--yes"])).toThrow(/already set/)
 
     expect(await readFile(path, "utf8")).toBe(formatted)
     expect(await readFile(jwksPath, "utf8")).toBe(originalJwks)
@@ -824,7 +910,7 @@ describe("auth-ts keygen", () => {
     const original = 'AUTH_SECRET=keep\nexport JWT_PRIVATE_KEY = "original"\n'
     await writeFile(path, original)
 
-    run(["keygen", "--yes"])
+    expect(() => run(["keygen", "--yes"])).toThrow(/already set/)
 
     expect(await readFile(path, "utf8")).toBe(original)
     await expect(

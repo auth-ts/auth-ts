@@ -15,7 +15,8 @@ unless you say yes or pass `--yes`, and a variable the env file already sets is
 never overwritten without being asked about first.
 
 Existing assignments are recognized with indentation, `export`, or spaces
-around `=`. Keeping a key also keeps its existing `jwks.json`. Approved
+around `=`. An empty value, such as `AUTH_SECRET=""`, counts as unset and is
+filled in place. Keeping a key also keeps its existing `jwks.json`. Approved
 replacement updates every assignment of that variable, including duplicates.
 The key set and the env file are each written to a temporary file first and
 moved into place, so neither is left half written. A `.lock` file beside the
@@ -25,7 +26,8 @@ after the env file holds its key. If that move fails, the key set stays beside
 
 `--out` moves the key set, `--env` moves the variables, and `--alg RS256` or
 `--alg EdDSA` switches from the default ES256. `--yes` skips the save question;
-replacing an existing key still requires an interactive answer. An unreadable
+replacing an existing key still requires an interactive answer. With `--yes`
+and no terminal, it exits with an error when both variables are already set. An unreadable
 env file stops the command before either file is written.
 
 Full documentation: [authts.dev](https://authts.dev/docs/reference/cli)

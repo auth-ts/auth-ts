@@ -26,7 +26,8 @@ is printed.
   --env   which env file the variables are appended to, default .env
   --yes   write them without asking. A variable the env file already sets is
           still left alone — replacing a live key is only ever answered in
-          person.
+          person. An empty one counts as unset. With no terminal and both
+          set, it writes nothing and fails.
 
 Everything printed goes to stdout and everything said goes to stderr, so the
 values pipe cleanly on their own.
@@ -174,6 +175,11 @@ async function runKeygen(args: string[]) {
       )
         approved.push(name)
       else kept.push(name)
+    }
+    if (options.yes && !process.stdin.isTTY && kept.length === written.length) {
+      throw new Error(
+        `${kept.join(" and ")} are already set in ${options.envPath}. To replace them, run keygen in a terminal.`
+      )
     }
 
     // One writer, so key and set match.

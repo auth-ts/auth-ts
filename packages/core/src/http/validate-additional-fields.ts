@@ -19,7 +19,7 @@ export function assertNoReservedFields(
   }
 }
 
-/** Rejects undeclared keys and wrong primitive types. */
+/** Rejects undeclared keys, wrong primitive types and non-finite numbers. */
 export function validateAdditionalFields(
   schema: AdditionalFieldsSchema,
   value: unknown
@@ -42,7 +42,10 @@ export function validateAdditionalFields(
       throw new AuthApiError("invalidField")
     }
 
-    if (typeof fieldValue !== declaredType) {
+    if (
+      typeof fieldValue !== declaredType ||
+      (typeof fieldValue === "number" && !Number.isFinite(fieldValue))
+    ) {
       throw new AuthApiError("invalidField")
     }
 

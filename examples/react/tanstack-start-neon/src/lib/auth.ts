@@ -57,14 +57,16 @@ export const auth = createAuth({
   openapi: true,
   // Docs playground; CORS lives in start.ts
   trustedOrigins: TRUSTED_ORIGINS,
-  // Off until both are in .env
-  ...(process.env.GITHUB_CLIENT_ID && process.env.AUTH_SECRET
+  // Off until all three are in .env
+  ...(process.env.GITHUB_CLIENT_ID &&
+  process.env.GITHUB_CLIENT_SECRET &&
+  process.env.AUTH_SECRET
     ? {
         secret: process.env.AUTH_SECRET,
         providers: {
           github: {
             clientId: process.env.GITHUB_CLIENT_ID,
-            clientSecret: process.env.GITHUB_CLIENT_SECRET as string
+            clientSecret: process.env.GITHUB_CLIENT_SECRET
           }
         }
       }

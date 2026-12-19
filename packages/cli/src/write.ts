@@ -13,7 +13,9 @@ import { resolve } from "node:path"
 import type { Jwks } from "./keygen"
 
 const ENV_ASSIGNMENT =
-  /^([^\S\r\n]*(?:export[^\S\r\n]+)?([\w.-]+)[^\S\r\n]*=[^\S\r\n]*)(?:"[^"]*"|'[^']*'|`[^`]*`|[^\r\n]*)[^\r\n]*/gm
+  /^([^\S\r\n]*(?:export[^\S\r\n]+)?([\w.-]+)[^\S\r\n]*=[^\S\r\n]*)("[^"]*"|'[^']*'|`[^`]*`|[^\r\n]*)[^\r\n]*/gm
+
+const EMPTY_VALUE = /^(?:""|''|``|#.*|\s*)$/
 
 async function readExistingFile(path: string) {
   try {
@@ -36,7 +38,9 @@ export async function stageKeySet(directory: string, jwks: Jwks) {
 export async function existingEnvNames(path: string, names: string[]) {
   const contents = await readExistingFile(path)
   const assigned = new Set(
-    [...contents.matchAll(ENV_ASSIGNMENT)].map((match) => match[2])
+    [...contents.matchAll(ENV_ASSIGNMENT)]
+      .filter((match) => !EMPTY_VALUE.test(match[3] ?? ""))
+      .map((match) => match[2])
   )
 
   return names.filter((name) => assigned.has(name))
@@ -66,7 +70,8 @@ export async function writeEnvFile(
     )
 
     if (matches.length > 0) {
-      if (!replace.includes(name)) continue
+      const set = matches.some((match) => !EMPTY_VALUE.test(match[3] ?? ""))
+      if (set && !replace.includes(name)) continue
       for (const match of matches.reverse()) {
         contents =
           contents.slice(0, match.index) +

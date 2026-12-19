@@ -113,6 +113,23 @@ describe("additionalFields on sign-up", () => {
     )
   })
 
+  it("rejects a number that JSON parses to Infinity", async () => {
+    const context = await createTestServer(options)
+    const insert = vi.spyOn(context.db, "insert")
+
+    const response = await context.auth.handler(
+      new Request(request("POST", "/api/auth/sign-in/guest"), {
+        body: '{"additionalFields":{"seats":1e999}}'
+      })
+    )
+
+    expect(response.status).toBe(400)
+    expect(((await response.json()) as { code: string }).code).toBe(
+      "invalidField"
+    )
+    expect(insert).not.toHaveBeenCalled()
+  })
+
   it("accepts them on guest sign-in too", async () => {
     const context = await createTestServer(options)
 
@@ -233,6 +250,23 @@ describe("additionalFields on update", () => {
       update.mock.calls.filter(([input]) => input.table === "users")
     ).toHaveLength(0)
     expect(insert).not.toHaveBeenCalled()
+  })
+
+  it("rejects a number that JSON parses to -Infinity", async () => {
+    const context = await createTestServer(options)
+    const signInResponse = await verifyWith(context, "ada@example.com")
+    const { token } = (await signInResponse.json()) as { token: string }
+
+    const response = await context.auth.handler(
+      new Request(request("POST", "/api/auth/user", { token }), {
+        body: '{"seats":-1e999}'
+      })
+    )
+
+    expect(response.status).toBe(400)
+    expect(((await response.json()) as { code: string }).code).toBe(
+      "invalidField"
+    )
   })
 
   it("still rejects identity fields and undeclared keys", async () => {

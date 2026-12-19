@@ -289,6 +289,40 @@ describe("passkey state on a native client", () => {
     expect(gets).toEqual([])
   })
 
+  it.each<
+    [
+      string,
+      (
+        client: ReturnType<typeof createAuthClient>,
+        lastCode: () => string
+      ) => unknown
+    ]
+  >([
+    [
+      "a code passes the check",
+      async (client, lastCode) => {
+        await client.sendIdentityCode()
+        await client.verifyIdentity({ code: lastCode() })
+      }
+    ],
+    ["the check is cancelled", (client) => client.cancelIdentityVerification()]
+  ])("forgets the identity challenge once %s", async (_, end) => {
+    const { client, gets, lastCode } = await nativeClient()
+    await client.startPasskeyRegistration()
+    await client.sendIdentityCode()
+    await client.verifyIdentity({ code: lastCode() })
+    await client.setPasskeyWebauthnCredential({ userName: "ada" })
+    await client.setPasskeyName({ passkeyName: "Phone" })
+    await client.startUserDeletion()
+
+    await end(client, lastCode)
+
+    await expect(client.verifyIdentityWithPasskey()).rejects.toMatchObject({
+      code: "invalidCode"
+    })
+    expect(gets).toEqual([])
+  })
+
   it("forgets the identity challenge on a switch to another account", async () => {
     const { client, user, gets, lastCode } = await nativeClient({
       multiUser: true
