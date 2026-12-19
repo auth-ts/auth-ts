@@ -811,6 +811,48 @@ describe("auth-ts keygen", () => {
     expect(await readdir(directory)).toEqual(["keys.fixture"])
   })
 
+  it("fails with --yes when another writer sets both before it takes the lock", async () => {
+    const path = join(directory, "keys.fixture")
+    const other = 'AUTH_SECRET=other\nJWT_PRIVATE_KEY="other"\n'
+    const fill = `import fs from "node:fs"
+import { syncBuiltinESMExports } from "node:module"
+const write = fs.promises.writeFile
+fs.promises.writeFile = (file, ...rest) => {
+  if (String(file).endsWith(".lock")) fs.appendFileSync(${JSON.stringify(path)}, ${JSON.stringify(other)})
+  return write(file, ...rest)
+}
+syncBuiltinESMExports()`
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      NO_COLOR: "1",
+      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=data:text/javascript,${encodeURIComponent(fill)}`
+    }
+    delete env.FORCE_COLOR
+
+    const failure = spawnSync(
+      "tsx",
+      [
+        "--tsconfig",
+        tsconfig,
+        entry,
+        "keygen",
+        "--yes",
+        "--env",
+        "keys.fixture"
+      ],
+      { cwd: directory, encoding: "utf8", env }
+    )
+
+    expect(failure.status).toBe(1)
+    expect(failure.stdout).toBe("")
+    expect(failure.stderr).toMatch(
+      /^JWT_PRIVATE_KEY and AUTH_SECRET are already set in .+keys\.fixture\. To replace them, run keygen in a terminal\.\n$/
+    )
+    expect(await readFile(path, "utf8")).toBe(other)
+    expect(await readdir(directory)).toEqual(["keys.fixture", "public"])
+    expect(await readdir(join(directory, "public"))).toEqual([])
+  })
+
   it("fills the names a copied example leaves empty, with --yes", async () => {
     const path = join(directory, "keys.fixture")
     await writeFile(

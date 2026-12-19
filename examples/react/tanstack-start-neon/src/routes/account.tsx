@@ -37,6 +37,7 @@ import { useUser } from "../hooks/use-user"
 import { authClient } from "../lib/auth-client"
 import { client } from "../lib/client"
 import { CONNECT_GITHUB, connectFailures } from "../lib/connect-github"
+import { getGitHubEnabled } from "../lib/github-enabled"
 
 export const Route = createFileRoute("/account")({
   head: () => ({
@@ -49,6 +50,7 @@ export const Route = createFileRoute("/account")({
       }
     ]
   }),
+  loader: () => getGitHubEnabled(),
   component: AccountPage,
   validateSearch: (
     search: Record<string, unknown>
@@ -556,6 +558,7 @@ function ProvidersCard({
 
   const report = useReportError()
   const [linking, setLinking] = useState(false)
+  const githubEnabled = Route.useLoaderData()
 
   const linkGitHub = async () => {
     setNotice(null)
@@ -574,19 +577,21 @@ function ProvidersCard({
       <div className="card-body gap-4">
         <div className="flex items-center justify-between gap-4">
           <h2 className="card-title">Connected providers</h2>
-          <button
-            type="button"
-            onClick={() => void linkGitHub()}
-            disabled={linking}
-            className="btn btn-outline btn-sm"
-          >
-            {linking ? (
-              <span className="loading loading-spinner loading-xs" />
-            ) : (
-              <GitHubIcon className="size-4" />
-            )}
-            Link GitHub
-          </button>
+          {githubEnabled ? (
+            <button
+              type="button"
+              onClick={() => void linkGitHub()}
+              disabled={linking}
+              className="btn btn-outline btn-sm"
+            >
+              {linking ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : (
+                <GitHubIcon className="size-4" />
+              )}
+              Link GitHub
+            </button>
+          ) : null}
         </div>
         {identities?.length === 0 ? (
           <p className="text-sm text-base-content/60">None linked.</p>

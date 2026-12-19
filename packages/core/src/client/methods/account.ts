@@ -210,21 +210,33 @@ export async function revokeIdentityCode(
   )
 }
 
+async function endIdentityVerification(
+  internals: AuthClientInternals,
+  request: () => Promise<unknown>,
+  cancels = false
+) {
+  const tokens = { ...internals.flowTokens }
+  const challenge = internals.passkeyVerificationChallenge
+  const result = (await request()) as IdentityVerificationResult
+  const fields: FlowTokenField[] = ["identityVerificationSessionToken"]
+  if (cancels) fields.push(ACTION_TOKEN_FIELDS[result.verifyingAction])
+  for (const field of fields)
+    if (internals.flowTokens[field] === tokens[field])
+      delete internals.flowTokens[field]
+  if (internals.passkeyVerificationChallenge === challenge)
+    delete internals.passkeyVerificationChallenge
+
+  return result
+}
+
 /** `POST /user/verify`. */
 export async function verifyIdentity(
   internals: AuthClientInternals,
   input: VerifyCodeInput
 ): Promise<IdentityVerificationResult> {
-  const result = await post(
-    internals,
-    "/user/verify",
-    "identityVerificationSessionToken",
-    input
+  return endIdentityVerification(internals, () =>
+    post(internals, "/user/verify", "identityVerificationSessionToken", input)
   )
-  delete internals.flowTokens.identityVerificationSessionToken
-  delete internals.passkeyVerificationChallenge
-
-  return result as IdentityVerificationResult
 }
 
 /** Asks for a passkey, then `POST /user/verify/passkey`. */
@@ -252,16 +264,14 @@ export async function verifyIdentityWithPasskey(
         signal
       })
   )
-  const result = await post(
-    internals,
-    "/user/verify/passkey",
-    "identityVerificationSessionToken",
-    assertion
+  return endIdentityVerification(internals, () =>
+    post(
+      internals,
+      "/user/verify/passkey",
+      "identityVerificationSessionToken",
+      assertion
+    )
   )
-  delete internals.flowTokens.identityVerificationSessionToken
-  delete internals.passkeyVerificationChallenge
-
-  return result as IdentityVerificationResult
 }
 
 /** The account's current password. */
@@ -274,16 +284,14 @@ export async function verifyIdentityWithPassword(
   internals: AuthClientInternals,
   input: VerifyIdentityWithPasswordInput
 ): Promise<IdentityVerificationResult> {
-  const result = await post(
-    internals,
-    "/user/verify/password",
-    "identityVerificationSessionToken",
-    input
+  return endIdentityVerification(internals, () =>
+    post(
+      internals,
+      "/user/verify/password",
+      "identityVerificationSessionToken",
+      input
+    )
   )
-  delete internals.flowTokens.identityVerificationSessionToken
-  delete internals.passkeyVerificationChallenge
-
-  return result as IdentityVerificationResult
 }
 
 /** `POST /user/update-password/start`. */
@@ -323,16 +331,16 @@ export async function setPasswordUpdateNewPassword(
 export async function cancelIdentityVerification(
   internals: AuthClientInternals
 ): Promise<IdentityVerificationResult> {
-  const result = (await post(
+  return endIdentityVerification(
     internals,
-    "/user/verify/cancel",
-    "identityVerificationSessionToken"
-  )) as IdentityVerificationResult
-  delete internals.flowTokens.identityVerificationSessionToken
-  delete internals.flowTokens[ACTION_TOKEN_FIELDS[result.verifyingAction]]
-  delete internals.passkeyVerificationChallenge
-
-  return result
+    () =>
+      post(
+        internals,
+        "/user/verify/cancel",
+        "identityVerificationSessionToken"
+      ),
+    true
+  )
 }
 
 /** `POST /user/update-email/start`. */

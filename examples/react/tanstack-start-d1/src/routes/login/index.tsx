@@ -15,6 +15,7 @@ import { useCountdown } from "../../hooks/use-countdown"
 import { UNEXPECTED } from "../../hooks/use-report-error"
 import { useUser } from "../../hooks/use-user"
 import { authClient } from "../../lib/auth-client"
+import { getGitHubEnabled } from "../../lib/github-enabled"
 import { SIGN_IN_EMAIL_KEY } from "../../lib/sign-in-email"
 
 export const Route = createFileRoute("/login/")({
@@ -28,6 +29,7 @@ export const Route = createFileRoute("/login/")({
       }
     ]
   }),
+  loader: () => getGitHubEnabled(),
   component: LoginPage,
   validateSearch: (
     search: Record<string, unknown>
@@ -61,6 +63,7 @@ function LoginPage() {
   const { data: user } = useUser()
   const [emailAddress, setEmailAddress] = useState("")
   const { error, requestId } = Route.useSearch()
+  const githubEnabled = Route.useLoaderData()
   const [notice, setNotice] = useState<Notice | null>(
     error
       ? {
@@ -254,19 +257,21 @@ function LoginPage() {
               )}
               Sign in with a passkey
             </button>
-            <button
-              type="button"
-              onClick={() => void continueWithGitHub()}
-              disabled={pending !== null}
-              className="btn btn-outline w-full"
-            >
-              {pending === "github" ? (
-                <span className="loading loading-spinner loading-sm" />
-              ) : (
-                <GitHubIcon className="size-4" />
-              )}
-              Continue with GitHub
-            </button>
+            {githubEnabled ? (
+              <button
+                type="button"
+                onClick={() => void continueWithGitHub()}
+                disabled={pending !== null}
+                className="btn btn-outline w-full"
+              >
+                {pending === "github" ? (
+                  <span className="loading loading-spinner loading-sm" />
+                ) : (
+                  <GitHubIcon className="size-4" />
+                )}
+                Continue with GitHub
+              </button>
+            ) : null}
             {/* Guests need a signed-out browser. */}
             {user ? null : (
               <button

@@ -1,5 +1,10 @@
 import { generateKeyPairSync } from "node:crypto"
 import { expect, it, vi } from "vitest"
+import { withServerFunctions } from "./start"
+
+vi.mock("@tanstack/react-start", async (importOriginal) =>
+  withServerFunctions(await importOriginal())
+)
 
 vi.stubEnv(
   "JWT_PRIVATE_KEY",
@@ -17,4 +22,14 @@ it("starts with GitHub off when its client secret is empty", async () => {
   const { auth } = await import("../src/lib/auth")
 
   expect(auth.config.providers).toEqual({})
+})
+
+it("tells the pages whether GitHub is on", async () => {
+  const off = await import("../src/lib/github-enabled")
+  expect(await off.getGitHubEnabled()).toBe(false)
+
+  vi.resetModules()
+  vi.stubEnv("GITHUB_CLIENT_SECRET", "client-secret")
+  const on = await import("../src/lib/github-enabled")
+  expect(await on.getGitHubEnabled()).toBe(true)
 })

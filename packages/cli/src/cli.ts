@@ -176,12 +176,6 @@ async function runKeygen(args: string[]) {
         approved.push(name)
       else kept.push(name)
     }
-    if (options.yes && !process.stdin.isTTY && kept.length === written.length) {
-      throw new Error(
-        `${kept.join(" and ")} are already set in ${options.envPath}. To replace them, run keygen in a terminal.`
-      )
-    }
-
     // One writer, so key and set match.
     const lock = `${await envFileTarget(options.envPath)}.lock`
     await writeFile(lock, "", { flag: "wx" }).catch((error) => {
@@ -213,6 +207,11 @@ async function runKeygen(args: string[]) {
       }
     } finally {
       await rm(lock, { force: true })
+    }
+    if (options.yes && !process.stdin.isTTY && written.length === 0) {
+      throw new Error(
+        `${Object.keys(values).join(" and ")} are already set in ${options.envPath}. To replace them, run keygen in a terminal.`
+      )
     }
   }
 

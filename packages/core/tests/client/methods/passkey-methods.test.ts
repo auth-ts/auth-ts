@@ -340,6 +340,88 @@ describe("passkey state on a native client", () => {
   })
 })
 
+describe.each([
+  ["while the older response is in flight", true],
+  ["after the older response arrives", false]
+])("an identity check that ends %s", (_, late) => {
+  it.each<
+    [
+      string,
+      string,
+      string,
+      (
+        client: ReturnType<typeof createAuthClient>,
+        lastCode: () => string
+      ) => Promise<unknown>,
+      (client: ReturnType<typeof createAuthClient>) => Promise<unknown>
+    ]
+  >([
+    [
+      "a code check",
+      "/user/verify",
+      "email_address_update",
+      async (client, lastCode) => {
+        await client.sendIdentityCode()
+        await client.verifyIdentity({ code: lastCode() })
+      },
+      (client) => client.startEmailUpdate()
+    ],
+    [
+      "a cancel",
+      "/user/verify/cancel",
+      "email_address_update",
+      (client) => client.cancelIdentityVerification(),
+      (client) => client.startEmailUpdate()
+    ],
+    [
+      "a cancel",
+      "/user/verify/cancel",
+      "account_deletion",
+      (client) => client.cancelIdentityVerification(),
+      (client) => client.startUserDeletion()
+    ]
+  ])("%s (%s) keeps a newer %s", async (_, path, action, end, newer) => {
+    const { server, client, gets, lastCode } = await nativeClient()
+    await client.startPasskeyRegistration()
+    await client.sendIdentityCode()
+    await client.verifyIdentity({ code: lastCode() })
+    await client.setPasskeyWebauthnCredential({ userName: "ada" })
+    await client.setPasskeyName({ passkeyName: "Phone" })
+    await client.startUserDeletion()
+    let handled = () => {}
+    const reached = new Promise<void>((resolve) => {
+      handled = resolve
+    })
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const response = await server.auth.handler(
+        new Request(input as string, init)
+      )
+      if (late && new URL(input as string).pathname === `/api/auth${path}`) {
+        handled()
+        await gate
+      }
+      return response
+    })
+
+    const ended = end(client, lastCode)
+    await (late ? reached : ended)
+    await newer(client)
+    release()
+    await ended
+
+    expect(await client.verifyIdentityWithPasskey()).toEqual({
+      verifyingAction: action
+    })
+    expect(gets).toHaveLength(1)
+    if (action === "account_deletion") await client.deleteUser()
+    else await client.setNewEmailAddress({ newEmailAddress: "new@example.com" })
+  })
+})
+
 const buffer = (text: string) => new TextEncoder().encode(text).buffer
 
 function browserCredentials() {
