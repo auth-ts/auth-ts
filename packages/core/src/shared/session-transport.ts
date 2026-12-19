@@ -12,6 +12,9 @@ export function isBearerTransport(headers?: Headers) {
 /** Most credentials one `SESSIONS_HEADER` carries. */
 export const MAX_SESSIONS = 50
 
+/** Most refresh cookies one request reads. */
+export const MAX_REFRESH_COOKIES = 64
+
 /** Longest `SESSIONS_HEADER` value, in characters. */
 export const MAX_SESSIONS_LENGTH = 8192
 

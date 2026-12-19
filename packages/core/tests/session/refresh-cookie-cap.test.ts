@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { MAX_SESSIONS } from "../../src/shared/session-transport"
+import { MAX_REFRESH_COOKIES } from "../../src/shared/session-transport"
 import { createTestServer } from "../helpers/create-test-server"
 import {
   REFRESH_COOKIE,
@@ -44,7 +44,7 @@ function sessionSelects(context: TestContext) {
 }
 
 describe("refresh cookies per request", () => {
-  it(`reads at most ${MAX_SESSIONS} of 200 forged cookies`, async () => {
+  it(`reads at most ${MAX_REFRESH_COOKIES} of 200 forged cookies`, async () => {
     const context = await createTestServer({ multiUser: true })
     const count = sessionSelects(context)
 
@@ -53,7 +53,7 @@ describe("refresh cookies per request", () => {
     )
 
     expect(await response.json()).toBeNull()
-    expect(count()).toBeLessThanOrEqual(MAX_SESSIONS)
+    expect(count()).toBeLessThanOrEqual(MAX_REFRESH_COOKIES)
   })
 
   it.each([
@@ -74,7 +74,7 @@ describe("refresh cookies per request", () => {
     )
 
     expect(response.ok).toBe(true)
-    expect(count()).toBeLessThanOrEqual(MAX_SESSIONS + 1)
+    expect(count()).toBeLessThanOrEqual(MAX_REFRESH_COOKIES + 1)
     if (path.endsWith("/users")) {
       const users = (await response.json()) as { id: string }[]
       expect(users.map(({ id }) => id)).toEqual([ada.user.id])

@@ -13,7 +13,10 @@ import {
   readHints,
   winningHint
 } from "../shared/hint-cookie"
-import { MAX_SESSIONS, splitSessionToken } from "../shared/session-transport"
+import {
+  MAX_REFRESH_COOKIES,
+  splitSessionToken
+} from "../shared/session-transport"
 
 /** A refresh cookie; its name only selects. */
 export interface RefreshCookie {
@@ -50,7 +53,7 @@ function decodeSegment(segment: string) {
 export function readRefreshCookies(
   internals: AuthInternals,
   headers: Headers,
-  limit = MAX_SESSIONS
+  limit = MAX_REFRESH_COOKIES
 ) {
   const cookies = new Map<string, RefreshCookie>()
 

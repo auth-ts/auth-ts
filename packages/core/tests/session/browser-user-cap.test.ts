@@ -9,7 +9,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function fullBrowser() {
+async function fullBrowser(count = MAX_SESSIONS) {
   vi.useFakeTimers({ toFake: ["Date"] })
   const browser = await openBrowser({ multiUser: true })
   const handler = vi.spyOn(browser.server.auth, "handler")
@@ -19,8 +19,7 @@ async function fullBrowser() {
     return required(browser.hintedUser(), "user")
   }
   const users: string[] = []
-  for (let index = 0; index < MAX_SESSIONS; index++)
-    users.push(await signIn(index))
+  for (let index = 0; index < count; index++) users.push(await signIn(index))
   const issued = async (userId: string) => {
     for (const { value } of handler.mock.results)
       for (const [name, cookie] of readSetCookies(await value))
@@ -67,6 +66,42 @@ describe(`a browser with ${MAX_SESSIONS} users`, { timeout: 60_000 }, () => {
     expect(browser.refreshCookies()).toContain(oldest)
     expect(browser.refreshCookies()).not.toContain(next)
   })
+
+  it("keeps the active user", async () => {
+    const { browser, users, signIn } = await fullBrowser()
+    const [oldest = "", next = ""] = users
+    await browser.tab().switchUser({ userId: oldest })
+
+    await signIn(MAX_SESSIONS)
+
+    expect(browser.refreshCookies()).toContain(oldest)
+    expect(browser.refreshCookies()).not.toContain(next)
+  })
+
+  it.each(["local", "global"] as const)(
+    "%s sign-out ends every session after overlapping sign-ins",
+    async (scope) => {
+      const { browser, issued } = await fullBrowser(MAX_SESSIONS - 1)
+      const held = browser.hold("/sign-in/code")
+      const first = browser.signIn(`user-${MAX_SESSIONS - 1}@example.com`)
+      await held.answered()
+      await browser.signIn(`user-${MAX_SESSIONS}@example.com`)
+      held.release()
+      await first
+      expect(browser.refreshCookies()).toHaveLength(MAX_SESSIONS + 1)
+      const cookies = await Promise.all(browser.refreshCookies().map(issued))
+
+      await browser.tab().signOut({ scope })
+
+      expect(browser.server.db.sessions()).toEqual([])
+      for (const cookie of cookies) {
+        const refreshed = await browser.server.auth.handler(
+          request("POST", "/api/auth/token", { cookies: cookie })
+        )
+        expect(await refreshed.json()).toBeNull()
+      }
+    }
+  )
 
   it("drops nobody when a user here signs in again", async () => {
     const { browser, users, signIn } = await fullBrowser()

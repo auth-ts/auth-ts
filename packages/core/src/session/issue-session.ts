@@ -9,9 +9,11 @@ import { insertedRow, stampRow } from "../lib/insert-row"
 import { errorName } from "../lib/logger"
 import { parseDuration, parseDurationSeconds } from "../lib/parse-duration"
 import { sweepExpired } from "../lib/sweep-expired"
+import { readHints, winningHint } from "../shared/hint-cookie"
 import { REFRESH_AHEAD_MS } from "../shared/refresh-ahead"
 import {
   isBearerTransport,
+  MAX_REFRESH_COOKIES,
   MAX_SESSION_ID_LENGTH,
   MAX_SESSIONS
 } from "../shared/session-transport"
@@ -102,7 +104,7 @@ export async function issueSession(
       return signed
     }),
     sweepExpired(internals, "sessions", sessionAge(internals).stale),
-    presentedSessions(internals, cookies.slice(0, MAX_SESSIONS), {
+    presentedSessions(internals, cookies.slice(0, MAX_REFRESH_COOKIES), {
       live: false,
       read: config.multiUser
     })
@@ -129,10 +131,13 @@ export async function issueSession(
       credential ? [[credential.id, toHex(credential.secretHash)] as const] : []
     )
   )
+  const hinted = winningHint(readHints(headers.get("cookie")))?.userId
   // Unread cookies count as least recently used
   const lastUse = new Map<string, number>(
     cookies.flatMap(({ userId }) =>
-      userId === user.id ? [] : [[userId, 0] as const]
+      userId === user.id
+        ? []
+        : [[userId, userId === hinted ? Number.POSITIVE_INFINITY : 0] as const]
     )
   )
   for (const { userId, session } of held)
@@ -195,7 +200,7 @@ export async function issueSession(
       multiUser: config.multiUser
     }
 
-  for (const cookie of [...held, ...cookies.slice(MAX_SESSIONS)]) {
+  for (const cookie of [...held, ...cookies.slice(MAX_REFRESH_COOKIES)]) {
     if (
       cookie.userId === user.id ||
       evicted.has(cookie.userId) ||

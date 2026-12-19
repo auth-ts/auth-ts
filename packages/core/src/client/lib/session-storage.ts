@@ -171,7 +171,7 @@ export function createSessionStore(
         delete data.accounts[userId]
         data.activated = data.activated.filter((id) => id !== userId)
         if (data.active === userId) {
-          if (data.multiUser) data.active = Object.keys(data.accounts)[0]
+          if (data.multiUser) data.active = data.activated.at(-1)
           else delete data.active
         }
       })

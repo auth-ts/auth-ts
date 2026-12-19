@@ -92,6 +92,18 @@ describe(`a native app with ${MAX_SESSIONS} accounts`, {
     expect(accounts).not.toHaveProperty(next)
   })
 
+  it("keeps the account made active after a sign-out", async () => {
+    const { client, users, signIn, stored } = await fullApp()
+
+    await client.signOut({ userId: users.at(-1) })
+    const { active } = await stored()
+    await signIn(MAX_SESSIONS)
+    await signIn(MAX_SESSIONS + 1)
+
+    expect((await stored()).accounts).toHaveProperty(required(active, "active"))
+    expect(active).toBe(users.at(-2))
+  })
+
   it("drops nobody when a stored account signs in again", async () => {
     const { context, users, signIn, stored, signOuts } = await fullApp()
 
