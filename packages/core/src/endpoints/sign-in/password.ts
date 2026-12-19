@@ -258,39 +258,27 @@ export const setSignupPassword = defineEndpoint({
       additionalFields
     }
     const guest = active?.user.type === "guest" ? active.user : undefined
+    let leftover: Awaited<ReturnType<typeof selectUserPassword>>
     const restore = async (
       userId: string,
       error: unknown,
       undo?: () => Promise<unknown>
     ) => {
-      const read = () =>
-        selectUserPassword(internals, userId).catch((reread: unknown) => {
+      const stored = await selectUserPassword(internals, userId).catch(
+        (reread: unknown) => {
           internals.log.error("password sign-up restore failed", {
             errorName: errorName(reread)
           })
           throw error
-        })
-      let stored = await read()
-      // An interrupted earlier sign-up left it
-      if (
-        stored?.passwordHash &&
-        stored.passwordHash !== password.passwordHash &&
-        userId === guest?.id &&
-        !guest.primaryUserId
-      ) {
-        const [replaced] = await internals.db.update({
-          table: "identities",
-          where: {
-            id: { eq: stored.id },
-            passwordHash: { eq: stored.passwordHash }
-          },
-          values: { ...password, updatedAt: stampAfter(stored.updatedAt) }
-        })
-        if (replaced) return replaced
-        stored = await read()
-      }
+        }
+      )
       // Committed, though its reply was lost
       if (stored?.passwordHash === password.passwordHash) return stored
+      // An interrupted earlier sign-up may have left it
+      if (stored?.passwordHash && !leftover && userId === guest?.id) {
+        leftover = stored
+        return undefined
+      }
       if (stored) throw new AuthApiError("conflict")
       await undo?.().catch((undone: unknown) => {
         internals.log.error("password sign-up restore failed", {
@@ -353,6 +341,19 @@ export const setSignupPassword = defineEndpoint({
       ? await convertGuest(internals, guest, identity, link)
       : await findOrCreateUser(internals, identity, link)
     if (!signedUp.created) throw new AuthApiError("conflict")
+    if (leftover?.passwordHash && leftover.userId === signedUp.user.id) {
+      const { id, userId, passwordHash, updatedAt } = leftover
+      try {
+        const [replaced] = await internals.db.update({
+          table: "identities",
+          where: { id: { eq: id }, passwordHash: { eq: passwordHash } },
+          values: { ...password, updatedAt: stampAfter(updatedAt) }
+        })
+        if (!replaced) throw new AuthApiError("conflict")
+      } catch (error) {
+        await restore(userId, error)
+      }
+    }
 
     const issued = await issueSession(internals, {
       user: signedUp.user,

@@ -7,6 +7,7 @@ import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
 import {
   readRefreshCookie,
+  readSetCookies,
   refreshCookieFor,
   request
 } from "../helpers/request"
@@ -391,6 +392,15 @@ describe.each(OPTIONS)(
       })
     }
 
+    const loseReply = (server: TestServer, table: "users" | "identities") => {
+      const stop = beforeWrite(server.db, async (write) => {
+        if (!("update" in write) || write.update.table !== table) return
+        stop()
+        await server.db.update(write.update)
+        throw new Error("connection reset")
+      })
+    }
+
     it("lets the guest's next sign-up set the password", async () => {
       const { server, guest, cookies } = await interrupted()
 
@@ -414,6 +424,27 @@ describe.each(OPTIONS)(
       })
       expect(signedIn.status).toBe(200)
     })
+
+    it.each(["users", "identities"] as const)(
+      "sets the password when the %s update loses its reply",
+      async (table) => {
+        const { server, guest, cookies } = await interrupted()
+        loseReply(server, table)
+
+        const response = await setPassword(server, cookies, NEW_PASSWORD)
+
+        expect(response.status).toBe(200)
+        expect(server.db.users()).toEqual([
+          expect.objectContaining({ id: guest?.id, type: "user" })
+        ])
+        expect(server.db.rows("identities")).toHaveLength(1)
+        const signedIn = await post(server, "/sign-in/password", {
+          emailAddress: EMAIL,
+          password: NEW_PASSWORD
+        })
+        expect(signedIn.status).toBe(200)
+      }
+    )
 
     it("keeps a password another request sets meanwhile", async () => {
       const { server, cookies } = await interrupted()
@@ -448,3 +479,116 @@ describe.each(OPTIONS)(
     })
   }
 )
+
+describe.each(OPTIONS)("overlapping guest sign-ups (%o)", (options) => {
+  const overlap = async (
+    paused: (write: AuthWrite) => boolean,
+    first: string,
+    second: string
+  ) => {
+    const database = createMemoryDatabase({ transaction: options.transaction })
+    beforeWrite(database)
+    const server = await createTestServer({
+      database,
+      guest: true,
+      password: { verifyPasswordStrength: () => true },
+      ...(options.generateId ? { generateId: () => crypto.randomUUID() } : {})
+    })
+    const response = await post(server, "/sign-in/guest")
+    const guest = ((await response.json()) as { user: AuthUser }).user
+    const cookies = refreshCookieFor(
+      required(readRefreshCookie(response), "guest cookie").value,
+      guest.id
+    )
+    const started = async () => {
+      const sent = await post(server, "/sign-in/send-code", {
+        emailAddress: EMAIL
+      })
+      const [name, { value }] = required(
+        [...readSetCookies(sent)].find(([name]) =>
+          name.endsWith("auth-ts.sign-in")
+        ),
+        "sign-in cookie"
+      )
+      const flow = { ...cookies, [name]: value }
+      await post(
+        server,
+        "/sign-in/code",
+        { code: lastCode(server) },
+        { cookies: flow }
+      )
+      return flow
+    }
+    const [early, late] = [await started(), await started()]
+    let other: Promise<Response> | undefined
+    const stop = beforeWrite(database, async (write) => {
+      if (!paused(write)) return
+      stop()
+      other = post(
+        server,
+        "/sign-in/set-password",
+        { password: second },
+        { cookies: late }
+      )
+      await other
+    })
+    const responses = [
+      await post(
+        server,
+        "/sign-in/set-password",
+        { password: first },
+        { cookies: early }
+      ),
+      await required(other, "second sign-up")
+    ]
+
+    return { server, guest, responses }
+  }
+  const signsIn = async (server: TestServer, password: string) =>
+    (
+      await post(server, "/sign-in/password", {
+        emailAddress: EMAIL,
+        password
+      })
+    ).status
+
+  it("keeps the password of the sign-up that finished first", async () => {
+    const { server, guest, responses } = await overlap(
+      (write) => "delete" in write && write.delete.table === "verifications",
+      NEW_PASSWORD,
+      PASSWORD
+    )
+
+    expect(responses.map(({ status }) => status)).toEqual([409, 200])
+    expect(server.db.users()).toEqual([
+      expect.objectContaining({
+        id: guest.id,
+        type: "user",
+        emailAddress: EMAIL
+      })
+    ])
+    expect(server.db.rows("identities")).toHaveLength(1)
+    expect(await signsIn(server, PASSWORD)).toBe(200)
+    expect(await signsIn(server, NEW_PASSWORD)).toBe(401)
+  })
+
+  it("keeps the password of the sign-up that converted the guest first", async () => {
+    const { server, guest, responses } = await overlap(
+      (write) => "update" in write && write.update.table === "users",
+      NEW_PASSWORD,
+      PASSWORD
+    )
+
+    expect(responses.map(({ status }) => status)).toEqual([409, 200])
+    expect(server.db.users()).toEqual([
+      expect.objectContaining({
+        id: guest.id,
+        type: "user",
+        emailAddress: EMAIL
+      })
+    ])
+    expect(server.db.rows("identities")).toHaveLength(1)
+    expect(await signsIn(server, PASSWORD)).toBe(200)
+    expect(await signsIn(server, NEW_PASSWORD)).toBe(401)
+  })
+})

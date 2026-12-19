@@ -1,5 +1,6 @@
 import type { AuthUser } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
+import { unchangedSince } from "../lib/row-stamp"
 import { selectOne } from "../lib/select-one"
 import type {
   FindOrCreateUserInput,
@@ -43,7 +44,11 @@ export async function convertGuest(
     if (!claimed) return
     await internals.db.delete({
       table: "identities",
-      where: { id: { eq: claimed.id }, userId: { eq: guest.id } }
+      where: {
+        id: { eq: claimed.id },
+        userId: { eq: guest.id },
+        updatedAt: unchangedSince(claimed.updatedAt)
+      }
     })
   }
 
