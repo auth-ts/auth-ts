@@ -72,6 +72,10 @@ export const authClient = createAuthClient({
 })
 ```
 
+The options include an `AbortSignal`. Pass it on if the module can cancel a
+prompt. If it can't, the client still discards any passkey the prompt returns
+after it was cancelled.
+
 The app must be associated with the RP ID's domain. An Android app also needs
 its `android:apk-key-hash:` origin in the server's `trustedOrigins`. See
 [Passkeys](/docs/sign-in/passkeys#native-apps) for both, and the adapter's
