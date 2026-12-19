@@ -36,9 +36,10 @@ only that user's session, and a sign-in that fails keeps it. The exception is
 `signInAsGuest`, which answers `guestRequiresSignOut` while anyone is signed in.
 
 A browser holds at most 50 users. Signing in a 51st signs out the user here
-who was used least recently: their session ends and their refresh cookie is
-cleared in the same response. Signing in again as a user already here signs no
-one out.
+who was used least recently, never the active one: their session ends and
+their refresh cookie is cleared in the same response. Signing in again as a
+user already here signs no one out. Sign-ins that overlap can leave a few more
+than 50; the next sign-in brings the browser back to 50.
 
 Without `multiUser`, a new sign-in signs everyone else in this browser out.
 
@@ -52,8 +53,8 @@ await authClient.signOut() // everyone in this browser
 Each session has its own refresh cookie. It is named
 `__Host-auth-ts.refresh.<userId>.<sessionId>` when cookies are `Secure` and
 `cookie.path` is `/`, and `auth-ts.refresh.<userId>.<sessionId>` otherwise.
-A request reads at most 50 refresh cookies, the active user's first, which
-covers every user a browser can hold.
+A request reads at most 64 refresh cookies, the active user's first, which
+covers every user a browser can hold, overlapping sign-ins included.
 
 Only the active user's session is in use. A user who isn't active stays signed
 in for `session.ttl` after they were last active, then drops out of
@@ -66,7 +67,8 @@ answers with another user still signed in to this browser.
 
 Native clients store one opaque session credential per account in secure storage.
 Storage holds at most 50 accounts. Storing a 51st signs out the account that
-was made active least recently and removes its credential.
+was made active least recently and removes its credential. Removing the active
+account makes the most recently active one left active.
 The server's `multiUser` setting controls whether accounts are retained.
 `listUsers` sends the stored credentials in an `X-Auth-Sessions` header,
 comma-separated as issued, with the active access token, in
