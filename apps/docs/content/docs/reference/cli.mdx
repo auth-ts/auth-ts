@@ -32,7 +32,10 @@ otherwise only the ones written, once every write has succeeded.
 only when `providers` is set.
 
 If `.env` already sets either variable, it asks before replacing it, even with
-`--yes`, and adds the one that's missing. A new key must be deployed with its
+`--yes`, and adds the one that's missing. An empty value, such as
+`AUTH_SECRET=""` copied from an example, counts as missing and is filled in
+place. With `--yes` and no terminal to ask, if both are already set, it writes
+nothing and exits with an error naming them. A new key must be deployed with its
 own `jwks.json`, so keeping the old key also keeps the old file. A value it
 keeps is not printed, and keeping the key leaves out the new key set too. A new secret
 can't decrypt tokens stored under the old one. This protection recognizes indentation,
@@ -65,7 +68,7 @@ permissions; if other accounts have any access to it, `keygen` warns and prints 
 | `--alg ES256\|RS256\|EdDSA` | `ES256` | [Signing algorithm](#algorithms), in any case. Match `jwt.alg` on the server. |
 | `--out DIR` | `public` | Where `jwks.json` goes. |
 | `--env FILE` | `.env` | Which env file the variables are appended to. |
-| `--yes`, `-y` | off | Write without asking, except to replace a key. |
+| `--yes`, `-y` | off | Write without asking, except to replace a key. Fails when both are already set and nothing can ask. |
 
 ## Algorithms
 

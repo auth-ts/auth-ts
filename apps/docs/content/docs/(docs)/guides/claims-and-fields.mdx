@@ -51,7 +51,8 @@ await authClient.updateUser({ plan: "pro" })
 ```
 
 - Types are `"string"`, `"number"` or `"boolean"`.
-- Undeclared fields or wrong types are rejected with `invalidField`.
+- Undeclared fields, wrong types and non-finite numbers are rejected with
+  `invalidField`.
 - The user columns core owns, and `headers`, `token` and `requestURL`, which
   `auth.updateUser` reads in process, cannot be declared: `createAuth` throws.
 - Sign-up values apply only when the account is created. With
