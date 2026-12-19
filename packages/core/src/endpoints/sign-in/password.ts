@@ -1,3 +1,4 @@
+import type { AuthUser } from "../../core/auth-database"
 import { AuthApiError } from "../../http/auth-api-error"
 import { checkRateLimit } from "../../http/check-rate-limit"
 import { defineEndpoint } from "../../http/define-endpoint"
@@ -5,6 +6,7 @@ import { readBody } from "../../http/read-body"
 import { validateAdditionalFields } from "../../http/validate-additional-fields"
 import { insertedRow, stampRow } from "../../lib/insert-row"
 import { errorName } from "../../lib/logger"
+import { stampAfter } from "../../lib/row-stamp"
 import { selectOne } from "../../lib/select-one"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import {
@@ -261,14 +263,32 @@ export const setSignupPassword = defineEndpoint({
       error: unknown,
       undo?: () => Promise<unknown>
     ) => {
-      const stored = await selectUserPassword(internals, userId).catch(
-        (reread: unknown) => {
+      const read = () =>
+        selectUserPassword(internals, userId).catch((reread: unknown) => {
           internals.log.error("password sign-up restore failed", {
             errorName: errorName(reread)
           })
           throw error
-        }
-      )
+        })
+      let stored = await read()
+      // An interrupted earlier sign-up left it
+      if (
+        stored?.passwordHash &&
+        stored.passwordHash !== password.passwordHash &&
+        userId === guest?.id &&
+        !guest.primaryUserId
+      ) {
+        const [replaced] = await internals.db.update({
+          table: "identities",
+          where: {
+            id: { eq: stored.id },
+            passwordHash: { eq: stored.passwordHash }
+          },
+          values: { ...password, updatedAt: stampAfter(stored.updatedAt) }
+        })
+        if (replaced) return replaced
+        stored = await read()
+      }
       // Committed, though its reply was lost
       if (stored?.passwordHash === password.passwordHash) return stored
       if (stored) throw new AuthApiError("conflict")
@@ -307,20 +327,21 @@ export const setSignupPassword = defineEndpoint({
           }
         }
 
-        const user = await internals.db
-          .insert({ table: "users", values: row })
-          .then(
-            (inserted) => insertedRow("users", inserted),
-            async (error: unknown) => {
-              // Only a generated id proves ownership
-              const found =
-                id === undefined
-                  ? null
-                  : await selectOne(internals, "users", { id: { eq: id } })
-              if (!found) throw error
-              return found
-            }
+        let user: AuthUser
+        try {
+          user = insertedRow(
+            "users",
+            await internals.db.insert({ table: "users", values: row })
           )
+        } catch (error) {
+          // Only a generated id proves ownership
+          const found =
+            id === undefined
+              ? null
+              : await selectOne(internals, "users", { id: { eq: id } })
+          if (!found) throw error
+          user = found
+        }
         await insertUserPassword(internals, user.id, password).catch(
           (error: unknown) =>
             restore(user.id, error, () => undoUser(internals, user))
