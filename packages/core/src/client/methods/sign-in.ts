@@ -6,7 +6,7 @@ import type { AuthClientInternals } from "../core/auth-client-internals"
 import { AuthError } from "../lib/auth-error"
 import { reviveUser } from "../lib/revive-user"
 import type { StoredSessions } from "../lib/session-storage"
-import { runWebauthn } from "../lib/webauthn"
+import { runWebauthn, type WebauthnAssertion } from "../lib/webauthn"
 
 /** Exactly one identifier: whichever you pass selects the channel. */
 export type SendSignInCodeInput =
@@ -237,7 +237,6 @@ export async function cancelPasskeySignIn(
   delete internals.passkeySignIn
   delete internals.passkeySignInStart
   internals.passkeySignInCall?.abort()
-  internals.webauthnRequest?.abort()
   const attempt = (await start?.catch(() => undefined)) ?? held
   if (!attempt) return
   await internals.fetchJson({
@@ -257,31 +256,41 @@ export async function signInWithPasskey(
   internals.passkeySignInCall?.abort()
   const call = new AbortController()
   internals.passkeySignInCall = call
-  if (
-    !internals.passkeySignIn ||
-    Date.now() >= internals.passkeySignIn.createdAt + PASSKEY_SIGN_IN_REFRESH
-  ) {
-    await startPasskeySignIn(internals)
+  const forward = () => call.abort(input.signal?.reason)
+  input.signal?.addEventListener("abort", forward)
+  let attempt: AuthClientInternals["passkeySignIn"]
+  let assertion: WebauthnAssertion
+  try {
+    if (
+      !internals.passkeySignIn ||
+      Date.now() >= internals.passkeySignIn.createdAt + PASSKEY_SIGN_IN_REFRESH
+    ) {
+      await startPasskeySignIn(internals)
+    }
+    attempt = internals.passkeySignIn
+    if (call.signal.aborted || !attempt) {
+      throw (
+        call.signal.reason ?? new Error("The passkey sign-in was cancelled.")
+      )
+    }
+    const { webauthnChallenge, createdAt } = attempt
+    assertion = await runWebauthn(
+      internals,
+      call.signal,
+      (webauthn, signal) =>
+        webauthn.get({
+          challenge: webauthnChallenge,
+          ...(input.mediation ? { mediation: input.mediation } : {}),
+          ...internals.config.passkey,
+          signal
+        }),
+      input.mediation
+        ? createdAt + PASSKEY_SIGN_IN_LIFETIME - Date.now()
+        : undefined
+    )
+  } finally {
+    input.signal?.removeEventListener("abort", forward)
   }
-  const attempt = internals.passkeySignIn
-  if (call.signal.aborted || !attempt) {
-    throw call.signal.reason ?? new Error("The passkey sign-in was cancelled.")
-  }
-
-  const assertion = await runWebauthn(
-    internals,
-    input.signal,
-    (webauthn, signal) =>
-      webauthn.get({
-        challenge: attempt.webauthnChallenge,
-        ...(input.mediation ? { mediation: input.mediation } : {}),
-        ...internals.config.passkey,
-        signal
-      }),
-    input.mediation
-      ? attempt.createdAt + PASSKEY_SIGN_IN_LIFETIME - Date.now()
-      : undefined
-  )
   await refreshActiveToken(internals)
 
   try {

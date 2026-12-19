@@ -508,6 +508,56 @@ describe("passkeys in a browser", () => {
     server.restore()
   })
 
+  it("aborts a pending sign-in prompt on cancel", async () => {
+    const server = fakeAuthServer()
+    signInStubs(server)
+    server.on("POST", "/api/auth/sign-in/passkey/cancel", { status: 204 })
+    const { get } = browserCredentials()
+    get.mockImplementationOnce(pending)
+    const client = createAuthClient()
+
+    const signIn = client.signInWithPasskey()
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(1))
+    await client.cancelPasskeySignIn()
+
+    await expect(signIn).rejects.toBeDefined()
+    const [options] = required(get.mock.calls[0], "get call")
+    expect(options.signal?.aborted).toBe(true)
+    server.restore()
+  })
+
+  it.each([
+    ["no sign-in attempt", false],
+    ["a started sign-in attempt", true]
+  ])(
+    "leaves a registration prompt alone on cancel, with %s",
+    async (_, started) => {
+      const server = fakeAuthServer()
+      signInStubs(server)
+      server.on("POST", "/api/auth/sign-in/code", {
+        body: { user },
+        token: fakeAccessToken()
+      })
+      server.on("POST", "/api/auth/sign-in/passkey/cancel", { status: 204 })
+      server.on("GET", "/api/auth/user/passkeys", { body: [stored] })
+      const { create } = browserCredentials()
+      create.mockImplementationOnce(pending)
+      const client = createAuthClient()
+      await client.signInWithCode({ code: "123456" })
+      if (started) await client.startPasskeySignIn()
+
+      void client
+        .setPasskeyWebauthnCredential({ userName: "ada@example.com" })
+        .catch(() => undefined)
+      await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1))
+      await client.cancelPasskeySignIn()
+
+      const [options] = required(create.mock.calls[0], "create call")
+      expect(options.signal?.aborted).toBe(false)
+      server.restore()
+    }
+  )
+
   it("leaves a pending prompt alone when a call arrives already aborted", async () => {
     const server = fakeAuthServer()
     signInStubs(server)

@@ -42,3 +42,39 @@ it("logs a failed cleanup and reports the error that ended the sign-in", async (
     data: expect.objectContaining({ error: "Error: claims unavailable" })
   })
 })
+
+it("reports a long session id when its cleanup also fails", async () => {
+  const server = await createTestServer({
+    generateId: (table) =>
+      table === "sessions" ? "x".repeat(129) : crypto.randomUUID()
+  })
+  beforeWrite(server.db, (write) => {
+    if ("delete" in write && write.delete.table === "sessions")
+      throw new Error("database unavailable")
+  })
+
+  await server.auth.handler(
+    request("POST", "/api/auth/sign-in/send-code", {
+      body: { emailAddress: "ada@example.com" }
+    })
+  )
+  const failed = await server.auth.handler(
+    request("POST", "/api/auth/sign-in/code", {
+      body: { code: required(server.sentCodes.at(-1), "code").code }
+    })
+  )
+
+  expect(failed.status).toBe(500)
+  expect(server.logCalls).toContainEqual({
+    level: "error",
+    message: "orphaned session cleanup failed",
+    data: expect.objectContaining({ errorName: "Error" })
+  })
+  expect(server.logCalls).toContainEqual(
+    expect.objectContaining({
+      data: expect.objectContaining({
+        error: expect.stringContaining("A session id is empty")
+      })
+    })
+  )
+})

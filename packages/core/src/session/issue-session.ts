@@ -89,6 +89,10 @@ export async function issueSession(
       await deleteSessions(internals, {
         id: { eq: row.id },
         secretHash: { eq: secretHash }
+      }).catch((cleanup: unknown) => {
+        internals.log.error("orphaned session cleanup failed", {
+          errorName: errorName(cleanup)
+        })
       })
       throw new AuthConfigError(
         `A session id is empty or longer than ${MAX_SESSION_ID_LENGTH} characters. Make generateId, or the database's default id, return 1 to ${MAX_SESSION_ID_LENGTH} characters.`
