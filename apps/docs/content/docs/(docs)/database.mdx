@@ -137,9 +137,11 @@ none, and returns each one's result in order.
 With it, an account change and its cleanup land together. Changing an email
 address also stops the codes sent to the old one, and a password reset also
 signs out the old sessions. A provider sign-in that creates a user also links
-the provider account in the same call; this needs `generateId`, since the link
-needs the user's id. Without `transaction`, auth.ts runs the writes one by
-one, in an order where a failure part-way leaves nothing usable.
+the provider account in the same call, and a password sign-up writes the
+password with the user; both need `generateId`, since the second write needs
+the user's id. Without `transaction`, auth.ts runs the writes one by one, in an
+order where a failure part-way leaves nothing usable. A password sign-up that
+writes them one by one deletes the new user when its password fails to save.
 
 Use your driver's atomic call:
 

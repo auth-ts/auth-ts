@@ -49,8 +49,10 @@ older ones by name. So does a sign-out that changes who is active. Signing out
 the last user clears the hints, or writes `out` under a new stamp when
 `cookie.hintDomain` is set.
 
-A token refresh re-sends the winning hint when it names the user the refresh
-answered for: same name, same value, a fresh lifetime. It never makes a new
+A token refresh that answers for anyone re-sends the winning hint when it
+names a user: same name, same value, a fresh lifetime. It does so even when that
+user was signed out elsewhere and the refresh answered for another, so the hint
+never lapses while someone here stays signed in. It never makes a new
 stamp. A refresh that answers late can therefore only rewrite an older name,
 which loses to any newer one. The next refresh clears the older name.
 
