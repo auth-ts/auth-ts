@@ -186,7 +186,13 @@ export async function runWebauthn<Result>(
       : setTimeout(() => controller.abort(), timeout)
 
   try {
-    return await run(webauthn, controller.signal)
+    const result = await run(webauthn, controller.signal)
+    // Native adapters may ignore the signal
+    if (controller.signal.aborted)
+      throw (
+        controller.signal.reason ?? new Error("The passkey prompt was aborted.")
+      )
+    return result
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener("abort", abort)

@@ -67,7 +67,16 @@ async function nativeClient(
   await client.sendSignInCode({ emailAddress: "ada@example.com" })
   const { user } = await client.signInWithCode({ code: lastCode() })
 
-  return { server, client, user, authenticator, gets, creates, lastCode }
+  return {
+    server,
+    client,
+    user,
+    authenticator,
+    webauthn,
+    gets,
+    creates,
+    lastCode
+  }
 }
 
 describe("passkeys against the real server, through a native adapter", () => {
@@ -183,6 +192,54 @@ describe("passkeys against the real server, through a native adapter", () => {
     const refused = client.verifyIdentityWithPasskey()
     await expect(refused).rejects.toBeInstanceOf(AuthError)
     await expect(refused).rejects.toMatchObject({ code: "passkeyNotFound" })
+  })
+})
+
+describe("a native adapter that ignores the abort signal", () => {
+  it.each<
+    [
+      string,
+      (
+        client: ReturnType<typeof createAuthClient>,
+        abort: AbortController
+      ) => unknown
+    ]
+  >([
+    ["the caller's signal", (_, abort) => abort.abort()],
+    ["cancelPasskeySignIn", (client) => client.cancelPasskeySignIn()],
+    [
+      "a newer sign-in",
+      (client) => {
+        void client.signInWithPasskey().catch(() => undefined)
+      }
+    ]
+  ])("does not sign in after %s aborts the prompt", async (_, cancel) => {
+    const { server, client, webauthn, lastCode } = await nativeClient()
+    await client.startPasskeyRegistration()
+    await client.sendIdentityCode()
+    await client.verifyIdentity({ code: lastCode() })
+    await client.setPasskeyWebauthnCredential({ userName: "ada@example.com" })
+    await client.setPasskeyName({ passkeyName: "Phone" })
+    await client.signOut()
+    const sessions = server.db.sessions().length
+    const answer = webauthn.get
+    let release: (() => void) | undefined
+    webauthn.get = (options) => {
+      webauthn.get = () => new Promise(() => {})
+      return new Promise((resolve) => {
+        release = () => resolve(answer(options))
+      })
+    }
+    const abort = new AbortController()
+
+    const signIn = client.signInWithPasskey({ signal: abort.signal })
+    await vi.waitFor(() => expect(release).toBeDefined())
+    await cancel(client, abort)
+    release?.()
+
+    await expect(signIn).rejects.toMatchObject({ name: "AbortError" })
+    expect(server.db.sessions()).toHaveLength(sessions)
+    expect(await client.getToken()).toBeNull()
   })
 })
 
