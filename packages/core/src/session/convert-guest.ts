@@ -72,7 +72,7 @@ export async function convertGuest(
     if (raced?.id === guest.id) {
       return {
         user: await fillProfile(internals, raced, input),
-        created: false
+        created: true
       }
     }
     if (!raced) {

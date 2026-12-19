@@ -556,7 +556,10 @@ describe("retiring a browser's cookies", () => {
     const after = applyCookies(grace.cookies, response)
     expect(usersInCookies(after)).toEqual([ada.user.id])
     expect(hintOf(after)).toEqual(hintOf(grace.cookies))
-    expect([...readSetCookies(response).keys()].filter(isHint)).toEqual([])
+    // Renewed unchanged, so it never lapses
+    expect([...readSetCookies(response).keys()].filter(isHint)).toEqual(
+      Object.keys(grace.cookies).filter(isHint)
+    )
     expect(
       await selectRows(context.db, "sessions", { userId: { eq: ada.user.id } })
     ).toHaveLength(1)

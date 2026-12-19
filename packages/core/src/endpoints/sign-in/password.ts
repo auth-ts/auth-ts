@@ -3,6 +3,9 @@ import { checkRateLimit } from "../../http/check-rate-limit"
 import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
 import { validateAdditionalFields } from "../../http/validate-additional-fields"
+import { insertedRow, stampRow } from "../../lib/insert-row"
+import { errorName } from "../../lib/logger"
+import { unchangedSince } from "../../lib/row-stamp"
 import { selectOne } from "../../lib/select-one"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import {
@@ -10,6 +13,7 @@ import {
   insertUserPassword,
   NEW_PASSWORD_SCHEMA,
   selectUserPassword,
+  setUserPassword,
   verifyNewUserPassword,
   verifyUserPassword
 } from "../../password/password"
@@ -17,6 +21,7 @@ import { convertGuest } from "../../session/convert-guest"
 import { issueSession } from "../../session/issue-session"
 import { notifySignedIn } from "../../session/notify-signed-in"
 import { resolveCallerSession } from "../../session/resolve-session"
+import type { UserLink } from "../../user/find-or-create-user"
 import { findOrCreateUser } from "../../user/find-or-create-user"
 import {
   clearFlowTokens,
@@ -251,12 +256,54 @@ export const setSignupPassword = defineEndpoint({
       identifier: { kind: "emailAddress" as const, value: emailAddress },
       additionalFields
     }
-    const signedUp =
-      active?.user.type === "guest"
-        ? await convertGuest(internals, active.user, identity)
-        : await findOrCreateUser(internals, identity)
+    const guest = active?.user.type === "guest" ? active.user : undefined
+    const link: UserLink = {
+      claim: async (userId) => {
+        if (userId !== guest?.id) throw new AuthApiError("conflict")
+        return insertUserPassword(internals, userId, password)
+      },
+      create: async (values) => {
+        const row = await stampRow(internals, "users", values)
+        if (internals.db.transaction && row.id !== undefined) {
+          const [user] = await setUserPassword(
+            internals,
+            row.id,
+            password,
+            undefined,
+            (write) => [{ insert: { table: "users", values: row } }, write]
+          )
+          return user
+        }
+
+        const user = insertedRow(
+          "users",
+          await internals.db.insert({ table: "users", values: row })
+        )
+        try {
+          await insertUserPassword(internals, user.id, password)
+        } catch (error) {
+          await internals.db
+            .delete({
+              table: "users",
+              where: {
+                id: { eq: user.id },
+                updatedAt: unchangedSince(user.updatedAt)
+              }
+            })
+            .catch((undo: unknown) => {
+              internals.log.error("password sign-up restore failed", {
+                errorName: errorName(undo)
+              })
+            })
+          throw error
+        }
+        return user
+      }
+    }
+    const signedUp = guest
+      ? await convertGuest(internals, guest, identity, link)
+      : await findOrCreateUser(internals, identity, link)
     if (!signedUp.created) throw new AuthApiError("conflict")
-    await insertUserPassword(internals, signedUp.user.id, password)
 
     const issued = await issueSession(internals, {
       user: signedUp.user,

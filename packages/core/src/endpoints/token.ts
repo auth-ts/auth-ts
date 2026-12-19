@@ -86,8 +86,9 @@ export const getToken = defineEndpoint({
         headers.append("set-cookie", clearRefreshCookie(internals, cookie))
       const hints = readHints(input.headers.get("cookie"))
       const hint = winningHint(hints)
+      // Renews a hint naming any user
       const kept =
-        hint && hint.userId === cookies.resolved?.user.id ? hint : undefined
+        cookies.resolved && hint?.userId !== undefined ? hint : undefined
       const stale = new Set(
         hints
           .filter(({ stamp, userId }) =>

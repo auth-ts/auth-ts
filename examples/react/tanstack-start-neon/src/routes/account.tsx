@@ -625,10 +625,15 @@ function SessionsCard({
   setNotice: SetNotice
   verifyIdentity: VerifyIdentity
 }) {
+  // Core's default sliding session.ttl, 10d
+  const [liveSince] = useState(() =>
+    new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString()
+  )
   const sessions = useQuery(
     client
       .from("sessions")
       .select("id,userAgent,ipAddress")
+      .gt("updatedAt", liveSince)
       .order("createdAt", { ascending: false })
   )
   const revalidateSessions = useRevalidateTables([{ table: "sessions" }])

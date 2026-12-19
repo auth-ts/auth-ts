@@ -1,5 +1,6 @@
 import { createMiddleware, createServerFn } from "@tanstack/react-start"
-import { and, asc, desc, eq, ne } from "drizzle-orm"
+import { getRequestHeader } from "@tanstack/react-start/server"
+import { and, asc, desc, eq, gt, ne } from "drizzle-orm"
 import { db } from "../db/db"
 import { identities, passkeys, sessions, todos, users } from "../db/schema"
 import { auth } from "./auth"
@@ -12,10 +13,11 @@ const authenticated = createMiddleware({ type: "function" })
     const token = await authClient.getToken()
     if (!token) throw new AuthRequiredError("Sign in first.")
 
-    return next({ sendContext: { token } })
+    return next({ headers: { authorization: `Bearer ${token}` } })
   })
-  .server(async ({ next, context }) => {
-    const claims = await auth.verifyToken(context.token)
+  .server(async ({ next }) => {
+    const token = getRequestHeader("authorization")?.replace(/^Bearer /, "")
+    const claims = token ? await auth.verifyToken(token) : null
     if (!claims?.sub) throw new Error("Unauthorized")
 
     return next({ context: { userId: claims.sub } })
@@ -99,7 +101,16 @@ export const listSessions = createServerFn()
         ipAddress: sessions.ipAddress
       })
       .from(sessions)
-      .where(eq(sessions.userId, context.userId))
+      .where(
+        and(
+          eq(sessions.userId, context.userId),
+          // Core's default sliding session.ttl, 10d
+          gt(
+            sessions.updatedAt,
+            new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString()
+          )
+        )
+      )
       .orderBy(desc(sessions.createdAt))
   )
 
