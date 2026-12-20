@@ -36,7 +36,6 @@ create table "verifications" (
   "verifyingAction" text not null,
   "verifyingActionId" uuid,
   "emailAddress" text,
-  "emailAddressVerified" boolean not null default false,
   "challenge" text,
   "passkeyVerificationChallenge" text,
   "passkeyWebauthnCredentialId" text,
