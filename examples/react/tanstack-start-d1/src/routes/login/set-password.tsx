@@ -42,7 +42,10 @@ function SetPasswordPage() {
   }
 
   const report = async (error: unknown) => {
-    if (isAuthError(error) && error.code === "invalidCode") {
+    if (
+      isAuthError(error) &&
+      (error.code === "invalidCode" || error.code === "conflict")
+    ) {
       await leave({
         error: "signInExpired",
         ...(error.requestId ? { requestId: error.requestId } : {})

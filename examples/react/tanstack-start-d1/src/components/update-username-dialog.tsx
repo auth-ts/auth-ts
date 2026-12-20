@@ -32,7 +32,9 @@ export function UpdateUsernameDialog({
     } catch (error) {
       if (
         isAuthError(error) &&
-        (error.code === "invalidCode" || error.code === "sessionMismatch")
+        (error.code === "invalidCode" ||
+          error.code === "sessionMismatch" ||
+          error.code === "conflict")
       ) {
         onExpired(error)
         return

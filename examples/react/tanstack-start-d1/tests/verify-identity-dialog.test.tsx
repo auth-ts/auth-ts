@@ -63,6 +63,7 @@ const authClient = vi.hoisted(() => ({
   verifyIdentityWithProvider: async (_input: unknown) => {},
   startUsernameUpdate: async () => {},
   cancelUsernameUpdate: async () => {},
+  setNewUsername: async (_input: unknown) => {},
   getToken: async () => null,
   decodeToken: () => null,
   listUsers: async () => []
@@ -399,6 +400,26 @@ describe("a username change verified with GitHub", () => {
 
     await vi.waitFor(() => expect(dialogInput(back.page)).toBe(""))
     await click(back.page, "Remove username")
+  })
+
+  it("closes and asks to start over when the change is spent", async () => {
+    config.email = {}
+    vi.spyOn(authClient, "setNewUsername").mockRejectedValue(
+      new AuthError("conflict", 409, "That step is not available right now.")
+    )
+    const { page } = await render(
+      "/account?verifying=username_update&username=Grace"
+    )
+    await vi.waitFor(() => expect(dialogInput(page)).toBe("Grace"))
+
+    await click(page, "Save username")
+
+    await vi.waitFor(() =>
+      expect(page.textContent).toContain(
+        "Your username change was interrupted."
+      )
+    )
+    expect(page.querySelector("dialog input")).toBeNull()
   })
 
   it("forgets the carried username once cancelled", async () => {

@@ -1,4 +1,4 @@
-import type { SignOutInput } from "@auth-ts/core/client"
+import { isAuthError, type SignOutInput } from "@auth-ts/core/client"
 import {
   ArrowRightStartOnRectangleIcon,
   ArrowsRightLeftIcon,
@@ -516,6 +516,14 @@ function UsernameCard({
             onExpired={(error) => {
               setUpdate(null)
               setDraft(null)
+              if (isAuthError(error) && error.code === "conflict") {
+                setNotice({
+                  text: "Your username change was interrupted. Please save it again to start over.",
+                  tone: "error",
+                  requestId: error.requestId
+                })
+                return
+              }
               void report(error, setNotice)
             }}
             onUpdated={async (removed) => {
