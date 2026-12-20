@@ -5,10 +5,11 @@ import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode } from "../helpers/flows"
 import { generateTestKeys } from "../helpers/generate-test-keys"
 import {
+  action,
   mintToken,
   readRefreshCookie,
   refreshCookieFor,
-  request
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 
@@ -55,24 +56,20 @@ async function guestBeside(email?: string) {
   })
   const account = email ? (await signInWithCode(server, email)).user : undefined
   const { todos, lose } = moveGuestTodos(server.db)
-  const guest = await server.auth.handler(
-    request("POST", "/api/auth/sign-in/guest")
-  )
-  const guestId = ((await guest.json()) as { user: AuthUser }).user.id
+  const guest = await server.auth.handler(action("sign_in_as_guest"))
+  const guestId = (await valuesOf<{ user: AuthUser }>(guest)).user.id
   const refreshToken = required(readRefreshCookie(guest), "cookie").value
   const cookies = refreshCookieFor(refreshToken, guestId)
   const signIn = async (address: string) => {
     await server.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: address },
-        cookies
-      })
+      action("start_email_code_signin", { email: address }, { cookies })
     )
     return server.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: { code: required(server.sentCodes.at(-1), "code").code },
-        cookies
-      })
+      action(
+        "verify_email_code_signin_email_code",
+        { code: required(server.sentCodes.at(-1), "code").code },
+        { cookies }
+      )
     )
   }
 
@@ -141,7 +138,7 @@ describe("a guest sign-in that fails partway", () => {
 
     const retried = await signIn("ada@example.com")
     expect(retried.status).toBe(200)
-    expect(((await retried.json()) as { user: AuthUser }).user).toMatchObject({
+    expect((await valuesOf<{ user: AuthUser }>(retried)).user).toMatchObject({
       id: guestId,
       type: "user",
       email: "ada@example.com"

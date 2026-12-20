@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode } from "../helpers/flows"
-import { readSetCookies, refreshCookie, request } from "../helpers/request"
+import {
+  action,
+  readSetCookies,
+  refreshCookie,
+  valuesOf
+} from "../helpers/request"
 
 const HOUR = 60 * 60 * 1000
 
@@ -39,13 +44,17 @@ describe.each([false, true])("waitUntil %s", (waitUntil) => {
     const name = refreshCookie(user.id, refreshToken)
 
     const response = await server.auth.handler(
-      request("POST", "/api/auth/token", {
-        cookies: { [name]: refreshToken }
-      })
+      action(
+        "get_access_token",
+        {},
+        {
+          cookies: { [name]: refreshToken }
+        }
+      )
     )
 
     expect(slides).toHaveBeenCalled()
-    expect(await response.json()).toBeNull()
+    expect(await valuesOf(response)).toBeNull()
     expect(readSetCookies(response).get(name)?.attributes).toContain(
       "Max-Age=0"
     )
@@ -56,10 +65,14 @@ describe.each([false, true])("waitUntil %s", (waitUntil) => {
       await revokedWhileSliding(waitUntil)
 
     const response = await server.auth.handler(
-      request("POST", "/api/auth/token", {
-        token: refreshToken,
-        headers: { "x-auth-transport": "bearer" }
-      })
+      action(
+        "get_access_token",
+        {},
+        {
+          token: refreshToken,
+          headers: { "x-auth-transport": "bearer" }
+        }
+      )
     )
 
     expect(slides).toHaveBeenCalled()
@@ -72,12 +85,16 @@ describe.each([false, true])("waitUntil %s", (waitUntil) => {
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"))
 
     const response = await server.auth.handler(
-      request("POST", "/api/auth/token", {
-        cookies: { [refreshCookie(user.id, refreshToken)]: refreshToken }
-      })
+      action(
+        "get_access_token",
+        {},
+        {
+          cookies: { [refreshCookie(user.id, refreshToken)]: refreshToken }
+        }
+      )
     )
 
     expect(slides).not.toHaveBeenCalled()
-    expect(await response.json()).toMatchObject({ user: { id: user.id } })
+    expect(await valuesOf(response)).toMatchObject({ user: { id: user.id } })
   })
 })

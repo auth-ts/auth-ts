@@ -44,7 +44,8 @@ async function connect(native: boolean, options: Partial<AuthOptions>) {
       )
     }
     const incoming = new Request(input as string, { ...init, headers })
-    if (new URL(incoming.url).pathname === "/api/auth/token")
+    const { action } = JSON.parse(String(init?.body)) as { action: string }
+    if (action === "get_access_token")
       exchanges.push((Date.now() - start) / MINUTE)
     pending += 1
     try {

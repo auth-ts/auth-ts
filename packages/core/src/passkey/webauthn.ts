@@ -76,7 +76,7 @@ export function requireWebauthnBytes(value: unknown) {
       ? base64urlToBytes(value)
       : null
   if (!bytes) {
-    throw new AuthApiError("invalidField")
+    throw new AuthApiError("invalid_field")
   }
 
   return bytes
@@ -178,8 +178,8 @@ export async function parsePasskeyRegistration(
   } catch (error) {
     throw new AuthApiError(
       error instanceof InvalidOrUnknownCosePublicKeyError
-        ? "invalidOrUnsupportedPublicKey"
-        : "invalidWebauthnAuthenticatorData"
+        ? "invalid_or_unsupported_public_key"
+        : "invalid_webauthn_authenticator_data"
     )
   }
 
@@ -194,7 +194,7 @@ export async function parsePasskeyRegistration(
       credentialProtectionPolicy !==
         CREDENTIAL_PROTECTION_POLICY_USER_VERIFICATION_REQUIRED)
   ) {
-    throw new AuthApiError("invalidWebauthnAuthenticatorData")
+    throw new AuthApiError("invalid_webauthn_authenticator_data")
   }
 
   return {
@@ -228,7 +228,7 @@ export async function verifyPasskeyAssertion(
   try {
     authenticator = parseAuthenticatorData(authenticatorData)
   } catch {
-    throw new AuthApiError("invalidWebauthnAuthenticatorData")
+    throw new AuthApiError("invalid_webauthn_authenticator_data")
   }
   if (
     authenticator.attestedCredential ||
@@ -239,14 +239,14 @@ export async function verifyPasskeyAssertion(
     authenticator.credentialProtectionPolicy !==
       CREDENTIAL_PROTECTION_POLICY_UNDEFINED
   ) {
-    throw new AuthApiError("invalidWebauthnAuthenticatorData")
+    throw new AuthApiError("invalid_webauthn_authenticator_data")
   }
 
   let client: ReturnType<typeof parseClientDataJSON>
   try {
     client = parseClientDataJSON(clientDataJSON)
   } catch {
-    throw new AuthApiError("invalidWebauthnClientDataJSON")
+    throw new AuthApiError("invalid_webauthn_client_data_json")
   }
   const relyingPartyId = assertionRelyingPartyId(
     internals,
@@ -260,7 +260,7 @@ export async function verifyPasskeyAssertion(
     !constantTimeEqual(client.challenge, expectedChallenge) ||
     client.crossOrigin
   ) {
-    throw new AuthApiError("invalidWebauthnAuthenticatorData")
+    throw new AuthApiError("invalid_webauthn_authenticator_data")
   }
 
   return verifyAssertionSignatureWithCosePublicKey(
@@ -281,7 +281,7 @@ export async function selectPasskeyByWebauthnCredentialId(
       eq: bytesToBase64url(requireWebauthnBytes(webauthnCredentialId))
     }
   })
-  if (!passkey) throw new AuthApiError("passkeyNotFound")
+  if (!passkey) throw new AuthApiError("passkey_not_found")
 
   return passkey
 }

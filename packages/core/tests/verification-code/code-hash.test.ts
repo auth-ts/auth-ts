@@ -6,7 +6,7 @@ import { createMemoryDatabase } from "../../src/lib/memory-database"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode } from "../helpers/flows"
-import { readSetCookies, request } from "../helpers/request"
+import { action, errorCodeOf, readSetCookies } from "../helpers/request"
 import { required } from "../helpers/required"
 import type { Argon2idInput } from "../helpers/stand-in-argon2id"
 import { standInArgon2id } from "../helpers/stand-in-argon2id"
@@ -18,11 +18,11 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const post = (server: TestServer, path: string, body: unknown) =>
-  server.auth.handler(request("POST", `/api/auth${path}`, { body }))
+const post = (server: TestServer, name: string, values: object) =>
+  server.auth.handler(action(name, values))
 
 async function sendCode(server: TestServer) {
-  await post(server, "/sign-in/send-code", { email: EMAIL })
+  await post(server, "start_email_code_signin", { email: EMAIL })
   const [flow] = server.db.rows("verifications")
 
   return {
@@ -35,9 +35,11 @@ async function sendCode(server: TestServer) {
 }
 
 const verify = async (server: TestServer, code: string) => {
-  const response = await post(server, "/sign-in/code", { code })
+  const response = await post(server, "verify_email_code_signin_email_code", {
+    code
+  })
 
-  return [response.status, ((await response.json()) as { code?: string }).code]
+  return [response.status, await errorCodeOf(response)]
 }
 
 const argon2idInput = (
@@ -62,7 +64,10 @@ describe("a code under the hash setting", () => {
     expect(hash).toBe(
       toHex(scryptSync(code, salt, 32, { N: 4096, r: 8, p: 1 }))
     )
-    expect(await verify(server, "22222222")).toEqual([401, "incorrectCode"])
+    expect(await verify(server, "22222222")).toEqual([
+      401,
+      "incorrect_email_code"
+    ])
     expect((await verify(server, code))[0]).toBe(200)
   })
 
@@ -87,7 +92,10 @@ describe("a code under the hash setting", () => {
     expect(argon2id.mock.calls.at(-1)).toEqual([
       argon2idInput(code, salt, 32768)
     ])
-    expect(await verify(server, "22222222")).toEqual([401, "incorrectCode"])
+    expect(await verify(server, "22222222")).toEqual([
+      401,
+      "incorrect_email_code"
+    ])
     expect((await verify(server, code))[0]).toBe(200)
   })
 
@@ -100,7 +108,10 @@ describe("a code under the hash setting", () => {
       expect(hash).toBe(
         toHex(nodeCrypto.argon2Sync("argon2id", argon2idInput(code, salt)))
       )
-      expect(await verify(server, "22222222")).toEqual([401, "incorrectCode"])
+      expect(await verify(server, "22222222")).toEqual([
+        401,
+        "incorrect_email_code"
+      ])
       expect((await verify(server, code))[0]).toBe(200)
       expect((await signInWithCode(server)).response.status).toBe(200)
     },
@@ -122,7 +133,7 @@ describe("a code under the hash setting", () => {
   ])("fails once the setting has %s", async (_, before, after) => {
     const database = createMemoryDatabase()
     const issuing = await createTestServer({ database, hash: before })
-    const sent = await post(issuing, "/sign-in/send-code", {
+    const sent = await post(issuing, "start_email_code_signin", {
       email: EMAIL
     })
     const { code } = required(issuing.sentCodes.at(-1), "sent code")
@@ -135,13 +146,13 @@ describe("a code under the hash setting", () => {
     const server = await createTestServer({ database, hash: after })
 
     const response = await server.auth.handler(
-      request("POST", "/api/auth/sign-in/code", { body: { code }, cookies })
+      action("verify_email_code_signin_email_code", { code }, { cookies })
     )
 
-    expect([
-      response.status,
-      ((await response.json()) as { code?: string }).code
-    ]).toEqual([401, "incorrectCode"])
+    expect([response.status, await errorCodeOf(response)]).toEqual([
+      401,
+      "incorrect_email_code"
+    ])
     expect((await verify(issuing, code))[0]).toBe(200)
   })
 })

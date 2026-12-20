@@ -1,36 +1,109 @@
 import { describe, expect, it } from "vitest"
 import { createTestServer } from "../helpers/create-test-server"
-import { request } from "../helpers/request"
+import { action, errorCodeOf, request } from "../helpers/request"
 
-describe("matchRoute", () => {
-  it("dispatches every documented endpoint through the catch-all", async () => {
+const send = (body: string, headers: Record<string, string> = {}) =>
+  new Request("https://app.example.com/api/auth/action", {
+    method: "POST",
+    headers: { "sec-fetch-site": "same-origin", ...headers },
+    body: new TextEncoder().encode(body)
+  })
+
+describe("routing", () => {
+  it("dispatches every action and route it serves", async () => {
     const { auth } = await createTestServer({
       guest: true,
       multiUser: true,
+      openapi: true,
       jwks: { json: { keys: [] } }
     })
 
-    const probes: Array<[string, string]> = [
-      ["POST", "/api/auth/sign-in/send-code"],
-      ["POST", "/api/auth/token"],
-      ["POST", "/api/auth/sign-in/code"],
-      ["POST", "/api/auth/sign-out"],
-      ["POST", "/api/auth/user"],
-      ["DELETE", "/api/auth/user"],
-      ["POST", "/api/auth/user/verify/send-code"],
-      ["POST", "/api/auth/user/verify"],
-      ["DELETE", "/api/auth/sessions/abc"],
-      ["GET", "/api/auth/users"],
-      ["POST", "/api/auth/users/switch"],
-      ["POST", "/api/auth/sign-in/guest"],
-      ["GET", "/api/auth/identities/abc/token"],
-      ["GET", "/api/auth/jwks"]
-    ]
-
-    for (const [method, path] of probes) {
-      const response = await auth.handler(request(method, path))
-      expect([method, path, response.status]).not.toEqual([method, path, 404])
+    for (const name of [
+      "start_email_code_signin",
+      "get_access_token",
+      "verify_email_code_signin_email_code",
+      "sign_out",
+      "sign_out_all_devices",
+      "update_user",
+      "confirm_account_deletion",
+      "issue_identity_verification_email_code",
+      "verify_identity_verification_email_code",
+      "confirm_session_revocation",
+      "get_users",
+      "switch_user",
+      "sign_in_as_guest",
+      "get_provider_access_token",
+      "get_passkeys",
+      "get_webauthn_credential_ids"
+    ]) {
+      const response = await auth.handler(action(name))
+      expect([name, response.status]).not.toEqual([name, 404])
     }
+    for (const path of ["/jwks", "/openapi.json", "/reference"]) {
+      const response = await auth.handler(request("GET", `/api/auth${path}`))
+      expect([path, response.status]).toEqual([path, 200])
+    }
+  })
+
+  it("answers 404 for an unknown or unconfigured action", async () => {
+    const { auth } = await createTestServer()
+
+    for (const name of ["nope", "sign_in_as_guest", "get_users"]) {
+      const response = await auth.handler(action(name))
+      expect(response.status, name).toBe(404)
+      expect(await response.json()).toEqual({
+        requestId: expect.any(String),
+        errorCode: "not_found"
+      })
+    }
+  })
+
+  it("answers a success with its values and the request id", async () => {
+    const { auth } = await createTestServer({ guest: true })
+
+    const response = await auth.handler(action("sign_in_as_guest"))
+
+    expect(response.status).toBe(200)
+    expect(Object.keys(await response.json())).toEqual(["requestId", "values"])
+  })
+
+  it.each([
+    ["no body", ""],
+    ["a body that is not JSON", "{"],
+    ["no action", JSON.stringify({ values: {} })],
+    [
+      "an action that is not a string",
+      JSON.stringify({ action: 1, values: {} })
+    ],
+    ["no values", JSON.stringify({ action: "sign_in_as_guest" })],
+    [
+      "values that are not an object",
+      JSON.stringify({ action: "sign_in_as_guest", values: [] })
+    ],
+    [
+      "a key beside action and values",
+      JSON.stringify({ action: "sign_in_as_guest", values: {}, extra: 1 })
+    ]
+  ])("refuses %s as invalid_field", async (_, body) => {
+    const { auth } = await createTestServer({ guest: true })
+
+    const response = await auth.handler(
+      send(body, { "content-type": "application/json" })
+    )
+
+    expect(response.status).toBe(400)
+    expect(await errorCodeOf(response)).toBe("invalid_field")
+  })
+
+  it("refuses unknown values keys as invalid_field", async () => {
+    const { auth } = await createTestServer({ guest: true })
+
+    const response = await auth.handler(
+      action("start_email_code_signin", { email: "ada@example.com", extra: 1 })
+    )
+
+    expect(response.status).toBe(400)
+    expect(await errorCodeOf(response)).toBe("invalid_field")
   })
 
   it("tolerates a trailing slash", async () => {
@@ -42,24 +115,33 @@ describe("matchRoute", () => {
     )
   })
 
-  it("answers 405 for a known path with the wrong method, not 404", async () => {
-    const { auth } = await createTestServer()
-    const response = await auth.handler(
-      request("GET", "/api/auth/sign-in/send-code")
-    )
+  it.each(["GET", "HEAD", "PUT", "DELETE"])(
+    "answers 405 for %s on the action endpoint",
+    async (method) => {
+      const { auth } = await createTestServer()
+      const response = await auth.handler(request(method, "/api/auth/action"))
+
+      expect(response.status).toBe(405)
+      expect(response.headers.get("allow")).toBe("POST")
+      if (method !== "HEAD")
+        expect(await errorCodeOf(response)).toBe("method_not_allowed")
+    }
+  )
+
+  it("answers 405 for a route with the wrong method, not 404", async () => {
+    const { auth } = await createTestServer({ jwks: { json: { keys: [] } } })
+    const response = await auth.handler(request("POST", "/api/auth/jwks"))
 
     expect(response.status).toBe(405)
-    expect(((await response.json()) as { code: string }).code).toBe(
-      "methodNotAllowed"
-    )
+    expect(response.headers.get("allow")).toBe("GET, HEAD")
+    expect(await errorCodeOf(response)).toBe("method_not_allowed")
   })
 
   it.each([
     ["the public key set", "/api/auth/jwks"],
-    ["a refused read", "/api/auth/users"]
+    ["a route configuration turns off", "/api/auth/openapi.json"]
   ])("answers HEAD on %s as GET does, without a body", async (_, path) => {
     const { auth } = await createTestServer({
-      multiUser: true,
       jwks: { json: { keys: [] } }
     })
 
@@ -71,32 +153,25 @@ describe("matchRoute", () => {
     expect(await head.text()).toBe("")
   })
 
-  it("answers HEAD on a directly mounted GET handler", async () => {
-    const { auth } = await createTestServer({ jwks: { json: { keys: [] } } })
+  it("refuses HEAD on the provider callback, which writes", async () => {
+    const { auth } = await createTestServer({
+      baseURL: "https://app.example.com",
+      providers: { github: { clientId: "id", clientSecret: "secret" } }
+    })
 
-    const head = await auth.handlers.getJwks(request("HEAD", "/api/auth/jwks"))
-
-    expect(head.status).toBe(200)
-    expect(await head.text()).toBe("")
-  })
-
-  it("refuses the wrong method on a directly mounted handler before parsing", async () => {
-    const { auth } = await createTestServer()
-    const response = await auth.handlers.sendSignInCode(
-      request("GET", "/api/auth/sign-in/send-code")
+    const response = await auth.handler(
+      request("HEAD", "/api/auth/callback/github")
     )
 
     expect(response.status).toBe(405)
-    expect(((await response.json()) as { code: string }).code).toBe(
-      "methodNotAllowed"
-    )
+    expect(response.headers.get("allow")).toBe("GET")
   })
 
   it("refuses OPTIONS and answers no preflight, which is the app's CORS to do", async () => {
     const { auth } = await createTestServer()
-    for (const handle of [auth.handler, auth.handlers.sendSignInCode]) {
-      const response = await handle(
-        request("OPTIONS", "/api/auth/sign-in/send-code", {
+    for (const path of ["/api/auth/action", "/api/auth/jwks"]) {
+      const response = await auth.handler(
+        request("OPTIONS", path, {
           headers: { "sec-fetch-site": "cross-site" }
         })
       )
@@ -137,8 +212,8 @@ describe("matchRoute", () => {
     )
 
     expect(form.status).toBe(404)
-    expect(await form.json()).toMatchObject({
-      code: "notFound",
+    expect(await form.json()).toEqual({
+      errorCode: "not_found",
       requestId: expect.any(String)
     })
     expect(foreign.status).toBe(405)
@@ -146,8 +221,8 @@ describe("matchRoute", () => {
     expect(foreign.headers.get("cache-control")).toBe(
       "no-cache, no-store, must-revalidate"
     )
-    expect(await foreign.json()).toMatchObject({
-      code: "methodNotAllowed",
+    expect(await foreign.json()).toEqual({
+      errorCode: "method_not_allowed",
       requestId: expect.any(String)
     })
   })
@@ -160,32 +235,25 @@ describe("matchRoute", () => {
     )
   })
 
-  it("keeps a provider name from ever shadowing a literal sign-in route", async () => {
+  it("keeps a percent-encoded slash inside one segment", async () => {
     const { auth } = await createTestServer({
-      guest: true,
-      baseURL: "https://app.example.com",
-      providers: { github: { clientId: "id", clientSecret: "secret" } }
+      baseURL: "https://app.example.com"
     })
 
     expect(
-      (await auth.handler(request("POST", "/api/auth/sign-in/guest"))).status
+      (
+        await auth.handler(
+          request("GET", "/api/auth/.well-known/openid-configuration")
+        )
+      ).status
     ).toBe(200)
     expect(
-      (await auth.handler(request("GET", "/api/auth/sign-in/guest"))).status
-    ).toBe(405)
-    expect(
-      (await auth.handler(request("POST", "/api/auth/sign-in/provider/github")))
-        .status
-    ).toBe(200)
-  })
-
-  it("keeps a percent-encoded slash inside one segment", async () => {
-    const { auth } = await createTestServer()
-
-    const response = await auth.handler(
-      request("GET", "/api/auth/identities/abc%2Fdef/token")
-    )
-    expect(response.status).toBe(401)
+      (
+        await auth.handler(
+          request("GET", "/api/auth/.well-known%2Fopenid-configuration")
+        )
+      ).status
+    ).toBe(404)
   })
 
   it("answers 404 for malformed percent-encoding instead of throwing or 500ing", async () => {
@@ -193,36 +261,40 @@ describe("matchRoute", () => {
 
     for (const path of [
       "/api/auth/%zz",
-      "/api/auth/identities/%/token",
+      "/api/auth/callback/%",
       "/api/auth/%E0%A4%A"
     ]) {
-      const viaCatchAll = await auth.handler(request("GET", path))
-      expect(viaCatchAll.status, `catch-all ${path}`).toBe(404)
-
-      const viaRoute = await auth.handlers.getProviderToken(
-        request("GET", path)
-      )
-      expect(viaRoute.status, `per-route ${path}`).toBeLessThan(500)
+      const response = await auth.handler(request("GET", path))
+      expect(response.status, path).toBe(404)
     }
   })
 
   it("honours a custom basePath, including one written with a trailing slash", async () => {
     const { auth } = await createTestServer({
       basePath: "/auth/",
+      guest: true,
       jwks: { json: { keys: [] } }
     })
 
     expect(auth.config.basePath).toBe("/auth")
     expect((await auth.handler(request("GET", "/auth/jwks"))).status).toBe(200)
+    expect(
+      (
+        await auth.handler(
+          action("sign_in_as_guest", {}, { basePath: "/auth" })
+        )
+      ).status
+    ).toBe(200)
     expect((await auth.handler(request("GET", "/api/auth/jwks"))).status).toBe(
       404
     )
+    expect((await auth.handler(action("sign_in_as_guest"))).status).toBe(404)
   })
 })
 
 describe("origin check", () => {
   const guest = (headers: Record<string, string>, origin?: string) =>
-    request("POST", "/api/auth/sign-in/guest", { headers, origin })
+    action("sign_in_as_guest", {}, { headers, origin })
 
   it("refuses a cross-site request, whatever its Origin claims", async () => {
     const { auth } = await createTestServer({
@@ -237,9 +309,7 @@ describe("origin check", () => {
       })
     )
     expect(refused.status).toBe(403)
-    expect(((await refused.json()) as { code: string }).code).toBe(
-      "forbiddenOrigin"
-    )
+    expect(await errorCodeOf(refused)).toBe("forbidden_origin")
 
     expect(
       (
@@ -266,9 +336,10 @@ describe("origin check", () => {
   it("refuses a request with no Sec-Fetch-Site and no Origin", async () => {
     const { auth } = await createTestServer({ guest: true })
     const bare = (headers: Record<string, string>) =>
-      new Request("https://app.example.com/api/auth/sign-in/guest", {
+      new Request("https://app.example.com/api/auth/action", {
         method: "POST",
-        headers: { "content-type": "application/json", ...headers }
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify({ action: "sign_in_as_guest", values: {} })
       })
 
     expect((await auth.handler(bare({}))).status).toBe(403)
@@ -424,33 +495,25 @@ describe("origin check", () => {
     ).toBe(403)
   })
 
-  it("requires a JSON utf-8 content type on every non-GET request, body or not", async () => {
+  it("requires a JSON utf-8 content type when one is sent", async () => {
     const { auth } = await createTestServer({ guest: true })
     const post = (headers: Record<string, string>, body: string) =>
-      auth.handler(
-        new Request("https://app.example.com/api/auth/sign-in/code", {
-          method: "POST",
-          headers: { "sec-fetch-site": "same-origin", ...headers },
-          body
-        })
-      )
-    const payload = JSON.stringify({ code: "123456" })
+      auth.handler(send(body, headers))
+    const payload = JSON.stringify({
+      action: "verify_email_code_signin_email_code",
+      values: { code: "123456" }
+    })
 
     const textPlain = await post({ "content-type": "text/plain" }, payload)
     expect(textPlain.status).toBe(415)
-    expect(((await textPlain.json()) as { code: string }).code).toBe(
-      "unsupportedMediaType"
-    )
+    expect(await errorCodeOf(textPlain)).toBe("unsupported_media_type")
     expect(
       (
         await post(
           { "content-type": "application/x-www-form-urlencoded" },
-          "email=ada%40example.com&code=123456"
+          "action=verify_email_code_signin_email_code&code=123456"
         )
       ).status
-    ).toBe(415)
-    expect(
-      (await post({ "content-length": String(payload.length) }, payload)).status
     ).toBe(415)
     expect(
       (
@@ -472,22 +535,16 @@ describe("origin check", () => {
         )
       ).status
     ).toBe(401)
-
-    const bodiless = (headers: Record<string, string>) =>
-      auth.handler(
-        new Request("https://app.example.com/api/auth/sign-in/guest", {
-          method: "POST",
-          headers: { "sec-fetch-site": "same-origin", ...headers }
-        })
-      )
-    const untyped = await bodiless({})
-    expect(untyped.status).toBe(415)
-    expect(((await untyped.json()) as { code: string }).code).toBe(
-      "unsupportedMediaType"
-    )
-    expect((await bodiless({ "content-type": "text/plain" })).status).toBe(415)
     expect(
-      (await bodiless({ "content-type": "application/json" })).status
+      (await post({ "content-length": String(payload.length) }, payload)).status
+    ).toBe(401)
+    expect(
+      (
+        await post(
+          {},
+          JSON.stringify({ action: "sign_in_as_guest", values: {} })
+        )
+      ).status
     ).toBe(200)
   })
 })
@@ -498,10 +555,14 @@ describe("caching", () => {
       jwks: { json: { keys: [] } }
     })
 
-    const refused = await auth.handler(request("GET", "/api/auth/user"))
-    expect(refused.headers.get("cache-control")).toBe(
-      "no-cache, no-store, must-revalidate"
-    )
+    for (const refused of [
+      await auth.handler(request("GET", "/api/auth/action")),
+      await auth.handler(action("get_access_token"))
+    ]) {
+      expect(refused.headers.get("cache-control")).toBe(
+        "no-cache, no-store, must-revalidate"
+      )
+    }
 
     const served = await auth.handler(request("GET", "/api/auth/jwks"))
     expect(served.headers.get("cache-control")).toBe("public, max-age=3600")

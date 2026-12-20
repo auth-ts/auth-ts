@@ -17,15 +17,15 @@ vi.stubEnv(
 
 beforeEach(() => vi.resetModules())
 
-const post = (path: string, body: object) =>
-  new Request(`https://example.test/api/auth${path}`, {
+const post = (action: string, values: object) =>
+  new Request("https://example.test/api/auth/action", {
     method: "POST",
     headers: {
       origin: "https://example.test",
       "sec-fetch-site": "same-origin",
       "content-type": "application/json"
     },
-    body: JSON.stringify(body)
+    body: JSON.stringify({ action, values })
   })
 
 it("starts without email or passwords outside development", async () => {
@@ -34,17 +34,19 @@ it("starts without email or passwords outside development", async () => {
   const { getEmailEnabled } = await import("../src/lib/email-enabled")
 
   const code = await auth.handler(
-    post("/sign-in/send-code", { email: "ada@example.com" })
+    post("start_email_code_signin", { email: "ada@example.com" })
   )
   const password = await auth.handler(
-    post("/sign-in/password", {
+    post("sign_in", {
       email: "ada@example.com",
       password: "a long enough password"
     })
   )
 
   expect(code.status).toBe(400)
-  expect(await code.json()).toMatchObject({ code: "channelNotConfigured" })
+  expect(await code.json()).toMatchObject({
+    errorCode: "channel_not_configured"
+  })
   expect(password.status).toBe(404)
   expect(await getEmailEnabled()).toBe(false)
 })

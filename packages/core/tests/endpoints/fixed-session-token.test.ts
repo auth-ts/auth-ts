@@ -5,9 +5,10 @@ import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode } from "../helpers/flows"
 import { generateTestKeys } from "../helpers/generate-test-keys"
 import {
+  action,
   readRefreshCookie,
   refreshCookieFor,
-  request
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 
@@ -52,11 +53,13 @@ describe("a fixed session's access token", () => {
     vi.setSystemTime(START + EIGHT_HOURS - 750)
 
     const response = await server.auth.handler(
-      request("POST", "/api/auth/token", {
-        cookies: refreshCookieFor(refreshToken)
-      })
+      action(
+        "get_access_token",
+        {},
+        { cookies: refreshCookieFor(refreshToken) }
+      )
     )
-    const { token } = (await response.json()) as { token: string }
+    const { token } = await valuesOf<{ token: string }>(response)
 
     const { payload } = await verify(token)
     expect(payload.exp).toBe((START + EIGHT_HOURS) / 1000)
@@ -86,31 +89,33 @@ describe("a fixed session's access token", () => {
         ? { "x-auth-transport": "bearer" }
         : {}
       const sent = await server.auth.handler(
-        request("POST", "/api/auth/sign-in/send-code", {
-          body: { email: "ada@example.com" },
-          headers
-        })
+        action(
+          "start_email_code_signin",
+          { email: "ada@example.com" },
+          { headers }
+        )
       )
-      const { signInSessionToken } = (await sent.json()) as {
+      const { signInSessionToken } = await valuesOf<{
         signInSessionToken?: string
-      }
+      }>(sent)
       const signedIn = await server.auth.handler(
-        request("POST", "/api/auth/sign-in/code", {
-          body: {
+        action(
+          "verify_email_code_signin_email_code",
+          {
             code: required(server.sentCodes.at(-1), "code").code,
             ...(signInSessionToken ? { signInSessionToken } : {})
           },
-          headers
-        })
+          { headers }
+        )
       )
-      const { sessionToken } = (await signedIn.clone().json()) as {
+      const { sessionToken } = await valuesOf<{
         sessionToken?: string
-      }
+      }>(signedIn.clone())
       const exchange = () =>
         server.auth.handler(
-          request(
-            "POST",
-            "/api/auth/token",
+          action(
+            "get_access_token",
+            {},
             sessionToken
               ? {
                   headers: {

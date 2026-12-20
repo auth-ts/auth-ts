@@ -62,7 +62,7 @@ describe("native stored accounts after a restart", () => {
     const restarted = start()
 
     await expect(restarted.signInAsGuest()).rejects.toMatchObject({
-      code: "guestRequiresSignOut"
+      errorCode: "guest_requires_sign_out"
     })
     expect(guests(context)).toHaveLength(0)
     expect(subject(await restarted.getToken())).toBe(ada.user.id)
@@ -136,7 +136,7 @@ describe("native stored accounts after a restart", () => {
     const restarted = start()
 
     await expect(restarted.signInAsGuest()).rejects.toMatchObject({
-      code: "guestRequiresSignOut"
+      errorCode: "guest_requires_sign_out"
     })
     expect(guests(context)).toHaveLength(0)
     expect(subject(await restarted.getToken())).toBe(bob.user.id)

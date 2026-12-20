@@ -1,7 +1,7 @@
 import type { AuthInternals } from "../../core/auth-internals"
 import { AuthApiError } from "../../http/auth-api-error"
 import { defineEndpoint } from "../../http/define-endpoint"
-import { readBody } from "../../http/read-body"
+import { readValues } from "../../http/read-body"
 import { selectOne } from "../../lib/select-one"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import type { WebauthnAssertionInput } from "../../passkey/webauthn"
@@ -17,7 +17,7 @@ import { notifySignedIn } from "../../session/notify-signed-in"
 import { resolveCallerSession } from "../../session/resolve-session"
 import { flowExpired, insertFlow } from "../../verification-code/flow"
 
-/** What `POST /sign-in/passkey/start` returns. */
+/** What `start_passkey_signin` returns. */
 export interface PasskeySignInAttempt {
   /** Send it back with the assertion. */
   passkeySigninAttemptId: string
@@ -25,25 +25,25 @@ export interface PasskeySignInAttempt {
   webauthnChallenge: string
 }
 
-/** Body of `POST /sign-in/passkey/cancel`. */
+/** Body of `cancel_passkey_signin`. */
 export interface CancelPasskeySignInInput {
   passkeySigninAttemptId: string
   headers?: Headers
 }
 
-/** Body of `POST /sign-in/passkey`. */
+/** Body of `verify_passkey_signin_webauthn_signature`. */
 export interface SignInWithPasskeyInput extends WebauthnAssertionInput {
   passkeySigninAttemptId: string
 }
 
 const attemptId = {
   type: "string",
-  description: "From /sign-in/passkey/start."
+  description: "From `start_passkey_signin`."
 } as const
 
 const attemptNotFound = {
   description:
-    "`passkeySigninAttemptNotFound`: the attempt is missing, an hour old, cancelled or already used.",
+    "`passkey_signin_attempt_not_found`: the attempt is missing, an hour old, cancelled or already used.",
   schema: "AuthError"
 } as const
 
@@ -52,20 +52,20 @@ async function passkeySigninAttempt(internals: AuthInternals, id: unknown) {
     typeof id === "string"
       ? await selectOne(internals, "verifications", {
           id: { eq: id },
-          verifyingAction: { eq: "passkey_signin" }
+          verifyingAction: { eq: "passkey_signin_attempt" }
         })
       : null
   if (!attempt || flowExpired(attempt)) {
-    throw new AuthApiError("passkeySigninAttemptNotFound")
+    throw new AuthApiError("passkey_signin_attempt_not_found")
   }
 
   return attempt
 }
 
-/** OpenAPI metadata for `POST /sign-in/passkey/start`. */
+/** OpenAPI metadata for `start_passkey_signin`. */
 export const startPasskeySignInDocs: EndpointDocs<{ headers?: Headers }> = {
   description:
-    "Creates an attempt and its challenge, good for an hour. Pass the challenge to `navigator.credentials.get` with no `allowCredentials`, then send the result to /sign-in/passkey.",
+    "Creates an attempt and its challenge, good for an hour. Pass the challenge to `navigator.credentials.get` with no `allowCredentials`, then send the result to `verify_passkey_signin_webauthn_signature`.",
   tag: "Sign in",
   auth: "none",
   responses: {
@@ -89,12 +89,11 @@ export const startPasskeySignInDocs: EndpointDocs<{ headers?: Headers }> = {
 
 /** Start a passkey sign in. */
 export const startPasskeySignIn = defineEndpoint({
-  method: "POST",
-  path: "/sign-in/passkey/start",
+  action: "start_passkey_signin",
   run: async (internals) => {
     const webauthnChallenge = generateWebauthnChallenge()
     const attempt = await insertFlow(internals, {
-      verifyingAction: "passkey_signin",
+      verifyingAction: "passkey_signin_attempt",
       secretHash: null,
       challenge: webauthnChallenge
     })
@@ -110,7 +109,7 @@ export const startPasskeySignIn = defineEndpoint({
   }
 })
 
-/** OpenAPI metadata for `POST /sign-in/passkey/cancel`. */
+/** OpenAPI metadata for `cancel_passkey_signin`. */
 export const cancelPasskeySignInDocs: EndpointDocs<CancelPasskeySignInInput> = {
   description: "Deletes the attempt, so its challenge stops working.",
   tag: "Sign in",
@@ -121,7 +120,7 @@ export const cancelPasskeySignInDocs: EndpointDocs<CancelPasskeySignInInput> = {
     required: ["passkeySigninAttemptId"]
   },
   responses: {
-    204: { description: "Cancelled." },
+    200: { description: "Cancelled." },
     404: attemptNotFound,
     409: "Conflict"
   }
@@ -129,10 +128,9 @@ export const cancelPasskeySignInDocs: EndpointDocs<CancelPasskeySignInInput> = {
 
 /** Cancel a passkey sign in. */
 export const cancelPasskeySignIn = defineEndpoint({
-  method: "POST",
-  path: "/sign-in/passkey/cancel",
-  parse: async ({ request }): Promise<CancelPasskeySignInInput> => {
-    const body = await readBody<CancelPasskeySignInInput>(request, [
+  action: "cancel_passkey_signin",
+  parse: ({ request, values }): CancelPasskeySignInInput => {
+    const body = readValues<CancelPasskeySignInInput>(values, [
       "passkeySigninAttemptId"
     ])
 
@@ -149,11 +147,11 @@ export const cancelPasskeySignIn = defineEndpoint({
     })
     if (!deleted) throw new AuthApiError("conflict")
 
-    return { data: undefined, status: 204 }
+    return { data: undefined }
   }
 })
 
-/** OpenAPI metadata for `POST /sign-in/passkey`. */
+/** OpenAPI metadata for `verify_passkey_signin_webauthn_signature`. */
 export const signInWithPasskeyDocs: EndpointDocs<SignInWithPasskeyInput> = {
   description:
     "Signs in the user the passkey belongs to. The assertion must be user-verified, for this origin, and over the attempt's challenge. An attempt signs in once.",
@@ -175,16 +173,17 @@ export const signInWithPasskeyDocs: EndpointDocs<SignInWithPasskeyInput> = {
     },
     400: {
       description:
-        "`invalidWebauthnAuthenticatorData` when the authenticator data is malformed, or the RP ID, origin, challenge, user presence or user verification do not check out; `invalidWebauthnClientDataJSON` when the client data does not parse; `invalidField` for a value that is not base64url.",
+        "`invalid_webauthn_authenticator_data` when the authenticator data is malformed, or the RP ID, origin, challenge, user presence or user verification do not check out; `invalid_webauthn_client_data_json` when the client data does not parse; `invalid_field` for a value that is not base64url.",
       schema: "AuthError"
     },
     401: {
-      description: "`invalidWebauthnSignature`: the signature does not verify.",
+      description:
+        "`invalid_webauthn_signature`: the signature does not verify.",
       schema: "AuthError"
     },
     404: {
       description:
-        "`passkeySigninAttemptNotFound` when the attempt is missing, an hour old, cancelled or already used; `passkeyNotFound` when no passkey has that credential id.",
+        "`passkey_signin_attempt_not_found` when the attempt is missing, an hour old, cancelled or already used; `passkey_not_found` when no passkey has that credential id.",
       schema: "AuthError"
     },
     409: {
@@ -198,10 +197,9 @@ export const signInWithPasskeyDocs: EndpointDocs<SignInWithPasskeyInput> = {
 
 /** Sign in with a passkey. */
 export const signInWithPasskey = defineEndpoint({
-  method: "POST",
-  path: "/sign-in/passkey",
-  parse: async ({ request }): Promise<SignInWithPasskeyInput> => {
-    const body = await readBody<SignInWithPasskeyInput>(request, [
+  action: "verify_passkey_signin_webauthn_signature",
+  parse: ({ request, values }): SignInWithPasskeyInput => {
+    const body = readValues<SignInWithPasskeyInput>(values, [
       "passkeySigninAttemptId",
       ...WEBAUTHN_ASSERTION_FIELDS
     ])
@@ -232,7 +230,7 @@ export const signInWithPasskey = defineEndpoint({
       ))
     ) {
       internals.log.info("passkeySigninSignatureVerificationFailed", tags)
-      throw new AuthApiError("invalidWebauthnSignature")
+      throw new AuthApiError("invalid_webauthn_signature")
     }
 
     const [claimed] = await internals.db.delete({

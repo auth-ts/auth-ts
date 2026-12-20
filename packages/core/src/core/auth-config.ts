@@ -74,7 +74,7 @@ export interface AuthConfig {
   waitUntil?: (promise: Promise<unknown>) => void
 }
 
-// `POST /user` is flat, so these collide.
+// `update_user` is flat, so these collide.
 const RESERVED_USER_FIELDS = [
   "id",
   "email",

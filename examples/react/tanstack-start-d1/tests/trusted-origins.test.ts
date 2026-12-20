@@ -23,7 +23,7 @@ function preflight(origin: string) {
   return Promise.resolve(
     cors?.({
       next,
-      request: new Request("https://example.test/api/auth/sign-in/send-code", {
+      request: new Request("https://example.test/api/auth/action", {
         method: "OPTIONS",
         headers: { origin, "access-control-request-method": "POST" }
       })
@@ -33,14 +33,14 @@ function preflight(origin: string) {
 
 function sendCode(origin: string) {
   return auth.handler(
-    new Request("https://example.test/api/auth/sign-in/send-code", {
+    new Request("https://example.test/api/auth/action", {
       method: "POST",
       headers: {
         origin,
         "sec-fetch-site": "cross-site",
         "content-type": "application/json"
       },
-      body: "{}"
+      body: JSON.stringify({ action: "start_email_code_signin", values: {} })
     })
   )
 }
@@ -65,7 +65,7 @@ describe("trusted origins", () => {
 
       const answer = await sendCode(origin)
       expect(answer.status).toBe(400)
-      expect(await answer.json()).toMatchObject({ code: "invalidField" })
+      expect(await answer.json()).toMatchObject({ errorCode: "invalid_field" })
     }
   )
 
@@ -76,7 +76,7 @@ describe("trusted origins", () => {
 
     const answer = await sendCode(UNLISTED)
     expect(answer.status).toBe(403)
-    expect(await answer.json()).toMatchObject({ code: "forbiddenOrigin" })
+    expect(await answer.json()).toMatchObject({ errorCode: "forbidden_origin" })
   })
 })
 

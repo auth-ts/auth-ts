@@ -39,7 +39,8 @@ export function UpdateEmailDialog({
     } catch (error) {
       if (
         isAuthError(error) &&
-        (error.code === "invalidCode" || error.code === "sessionMismatch")
+        (error.errorCode === "invalid_email_address_update_session_token" ||
+          error.errorCode === "session_mismatch")
       ) {
         onExpired(error)
         return
@@ -47,11 +48,17 @@ export function UpdateEmailDialog({
       if (isAuthError(error) && error.retryAfter) {
         startCooldown(error.retryAfter)
       }
-      if (isAuthError(error) && error.code === "emailTaken") {
+      if (
+        isAuthError(error) &&
+        error.errorCode === "email_address_already_used"
+      ) {
         setNotice({ text: TAKEN, tone: "error" })
         return
       }
-      if (isAuthError(error) && error.code === "newEmailAlreadySet") {
+      if (
+        isAuthError(error) &&
+        error.errorCode === "new_email_address_already_set"
+      ) {
         setStep("verify")
         return
       }

@@ -29,7 +29,7 @@ export async function startProviderFlow(
 ) {
   for (const field of ["redirect", "errorRedirect"] as const) {
     if (input[field] !== undefined && typeof input[field] !== "string") {
-      throw new AuthApiError("invalidField")
+      throw new AuthApiError("invalid_field")
     }
   }
 

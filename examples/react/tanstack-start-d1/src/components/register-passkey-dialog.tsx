@@ -41,7 +41,8 @@ export function RegisterPasskeyDialog({
     } catch (error) {
       if (
         isAuthError(error) &&
-        (error.code === "invalidCode" || error.code === "sessionMismatch")
+        (error.errorCode === "invalid_passkey_registration_session_token" ||
+          error.errorCode === "session_mismatch")
       ) {
         onExpired(error)
         return

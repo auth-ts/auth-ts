@@ -3,6 +3,8 @@ import { vi } from "vitest"
 export interface RecordedRequest {
   method: string
   path: string
+  action: string | undefined
+  values: unknown
   url: string
   transport: string | null
   body: unknown
@@ -24,11 +26,7 @@ export interface StubbedReply {
 
 export interface FakeAuthServer {
   requests: RecordedRequest[]
-  on(
-    method: string,
-    path: string,
-    reply: StubbedReply | (() => StubbedReply)
-  ): void
+  on(action: string, reply: StubbedReply | (() => StubbedReply)): void
   restore(): void
 }
 
@@ -59,8 +57,6 @@ export function fakeAuthServer(): FakeAuthServer {
   const replies = new Map<string, Array<StubbedReply | (() => StubbedReply)>>()
   const served = new Map<string, number>()
 
-  const key = (method: string, path: string) => `${method} ${path}`
-
   const spy = vi
     .spyOn(globalThis, "fetch")
     .mockImplementation(async (input, init) => {
@@ -74,13 +70,21 @@ export function fakeAuthServer(): FakeAuthServer {
       const url = new URL(raw, globalThis.location?.href ?? "http://localhost")
       const method = init?.method ?? "GET"
       const headers = new Headers(init?.headers)
+      const body = init?.body
+        ? (JSON.parse(init.body as string) as {
+            action?: string
+            values?: unknown
+          })
+        : undefined
 
       requests.push({
         method,
         path: url.pathname,
+        action: body?.action,
+        values: body?.values,
         url: url.href,
         transport: headers.get("x-auth-transport"),
-        body: init?.body ? JSON.parse(init.body as string) : undefined,
+        body,
         credentials: init?.credentials,
         acceptLanguage: headers.get("accept-language"),
         cookie: headers.get("cookie"),
@@ -89,7 +93,7 @@ export function fakeAuthServer(): FakeAuthServer {
         contentType: headers.get("content-type")
       })
 
-      const replyKey = key(method, url.pathname)
+      const replyKey = body?.action ?? `${method} ${url.pathname}`
       const queue = replies.get(replyKey) ?? []
       const alreadyServed = served.get(replyKey) ?? 0
       served.set(replyKey, alreadyServed + 1)
@@ -99,7 +103,7 @@ export function fakeAuthServer(): FakeAuthServer {
 
       if (!reply) {
         return new Response(
-          JSON.stringify({ code: "notFound", message: "No stub." }),
+          JSON.stringify({ requestId: "stub", errorCode: "not_found" }),
           { status: 404 }
         )
       }
@@ -114,28 +118,30 @@ export function fakeAuthServer(): FakeAuthServer {
       const withHeaders = (response: Response) =>
         Object.defineProperty(response, "headers", { value: responseHeaders })
 
-      if (status === 204) {
-        return withHeaders(new Response(null, { status }))
-      }
-
       responseHeaders.set("content-type", "application/json")
 
-      // null is a real body here.
-      const body =
+      // null is a real result here.
+      const result =
         reply.token === undefined
           ? "body" in reply
             ? reply.body
             : {}
           : { ...(reply.body as object | undefined), token: reply.token }
 
-      return withHeaders(new Response(JSON.stringify(body), { status }))
+      return withHeaders(
+        new Response(
+          JSON.stringify(
+            status < 400 ? { requestId: "stub", values: result } : result
+          ),
+          { status }
+        )
+      )
     })
 
   return {
     requests,
-    on(method, path, reply) {
-      const existing = replies.get(key(method, path)) ?? []
-      replies.set(key(method, path), [...existing, reply])
+    on(action, reply) {
+      replies.set(action, [...(replies.get(action) ?? []), reply])
     },
     restore: () => spy.mockRestore()
   }

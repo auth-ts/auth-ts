@@ -1,6 +1,6 @@
 import { notFound } from "../../http/auth-api-error"
 import { defineEndpoint } from "../../http/define-endpoint"
-import { readBody } from "../../http/read-body"
+import { readValues } from "../../http/read-body"
 import { selectOne } from "../../lib/select-one"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import type { CallerInput } from "../../session/authenticate"
@@ -13,12 +13,12 @@ import {
   refreshCookie
 } from "../../session/session-cookies"
 
-/** Body accepted by `POST /users/switch`. */
+/** Body accepted by `switch_user`. */
 export interface SwitchUserInput extends CallerInput {
   userId: string
 }
 
-/** OpenAPI metadata for `POST /users/switch`. */
+/** OpenAPI metadata for `switch_user`. */
 export const switchUserDocs: EndpointDocs<SwitchUserInput> = {
   tag: "Users",
   auth: "bearer",
@@ -27,7 +27,7 @@ export const switchUserDocs: EndpointDocs<SwitchUserInput> = {
     properties: {
       userId: {
         type: "string",
-        description: "The user to make active, from `GET /users`."
+        description: "The user to make active, from `get_users`."
       }
     },
     required: ["userId"]
@@ -45,11 +45,10 @@ export const switchUserDocs: EndpointDocs<SwitchUserInput> = {
 
 /** Switch to another signed in user. */
 export const switchUser = defineEndpoint({
-  method: "POST",
-  path: "/users/switch",
+  action: "switch_user",
   requires: "multiUser",
-  parse: async ({ request }): Promise<SwitchUserInput> => {
-    const body = await readBody<{ userId?: string }>(request, ["userId"])
+  parse: ({ request, values }): SwitchUserInput => {
+    const body = readValues<{ userId?: string }>(values, ["userId"])
 
     return { userId: body.userId ?? "", headers: request.headers }
   },

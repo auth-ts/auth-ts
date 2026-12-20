@@ -77,11 +77,11 @@ describe("verifying identity with GitHub", () => {
     account.id = 6666
 
     expect(await returnFromGitHub(browser)).toMatch(
-      /^\/account\?verifying=account_deletion&error=providerAccountMismatch&requestId=[a-z2-9]{32}$/
+      /^\/account\?verifying=account_deletion&error=provider_account_mismatch&requestId=[a-z2-9]{32}$/
     )
-    expect(verifyFailures.providerAccountMismatch).toBeTypeOf("string")
+    expect(verifyFailures.provider_account_mismatch).toBeTypeOf("string")
     await expect(browser.authClient.deleteUser()).rejects.toMatchObject({
-      code: "verificationRequired"
+      errorCode: "identity_not_verified"
     })
   })
 })

@@ -78,7 +78,7 @@ export const github: OAuthProvider = {
     )
 
     const token = await readTokenResponse(tokenResponse)
-    if (!token.access_token) throw new AuthApiError("providerRejected")
+    if (!token.access_token) throw new AuthApiError("provider_rejected")
 
     const authorization = {
       authorization: `Bearer ${token.access_token}`,
@@ -95,7 +95,7 @@ export const github: OAuthProvider = {
       !Number.isFinite(profile.id) &&
       (typeof profile.id !== "string" || profile.id === "")
     )
-      throw new AuthApiError("providerRejected")
+      throw new AuthApiError("provider_rejected")
 
     const emailResponse = await fetch("https://api.github.com/user/emails", {
       headers: authorization,

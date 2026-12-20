@@ -1,5 +1,5 @@
 import { defineEndpoint } from "../../http/define-endpoint"
-import { readBody } from "../../http/read-body"
+import { readValues } from "../../http/read-body"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import type { CallerInput } from "../../session/authenticate"
 import { FLOW_TOKEN_SCHEMA, LOST_CLAIM } from "../../verification-code/flow"
@@ -9,15 +9,15 @@ import {
   startAction
 } from "../../verification-code/identity"
 
-/** Body of `POST /identities/delete/cancel`. */
+/** Body of `cancel_identity_deletion`. */
 export interface CancelIdentityDeletionInput extends CallerInput {
   identityDeletionSessionToken?: string
 }
 
-/** OpenAPI metadata for `POST /identities/delete/start`. */
+/** OpenAPI metadata for `start_identity_deletion`. */
 export const startIdentityDeletionDocs: EndpointDocs<CallerInput> = {
   description:
-    "Starts disconnecting a provider and its identity check. Continue with an identity check, then DELETE /identities/{id}.",
+    "Starts disconnecting a provider and its identity check. Continue with an identity check, then `confirm_identity_deletion`.",
   tag: "Identities",
   auth: "bearer",
   responses: {
@@ -42,18 +42,17 @@ export const startIdentityDeletionDocs: EndpointDocs<CallerInput> = {
 
 /** Start disconnecting a provider. */
 export const startIdentityDeletion = defineEndpoint({
-  method: "POST",
-  path: "/identities/delete/start",
+  action: "start_identity_deletion",
   parse: ({ request }): CallerInput => ({ headers: request.headers }),
   run: (internals, input: CallerInput) =>
     startAction(internals, input, "identity_deletion")
 })
 
-/** OpenAPI metadata for `POST /identities/delete/cancel`. */
+/** OpenAPI metadata for `cancel_identity_deletion`. */
 export const cancelIdentityDeletionDocs: EndpointDocs<CancelIdentityDeletionInput> =
   {
     description:
-      "For a disconnection whose identity is verified. Before that, cancel with /user/verify/cancel.",
+      "For a disconnection whose identity is verified. Before that, cancel with `cancel_identity_verification`.",
     tag: "Identities",
     auth: "bearer",
     body: {
@@ -61,7 +60,7 @@ export const cancelIdentityDeletionDocs: EndpointDocs<CancelIdentityDeletionInpu
       properties: { identityDeletionSessionToken: FLOW_TOKEN_SCHEMA }
     },
     responses: {
-      204: { description: "Cancelled." },
+      200: { description: "Cancelled." },
       401: "Unauthenticated",
       403: "VerificationRequired",
       409: LOST_CLAIM
@@ -70,10 +69,9 @@ export const cancelIdentityDeletionDocs: EndpointDocs<CancelIdentityDeletionInpu
 
 /** Cancel disconnecting a provider. */
 export const cancelIdentityDeletion = defineEndpoint({
-  method: "POST",
-  path: "/identities/delete/cancel",
-  parse: async ({ request }): Promise<CancelIdentityDeletionInput> => {
-    const body = await readBody<CancelIdentityDeletionInput>(request, [
+  action: "cancel_identity_deletion",
+  parse: ({ request, values }): CancelIdentityDeletionInput => {
+    const body = readValues<CancelIdentityDeletionInput>(values, [
       "identityDeletionSessionToken"
     ])
 

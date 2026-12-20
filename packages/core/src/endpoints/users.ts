@@ -20,7 +20,7 @@ import {
   splitSessionToken
 } from "../shared/session-transport"
 
-/** OpenAPI metadata for `GET /users`. */
+/** OpenAPI metadata for `get_users`. */
 export const listUsersDocs: EndpointDocs<never> = {
   description: `Read from this browser's refresh cookies, so parked accounts are listed too, not only the active one. Bearer transport reads the stored session credentials from \`${SESSIONS_HEADER}\` instead. Listing never extends a session.`,
   tag: "Users",
@@ -49,7 +49,7 @@ function headerSessions(headers: Headers): RefreshCookie[] {
     .map((item) => item.trim())
     .filter(Boolean)
   if (value.length > MAX_SESSIONS_LENGTH || items.length > MAX_SESSIONS)
-    throw new AuthApiError("invalidField")
+    throw new AuthApiError("invalid_field")
 
   return items.map((token) => {
     const split = splitSessionToken(token)
@@ -58,7 +58,7 @@ function headerSessions(headers: Headers): RefreshCookie[] {
       /\s/.test(token) ||
       base64ToBytes(split.secret)?.length !== 32
     )
-      throw new AuthApiError("invalidField")
+      throw new AuthApiError("invalid_field")
     // The session row names the owner.
     return { userId: "", sessionId: split.id, token }
   })
@@ -66,9 +66,7 @@ function headerSessions(headers: Headers): RefreshCookie[] {
 
 /** List the signed in users. */
 export const listUsers = defineEndpoint({
-  method: "GET",
-  path: "/users",
-  head: true,
+  action: "get_users",
   requires: "multiUser",
   parse: ({ request }): CallerInput => ({ headers: request.headers }),
   run: async (internals, input: CallerInput) => {

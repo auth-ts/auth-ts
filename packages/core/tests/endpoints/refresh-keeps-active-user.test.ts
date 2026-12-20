@@ -2,10 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AuthOptions } from "../../src/core/auth-options"
 import { createTestServer } from "../helpers/create-test-server"
 import {
+  action,
   REFRESH_COOKIE,
   readSetCookies,
   refreshCookieUser,
-  request
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 
@@ -43,20 +44,15 @@ function browser(context: TestContext) {
     }
     return response
   }
-  const send = (path: string, body?: unknown, token?: string) =>
+  const send = (name: string, values: object = {}, token?: string) =>
     context.auth.handler(
-      request("POST", `/api/auth${path}`, {
-        cookies: cookies(),
-        ...(body === undefined ? {} : { body }),
-        ...(token ? { token } : {})
-      })
+      action(name, values, { cookies: cookies(), ...(token ? { token } : {}) })
     )
   const activeUser = async () => {
-    const answer = (await apply(await send("/token")).json()) as {
+    return valuesOf<{
       user: { id: string }
       token: string
-    } | null
-    return answer
+    } | null>(apply(await send("get_access_token")))
   }
 
   return {
@@ -65,13 +61,13 @@ function browser(context: TestContext) {
     send,
     activeUser,
     async signIn(email: string) {
-      await send("/sign-in/send-code", { email })
+      await send("start_email_code_signin", { email })
       const response = apply(
-        await send("/sign-in/code", {
+        await send("verify_email_code_signin_email_code", {
           code: required(context.sentCodes.at(-1), "code").code
         })
       )
-      return (await response.json()) as { user: { id: string }; token: string }
+      return await valuesOf<{ user: { id: string }; token: string }>(response)
     }
   }
 }
@@ -99,13 +95,13 @@ describe("a token refresh and the active account", () => {
     const ada = await tab.signIn("ada@example.com")
     const grace = await tab.signIn("grace@example.com")
 
-    const lateRefresh = await tab.send("/token")
+    const lateRefresh = await tab.send("get_access_token")
     expect(
-      ((await lateRefresh.clone().json()) as { user: { id: string } }).user.id
+      (await valuesOf<{ user: { id: string } }>(lateRefresh.clone())).user.id
     ).toBe(grace.user.id)
 
     const switched = tab.apply(
-      await tab.send("/users/switch", { userId: ada.user.id }, grace.token)
+      await tab.send("switch_user", { userId: ada.user.id }, grace.token)
     )
     expect(switched.status).toBe(200)
     tab.apply(lateRefresh)
@@ -118,7 +114,7 @@ describe("a token refresh and the active account", () => {
     const context = await createTestServer({ multiUser: true })
     const tab = browser(context)
     await tab.signIn("ada@example.com")
-    const lateRefresh = await tab.send("/token")
+    const lateRefresh = await tab.send("get_access_token")
     const grace = await tab.signIn("grace@example.com")
     tab.apply(lateRefresh)
 
@@ -129,7 +125,7 @@ describe("a token refresh and the active account", () => {
     const context = await createTestServer()
     const tab = browser(context)
     await tab.signIn("ada@example.com")
-    const lateRefresh = await tab.send("/token")
+    const lateRefresh = await tab.send("get_access_token")
     const grace = await tab.signIn("grace@example.com")
     tab.apply(lateRefresh)
 
@@ -142,7 +138,7 @@ describe("a token refresh and the active account", () => {
     const ada = await tab.signIn("ada@example.com")
     const grace = await tab.signIn("grace@example.com")
     const lateSwitch = await tab.send(
-      "/users/switch",
+      "switch_user",
       { userId: ada.user.id },
       grace.token
     )
@@ -166,9 +162,9 @@ describe("a token refresh and the active account", () => {
       "grace's cookie"
     )
 
-    const refreshed = await tab.send("/token")
+    const refreshed = await tab.send("get_access_token")
 
-    expect(await refreshed.clone().json()).not.toBeNull()
+    expect(await valuesOf(refreshed.clone())).not.toBeNull()
     expect(refreshed.headers.getSetCookie()).toEqual([
       `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=34560000`
     ])
@@ -191,7 +187,7 @@ describe("a token refresh and the active account", () => {
     )
 
     vi.setSystemTime(Date.now() + 61 * 60 * 1000)
-    const refreshed = await tab.send("/token")
+    const refreshed = await tab.send("get_access_token")
 
     const value = encodeURIComponent(active)
     expect(refreshed.headers.getSetCookie()).toEqual([
@@ -213,11 +209,17 @@ describe("a token refresh and the active account", () => {
       const ask = async () => {
         const cookies = Object.entries(sessionCookies(tab.cookies()))
         const response = await context.auth.handler(
-          request("POST", "/api/auth/token", {
-            cookies: Object.fromEntries(reversed ? cookies.reverse() : cookies)
-          })
+          action(
+            "get_access_token",
+            {},
+            {
+              cookies: Object.fromEntries(
+                reversed ? cookies.reverse() : cookies
+              )
+            }
+          )
         )
-        return ((await response.json()) as { user: { id: string } }).user.id
+        return (await valuesOf<{ user: { id: string } }>(response)).user.id
       }
       const ada = await tab.signIn("ada@example.com")
       vi.setSystemTime(Date.now() + 1000)
@@ -255,12 +257,10 @@ describe("a token refresh and the active account", () => {
     })
 
     const response = await context.auth.handler(
-      request("POST", "/api/auth/token", {
-        cookies: sessionCookies(tab.cookies())
-      })
+      action("get_access_token", {}, { cookies: sessionCookies(tab.cookies()) })
     )
 
-    expect(((await response.json()) as { user: { id: string } }).user.id).toBe(
+    expect((await valuesOf<{ user: { id: string } }>(response)).user.id).toBe(
       ada.user.id
     )
   })
@@ -279,13 +279,11 @@ describe("a token refresh and the active account", () => {
 
     for (const order of [cookies, [...cookies].reverse()]) {
       const response = await context.auth.handler(
-        request("POST", "/api/auth/token", {
-          cookies: Object.fromEntries(order)
-        })
+        action("get_access_token", {}, { cookies: Object.fromEntries(order) })
       )
-      expect(
-        ((await response.json()) as { user: { id: string } }).user.id
-      ).toBe(last?.userId)
+      expect((await valuesOf<{ user: { id: string } }>(response)).user.id).toBe(
+        last?.userId
+      )
     }
   })
 
@@ -306,10 +304,10 @@ describe("a token refresh and the active account", () => {
     )
 
     const response = await context.auth.handler(
-      request("POST", "/api/auth/token", { cookies: both })
+      action("get_access_token", {}, { cookies: both })
     )
 
-    const body = (await response.json()) as { token: string }
+    const body = await valuesOf<{ token: string }>(response)
     expect(body.token.split(".")[1]).toBe(again.token.split(".")[1])
     const written = readSetCookies(response)
     expect(written.get(newest)?.value).toBe(both[newest])
@@ -322,15 +320,15 @@ describe("a token refresh and the active account", () => {
     const context = await createTestServer()
     const tab = browser(context)
     await tab.signIn("ada@example.com")
-    const lateRefresh = await tab.send("/token")
+    const lateRefresh = await tab.send("get_access_token")
     await tab.signIn("ada@example.com")
     tab.apply(lateRefresh)
     const active = required(tab.cookies()[REFRESH_COOKIE], "active cookie")
     expect(Object.keys(tab.cookies())).toHaveLength(3)
 
-    const response = await tab.send("/token")
+    const response = await tab.send("get_access_token")
 
-    expect(await response.clone().json()).not.toBeNull()
+    expect(await valuesOf(response.clone())).not.toBeNull()
     expect([...readSetCookies(response).values()]).toEqual([
       expect.objectContaining({ value: active })
     ])
@@ -347,12 +345,14 @@ describe("a token refresh and the active account", () => {
     const grace = await tab.signIn("grace@example.com")
 
     const response = await context.auth.handler(
-      request("POST", "/api/auth/token", {
-        cookies: { "auth-ts.refresh": ada, ...tab.cookies() }
-      })
+      action(
+        "get_access_token",
+        {},
+        { cookies: { "auth-ts.refresh": ada, ...tab.cookies() } }
+      )
     )
 
-    expect(((await response.json()) as { user: { id: string } }).user.id).toBe(
+    expect((await valuesOf<{ user: { id: string } }>(response)).user.id).toBe(
       grace.user.id
     )
   })
@@ -373,12 +373,10 @@ describe("a token refresh and the active account", () => {
     expect(activeUserOf(tab.cookies())).toBe(hostile)
     expect((await tab.activeUser())?.user.id).toBe(hostile)
 
-    tab.apply(
-      await tab.send("/users/switch", { userId: ada.user.id }, odd.token)
-    )
+    tab.apply(await tab.send("switch_user", { userId: ada.user.id }, odd.token))
     expect((await tab.activeUser())?.user.id).toBe(ada.user.id)
     const switched = required((await tab.activeUser())?.token, "token")
-    tab.apply(await tab.send("/users/switch", { userId: hostile }, switched))
+    tab.apply(await tab.send("switch_user", { userId: hostile }, switched))
 
     expect(activeUserOf(tab.cookies())).toBe(hostile)
     expect((await tab.activeUser())?.user.id).toBe(hostile)
@@ -390,7 +388,7 @@ describe("a token refresh and the active account", () => {
     await tab.signIn("ada@example.com")
     vi.spyOn(context.db, "select").mockRejectedValue(new Error("unreachable"))
 
-    const response = await tab.send("/token")
+    const response = await tab.send("get_access_token")
 
     expect(response.status).toBe(500)
     expect(response.headers.getSetCookie()).toEqual([])
@@ -406,8 +404,8 @@ describe("a token refresh and the active account", () => {
       const context = await createTestServer(options)
       const tab = browser(context)
       const ada = await tab.signIn("ada@example.com")
-      const lateRefresh = await tab.send("/token")
-      expect(await lateRefresh.clone().json()).toMatchObject({
+      const lateRefresh = await tab.send("get_access_token")
+      expect(await valuesOf(lateRefresh.clone())).toMatchObject({
         user: { id: ada.user.id }
       })
 
@@ -426,8 +424,8 @@ describe("a token refresh and the active account", () => {
       const tab = browser(context)
       await tab.signIn("ada@example.com")
       await context.db.delete({ table: "sessions", where: {} })
-      const lateRefresh = await tab.send("/token")
-      expect(await lateRefresh.clone().json()).toBeNull()
+      const lateRefresh = await tab.send("get_access_token")
+      expect(await valuesOf(lateRefresh.clone())).toBeNull()
 
       const grace = await tab.signIn("grace@example.com")
       tab.apply(lateRefresh)
@@ -444,8 +442,8 @@ describe("a token refresh and the active account", () => {
       const tab = browser(context)
       await tab.signIn("ada@example.com")
       await context.db.delete({ table: "sessions", where: {} })
-      const lateRefresh = await tab.send("/token")
-      expect(await lateRefresh.clone().json()).toBeNull()
+      const lateRefresh = await tab.send("get_access_token")
+      expect(await valuesOf(lateRefresh.clone())).toBeNull()
 
       const again = await tab.signIn("ada@example.com")
       const signedIn = tab.cookies()
@@ -481,14 +479,12 @@ describe("a token refresh and the active account", () => {
   it("keeps both cookies as long as a session that outlasts 400 days", async () => {
     const context = await createTestServer({ session: { ttl: "2y" } })
     const signedIn = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
     expect(signedIn.status).toBe(200)
     const response = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: { code: required(context.sentCodes.at(-1), "code").code }
+      action("verify_email_code_signin_email_code", {
+        code: required(context.sentCodes.at(-1), "code").code
       })
     )
 
@@ -508,14 +504,14 @@ describe("a token refresh and the active account", () => {
     expect(activeUserOf(tab.cookies())).toBe(ada.user.id)
 
     vi.setSystemTime(Date.now() + 11 * DAY)
-    const lapsed = await tab.send("/token")
+    const lapsed = await tab.send("get_access_token")
 
-    expect(await lapsed.clone().json()).toBeNull()
+    expect(await valuesOf(lapsed.clone())).toBeNull()
     tab.apply(lapsed)
     expect(tab.cookies()).toEqual({})
 
-    const again = await tab.send("/token")
-    expect(await again.json()).toBeNull()
+    const again = await tab.send("get_access_token")
+    expect(await valuesOf(again)).toBeNull()
     expect(again.headers.getSetCookie()).toEqual([])
   })
 })

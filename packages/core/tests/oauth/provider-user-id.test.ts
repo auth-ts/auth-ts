@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createTestServer } from "../helpers/create-test-server"
-import { readSetCookies, request, STATE_COOKIE } from "../helpers/request"
+import {
+  action,
+  readSetCookies,
+  request,
+  STATE_COOKIE
+} from "../helpers/request"
 import { required } from "../helpers/required"
 import { decodeState } from "../helpers/state-cookie"
 import { stubGitHub } from "../helpers/stub-provider-network"
@@ -22,7 +27,7 @@ async function signInWithGitHub(
   email: string
 ) {
   const start = await auth.handler(
-    request("POST", "/api/auth/sign-in/provider/github")
+    action("start_provider_signin", { provider: "github" })
   )
   const stateCookie = required(
     readSetCookies(start).get(STATE_COOKIE),
@@ -53,10 +58,10 @@ describe("github profile id", () => {
     const { auth, db } = await createTestServer(OAUTH_OPTIONS)
 
     expect(await signInWithGitHub(auth, id, "ada@example.com")).toBe(
-      "providerRejected"
+      "provider_rejected"
     )
     expect(await signInWithGitHub(auth, id, "grace@example.com")).toBe(
-      "providerRejected"
+      "provider_rejected"
     )
     expect(db.users()).toHaveLength(0)
     expect(db.rows("identities")).toHaveLength(0)

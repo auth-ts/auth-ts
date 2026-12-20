@@ -283,9 +283,9 @@ function ProfileCard({
   const [draftName, setDraftName] = useState<string | null>(null)
   const [emailUpdate, setEmailUpdate] = useState<
     "starting" | "verified" | null
-  >(resume?.verifying === "email_update" ? "verified" : null)
+  >(resume?.verifying === "email_address_update" ? "verified" : null)
   useEffect(() => {
-    if (!emailUpdate) settleResume("email_update")
+    if (!emailUpdate) settleResume("email_address_update")
   }, [emailUpdate, settleResume])
   const queryClient = useQueryClient()
   const report = useReportError()
@@ -297,7 +297,7 @@ function ProfileCard({
     try {
       await authClient.startEmailUpdate()
       setEmailUpdate(
-        (await verifyIdentity({ verifying: "email_update" }))
+        (await verifyIdentity({ verifying: "email_address_update" }))
           ? "verified"
           : null
       )
@@ -508,7 +508,7 @@ function UsernameCard({
             onExpired={(error) => {
               setUpdate(null)
               setDraft(null)
-              if (isAuthError(error) && error.code === "conflict") {
+              if (isAuthError(error) && error.errorCode === "conflict") {
                 setNotice({
                   text: "Your username change was interrupted. Please save it again to start over.",
                   tone: "error",

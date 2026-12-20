@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createTestServer } from "../helpers/create-test-server"
-import { readSetCookies, request, sessionIdOf } from "../helpers/request"
+import {
+  action,
+  readSetCookies,
+  request,
+  sessionIdOf,
+  valuesOf
+} from "../helpers/request"
 import { required } from "../helpers/required"
 import { decodeState } from "../helpers/state-cookie"
 import { stubGitHub } from "../helpers/stub-provider-network"
@@ -20,20 +26,16 @@ async function signIn({ baseURL, origin, headers, trustedProxyHeaders }: Case) {
     ...(trustedProxyHeaders ? { trustedProxyHeaders } : {})
   })
   const sent = await context.auth.handler(
-    request("POST", "/api/auth/sign-in/send-code", {
-      origin,
-      headers,
-      body: { email: EMAIL }
-    })
+    action("start_email_code_signin", { email: EMAIL }, { origin, headers })
   )
   const signedIn = await context.auth.handler(
-    request("POST", "/api/auth/sign-in/code", {
-      origin,
-      headers,
-      body: { code: required(context.sentCodes.at(-1), "code").code }
-    })
+    action(
+      "verify_email_code_signin_email_code",
+      { code: required(context.sentCodes.at(-1), "code").code },
+      { origin, headers }
+    )
   )
-  const { user } = (await signedIn.clone().json()) as { user: { id: string } }
+  const { user } = await valuesOf<{ user: { id: string } }>(signedIn)
   const setCookies = [sent, signedIn].flatMap((response) =>
     response.headers.getSetCookie()
   )
@@ -44,13 +46,17 @@ async function signIn({ baseURL, origin, headers, trustedProxyHeaders }: Case) {
 
   const tokenFor = async (name: string, value: string) => {
     const response = await context.auth.handler(
-      request("POST", "/api/auth/token", {
-        origin,
-        headers,
-        cookies: { [`${name}.${user.id}.${sessionIdOf(value)}`]: value }
-      })
+      action(
+        "get_access_token",
+        {},
+        {
+          origin,
+          headers,
+          cookies: { [`${name}.${user.id}.${sessionIdOf(value)}`]: value }
+        }
+      )
     )
-    return ((await response.json()) as { token?: string } | null)?.token
+    return (await valuesOf<{ token?: string } | null>(response))?.token
   }
 
   return { context, user, setCookies, refreshToken, tokenFor }
@@ -205,10 +211,11 @@ describe("a provider flow without baseURL", () => {
       })
       const server = "http://localhost:8787"
       const started = await auth.handler(
-        request("POST", "/api/auth/sign-in/provider/github", {
-          origin: server,
-          headers: { origin: page }
-        })
+        action(
+          "start_provider_signin",
+          { provider: "github" },
+          { origin: server, headers: { origin: page } }
+        )
       )
       const stateName = `${prefix}auth-ts.state`
       const stateCookie = required(
@@ -244,14 +251,18 @@ describe("a provider flow without baseURL", () => {
       expect(readSetCookies(callback).get(stateName)?.value).toBe("")
 
       const token = await auth.handler(
-        request("POST", "/api/auth/token", {
-          origin: server,
-          headers: { origin: page },
-          cookies: { [refreshName]: refresh.value }
-        })
+        action(
+          "get_access_token",
+          {},
+          {
+            origin: server,
+            headers: { origin: page },
+            cookies: { [refreshName]: refresh.value }
+          }
+        )
       )
       expect(
-        ((await token.json()) as { token?: string } | null)?.token
+        (await valuesOf<{ token?: string } | null>(token))?.token
       ).toBeTruthy()
     }
   )

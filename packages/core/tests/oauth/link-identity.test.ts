@@ -41,13 +41,13 @@ describe("linkIdentity", () => {
 
     await expect(
       linkIdentity(internals, grace.id, "github", github("grace"))
-    ).rejects.toMatchObject({ code: "providerConflict" })
+    ).rejects.toMatchObject({ errorCode: "provider_conflict" })
 
     expect(await stored()).toEqual(before)
     expect(before.userId).toBe(ada.id)
   })
 
-  it("answers providerConflict when another user's insert lands first", async () => {
+  it("answers provider_conflict when another user's insert lands first", async () => {
     const { internals, db, ada, grace, stored } = await setup()
     const insert = db.insert.bind(db)
     let raced = false
@@ -61,7 +61,7 @@ describe("linkIdentity", () => {
 
     await expect(
       linkIdentity(internals, grace.id, "github", github("grace"))
-    ).rejects.toMatchObject({ code: "providerConflict" })
+    ).rejects.toMatchObject({ errorCode: "provider_conflict" })
 
     expect(db.rows("identities")).toHaveLength(1)
     expect(await stored()).toMatchObject({ userId: ada.id, label: "ada" })
@@ -100,7 +100,7 @@ describe("linkIdentity", () => {
     ).toBe("ada-lovelace-refresh")
   })
 
-  it("answers providerConflict when the row changes owner before the update", async () => {
+  it("answers provider_conflict when the row changes owner before the update", async () => {
     const { internals, db, ada, grace, stored } = await setup()
     await linkIdentity(internals, ada.id, "github", github("ada"))
     const select = db.select.bind(db)
@@ -119,7 +119,7 @@ describe("linkIdentity", () => {
 
     await expect(
       linkIdentity(internals, ada.id, "github", github("ada-lovelace"))
-    ).rejects.toMatchObject({ code: "providerConflict" })
+    ).rejects.toMatchObject({ errorCode: "provider_conflict" })
 
     vi.restoreAllMocks()
     expect(await stored()).toEqual(moved)

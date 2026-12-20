@@ -2,12 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { beforeWrite } from "../helpers/before-write"
 import { createTestServer } from "../helpers/create-test-server"
 import {
+  action,
   mintToken,
   readRefreshCookie,
   readSetCookies,
   refreshCookieFor,
   request,
-  STATE_COOKIE
+  STATE_COOKIE,
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 import { insertUser, selectRow } from "../helpers/rows"
@@ -32,16 +34,13 @@ async function guestSignsInWithGitHub(
 ) {
   const server = await createTestServer(OPTIONS)
   const { auth } = server
-  const guestResponse = await auth.handler(
-    request("POST", "/api/auth/sign-in/guest")
-  )
+  const guestResponse = await auth.handler(action("sign_in_as_guest"))
   const refresh = required(readRefreshCookie(guestResponse), "refresh").value
-  const guest = ((await guestResponse.json()) as { user: { id: string } }).user
+  const guest = (await valuesOf<{ user: { id: string } }>(guestResponse)).user
   if (profile.name !== undefined || profile.image !== undefined) {
     const updated = await auth.handler(
-      request("POST", "/api/auth/user", {
-        token: await mintToken(auth, refresh),
-        body: profile
+      action("update_user", profile, {
+        token: await mintToken(auth, refresh)
       })
     )
     expect(updated.status).toBe(200)
@@ -49,7 +48,7 @@ async function guestSignsInWithGitHub(
 
   const callback = async () => {
     const started = await auth.handler(
-      request("POST", "/api/auth/sign-in/provider/github")
+      action("start_provider_signin", { provider: "github" })
     )
     const stateCookie = required(
       readSetCookies(started).get(STATE_COOKIE),

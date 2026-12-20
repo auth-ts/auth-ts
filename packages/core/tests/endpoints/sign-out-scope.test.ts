@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInAgain, signInWithCode } from "../helpers/flows"
-import { request, sessionIdOf } from "../helpers/request"
+import { action, errorCodeOf, sessionIdOf } from "../helpers/request"
 
 describe("sign-out scope", () => {
   it.each([
+    ["global"],
     ["Global"],
     ["everywhere"],
     [""],
@@ -12,23 +13,21 @@ describe("sign-out scope", () => {
     [true],
     [null],
     [["global"]]
-  ])("refuses a scope of %j and revokes nothing", async (scope) => {
+  ])("refuses a scope of %j on sign_out and revokes nothing", async (scope) => {
     const server = await createTestServer()
     const first = await signInWithCode(server)
     const second = await signInAgain(server, "ada@example.com")
 
     const response = await server.auth.handler(
-      request("POST", "/api/auth/sign-out", {
-        token: first.token,
-        body: { scope },
-        headers: { "x-auth-transport": "bearer" }
-      })
+      action(
+        "sign_out",
+        { scope },
+        { token: first.token, headers: { "x-auth-transport": "bearer" } }
+      )
     )
 
     expect(response.status).toBe(400)
-    expect(((await response.json()) as { code: string }).code).toBe(
-      "invalidField"
-    )
+    expect(await errorCodeOf(response)).toBe("invalid_field")
     expect(
       server.db
         .sessions()

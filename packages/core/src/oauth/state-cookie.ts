@@ -133,22 +133,22 @@ export async function readStateCookie(
     headers,
     hostPrefixed(internals.config.cookie.stateName, secure, "/")
   )
-  if (!raw || !stateParameter) throw new AuthApiError("invalidState")
+  if (!raw || !stateParameter) throw new AuthApiError("invalid_state")
 
   const payload = decodeStatePayload(raw)
   if (!payload) {
     internals.log.warn("oauth state cookie is unreadable")
-    throw new AuthApiError("invalidState")
+    throw new AuthApiError("invalid_state")
   }
 
   if (typeof payload.state !== "string" || payload.state !== stateParameter) {
     internals.log.warn("oauth state mismatch")
-    throw new AuthApiError("invalidState")
+    throw new AuthApiError("invalid_state")
   }
 
   if (payload.provider !== provider) {
     internals.log.warn("oauth state presented at another provider's callback")
-    throw new AuthApiError("invalidState")
+    throw new AuthApiError("invalid_state")
   }
 
   const age =
@@ -158,7 +158,7 @@ export async function readStateCookie(
     age < -ISSUED_AT_TOLERANCE_MS
   ) {
     internals.log.warn("oauth state expired")
-    throw new AuthApiError("invalidState")
+    throw new AuthApiError("invalid_state")
   }
 
   if (
@@ -168,12 +168,12 @@ export async function readStateCookie(
     payload.nonce.length === 0
   ) {
     internals.log.warn("oauth state is missing its verifier or nonce")
-    throw new AuthApiError("invalidState")
+    throw new AuthApiError("invalid_state")
   }
 
   if (!["signIn", "connect", "verifyIdentity"].includes(payload.intent)) {
     internals.log.warn("oauth state carries an unknown intent")
-    throw new AuthApiError("invalidState")
+    throw new AuthApiError("invalid_state")
   }
 
   const origins = configuredOrigins(internals.config)

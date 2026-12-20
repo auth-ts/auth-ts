@@ -4,7 +4,7 @@ import { beforeWrite } from "../helpers/before-write"
 import type { CapturedCode } from "../helpers/create-test-internals"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode, startVerifiedAction } from "../helpers/flows"
-import { request } from "../helpers/request"
+import { action } from "../helpers/request"
 import { required } from "../helpers/required"
 
 type Query = { table: string; where: object; values?: object }
@@ -25,8 +25,9 @@ const endsFlows = (action: string): Step => ({
 
 describe.each([
   {
-    route: "update-email",
-    set: "set-new-email",
+    route: "email_address_update",
+    set: "set_email_address_update_new_email_address",
+    verify: "verify_email_address_update_new_email_address_verification_code",
     kind: "email",
     field: "newEmail",
     value: "ada@lovelace.example",
@@ -37,8 +38,9 @@ describe.each([
     }
   },
   {
-    route: "update-phone",
-    set: "set-new-phone-number",
+    route: "phone_number_update",
+    set: "set_phone_number_update_new_phone_number",
+    verify: "verify_phone_number_update_new_phone_number_verification_code",
     kind: "phoneNumber",
     field: "newPhoneNumber",
     value: "+15550100100",
@@ -63,10 +65,8 @@ describe.each([
       }
     })
     const { token, user } = await signInWithCode(server)
-    const call = (path: string, body?: Record<string, unknown>) =>
-      server.auth.handler(
-        request("POST", `/api/auth/user/${spec.route}/${path}`, { token, body })
-      )
+    const call = (name: string, values?: Record<string, unknown>) =>
+      server.auth.handler(action(name, values, { token }))
     const lastCode = () =>
       required(
         spec.kind === "email" ? server.sentCodes.at(-1) : texts.at(-1),
@@ -74,9 +74,9 @@ describe.each([
       ).code
     const stored = () =>
       server.db.users().find((row) => row.id === user.id)?.[spec.kind]
-    await startVerifiedAction(server, token, `/user/${spec.route}/start`)
+    await startVerifiedAction(server, token, `start_${spec.route}`)
     expect((await call(spec.set, { [spec.field]: spec.value })).status).toBe(
-      204
+      200
     )
 
     return { server, token, call, lastCode, stored }
@@ -109,14 +109,14 @@ describe.each([
     const before = stored()
     failOnce(server.db, [step])
 
-    expect((await call("verify", { code: lastCode() })).status).toBe(500)
-    expect((await call("cancel")).status).toBe(204)
+    expect((await call(spec.verify, { code: lastCode() })).status).toBe(500)
+    expect((await call(`cancel_${spec.route}`)).status).toBe(200)
     expect(stored()).toBe(before)
-    await startVerifiedAction(server, token, `/user/${spec.route}/start`)
+    await startVerifiedAction(server, token, `start_${spec.route}`)
     expect((await call(spec.set, { [spec.field]: spec.value })).status).toBe(
-      204
+      200
     )
-    expect((await call("verify", { code: lastCode() })).status).toBe(200)
+    expect((await call(spec.verify, { code: lastCode() })).status).toBe(200)
     expect(stored()).toBe(spec.value)
   })
 })

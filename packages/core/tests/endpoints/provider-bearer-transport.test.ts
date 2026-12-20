@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode } from "../helpers/flows"
-import { request } from "../helpers/request"
+import { action, errorCodeOf } from "../helpers/request"
 
 const OAUTH_OPTIONS = {
   baseURL: "https://app.example.com",
@@ -17,16 +17,15 @@ describe("provider flows under bearer transport", () => {
     const { auth } = await createTestServer(OAUTH_OPTIONS)
 
     const response = await auth.handler(
-      request("POST", "/api/auth/sign-in/provider/github", {
-        headers: bearer,
-        body: {}
-      })
+      action(
+        "start_provider_signin",
+        { provider: "github" },
+        { headers: bearer }
+      )
     )
 
     expect(response.status).toBe(400)
-    expect(((await response.json()) as { code: string }).code).toBe(
-      "invalidField"
-    )
+    expect(await errorCodeOf(response)).toBe("invalid_field")
   })
 
   it("refuses provider connect, which needs the state cookie", async () => {
@@ -34,17 +33,15 @@ describe("provider flows under bearer transport", () => {
     const { token } = await signInWithCode(server)
 
     const response = await server.auth.handler(
-      request("POST", "/api/auth/identities/connect/github", {
-        token,
-        headers: bearer,
-        body: {}
-      })
+      action(
+        "start_provider_connection_provider_signin",
+        { provider: "github" },
+        { token, headers: bearer }
+      )
     )
 
     expect(response.status).toBe(400)
-    expect(((await response.json()) as { code: string }).code).toBe(
-      "invalidField"
-    )
+    expect(await errorCodeOf(response)).toBe("invalid_field")
   })
 
   it("refuses an in-process start that asks for bearer transport", async () => {
@@ -55,6 +52,6 @@ describe("provider flows under bearer transport", () => {
         provider: "github",
         headers: new Headers(bearer)
       })
-    ).rejects.toMatchObject({ code: "invalidField" })
+    ).rejects.toMatchObject({ errorCode: "invalid_field" })
   })
 })

@@ -6,10 +6,11 @@ import { beforeWrite } from "../helpers/before-write"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
 import {
+  action,
   readRefreshCookie,
   readSetCookies,
   refreshCookieFor,
-  request
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 
@@ -23,11 +24,10 @@ const NEW_PASSWORD = "another horse battery"
 
 const post = (
   server: TestServer,
-  path: string,
-  body: unknown = {},
-  options: Parameters<typeof request>[2] = {}
-) =>
-  server.auth.handler(request("POST", `/api/auth${path}`, { ...options, body }))
+  name: string,
+  values: object = {},
+  options: Parameters<typeof action>[2] = {}
+) => server.auth.handler(action(name, values, options))
 
 const lastCode = (server: TestServer) =>
   required(server.sentCodes.at(-1), "sent code").code
@@ -52,8 +52,8 @@ async function signUp(
   let cookies: Record<string, string> = {}
   let guest: AuthUser | undefined
   if (options.guest) {
-    const response = await post(server, "/sign-in/guest")
-    guest = ((await response.json()) as { user: AuthUser }).user
+    const response = await post(server, "sign_in_as_guest")
+    guest = (await valuesOf<{ user: AuthUser }>(response)).user
     cookies = refreshCookieFor(
       required(readRefreshCookie(response), "guest cookie").value,
       guest.id
@@ -69,10 +69,15 @@ async function setPassword(
   cookies: Record<string, string>,
   password = PASSWORD
 ) {
-  await post(server, "/sign-in/send-code", { email: EMAIL })
-  await post(server, "/sign-in/code", { code: lastCode(server) }, { cookies })
+  await post(server, "start_email_code_signin", { email: EMAIL })
+  await post(
+    server,
+    "verify_email_code_signin_email_code",
+    { code: lastCode(server) },
+    { cookies }
+  )
 
-  return post(server, "/sign-in/set-password", { password }, { cookies })
+  return post(server, "set_signup_password", { password }, { cookies })
 }
 
 async function signUpFailing(
@@ -148,14 +153,14 @@ describe.each(OPTIONS)("overlapping guest sign-ups (%o)", (options) => {
       password: { verifyPasswordStrength: () => true },
       ...(options.generateId ? { generateId: () => crypto.randomUUID() } : {})
     })
-    const response = await post(server, "/sign-in/guest")
-    const guest = ((await response.json()) as { user: AuthUser }).user
+    const response = await post(server, "sign_in_as_guest")
+    const guest = (await valuesOf<{ user: AuthUser }>(response)).user
     const cookies = refreshCookieFor(
       required(readRefreshCookie(response), "guest cookie").value,
       guest.id
     )
     const started = async () => {
-      const sent = await post(server, "/sign-in/send-code", {
+      const sent = await post(server, "start_email_code_signin", {
         email: EMAIL
       })
       const [name, { value }] = required(
@@ -167,7 +172,7 @@ describe.each(OPTIONS)("overlapping guest sign-ups (%o)", (options) => {
       const flow = { ...cookies, [name]: value }
       await post(
         server,
-        "/sign-in/code",
+        "verify_email_code_signin_email_code",
         { code: lastCode(server) },
         { cookies: flow }
       )
@@ -192,7 +197,7 @@ describe.each(OPTIONS)("overlapping guest sign-ups (%o)", (options) => {
       if (!held) stop()
       other = post(
         server,
-        "/sign-in/set-password",
+        "set_signup_password",
         { password: second },
         { cookies: late }
       )
@@ -206,7 +211,7 @@ describe.each(OPTIONS)("overlapping guest sign-ups (%o)", (options) => {
     const responses = [
       await post(
         server,
-        "/sign-in/set-password",
+        "set_signup_password",
         { password: first },
         { cookies: early }
       )
@@ -218,7 +223,7 @@ describe.each(OPTIONS)("overlapping guest sign-ups (%o)", (options) => {
   }
   const signsIn = async (server: TestServer, password: string) =>
     (
-      await post(server, "/sign-in/password", {
+      await post(server, "sign_in", {
         email: EMAIL,
         password
       })

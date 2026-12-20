@@ -33,14 +33,15 @@ async function connect() {
     sms: { sendCode: ({ code }) => void texts.push(code) }
   })
   let held:
-    | { route: string; reached: () => void; released: Promise<void> }
+    | { action: string; reached: () => void; released: Promise<void> }
     | undefined
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    const request = new Request(input as string, init)
-    const route = `${request.method} ${new URL(request.url).pathname}`
-    const response = await server.auth.handler(request)
+    const { action } = JSON.parse(String(init?.body)) as { action: string }
+    const response = await server.auth.handler(
+      new Request(input as string, init)
+    )
     const gate = held
-    if (gate && route.startsWith(gate.route)) {
+    if (gate && action === gate.action) {
       held = undefined
       gate.reached()
       await gate.released
@@ -73,14 +74,14 @@ async function connect() {
     await ada.sendIdentityCode()
     await ada.verifyIdentity({ code: emailCode() })
   }
-  const hold = (route: string) => {
+  const hold = (action: string) => {
     let reached = () => {}
     let release = () => {}
     const arrived = new Promise<void>((resolve) => {
       reached = resolve
     })
     held = {
-      route: `${route.split(" ")[0]} /api/auth${route.split(" ")[1]}`,
+      action,
       reached,
       released: new Promise<void>((resolve) => {
         release = resolve
@@ -168,13 +169,13 @@ const cases: Array<[string, keyof typeof kinds, string, Step, Step?]> = [
   [
     "cancelPasswordUpdate",
     "password update",
-    "POST /user/update-password/cancel",
+    "cancel_password_update",
     ({ client }) => client.cancelPasswordUpdate()
   ],
   [
     "setPasswordUpdateNewPassword",
     "password update",
-    "POST /user/update-password/set-new-password",
+    "set_password_update_new_password",
     ({ client }) =>
       client.setPasswordUpdateNewPassword({
         newPassword: "staple battery horse"
@@ -183,84 +184,84 @@ const cases: Array<[string, keyof typeof kinds, string, Step, Step?]> = [
   [
     "cancelEmailUpdate",
     "email update",
-    "POST /user/update-email/cancel",
+    "cancel_email_address_update",
     ({ client }) => client.cancelEmailUpdate()
   ],
   [
     "verifyEmailUpdate",
     "email update",
-    "POST /user/update-email/verify",
+    "verify_email_address_update_new_email_address_verification_code",
     ({ client, emailCode }) => client.verifyEmailUpdate({ code: emailCode() }),
     ({ client }) => client.setNewEmail({ newEmail: "new@example.com" })
   ],
   [
     "cancelPhoneUpdate",
     "phone update",
-    "POST /user/update-phone/cancel",
+    "cancel_phone_number_update",
     ({ client }) => client.cancelPhoneUpdate()
   ],
   [
     "verifyPhoneUpdate",
     "phone update",
-    "POST /user/update-phone/verify",
+    "verify_phone_number_update_new_phone_number_verification_code",
     ({ client, textCode }) => client.verifyPhoneUpdate({ code: textCode() }),
     ({ client }) => client.setNewPhoneNumber({ newPhoneNumber: "+15550100100" })
   ],
   [
     "cancelUserDeletion",
     "user deletion",
-    "POST /user/delete/cancel",
+    "cancel_account_deletion",
     ({ client }) => client.cancelUserDeletion()
   ],
   [
     "cancelSessionRevocation",
     "session revocation",
-    "POST /sessions/revoke/cancel",
+    "cancel_session_revocation",
     ({ client }) => client.cancelSessionRevocation()
   ],
   [
     "revokeSession",
     "session revocation",
-    "DELETE /sessions/",
+    "confirm_session_revocation",
     async (context) =>
       context.client.revokeSession({ id: await otherSession(context) })
   ],
   [
     "cancelPasskeyRegistration",
     "passkey registration",
-    "POST /user/passkeys/register/cancel",
+    "cancel_passkey_registration",
     ({ client }) => client.cancelPasskeyRegistration()
   ],
   [
     "setPasskeyName",
     "passkey registration",
-    "POST /user/passkeys/register/set-passkey-name",
+    "set_passkey_registration_passkey_name",
     ({ client }) => client.setPasskeyName({ passkeyName: "Laptop" }),
     ({ client }) => client.setPasskeyWebauthnCredential({ userName: EMAIL })
   ],
   [
     "cancelPasskeyDeletion",
     "passkey deletion",
-    "POST /user/passkeys/delete/cancel",
+    "cancel_passkey_deletion",
     ({ client }) => client.cancelPasskeyDeletion()
   ],
   [
     "deletePasskey",
     "passkey deletion",
-    "DELETE /user/passkeys/",
+    "confirm_passkey_deletion",
     async (context) =>
       context.client.deletePasskey({ id: await firstPasskey(context) })
   ],
   [
     "cancelSignIn",
     "sign-in",
-    "POST /sign-in/cancel",
+    "cancel_email_code_signin",
     ({ client }) => client.cancelSignIn()
   ],
   [
     "cancelPasswordReset",
     "password reset",
-    "POST /reset-password/cancel",
+    "cancel_password_reset",
     ({ client }) => client.cancelPasswordReset()
   ]
 ]
@@ -271,7 +272,7 @@ describe.each([
 ])("a newer flow started %s", (_, late) => {
   it.each(cases)(
     "survives %s ending the %s before it",
-    async (_, kind, route, end, prepare) => {
+    async (_, kind, action, end, prepare) => {
       const context = await connect()
       if (kind === "passkey deletion") {
         await registerPasskey(context)
@@ -280,7 +281,7 @@ describe.each([
       await kinds[kind].start(context)
       await prepare?.(context)
       const { arrived, release } = late
-        ? context.hold(route)
+        ? context.hold(action)
         : { arrived: Promise.resolve(), release: () => {} }
 
       const ended = end(context)

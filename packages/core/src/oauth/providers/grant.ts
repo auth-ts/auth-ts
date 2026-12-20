@@ -41,10 +41,10 @@ export async function readRefreshResponse(
 ) {
   const token = (await response.json().catch(() => ({}))) as TokenResponse
   if (token.error === deadGrant) {
-    throw new AuthApiError("providerReconnectRequired")
+    throw new AuthApiError("provider_reconnect_required")
   }
   if (!response.ok || !token.access_token) {
-    throw new AuthApiError("providerUnavailable")
+    throw new AuthApiError("provider_unavailable")
   }
 
   return readTokens(token)

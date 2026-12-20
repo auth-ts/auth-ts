@@ -45,7 +45,7 @@ export async function resolveOAuthUser(
       table: "identities",
       where: { id: { eq: existing.id }, userId: { eq: existing.userId } }
     })
-    if (!dropped) throw new AuthApiError("providerConflict")
+    if (!dropped) throw new AuthApiError("provider_conflict")
   }
 
   if (!identity.email) {
@@ -53,7 +53,7 @@ export async function resolveOAuthUser(
       "oauth identity had no verified email and no existing identity",
       { provider }
     )
-    throw new AuthApiError("providerEmailUnverified")
+    throw new AuthApiError("provider_email_unverified")
   }
 
   const input = {
@@ -92,7 +92,7 @@ export async function resolveOAuthUser(
         } catch (error) {
           const found = await selectOne(internals, "identities", where)
           if (found && found.userId !== row.id) {
-            throw new AuthApiError("providerConflict")
+            throw new AuthApiError("provider_conflict")
           }
           throw error
         }

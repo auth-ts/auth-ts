@@ -83,11 +83,11 @@ describe("normalizeUsername", () => {
       "   "
     ]) {
       expect(() => normalizeUsername(username), username).toThrow(
-        expect.objectContaining({ code: "invalidUsername" })
+        expect.objectContaining({ errorCode: "invalid_username" })
       )
     }
     expect(() => normalizeUsername(42)).toThrow(
-      expect.objectContaining({ code: "invalidField" })
+      expect.objectContaining({ errorCode: "invalid_field" })
     )
   })
 })

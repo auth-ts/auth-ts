@@ -4,11 +4,14 @@ import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInAgain, signInWithCode } from "../helpers/flows"
 import {
+  action,
+  errorCodeOf,
   readRefreshCookie,
   readSetCookies,
   refreshCookieFor,
   request,
-  STATE_COOKIE
+  STATE_COOKIE,
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 import { loseClaim, selectRows } from "../helpers/rows"
@@ -27,9 +30,6 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const codeOf = async (response: Response) =>
-  ((await response.json()) as { code: string }).code
-
 const errorOf = (response: Response) =>
   new URL(
     required(response.headers.get("location"), "location"),
@@ -42,7 +42,7 @@ const events = (server: TestServer, message: string) =>
 const checks = (server: TestServer) =>
   server.db.rows("verifications").filter((row) => row.verifyingActionId)
 
-const action = (server: TestServer, verifyingAction: string) =>
+const flowRow = (server: TestServer, verifyingAction: string) =>
   server.db
     .rows("verifications")
     .find(
@@ -84,18 +84,17 @@ async function signedInWithGitHub(server: TestServer, email?: string) {
 async function startCheck(
   server: TestServer,
   token: string,
-  startPath = "/user/delete/start",
+  start = "start_account_deletion",
   provider = "github"
 ) {
-  const started = await server.auth.handler(
-    request("POST", `/api/auth${startPath}`, { token })
-  )
+  const started = await server.auth.handler(action(start, {}, { token }))
   expect(started.status).toBe(200)
   const response = await server.auth.handler(
-    request("POST", `/api/auth/user/verify/provider/${provider}`, {
-      token,
-      body: { redirect: "/account?verified", errorRedirect: "/account" }
-    })
+    action(
+      "start_identity_verification_provider_signin",
+      { provider, redirect: "/account?verified", errorRedirect: "/account" },
+      { token }
+    )
   )
 
   return {
@@ -137,7 +136,7 @@ describe("starting an identity check with a provider", () => {
     const { response, stateCookie } = await startCheck(server, token)
 
     expect(response.status).toBe(200)
-    const { url } = (await response.json()) as { url: string }
+    const { url } = await valuesOf<{ url: string }>(response)
     expect(new URL(url).origin).toBe("https://github.com")
     expect(decodeState(stateCookie)).toMatchObject({
       intent: "verifyIdentity",
@@ -153,12 +152,12 @@ describe("starting an identity check with a provider", () => {
     const { response } = await startCheck(
       server,
       token,
-      "/user/delete/start",
+      "start_account_deletion",
       "google"
     )
 
     expect(response.status).toBe(404)
-    expect(await codeOf(response)).toBe("providerNotLinked")
+    expect(await errorCodeOf(response)).toBe("provider_not_linked")
     expect(readSetCookies(response).get(STATE_COOKIE)).toBeUndefined()
   })
 
@@ -167,11 +166,17 @@ describe("starting an identity check with a provider", () => {
     const { token } = await signedInWithGitHub(server)
 
     const response = await server.auth.handler(
-      request("POST", "/api/auth/user/verify/provider/github", { token })
+      action(
+        "start_identity_verification_provider_signin",
+        { provider: "github" },
+        { token }
+      )
     )
 
     expect(response.status).toBe(401)
-    expect(await codeOf(response)).toBe("invalidCode")
+    expect(await errorCodeOf(response)).toBe(
+      "invalid_identity_verification_session_token"
+    )
   })
 
   it("refuses bearer transport, which drops the state cookie", async () => {
@@ -179,14 +184,15 @@ describe("starting an identity check with a provider", () => {
     const { token } = await signedInWithGitHub(server)
 
     const response = await server.auth.handler(
-      request("POST", "/api/auth/user/verify/provider/github", {
-        token,
-        headers: { "x-auth-transport": "bearer" }
-      })
+      action(
+        "start_identity_verification_provider_signin",
+        { provider: "github" },
+        { token, headers: { "x-auth-transport": "bearer" } }
+      )
     )
 
     expect(response.status).toBe(400)
-    expect(await codeOf(response)).toBe("invalidField")
+    expect(await errorCodeOf(response)).toBe("invalid_field")
   })
 })
 
@@ -204,7 +210,7 @@ describe("finishing an identity check with a provider", () => {
     expect(readRefreshCookie(response)).toBeUndefined()
     expect(readSetCookies(response).get(STATE_COOKIE)?.value).toBe("")
     expect(server.db.sessions()).toHaveLength(sessions)
-    expect(action(server, "account_deletion")).toMatchObject({
+    expect(flowRow(server, "account_deletion")).toMatchObject({
       identityVerified: true
     })
     expect(checks(server)).toEqual([])
@@ -217,9 +223,9 @@ describe("finishing an identity check with a provider", () => {
     ).toMatchObject({ provider: "github" })
 
     const deleted = await server.auth.handler(
-      request("DELETE", "/api/auth/user", { token })
+      action("confirm_account_deletion", {}, { token })
     )
-    expect(deleted.status).toBe(204)
+    expect(deleted.status).toBe(200)
   })
 
   it("stores no tokens when it loses the claim", async () => {
@@ -260,7 +266,7 @@ describe("finishing an identity check with a provider", () => {
     expect(server.db.rows("identities")[0]?.accessToken).toBe(
       "refreshed-meanwhile"
     )
-    expect(action(server, "account_deletion")).toMatchObject({
+    expect(flowRow(server, "account_deletion")).toMatchObject({
       identityVerified: true
     })
   })
@@ -278,7 +284,7 @@ describe("finishing an identity check with a provider", () => {
     const response = await finish(server, refreshToken, stateCookie)
 
     expect(response.headers.get("location")).toBe("/account?verified")
-    expect(action(server, "account_deletion")).toMatchObject({
+    expect(flowRow(server, "account_deletion")).toMatchObject({
       identityVerified: true
     })
     expect(server.db.rows("identities")[0]?.accessToken).toBeNull()
@@ -298,8 +304,8 @@ describe("finishing an identity check with a provider", () => {
     const response = await finish(server, refreshToken, stateCookie, 6666)
 
     expect(response.status).toBe(302)
-    expect(errorOf(response)).toBe("providerAccountMismatch")
-    expect(action(server, "account_deletion")).toMatchObject({
+    expect(errorOf(response)).toBe("provider_account_mismatch")
+    expect(flowRow(server, "account_deletion")).toMatchObject({
       identityVerified: false
     })
     expect(checks(server)).toHaveLength(1)
@@ -308,9 +314,9 @@ describe("finishing an identity check with a provider", () => {
       events(server, "identityVerificationProviderVerificationFailed")
     ).toHaveLength(1)
     const deleted = await server.auth.handler(
-      request("DELETE", "/api/auth/user", { token })
+      action("confirm_account_deletion", {}, { token })
     )
-    expect(await codeOf(deleted)).toBe("verificationRequired")
+    expect(await errorCodeOf(deleted)).toBe("identity_not_verified")
   })
 
   it("verifies nothing for another user's linked account", async () => {
@@ -322,8 +328,8 @@ describe("finishing an identity check with a provider", () => {
 
     const response = await finish(server, refreshToken, stateCookie, 6666)
 
-    expect(errorOf(response)).toBe("providerAccountMismatch")
-    expect(action(server, "account_deletion")).toMatchObject({
+    expect(errorOf(response)).toBe("provider_account_mismatch")
+    expect(flowRow(server, "account_deletion")).toMatchObject({
       identityVerified: false
     })
   })
@@ -332,18 +338,18 @@ describe("finishing an identity check with a provider", () => {
     const server = await createTestServer(OAUTH_OPTIONS)
     const { token, refreshToken } = await signedInWithGitHub(server)
     const { stateCookie } = await startCheck(server, token)
-    await server.auth.handler(
-      request("POST", "/api/auth/sessions/revoke/start", { token })
-    )
+    await server.auth.handler(action("start_session_revocation", {}, { token }))
 
     await finish(server, refreshToken, stateCookie)
     const replayed = await finish(server, refreshToken, stateCookie)
 
-    expect(errorOf(replayed)).toBe("invalidCode")
-    expect(action(server, "account_deletion")).toMatchObject({
+    expect(errorOf(replayed)).toBe(
+      "invalid_identity_verification_session_token"
+    )
+    expect(flowRow(server, "account_deletion")).toMatchObject({
       identityVerified: true
     })
-    expect(action(server, "session_revocation")).toMatchObject({
+    expect(flowRow(server, "session_revocation")).toMatchObject({
       identityVerified: false
     })
   })
@@ -356,8 +362,8 @@ describe("finishing an identity check with a provider", () => {
 
     const response = await finish(server, other.refreshToken, stateCookie)
 
-    expect(errorOf(response)).toBe("sessionMismatch")
-    expect(action(server, "account_deletion")).toMatchObject({
+    expect(errorOf(response)).toBe("session_mismatch")
+    expect(flowRow(server, "account_deletion")).toMatchObject({
       identityVerified: false
     })
   })
@@ -376,11 +382,11 @@ describe("a stolen session", () => {
       9999
     )
 
-    expect(errorOf(response)).toBe("providerAccountMismatch")
+    expect(errorOf(response)).toBe("provider_account_mismatch")
     const deleted = await server.auth.handler(
-      request("DELETE", "/api/auth/user", { token: victim.token })
+      action("confirm_account_deletion", {}, { token: victim.token })
     )
-    expect(await codeOf(deleted)).toBe("verificationRequired")
+    expect(await errorCodeOf(deleted)).toBe("identity_not_verified")
     expect(await selectRows(server.db, "identities", {})).toHaveLength(1)
   })
 
@@ -392,8 +398,8 @@ describe("a stolen session", () => {
 
     const response = await finish(server, attacker.refreshToken, stateCookie)
 
-    expect(errorOf(response)).toBe("unauthenticated")
-    expect(action(server, "account_deletion")).toMatchObject({
+    expect(errorOf(response)).toBe("invalid_auth_session_token")
+    expect(flowRow(server, "account_deletion")).toMatchObject({
       identityVerified: false
     })
   })

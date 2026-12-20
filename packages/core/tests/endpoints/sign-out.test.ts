@@ -3,13 +3,14 @@ import { openBrowser } from "../helpers/browser"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInAgain, signInWithCode } from "../helpers/flows"
 import {
+  action,
+  errorCodeOf,
   mintToken,
   REFRESH_COOKIE,
   readRefreshCookie,
   readSetCookies,
   refreshCookie,
   refreshCookieFor,
-  request,
   sessionIdOf
 } from "../helpers/request"
 
@@ -19,6 +20,10 @@ afterEach(() => {
 })
 
 const TRANSPORTS = ["cookie", "bearer"] as const
+const SIGN_OUTS = {
+  local: "sign_out",
+  global: "sign_out_all_devices"
+} as const
 const SCOPES = ["local", "global"] as const
 
 async function twoDevices() {
@@ -32,15 +37,18 @@ async function twoDevices() {
 function signOutRequest(
   transport: (typeof TRANSPORTS)[number],
   device: { token: string; refreshToken: string; user: { id: string } },
-  body?: object
+  scope: (typeof SCOPES)[number] = "local"
 ) {
-  return request("POST", "/api/auth/sign-out", {
-    token: device.token,
-    ...(body ? { body } : {}),
-    ...(transport === "cookie"
-      ? { cookies: refreshCookieFor(device.refreshToken, device.user.id) }
-      : { headers: { "x-auth-transport": "bearer" } })
-  })
+  return action(
+    SIGN_OUTS[scope],
+    {},
+    {
+      token: device.token,
+      ...(transport === "cookie"
+        ? { cookies: refreshCookieFor(device.refreshToken, device.user.id) }
+        : { headers: { "x-auth-transport": "bearer" } })
+    }
+  )
 }
 
 describe("sign-out", () => {
@@ -50,10 +58,10 @@ describe("sign-out", () => {
         const { server, first, second } = await twoDevices()
 
         const response = await server.auth.handler(
-          signOutRequest(transport, first, { scope })
+          signOutRequest(transport, first, scope)
         )
 
-        expect(response.status).toBe(204)
+        expect(response.status).toBe(200)
         expect(server.db.sessions().map(({ id }) => id)).toEqual(
           scope === "local" ? [sessionIdOf(second.refreshToken)] : []
         )
@@ -70,13 +78,11 @@ describe("sign-out", () => {
         await server.auth.handler(signOutRequest(transport, first))
 
         const response = await server.auth.handler(
-          signOutRequest(transport, first, { scope })
+          signOutRequest(transport, first, scope)
         )
 
         expect(response.status).toBe(401)
-        expect(((await response.json()) as { code: string }).code).toBe(
-          "unauthenticated"
-        )
+        expect(await errorCodeOf(response)).toBe("invalid_auth_session_token")
         expect(server.db.sessions().map(({ id }) => id)).toEqual([
           sessionIdOf(second.refreshToken)
         ])
@@ -95,8 +101,8 @@ describe("sign-out", () => {
     await server.auth.signOut({ token: first.token })
 
     await expect(
-      server.auth.signOut({ token: first.token, scope: "global" })
-    ).rejects.toMatchObject({ code: "unauthenticated" })
+      server.auth.signOutAllDevices({ token: first.token })
+    ).rejects.toMatchObject({ errorCode: "invalid_auth_session_token" })
     expect(server.db.sessions().map(({ id }) => id)).toEqual([
       sessionIdOf(second.refreshToken)
     ])
@@ -114,7 +120,7 @@ describe("sign-out", () => {
     })
 
     const response = await server.auth.handler(
-      signOutRequest("cookie", first, { scope: "global" })
+      signOutRequest("cookie", first, "global")
     )
 
     expect(response.status).toBe(401)
@@ -128,18 +134,19 @@ describe("sign-out", () => {
     const elsewhere = await signInWithCode(server)
     const first = await signInWithCode(server)
     await server.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
     const replaced = await server.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: { code: server.sentCodes.at(-1)?.code },
-        cookies: {
-          ...refreshCookieFor(first.refreshToken, first.user.id),
-          [REFRESH_COOKIE]: first.refreshToken
+      action(
+        "verify_email_code_signin_email_code",
+        { code: server.sentCodes.at(-1)?.code },
+        {
+          cookies: {
+            ...refreshCookieFor(first.refreshToken, first.user.id),
+            [REFRESH_COOKIE]: first.refreshToken
+          }
         }
-      })
+      )
     )
     const live = readRefreshCookie(replaced)?.value ?? ""
     const cookies = {
@@ -154,11 +161,7 @@ describe("sign-out", () => {
     ).toEqual([sessionIdOf(elsewhere.refreshToken), sessionIdOf(live)].sort())
 
     const refused = await server.auth.handler(
-      request("POST", "/api/auth/sign-out", {
-        token: first.token,
-        body: { scope: "global" },
-        cookies
-      })
+      action("sign_out_all_devices", {}, { token: first.token, cookies })
     )
 
     expect(refused.status).toBe(401)
@@ -167,14 +170,14 @@ describe("sign-out", () => {
     expect(cleared.has(REFRESH_COOKIE)).toBe(false)
 
     const retried = await server.auth.handler(
-      request("POST", "/api/auth/sign-out", {
-        token: await mintToken(server.auth, live, first.user.id),
-        body: { scope: "global" },
-        cookies
-      })
+      action(
+        "sign_out_all_devices",
+        {},
+        { token: await mintToken(server.auth, live, first.user.id), cookies }
+      )
     )
 
-    expect(retried.status).toBe(204)
+    expect(retried.status).toBe(200)
     expect(server.db.sessions()).toEqual([])
   })
 

@@ -44,7 +44,8 @@ function SetPasswordPage() {
   const report = async (error: unknown) => {
     if (
       isAuthError(error) &&
-      (error.code === "invalidCode" || error.code === "conflict")
+      (error.errorCode === "invalid_signup_session_token" ||
+        error.errorCode === "conflict")
     ) {
       await leave({
         error: "signInExpired",
@@ -52,7 +53,10 @@ function SetPasswordPage() {
       })
       return
     }
-    if (isAuthError(error) && error.code === "emailNotVerified") {
+    if (
+      isAuthError(error) &&
+      error.errorCode === "email_address_not_verified"
+    ) {
       await navigate({ to: "/login/code" })
       return
     }
@@ -88,7 +92,12 @@ function SetPasswordPage() {
     try {
       await authClient.cancelSignIn()
     } catch (error) {
-      if (!(isAuthError(error) && error.code === "invalidCode")) {
+      if (
+        !(
+          isAuthError(error) &&
+          error.errorCode === "invalid_email_code_signin_session_token"
+        )
+      ) {
         await report(error)
         return
       }

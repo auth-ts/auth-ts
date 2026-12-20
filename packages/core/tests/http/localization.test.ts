@@ -1,16 +1,14 @@
 import { describe, expect, it } from "vitest"
-import {
-  builtInErrorMessages,
-  getErrorMessage
-} from "../../src/http/get-error-message"
+import { getErrorMessage } from "../../src/http/get-error-message"
 import { resolveLocale } from "../../src/http/resolve-locale"
+import { builtInErrorMessages } from "../../src/shared/error-messages"
 
 const localization = {
   defaultLocale: "en",
   messages: {
     de: {
-      invalidCode: "Dieser Code ist ungültig.",
-      rateLimited: "Bitte warte {retryAfter} Sekunden."
+      invalid_email_code_signin_session_token: "Dieser Code ist ungültig.",
+      rate_limited: "Bitte warte {retryAfter} Sekunden."
     }
   }
 }
@@ -23,41 +21,49 @@ describe("getErrorMessage", () => {
   })
 
   it("uses a configured override when the locale matches", () => {
-    expect(getErrorMessage("invalidCode", "de", localization)).toBe(
-      "Dieser Code ist ungültig."
-    )
+    expect(
+      getErrorMessage(
+        "invalid_email_code_signin_session_token",
+        "de",
+        localization
+      )
+    ).toBe("Dieser Code ist ungültig.")
   })
 
   it("falls through per key, so a partial overlay never yields a blank", () => {
-    expect(getErrorMessage("notFound", "de", localization)).toBe(
-      builtInErrorMessages.notFound
+    expect(getErrorMessage("not_found", "de", localization)).toBe(
+      builtInErrorMessages.not_found
     )
   })
 
   it("falls back to the built-in message for an unknown locale", () => {
-    expect(getErrorMessage("invalidCode", "fr", localization)).toBe(
-      builtInErrorMessages.invalidCode
-    )
+    expect(
+      getErrorMessage(
+        "invalid_email_code_signin_session_token",
+        "fr",
+        localization
+      )
+    ).toBe(builtInErrorMessages.invalid_email_code_signin_session_token)
   })
 
   it("interpolates retryAfter in both built-in and overridden messages", () => {
     expect(
-      getErrorMessage("rateLimited", "en", localization, { retryAfter: 42 })
+      getErrorMessage("rate_limited", "en", localization, { retryAfter: 42 })
     ).toContain("42")
     expect(
-      getErrorMessage("rateLimited", "de", localization, { retryAfter: 42 })
+      getErrorMessage("rate_limited", "de", localization, { retryAfter: 42 })
     ).toBe("Bitte warte 42 Sekunden.")
   })
 
   it("interpolates every retryAfter placeholder, not only the first", () => {
     const twice = {
       messages: {
-        en: { rateLimited: "Wait {retryAfter}s ({retryAfter} seconds)." }
+        en: { rate_limited: "Wait {retryAfter}s ({retryAfter} seconds)." }
       }
     }
 
     expect(
-      getErrorMessage("rateLimited", "en", twice, { retryAfter: 42 })
+      getErrorMessage("rate_limited", "en", twice, { retryAfter: 42 })
     ).toBe("Wait 42s (42 seconds).")
   })
 

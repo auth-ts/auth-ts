@@ -19,7 +19,7 @@ describe("a response that reaches the browser late", () => {
     async (_, options, auth) => {
       const browser = await openBrowser(options, auth)
       const ada = await browser.signIn("ada@example.com")
-      const refresh = browser.hold("/token")
+      const refresh = browser.hold("get_access_token")
       const stale = browser.tab().getToken()
       await refresh.answered()
 
@@ -47,7 +47,7 @@ describe("a response that reaches the browser late", () => {
       const browser = await openBrowser(options, auth)
       const ada = await browser.signIn("ada@example.com")
       await browser.server.db.delete({ table: "sessions", where: {} })
-      const refresh = browser.hold("/token")
+      const refresh = browser.hold("get_access_token")
       const stale = browser.tab().getToken()
       await refresh.answered()
 
@@ -72,7 +72,7 @@ describe("a response that reaches the browser late", () => {
       const browser = await openBrowser(options, auth)
       await browser.signIn("ada@example.com")
       await browser.server.db.delete({ table: "sessions", where: {} })
-      const refresh = browser.hold("/token")
+      const refresh = browser.hold("get_access_token")
       const stale = browser.tab().getToken()
       await refresh.answered()
 
@@ -92,7 +92,7 @@ describe("a response that reaches the browser late", () => {
     async (_, options, auth) => {
       const browser = await openBrowser(options, auth)
       const ada = await browser.signIn("ada@example.com")
-      const refresh = browser.hold("/token")
+      const refresh = browser.hold("get_access_token")
       const stale = browser.tab().getToken()
       await refresh.answered()
 
@@ -121,7 +121,7 @@ describe("a response that reaches the browser late", () => {
       await browser.signIn("ada@example.com")
       const page = browser.tab()
       await page.getToken()
-      const refresh = browser.hold("/token")
+      const refresh = browser.hold("get_access_token")
       const stale = browser.tab().getToken()
       await refresh.answered()
 
@@ -151,7 +151,7 @@ describe("a response that reaches the browser late", () => {
       await browser.signIn("ada@example.com")
       const page = browser.tab()
       await page.getToken()
-      const late = browser.hold("/sign-out")
+      const late = browser.hold("sign_out")
       const leaving = page.signOut()
       await late.answered()
 
@@ -177,7 +177,7 @@ describe("a response that reaches the browser late", () => {
       const grace = await browser.signIn("grace@example.com")
       const page = browser.tab()
       await page.getToken()
-      const refresh = browser.hold("/token")
+      const refresh = browser.hold("get_access_token")
       const stale = browser.tab().getToken()
       await refresh.answered()
 
@@ -200,7 +200,7 @@ describe("a response that reaches the browser late", () => {
       const grace = await browser.signIn("grace@example.com")
       const page = browser.tab()
       await page.getToken()
-      const refresh = browser.hold("/token")
+      const refresh = browser.hold("get_access_token")
       const stale = browser.tab().getToken()
       await refresh.answered()
 
@@ -224,7 +224,7 @@ describe("a response that reaches the browser late", () => {
       const grace = await browser.signIn("grace@example.com")
       const page = browser.tab()
       await page.getToken()
-      const refresh = browser.hold("/token")
+      const refresh = browser.hold("get_access_token")
       const stale = browser.tab().getToken()
       await refresh.answered()
 
@@ -248,7 +248,7 @@ describe("a response that reaches the browser late", () => {
       await browser.signIn("grace@example.com")
       const page = browser.tab()
       await page.getToken()
-      const late = browser.hold("/users/switch")
+      const late = browser.hold("switch_user")
       const switching = page.switchUser({ userId: ada.user.id })
       await late.answered()
 
@@ -275,7 +275,7 @@ describe("a response that reaches the browser late", () => {
       await browser.signIn("grace@example.com")
       const page = browser.tab()
       await page.getToken()
-      const late = browser.hold("/users/switch")
+      const late = browser.hold("switch_user")
       const switching = page.switchUser({ userId: ada.user.id })
       await late.answered()
 
@@ -300,7 +300,7 @@ describe("a response that reaches the browser late", () => {
       await browser.signIn("grace@example.com")
       const page = browser.tab()
       await page.getToken()
-      const late = browser.hold("/sign-in/code")
+      const late = browser.hold("verify_email_code_signin_email_code")
       const signingIn = browser.signIn("carol@example.com", page)
       await late.answered()
 
@@ -327,7 +327,7 @@ describe("a response that reaches the browser late", () => {
       await browser.signIn("grace@example.com")
       const page = browser.tab()
       await page.getToken()
-      const late = browser.hold("/users/switch")
+      const late = browser.hold("switch_user")
       const switching = page.switchUser({ userId: ada.user.id })
       await late.answered()
 
@@ -353,7 +353,7 @@ describe("a response that reaches the browser late", () => {
       await browser.signIn("carol@example.com")
       const page = browser.tab()
       await page.getToken()
-      const late = browser.hold("/users/switch")
+      const late = browser.hold("switch_user")
       const first = page.switchUser({ userId: ada.user.id })
       await late.answered()
 

@@ -8,7 +8,7 @@ describe("a malformed id", () => {
     const planted = `__Host-auth-ts.refresh.${crypto.randomUUID()}.not-an-id`
 
     const response = await auth.handler(
-      new Request("https://example.test/api/auth/token", {
+      new Request("https://example.test/api/auth/action", {
         method: "POST",
         headers: {
           origin: "https://example.test",
@@ -16,12 +16,12 @@ describe("a malformed id", () => {
           "content-type": "application/json",
           cookie: `${planted}=not-an-id.AAAA`
         },
-        body: "{}"
+        body: JSON.stringify({ action: "get_access_token", values: {} })
       })
     )
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toBeNull()
+    expect(await response.json()).toMatchObject({ values: null })
     expect(
       response.headers
         .getSetCookie()
@@ -32,21 +32,24 @@ describe("a malformed id", () => {
   it("names no passkey sign-in attempt", async () => {
     const { visit } = await openBrowser()
 
-    const response = await visit("/api/auth/sign-in/passkey", {
+    const response = await visit("/api/auth/action", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        passkeySigninAttemptId: "not-an-id",
-        webauthnCredentialId: "AAAA",
-        webauthnAuthenticatorData: "AAAA",
-        webauthnClientDataJSON: "AAAA",
-        webauthnSignature: "AAAA"
+        action: "verify_passkey_signin_webauthn_signature",
+        values: {
+          passkeySigninAttemptId: "not-an-id",
+          webauthnCredentialId: "AAAA",
+          webauthnAuthenticatorData: "AAAA",
+          webauthnClientDataJSON: "AAAA",
+          webauthnSignature: "AAAA"
+        }
       })
     })
 
     expect(response.status).toBe(404)
     expect(await response.json()).toMatchObject({
-      code: "passkeySigninAttemptNotFound"
+      errorCode: "passkey_signin_attempt_not_found"
     })
   })
 })

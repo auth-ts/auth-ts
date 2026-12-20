@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from "vitest"
 import { AuthConfigError } from "../../src/http/auth-config-error"
 import { createTestServer } from "../helpers/create-test-server"
 import {
+  action,
   REFRESH_COOKIE,
   readRefreshCookie,
   refreshCookieFor,
-  request
+  request,
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 
@@ -13,18 +15,14 @@ type TestContext = Awaited<ReturnType<typeof createTestServer>>
 
 async function signIn(context: TestContext) {
   await context.auth.handler(
-    request("POST", "/api/auth/sign-in/send-code", {
-      body: { email: "ada@example.com" }
-    })
+    action("start_email_code_signin", { email: "ada@example.com" })
   )
   const response = await context.auth.handler(
-    request("POST", "/api/auth/sign-in/code", {
-      body: {
-        code: required(context.sentCodes.at(-1), "code").code
-      }
+    action("verify_email_code_signin_email_code", {
+      code: required(context.sentCodes.at(-1), "code").code
     })
   )
-  const { token } = (await response.json()) as { token: string }
+  const { token } = await valuesOf<{ token: string }>(response)
 
   return {
     refreshToken: required(readRefreshCookie(response), "refresh").value,
@@ -134,7 +132,7 @@ describe("getToken as a function", () => {
     const context = await createTestServer()
 
     await expect(context.auth.signInAsGuest({})).rejects.toMatchObject({
-      code: "notFound",
+      errorCode: "not_found",
       status: 404
     })
   })
@@ -152,9 +150,6 @@ describe("getToken as a function", () => {
   })
 
   it("throws real Errors: instanceof, name, and a human message", async () => {
-    const wireBodyIsAnError: Error = {} as import("../../src").AuthErrorBody
-    void wireBodyIsAnError
-
     const context = await createTestServer()
 
     const thrown = await context.auth
@@ -165,7 +160,7 @@ describe("getToken as a function", () => {
     expect(thrown).toBeInstanceOf(Error)
     expect(thrown).toMatchObject({
       name: "AuthApiError",
-      code: "unauthenticated",
+      errorCode: "invalid_auth_session_token",
       status: 401,
       message: "You are not signed in."
     })
@@ -208,7 +203,7 @@ describe("getToken as a function", () => {
       () => context.auth.revokeSession({ headers, id: "any" })
     ]) {
       await expect(call()).rejects.toMatchObject({
-        code: "unauthenticated",
+        errorCode: "invalid_auth_session_token",
         status: 401
       })
     }
@@ -244,12 +239,16 @@ describe("getToken as a function", () => {
       const cookies = refreshCookieFor(refreshToken)
 
       const response = await context.auth.handler(
-        request("POST", "/api/auth/token", {
-          cookies: { ...cookies, [REFRESH_COOKIE]: refreshToken }
-        })
+        action(
+          "get_access_token",
+          {},
+          {
+            cookies: { ...cookies, [REFRESH_COOKIE]: refreshToken }
+          }
+        )
       )
 
-      expect(await response.json()).not.toBeNull()
+      expect(await valuesOf(response)).not.toBeNull()
       expect(response.headers.getSetCookie()).toEqual([
         `${Object.keys(cookies)[0]}=${encodeURIComponent(refreshToken)}; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=34560000`
       ])
@@ -269,7 +268,7 @@ describe("a token whose session is gone", () => {
     })
 
     await expect(context.auth.deleteUser({ token })).rejects.toMatchObject({
-      code: "unauthenticated",
+      errorCode: "invalid_auth_session_token",
       status: 401
     })
   })
@@ -311,7 +310,7 @@ describe("verifySession", () => {
     const context = await createTestServer()
     const { token } = await signIn(context)
 
-    await context.auth.signOut({ token, scope: "global" })
+    await context.auth.signOutAllDevices({ token })
 
     expect(await context.auth.verifySession({ token })).toBeNull()
     expect(await context.auth.verifyToken(token)).not.toBeNull()
@@ -434,7 +433,7 @@ describe("callables and handlers agree", () => {
     await expect(
       context.auth.updateUser({ headers: new Headers(), name: "Ada" })
     ).rejects.toMatchObject({
-      code: "unauthenticated",
+      errorCode: "invalid_auth_session_token",
       status: 401
     })
   })
@@ -449,11 +448,15 @@ describe("calling with a token instead of a request", () => {
     const context = await createTestServer()
     const { refreshToken } = await signIn(context)
     const minted = await context.auth.handler(
-      request("POST", "/api/auth/token", {
-        cookies: refreshCookieFor(refreshToken)
-      })
+      action(
+        "get_access_token",
+        {},
+        {
+          cookies: refreshCookieFor(refreshToken)
+        }
+      )
     )
-    const { token } = (await minted.json()) as { token: string }
+    const { token } = await valuesOf<{ token: string }>(minted)
 
     const updated = await context.auth.updateUser({ token, name: "Ada" })
 
@@ -488,7 +491,7 @@ describe("calling with a token instead of a request", () => {
         code: lastCode(),
         identityVerificationSessionToken
       })
-    ).toEqual({ verifyingAction: "email_update" })
+    ).toEqual({ verifyingAction: "email_address_update" })
 
     const { emailUpdateSessionToken } = update
     await auth.setNewEmail({
@@ -504,7 +507,7 @@ describe("calling with a token instead of a request", () => {
     expect(changed.email).toBe("ada@lovelace.example")
 
     await expect(auth.deleteUser({ token })).rejects.toMatchObject({
-      code: "invalidCode"
+      errorCode: "invalid_account_deletion_session_token"
     })
     const deletion = await auth.startUserDeletion({ token, headers })
     await auth.sendIdentityCode({ token, ...identityOf(deletion) })

@@ -58,7 +58,7 @@ describe("native guest sign-in with a stored session", () => {
     const restarted = start()
 
     await expect(restarted.signInAsGuest()).rejects.toMatchObject({
-      code: "guestRequiresSignOut"
+      errorCode: "guest_requires_sign_out"
     })
     expect(context.db.users()).toHaveLength(1)
     expect(

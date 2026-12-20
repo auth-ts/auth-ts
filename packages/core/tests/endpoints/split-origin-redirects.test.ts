@@ -105,7 +105,7 @@ describe.each(DEPLOYMENTS)("a provider flow %s", (label, options, auth) => {
     const location = new URL(response.headers.get("location") ?? "", auth)
 
     expect(`${location.origin}${location.pathname}`).toBe(`${APP_ORIGIN}/`)
-    expect(location.searchParams.get("error")).toBe("providerDenied")
+    expect(location.searchParams.get("error")).toBe("provider_denied")
   })
 
   it("sends a failed flow to the app's error page", async () => {
@@ -134,7 +134,7 @@ describe.each(DEPLOYMENTS)("a provider flow %s", (label, options, auth) => {
     expect(`${location.origin}${location.pathname}`).toBe(
       `${APP_ORIGIN}/sign-in`
     )
-    expect(location.searchParams.get("error")).toBe("providerDenied")
+    expect(location.searchParams.get("error")).toBe("provider_denied")
   })
 
   it("connects and returns to the app's page", async () => {

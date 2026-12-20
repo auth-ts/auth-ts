@@ -15,7 +15,7 @@ export interface GetProviderTokenInput {
   id: string
 }
 
-/** `GET /identities/:id/token`, reviving `expiresAt`. */
+/** `get_provider_access_token`, reviving `expiresAt`. */
 export async function getProviderToken(
   internals: AuthClientInternals,
   input: GetProviderTokenInput
@@ -23,8 +23,8 @@ export async function getProviderToken(
   const result = await internals.fetchJson<
     Omit<ProviderTokenResult, "expiresAt"> & { expiresAt: string | null }
   >({
-    method: "GET",
-    path: `/identities/${encodeURIComponent(input.id)}/token`,
+    action: "get_provider_access_token",
+    values: { id: input.id },
     authenticated: true
   })
 
@@ -34,7 +34,7 @@ export async function getProviderToken(
   }
 }
 
-/** `GET /users`: accounts signed in here. */
+/** `get_users`: accounts signed in here. */
 export async function listUsers(
   internals: AuthClientInternals
 ): Promise<AuthUser[]> {
@@ -42,13 +42,12 @@ export async function listUsers(
   if (!sessionStore)
     return (
       await internals.fetchJson<AuthUser[]>({
-        method: "GET",
-        path: "/users",
+        action: "get_users",
         authenticated: true
       })
     ).map(reviveUser)
   if (!(await sessionStore.read()).multiUser)
-    throw new AuthError("notFound", 404, "Multiple accounts are not enabled.")
+    throw new AuthError("not_found", 404, "Multiple accounts are not enabled.")
   const accounts = Object.entries((await sessionStore.read()).accounts)
   const batches: string[][] = []
   for (const [, token] of accounts) {
@@ -65,8 +64,7 @@ export async function listUsers(
     Promise.allSettled(
       batches.map((batch) =>
         internals.fetchJson<AuthUser[]>({
-          method: "GET",
-          path: "/users",
+          action: "get_users",
           bearer,
           headers: { [SESSIONS_HEADER]: batch.join(",") }
         })
@@ -80,7 +78,7 @@ export async function listUsers(
       (batch) =>
         batch.status === "rejected" &&
         batch.reason instanceof AuthError &&
-        batch.reason.code === "unauthenticated"
+        batch.reason.errorCode === "invalid_auth_session_token"
     )
   ) {
     if (internals.tokenStore.get()?.token === sent) internals.tokenStore.clear()
@@ -109,7 +107,7 @@ export interface SwitchUserInput {
   userId: string
 }
 
-/** `POST /users/switch`; stores the token it returns. */
+/** `switch_user`; stores the token it returns. */
 export async function switchUser(
   internals: AuthClientInternals,
   input: SwitchUserInput
@@ -121,14 +119,18 @@ export async function switchUser(
       ? stored.accounts[input.userId]
       : undefined
     if (!stored.multiUser || !credential)
-      throw new AuthError("notFound", 404, "No such signed-in account.")
+      throw new AuthError("not_found", 404, "No such signed-in account.")
     const result = await internals.exchangeSession(credential)
     if (!result || result.user.id !== input.userId) {
       await internals.sessionStore.remove(input.userId, credential)
-      throw new AuthError("notFound", 404, "No such signed-in account.")
+      throw new AuthError("not_found", 404, "No such signed-in account.")
     }
     if (result.multiUser === false)
-      throw new AuthError("notFound", 404, "Multiple accounts are not enabled.")
+      throw new AuthError(
+        "not_found",
+        404,
+        "Multiple accounts are not enabled."
+      )
     if (
       !(await internals.sessionStore.select(
         input.userId,
@@ -148,13 +150,12 @@ export async function switchUser(
     token: string
     user: AuthUser
   }>({
-    method: "POST",
-    path: "/users/switch",
-    body: input,
+    action: "switch_user",
+    values: input,
     authenticated: true
   })
   if (internals.tokenStore.generation() !== generation) {
-    // Its cookie landed anyway; ask /token
+    // Its cookie landed anyway; ask `get_access_token`
     internals.tokenStore.clear()
     throw new Error("The account switch was superseded.")
   }

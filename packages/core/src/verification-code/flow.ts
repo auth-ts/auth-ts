@@ -50,12 +50,29 @@ export const LOST_CLAIM = {
   schema: "AuthError"
 } as const
 
-/** The flows `/sign-in/send-code` starts. */
-export const SIGN_IN_ACTIONS = [
-  "signup",
-  "email_code_signin",
-  "phone_code_signin"
-] as const
+/** The flows a code sign-in takes, the action's own first. */
+export const signInActions = (action?: string) =>
+  action?.includes("phone")
+    ? (["phone_code_signin", "signup", "email_code_signin"] as const)
+    : (["email_code_signin", "signup", "phone_code_signin"] as const)
+
+/** A flow with a token of its own. */
+export type TokenFlow =
+  Exclude<VerifyingAction, "passkey_signin_attempt"> | "identity_verification"
+
+/** The error for a dead flow token. */
+export function invalidSessionToken(
+  flow: TokenFlow | (AuthVerification & { verifyingAction: TokenFlow })
+) {
+  const name =
+    typeof flow === "string"
+      ? flow
+      : flow.verifyingActionId
+        ? "identity_verification"
+        : flow.verifyingAction
+
+  return new AuthApiError(`invalid_${name}_session_token`)
+}
 
 const FLOW_TTL = "1h"
 
@@ -113,15 +130,18 @@ export async function createFlow(
 }
 
 /** The live flow a token names. */
-export async function validateFlowToken<Action extends VerifyingAction>(
+export async function validateFlowToken<Action extends TokenFlow>(
   internals: AuthInternals,
   token: unknown,
-  verifyingActions: readonly Action[],
+  verifyingActions: readonly [Action, ...Action[]],
   identityCheck = false
 ) {
+  const invalid = invalidSessionToken(
+    identityCheck ? "identity_verification" : verifyingActions[0]
+  )
   const credential =
     typeof token === "string" ? await parseSessionToken(token) : null
-  if (!credential) throw new AuthApiError("invalidCode")
+  if (!credential) throw invalid
 
   const flow = await selectOne(internals, "verifications", {
     id: { eq: credential.id }
@@ -133,7 +153,7 @@ export async function validateFlowToken<Action extends VerifyingAction>(
     !verifyingActions.includes(flow.verifyingAction as Action) ||
     (flow.verifyingActionId !== null) !== identityCheck
   ) {
-    throw new AuthApiError("invalidCode")
+    throw invalid
   }
 
   return flow as AuthVerification & { verifyingAction: Action }

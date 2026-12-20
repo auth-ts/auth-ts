@@ -1,6 +1,6 @@
 import { AuthApiError } from "../../http/auth-api-error"
 import { defineEndpoint } from "../../http/define-endpoint"
-import { readBody } from "../../http/read-body"
+import { readValues } from "../../http/read-body"
 import {
   normalizeUsername,
   USERNAME_SCHEMA
@@ -22,7 +22,7 @@ export interface UsernameUpdateInput extends CallerInput {
   usernameUpdateSessionToken?: string
 }
 
-/** Body of `POST /user/update-username/set-new-username`. */
+/** Body of `set_username_update_new_username`. */
 export interface SetNewUsernameInput extends UsernameUpdateInput {
   /** As typed; `null` removes the username. */
   newUsername: string | null
@@ -33,10 +33,10 @@ const updateToken = {
   properties: { usernameUpdateSessionToken: FLOW_TOKEN_SCHEMA }
 } as const
 
-/** OpenAPI metadata for `POST /user/update-username/start`. */
+/** OpenAPI metadata for `start_username_update`. */
 export const startUsernameUpdateDocs: EndpointDocs<CallerInput> = {
   description:
-    "Starts the update and its identity check. Continue with /user/verify/send-code and /user/verify, then set the new username. To change only its capitals, use POST /user.",
+    "Starts the update and its identity check. Continue with `issue_identity_verification_email_code` and `verify_identity_verification_email_code`, then set the new username. To change only its capitals, use `update_user`.",
   tag: "User",
   auth: "bearer",
   responses: {
@@ -61,23 +61,22 @@ export const startUsernameUpdateDocs: EndpointDocs<CallerInput> = {
 
 /** Start a username update. */
 export const startUsernameUpdate = defineEndpoint({
-  method: "POST",
-  path: "/user/update-username/start",
+  action: "start_username_update",
   requires: "password",
   parse: ({ request }): CallerInput => ({ headers: request.headers }),
   run: (internals, input: CallerInput) =>
     startAction(internals, input, "username_update")
 })
 
-/** OpenAPI metadata for `POST /user/update-username/cancel`. */
+/** OpenAPI metadata for `cancel_username_update`. */
 export const cancelUsernameUpdateDocs: EndpointDocs<UsernameUpdateInput> = {
   description:
-    "For an update whose identity is verified. Before that, cancel with /user/verify/cancel.",
+    "For an update whose identity is verified. Before that, cancel with `cancel_identity_verification`.",
   tag: "User",
   auth: "bearer",
   body: updateToken,
   responses: {
-    204: { description: "Cancelled." },
+    200: { description: "Cancelled." },
     401: "Unauthenticated",
     403: "VerificationRequired",
     409: LOST_CLAIM
@@ -86,11 +85,10 @@ export const cancelUsernameUpdateDocs: EndpointDocs<UsernameUpdateInput> = {
 
 /** Cancel a username update. */
 export const cancelUsernameUpdate = defineEndpoint({
-  method: "POST",
-  path: "/user/update-username/cancel",
+  action: "cancel_username_update",
   requires: "password",
-  parse: async ({ request }): Promise<UsernameUpdateInput> => {
-    const body = await readBody<UsernameUpdateInput>(request, [
+  parse: ({ request, values }): UsernameUpdateInput => {
+    const body = readValues<UsernameUpdateInput>(values, [
       "usernameUpdateSessionToken"
     ])
 
@@ -100,7 +98,7 @@ export const cancelUsernameUpdate = defineEndpoint({
     cancelAction(internals, input, "username_update")
 })
 
-/** OpenAPI metadata for `POST /user/update-username/set-new-username`. */
+/** OpenAPI metadata for `set_username_update_new_username`. */
 export const setNewUsernameDocs: EndpointDocs<SetNewUsernameInput> = {
   description:
     "Sets or removes the username, once the update's identity is verified. A taken or invalid username leaves the update open; `conflict` means it is spent.",
@@ -124,18 +122,18 @@ export const setNewUsernameDocs: EndpointDocs<SetNewUsernameInput> = {
     },
     400: {
       description:
-        "`invalidUsername` for a username outside the rules; `invalidField` for a missing one.",
+        "`invalid_username` for a username outside the rules; `invalid_field` for a missing one.",
       schema: "AuthError"
     },
     401: {
       description:
-        "`invalidCode`: no live update; `unauthenticated` when not signed in.",
+        "`invalid_username_update_session_token`: no live update; `invalid_auth_session_token` when not signed in.",
       schema: "AuthError"
     },
     403: "VerificationRequired",
     409: {
       description:
-        "`usernameTaken` when another account has it, which leaves the update open; `conflict` when another request finished or cancelled the update, or took the username, at the same moment, or the account is gone. The update is then spent.",
+        "`username_taken` when another account has it, which leaves the update open; `conflict` when another request finished or cancelled the update, or took the username, at the same moment, or the account is gone. The update is then spent.",
       schema: "AuthError"
     }
   }
@@ -143,11 +141,10 @@ export const setNewUsernameDocs: EndpointDocs<SetNewUsernameInput> = {
 
 /** Set the update's new username. */
 export const setNewUsername = defineEndpoint({
-  method: "POST",
-  path: "/user/update-username/set-new-username",
+  action: "set_username_update_new_username",
   requires: "password",
-  parse: async ({ request }): Promise<SetNewUsernameInput> => {
-    const body = await readBody<SetNewUsernameInput>(request, [
+  parse: ({ request, values }): SetNewUsernameInput => {
+    const body = readValues<SetNewUsernameInput>(values, [
       "newUsername",
       "usernameUpdateSessionToken"
     ])
@@ -170,7 +167,7 @@ export const setNewUsername = defineEndpoint({
         : selectOne(internals, "users", { username: { eq: values.username } })
     const current = await owner()
     if (current && current.id !== user.id) {
-      throw new AuthApiError("usernameTaken")
+      throw new AuthApiError("username_taken")
     }
 
     await claimAction(internals, flow.id)

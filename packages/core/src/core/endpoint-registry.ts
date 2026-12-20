@@ -39,7 +39,7 @@ import {
 } from "../endpoints/sign-in/password"
 import { signInWithProvider } from "../endpoints/sign-in/provider/$provider"
 import { sendSignInCode } from "../endpoints/sign-in/send-code"
-import { signOut } from "../endpoints/sign-out"
+import { signOut, signOutAllDevices } from "../endpoints/sign-out"
 import { getToken } from "../endpoints/token"
 import {
   cancelUserDeletion,
@@ -63,6 +63,7 @@ import {
   cancelPasskeyDeletion,
   cancelPasskeyRegistration,
   deletePasskey,
+  getWebauthnCredentialIds,
   listPasskeys,
   setPasskeyName,
   setPasskeyWebauthnCredential,
@@ -91,7 +92,7 @@ import {
 import { listUsers } from "../endpoints/users"
 import { switchUser } from "../endpoints/users/switch"
 
-/** Every endpoint, keyed by its exposed name. */
+/** Every action and route, keyed by its callable name. */
 export const endpointRegistry = {
   sendSignInCode,
   getToken,
@@ -107,6 +108,7 @@ export const endpointRegistry = {
   verifyPasswordReset,
   setPasswordResetNewPassword,
   signOut,
+  signOutAllDevices,
   updateUser,
   startUserDeletion,
   cancelUserDeletion,
@@ -132,6 +134,7 @@ export const endpointRegistry = {
   cancelSessionRevocation,
   revokeSession,
   listPasskeys,
+  getWebauthnCredentialIds,
   startPasskeyRegistration,
   cancelPasskeyRegistration,
   setPasskeyWebauthnCredential,

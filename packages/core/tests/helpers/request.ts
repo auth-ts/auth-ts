@@ -40,6 +40,31 @@ export function request(
   })
 }
 
+export function action(
+  name: string,
+  values: object = {},
+  options: Omit<NonNullable<Parameters<typeof request>[2]>, "body"> & {
+    basePath?: string
+  } = {}
+) {
+  const { basePath = "/api/auth", ...rest } = options
+
+  return request("POST", `${basePath}/action`, {
+    ...rest,
+    body: { action: name, values }
+  })
+}
+
+export async function valuesOf<Values = Record<string, unknown>>(
+  response: Response
+) {
+  return ((await response.json()) as { values: Values }).values
+}
+
+export async function errorCodeOf(response: Response) {
+  return ((await response.json()) as { errorCode?: string }).errorCode
+}
+
 export const REFRESH_COOKIE = "__Host-auth-ts.refresh"
 export const STATE_COOKIE = "__Host-auth-ts.state"
 
@@ -133,12 +158,16 @@ export async function mintToken(
   userId?: string
 ) {
   const response = await auth.handler(
-    request("POST", "/api/auth/token", {
-      cookies: refreshCookieFor(refreshToken, userId)
-    })
+    action(
+      "get_access_token",
+      {},
+      {
+        cookies: refreshCookieFor(refreshToken, userId)
+      }
+    )
   )
-  const body = (await response.json()) as { token?: string } | null
-  if (!body?.token) throw new Error("no token for that refresh cookie")
+  const values = await valuesOf<{ token?: string } | null>(response)
+  if (!values?.token) throw new Error("no token for that refresh cookie")
 
-  return body.token
+  return values.token
 }

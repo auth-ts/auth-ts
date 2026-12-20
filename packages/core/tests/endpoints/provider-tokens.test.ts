@@ -5,11 +5,14 @@ import type { JsonSchema } from "../../src/openapi/json-schema"
 import { TEST_SECRET } from "../helpers/create-test-internals"
 import { createTestServer } from "../helpers/create-test-server"
 import {
+  action,
+  errorCodeOf,
   mintToken,
   readRefreshCookie,
   readSetCookies,
   request,
-  STATE_COOKIE
+  STATE_COOKIE,
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 import { holdMicroseconds, selectRow } from "../helpers/rows"
@@ -55,7 +58,7 @@ async function callbackFromGitHub(
   identity: Parameters<typeof stubGitHub>[0]
 ) {
   const startResponse = await context.auth.handler(
-    request("POST", "/api/auth/sign-in/provider/github")
+    action("start_provider_signin", { provider: "github" })
   )
   const stateCookie = required(
     readSetCookies(startResponse).get(STATE_COOKIE),
@@ -186,7 +189,7 @@ describe("storing a provider grant", () => {
         required(response.headers.get("location"), "location"),
         "https://app.example.com"
       ).searchParams.get("error")
-    ).toBe("providerConflict")
+    ).toBe("provider_conflict")
     expect(attempts).toBe(3)
     expect(
       await selectRow(context.db, "identities", { id: { eq: identity.id } })
@@ -225,12 +228,14 @@ describe("storing a provider grant", () => {
       )
       const fetchSpy = vi.spyOn(globalThis, "fetch")
       const response = await context.auth.handler(
-        request("GET", `/api/auth/identities/${second.identity.id}/token`, {
-          token: await mintToken(context.auth, second.refreshToken)
-        })
+        action(
+          "get_provider_access_token",
+          { id: second.identity.id },
+          { token: await mintToken(context.auth, second.refreshToken) }
+        )
       )
       expect(response.status).toBe(200)
-      expect(await response.json()).toEqual({
+      expect(await valuesOf(response)).toEqual({
         token: "replacement-access-token",
         expiresAt: null,
         scope: GRANT.grant.scope
@@ -240,16 +245,18 @@ describe("storing a provider grant", () => {
   )
 })
 
-describe("GET /identities/:id/token", () => {
+describe("get_provider_access_token", () => {
   const tokenRequest = async (
     context: TestContext,
     refreshToken: string,
     id: string
   ) =>
     context.auth.handler(
-      request("GET", `/api/auth/identities/${id}/token`, {
-        token: await mintToken(context.auth, refreshToken)
-      })
+      action(
+        "get_provider_access_token",
+        { id },
+        { token: await mintToken(context.auth, refreshToken) }
+      )
     )
 
   it.each([false, true])(
@@ -263,7 +270,7 @@ describe("GET /identities/:id/token", () => {
       const fetchSpy = vi.spyOn(globalThis, "fetch")
       const response = await tokenRequest(context, refreshToken, identity.id)
       expect(response.status).toBe(200)
-      expect(await response.json()).toEqual({
+      expect(await valuesOf(response)).toEqual({
         token: GRANT.token,
         expiresAt: dated ? identity.accessTokenExpiresAt?.toISOString() : null,
         scope: dated ? GRANT.grant.scope : null
@@ -319,7 +326,7 @@ describe("GET /identities/:id/token", () => {
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const response = await tokenRequest(context, refreshToken, identity.id)
         expect(response.status).toBe(200)
-        expect(await response.json()).toEqual(expected)
+        expect(await valuesOf(response)).toEqual(expected)
       }
       const stored = required(
         await selectRow(context.db, "identities", {
@@ -351,7 +358,7 @@ describe("GET /identities/:id/token", () => {
     })
     const response = await tokenRequest(context, refreshToken, identity.id)
     expect(response.status).toBe(200)
-    const body = (await response.json()) as { expiresAt: string; scope: string }
+    const body = await valuesOf<{ expiresAt: string; scope: string }>(response)
     const stored = required(
       await selectRow(context.db, "identities", {
         id: { eq: identity.id }
@@ -370,7 +377,7 @@ describe("GET /identities/:id/token", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch")
 
     const response = await tokenRequest(context, refreshToken, identity.id)
-    const body = (await response.json()) as { token: string; scope: string }
+    const body = await valuesOf<{ token: string; scope: string }>(response)
 
     expect(response.status).toBe(200)
     expect(body.token).toBe("provider-access-token")
@@ -394,7 +401,7 @@ describe("GET /identities/:id/token", () => {
     })
 
     const response = await tokenRequest(context, refreshToken, identity.id)
-    const body = (await response.json()) as { token: string }
+    const body = await valuesOf<{ token: string }>(response)
 
     expect(body.token).toBe("refreshed-access-token")
     const stored = required(
@@ -469,9 +476,7 @@ describe("GET /identities/:id/token", () => {
     const response = await tokenRequest(context, refreshToken, identity.id)
 
     expect(response.status).toBe(403)
-    expect(((await response.json()) as { code: string }).code).toBe(
-      "providerReconnectRequired"
-    )
+    expect(await errorCodeOf(response)).toBe("provider_reconnect_required")
     const stored = required(
       await selectRow(context.db, "identities", { id: { eq: identity.id } }),
       "identity"
@@ -519,9 +524,7 @@ describe("GET /identities/:id/token", () => {
           )
         const read = async () => {
           const response = context.auth.handler(
-            request("GET", `/api/auth/identities/${identity.id}/token`, {
-              token
-            })
+            action("get_provider_access_token", { id: identity.id }, { token })
           )
           const asked = answers.length
           await vi.waitFor(() => expect(answers).toHaveLength(asked + 1))
@@ -536,10 +539,11 @@ describe("GET /identities/:id/token", () => {
 
       const body = async (read: { response: Promise<Response> }) => {
         const settled = await read.response
-        return {
-          status: settled.status,
-          ...((await settled.json()) as { token?: string; code?: string })
+        const { values, errorCode } = (await settled.json()) as {
+          values?: { token?: string }
+          errorCode?: string
         }
+        return { status: settled.status, ...values, errorCode }
       }
 
       it("keeps a rotated grant when the other refresh is refused afterwards", async () => {
@@ -576,7 +580,7 @@ describe("GET /identities/:id/token", () => {
         answer(0, DEAD_GRANT)
         expect(await body(first)).toMatchObject({
           status: 403,
-          code: "providerReconnectRequired"
+          errorCode: "provider_reconnect_required"
         })
         expect((await stored()).refreshToken).toBeNull()
         answer(1, ROTATED)
@@ -754,7 +758,7 @@ describe("GET /identities/:id/token", () => {
         for (const response of [first, second]) {
           expect(await body(response)).toMatchObject({
             status: 403,
-            code: "providerReconnectRequired"
+            errorCode: "provider_reconnect_required"
           })
         }
         expect(await stored()).toMatchObject({
@@ -831,21 +835,17 @@ describe("GET /identities/:id/token", () => {
     const { identity } = await signInWithGitHub(context, GRANT)
 
     await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "grace@example.com" }
-      })
+      action("start_email_code_signin", { email: "grace@example.com" })
     )
     const verified = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: {
-          code: required(context.sentCodes.at(-1), "code").code
-        }
+      action("verify_email_code_signin_email_code", {
+        code: required(context.sentCodes.at(-1), "code").code
       })
     )
-    const { token } = (await verified.json()) as { token: string }
+    const { token } = await valuesOf<{ token: string }>(verified)
 
     const response = await context.auth.handler(
-      request("GET", `/api/auth/identities/${identity.id}/token`, { token })
+      action("get_provider_access_token", { id: identity.id }, { token })
     )
 
     expect(response.status).toBe(404)
@@ -856,7 +856,7 @@ describe("GET /identities/:id/token", () => {
     const { identity } = await signInWithGitHub(context, GRANT)
 
     const response = await context.auth.handler(
-      request("GET", `/api/auth/identities/${identity.id}/token`)
+      action("get_provider_access_token", { id: identity.id })
     )
 
     expect(response.status).toBe(401)
@@ -867,15 +867,10 @@ describe("GET /identities/:id/token", () => {
     const { refreshToken, identity } = await signInWithGitHub(context, GRANT)
     const token = await mintToken(context.auth, refreshToken)
 
-    await context.auth.handler(
-      request("POST", "/api/auth/sign-out", {
-        token,
-        body: { scope: "global" }
-      })
-    )
+    await context.auth.handler(action("sign_out_all_devices", {}, { token }))
 
     const response = await context.auth.handler(
-      request("GET", `/api/auth/identities/${identity.id}/token`, { token })
+      action("get_provider_access_token", { id: identity.id }, { token })
     )
 
     expect(context.db.sessions()).toHaveLength(0)

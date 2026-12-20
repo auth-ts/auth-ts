@@ -12,7 +12,7 @@ import { useCountdown } from "../../hooks/use-countdown"
 import { UNEXPECTED } from "../../hooks/use-report-error"
 import { authClient } from "../../lib/auth-client"
 import { requireEmail } from "../../lib/email-enabled"
-import { SIGN_IN_EMAIL_KEY } from "../../lib/sign-in-email"
+import { SIGN_IN_EMAIL_KEY, SIGN_IN_EXPIRED } from "../../lib/sign-in-email"
 
 export const Route = createFileRoute("/login/code")({
   head: () => ({
@@ -61,11 +61,14 @@ function CodePage() {
   }
 
   const report = async (error: unknown) => {
-    if (isAuthError(error) && error.code === "emailAlreadyVerified") {
+    if (
+      isAuthError(error) &&
+      error.errorCode === "email_address_already_verified"
+    ) {
       await navigate({ to: "/login/set-password" })
       return
     }
-    if (isAuthError(error) && error.code === "invalidCode") {
+    if (isAuthError(error) && SIGN_IN_EXPIRED.includes(error.errorCode)) {
       await leave({
         error: "signInExpired",
         ...(error.requestId ? { requestId: error.requestId } : {})
@@ -120,7 +123,7 @@ function CodePage() {
     try {
       await authClient.cancelSignIn()
     } catch (error) {
-      if (!(isAuthError(error) && error.code === "invalidCode")) {
+      if (!(isAuthError(error) && SIGN_IN_EXPIRED.includes(error.errorCode))) {
         await report(error)
         return
       }

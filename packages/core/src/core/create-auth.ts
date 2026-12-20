@@ -1,11 +1,10 @@
-import { isAuthApiError, notFound } from "../http/auth-api-error"
+import { notFound } from "../http/auth-api-error"
 import { AuthConfigError } from "../http/auth-config-error"
 import { fullBuckets } from "../http/check-rate-limit"
 import type { AuthHandler } from "../http/create-handler"
-import { createHandler, handleRequest } from "../http/create-handler"
+import { createHandler } from "../http/create-handler"
 import type { AnyEndpoint, EndpointDefinition } from "../http/define-endpoint"
 import { requirementMet } from "../http/endpoint-requirement"
-import { compileRoutes, matchRoute } from "../http/match-route"
 import { decodeToken } from "../jwt/decode-token"
 import type { SignTokenClaims } from "../jwt/sign-token"
 import { signToken } from "../jwt/sign-token"
@@ -58,9 +57,6 @@ export type AuthCallables<
   [Name in keyof EndpointRegistry]: EndpointCallable<EndpointRegistry[Name], S>
 }
 
-/** Every endpoint as an HTTP handler. */
-export type AuthHandlers = { [Name in keyof EndpointRegistry]: AuthHandler }
-
 /** The configured server. `S` is the declared additional fields; see {@link AuthOptions}. */
 export interface Auth<S extends AdditionalFieldsSchema = AdditionalFieldsSchema>
   extends AuthCallables<S> {
@@ -68,8 +64,6 @@ export interface Auth<S extends AdditionalFieldsSchema = AdditionalFieldsSchema>
   config: AuthConfig
   /** The catch-all handler to mount at `<basePath>/*`. */
   handler: AuthHandler
-  /** One handler per endpoint, for mounting routes yourself. */
-  handlers: AuthHandlers
   /** Verifies a token locally, with no database or network call. */
   verifyToken: (token: string) => Promise<TokenClaims | null>
   /**
@@ -91,7 +85,7 @@ export interface Auth<S extends AdditionalFieldsSchema = AdditionalFieldsSchema>
 
 /**
  * Creates the auth server. Synchronous and does no I/O, so it is cheap to create one per tenant.
- * Each endpoint is a callable, an entry in `handlers`, and a route of `handler`.
+ * Each action is a callable and an action of `handler`.
  *
  * @throws {AuthConfigError} When the configuration is incomplete or contradictory.
  */
@@ -100,10 +94,7 @@ export function createAuth<
 >(options: AuthOptions<S>): Auth<S> {
   const resolved = resolveAuthConfig(options)
   const internals = createAuthInternals(resolved)
-  const routes = compileRoutes(endpointRegistry)
-
   const callables = {} as Record<string, (input: unknown) => Promise<unknown>>
-  const handlers = {} as Record<string, AuthHandler>
 
   for (const [name, endpoint] of Object.entries(endpointRegistry) as Array<
     [string, AnyEndpoint]
@@ -128,30 +119,15 @@ export function createAuth<
       const result = await endpoint.run(scoped, input as never)
       return result.data
     }
-    handlers[name] = createHandler(internals, endpoint)
-  }
-
-  const handler: AuthHandler = async (request) => {
-    try {
-      const { endpoint, params } = matchRoute(internals, request, routes)
-      return await handleRequest(internals, endpoint, request, params)
-    } catch (error) {
-      if (!isAuthApiError(error)) throw error
-      return handleRequest(
-        internals,
-        routeErrorEndpoint(request),
-        request,
-        {},
-        error
-      )
-    }
   }
 
   return {
     ...(callables as unknown as AuthCallables<S>),
     config: resolved,
-    handler,
-    handlers: handlers as AuthHandlers,
+    handler: createHandler(
+      internals,
+      endpointRegistry as Record<string, AnyEndpoint>
+    ),
     verifyToken: async (token) => {
       const { verificationKeys } = await internals.keys()
 
@@ -224,15 +200,6 @@ export function createAuth<
       }
     }
   }
-}
-
-// Names the action in logs; never runs
-function routeErrorEndpoint(request: Request): AnyEndpoint {
-  return {
-    method: request.method,
-    path: "/",
-    run: () => Promise.reject(notFound())
-  } as AnyEndpoint
 }
 
 async function assertCookieReachable(

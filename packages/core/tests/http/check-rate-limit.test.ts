@@ -5,7 +5,7 @@ import { checkRateLimit } from "../../src/http/check-rate-limit"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
 import { createTestInternals } from "../helpers/create-test-internals"
 import { createTestServer } from "../helpers/create-test-server"
-import { request } from "../helpers/request"
+import { action } from "../helpers/request"
 import { required } from "../helpers/required"
 import { selectRow, selectRows } from "../helpers/rows"
 
@@ -19,8 +19,8 @@ const limited = (rateLimit: AuthOptions["rateLimit"]) =>
 const consume = (internals: AuthInternals, key = KEY) =>
   checkRateLimit(internals, "sends", key).then(
     () => null,
-    (error: { code: string; retryAfter: number }) => {
-      expect(error.code).toBe("rateLimited")
+    (error: { errorCode: string; retryAfter: number }) => {
+      expect(error.errorCode).toBe("rate_limited")
       return error.retryAfter
     }
   )
@@ -203,16 +203,18 @@ describe("checkRateLimit, memory storage", () => {
     const headers = { "cf-connecting-ip": "203.0.113.7" }
 
     await auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" },
-        headers
-      })
+      action(
+        "start_email_code_signin",
+        { email: "ada@example.com" },
+        { headers }
+      )
     )
     const signedIn = await auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: { code: required(sentCodes.at(-1), "code").code },
-        headers
-      })
+      action(
+        "verify_email_code_signin_email_code",
+        { code: required(sentCodes.at(-1), "code").code },
+        { headers }
+      )
     )
 
     expect(signedIn.status).toBe(200)
@@ -533,17 +535,18 @@ describe("checkRateLimit, custom storage", () => {
     })
 
     const response = await auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" },
-        headers: { "cf-connecting-ip": "203.0.113.7" }
-      })
+      action(
+        "start_email_code_signin",
+        { email: "ada@example.com" },
+        { headers: { "cf-connecting-ip": "203.0.113.7" } }
+      )
     )
 
     expect(keys).toEqual(["request:203.0.113.7", "send:ada@example.com"])
     expect(response.status).toBe(429)
     expect(response.headers.get("retry-after")).toBe("90")
     expect(await response.json()).toMatchObject({
-      code: "rateLimited",
+      errorCode: "rate_limited",
       retryAfter: 90
     })
     expect(db.rows("rateLimits")).toHaveLength(0)

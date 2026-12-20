@@ -6,6 +6,7 @@ import {
   openBrowser,
   SAME_ORIGIN
 } from "../helpers/browser"
+import { action, valuesOf } from "../helpers/request"
 import { required } from "../helpers/required"
 
 const DAY = 24 * 60 * 60 * 1000
@@ -132,7 +133,7 @@ describe("a browser left unused", () => {
       ])
       await expect(
         page.switchUser({ userId: ada.user.id })
-      ).rejects.toMatchObject({ code: "notFound" })
+      ).rejects.toMatchObject({ errorCode: "not_found" })
       expect((await browser.load())?.sub).toBe(grace.user.id)
     }
   )
@@ -140,23 +141,21 @@ describe("a browser left unused", () => {
 
 describe("an app that only refreshes on its server", () => {
   const tokenRequest = (page: Request) =>
-    new Request(page.url, {
-      method: "POST",
-      headers: {
-        cookie: page.headers.get("cookie") ?? "",
+    action(
+      "get_access_token",
+      {},
+      {
         origin: new URL(page.url).origin,
-        "content-type": "application/json"
+        headers: { cookie: page.headers.get("cookie") ?? "" }
       }
-    })
+    )
 
   it("stays signed in for three years when it forwards the handler's cookies", async () => {
     const browser = await openBrowser()
     const ada = await browser.signIn("ada@example.com")
     const page = async (request: Request) => {
-      const response = await browser.server.auth.handlers.getToken(
-        tokenRequest(request)
-      )
-      const session = (await response.json()) as { user: { id: string } } | null
+      const response = await browser.server.auth.handler(tokenRequest(request))
+      const session = await valuesOf<{ user: { id: string } } | null>(response)
       const headers = new Headers()
       for (const cookie of response.headers.getSetCookie())
         headers.append("set-cookie", cookie)

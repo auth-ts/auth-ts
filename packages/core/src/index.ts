@@ -62,8 +62,7 @@ export type {
 } from "./core/auth-options"
 export type {
   Auth,
-  AuthCallables,
-  AuthHandlers
+  AuthCallables
 } from "./core/create-auth"
 export { createAuth } from "./core/create-auth"
 export type { CallbackProviderInput } from "./endpoints/callback/$provider"
@@ -103,10 +102,7 @@ export type {
   SignInWithProviderInput
 } from "./endpoints/sign-in/provider/$provider"
 export type { SendSignInCodeInput } from "./endpoints/sign-in/send-code"
-export type {
-  SignOutInput,
-  SignOutScope
-} from "./endpoints/sign-out"
+export type { SignOutInput } from "./endpoints/sign-out"
 export type { TokenInput, TokenResult } from "./endpoints/token"
 export type { DeleteUserInput, UpdateUserInput } from "./endpoints/user"
 export type {
@@ -125,7 +121,8 @@ export type {
   PasskeyRegistrationInput,
   SetPasskeyNameInput,
   SetPasskeyWebauthnCredentialInput,
-  StartPasskeyDeletionInput
+  StartPasskeyDeletionInput,
+  WebauthnCredentialIdsResult
 } from "./endpoints/user/passkeys"
 export type {
   PasswordUpdateInput,

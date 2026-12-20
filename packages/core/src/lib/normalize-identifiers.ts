@@ -71,17 +71,17 @@ function verifyEmailDomainPart(part: string) {
 export function normalizePhone(phoneNumber: string) {
   const stripped = phoneNumber.replace(/[\s\-().]/g, "")
   if (!/^\+\d{6,15}$/.test(stripped)) {
-    throw new AuthApiError("invalidField")
+    throw new AuthApiError("invalid_field")
   }
   return stripped
 }
 
 /** A username as stored, and as typed. */
 export function normalizeUsername(username: unknown) {
-  if (typeof username !== "string") throw new AuthApiError("invalidField")
+  if (typeof username !== "string") throw new AuthApiError("invalid_field")
   const displayUsername = username.trim()
   if (!/^[A-Za-z0-9_-]{3,31}$/.test(displayUsername)) {
-    throw new AuthApiError("invalidUsername")
+    throw new AuthApiError("invalid_username")
   }
   return { username: displayUsername.toLowerCase(), displayUsername }
 }

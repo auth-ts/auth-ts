@@ -7,7 +7,13 @@ import {
   signInWithCode,
   startVerifiedAction
 } from "../helpers/flows"
-import { readSetCookies, request, sessionIdOf } from "../helpers/request"
+import {
+  action,
+  readSetCookies,
+  request,
+  sessionIdOf,
+  valuesOf
+} from "../helpers/request"
 import { required } from "../helpers/required"
 
 const REQUEST_ID = /^[a-z2-9]{32}$/
@@ -33,47 +39,45 @@ const dataOf = (server: TestServer, message: string) =>
 
 async function fullRun(server: TestServer) {
   const first = await signInWithCode(server, OLD)
-  await server.auth.handler(
-    request("POST", "/api/auth/sign-in/send-code", {
-      body: { email: OLD }
-    })
-  )
+  await server.auth.handler(action("start_email_code_signin", { email: OLD }))
   const wrong = lastCode(server) === "AAAAAAAA" ? "BBBBBBBB" : "AAAAAAAA"
   await server.auth.handler(
-    request("POST", "/api/auth/sign-in/code", { body: { code: wrong } })
+    action("verify_email_code_signin_email_code", { code: wrong })
   )
   const second = await signInAgain(server, OLD)
 
-  await startVerifiedAction(server, first.token, "/user/update-email/start")
+  await startVerifiedAction(server, first.token, "start_email_address_update")
   await server.auth.handler(
-    request("POST", "/api/auth/user/update-email/set-new-email", {
-      token: first.token,
-      body: { newEmail: NEW }
-    })
-  )
-  const changed = await server.auth.handler(
-    request("POST", "/api/auth/user/update-email/verify", {
-      token: first.token,
-      body: { code: lastCode(server) }
-    })
-  )
-  expect(changed.status, "email change").toBe(200)
-
-  await startVerifiedAction(server, first.token, "/sessions/revoke/start")
-  const revoked = await server.auth.handler(
-    request(
-      "DELETE",
-      `/api/auth/sessions/${sessionIdOf(second.refreshToken)}`,
+    action(
+      "set_email_address_update_new_email_address",
+      { newEmail: NEW },
       { token: first.token }
     )
   )
-  expect(revoked.status, "revoke").toBe(204)
-
-  await startVerifiedAction(server, first.token, "/user/delete/start")
-  const deleted = await server.auth.handler(
-    request("DELETE", "/api/auth/user", { token: first.token })
+  const changed = await server.auth.handler(
+    action(
+      "verify_email_address_update_new_email_address_verification_code",
+      { code: lastCode(server) },
+      { token: first.token }
+    )
   )
-  expect(deleted.status, "delete").toBe(204)
+  expect(changed.status, "email change").toBe(200)
+
+  await startVerifiedAction(server, first.token, "start_session_revocation")
+  const revoked = await server.auth.handler(
+    action(
+      "confirm_session_revocation",
+      { id: sessionIdOf(second.refreshToken) },
+      { token: first.token }
+    )
+  )
+  expect(revoked.status, "revoke").toBe(200)
+
+  await startVerifiedAction(server, first.token, "start_account_deletion")
+  const deleted = await server.auth.handler(
+    action("confirm_account_deletion", {}, { token: first.token })
+  )
+  expect(deleted.status, "delete").toBe(200)
 
   return { first, second }
 }
@@ -90,37 +94,32 @@ describe("request ids", () => {
     })
     const address = { "cf-connecting-ip": "203.0.113.7" }
     const failing: Array<[number, Request]> = [
-      [400, request("POST", "/api/auth/sign-in/send-code", { body: {} })],
+      [400, action("start_email_code_signin", {})],
       [
         401,
-        request("POST", "/api/auth/sign-in/code", {
-          body: { code: "ABCDEFGH" }
-        })
+        action("verify_email_code_signin_email_code", { code: "ABCDEFGH" })
       ],
-      [401, request("POST", "/api/auth/user", { body: { name: "Ada" } })],
+      [401, action("update_user", { name: "Ada" })],
       [
         403,
-        request("POST", "/api/auth/sign-in/send-code", {
-          body: { email: OLD },
-          headers: { "sec-fetch-site": "cross-site" }
-        })
+        action(
+          "start_email_code_signin",
+          { email: OLD },
+          { headers: { "sec-fetch-site": "cross-site" } }
+        )
       ],
       [404, request("GET", "/api/auth/nothing-here")],
-      [405, request("GET", "/api/auth/sign-in/send-code")],
+      [405, request("GET", "/api/auth/action")],
       [
         415,
-        request("POST", "/api/auth/sign-in/send-code", {
-          body: { email: OLD },
-          headers: { "content-type": "text/plain" }
-        })
+        action(
+          "start_email_code_signin",
+          { email: OLD },
+          { headers: { "content-type": "text/plain" } }
+        )
       ],
-      [
-        500,
-        request("POST", "/api/auth/sign-in/send-code", {
-          body: { email: OLD }
-        })
-      ],
-      [429, request("POST", "/api/auth/token")]
+      [500, action("start_email_code_signin", { email: OLD })],
+      [429, action("get_access_token")]
     ]
 
     const seen = new Set<string>()
@@ -151,9 +150,15 @@ describe("request ids", () => {
     const server = await createTestServer({ requestIdHeader: "CF-Ray" })
 
     const named = await server.auth.handler(
-      request("GET", "/api/auth/user", { headers: { "cf-ray": "8f2a-LHR" } })
+      action(
+        "update_user",
+        { name: "Ada" },
+        { headers: { "cf-ray": "8f2a-LHR" } }
+      )
     )
-    const unnamed = await server.auth.handler(request("GET", "/api/auth/user"))
+    const unnamed = await server.auth.handler(
+      action("update_user", { name: "Ada" })
+    )
 
     expect(((await named.json()) as { requestId: string }).requestId).toBe(
       "8f2a-LHR"
@@ -174,7 +179,11 @@ describe("request ids", () => {
     const server = await createTestServer({ requestIdHeader: "x-request-id" })
 
     const response = await server.auth.handler(
-      request("GET", "/api/auth/user", { headers: { "x-request-id": value } })
+      action(
+        "update_user",
+        { name: "Ada" },
+        { headers: { "x-request-id": value } }
+      )
     )
     const { requestId } = (await response.json()) as { requestId: string }
 
@@ -194,13 +203,13 @@ describe("request ids", () => {
     const location = new URL(required(response.headers.get("location"), "to"))
     const requestId = location.searchParams.get("requestId")
 
-    expect(location.searchParams.get("error")).toBe("invalidState")
+    expect(location.searchParams.get("error")).toBe("invalid_state")
     expect(requestId).toMatch(REQUEST_ID)
     expect(dataOf(server, "providerCallbackFailed")).toEqual({
       requestId,
       clientIpAddress: "",
       provider: "github",
-      errorCode: "invalidState"
+      errorCode: "invalid_state"
     })
   })
 })
@@ -210,16 +219,15 @@ describe("log lines", () => {
     const server = await createTestServer()
 
     await server.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: OLD },
-        headers: { "cf-connecting-ip": "203.0.113.7" }
-      })
+      action(
+        "start_email_code_signin",
+        { email: OLD },
+        { headers: { "cf-connecting-ip": "203.0.113.7" } }
+      )
     )
     const first = [...server.logCalls]
     await server.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: { code: lastCode(server) }
-      })
+      action("verify_email_code_signin_email_code", { code: lastCode(server) })
     )
     const second = server.logCalls.slice(first.length)
 
@@ -279,9 +287,7 @@ describe("log lines", () => {
     })
 
     const response = await server.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: OLD }
-      })
+      action("start_email_code_signin", { email: OLD })
     )
     const text = await response.text()
     const { requestId } = JSON.parse(text) as { requestId: string }
@@ -292,7 +298,7 @@ describe("log lines", () => {
     const line = {
       requestId,
       clientIpAddress: "",
-      action: "POST /sign-in/send-code"
+      action: "start_email_code_signin"
     }
     expect(
       server.logCalls.filter((call) => call.message === "requestError")
@@ -341,10 +347,10 @@ describe("events", () => {
       "requestEmail",
       "emailCodeSigninCompleted",
       "requestEmail",
-      "emailUpdateStarted",
+      "emailAddressUpdateStarted",
       ...identity,
       "requestEmail",
-      "emailUpdateCompleted",
+      "emailAddressUpdateCompleted",
       "requestEmail",
       "sessionRevocationStarted",
       ...identity,
@@ -397,12 +403,12 @@ describe("events", () => {
       authSessionId: sessionIdOf(second.refreshToken)
     })
 
-    const update = dataOf(server, "emailUpdateStarted")
+    const update = dataOf(server, "emailAddressUpdateStarted")
     expect(update).toEqual({
       ...line,
       authSessionId,
       userId,
-      emailUpdateSessionId: id,
+      emailAddressUpdateSessionId: id,
       identityVerificationSessionId: id
     })
     const checked = {
@@ -410,7 +416,7 @@ describe("events", () => {
       authSessionId,
       userId,
       identityVerificationSessionId: update?.identityVerificationSessionId,
-      emailUpdateSessionId: update?.emailUpdateSessionId,
+      emailAddressUpdateSessionId: update?.emailAddressUpdateSessionId,
       email: OLD
     }
     expect(dataOf(server, "identityVerificationEmailCodeIssued")).toEqual(
@@ -419,11 +425,11 @@ describe("events", () => {
     expect(
       dataOf(server, "identityVerificationEmailCodeVerificationCompleted")
     ).toEqual(checked)
-    expect(dataOf(server, "emailUpdateCompleted")).toEqual({
+    expect(dataOf(server, "emailAddressUpdateCompleted")).toEqual({
       ...line,
       authSessionId,
       userId,
-      emailUpdateSessionId: update?.emailUpdateSessionId,
+      emailAddressUpdateSessionId: update?.emailAddressUpdateSessionId,
       email: NEW
     })
 
@@ -462,25 +468,30 @@ describe("events", () => {
   it("names a failed identity check and a failed new address", async () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server, OLD)
-    const post = (path: string, body?: Record<string, unknown>) =>
-      server.auth.handler(request("POST", `/api/auth${path}`, { token, body }))
+    const post = (name: string, values?: Record<string, unknown>) =>
+      server.auth.handler(action(name, values, { token }))
     const wrong = () =>
       lastCode(server) === "AAAAAAAA" ? "BBBBBBBB" : "AAAAAAAA"
 
-    await post("/user/update-email/start")
-    await post("/user/verify/send-code")
-    await post("/user/verify", { code: wrong() })
-    await post("/user/verify", { code: lastCode(server) })
-    await post("/user/update-email/set-new-email", {
+    await post("start_email_address_update")
+    await post("issue_identity_verification_email_code")
+    await post("verify_identity_verification_email_code", { code: wrong() })
+    await post("verify_identity_verification_email_code", {
+      code: lastCode(server)
+    })
+    await post("set_email_address_update_new_email_address", {
       newEmail: NEW
     })
-    await post("/user/update-email/verify", { code: wrong() })
+    await post(
+      "verify_email_address_update_new_email_address_verification_code",
+      { code: wrong() }
+    )
 
     expect(
       dataOf(server, "identityVerificationEmailCodeVerificationFailed")
     ).toMatchObject({ email: OLD })
     expect(
-      dataOf(server, "emailUpdateNewEmailVerificationFailed")
+      dataOf(server, "emailAddressUpdateNewEmailAddressVerificationFailed")
     ).toMatchObject({ email: NEW })
   })
 
@@ -517,10 +528,9 @@ describe("secrets", () => {
       for (const { value } of readSetCookies(response).values()) {
         if (value.includes(".")) keep(value)
       }
-      const body: unknown = await response
-        .clone()
-        .json()
-        .catch(() => null)
+      const body = await valuesOf<object | null>(response.clone()).catch(
+        () => null
+      )
       for (const [field, value] of Object.entries(body ?? {})) {
         if (/token/i.test(field)) keep(value)
       }
@@ -530,7 +540,7 @@ describe("secrets", () => {
       return response
     }
 
-    await server.auth.handler(request("POST", "/api/auth/sign-in/guest"))
+    await server.auth.handler(action("sign_in_as_guest"))
     await fullRun(server)
 
     const logged = server.logCalls.map((call) => JSON.stringify(call))

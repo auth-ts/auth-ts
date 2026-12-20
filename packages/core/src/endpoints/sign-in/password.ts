@@ -1,7 +1,7 @@
 import { AuthApiError } from "../../http/auth-api-error"
 import { checkRateLimit } from "../../http/check-rate-limit"
 import { defineEndpoint } from "../../http/define-endpoint"
-import { readBody } from "../../http/read-body"
+import { readValues } from "../../http/read-body"
 import { validateAdditionalFields } from "../../http/validate-additional-fields"
 import { insertedRow, stampRow } from "../../lib/insert-row"
 import {
@@ -32,7 +32,7 @@ import {
 } from "../../verification-code/flow"
 import { resolveCodeIdentifier } from "../../verification-code/resolve-code-identifier"
 
-/** Body of `POST /sign-in/password`: an email address or a username, not both. */
+/** Body of `sign_in`: an email address or a username, not both. */
 export type SignInWithPasswordInput = (
   | { email: string; username?: never }
   | { username: string; email?: never }
@@ -41,7 +41,7 @@ export type SignInWithPasswordInput = (
   headers?: Headers
 }
 
-/** Body of `POST /sign-in/set-password`. */
+/** Body of `set_signup_password`. */
 export interface SetSignupPasswordInput {
   password: string
   /** As typed; stored lowercase beside it. */
@@ -52,7 +52,7 @@ export interface SetSignupPasswordInput {
   headers?: Headers
 }
 
-/** OpenAPI metadata for `POST /sign-in/password`. */
+/** OpenAPI metadata for `sign_in`. */
 export const signInWithPasswordDocs: AnyEndpointDocs = {
   description:
     "Send either an email address or a username, not both. Says whether the account or the password was wrong. Attempts are limited per account.",
@@ -77,11 +77,11 @@ export const signInWithPasswordDocs: AnyEndpointDocs = {
     400: "InvalidField",
     401: {
       description:
-        "`incorrectPassword`: a wrong password, an account with none, or a password replaced during the sign-in.",
+        "`incorrect_password`: a wrong password, an account with none, or a password replaced during the sign-in.",
       schema: "AuthError"
     },
     404: {
-      description: "`userNotFound`: no account has that address or username.",
+      description: "`user_not_found`: no account has that address or username.",
       schema: "AuthError"
     },
     429: "RateLimited"
@@ -90,11 +90,10 @@ export const signInWithPasswordDocs: AnyEndpointDocs = {
 
 /** Sign in with a password. */
 export const signInWithPassword = defineEndpoint({
-  method: "POST",
-  path: "/sign-in/password",
+  action: "sign_in",
   requires: "password",
-  parse: async ({ request }): Promise<SignInWithPasswordInput> => {
-    const body = await readBody<SignInWithPasswordInput>(request, [
+  parse: ({ request, values }): SignInWithPasswordInput => {
+    const body = readValues<SignInWithPasswordInput>(values, [
       "email",
       "username",
       "password"
@@ -105,7 +104,7 @@ export const signInWithPassword = defineEndpoint({
   run: async (internals, input: SignInWithPasswordInput) => {
     const headers = input.headers ?? new Headers()
     if ((input.email === undefined) === (input.username === undefined)) {
-      throw new AuthApiError("invalidField")
+      throw new AuthApiError("invalid_field")
     }
     const where =
       input.username === undefined
@@ -119,17 +118,17 @@ export const signInWithPassword = defineEndpoint({
       verifyUserPassword(internals, where, input.password),
       resolveCallerSession(internals, input)
     ])
-    if (!checked) throw new AuthApiError("userNotFound")
+    if (!checked) throw new AuthApiError("user_not_found")
     if (!checked.correct) {
       internals.log.info("signinPasswordVerificationFailed", {
         userId: checked.userId
       })
-      throw new AuthApiError("incorrectPassword")
+      throw new AuthApiError("incorrect_password")
     }
     const user = await selectOne(internals, "users", {
       id: { eq: checked.userId }
     })
-    if (!user) throw new AuthApiError("userNotFound")
+    if (!user) throw new AuthApiError("user_not_found")
 
     const issued = await issueSession(internals, {
       user,
@@ -150,7 +149,7 @@ export const signInWithPassword = defineEndpoint({
             )
           )?.correct
         ) {
-          throw new AuthApiError("incorrectPassword")
+          throw new AuthApiError("incorrect_password")
         }
       }
     })
@@ -173,10 +172,10 @@ export const signInWithPassword = defineEndpoint({
   }
 })
 
-/** OpenAPI metadata for `POST /sign-in/set-password`. */
+/** OpenAPI metadata for `set_signup_password`. */
 export const setSignupPasswordDocs: EndpointDocs<SetSignupPasswordInput> = {
   description:
-    "Creates the account for an address /sign-in/code verified, and signs in. A refused password leaves the sign-up open. Attempts are limited per address.",
+    "Creates the account for an address `verify_email_code_signin_email_code` verified, and signs in. A refused password leaves the sign-up open. Attempts are limited per address.",
   tag: "Sign in",
   auth: "none",
   additionalFields: "nested",
@@ -197,21 +196,21 @@ export const setSignupPasswordDocs: EndpointDocs<SetSignupPasswordInput> = {
     },
     400: {
       description:
-        "`invalidPassword` for a password outside the rules; `weakPassword` for one found in a breach; `invalidUsername` for a username outside the rules; `invalidField` for a missing password.",
+        "`invalid_password` for a password outside the rules; `weak_password` for one found in a breach; `invalid_username` for a username outside the rules; `invalid_field` for a missing password.",
       schema: "AuthError"
     },
     401: {
       description:
-        "`invalidCode`: the sign-up is missing, expired, cancelled or already used.",
+        "`invalid_signup_session_token`: the sign-up is missing, expired, cancelled or already used.",
       schema: "AuthError"
     },
     403: {
-      description: "`emailNotVerified`: verify the code first.",
+      description: "`email_address_not_verified`: verify the code first.",
       schema: "AuthError"
     },
     409: {
       description:
-        "`emailTaken`: an account was created for the address after this sign-up started; `usernameTaken`: another account has the username, which leaves the sign-up open; `conflict`: another request finished or cancelled this sign-up, or took the address or username, at the same moment; the sign-up is spent.",
+        "`email_address_already_used`: an account was created for the address after this sign-up started; `username_taken`: another account has the username, which leaves the sign-up open; `conflict`: another request finished or cancelled this sign-up, or took the address or username, at the same moment; the sign-up is spent.",
       schema: "AuthError"
     },
     429: "RateLimited"
@@ -220,11 +219,10 @@ export const setSignupPasswordDocs: EndpointDocs<SetSignupPasswordInput> = {
 
 /** Set the sign-up's password. */
 export const setSignupPassword = defineEndpoint({
-  method: "POST",
-  path: "/sign-in/set-password",
+  action: "set_signup_password",
   requires: "password",
-  parse: async ({ request }): Promise<SetSignupPasswordInput> => {
-    const body = await readBody<SetSignupPasswordInput>(request, [
+  parse: ({ request, values }): SetSignupPasswordInput => {
+    const body = readValues<SetSignupPasswordInput>(values, [
       "password",
       "username",
       "signInSessionToken",
@@ -253,7 +251,7 @@ export const setSignupPassword = defineEndpoint({
     ])
     const { email } = flow
     if (!flow.identityVerified || !email) {
-      throw new AuthApiError("emailNotVerified")
+      throw new AuthApiError("email_address_not_verified")
     }
     await checkRateLimit(internals, "passwords", `password:${email}`)
     const checked = await verifyNewUserPassword(internals, input.password)
@@ -262,14 +260,14 @@ export const setSignupPassword = defineEndpoint({
         email: { eq: email }
       })
     ) {
-      throw new AuthApiError("emailTaken")
+      throw new AuthApiError("email_address_already_used")
     }
     const usernameTaken = () =>
       username &&
       selectOne(internals, "users", {
         username: { eq: username.username }
       })
-    if (await usernameTaken()) throw new AuthApiError("usernameTaken")
+    if (await usernameTaken()) throw new AuthApiError("username_taken")
     const password = await hashUserPassword(internals, checked)
 
     const [claimed] = await internals.db.delete({

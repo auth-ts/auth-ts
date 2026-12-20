@@ -12,10 +12,13 @@ import {
   SESSIONS_HEADER
 } from "../../src/shared/session-transport"
 import { createTestServer } from "../helpers/create-test-server"
-import { request } from "../helpers/request"
+import { action, errorCodeOf } from "../helpers/request"
 import { required } from "../helpers/required"
 
 const origin = "https://app.example.com"
+
+const actionOf = (init?: RequestInit) =>
+  (JSON.parse(String(init?.body)) as { action: string }).action
 
 async function nativeApp(options: Partial<AuthOptions> = {}) {
   const context = await createTestServer({
@@ -26,7 +29,7 @@ async function nativeApp(options: Partial<AuthOptions> = {}) {
   const lists: string[] = []
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     const incoming = new Request(String(url), init)
-    if (new URL(incoming.url).pathname === "/api/auth/users")
+    if (actionOf(init) === "get_users")
       lists.push(incoming.headers.get(SESSIONS_HEADER) ?? "")
     return context.auth.handler(incoming)
   })
@@ -143,7 +146,7 @@ describe("native listUsers after the active account ended", () => {
     await end(bob)
 
     await expect(client.updateUser({ name: "Bob" })).rejects.toMatchObject({
-      code: "userMismatch",
+      errorCode: "user_mismatch",
       status: 403
     })
     expect(context.db.users().find(({ id }) => id === ada)?.name).toBeNull()
@@ -159,7 +162,7 @@ describe("native guest sign-in beside a parked account", () => {
     await end(bob)
 
     await expect(client.signInAsGuest()).rejects.toMatchObject({
-      code: "guestRequiresSignOut"
+      errorCode: "guest_requires_sign_out"
     })
     expect(guests(context)).toHaveLength(0)
     expect(ids(await client.listUsers())).toEqual([ada])
@@ -261,14 +264,18 @@ describe("native listUsers with free-form session ids", () => {
     const token = required(await start().getToken(), "token")
 
     const response = await context.auth.handler(
-      request("GET", "/api/auth/users", {
-        token,
-        headers: { "x-auth-transport": "bearer", [SESSIONS_HEADER]: sessions }
-      })
+      action(
+        "get_users",
+        {},
+        {
+          token,
+          headers: { "x-auth-transport": "bearer", [SESSIONS_HEADER]: sessions }
+        }
+      )
     )
 
     expect(response.status).toBe(400)
-    expect(await response.json()).toMatchObject({ code: "invalidField" })
+    expect(await errorCodeOf(response)).toBe("invalid_field")
   })
 })
 
@@ -296,7 +303,7 @@ describe(`native session ids up to ${MAX_SESSION_ID_LENGTH} characters`, () => {
     length = MAX_SESSION_ID_LENGTH + 1
 
     await expect(signIn(start(), "ada@example.com")).rejects.toMatchObject({
-      code: "internalError",
+      errorCode: "unexpected_error",
       status: 500
     })
     expect(context.db.sessions()).toEqual(sessions)
@@ -359,7 +366,7 @@ describe("session ids the database generates", () => {
     length = MAX_SESSION_ID_LENGTH + 1
 
     await expect(signIn(start(), "ada@example.com")).rejects.toMatchObject({
-      code: "internalError",
+      errorCode: "unexpected_error",
       status: 500
     })
     expect(context.db.sessions()).toEqual(sessions)
@@ -406,7 +413,7 @@ describe("empty session ids", () => {
     empty = true
 
     await expect(signIn(client, "ada@example.com")).rejects.toMatchObject({
-      code: "internalError",
+      errorCode: "unexpected_error",
       status: 500
     })
     expect(context.db.sessions()).toEqual(sessions)
@@ -444,10 +451,10 @@ describe("native listUsers fallback across batches", {
     let refreshed = false
     vi.mocked(fetch).mockImplementation(async (url, init) => {
       const incoming = new Request(String(url), init)
-      const path = new URL(incoming.url).pathname
+      const name = actionOf(init)
       const response = await context.auth.handler(incoming)
-      if (path === "/api/auth/token") refreshed = true
-      if (path !== "/api/auth/users") return response
+      if (name === "get_access_token") refreshed = true
+      if (name !== "get_users") return response
       const sent = incoming.headers.get(SESSIONS_HEADER) ?? ""
       first ??= sent
       lists.push(sent)

@@ -215,11 +215,13 @@ describe("coming back from GitHub", () => {
 
   it("says why verifying failed and continues nothing", async () => {
     const { page } = await render(
-      "/account?verifying=account_deletion&error=providerAccountMismatch"
+      "/account?verifying=account_deletion&error=provider_account_mismatch"
     )
 
     await vi.waitFor(() =>
-      expect(page.textContent).toContain(verifyFailures.providerAccountMismatch)
+      expect(page.textContent).toContain(
+        verifyFailures.provider_account_mismatch
+      )
     )
     expect(page.textContent).not.toContain("Are you sure")
   })
@@ -325,7 +327,7 @@ describe("disconnecting GitHub", () => {
   it("says why it keeps the last way to sign in", async () => {
     vi.spyOn(authClient, "deleteIdentity").mockRejectedValue(
       new AuthError(
-        "lastSignInMethod",
+        "last_sign_in_method",
         409,
         "That is your only way to sign in. Add another before disconnecting it."
       )

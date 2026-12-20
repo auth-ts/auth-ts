@@ -68,41 +68,49 @@ const verified =
 const kinds = {
   "password update": {
     cookie: "password-update",
+    flow: "password_update",
     start: verified(({ client }) => client.startPasswordUpdate()),
     probe: ({ client }: Context) => client.cancelPasswordUpdate()
   },
   "email update": {
     cookie: "email-update",
+    flow: "email_address_update",
     start: verified(({ client }) => client.startEmailUpdate()),
     probe: ({ client }: Context) => client.cancelEmailUpdate()
   },
   "phone update": {
     cookie: "phone-number-update",
+    flow: "phone_number_update",
     start: verified(({ client }) => client.startPhoneUpdate()),
     probe: ({ client }: Context) => client.cancelPhoneUpdate()
   },
   "identity check": {
     cookie: "identity-verification",
+    flow: "identity_verification",
     start: ({ client }: Context) => client.startEmailUpdate(),
     probe: ({ verify }: Context) => verify()
   },
   "user deletion": {
     cookie: "account-deletion",
+    flow: "account_deletion",
     start: verified(({ client }) => client.startUserDeletion()),
     probe: ({ client }: Context) => client.cancelUserDeletion()
   },
   "session revocation": {
     cookie: "session-revocation",
+    flow: "session_revocation",
     start: verified(({ client }) => client.startSessionRevocation()),
     probe: ({ client }: Context) => client.cancelSessionRevocation()
   },
   "passkey registration": {
     cookie: "passkey-registration",
+    flow: "passkey_registration",
     start: verified(({ client }) => client.startPasskeyRegistration()),
     probe: ({ client }: Context) => client.cancelPasskeyRegistration()
   },
   "passkey deletion": {
     cookie: "passkey-deletion",
+    flow: "passkey_deletion",
     start: verified(async (context) => {
       await registerPasskey(context)
       const passkeys = await context.client.listPasskeys()
@@ -113,17 +121,20 @@ const kinds = {
   },
   "sign-in": {
     cookie: "sign-in",
+    flow: "email_code_signin",
     start: ({ client }: Context) => client.sendSignInCode({ email: EMAIL }),
     probe: ({ client }: Context) => client.cancelSignIn()
   },
   signup: {
     cookie: "sign-in",
+    flow: "email_code_signin",
     start: ({ client }: Context) =>
       client.sendSignInCode({ email: "new@example.com" }),
     probe: ({ client }: Context) => client.cancelSignIn()
   },
   "password reset": {
     cookie: "password-reset",
+    flow: "password_reset",
     start: ({ client }: Context) => client.startPasswordReset({ email: EMAIL }),
     probe: ({ client }: Context) => client.cancelPasswordReset()
   }
@@ -135,13 +146,13 @@ const cases: Array<[string, Kind, string, Step, Step?]> = [
   [
     "cancelPasswordUpdate",
     "password update",
-    "/user/update-password/cancel",
+    "cancel_password_update",
     ({ client }) => client.cancelPasswordUpdate()
   ],
   [
     "setPasswordUpdateNewPassword",
     "password update",
-    "/user/update-password/set-new-password",
+    "set_password_update_new_password",
     ({ client }) =>
       client.setPasswordUpdateNewPassword({
         newPassword: "staple battery horse"
@@ -150,58 +161,58 @@ const cases: Array<[string, Kind, string, Step, Step?]> = [
   [
     "cancelEmailUpdate",
     "email update",
-    "/user/update-email/cancel",
+    "cancel_email_address_update",
     ({ client }) => client.cancelEmailUpdate()
   ],
   [
     "verifyEmailUpdate",
     "email update",
-    "/user/update-email/verify",
+    "verify_email_address_update_new_email_address_verification_code",
     ({ client, emailCode }) => client.verifyEmailUpdate({ code: emailCode() }),
     ({ client }) => client.setNewEmail({ newEmail: "new@example.com" })
   ],
   [
     "cancelPhoneUpdate",
     "phone update",
-    "/user/update-phone/cancel",
+    "cancel_phone_number_update",
     ({ client }) => client.cancelPhoneUpdate()
   ],
   [
     "verifyPhoneUpdate",
     "phone update",
-    "/user/update-phone/verify",
+    "verify_phone_number_update_new_phone_number_verification_code",
     ({ client, textCode }) => client.verifyPhoneUpdate({ code: textCode() }),
     ({ client }) => client.setNewPhoneNumber({ newPhoneNumber: "+15550100100" })
   ],
   [
     "cancelIdentityVerification",
     "identity check",
-    "/user/verify/cancel",
+    "cancel_identity_verification",
     ({ client }) => client.cancelIdentityVerification()
   ],
   [
     "verifyIdentity",
     "identity check",
-    "/user/verify",
+    "verify_identity_verification_email_code",
     ({ client, emailCode }) => client.verifyIdentity({ code: emailCode() }),
     ({ client }) => client.sendIdentityCode()
   ],
   [
     "cancelUserDeletion",
     "user deletion",
-    "/user/delete/cancel",
+    "cancel_account_deletion",
     ({ client }) => client.cancelUserDeletion()
   ],
   [
     "cancelSessionRevocation",
     "session revocation",
-    "/sessions/revoke/cancel",
+    "cancel_session_revocation",
     ({ client }) => client.cancelSessionRevocation()
   ],
   [
     "revokeSession",
     "session revocation",
-    "/sessions/",
+    "confirm_session_revocation",
     ({ client, target }) => client.revokeSession({ id: target }),
     async (context) => {
       const { server } = context.browser
@@ -216,57 +227,57 @@ const cases: Array<[string, Kind, string, Step, Step?]> = [
   [
     "cancelPasskeyRegistration",
     "passkey registration",
-    "/user/passkeys/register/cancel",
+    "cancel_passkey_registration",
     ({ client }) => client.cancelPasskeyRegistration()
   ],
   [
     "setPasskeyName",
     "passkey registration",
-    "/user/passkeys/register/set-passkey-name",
+    "set_passkey_registration_passkey_name",
     ({ client }) => client.setPasskeyName({ passkeyName: "Laptop" }),
     ({ client }) => client.setPasskeyWebauthnCredential({ userName: EMAIL })
   ],
   [
     "cancelPasskeyDeletion",
     "passkey deletion",
-    "/user/passkeys/delete/cancel",
+    "cancel_passkey_deletion",
     ({ client }) => client.cancelPasskeyDeletion()
   ],
   [
     "deletePasskey",
     "passkey deletion",
-    "/user/passkeys/",
+    "confirm_passkey_deletion",
     ({ client, target }) => client.deletePasskey({ id: target })
   ],
   [
     "cancelSignIn",
     "sign-in",
-    "/sign-in/cancel",
+    "cancel_email_code_signin",
     ({ client }) => client.cancelSignIn()
   ],
   [
     "signInWithCode",
     "sign-in",
-    "/sign-in/code",
+    "verify_email_code_signin_email_code",
     ({ client, emailCode }) => client.signInWithCode({ code: emailCode() })
   ],
   [
     "setSignupPassword",
     "signup",
-    "/sign-in/set-password",
+    "set_signup_password",
     ({ client }) => client.setSignupPassword({ password: PASSWORD }),
     ({ client, emailCode }) => client.signInWithCode({ code: emailCode() })
   ],
   [
     "cancelPasswordReset",
     "password reset",
-    "/reset-password/cancel",
+    "cancel_password_reset",
     ({ client }) => client.cancelPasswordReset()
   ],
   [
     "setPasswordResetNewPassword",
     "password reset",
-    "/reset-password/set-new-password",
+    "set_password_reset_new_password",
     ({ client }) =>
       client.setPasswordResetNewPassword({
         newPassword: "staple battery horse"
@@ -275,20 +286,17 @@ const cases: Array<[string, Kind, string, Step, Step?]> = [
   ]
 ]
 
-const holdPath = (path: string, { target }: Context) =>
-  path.endsWith("/") ? `${path}${encodeURIComponent(target)}` : path
-
 describe.each([
   ["while its response is in flight", true],
   ["after its response arrives", false]
 ])("a browser flow started %s", (_, late) => {
   it.each(cases)(
     "keeps its cookie when %s ends the %s before it",
-    async (_, kind, path, end, prepare) => {
+    async (_, kind, action, end, prepare) => {
       const context = await connect()
       await kinds[kind].start(context)
       await prepare?.(context)
-      const held = late ? context.browser.hold(holdPath(path, context)) : null
+      const held = late ? context.browser.hold(action) : null
 
       const ended = end(context)
       await (held ? held.answered() : ended)
@@ -303,7 +311,7 @@ describe.each([
   it("keeps another user's deletion when deleteUser ends one", async () => {
     const context = await connect()
     await kinds["user deletion"].start(context)
-    const held = late ? context.browser.hold("/user") : null
+    const held = late ? context.browser.hold("confirm_account_deletion") : null
 
     const ended = context.client.deleteUser()
     await (held ? held.answered() : ended)
@@ -319,7 +327,7 @@ describe.each([
 
 it.each(cases)(
   "treats the cookie %s leaves on the %s like no cookie",
-  async (_, kind, _path, end, prepare) => {
+  async (_, kind, _action, end, prepare) => {
     const context = await connect()
     await kinds[kind].start(context)
     await prepare?.(context)
@@ -327,7 +335,7 @@ it.each(cases)(
     const handler = vi.spyOn(context.browser.server, "rawHandler")
 
     await expect(kinds[kind].probe(context)).rejects.toMatchObject({
-      code: "invalidCode"
+      errorCode: `invalid_${kinds[kind].flow}_session_token`
     })
     expect(handler.mock.calls.at(-1)?.[0].headers.get("cookie")).toContain(
       `__Host-auth-ts.${kinds[kind].cookie}=`

@@ -62,7 +62,7 @@ export function assertAllowedOrigin(
     explicitOrigin !== null &&
     !isAllowedOrigin(internals.config, request, explicitOrigin)
   )
-    throw new AuthApiError("forbiddenOrigin")
+    throw new AuthApiError("forbidden_origin")
 
   const secFetchSiteHeader = request.headers.get("Sec-Fetch-Site")
   if (secFetchSiteHeader !== "same-origin") {
@@ -76,13 +76,13 @@ export function assertAllowedOrigin(
         secFetchSite: secFetchSiteHeader,
         origin
       })
-      throw new AuthApiError("forbiddenOrigin")
+      throw new AuthApiError("forbidden_origin")
     }
   }
 
-  const [mediaType = "", ...parameters] = (
-    request.headers.get("content-type") ?? ""
-  ).split(";")
+  const contentType = request.headers.get("content-type")
+  if (contentType === null) return
+  const [mediaType = "", ...parameters] = contentType.split(";")
   const charset = parameters
     .map((parameter) => parameter.trim().split("="))
     .find(([name]) => name?.trim().toLowerCase() === "charset")?.[1]
@@ -95,6 +95,6 @@ export function assertAllowedOrigin(
     internals.log.warn("refused a request whose content type is not JSON", {
       contentType: mediaType.trim()
     })
-    throw new AuthApiError("unsupportedMediaType")
+    throw new AuthApiError("unsupported_media_type")
   }
 }

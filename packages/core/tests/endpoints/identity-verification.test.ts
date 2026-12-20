@@ -6,7 +6,12 @@ import {
   signInWithCode,
   startVerifiedAction
 } from "../helpers/flows"
-import { readSetCookies, request } from "../helpers/request"
+import {
+  action,
+  errorCodeOf,
+  readSetCookies,
+  valuesOf
+} from "../helpers/request"
 import { required } from "../helpers/required"
 import { insertFlow, loseClaim } from "../helpers/rows"
 
@@ -15,44 +20,44 @@ const HOUR = 60 * 60 * 1000
 
 const ACTIONS = [
   {
-    verifyingAction: "email_update",
-    start: "/user/update-email/start",
-    cancel: "/user/update-email/cancel",
+    verifyingAction: "email_address_update",
+    start: "start_email_address_update",
+    cancel: "cancel_email_address_update",
     field: "emailUpdateSessionToken",
     cookie: "__Host-auth-ts.email-update"
   },
   {
     verifyingAction: "phone_number_update",
-    start: "/user/update-phone/start",
-    cancel: "/user/update-phone/cancel",
+    start: "start_phone_number_update",
+    cancel: "cancel_phone_number_update",
     field: "phoneNumberUpdateSessionToken",
     cookie: "__Host-auth-ts.phone-number-update"
   },
   {
     verifyingAction: "account_deletion",
-    start: "/user/delete/start",
-    cancel: "/user/delete/cancel",
+    start: "start_account_deletion",
+    cancel: "cancel_account_deletion",
     field: "accountDeletionSessionToken",
     cookie: "__Host-auth-ts.account-deletion"
   },
   {
     verifyingAction: "session_revocation",
-    start: "/sessions/revoke/start",
-    cancel: "/sessions/revoke/cancel",
+    start: "start_session_revocation",
+    cancel: "cancel_session_revocation",
     field: "sessionRevocationSessionToken",
     cookie: "__Host-auth-ts.session-revocation"
   },
   {
     verifyingAction: "identity_deletion",
-    start: "/identities/delete/start",
-    cancel: "/identities/delete/cancel",
+    start: "start_identity_deletion",
+    cancel: "cancel_identity_deletion",
     field: "identityDeletionSessionToken",
     cookie: "__Host-auth-ts.identity-deletion"
   },
   {
     verifyingAction: "passkey_registration",
-    start: "/user/passkeys/register/start",
-    cancel: "/user/passkeys/register/cancel",
+    start: "start_passkey_registration",
+    cancel: "cancel_passkey_registration",
     field: "passkeyRegistrationSessionToken",
     cookie: "__Host-auth-ts.passkey-registration"
   }
@@ -64,12 +69,11 @@ type Tokens = Record<string, string>
 
 function call(
   server: TestServer,
-  path: string,
+  name: string,
   token: string,
-  body: Record<string, unknown> = {},
-  method = "POST"
+  body: Record<string, unknown> = {}
 ) {
-  const identityStep = path.startsWith("/user/verify")
+  const identityStep = name.includes("identity_verification")
   const sent = Object.fromEntries(
     Object.entries(body).filter(
       ([field]) =>
@@ -79,26 +83,19 @@ function call(
     )
   )
 
-  return server.auth.handler(
-    request(method, `/api/auth${path}`, {
-      token,
-      body: sent,
-      headers: BEARER
-    })
-  )
+  return server.auth.handler(action(name, sent, { token, headers: BEARER }))
 }
 
-const codeOf = async (response: Response) =>
-  ((await response.json()) as { code: string }).code
+const codeOf = errorCodeOf
 
 const lastCode = (server: TestServer) =>
   required(server.sentCodes.at(-1), "sent code").code
 
-async function start(server: TestServer, token: string, path: string) {
-  const response = await call(server, path, token)
+async function start(server: TestServer, token: string, name: string) {
+  const response = await call(server, name, token)
   expect(response.status).toBe(200)
 
-  return (await response.json()) as Tokens
+  return await valuesOf<Tokens>(response)
 }
 
 async function passIdentityCheck(
@@ -106,10 +103,10 @@ async function passIdentityCheck(
   token: string,
   { identityVerificationSessionToken }: Tokens
 ) {
-  await call(server, "/user/verify/send-code", token, {
+  await call(server, "issue_identity_verification_email_code", token, {
     identityVerificationSessionToken
   })
-  return call(server, "/user/verify", token, {
+  return call(server, "verify_identity_verification_email_code", token, {
     identityVerificationSessionToken,
     code: lastCode(server)
   })
@@ -120,19 +117,19 @@ const flows = (server: TestServer) => server.db.rows("verifications")
 describe("starting an action that needs an identity check", () => {
   it.each(ACTIONS)(
     "$verifyingAction: stores the action and its identity check",
-    async (action) => {
+    async (spec) => {
       const server = await createTestServer()
       const { user, token } = await signInWithCode(server)
       const [session] = server.db.sessions()
 
       const response = await server.auth.handler(
-        request("POST", `/api/auth${action.start}`, { token })
+        action(spec.start, {}, { token })
       )
 
       expect(response.status).toBe(200)
-      const body = await response.json()
+      const body = await valuesOf(response)
       const cookies = readSetCookies(response)
-      for (const name of [action.cookie, IDENTITY_COOKIE]) {
+      for (const name of [spec.cookie, IDENTITY_COOKIE]) {
         expect(cookies.get(name)?.attributes).toContain("HttpOnly")
         expect(cookies.get(name)?.attributes).toContain("Max-Age=3600")
         expect(cookies.get(name)?.attributes).toMatch(/Path=\/;/)
@@ -141,7 +138,7 @@ describe("starting an action that needs an identity check", () => {
       const [actionRow, identityRow] = flows(server)
       expect(flows(server)).toHaveLength(2)
       expect(actionRow).toMatchObject({
-        verifyingAction: action.verifyingAction,
+        verifyingAction: spec.verifyingAction,
         userId: user.id,
         sessionId: session?.id,
         identityVerified: false,
@@ -151,7 +148,7 @@ describe("starting an action that needs an identity check", () => {
         codeHash: null
       })
       expect(identityRow).toMatchObject({
-        verifyingAction: action.verifyingAction,
+        verifyingAction: spec.verifyingAction,
         verifyingActionId: actionRow?.id,
         userId: user.id,
         sessionId: session?.id,
@@ -166,7 +163,7 @@ describe("starting an action that needs an identity check", () => {
       })
       expect(actionRow?.passkeyVerificationChallenge).toBeNull()
       expect(
-        cookies.get(action.cookie)?.value.startsWith(`${actionRow?.id}.`)
+        cookies.get(spec.cookie)?.value.startsWith(`${actionRow?.id}.`)
       ).toBe(true)
       expect(
         cookies.get(IDENTITY_COOKIE)?.value.startsWith(`${identityRow?.id}.`)
@@ -179,10 +176,10 @@ describe("starting an action that needs an identity check", () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
 
-    const response = await call(server, "/user/delete/start", token)
+    const response = await call(server, "start_account_deletion", token)
 
     expect(response.headers.getSetCookie()).toEqual([])
-    expect(Object.keys((await response.json()) as Tokens).sort()).toEqual([
+    expect(Object.keys(await valuesOf<Tokens>(response)).sort()).toEqual([
       "accountDeletionSessionToken",
       "identityVerificationSessionToken",
       "passkeyVerificationChallenge"
@@ -191,12 +188,10 @@ describe("starting an action that needs an identity check", () => {
 
   it.each(ACTIONS)(
     "$verifyingAction: refuses a caller who is not signed in",
-    async (action) => {
+    async (spec) => {
       const server = await createTestServer()
 
-      const response = await server.auth.handler(
-        request("POST", `/api/auth${action.start}`)
-      )
+      const response = await server.auth.handler(action(spec.start))
 
       expect(response.status).toBe(401)
       expect(flows(server)).toEqual([])
@@ -205,15 +200,13 @@ describe("starting an action that needs an identity check", () => {
 
   it("refuses a guest, who has no address to confirm from", async () => {
     const server = await createTestServer({ guest: true })
-    const guest = await server.auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
-    )
-    const { token } = (await guest.json()) as { token: string }
+    const guest = await server.auth.handler(action("sign_in_as_guest"))
+    const { token } = await valuesOf<{ token: string }>(guest)
 
-    for (const action of ACTIONS) {
-      const response = await call(server, action.start, token)
+    for (const spec of ACTIONS) {
+      const response = await call(server, spec.start, token)
       expect(response.status).toBe(409)
-      expect(await codeOf(response)).toBe("guestCannotReceiveCode")
+      expect(await codeOf(response)).toBe("guest_cannot_receive_code")
     }
     expect(flows(server)).toEqual([])
   })
@@ -223,11 +216,16 @@ describe("the identity code", () => {
   it("goes to the address on the account, hashed onto the identity check", async () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
-    const tokens = await start(server, token, "/user/delete/start")
+    const tokens = await start(server, token, "start_account_deletion")
 
-    const sent = await call(server, "/user/verify/send-code", token, tokens)
+    const sent = await call(
+      server,
+      "issue_identity_verification_email_code",
+      token,
+      tokens
+    )
 
-    expect(sent.status).toBe(204)
+    expect(sent.status).toBe(200)
     const delivered = required(server.sentCodes.at(-1), "identity code")
     expect(delivered.destination).toBe("ada@example.com")
     expect(delivered.purpose).toBe("identity")
@@ -245,26 +243,32 @@ describe("the identity code", () => {
       sms: { sendCode: (context) => void texts.push(context) }
     })
     await server.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { phoneNumber: "+15555550123" }
-      })
+      action("start_email_code_signin", { phoneNumber: "+15555550123" })
     )
     const signedIn = await server.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: { code: required(texts[0], "text").code }
+      action("verify_email_code_signin_email_code", {
+        code: required(texts[0], "text").code
       })
     )
-    const { token } = (await signedIn.json()) as { token: string }
-    const tokens = await start(server, token, "/user/delete/start")
+    const { token } = await valuesOf<{ token: string }>(signedIn)
+    const tokens = await start(server, token, "start_account_deletion")
 
     for (const early of [
-      await call(server, "/user/verify/revoke-code", token, tokens),
-      await call(server, "/user/verify", token, { ...tokens, code: "AAAAAAAA" })
+      await call(
+        server,
+        "revoke_identity_verification_email_code",
+        token,
+        tokens
+      ),
+      await call(server, "verify_identity_verification_email_code", token, {
+        ...tokens,
+        code: "AAAAAAAA"
+      })
     ]) {
       expect(early.status).toBe(409)
-      expect(await codeOf(early)).toBe("phoneCodeNotIssued")
+      expect(await codeOf(early)).toBe("phone_code_not_issued")
     }
-    await call(server, "/user/verify/send-code", token, tokens)
+    await call(server, "issue_identity_verification_email_code", token, tokens)
 
     expect(texts[1]?.phoneNumber).toBe("+15555550123")
     expect(flows(server)[1]).toMatchObject({
@@ -272,10 +276,15 @@ describe("the identity code", () => {
       email: null
     })
     expect(flows(server)[1]?.codeHash).toMatch(/^[0-9a-f]{64}$/)
-    const verified = await call(server, "/user/verify", token, {
-      ...tokens,
-      code: required(texts[1], "text").code
-    })
+    const verified = await call(
+      server,
+      "verify_identity_verification_email_code",
+      token,
+      {
+        ...tokens,
+        code: required(texts[1], "text").code
+      }
+    )
     expect(verified.status).toBe(200)
   })
 
@@ -285,26 +294,36 @@ describe("the identity code", () => {
     const { identityVerificationSessionToken } = await start(
       server,
       token,
-      "/user/delete/start"
+      "start_account_deletion"
     )
     const body = { identityVerificationSessionToken }
 
-    await call(server, "/user/verify/send-code", token, body)
+    await call(server, "issue_identity_verification_email_code", token, body)
     const first = lastCode(server)
-    await call(server, "/user/verify/send-code", token, body)
+    await call(server, "issue_identity_verification_email_code", token, body)
     const second = lastCode(server)
     expect(flows(server)).toHaveLength(2)
 
-    const stale = await call(server, "/user/verify", token, {
-      ...body,
-      code: first
-    })
+    const stale = await call(
+      server,
+      "verify_identity_verification_email_code",
+      token,
+      {
+        ...body,
+        code: first
+      }
+    )
     expect(stale.status).toBe(401)
-    expect(await codeOf(stale)).toBe("incorrectCode")
-    const fresh = await call(server, "/user/verify", token, {
-      ...body,
-      code: second
-    })
+    expect(await codeOf(stale)).toBe("incorrect_email_code")
+    const fresh = await call(
+      server,
+      "verify_identity_verification_email_code",
+      token,
+      {
+        ...body,
+        code: second
+      }
+    )
     expect(fresh.status).toBe(200)
   })
 
@@ -314,32 +333,52 @@ describe("the identity code", () => {
     const { identityVerificationSessionToken } = await start(
       server,
       token,
-      "/user/delete/start"
+      "start_account_deletion"
     )
     const body = { identityVerificationSessionToken }
 
-    const early = await call(server, "/user/verify/revoke-code", token, body)
+    const early = await call(
+      server,
+      "revoke_identity_verification_email_code",
+      token,
+      body
+    )
     expect(early.status).toBe(409)
-    expect(await codeOf(early)).toBe("emailCodeNotIssued")
+    expect(await codeOf(early)).toBe("email_code_not_issued")
 
-    await call(server, "/user/verify/send-code", token, body)
+    await call(server, "issue_identity_verification_email_code", token, body)
     const code = lastCode(server)
-    const revoked = await call(server, "/user/verify/revoke-code", token, body)
-    expect(revoked.status).toBe(204)
+    const revoked = await call(
+      server,
+      "revoke_identity_verification_email_code",
+      token,
+      body
+    )
+    expect(revoked.status).toBe(200)
     expect(flows(server)[1]).toMatchObject({
       codeHash: null,
       codeSalt: null
     })
 
-    const spent = await call(server, "/user/verify", token, { ...body, code })
+    const spent = await call(
+      server,
+      "verify_identity_verification_email_code",
+      token,
+      { ...body, code }
+    )
     expect(spent.status).toBe(409)
-    expect(await codeOf(spent)).toBe("emailCodeNotIssued")
+    expect(await codeOf(spent)).toBe("email_code_not_issued")
 
-    await call(server, "/user/verify/send-code", token, body)
-    const verified = await call(server, "/user/verify", token, {
-      ...body,
-      code: lastCode(server)
-    })
+    await call(server, "issue_identity_verification_email_code", token, body)
+    const verified = await call(
+      server,
+      "verify_identity_verification_email_code",
+      token,
+      {
+        ...body,
+        code: lastCode(server)
+      }
+    )
     expect(verified.status).toBe(200)
   })
 
@@ -348,23 +387,28 @@ describe("the identity code", () => {
       rateLimit: { storage: "database" }
     })
     const { user, token } = await signInWithCode(server)
-    const tokens = await start(server, token, "/user/delete/start")
+    const tokens = await start(server, token, "start_account_deletion")
 
     const statuses = []
     for (let send = 0; send < 6; send++) {
       statuses.push(
-        (await call(server, "/user/verify/send-code", token, tokens)).status
+        (
+          await call(
+            server,
+            "issue_identity_verification_email_code",
+            token,
+            tokens
+          )
+        ).status
       )
     }
 
-    expect(statuses).toEqual([204, 204, 204, 204, 204, 429])
+    expect(statuses).toEqual([200, 200, 200, 200, 200, 429])
     expect(server.db.rows("rateLimits").map((row) => row.key)).toContain(
       `identity:${user.id}`
     )
     const signIn = await server.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
     expect(signIn.status).toBe(200)
   })
@@ -374,23 +418,33 @@ describe("the identity code", () => {
       rateLimit: { storage: "database" }
     })
     const { user, token } = await signInWithCode(server)
-    const tokens = await start(server, token, "/user/delete/start")
-    await call(server, "/user/verify/send-code", token, tokens)
+    const tokens = await start(server, token, "start_account_deletion")
+    await call(server, "issue_identity_verification_email_code", token, tokens)
     const code = lastCode(server)
     const wrong = code === "AAAAAAAA" ? "BBBBBBBB" : "AAAAAAAA"
 
     for (let guess = 0; guess < 5; guess++) {
-      const response = await call(server, "/user/verify", token, {
-        ...tokens,
-        code: wrong
-      })
+      const response = await call(
+        server,
+        "verify_identity_verification_email_code",
+        token,
+        {
+          ...tokens,
+          code: wrong
+        }
+      )
       expect(response.status).toBe(401)
-      expect(await codeOf(response)).toBe("incorrectCode")
+      expect(await codeOf(response)).toBe("incorrect_email_code")
     }
-    const limited = await call(server, "/user/verify", token, {
-      ...tokens,
-      code
-    })
+    const limited = await call(
+      server,
+      "verify_identity_verification_email_code",
+      token,
+      {
+        ...tokens,
+        code
+      }
+    )
 
     expect(limited.status).toBe(429)
     expect(flows(server)[0]?.identityVerified).toBe(false)
@@ -403,32 +457,31 @@ describe("the identity code", () => {
 describe("verifying identity", () => {
   it.each(ACTIONS)(
     "$verifyingAction: marks the one action verified and ends the check",
-    async (action) => {
+    async (spec) => {
       const server = await createTestServer()
       const { token } = await signInWithCode(server)
+      await server.auth.handler(action(spec.start, {}, { token }))
       await server.auth.handler(
-        request("POST", `/api/auth${action.start}`, { token })
-      )
-      await server.auth.handler(
-        request("POST", "/api/auth/user/verify/send-code", { token })
+        action("issue_identity_verification_email_code", {}, { token })
       )
 
       const response = await server.auth.handler(
-        request("POST", "/api/auth/user/verify", {
-          token,
-          body: { code: lastCode(server) }
-        })
+        action(
+          "verify_identity_verification_email_code",
+          { code: lastCode(server) },
+          { token }
+        )
       )
 
       expect(response.status).toBe(200)
-      expect(await response.json()).toEqual({
-        verifyingAction: action.verifyingAction
+      expect(await valuesOf(response)).toEqual({
+        verifyingAction: spec.verifyingAction
       })
       expect(readSetCookies(response).has(IDENTITY_COOKIE)).toBe(false)
-      expect(readSetCookies(response).has(action.cookie)).toBe(false)
+      expect(readSetCookies(response).has(spec.cookie)).toBe(false)
       expect(flows(server)).toHaveLength(1)
       expect(flows(server)[0]).toMatchObject({
-        verifyingAction: action.verifyingAction,
+        verifyingAction: spec.verifyingAction,
         verifyingActionId: null,
         identityVerified: true
       })
@@ -438,8 +491,8 @@ describe("verifying identity", () => {
   it("needs the identity token: the code alone verifies nothing", async () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
-    const tokens = await start(server, token, "/user/delete/start")
-    await call(server, "/user/verify/send-code", token, tokens)
+    const tokens = await start(server, token, "start_account_deletion")
+    await call(server, "issue_identity_verification_email_code", token, tokens)
     const code = lastCode(server)
 
     for (const identityVerificationSessionToken of [
@@ -447,12 +500,19 @@ describe("verifying identity", () => {
       "made-up",
       tokens.accountDeletionSessionToken
     ]) {
-      const response = await call(server, "/user/verify", token, {
-        code,
-        identityVerificationSessionToken
-      })
+      const response = await call(
+        server,
+        "verify_identity_verification_email_code",
+        token,
+        {
+          code,
+          identityVerificationSessionToken
+        }
+      )
       expect(response.status).toBe(401)
-      expect(await codeOf(response)).toBe("invalidCode")
+      expect(await codeOf(response)).toBe(
+        "invalid_identity_verification_session_token"
+      )
     }
     expect(flows(server)[0]?.identityVerified).toBe(false)
   })
@@ -460,129 +520,192 @@ describe("verifying identity", () => {
   it("refuses a sign-in token and a sign-in code", async () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
-    const tokens = await start(server, token, "/user/delete/start")
-    await call(server, "/user/verify/send-code", token, tokens)
+    const tokens = await start(server, token, "start_account_deletion")
+    await call(server, "issue_identity_verification_email_code", token, tokens)
     const signIn = await server.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" },
-        headers: BEARER
-      })
+      action(
+        "start_email_code_signin",
+        { email: "ada@example.com" },
+        { headers: BEARER }
+      )
     )
-    const { signInSessionToken } = (await signIn.json()) as Tokens
+    const { signInSessionToken } = await valuesOf<Tokens>(signIn)
     const signInCode = lastCode(server)
 
-    const wrongToken = await call(server, "/user/verify", token, {
-      code: signInCode,
-      identityVerificationSessionToken: signInSessionToken
-    })
+    const wrongToken = await call(
+      server,
+      "verify_identity_verification_email_code",
+      token,
+      {
+        code: signInCode,
+        identityVerificationSessionToken: signInSessionToken
+      }
+    )
     expect(wrongToken.status).toBe(401)
-    expect(await codeOf(wrongToken)).toBe("invalidCode")
+    expect(await codeOf(wrongToken)).toBe(
+      "invalid_identity_verification_session_token"
+    )
 
-    const wrongCode = await call(server, "/user/verify", token, {
-      ...tokens,
-      code: signInCode
-    })
+    const wrongCode = await call(
+      server,
+      "verify_identity_verification_email_code",
+      token,
+      {
+        ...tokens,
+        code: signInCode
+      }
+    )
     expect(wrongCode.status).toBe(401)
-    expect(await codeOf(wrongCode)).toBe("incorrectCode")
+    expect(await codeOf(wrongCode)).toBe("incorrect_email_code")
   })
 
   it("binds the check to the session that started it", async () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
     const other = await signInAgain(server, "ada@example.com")
-    const tokens = await start(server, token, "/user/delete/start")
-    await call(server, "/user/verify/send-code", token, tokens)
+    const tokens = await start(server, token, "start_account_deletion")
+    await call(server, "issue_identity_verification_email_code", token, tokens)
     const code = lastCode(server)
 
     const sent = await call(
       server,
-      "/user/verify/send-code",
+      "issue_identity_verification_email_code",
       other.token,
       tokens
     )
     expect(sent.status).toBe(403)
-    expect(await codeOf(sent)).toBe("sessionMismatch")
-    const verified = await call(server, "/user/verify", other.token, {
-      ...tokens,
-      code
-    })
+    expect(await codeOf(sent)).toBe("session_mismatch")
+    const verified = await call(
+      server,
+      "verify_identity_verification_email_code",
+      other.token,
+      {
+        ...tokens,
+        code
+      }
+    )
     expect(verified.status).toBe(403)
-    expect(await codeOf(verified)).toBe("sessionMismatch")
-    for (const path of ["/user/verify/revoke-code", "/user/verify/cancel"]) {
-      const refused = await call(server, path, other.token, tokens)
+    expect(await codeOf(verified)).toBe("session_mismatch")
+    for (const name of [
+      "revoke_identity_verification_email_code",
+      "cancel_identity_verification"
+    ]) {
+      const refused = await call(server, name, other.token, tokens)
       expect(refused.status).toBe(403)
-      expect(await codeOf(refused)).toBe("sessionMismatch")
+      expect(await codeOf(refused)).toBe("session_mismatch")
     }
-    const confirmed = await call(server, "/user", other.token, tokens, "DELETE")
+    const confirmed = await call(
+      server,
+      "confirm_account_deletion",
+      other.token,
+      tokens
+    )
     expect(confirmed.status).toBe(403)
-    expect(await codeOf(confirmed)).toBe("sessionMismatch")
+    expect(await codeOf(confirmed)).toBe("session_mismatch")
     expect(flows(server)).toHaveLength(2)
 
-    const owner = await call(server, "/user/verify", token, { ...tokens, code })
+    const owner = await call(
+      server,
+      "verify_identity_verification_email_code",
+      token,
+      { ...tokens, code }
+    )
     expect(owner.status).toBe(200)
   })
 
   it("refuses a wrong code and verifies nothing", async () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
-    const tokens = await start(server, token, "/user/delete/start")
-    await call(server, "/user/verify/send-code", token, tokens)
+    const tokens = await start(server, token, "start_account_deletion")
+    await call(server, "issue_identity_verification_email_code", token, tokens)
     const code = lastCode(server)
 
-    const wrong = await call(server, "/user/verify", token, {
-      ...tokens,
-      code: code === "AAAAAAAA" ? "BBBBBBBB" : "AAAAAAAA"
-    })
+    const wrong = await call(
+      server,
+      "verify_identity_verification_email_code",
+      token,
+      {
+        ...tokens,
+        code: code === "AAAAAAAA" ? "BBBBBBBB" : "AAAAAAAA"
+      }
+    )
 
     expect(wrong.status).toBe(401)
-    expect(await codeOf(wrong)).toBe("incorrectCode")
+    expect(await codeOf(wrong)).toBe("incorrect_email_code")
     expect(flows(server)).toHaveLength(2)
     expect(flows(server)[0]?.identityVerified).toBe(false)
-    const refused = await call(server, "/user", token, tokens, "DELETE")
+    const refused = await call(
+      server,
+      "confirm_account_deletion",
+      token,
+      tokens
+    )
     expect(refused.status).toBe(403)
   })
 
   it("refuses to verify before a code was sent", async () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
-    const tokens = await start(server, token, "/user/delete/start")
+    const tokens = await start(server, token, "start_account_deletion")
 
-    const response = await call(server, "/user/verify", token, {
-      ...tokens,
-      code: "AAAAAAAA"
-    })
+    const response = await call(
+      server,
+      "verify_identity_verification_email_code",
+      token,
+      {
+        ...tokens,
+        code: "AAAAAAAA"
+      }
+    )
 
     expect(response.status).toBe(409)
-    expect(await codeOf(response)).toBe("emailCodeNotIssued")
+    expect(await codeOf(response)).toBe("email_code_not_issued")
     expect(flows(server)).toHaveLength(2)
   })
 
   it("verifies once: a second verify and a second send find nothing", async () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
-    const tokens = await start(server, token, "/user/delete/start")
-    await call(server, "/user/verify/send-code", token, tokens)
+    const tokens = await start(server, token, "start_account_deletion")
+    await call(server, "issue_identity_verification_email_code", token, tokens)
     const code = lastCode(server)
 
     expect(
-      (await call(server, "/user/verify", token, { ...tokens, code })).status
+      (
+        await call(server, "verify_identity_verification_email_code", token, {
+          ...tokens,
+          code
+        })
+      ).status
     ).toBe(200)
 
-    const again = await call(server, "/user/verify", token, { ...tokens, code })
+    const again = await call(
+      server,
+      "verify_identity_verification_email_code",
+      token,
+      { ...tokens, code }
+    )
     expect(again.status).toBe(401)
-    expect(await codeOf(again)).toBe("invalidCode")
-    const resend = await call(server, "/user/verify/send-code", token, tokens)
+    expect(await codeOf(again)).toBe(
+      "invalid_identity_verification_session_token"
+    )
+    const resend = await call(
+      server,
+      "issue_identity_verification_email_code",
+      token,
+      tokens
+    )
     expect(resend.status).toBe(401)
   })
 
   it.each([
-    ["revoked", "/user/verify/revoke-code"],
-    ["replaced by a resend", "/user/verify/send-code"]
-  ])("refuses a code %s between the check and the claim", async (_, path) => {
+    ["revoked", "revoke_identity_verification_email_code"],
+    ["replaced by a resend", "issue_identity_verification_email_code"]
+  ])("refuses a code %s between the check and the claim", async (_, name) => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
-    const tokens = await start(server, token, "/user/delete/start")
-    await call(server, "/user/verify/send-code", token, tokens)
+    const tokens = await start(server, token, "start_account_deletion")
+    await call(server, "issue_identity_verification_email_code", token, tokens)
     const code = lastCode(server)
 
     const remove = server.db.delete.bind(server.db)
@@ -590,31 +713,41 @@ describe("verifying identity", () => {
     vi.spyOn(server.db, "delete").mockImplementation(async (query) => {
       if (raced === undefined && query.table === "verifications") {
         raced = 0
-        raced = (await call(server, path, token, tokens)).status
+        raced = (await call(server, name, token, tokens)).status
       }
       return remove(query)
     })
-    const stale = await call(server, "/user/verify", token, { ...tokens, code })
+    const stale = await call(
+      server,
+      "verify_identity_verification_email_code",
+      token,
+      { ...tokens, code }
+    )
 
-    expect(raced).toBe(204)
+    expect(raced).toBe(200)
     expect(stale.status).toBe(409)
     expect(await codeOf(stale)).toBe("conflict")
     expect(flows(server)).toHaveLength(2)
     expect(flows(server)[0]?.identityVerified).toBe(false)
 
-    await call(server, "/user/verify/send-code", token, tokens)
-    const fresh = await call(server, "/user/verify", token, {
-      ...tokens,
-      code: lastCode(server)
-    })
+    await call(server, "issue_identity_verification_email_code", token, tokens)
+    const fresh = await call(
+      server,
+      "verify_identity_verification_email_code",
+      token,
+      {
+        ...tokens,
+        code: lastCode(server)
+      }
+    )
     expect(fresh.status).toBe(200)
   })
 
   it("verifies nothing when the database fails after the claim", async () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
-    const tokens = await start(server, token, "/user/delete/start")
-    await call(server, "/user/verify/send-code", token, tokens)
+    const tokens = await start(server, token, "start_account_deletion")
+    await call(server, "issue_identity_verification_email_code", token, tokens)
     const code = lastCode(server)
 
     const update = server.db.update.bind(server.db)
@@ -629,10 +762,15 @@ describe("verifying identity", () => {
         }
         return update(query)
       })
-    const failed = await call(server, "/user/verify", token, {
-      ...tokens,
-      code
-    })
+    const failed = await call(
+      server,
+      "verify_identity_verification_email_code",
+      token,
+      {
+        ...tokens,
+        code
+      }
+    )
     failing.mockRestore()
 
     expect(failed.status).toBe(500)
@@ -641,14 +779,31 @@ describe("verifying identity", () => {
       verifyingActionId: null,
       identityVerified: false
     })
-    const again = await call(server, "/user/verify", token, { ...tokens, code })
+    const again = await call(
+      server,
+      "verify_identity_verification_email_code",
+      token,
+      { ...tokens, code }
+    )
     expect(again.status).toBe(401)
-    expect(await codeOf(again)).toBe("invalidCode")
-    const resend = await call(server, "/user/verify/send-code", token, tokens)
+    expect(await codeOf(again)).toBe(
+      "invalid_identity_verification_session_token"
+    )
+    const resend = await call(
+      server,
+      "issue_identity_verification_email_code",
+      token,
+      tokens
+    )
     expect(resend.status).toBe(401)
-    const deletion = await call(server, "/user", token, tokens, "DELETE")
+    const deletion = await call(
+      server,
+      "confirm_account_deletion",
+      token,
+      tokens
+    )
     expect(deletion.status).toBe(403)
-    expect(await codeOf(deletion)).toBe("verificationRequired")
+    expect(await codeOf(deletion)).toBe("identity_not_verified")
     expect(server.db.users()).toHaveLength(1)
   })
 
@@ -657,13 +812,16 @@ describe("verifying identity", () => {
       rateLimit: { guesses: { capacity: 100, refill: "1m" } }
     })
     const { token } = await signInWithCode(server)
-    const tokens = await start(server, token, "/user/delete/start")
-    await call(server, "/user/verify/send-code", token, tokens)
+    const tokens = await start(server, token, "start_account_deletion")
+    await call(server, "issue_identity_verification_email_code", token, tokens)
     const code = lastCode(server)
 
     const responses = await Promise.all(
       Array.from({ length: 6 }, () =>
-        call(server, "/user/verify", token, { ...tokens, code })
+        call(server, "verify_identity_verification_email_code", token, {
+          ...tokens,
+          code
+        })
       )
     )
 
@@ -677,7 +835,7 @@ describe("verifying identity", () => {
   it("expires an hour after the action was started, whenever the code was sent", async () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
-    const tokens = await start(server, token, "/user/delete/start")
+    const tokens = await start(server, token, "start_account_deletion")
     const [actionRow, identityRow] = flows(server)
     const age = (id: string | undefined, milliseconds: number) =>
       server.db.update({
@@ -687,32 +845,49 @@ describe("verifying identity", () => {
       })
 
     await age(identityRow?.id, HOUR)
-    const late = await call(server, "/user/verify/send-code", token, tokens)
+    const late = await call(
+      server,
+      "issue_identity_verification_email_code",
+      token,
+      tokens
+    )
     expect(late.status).toBe(401)
-    expect(await codeOf(late)).toBe("invalidCode")
+    expect(await codeOf(late)).toBe(
+      "invalid_identity_verification_session_token"
+    )
 
     await age(identityRow?.id, HOUR - 60_000)
     expect((await passIdentityCheck(server, token, tokens)).status).toBe(200)
 
     await age(actionRow?.id, HOUR)
-    const expired = await call(server, "/user", token, tokens, "DELETE")
+    const expired = await call(
+      server,
+      "confirm_account_deletion",
+      token,
+      tokens
+    )
     expect(expired.status).toBe(401)
-    expect(await codeOf(expired)).toBe("invalidCode")
+    expect(await codeOf(expired)).toBe("invalid_account_deletion_session_token")
     expect(server.db.users()).toHaveLength(1)
   })
 
   it("refuses a session revoked since its token was minted", async () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
-    const tokens = await start(server, token, "/user/delete/start")
-    await call(server, "/user/verify/send-code", token, tokens)
+    const tokens = await start(server, token, "start_account_deletion")
+    await call(server, "issue_identity_verification_email_code", token, tokens)
     const code = lastCode(server)
     await server.db.delete({ table: "sessions", where: {} })
 
-    const response = await call(server, "/user/verify", token, {
-      ...tokens,
-      code
-    })
+    const response = await call(
+      server,
+      "verify_identity_verification_email_code",
+      token,
+      {
+        ...tokens,
+        code
+      }
+    )
 
     expect(response.status).toBe(401)
   })
@@ -721,71 +896,70 @@ describe("verifying identity", () => {
 describe("a verified identity is spent by exactly one action", () => {
   it.each(ACTIONS)(
     "$verifyingAction: every later step refuses until identity is verified",
-    async (action) => {
+    async (spec) => {
       const server = await createTestServer({
         sms: { sendCode: () => {} }
       })
       const { token } = await signInWithCode(server)
-      const tokens = await start(server, token, action.start)
+      const tokens = await start(server, token, spec.start)
       const sessionId = required(server.db.sessions()[0], "session").id
-      const steps: [string, string, Record<string, unknown>?][] = {
-        email_update: [
+      const table: Record<
+        (typeof ACTIONS)[number]["verifyingAction"],
+        Array<[string, Record<string, unknown>?]>
+      > = {
+        email_address_update: [
           [
-            "POST",
-            "/user/update-email/set-new-email",
+            "set_email_address_update_new_email_address",
             { newEmail: "new@example.com" }
           ],
-          ["POST", "/user/update-email/send-code"],
-          ["POST", "/user/update-email/verify", { code: "AAAAAAAA" }],
-          ["POST", "/user/update-email/cancel"]
+          ["send_email_address_update_new_email_address_verification_code"],
+          [
+            "verify_email_address_update_new_email_address_verification_code",
+            { code: "AAAAAAAA" }
+          ],
+          ["cancel_email_address_update"]
         ],
         phone_number_update: [
           [
-            "POST",
-            "/user/update-phone/set-new-phone-number",
+            "set_phone_number_update_new_phone_number",
             { newPhoneNumber: "+15555550123" }
           ],
-          ["POST", "/user/update-phone/send-code"],
-          ["POST", "/user/update-phone/verify", { code: "AAAAAAAA" }],
-          ["POST", "/user/update-phone/cancel"]
+          ["send_phone_number_update_new_phone_number_verification_code"],
+          [
+            "verify_phone_number_update_new_phone_number_verification_code",
+            { code: "AAAAAAAA" }
+          ],
+          ["cancel_phone_number_update"]
         ],
         account_deletion: [
-          ["DELETE", "/user"],
-          ["POST", "/user/delete/cancel"]
+          ["confirm_account_deletion"],
+          ["cancel_account_deletion"]
         ],
         session_revocation: [
-          ["DELETE", `/sessions/${sessionId}`],
-          ["POST", "/sessions/revoke/cancel"]
+          ["confirm_session_revocation", { id: sessionId }],
+          ["cancel_session_revocation"]
         ],
         identity_deletion: [
-          ["DELETE", "/identities/unknown"],
-          ["POST", "/identities/delete/cancel"]
+          ["confirm_identity_deletion", { id: "unknown" }],
+          ["cancel_identity_deletion"]
         ],
         passkey_registration: [
           [
-            "POST",
-            "/user/passkeys/register/set-passkey-webauthn-credential",
+            "set_passkey_registration_passkey_webauthn_credential",
             { webauthnAuthenticatorData: "AA" }
           ],
-          [
-            "POST",
-            "/user/passkeys/register/set-passkey-name",
-            { passkeyName: "Laptop" }
-          ],
-          ["POST", "/user/passkeys/register/cancel"]
+          ["set_passkey_registration_passkey_name", { passkeyName: "Laptop" }],
+          ["cancel_passkey_registration"]
         ]
-      }[action.verifyingAction] as [string, string, Record<string, unknown>?][]
+      }
 
-      for (const [method, path, body] of steps) {
-        const response = await call(
-          server,
-          path,
-          token,
-          { ...body, [action.field]: tokens[action.field] },
-          method
-        )
-        expect(response.status, path).toBe(403)
-        expect(await codeOf(response)).toBe("verificationRequired")
+      for (const [name, values] of table[spec.verifyingAction]) {
+        const response = await call(server, name, token, {
+          ...values,
+          [spec.field]: tokens[spec.field]
+        })
+        expect(response.status, name).toBe(403)
+        expect(await codeOf(response)).toBe("identity_not_verified")
       }
       expect(server.db.users()).toHaveLength(1)
       expect(server.db.sessions()).toHaveLength(1)
@@ -799,28 +973,22 @@ describe("a verified identity is spent by exactly one action", () => {
     await signInAgain(server, "ada@example.com")
     await signInAgain(server, "ada@example.com")
     const [, second, third] = server.db.sessions()
-    const tokens = await start(server, token, "/sessions/revoke/start")
+    const tokens = await start(server, token, "start_session_revocation")
     await passIdentityCheck(server, token, tokens)
 
-    const revoked = await call(
-      server,
-      `/sessions/${second?.id}`,
-      token,
-      tokens,
-      "DELETE"
-    )
-    expect(revoked.status).toBe(204)
+    const revoked = await call(server, "confirm_session_revocation", token, {
+      ...tokens,
+      id: second?.id
+    })
+    expect(revoked.status).toBe(200)
     expect(flows(server)).toEqual([])
 
-    const again = await call(
-      server,
-      `/sessions/${third?.id}`,
-      token,
-      tokens,
-      "DELETE"
-    )
+    const again = await call(server, "confirm_session_revocation", token, {
+      ...tokens,
+      id: third?.id
+    })
     expect(again.status).toBe(401)
-    expect(await codeOf(again)).toBe("invalidCode")
+    expect(await codeOf(again)).toBe("invalid_session_revocation_session_token")
     expect(server.db.sessions().map((session) => session.id)).toContain(
       third?.id
     )
@@ -832,17 +1000,20 @@ describe("a verified identity is spent by exactly one action", () => {
     await signInAgain(server, "ada@example.com")
     await signInAgain(server, "ada@example.com")
     const [, second, third] = server.db.sessions()
-    const tokens = await start(server, token, "/sessions/revoke/start")
+    const tokens = await start(server, token, "start_session_revocation")
     await passIdentityCheck(server, token, tokens)
 
     const responses = await Promise.all(
       [second, third].map((session) =>
-        call(server, `/sessions/${session?.id}`, token, tokens, "DELETE")
+        call(server, "confirm_session_revocation", token, {
+          ...tokens,
+          id: session?.id
+        })
       )
     )
 
     const statuses = responses.map((response) => response.status).sort()
-    expect(statuses.shift()).toBe(204)
+    expect(statuses.shift()).toBe(200)
     expect([401, 409]).toEqual(expect.arrayContaining(statuses))
     expect(server.db.sessions()).toHaveLength(2)
   })
@@ -850,17 +1021,17 @@ describe("a verified identity is spent by exactly one action", () => {
   it("lets exactly one of several concurrent deletions through", async () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
-    const tokens = await start(server, token, "/user/delete/start")
+    const tokens = await start(server, token, "start_account_deletion")
     await passIdentityCheck(server, token, tokens)
 
     const responses = await Promise.all(
       Array.from({ length: 4 }, () =>
-        call(server, "/user", token, tokens, "DELETE")
+        call(server, "confirm_account_deletion", token, tokens)
       )
     )
 
     expect(
-      responses.filter((response) => response.status === 204)
+      responses.filter((response) => response.status === 200)
     ).toHaveLength(1)
     expect(server.db.users()).toEqual([])
   })
@@ -870,34 +1041,29 @@ describe("a verified identity is spent by exactly one action", () => {
     const { token } = await signInWithCode(server)
     await signInAgain(server, "ada@example.com")
     const other = required(server.db.sessions()[1], "other session")
-    const update = await start(server, token, "/user/update-email/start")
+    const update = await start(server, token, "start_email_address_update")
     expect(
-      await (await passIdentityCheck(server, token, update)).json()
-    ).toEqual({ verifyingAction: "email_update" })
+      await valuesOf(await passIdentityCheck(server, token, update))
+    ).toEqual({ verifyingAction: "email_address_update" })
     const verified = update.emailUpdateSessionToken
 
-    const deletion = await call(
-      server,
-      "/user",
-      token,
-      { accountDeletionSessionToken: verified },
-      "DELETE"
-    )
+    const deletion = await call(server, "confirm_account_deletion", token, {
+      accountDeletionSessionToken: verified
+    })
     expect(deletion.status).toBe(401)
-    expect(await codeOf(deletion)).toBe("invalidCode")
-
-    const revocation = await call(
-      server,
-      `/sessions/${other.id}`,
-      token,
-      { sessionRevocationSessionToken: verified },
-      "DELETE"
+    expect(await codeOf(deletion)).toBe(
+      "invalid_account_deletion_session_token"
     )
+
+    const revocation = await call(server, "confirm_session_revocation", token, {
+      sessionRevocationSessionToken: verified,
+      id: other.id
+    })
     expect(revocation.status).toBe(401)
 
     const phone = await call(
       server,
-      "/user/update-phone/set-new-phone-number",
+      "set_phone_number_update_new_phone_number",
       token,
       {
         newPhoneNumber: "+15555550123",
@@ -906,7 +1072,7 @@ describe("a verified identity is spent by exactly one action", () => {
     )
     expect(phone.status).toBe(401)
 
-    const bare = await call(server, "/user", token, undefined, "DELETE")
+    const bare = await call(server, "confirm_account_deletion", token)
     expect(bare.status).toBe(401)
     expect(server.db.users()).toHaveLength(1)
     expect(server.db.sessions()).toHaveLength(2)
@@ -915,31 +1081,41 @@ describe("a verified identity is spent by exactly one action", () => {
   it("verifies only the action its check was started for", async () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
-    const deletion = await start(server, token, "/user/delete/start")
-    const update = await start(server, token, "/user/update-email/start")
+    const deletion = await start(server, token, "start_account_deletion")
+    const update = await start(server, token, "start_email_address_update")
 
     await passIdentityCheck(server, token, update)
 
-    const refused = await call(server, "/user", token, deletion, "DELETE")
+    const refused = await call(
+      server,
+      "confirm_account_deletion",
+      token,
+      deletion
+    )
     expect(refused.status).toBe(403)
-    expect(await codeOf(refused)).toBe("verificationRequired")
+    expect(await codeOf(refused)).toBe("identity_not_verified")
     expect(
       flows(server).map((flow) => [flow.verifyingAction, flow.identityVerified])
     ).toEqual([
       ["account_deletion", false],
       ["account_deletion", false],
-      ["email_update", true]
+      ["email_address_update", true]
     ])
   })
 
   it("does not carry over to a second action of the same kind", async () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
-    const first = await start(server, token, "/user/delete/start")
+    const first = await start(server, token, "start_account_deletion")
     await passIdentityCheck(server, token, first)
-    const second = await start(server, token, "/user/delete/start")
+    const second = await start(server, token, "start_account_deletion")
 
-    const refused = await call(server, "/user", token, second, "DELETE")
+    const refused = await call(
+      server,
+      "confirm_account_deletion",
+      token,
+      second
+    )
 
     expect(refused.status).toBe(403)
     expect(server.db.users()).toHaveLength(1)
@@ -948,19 +1124,24 @@ describe("a verified identity is spent by exactly one action", () => {
   it("does not mark an action another check already verified", async () => {
     const server = await createTestServer()
     const { user, token } = await signInWithCode(server)
-    const tokens = await start(server, token, "/user/delete/start")
+    const tokens = await start(server, token, "start_account_deletion")
     const [actionRow] = flows(server)
     await server.db.update({
       table: "verifications",
       where: { id: { eq: required(actionRow, "action").id } },
       values: { identityVerified: true }
     })
-    await call(server, "/user/verify/send-code", token, tokens)
+    await call(server, "issue_identity_verification_email_code", token, tokens)
 
-    const response = await call(server, "/user/verify", token, {
-      ...tokens,
-      code: lastCode(server)
-    })
+    const response = await call(
+      server,
+      "verify_identity_verification_email_code",
+      token,
+      {
+        ...tokens,
+        code: lastCode(server)
+      }
+    )
 
     expect(response.status).toBe(409)
     expect(await codeOf(response)).toBe("conflict")
@@ -970,25 +1151,30 @@ describe("a verified identity is spent by exactly one action", () => {
   it("answers conflict when the action is claimed between the read and the claim", async () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
-    const tokens = await start(server, token, "/user/delete/start")
+    const tokens = await start(server, token, "start_account_deletion")
     await passIdentityCheck(server, token, tokens)
     loseClaim(server.db)
 
-    const response = await call(server, "/user", token, tokens, "DELETE")
+    const response = await call(
+      server,
+      "confirm_account_deletion",
+      token,
+      tokens
+    )
 
     expect(response.status).toBe(409)
     expect(await codeOf(response)).toBe("conflict")
     expect(server.db.users()).toHaveLength(1)
-    const late = await call(server, "/user", token, tokens, "DELETE")
+    const late = await call(server, "confirm_account_deletion", token, tokens)
     expect(late.status).toBe(401)
-    expect(await codeOf(late)).toBe("invalidCode")
+    expect(await codeOf(late)).toBe("invalid_account_deletion_session_token")
   })
 
   it("answers conflict when the check is gone between the read and the revoke", async () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
-    const tokens = await start(server, token, "/user/delete/start")
-    await call(server, "/user/verify/send-code", token, tokens)
+    const tokens = await start(server, token, "start_account_deletion")
+    await call(server, "issue_identity_verification_email_code", token, tokens)
 
     const update = server.db.update.bind(server.db)
     vi.spyOn(server.db, "update").mockImplementation(async (query) => {
@@ -999,7 +1185,7 @@ describe("a verified identity is spent by exactly one action", () => {
     })
     const response = await call(
       server,
-      "/user/verify/revoke-code",
+      "revoke_identity_verification_email_code",
       token,
       tokens
     )
@@ -1012,67 +1198,65 @@ describe("a verified identity is spent by exactly one action", () => {
 describe("cancelling", () => {
   it.each(ACTIONS)(
     "$verifyingAction: an unverified action is cancelled through its identity check",
-    async (action) => {
+    async (spec) => {
       const server = await createTestServer()
       const { token } = await signInWithCode(server)
-      await server.auth.handler(
-        request("POST", `/api/auth${action.start}`, { token })
-      )
+      await server.auth.handler(action(spec.start, {}, { token }))
 
       const early = await server.auth.handler(
-        request("POST", `/api/auth${action.cancel}`, { token })
+        action(spec.cancel, {}, { token })
       )
       expect(early.status).toBe(403)
       expect(flows(server)).toHaveLength(2)
 
       const cancelled = await server.auth.handler(
-        request("POST", "/api/auth/user/verify/cancel", { token })
+        action("cancel_identity_verification", {}, { token })
       )
 
       expect(cancelled.status).toBe(200)
-      expect(await cancelled.json()).toEqual({
-        verifyingAction: action.verifyingAction
+      expect(await valuesOf(cancelled)).toEqual({
+        verifyingAction: spec.verifyingAction
       })
       const cookies = readSetCookies(cancelled)
       expect(cookies.has(IDENTITY_COOKIE)).toBe(false)
-      expect(cookies.has(action.cookie)).toBe(false)
+      expect(cookies.has(spec.cookie)).toBe(false)
       expect(flows(server)).toEqual([])
     }
   )
 
   it.each(ACTIONS)(
     "$verifyingAction: a verified action is cancelled by deleting its row",
-    async (action) => {
+    async (spec) => {
       const server = await createTestServer()
       const { token } = await signInWithCode(server)
-      await startVerifiedAction(server, token, action.start)
+      await startVerifiedAction(server, token, spec.start)
       expect(flows(server)).toHaveLength(1)
 
       const cancelled = await server.auth.handler(
-        request("POST", `/api/auth${action.cancel}`, { token })
+        action(spec.cancel, {}, { token })
       )
 
-      expect(cancelled.status).toBe(204)
-      expect(readSetCookies(cancelled).has(action.cookie)).toBe(false)
+      expect(cancelled.status).toBe(200)
+      expect(readSetCookies(cancelled).has(spec.cookie)).toBe(false)
       expect(flows(server)).toEqual([])
     }
   )
 
   it.each([
-    ["an unverified", "/user/verify/cancel"],
-    ["a verified", "/user/delete/cancel"]
+    ["an unverified", "cancel_identity_verification"],
+    ["a verified", "cancel_account_deletion"]
   ])(
     "answers conflict when %s action is gone between the read and the cancel",
-    async (_, path) => {
+    async (_, name) => {
       const server = await createTestServer()
       const { token } = await signInWithCode(server)
-      const tokens = await start(server, token, "/user/delete/start")
-      if (path === "/user/delete/cancel") {
+      const tokens = await start(server, token, "start_account_deletion")
+      if (name === "cancel_account_deletion") {
         await passIdentityCheck(server, token, tokens)
       }
       loseClaim(server.db)
 
-      const response = await call(server, path, token, tokens)
+      const response = await call(server, name, token, tokens)
 
       expect(response.status).toBe(409)
       expect(await codeOf(response)).toBe("conflict")
@@ -1082,21 +1266,41 @@ describe("cancelling", () => {
   it("leaves nothing a cancelled token can do", async () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
-    const tokens = await start(server, token, "/user/delete/start")
-    await call(server, "/user/verify/send-code", token, tokens)
+    const tokens = await start(server, token, "start_account_deletion")
+    await call(server, "issue_identity_verification_email_code", token, tokens)
     const code = lastCode(server)
-    await call(server, "/user/verify/cancel", token, tokens)
+    await call(server, "cancel_identity_verification", token, tokens)
 
-    for (const [method, path, body] of [
-      ["POST", "/user/verify", { ...tokens, code }],
-      ["POST", "/user/verify/send-code", tokens],
-      ["POST", "/user/verify/cancel", tokens],
-      ["POST", "/user/delete/cancel", tokens],
-      ["DELETE", "/user", tokens]
+    for (const [name, body, errorCode] of [
+      [
+        "verify_identity_verification_email_code",
+        { ...tokens, code },
+        "invalid_identity_verification_session_token"
+      ],
+      [
+        "issue_identity_verification_email_code",
+        tokens,
+        "invalid_identity_verification_session_token"
+      ],
+      [
+        "cancel_identity_verification",
+        tokens,
+        "invalid_identity_verification_session_token"
+      ],
+      [
+        "cancel_account_deletion",
+        tokens,
+        "invalid_account_deletion_session_token"
+      ],
+      [
+        "confirm_account_deletion",
+        tokens,
+        "invalid_account_deletion_session_token"
+      ]
     ] as const) {
-      const response = await call(server, path, token, body, method)
-      expect(response.status, path).toBe(401)
-      expect(await codeOf(response)).toBe("invalidCode")
+      const response = await call(server, name, token, body)
+      expect(response.status, name).toBe(401)
+      expect(await codeOf(response), name).toBe(errorCode)
     }
     expect(server.db.users()).toHaveLength(1)
   })
@@ -1104,14 +1308,14 @@ describe("cancelling", () => {
   it("cancels one action and leaves the user's others", async () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
-    const deletion = await start(server, token, "/user/delete/start")
-    const update = await start(server, token, "/user/update-email/start")
+    const deletion = await start(server, token, "start_account_deletion")
+    const update = await start(server, token, "start_email_address_update")
 
-    await call(server, "/user/verify/cancel", token, deletion)
+    await call(server, "cancel_identity_verification", token, deletion)
 
     expect(flows(server).map((flow) => flow.verifyingAction)).toEqual([
-      "email_update",
-      "email_update"
+      "email_address_update",
+      "email_address_update"
     ])
     expect((await passIdentityCheck(server, token, update)).status).toBe(200)
   })
@@ -1124,8 +1328,12 @@ describe("clean-up without cascade", () => {
     const second = await signInAgain(server, "ada@example.com")
     const grace = await signInAgain(server, "grace@example.com")
     for (const device of [first, second, grace]) {
-      await start(server, device.token, "/user/update-email/start")
-      const verified = await start(server, device.token, "/user/delete/start")
+      await start(server, device.token, "start_email_address_update")
+      const verified = await start(
+        server,
+        device.token,
+        "start_account_deletion"
+      )
       await passIdentityCheck(server, device.token, verified)
     }
     const [firstSession, secondSession, graceSession] = server.db.sessions()
@@ -1142,9 +1350,9 @@ describe("clean-up without cascade", () => {
     const { server, first, second, grace } = await twoDevices()
     expect(flows(server)).toHaveLength(9)
 
-    const response = await call(server, "/sign-out", first.token)
+    const response = await call(server, "sign_out", first.token)
 
-    expect(response.status).toBe(204)
+    expect(response.status).toBe(200)
     expect(
       flows(server).filter((flow) => flow.sessionId === first.sessionId)
     ).toEqual([])
@@ -1156,18 +1364,17 @@ describe("clean-up without cascade", () => {
 
   it("takes a revoked session's flows with it", async () => {
     const { server, first, second, grace } = await twoDevices()
-    const tokens = await start(server, first.token, "/sessions/revoke/start")
+    const tokens = await start(server, first.token, "start_session_revocation")
     await passIdentityCheck(server, first.token, tokens)
 
     const response = await call(
       server,
-      `/sessions/${second.sessionId}`,
+      "confirm_session_revocation",
       first.token,
-      tokens,
-      "DELETE"
+      { ...tokens, id: second.sessionId }
     )
 
-    expect(response.status).toBe(204)
+    expect(response.status).toBe(200)
     expect(new Set(flows(server).map((flow) => flow.sessionId))).toEqual(
       new Set([first.sessionId, grace.sessionId])
     )
@@ -1176,21 +1383,22 @@ describe("clean-up without cascade", () => {
   it("takes every flow of a deleted user, on every device and signed out", async () => {
     const { server, first, grace } = await twoDevices()
     await server.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
     await server.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "grace@example.com" }
-      })
+      action("start_email_code_signin", { email: "grace@example.com" })
     )
-    const tokens = await start(server, first.token, "/user/delete/start")
+    const tokens = await start(server, first.token, "start_account_deletion")
     await passIdentityCheck(server, first.token, tokens)
 
-    const response = await call(server, "/user", first.token, tokens, "DELETE")
+    const response = await call(
+      server,
+      "confirm_account_deletion",
+      first.token,
+      tokens
+    )
 
-    expect(response.status).toBe(204)
+    expect(response.status).toBe(200)
     expect(server.db.users().map((user) => user.id)).toEqual([grace.user.id])
     expect(new Set(flows(server).map((flow) => flow.userId))).toEqual(
       new Set([grace.user.id])
@@ -1211,9 +1419,7 @@ describe("clean-up without cascade", () => {
     })
 
     await server.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
 
     const ids = flows(server).map((flow) => flow.id)

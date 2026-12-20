@@ -61,23 +61,25 @@ export interface SetNewPasswordInput {
   newPassword: string
 }
 
-/** `POST /sign-in/send-code`. */
+/** `start_email_code_signin`. */
 export async function sendSignInCode(
   internals: AuthClientInternals,
   input: SendSignInCodeInput
 ): Promise<void> {
   const generation = internals.tokenStore.generation()
+  const channel = input.phoneNumber === undefined ? "email" : "phone"
   const tokens = await internals.fetchJson<FlowTokens>({
-    method: "POST",
-    path: "/sign-in/send-code",
-    body: input
+    action: `start_${channel}_code_signin`,
+    values: input
   })
 
-  if (internals.tokenStore.generation() === generation)
+  if (internals.tokenStore.generation() === generation) {
     Object.assign(internals.flowTokens, tokens)
+    internals.signInChannel = channel
+  }
 }
 
-/** `POST /sign-in/cancel`. */
+/** `cancel_email_code_signin`. */
 export async function cancelSignIn(
   internals: AuthClientInternals
 ): Promise<void> {
@@ -86,15 +88,14 @@ export async function cancelSignIn(
     internals,
     () =>
       internals.fetchJson({
-        method: "POST",
-        path: "/sign-in/cancel",
-        body: { signInSessionToken }
+        action: `cancel_${internals.signInChannel ?? "email"}_code_signin`,
+        values: { signInSessionToken }
       }),
     () => ["signInSessionToken"]
   )
 }
 
-/** `POST /sign-in/code`; stores the token it returns. */
+/** `verify_email_code_signin_email_code`; stores the token it returns. */
 export async function signInWithCode(
   internals: AuthClientInternals,
   input: SignInWithCodeInput
@@ -104,9 +105,11 @@ export async function signInWithCode(
   const result = await internals.fetchJson<
     SignInResponse | PasswordRequiredResult
   >({
-    method: "POST",
-    path: "/sign-in/code",
-    body: {
+    action:
+      internals.signInChannel === "phone"
+        ? "verify_phone_code_signin_phone_code"
+        : "verify_email_code_signin_email_code",
+    values: {
       ...input,
       signInSessionToken: internals.flowTokens.signInSessionToken
     }
@@ -123,44 +126,43 @@ export async function signInWithCode(
   return storeSignIn(internals, result, generation)
 }
 
-/** `POST /sign-in/password`; stores the token it returns. */
+/** `sign_in`; stores the token it returns. */
 export async function signInWithPassword(
   internals: AuthClientInternals,
   input: SignInWithPasswordInput
 ): Promise<SignInResult> {
   await refreshActiveToken(internals)
-  return completeSignIn(internals, "/sign-in/password", input)
+  return completeSignIn(internals, "sign_in", input)
 }
 
-/** `POST /sign-in/set-password`; stores the token it returns. */
+/** `set_signup_password`; stores the token it returns. */
 export async function setSignupPassword(
   internals: AuthClientInternals,
   input: SetSignupPasswordInput
 ): Promise<SignInResult> {
   await refreshActiveToken(internals)
-  return completeSignIn(internals, "/sign-in/set-password", {
+  return completeSignIn(internals, "set_signup_password", {
     ...input,
     signInSessionToken: internals.flowTokens.signInSessionToken
   })
 }
 
-/** `POST /reset-password/start`. */
+/** `start_password_reset`. */
 export async function startPasswordReset(
   internals: AuthClientInternals,
   input: StartPasswordResetInput
 ): Promise<void> {
   const generation = internals.tokenStore.generation()
   const tokens = await internals.fetchJson<FlowTokens>({
-    method: "POST",
-    path: "/reset-password/start",
-    body: input
+    action: "start_password_reset",
+    values: input
   })
 
   if (internals.tokenStore.generation() === generation)
     Object.assign(internals.flowTokens, tokens)
 }
 
-/** `POST /reset-password/cancel`. */
+/** `cancel_password_reset`. */
 export async function cancelPasswordReset(
   internals: AuthClientInternals
 ): Promise<void> {
@@ -169,34 +171,32 @@ export async function cancelPasswordReset(
     internals,
     () =>
       internals.fetchJson({
-        method: "POST",
-        path: "/reset-password/cancel",
-        body: { passwordResetSessionToken }
+        action: "cancel_password_reset",
+        values: { passwordResetSessionToken }
       }),
     () => ["passwordResetSessionToken"]
   )
 }
 
-/** `POST /reset-password/verify`. */
+/** `verify_password_reset_email_code`. */
 export async function verifyPasswordReset(
   internals: AuthClientInternals,
   input: VerifyPasswordResetInput
 ): Promise<void> {
   const { passwordResetSessionToken } = internals.flowTokens
   await internals.fetchJson({
-    method: "POST",
-    path: "/reset-password/verify",
-    body: { ...input, passwordResetSessionToken }
+    action: "verify_password_reset_email_code",
+    values: { ...input, passwordResetSessionToken }
   })
 }
 
-/** `POST /reset-password/set-new-password`; stores the token it returns. */
+/** `set_password_reset_new_password`; stores the token it returns. */
 export async function setPasswordResetNewPassword(
   internals: AuthClientInternals,
   input: SetNewPasswordInput
 ): Promise<SignInResult> {
   await refreshActiveToken(internals)
-  return completeSignIn(internals, "/reset-password/set-new-password", {
+  return completeSignIn(internals, "set_password_reset_new_password", {
     ...input,
     passwordResetSessionToken: internals.flowTokens.passwordResetSessionToken
   })
@@ -217,14 +217,13 @@ export interface SignInWithPasskeyInput extends PasskeyPromptInput {
 const PASSKEY_SIGN_IN_REFRESH = 50 * 60 * 1000
 const PASSKEY_SIGN_IN_LIFETIME = 60 * 60 * 1000
 
-/** `POST /sign-in/passkey/start`. Optional before `signInWithPasskey`. */
+/** `start_passkey_signin`. Optional before `signInWithPasskey`. */
 export async function startPasskeySignIn(
   internals: AuthClientInternals
 ): Promise<void> {
   const createdAt = Date.now()
   const start = internals.fetchJson<PasskeySignInAttempt>({
-    method: "POST",
-    path: "/sign-in/passkey/start"
+    action: "start_passkey_signin"
   })
   internals.passkeySignInStart = start
   try {
@@ -237,7 +236,7 @@ export async function startPasskeySignIn(
   }
 }
 
-/** `POST /sign-in/passkey/cancel`, and aborts the prompt. */
+/** `cancel_passkey_signin`, and aborts the prompt. */
 export async function cancelPasskeySignIn(
   internals: AuthClientInternals
 ): Promise<void> {
@@ -249,13 +248,12 @@ export async function cancelPasskeySignIn(
   const attempt = (await start?.catch(() => undefined)) ?? held
   if (!attempt) return
   await internals.fetchJson({
-    method: "POST",
-    path: "/sign-in/passkey/cancel",
-    body: { passkeySigninAttemptId: attempt.passkeySigninAttemptId }
+    action: "cancel_passkey_signin",
+    values: { passkeySigninAttemptId: attempt.passkeySigninAttemptId }
   })
 }
 
-/** Asks for a passkey, then `POST /sign-in/passkey`. */
+/** Asks for a passkey, then `verify_passkey_signin_webauthn_signature`. */
 export async function signInWithPasskey(
   internals: AuthClientInternals,
   input: SignInWithPasskeyInput = {}
@@ -303,10 +301,14 @@ export async function signInWithPasskey(
   await refreshActiveToken(internals)
 
   try {
-    const result = await completeSignIn(internals, "/sign-in/passkey", {
-      passkeySigninAttemptId: attempt.passkeySigninAttemptId,
-      ...assertion
-    })
+    const result = await completeSignIn(
+      internals,
+      "verify_passkey_signin_webauthn_signature",
+      {
+        passkeySigninAttemptId: attempt.passkeySigninAttemptId,
+        ...assertion
+      }
+    )
     if (internals.passkeySignIn === attempt) delete internals.passkeySignIn
 
     return result
@@ -314,8 +316,8 @@ export async function signInWithPasskey(
     if (
       internals.passkeySignIn === attempt &&
       error instanceof AuthError &&
-      (error.code === "passkeySigninAttemptNotFound" ||
-        error.code === "conflict")
+      (error.errorCode === "passkey_signin_attempt_not_found" ||
+        error.errorCode === "conflict")
     ) {
       delete internals.passkeySignIn
     }
@@ -328,7 +330,7 @@ export interface SignInAsGuestInput {
   additionalFields?: Record<string, string | number | boolean>
 }
 
-/** `POST /sign-in/guest`; stores the token it returns. */
+/** `sign_in_as_guest`; stores the token it returns. */
 export async function signInAsGuest(
   internals: AuthClientInternals,
   input: SignInAsGuestInput = {}
@@ -336,7 +338,7 @@ export async function signInAsGuest(
   // A cached token hides an ended session
   if (internals.sessionStore) internals.tokenStore.clear()
   await refreshActiveToken(internals)
-  return completeSignIn(internals, "/sign-in/guest", input)
+  return completeSignIn(internals, "sign_in_as_guest", input)
 }
 
 type SignInResponse = SignInResult & {
@@ -349,7 +351,12 @@ async function refreshActiveToken(internals: AuthClientInternals) {
     try {
       await internals.requireToken()
     } catch (error) {
-      if (!(error instanceof AuthError && error.code === "unauthenticated"))
+      if (
+        !(
+          error instanceof AuthError &&
+          error.errorCode === "invalid_auth_session_token"
+        )
+      )
         throw error
     }
   }
@@ -357,16 +364,15 @@ async function refreshActiveToken(internals: AuthClientInternals) {
 
 async function completeSignIn(
   internals: AuthClientInternals,
-  path: string,
-  body: unknown
+  action: string,
+  values: object
 ): Promise<SignInResult> {
   const generation = internals.tokenStore.generation()
   return storeSignIn(
     internals,
     await internals.fetchJson<SignInResponse>({
-      method: "POST",
-      path: `${path}`,
-      body
+      action,
+      values
     }),
     generation
   )
@@ -403,9 +409,8 @@ async function storeSignIn(
           const old = await internals.exchangeSession(credential)
           if (old)
             await internals.fetchJson({
-              method: "POST",
-              path: "/sign-out",
-              body: {},
+              action: "sign_out",
+              values: {},
               bearer: old.token
             })
           await internals.sessionStore.remove(id, credential)

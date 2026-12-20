@@ -12,11 +12,11 @@ async function failFirstDelivery() {
   browser.delivery.failing = true
   await expect(
     authClient.setNewEmail({ newEmail: "new@example.test" })
-  ).rejects.toMatchObject({ code: "internalError" })
+  ).rejects.toMatchObject({ errorCode: "unexpected_error" })
   browser.delivery.failing = false
   await expect(
     authClient.setNewEmail({ newEmail: "new@example.test" })
-  ).rejects.toMatchObject({ code: "newEmailAlreadySet" })
+  ).rejects.toMatchObject({ errorCode: "new_email_address_already_set" })
 
   return browser
 }
@@ -40,7 +40,7 @@ describe("an email update whose first code was not delivered", () => {
 
     await authClient.startEmailUpdate()
     await expect(authClient.sendEmailUpdateCode()).rejects.toMatchObject({
-      code: "verificationRequired"
+      errorCode: "identity_not_verified"
     })
   })
 })

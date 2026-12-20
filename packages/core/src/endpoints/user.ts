@@ -1,6 +1,6 @@
 import { AuthApiError, unauthenticated } from "../http/auth-api-error"
 import { defineEndpoint } from "../http/define-endpoint"
-import { readBody } from "../http/read-body"
+import { readValues } from "../http/read-body"
 import { validateAdditionalFields } from "../http/validate-additional-fields"
 import { normalizeUsername } from "../lib/normalize-identifiers"
 import type { EndpointDocs } from "../openapi/endpoint-docs"
@@ -19,7 +19,7 @@ import {
   startAction
 } from "../verification-code/identity"
 
-/** Body of `POST /user`. Additional fields go at the top level. */
+/** Body of `update_user`. Additional fields go at the top level. */
 export interface UpdateUserInput extends CallerInput {
   name?: string
   image?: string
@@ -28,7 +28,7 @@ export interface UpdateUserInput extends CallerInput {
   [field: string]: unknown
 }
 
-/** OpenAPI metadata for `POST /user`. */
+/** OpenAPI metadata for `update_user`. */
 export const updateUserDocs: EndpointDocs<UpdateUserInput> = {
   description:
     "Additional fields go at the top level. Email, phone and username cannot be changed here; `displayUsername` changes only the username's capitals.",
@@ -50,7 +50,7 @@ export const updateUserDocs: EndpointDocs<UpdateUserInput> = {
     200: { description: "The updated user.", schema: "User" },
     400: {
       description:
-        "`usernameMismatch` when `displayUsername` does not lowercase to the username; `invalidUsername` or `invalidField` for a field outside the rules.",
+        "`username_mismatch` when `displayUsername` does not lowercase to the username; `invalid_username` or `invalid_field` for a field outside the rules.",
       schema: "AuthError"
     },
     401: "Unauthenticated",
@@ -63,10 +63,9 @@ export const updateUserDocs: EndpointDocs<UpdateUserInput> = {
 
 /** Update the current user. */
 export const updateUser = defineEndpoint({
-  method: "POST",
-  path: "/user",
-  parse: async ({ request, internals }): Promise<UpdateUserInput> => {
-    const body = await readBody<UpdateUserInput>(request, [
+  action: "update_user",
+  parse: ({ request, values, internals }): UpdateUserInput => {
+    const body = readValues<UpdateUserInput>(values, [
       "name",
       "image",
       "displayUsername",
@@ -89,7 +88,7 @@ export const updateUser = defineEndpoint({
     } = input
     for (const value of [name, image]) {
       if (value !== undefined && typeof value !== "string") {
-        throw new AuthApiError("invalidField")
+        throw new AuthApiError("invalid_field")
       }
     }
     for (const rejected of [
@@ -101,7 +100,7 @@ export const updateUser = defineEndpoint({
       "primaryUserId"
     ]) {
       if (rejected in rest) {
-        throw new AuthApiError("invalidField")
+        throw new AuthApiError("invalid_field")
       }
     }
 
@@ -116,14 +115,14 @@ export const updateUser = defineEndpoint({
       displayUsername === undefined &&
       Object.keys(additionalFields).length === 0
     ) {
-      throw new AuthApiError("invalidField")
+      throw new AuthApiError("invalid_field")
     }
     const recased =
       displayUsername === undefined
         ? undefined
         : normalizeUsername(displayUsername)
     if (recased && recased.username !== current.username) {
-      throw new AuthApiError("usernameMismatch")
+      throw new AuthApiError("username_mismatch")
     }
 
     const user = await updateUserFields(
@@ -153,10 +152,10 @@ const deletionToken = {
   properties: { accountDeletionSessionToken: FLOW_TOKEN_SCHEMA }
 } as const
 
-/** OpenAPI metadata for `POST /user/delete/start`. */
+/** OpenAPI metadata for `start_account_deletion`. */
 export const startUserDeletionDocs: EndpointDocs<CallerInput> = {
   description:
-    "Starts the deletion and its identity check. Continue with /user/verify/send-code and /user/verify, then DELETE /user.",
+    "Starts the deletion and its identity check. Continue with `issue_identity_verification_email_code` and `verify_identity_verification_email_code`, then `confirm_account_deletion`.",
   tag: "User",
   auth: "bearer",
   responses: {
@@ -181,22 +180,21 @@ export const startUserDeletionDocs: EndpointDocs<CallerInput> = {
 
 /** Start deleting the current user. */
 export const startUserDeletion = defineEndpoint({
-  method: "POST",
-  path: "/user/delete/start",
+  action: "start_account_deletion",
   parse: ({ request }): CallerInput => ({ headers: request.headers }),
   run: (internals, input: CallerInput) =>
     startAction(internals, input, "account_deletion")
 })
 
-/** OpenAPI metadata for `POST /user/delete/cancel`. */
+/** OpenAPI metadata for `cancel_account_deletion`. */
 export const cancelUserDeletionDocs: EndpointDocs<DeleteUserInput> = {
   description:
-    "For a deletion whose identity is verified. Before that, cancel with /user/verify/cancel.",
+    "For a deletion whose identity is verified. Before that, cancel with `cancel_identity_verification`.",
   tag: "User",
   auth: "bearer",
   body: deletionToken,
   responses: {
-    204: { description: "Cancelled." },
+    200: { description: "Cancelled." },
     401: "Unauthenticated",
     403: "VerificationRequired",
     409: LOST_CLAIM
@@ -205,10 +203,9 @@ export const cancelUserDeletionDocs: EndpointDocs<DeleteUserInput> = {
 
 /** Cancel deleting the current user. */
 export const cancelUserDeletion = defineEndpoint({
-  method: "POST",
-  path: "/user/delete/cancel",
-  parse: async ({ request }): Promise<DeleteUserInput> => {
-    const body = await readBody<DeleteUserInput>(request, [
+  action: "cancel_account_deletion",
+  parse: ({ request, values }): DeleteUserInput => {
+    const body = readValues<DeleteUserInput>(values, [
       "accountDeletionSessionToken"
     ])
 
@@ -218,18 +215,18 @@ export const cancelUserDeletion = defineEndpoint({
     cancelAction(internals, input, "account_deletion")
 })
 
-/** OpenAPI metadata for `DELETE /user`. */
+/** OpenAPI metadata for `confirm_account_deletion`. */
 export const deleteUserDocs: EndpointDocs<DeleteUserInput> = {
   description:
-    "Confirms a deletion started with /user/delete/start, once its identity is verified. Only 204 means deleted.",
+    "Confirms a deletion started with `start_account_deletion`, once its identity is verified. Only 200 means deleted.",
   tag: "User",
   auth: "bearer",
   body: deletionToken,
   responses: {
-    204: { description: "Deleted.", setsCookie: "signedOut" },
+    200: { description: "Deleted.", setsCookie: "signedOut" },
     401: {
       description:
-        "`invalidCode`: no live deletion; `unauthenticated` when not signed in.",
+        "`invalid_account_deletion_session_token`: no live deletion; `invalid_auth_session_token` when not signed in.",
       schema: "AuthError"
     },
     403: "VerificationRequired",
@@ -239,10 +236,9 @@ export const deleteUserDocs: EndpointDocs<DeleteUserInput> = {
 
 /** Delete the current user. */
 export const deleteUser = defineEndpoint({
-  method: "DELETE",
-  path: "/user",
-  parse: async ({ request }): Promise<DeleteUserInput> => {
-    const body = await readBody<DeleteUserInput>(request, [
+  action: "confirm_account_deletion",
+  parse: ({ request, values }): DeleteUserInput => {
+    const body = readValues<DeleteUserInput>(values, [
       "accountDeletionSessionToken"
     ])
 
@@ -270,7 +266,6 @@ export const deleteUser = defineEndpoint({
 
     return {
       data: undefined,
-      status: 204,
       headers: new Headers(cleared.map((cookie) => ["set-cookie", cookie]))
     }
   }

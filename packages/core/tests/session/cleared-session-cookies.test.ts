@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { createTestServer } from "../helpers/create-test-server"
-import { REFRESH_COOKIE, readSetCookies, request } from "../helpers/request"
+import {
+  action,
+  REFRESH_COOKIE,
+  readSetCookies,
+  valuesOf
+} from "../helpers/request"
 import { required } from "../helpers/required"
 
 type Cookies = Record<string, string>
@@ -30,16 +35,14 @@ async function signIn(
   cookies: Cookies = {}
 ) {
   await server.auth.handler(
-    request("POST", "/api/auth/sign-in/send-code", {
-      body: { email },
-      cookies
-    })
+    action("start_email_code_signin", { email }, { cookies })
   )
   const response = await server.auth.handler(
-    request("POST", "/api/auth/sign-in/code", {
-      body: { code: required(server.sentCodes.at(-1), "code").code },
-      cookies
-    })
+    action(
+      "verify_email_code_signin_email_code",
+      { code: required(server.sentCodes.at(-1), "code").code },
+      { cookies }
+    )
   )
 
   return { response, cookies: applyCookies(cookies, response) }
@@ -50,7 +53,7 @@ describe.each([false, true])("multiUser %s", (multiUser) => {
     const server = await createTestServer({ multiUser, guest: true })
     const existing = await signIn(server, "ada@example.com")
     const guestResponse = await server.auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
+      action("sign_in_as_guest", {})
     )
     const guestCookies = applyCookies({}, guestResponse)
     const [guestCookie] = refreshNames(guestCookies)
@@ -74,10 +77,10 @@ describe("a session deleted while its cookie is presented", () => {
     await server.db.delete({ table: "users", where: {} })
 
     const response = await server.auth.handler(
-      request("POST", "/api/auth/token", { cookies })
+      action("get_access_token", {}, { cookies })
     )
 
-    expect(await response.json()).toBeNull()
+    expect(await valuesOf(response)).toBeNull()
     expect(server.db.sessions()).toEqual([])
     expect(clearedNames(response)).toContain(name)
   })

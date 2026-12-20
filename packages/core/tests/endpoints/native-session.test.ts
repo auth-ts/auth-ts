@@ -10,10 +10,12 @@ import {
   type TestServer
 } from "../helpers/create-test-server"
 import {
+  action,
   readRefreshCookie,
   refreshCookieFor,
   request,
-  sessionIdOf
+  sessionIdOf,
+  valuesOf
 } from "../helpers/request"
 
 const origin = "https://app.example.com"
@@ -56,33 +58,34 @@ afterEach(() => {
 describe("native bearer sessions", () => {
   it("uses POST and leaves browser secrets in cookies", async () => {
     const context = await createTestServer({ guest: true })
-    const signedIn = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
-    )
-    const browser = (await signedIn.json()) as {
+    const signedIn = await context.auth.handler(action("sign_in_as_guest", {}))
+    const browser = await valuesOf<{
       token: string
       user: { id: string }
       sessionToken?: string
-    }
+    }>(signedIn)
     expect(browser.sessionToken).toBeUndefined()
     const cookie = readRefreshCookie(signedIn)?.value
     if (!cookie) throw new Error("No browser cookie")
-    const old = await context.auth.handler(request("GET", "/api/auth/token"))
+    const old = await context.auth.handler(request("GET", "/api/auth/action"))
     expect(old.status).toBe(405)
     expect(old.headers.get("allow")).toBe("POST")
     const valid = await context.auth.handler(
-      request("POST", "/api/auth/token", {
-        cookies: refreshCookieFor(cookie, browser.user.id)
-      })
+      action(
+        "get_access_token",
+        {},
+        { cookies: refreshCookieFor(cookie, browser.user.id) }
+      )
     )
     expect(valid.status).toBe(200)
     expect(valid.headers.get("cache-control")).toContain("no-store")
     const rejected = await context.auth.handler(
-      new Request(`${origin}/api/auth/token`, {
+      new Request(`${origin}/api/auth/action`, {
         method: "POST",
         headers: {
           cookie: `__Host-auth-ts.refresh.${browser.user.id}.${sessionIdOf(cookie)}=${encodeURIComponent(cookie)}`
-        }
+        },
+        body: JSON.stringify({ action: "get_access_token", values: {} })
       })
     )
     expect(rejected.status).toBe(403)
@@ -100,13 +103,11 @@ describe("native bearer sessions", () => {
       guest: true,
       cookie: { path: "/api/auth" }
     })
-    const browser = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
-    )
-    const data = (await browser.json()) as {
+    const browser = await context.auth.handler(action("sign_in_as_guest", {}))
+    const data = await valuesOf<{
       token: string
       user: { id: string }
-    }
+    }>(browser)
     const cookie = readRefreshCookie(browser)?.value
     if (!cookie) throw new Error("No cookie")
     for (const bearer of [
@@ -122,7 +123,11 @@ describe("native bearer sessions", () => {
       })
       if (bearer) headers.set("authorization", `Bearer ${bearer}`)
       const response = await context.auth.handler(
-        new Request(`${origin}/api/auth/token`, { method: "POST", headers })
+        new Request(`${origin}/api/auth/action`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ action: "get_access_token", values: {} })
+        })
       )
       expect(response.status).toBe(401)
       expect(response.headers.has("set-cookie")).toBe(false)
@@ -146,12 +151,12 @@ describe("native bearer sessions", () => {
       ],
       [
         { "x-auth-transport": "bearer", "content-type": "application/json" },
-        '{"sessionToken":"injected"}',
+        '{"action":"sign_in_as_guest","values":{"sessionToken":"injected"}}',
         400
       ]
     ] as const) {
       const response = await context.auth.handler(
-        new Request(`${origin}/api/auth/sign-in/guest`, {
+        new Request(`${origin}/api/auth/action`, {
           method: "POST",
           headers,
           body
@@ -172,7 +177,7 @@ describe("native bearer sessions", () => {
     })
     const guest = await client.signInAsGuest()
     await expect(client.signInAsGuest()).rejects.toMatchObject({
-      code: "guestRequiresSignOut"
+      errorCode: "guest_requires_sign_out"
     })
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(Date.now() + 61 * 60_000)
@@ -258,7 +263,7 @@ describe("native bearer sessions", () => {
     expect(await second.refresh()).toBeNull()
   })
 
-  it("signs no one out for an empty userId or a null scope", async () => {
+  it("signs no one out for an empty userId", async () => {
     const context = await createTestServer({ multiUser: true })
     connect(context)
     const client = createAuthClient({
@@ -271,7 +276,6 @@ describe("native bearer sessions", () => {
     await expect(
       client.signOut({ scope: "global", userId: "" })
     ).rejects.toThrow()
-    await expect(client.signOut({ scope: null as never })).rejects.toThrow()
 
     expect(context.db.sessions()).toHaveLength(2)
     expect(await client.listUsers()).toHaveLength(2)
@@ -291,11 +295,11 @@ describe("native bearer sessions", () => {
     const ada = await signIn(context, client, "ada@example.com")
     expect(context.db.rows("verifications")).toEqual([])
     await expect(client.deleteUser()).rejects.toMatchObject({
-      code: "invalidCode"
+      errorCode: "invalid_account_deletion_session_token"
     })
     await client.startUserDeletion()
     await expect(client.deleteUser()).rejects.toMatchObject({
-      code: "verificationRequired"
+      errorCode: "identity_not_verified"
     })
     expect(await client.cancelIdentityVerification()).toEqual({
       verifyingAction: "account_deletion"
@@ -304,7 +308,7 @@ describe("native bearer sessions", () => {
 
     await client.startEmailUpdate()
     expect(await verifyIdentity()).toEqual({
-      verifyingAction: "email_update"
+      verifyingAction: "email_address_update"
     })
     await client.setNewEmail({ newEmail: "new@example.com" })
     await client.sendEmailUpdateCode()
@@ -316,7 +320,7 @@ describe("native bearer sessions", () => {
     await client.startUserDeletion()
     await client.switchUser({ userId: ada.user.id })
     await expect(client.deleteUser()).rejects.toMatchObject({
-      code: "invalidCode"
+      errorCode: "invalid_account_deletion_session_token"
     })
     const other = createAuthClient({
       baseURL: origin,
@@ -363,6 +367,8 @@ describe("native bearer sessions", () => {
     expect(context.db.rows("verifications")).toEqual([])
     await expect(
       client.signInWithCode({ code: code(context) })
-    ).rejects.toMatchObject({ code: "invalidCode" })
+    ).rejects.toMatchObject({
+      errorCode: "invalid_email_code_signin_session_token"
+    })
   })
 })

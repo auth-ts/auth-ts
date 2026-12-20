@@ -169,7 +169,7 @@ describe("findOrCreateUser", () => {
 
     await expect(
       findOrCreateUser(internals, { identifier: ada, name: "Ada" })
-    ).rejects.toMatchObject({ code: "conflict" })
+    ).rejects.toMatchObject({ errorCode: "conflict" })
   })
 
   it("keys on the phone number when that is what was proven", async () => {

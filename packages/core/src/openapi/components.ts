@@ -80,22 +80,17 @@ export const ERROR_CODES = Object.keys(ERROR_STATUS) as AuthErrorCode[]
 const authError: ObjectSchemaFor<AuthErrorBody> = {
   type: "object",
   properties: {
-    name: { type: "string", enum: ["AuthError"] },
-    code: { type: "string", enum: ERROR_CODES },
-    message: {
-      type: "string",
-      description: "Localized. Switch on `code`, never on this."
-    },
-    retryAfter: {
-      type: "integer",
-      description: "Seconds; on `rateLimited`."
-    },
     requestId: {
       type: "string",
       description: "Names this request in the server's logs."
+    },
+    errorCode: { type: "string", enum: ERROR_CODES },
+    retryAfter: {
+      type: "integer",
+      description: "Seconds; on `rate_limited`."
     }
   },
-  required: ["name", "code", "message", "requestId"]
+  required: ["requestId", "errorCode"]
 }
 
 /** Schemas shared across operations. */
@@ -137,9 +132,9 @@ export const componentResponses: Record<
   ReturnType<typeof failure>
 > = {
   Unauthenticated: failure("No session, or a session that no longer resolves."),
-  NotFound: failure("No such route, provider, session, or account."),
+  NotFound: failure("No such action, route, provider, session, or account."),
   InvalidField: failure(
-    "A field was unknown, reserved, or the wrong primitive type — or, as `invalidEmail`, an email address outside the rules: lowercase, one @, a dotted domain, at most 100 characters."
+    "A field was unknown, reserved, or the wrong primitive type — or, as `invalid_email_address`, an email address outside the rules: lowercase, one @, a dotted domain, at most 100 characters."
   ),
   RateLimited: {
     ...failure(
@@ -149,7 +144,7 @@ export const componentResponses: Record<
   } as ReturnType<typeof failure>,
   Forbidden: failure("The origin is not one this server serves."),
   VerificationRequired: failure(
-    "The action needs identity confirmed first (`verificationRequired`), was started from another session (`sessionMismatch`), or the origin is not one this server serves. `code` says which."
+    "The action needs identity confirmed first (`identity_not_verified`), was started from another session (`session_mismatch`), or the origin is not one this server serves. `errorCode` says which."
   ),
   Conflict: failure(
     "That provider identity is already linked to a different user."
@@ -158,7 +153,7 @@ export const componentResponses: Record<
     "The account has no email or phone number to send a code to."
   ),
   UnsupportedMediaType: failure(
-    "The `Content-Type` header is missing or not `application/json`."
+    "The `Content-Type` header is not `application/json`."
   ),
   PayloadTooLarge: failure("The request body is over 16 KiB."),
   MethodNotAllowed: failure("The method is not allowed for this path."),

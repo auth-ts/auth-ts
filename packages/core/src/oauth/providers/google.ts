@@ -89,7 +89,7 @@ export const google: OAuthProvider = {
     })
 
     const token = await readTokenResponse<GoogleTokens>(tokenResponse)
-    if (!token.id_token) throw new AuthApiError("providerRejected")
+    if (!token.id_token) throw new AuthApiError("provider_rejected")
 
     // Require claims; jose accepts tokens missing `exp`.
     let claims: GoogleIdTokenClaims
@@ -105,10 +105,10 @@ export const google: OAuthProvider = {
     } catch (error) {
       throw classifyVerifyFailure(error)
     }
-    if (!claims.sub) throw new AuthApiError("providerRejected")
+    if (!claims.sub) throw new AuthApiError("provider_rejected")
 
     // A mismatched nonce means a replayed token.
-    if (claims.nonce !== nonce) throw new AuthApiError("providerRejected")
+    if (claims.nonce !== nonce) throw new AuthApiError("provider_rejected")
 
     // Unverified addresses would allow account takeover.
     const email =
@@ -158,6 +158,6 @@ function classifyVerifyFailure(error: unknown) {
     error.code === "ERR_JOSE_GENERIC"
 
   return unreachable
-    ? new AuthApiError("providerUnavailable")
-    : new AuthApiError("providerRejected")
+    ? new AuthApiError("provider_unavailable")
+    : new AuthApiError("provider_rejected")
 }

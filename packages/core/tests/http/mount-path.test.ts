@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { createAuthClient } from "../../src/client/core/create-auth-client"
 import { joinBasePath, normalizeBasePath } from "../../src/shared/base-path"
 import { createTestServer } from "../helpers/create-test-server"
-import { readSetCookies, request } from "../helpers/request"
+import { action, readSetCookies, request, valuesOf } from "../helpers/request"
 import { required } from "../helpers/required"
 
 const ORIGIN = "https://app.example.com"
@@ -42,9 +42,9 @@ describe("normalizeBasePath", () => {
 
 describe("joinBasePath", () => {
   it("adds nothing for the root mount", () => {
-    expect(joinBasePath("/", "/token")).toBe("/token")
+    expect(joinBasePath("/", "/action")).toBe("/action")
     expect(joinBasePath("/", "")).toBe("")
-    expect(joinBasePath("/api/auth", "/token")).toBe("/api/auth/token")
+    expect(joinBasePath("/api/auth", "/action")).toBe("/api/auth/action")
     expect(joinBasePath("/api/auth", "")).toBe("/api/auth")
   })
 })
@@ -60,7 +60,7 @@ describe.each(MOUNTS)("mounted at $basePath", ({ basePath, mount }) => {
       const urls: string[] = []
       vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
         urls.push(String(input))
-        return Response.json({})
+        return Response.json({ requestId: "r", values: {} })
       })
       const client = createAuthClient({
         ...withBasePath(basePath),
@@ -69,7 +69,7 @@ describe.each(MOUNTS)("mounted at $basePath", ({ basePath, mount }) => {
 
       await client.sendSignInCode({ email: "ada@example.com" })
 
-      expect(urls).toEqual([`${origin}${mount}/sign-in/send-code`])
+      expect(urls).toEqual([`${origin}${mount}/action`])
     }
   )
 
@@ -102,9 +102,13 @@ describe.each(MOUNTS)("mounted at $basePath", ({ basePath, mount }) => {
       })
 
       const response = await auth.handler(
-        request("POST", `${mount}/sign-in/provider/github`, { body: {} })
+        action(
+          "start_provider_signin",
+          { provider: "github" },
+          { basePath: mount }
+        )
       )
-      const { url } = (await response.json()) as { url: string }
+      const { url } = await valuesOf<{ url: string }>(response)
 
       expect(new URL(url).searchParams.get("redirect_uri")).toBe(
         `${ORIGIN}${mount}/callback/github`

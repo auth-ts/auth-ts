@@ -1,19 +1,16 @@
 import { readFileSync } from "node:fs"
 
-// One request a client method issues
+// The actions one client method sends
 export interface ClientCall {
   /** The method's name on `authClient`. */
   name: string
-  method: string
-  /** Mount-relative, `$` per interpolated segment. */
-  path: string
+  /** `$` stands for an interpolated part. */
+  actions: string[]
 }
 
 // `createGetToken` provides `authClient.getToken`
 const EXPORTED_FUNCTION = /export (?:async )?function (\w+)\s*\(/g
-const NAMED_FUNCTION = /(?:async )?function (\w+)\s*\(/g
-const FETCH_METHOD = /method:\s*"(GET|POST|DELETE)"/
-const FETCH_PATH = /path:\s*(?:"([^"]*)"|`([^`]*)`)/
+const ACTION_NAME = /["`]([a-z]+(?:_(?:[a-z]+|\$\{[^}]*\}))+)["`]/g
 
 // Skips braces in defaults and return types
 function functionBody(source: string, from: number) {
@@ -56,37 +53,12 @@ function functionBody(source: string, from: number) {
   return source.slice(opening)
 }
 
-function normalizePath(path: string) {
-  return path.replace(/\$\{[^}]*\}/g, "$")
-}
-
-function requestIn(body: string) {
-  const method = FETCH_METHOD.exec(body)?.[1]
-  const matched = FETCH_PATH.exec(body)
-  const path = matched?.[1] ?? matched?.[2]
-  if (method === undefined || path === undefined) return null
-
-  return { method, path: normalizePath(path) }
-}
-
-// Follows one hop into same-file helpers
+// Reads every snake_case literal in the body
 export function clientCalls(filePath: string) {
   return clientCallsInSource(readFileSync(filePath, "utf8"))
 }
 
 export function clientCallsInSource(source: string) {
-  const helpers: Record<string, { method: string; path: string }> = {}
-  NAMED_FUNCTION.lastIndex = 0
-  for (const match of source.matchAll(NAMED_FUNCTION)) {
-    const name = match[1]
-    if (name === undefined) continue
-
-    const request = requestIn(
-      functionBody(source, match.index + match[0].length - 1)
-    )
-    if (request) helpers[name] = request
-  }
-
   const calls: ClientCall[] = []
   EXPORTED_FUNCTION.lastIndex = 0
   for (const match of source.matchAll(EXPORTED_FUNCTION)) {
@@ -97,54 +69,44 @@ export function clientCallsInSource(source: string) {
       : captured
 
     const body = functionBody(source, match.index + match[0].length - 1)
-    const direct = requestIn(body)
-    if (direct) {
-      calls.push({ name, ...direct })
-      continue
-    }
-
-    for (const [helper, request] of Object.entries(helpers)) {
-      const delegated = new RegExp(`${helper}\\([^)]*?"([^"]*)"`).exec(body)
-      if (!delegated?.[1]) continue
-
-      calls.push({
-        name,
-        method: request.method,
-        // Substitutes the argument into the helper's path
-        path: normalizePath(request.path.replace(/^\$/, delegated[1]))
-      })
-      break
-    }
+    const actions = [...body.matchAll(ACTION_NAME)].flatMap((found) =>
+      found[1] === undefined ? [] : [found[1].replace(/\$\{[^}]*\}/g, "$")]
+    )
+    if (actions.length > 0) calls.push({ name, actions })
   }
 
   return calls
 }
 
-/** One route the server declares. */
-export interface ServerRoute {
+/** One action or route the server declares. */
+export interface ServerEndpoint {
   name: string
-  method: string
-  /** Mount-relative, `$` per dynamic segment. */
-  path: string
+  /** Empty for a route. */
+  actions: string[]
 }
 
 const DEFINED_ENDPOINT =
-  /export const (\w+) = defineEndpoint\(\{\s*method:\s*"(GET|POST|DELETE)",\s*path:\s*"([^"]*)"/g
+  /export const (\w+) = defineEndpoint\(\{\s*(?:action:\s*(\[[^\]]*\]|"[^"]*")|method:)/g
 
 // Read, not imported: the registry is private
-export function serverRoutes(filePath: string) {
-  return serverRoutesInSource(readFileSync(filePath, "utf8"))
+export function serverEndpoints(filePath: string) {
+  return serverEndpointsInSource(readFileSync(filePath, "utf8"))
 }
 
-export function serverRoutesInSource(source: string) {
+export function serverEndpointsInSource(source: string) {
   DEFINED_ENDPOINT.lastIndex = 0
 
-  return [...source.matchAll(DEFINED_ENDPOINT)].flatMap<ServerRoute>(
-    (match) => {
-      const [, name, method, path] = match
-      if (!name || !method || path === undefined) return []
-
-      return [{ name, method, path: path.replace(/\$\w+/g, "$") }]
-    }
+  return [...source.matchAll(DEFINED_ENDPOINT)].flatMap<ServerEndpoint>(
+    ([, name, action]) =>
+      name === undefined
+        ? []
+        : [
+            {
+              name,
+              actions: [...(action ?? "").matchAll(/"([^"]*)"/g)].flatMap(
+                ([, value]) => (value === undefined ? [] : [value])
+              )
+            }
+          ]
   )
 }

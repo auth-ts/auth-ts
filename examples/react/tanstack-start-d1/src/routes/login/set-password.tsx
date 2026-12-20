@@ -10,7 +10,7 @@ import { UNEXPECTED } from "../../hooks/use-report-error"
 import { authClient } from "../../lib/auth-client"
 import { requireEmail } from "../../lib/email-enabled"
 import { PASSWORD_RULES } from "../../lib/password-rules"
-import { SIGN_IN_EMAIL_KEY } from "../../lib/sign-in-email"
+import { SIGN_IN_EMAIL_KEY, SIGN_IN_EXPIRED } from "../../lib/sign-in-email"
 import { USERNAME_RULES } from "../../lib/username-rules"
 
 export const Route = createFileRoute("/login/set-password")({
@@ -44,7 +44,8 @@ function SetPasswordPage() {
   const report = async (error: unknown) => {
     if (
       isAuthError(error) &&
-      (error.code === "invalidCode" || error.code === "conflict")
+      (SIGN_IN_EXPIRED.includes(error.errorCode) ||
+        error.errorCode === "conflict")
     ) {
       await leave({
         error: "signInExpired",
@@ -52,7 +53,10 @@ function SetPasswordPage() {
       })
       return
     }
-    if (isAuthError(error) && error.code === "emailNotVerified") {
+    if (
+      isAuthError(error) &&
+      error.errorCode === "email_address_not_verified"
+    ) {
       await navigate({ to: "/login/code" })
       return
     }
@@ -88,7 +92,7 @@ function SetPasswordPage() {
     try {
       await authClient.cancelSignIn()
     } catch (error) {
-      if (!(isAuthError(error) && error.code === "invalidCode")) {
+      if (!(isAuthError(error) && SIGN_IN_EXPIRED.includes(error.errorCode))) {
         await report(error)
         return
       }

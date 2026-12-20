@@ -7,9 +7,10 @@ import { endpointDocs } from "../../src/openapi/endpoint-docs-registry"
 import type { JsonSchema } from "../../src/openapi/json-schema"
 import { createTestServer } from "../helpers/create-test-server"
 import {
+  action,
   readRefreshCookie,
   refreshCookieFor,
-  request
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 
@@ -37,14 +38,59 @@ function responsesOf(path: string, method: string) {
   return paths[path]?.[method]?.responses ?? {}
 }
 
-type Operation = {
-  operationId: string
-  requestBody?: { content: { "application/json": { schema: JsonSchema } } }
+type ActionSchema = JsonSchema & {
+  title: string
+  description: string
+  properties: { action: JsonSchema; values: JsonSchema }
 }
 
-function operations(document: typeof reference) {
-  return Object.values(document.paths).flatMap((item) => Object.keys(item))
+type ActionOperation = {
+  requestBody: {
+    required: boolean
+    content: {
+      "application/json": {
+        schema: {
+          oneOf: Array<{ $ref: string }>
+          discriminator: {
+            propertyName: string
+            mapping: Record<string, string>
+          }
+        }
+      }
+    }
+  }
 }
+
+function actionSchemas(document: typeof reference) {
+  return Object.fromEntries(
+    Object.entries(
+      document.components.schemas as Record<string, ActionSchema>
+    ).filter(([, schema]) => schema.properties?.action !== undefined)
+  )
+}
+
+function actionSchema(name: string, document = reference) {
+  return required(actionSchemas(document)[name], `${name} schema`)
+}
+
+function actionOperation(document: typeof reference) {
+  return required(
+    document.paths["/action"]?.post as ActionOperation | undefined,
+    "action operation"
+  )
+}
+
+const registry = Object.entries(endpointRegistry) as Array<
+  [string, AnyEndpoint]
+>
+const routes = registry.flatMap(([name, endpoint]) =>
+  "path" in endpoint ? [{ name, endpoint }] : []
+)
+const actions = registry.flatMap(([name, endpoint]) =>
+  "action" in endpoint
+    ? [endpoint.action].flat().map((action) => ({ name, action }))
+    : []
+)
 
 describe("buildOpenAPIDocument", () => {
   it("describes required provider metadata as nullable", () => {
@@ -91,17 +137,13 @@ describe("buildOpenAPIDocument", () => {
   })
 
   it("requires exactly one of email and username on password sign-in", () => {
-    const paths = reference.paths as Record<string, Record<string, Operation>>
-    const schema = required(
-      paths["/sign-in/password"]?.post?.requestBody,
-      "sign-in body"
-    ).content["application/json"].schema
-    const accepts = (body: object) =>
-      (schema.required ?? []).every((key) => key in body) &&
+    const schema = actionSchema("sign_in").properties.values
+    const accepts = (values: object) =>
+      (schema.required ?? []).every((key) => key in values) &&
       (schema.oneOf ?? []).filter(
         (option) =>
           typeof option !== "string" &&
-          (option.required ?? []).every((key) => key in body)
+          (option.required ?? []).every((key) => key in values)
       ).length === 1
 
     expect(accepts({ email: "a@b.c", password: "p" })).toBe(true)
@@ -112,30 +154,62 @@ describe("buildOpenAPIDocument", () => {
     )
   })
 
-  it("describes every endpoint when nothing is configured away", () => {
-    expect(operations(reference)).toHaveLength(
-      Object.keys(endpointRegistry).length
+  it("describes every action and route when nothing is configured away", () => {
+    expect(Object.keys(reference.paths).sort()).toEqual(
+      [
+        "/action",
+        ...routes.map(({ endpoint }) =>
+          "path" in endpoint ? endpoint.path.replace(/\$(\w+)/g, "{$1}") : ""
+        )
+      ].sort()
+    )
+    expect(Object.keys(actionSchemas(reference)).sort()).toEqual(
+      actions.map(({ action }) => action).sort()
     )
   })
 
-  it("puts each operation at the path its endpoint declares", () => {
-    for (const [name, endpoint] of Object.entries(endpointRegistry) as Array<
-      [string, AnyEndpoint]
-    >) {
-      const path = endpoint.path.replace(/\$(\w+)/g, "{$1}")
-      const item = reference.paths[path] as Record<
-        string,
-        { operationId: string }
-      >
+  it("serves every action from one POST, discriminated on its name", () => {
+    const { requestBody } = actionOperation(reference)
+    const { oneOf, discriminator } =
+      requestBody.content["application/json"].schema
 
-      expect(item?.[endpoint.method.toLowerCase()]?.operationId).toBe(name)
+    expect(Object.keys(reference.paths["/action"] ?? {})).toEqual(["post"])
+    expect(requestBody.required).toBe(true)
+    expect(oneOf.map(({ $ref }) => $ref).sort()).toEqual(
+      actions.map(({ action }) => `#/components/schemas/${action}`).sort()
+    )
+    expect(discriminator.propertyName).toBe("action")
+    for (const { name, action } of actions) {
+      const schema = actionSchema(action)
+      expect(discriminator.mapping[action]).toBe(
+        `#/components/schemas/${action}`
+      )
+      expect(schema.title).toBe(action)
+      expect(schema.properties.action).toEqual({
+        type: "string",
+        enum: [action]
+      })
+      expect(schema.required).toEqual(["action", "values"])
+      expect(schema.additionalProperties).toBe(false)
+      expect(schema.description).toContain(`Called as \`${name}\``)
+    }
+  })
+
+  it("puts each route at the path its endpoint declares", () => {
+    for (const { name, endpoint } of routes) {
+      if (!("path" in endpoint)) continue
+      const item = reference.paths[
+        endpoint.path.replace(/\$(\w+)/g, "{$1}")
+      ] as Record<string, { operationId: string }>
+
+      expect(Object.keys(item)).toEqual(["get"])
+      expect(item.get?.operationId).toBe(name)
     }
   })
 
   it("documents exactly the path parameters each route has", () => {
-    for (const [name, endpoint] of Object.entries(endpointRegistry) as Array<
-      [string, AnyEndpoint]
-    >) {
+    for (const { name, endpoint } of routes) {
+      if (!("path" in endpoint)) continue
       const declared = endpoint.path
         .split("/")
         .filter((segment) => segment.startsWith("$"))
@@ -146,6 +220,20 @@ describe("buildOpenAPIDocument", () => {
       )
 
       expect(documented.sort()).toEqual(declared.sort())
+    }
+  })
+
+  it("requires an action's former path parameters among its values", () => {
+    for (const { name, action } of actions) {
+      const values = actionSchema(action).properties.values
+      for (const param of Object.keys(
+        endpointDocs[name as keyof typeof endpointDocs].params ?? {}
+      )) {
+        expect(values.required, action).toContain(param)
+        expect(values.properties?.[param], action).toMatchObject({
+          type: "string"
+        })
+      }
     }
   })
 
@@ -186,10 +274,15 @@ describe("buildOpenAPIDocument", () => {
   it("enumerates the error codes on the shared envelope", () => {
     const schemas = reference.components.schemas as Record<
       string,
-      { properties: Record<string, { enum?: readonly string[] }> }
+      {
+        properties: Record<string, { enum?: readonly string[] }>
+        required?: string[]
+      }
     >
 
-    expect(schemas.AuthError?.properties.code?.enum).toEqual(ERROR_CODES)
+    expect(schemas.AuthError?.properties.errorCode?.enum).toEqual(ERROR_CODES)
+    expect(schemas.AuthError?.required).toEqual(["requestId", "errorCode"])
+    expect(schemas.AuthError?.properties).not.toHaveProperty("message")
   })
 
   it("documents the origin refusals and the body cap on every state-changing operation", () => {
@@ -209,57 +302,39 @@ describe("buildOpenAPIDocument", () => {
     expect(undocumented).toEqual([])
   })
 
-  it("declares a JSON request body on every operation that is not a GET", () => {
-    type Operation = {
-      requestBody?: {
-        required?: boolean
-        content?: Record<string, { schema?: JsonSchema }>
-      }
+  it("declares object values on every action and no body on a route", () => {
+    for (const { action } of actions) {
+      expect(actionSchema(action).properties.values.type, action).toBe("object")
     }
-    const operations = Object.entries(reference.paths).flatMap(([path, item]) =>
-      Object.entries(item as Record<string, Operation>).map(
-        ([method, operation]) => ({ path, method, operation })
-      )
-    )
-    const undeclared = operations
-      .filter(({ method }) => method !== "get")
-      .filter(
-        ({ operation }) =>
-          operation.requestBody?.required !== true ||
-          operation.requestBody.content?.["application/json"]?.schema?.type !==
-            "object"
-      )
-      .map(({ method, path }) => `${method.toUpperCase()} ${path}`)
-
-    expect(undeclared).toEqual([])
-    expect(operations.some(({ method }) => method !== "get")).toBe(true)
-    expect(
-      operations
-        .filter(({ method }) => method === "get")
-        .filter(({ operation }) => "requestBody" in operation)
-    ).toEqual([])
-    expect(
-      operations.find(
-        ({ path, method }) => path === "/token" && method === "post"
-      )?.operation.requestBody?.content
-    ).toEqual({ "application/json": { schema: { type: "object" } } })
+    expect(actionSchema("get_access_token").properties.values).toEqual({
+      type: "object"
+    })
+    for (const { endpoint } of routes) {
+      if (!("path" in endpoint)) continue
+      expect(
+        reference.paths[endpoint.path.replace(/\$(\w+)/g, "{$1}")]?.get
+      ).not.toHaveProperty("requestBody")
+    }
   })
 
-  it("answers a bodiless POST sent the way the document describes it", async () => {
+  it("answers an action sent the way the document describes it", async () => {
     const context = await createTestServer()
     const send = (headers: Record<string, string>) =>
       context.auth.handler(
-        new Request("http://localhost:3000/api/auth/token", {
+        new Request("http://localhost:3000/api/auth/action", {
           method: "POST",
           headers: { "sec-fetch-site": "same-origin", ...headers },
-          ...(headers["content-type"] ? { body: "{}" } : {})
+          body: new TextEncoder().encode(
+            JSON.stringify({ action: "get_access_token", values: {} })
+          )
         })
       )
 
-    expect((await send({})).status).toBe(415)
+    expect((await send({ "content-type": "text/plain" })).status).toBe(415)
     expect((await send({ "content-type": "application/json" })).status).toBe(
       200
     )
+    expect((await send({})).status).toBe(200)
   })
 
   it("documents both the cookie and the redirect on the callback's 302", () => {
@@ -271,32 +346,41 @@ describe("buildOpenAPIDocument", () => {
     ])
   })
 
-  it("names the cookie each response actually writes", () => {
-    const setCookie = (path: string, method: string) =>
-      Object.values(responsesOf(path, method)).find(
-        (response) => response.headers?.["Set-Cookie"]
-      )?.headers?.["Set-Cookie"]?.description
+  it("names the cookie each action actually writes", () => {
+    const describes = (name: string) => actionSchema(name).description
 
-    expect(setCookie("/sign-in/provider/{provider}", "post")).toContain("state")
-    expect(setCookie("/reset-password/cancel", "post")).toBeUndefined()
-    expect(setCookie("/sessions/{id}", "delete")).toBeUndefined()
-    expect(setCookie("/sign-in/code", "post")).toBe(
+    expect(describes("start_provider_signin")).toContain(
+      "Writes the OAuth state cookie, HttpOnly and SameSite=Lax."
+    )
+    expect(describes("cancel_password_reset")).not.toContain(
+      "Writes the OAuth state cookie"
+    )
+    expect(describes("confirm_session_revocation")).not.toContain(
+      "Writes `auth-ts.refresh"
+    )
+    expect(describes("verify_email_code_signin_email_code")).toContain(
       "Writes `auth-ts.refresh.<userId>.<sessionId>` and the active cookie `auth-ts.refresh`, both holding the new session, HttpOnly and SameSite=Lax. Clears the cookies of the sessions it replaces."
     )
-    expect(setCookie("/sign-out", "post")).toBe(
+    expect(describes("sign_out")).toContain(
       "Clears every `auth-ts.refresh.<userId>.<sessionId>` cookie of the users signed out. If the active user is one of them, sets the active cookie `auth-ts.refresh` to the most recently used user left, or clears it."
     )
-    expect(setCookie("/users/switch", "post")).toBe(
+    expect(describes("switch_user")).toContain(
       "Sets the active cookie `auth-ts.refresh` to the user's session and re-sends that session's `auth-ts.refresh.<userId>.<sessionId>`. Both lifetimes renew."
     )
-    expect(setCookie("/token", "post")).toBe(
+    expect(describes("get_access_token")).toContain(
       "Reads the active cookie `auth-ts.refresh`. Re-sends the answered session's `auth-ts.refresh.<userId>.<sessionId>`, which renews its lifetime, and re-sends `auth-ts.refresh` when the session records a use. If the active session has ended, clears its cookies and makes the most recently used live session active, or clears `auth-ts.refresh` when none is left. Clears the cookies of other sessions found ended."
     )
   })
 
-  it("documents the failures each route actually answers", () => {
-    expect(responsesOf("/identities/{id}/token", "get")).toHaveProperty("403")
-    expect(responsesOf("/sign-in/code", "post")).toHaveProperty("401")
+  it("documents the failures each action actually answers", () => {
+    expect(actionSchema("get_provider_access_token").description).toContain(
+      "- 403:"
+    )
+    expect(
+      actionSchema("verify_email_code_signin_email_code").description
+    ).toContain("- 401:")
+    expect(responsesOf("/action", "post")).toHaveProperty("403")
+    expect(responsesOf("/action", "post")).toHaveProperty("401")
   })
 
   it("gives every operation a summary", () => {
@@ -307,11 +391,14 @@ describe("buildOpenAPIDocument", () => {
     )
 
     expect(unnamed).toEqual([])
+    for (const { action } of actions) {
+      expect(actionSchema(action).description, action).not.toMatch(/^undefined/)
+    }
   })
 })
 
 describe("buildOpenAPIDocument, given a real config", () => {
-  it("drops the routes that configuration would 404", async () => {
+  it("drops the actions and routes that configuration would 404", async () => {
     const { auth } = await createTestServer({
       guest: false,
       multiUser: false,
@@ -319,13 +406,20 @@ describe("buildOpenAPIDocument, given a real config", () => {
     })
 
     const document = buildOpenAPIDocument(auth.config)
-    const present = operations(document)
+    const present = Object.keys(actionSchemas(document))
 
-    expect(present.length).toBeLessThan(operations(reference).length)
-    expect(document.paths).not.toHaveProperty("/sign-in/guest")
-    expect(document.paths).not.toHaveProperty("/users")
-    expect(document.paths).not.toHaveProperty("/identities/connect/{provider}")
-    expect(document.paths).toHaveProperty("/sign-in/send-code")
+    expect(present.length).toBeLessThan(
+      Object.keys(actionSchemas(reference)).length
+    )
+    expect(
+      actionOperation(document).requestBody.content["application/json"].schema
+        .oneOf
+    ).toHaveLength(present.length)
+    expect(present).not.toContain("sign_in_as_guest")
+    expect(present).not.toContain("get_users")
+    expect(present).not.toContain("start_provider_connection_provider_signin")
+    expect(present).toContain("start_email_code_signin")
+    expect(document.paths).not.toHaveProperty("/callback/{provider}")
   })
 
   it("matches actual user nulls and admin responses", async () => {
@@ -335,23 +429,23 @@ describe("buildOpenAPIDocument, given a real config", () => {
         additionalFields: { plan: "string", seats: "number", beta: "boolean" }
       }
     })
-    const signedIn = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
-    )
+    const signedIn = await context.auth.handler(action("sign_in_as_guest"))
     const refreshToken = required(readRefreshCookie(signedIn), "refresh").value
-    const { user } = (await signedIn.json()) as { user: { id: string } }
+    const { user } = await valuesOf<{ user: { id: string } }>(signedIn)
     await context.db.update({
       table: "users",
       where: { id: { eq: user.id } },
       values: { type: "admin", plan: null, seats: null, beta: null }
     })
     const response = await context.auth.handler(
-      request("POST", "/api/auth/token", {
-        cookies: refreshCookieFor(refreshToken)
-      })
+      action(
+        "get_access_token",
+        {},
+        { cookies: refreshCookieFor(refreshToken) }
+      )
     )
     expect(response.status).toBe(200)
-    const body = (await response.json()) as { user: Record<string, unknown> }
+    const body = await valuesOf<{ user: Record<string, unknown> }>(response)
     expect(body.user.type).toBe("admin")
     const document = buildOpenAPIDocument(context.auth.config)
     const schemas = document.components.schemas as Record<string, JsonSchema>
@@ -386,8 +480,9 @@ describe("buildOpenAPIDocument, given a real config", () => {
     }
   })
 
-  it("narrows {provider} to the providers actually configured", async () => {
+  it("narrows provider to the providers actually configured", async () => {
     const { auth } = await createTestServer({
+      baseURL: "https://app.example.com",
       providers: {
         github: { clientId: "a", clientSecret: "b" },
         google: { clientId: "c", clientSecret: "d" }
@@ -395,17 +490,30 @@ describe("buildOpenAPIDocument, given a real config", () => {
     })
 
     const document = buildOpenAPIDocument(auth.config)
-    const item = document.paths["/sign-in/provider/{provider}"] as
+    for (const name of [
+      "start_provider_signin",
+      "start_provider_connection_provider_signin"
+    ]) {
+      expect(
+        actionSchema(name, document).properties.values.properties?.provider,
+        name
+      ).toMatchObject({ type: "string", enum: ["github", "google"] })
+    }
+    const callback = document.paths["/callback/{provider}"] as
       | Record<
           string,
-          { parameters: Array<{ name: string; schema: { enum?: string[] } }> }
+          {
+            parameters: Array<{
+              name: string
+              in: string
+              schema: { enum?: string[] }
+            }>
+          }
         >
       | undefined
-
     expect(
-      item?.post?.parameters.find(
-        (parameter) => "in" in parameter && parameter.in === "path"
-      )?.schema.enum
+      callback?.get?.parameters.find((parameter) => parameter.in === "path")
+        ?.schema.enum
     ).toEqual(["github", "google"])
   })
 
@@ -423,7 +531,7 @@ describe("buildOpenAPIDocument, given a real config", () => {
     expect(user.User?.properties).toHaveProperty("plan")
   })
 
-  it("adds the declared additional fields to every request body that takes them", async () => {
+  it("adds the declared additional fields to every action's values that take them", async () => {
     const context = await createTestServer({
       guest: true,
       password: { verifyPasswordStrength: () => true },
@@ -431,14 +539,7 @@ describe("buildOpenAPIDocument, given a real config", () => {
       user: { additionalFields: { plan: "string", seats: "number" } }
     })
     const document = buildOpenAPIDocument(context.auth.config)
-    const bodies = new Map(
-      Object.values(document.paths)
-        .flatMap((item) => Object.values(item) as Operation[])
-        .map((operation) => [
-          operation.operationId,
-          operation.requestBody?.content["application/json"].schema
-        ])
-    )
+    const present = actionSchemas(document)
     const fields = { plan: { type: "string" }, seats: { type: "number" } }
     const placements = Object.fromEntries(
       Object.entries(endpointDocs).flatMap(([name, docs]) =>
@@ -453,10 +554,14 @@ describe("buildOpenAPIDocument, given a real config", () => {
       signInWithProvider: "nested",
       setSignupPassword: "nested"
     })
-    for (const [name, placement] of Object.entries(placements)) {
-      const body = required(bodies.get(name), `${name} body`)
-      const declared = endpointDocs[name as keyof typeof endpointDocs].body
-      expect(body.properties, name).toMatchObject(
+    const taking = actions.filter(({ name }) => name in placements)
+    for (const { name, action } of taking) {
+      const placement = placements[name]
+      const values = required(present[action], `${action} schema`).properties
+        .values
+      const docs = endpointDocs[name as keyof typeof endpointDocs]
+      const params = Object.keys(docs.params ?? {})
+      expect(values.properties, action).toMatchObject(
         placement === "flat"
           ? fields
           : {
@@ -467,34 +572,40 @@ describe("buildOpenAPIDocument, given a real config", () => {
               }
             }
       )
-      expect(Object.keys(body.properties ?? {}), name).toEqual([
-        ...Object.keys(declared?.properties ?? {}),
+      expect(Object.keys(values.properties ?? {}), action).toEqual([
+        ...params,
+        ...Object.keys(docs.body?.properties ?? {}),
         ...(placement === "flat" ? Object.keys(fields) : ["additionalFields"])
       ])
-      expect(body.required, name).toEqual(declared?.required)
+      expect(values.required, action).toEqual(
+        params.length
+          ? [...params, ...(docs.body?.required ?? [])]
+          : docs.body?.required
+      )
     }
     expect(
-      [...bodies].filter(
-        ([name, body]) =>
-          !(name in placements) &&
-          JSON.stringify(body ?? {}).match(/additionalFields|plan|seats/)
-      )
+      Object.entries(present)
+        .filter(([name]) => !taking.some(({ action }) => action === name))
+        .filter(([, schema]) =>
+          JSON.stringify(schema.properties.values).match(
+            /additionalFields|plan|seats/
+          )
+        )
+        .map(([name]) => name)
     ).toEqual([])
 
-    const send = (path: string, body: unknown, token?: string) =>
-      context.auth.handler(
-        request("POST", `/api/auth${path}`, { body, ...(token && { token }) })
-      )
-    const guest = await send("/sign-in/guest", {
+    const send = (name: string, values: object, token?: string) =>
+      context.auth.handler(action(name, values, token ? { token } : {}))
+    const guest = await send("sign_in_as_guest", {
       additionalFields: { plan: "pro", seats: 3 }
     })
-    const signedIn = (await guest.json()) as {
+    const signedIn = await valuesOf<{
       token: string
       user: Record<string, unknown>
-    }
+    }>(guest)
     expect(signedIn.user).toMatchObject({ plan: "pro", seats: 3 })
-    const updated = await send("/user", { seats: 4 }, signedIn.token)
-    expect(((await updated.json()) as { seats: number }).seats).toBe(4)
+    const updated = await send("update_user", { seats: 4 }, signedIn.token)
+    expect((await valuesOf<{ seats: number }>(updated)).seats).toBe(4)
 
     for (const additionalFields of [
       { plan: 1 },
@@ -503,11 +614,14 @@ describe("buildOpenAPIDocument, given a real config", () => {
       { beta: true }
     ]) {
       const refusals = await Promise.all([
-        send("/user", additionalFields, signedIn.token),
-        send("/sign-in/guest", { additionalFields }),
-        send("/sign-in/code", { code: "ABCDEFGH", additionalFields }),
-        send("/sign-in/provider/github", { additionalFields }),
-        send("/sign-in/set-password", {
+        send("update_user", additionalFields, signedIn.token),
+        send("sign_in_as_guest", { additionalFields }),
+        send("verify_email_code_signin_email_code", {
+          code: "ABCDEFGH",
+          additionalFields
+        }),
+        send("start_provider_signin", { provider: "github", additionalFields }),
+        send("set_signup_password", {
           password: "correct horse battery staple",
           additionalFields
         })
@@ -518,8 +632,9 @@ describe("buildOpenAPIDocument, given a real config", () => {
       ).toEqual([400, 400, 400, 400, 400])
     }
     for (const response of [
-      await send("/sign-in/provider/github", {}),
-      await send("/sign-in/provider/github", {
+      await send("start_provider_signin", { provider: "github" }),
+      await send("start_provider_signin", {
+        provider: "github",
         additionalFields: { plan: "pro" }
       })
     ]) {
@@ -527,12 +642,17 @@ describe("buildOpenAPIDocument, given a real config", () => {
     }
   })
 
-  it("leaves the request bodies alone when no field is declared", async () => {
+  it("leaves the values alone when no field is declared", async () => {
     const { auth } = await createTestServer({ guest: true })
     const document = buildOpenAPIDocument(auth.config)
 
     expect(JSON.stringify(document.paths)).not.toContain("additionalFields")
-    expect(document.paths["/user"]).toEqual(reference.paths["/user"])
+    expect(
+      JSON.stringify(actionSchemas(document)).includes("additionalFields")
+    ).toBe(false)
+    expect(actionSchema("update_user", document)).toEqual(
+      actionSchema("update_user")
+    )
   })
 
   it.each([

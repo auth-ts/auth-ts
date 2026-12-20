@@ -5,7 +5,7 @@ import { createAuth } from "../../src/core/create-auth"
 import type { JwtAlgorithm } from "../../src/jwt/import-signing-key"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
 import { generateTestKeys } from "../helpers/generate-test-keys"
-import { request } from "../helpers/request"
+import { action, valuesOf } from "../helpers/request"
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -30,9 +30,7 @@ describe("a private key PEM", () => {
     vi.stubEnv("JWT_PRIVATE_KEY", escaped)
     const auth = createAuth(options())
 
-    const response = await auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
-    )
+    const response = await auth.handler(action("sign_in_as_guest"))
 
     expect(response.status).toBe(200)
   })
@@ -40,9 +38,7 @@ describe("a private key PEM", () => {
   it("signs with jwt.privateKey written on one line with \\n", async () => {
     const auth = createAuth(options(escaped))
 
-    const response = await auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
-    )
+    const response = await auth.handler(action("sign_in_as_guest"))
 
     expect(response.status).toBe(200)
   })
@@ -64,9 +60,7 @@ describe("a private key PEM", () => {
       )
     )
 
-    const response = await auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
-    )
+    const response = await auth.handler(action("sign_in_as_guest"))
 
     expect(response.status).toBe(200)
   })
@@ -88,9 +82,7 @@ describe("a private key PEM", () => {
   ])("fails on first use with %s", async (_name, privateKey) => {
     const auth = createAuth(options(privateKey))
 
-    const response = await auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
-    )
+    const response = await auth.handler(action("sign_in_as_guest"))
 
     expect(response.status).toBe(500)
   })
@@ -102,10 +94,8 @@ describe("a private key PEM", () => {
   ] as const)("signs with %s and its own key", async (alg, { privateKey }) => {
     const auth = createAuth(options(privateKey, alg))
 
-    const response = await auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
-    )
-    const { token } = (await response.json()) as { token: string }
+    const response = await auth.handler(action("sign_in_as_guest"))
+    const { token } = await valuesOf<{ token: string }>(response)
 
     expect(response.status).toBe(200)
     expect(decodeProtectedHeader(token).alg).toBe(alg)
@@ -114,9 +104,7 @@ describe("a private key PEM", () => {
   it("signs with a key that has blank lines around it", async () => {
     const auth = createAuth(options(`\n  ${keys.privateKeyPem}\n\n`))
 
-    const response = await auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
-    )
+    const response = await auth.handler(action("sign_in_as_guest"))
 
     expect(response.status).toBe(200)
   })

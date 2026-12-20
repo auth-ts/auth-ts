@@ -50,13 +50,13 @@ export const Route = createFileRoute("/login/")({
 })
 
 const signInFailures: Record<string, string> = {
-  providerDenied: "That sign-in was cancelled.",
-  providerRejected: "That sign-in could not be completed. Please try again.",
-  providerEmailUnverified:
+  provider_denied: "That sign-in was cancelled.",
+  provider_rejected: "That sign-in could not be completed. Please try again.",
+  provider_email_unverified:
     "Verify your email address with that provider, then try again.",
-  providerUnavailable: "The provider did not respond. Please try again.",
-  providerConflict: "That account is already connected to a different user.",
-  invalidState: "That sign-in attempt expired. Please start again.",
+  provider_unavailable: "The provider did not respond. Please try again.",
+  provider_conflict: "That account is already connected to a different user.",
+  invalid_state: "That sign-in attempt expired. Please start again.",
   sessionExpired: "Your session has expired.",
   signInExpired:
     "That code expired or was already used. Enter your email address to get a new one.",

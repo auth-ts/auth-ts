@@ -3,7 +3,7 @@ import type { AuthInternals } from "../../core/auth-internals"
 import { AuthApiError, notFound } from "../../http/auth-api-error"
 import { checkRateLimit } from "../../http/check-rate-limit"
 import { defineEndpoint } from "../../http/define-endpoint"
-import { readBody } from "../../http/read-body"
+import { readValues } from "../../http/read-body"
 import { errorName } from "../../lib/logger"
 import { stampAfter, unchangedSince } from "../../lib/row-stamp"
 import { selectOne } from "../../lib/select-one"
@@ -36,6 +36,7 @@ import {
   FLOW_TOKEN_SCHEMA,
   flowExpired,
   flowName,
+  invalidSessionToken,
   LOST_CLAIM,
   readFlowToken,
   validateFlowToken
@@ -48,23 +49,23 @@ export interface IdentityVerificationInput extends CallerInput {
   identityVerificationSessionToken?: string
 }
 
-/** Body of `POST /user/verify`. */
+/** Body of `verify_identity_verification_email_code`. */
 export interface VerifyIdentityInput extends IdentityVerificationInput {
   code: string
 }
 
-/** Body of `POST /user/verify/passkey`. */
+/** Body of `verify_identity_verification_passkey_webauthn_signature`. */
 export interface VerifyIdentityWithPasskeyInput
   extends IdentityVerificationInput,
     WebauthnAssertionInput {}
 
-/** Body of `POST /user/verify/password`. */
+/** Body of `verify_identity_verification_user_password`. */
 export interface VerifyIdentityWithPasswordInput
   extends IdentityVerificationInput {
   password: string
 }
 
-/** Body of `POST /user/verify/provider/$provider`. */
+/** Body of `start_identity_verification_provider_signin`. */
 export interface VerifyIdentityWithProviderInput
   extends IdentityVerificationInput,
     StartProviderFlowInput {}
@@ -74,7 +75,10 @@ export interface IdentityVerificationResult {
   verifyingAction: VerifiedAction
 }
 
-const VERIFIED_ACTIONS = Object.keys(ACTION_TOKEN_FIELDS) as VerifiedAction[]
+const VERIFIED_ACTIONS = Object.keys(ACTION_TOKEN_FIELDS) as [
+  VerifiedAction,
+  ...VerifiedAction[]
+]
 
 const tokenBody = {
   type: "object",
@@ -93,13 +97,13 @@ const NO_CODE = { codeHash: null, codeSalt: null }
 
 const invalidToken = {
   description:
-    "`invalidCode`: no live identity check; `unauthenticated` when not signed in.",
+    "`invalid_identity_verification_session_token`: no live identity check; `invalid_auth_session_token` when not signed in.",
   schema: "AuthError"
 } as const
 
 const sessionMismatch = {
   description:
-    "`sessionMismatch`: the action was started from another session; `forbiddenOrigin` for an origin this server does not serve.",
+    "`session_mismatch`: the action was started from another session; `forbidden_origin` for an origin this server does not serve.",
   schema: "AuthError"
 } as const
 
@@ -114,9 +118,10 @@ async function identityCheck(
     VERIFIED_ACTIONS,
     true
   )
-  if (!flow.verifyingActionId) throw new AuthApiError("invalidCode")
+  if (!flow.verifyingActionId)
+    throw invalidSessionToken("identity_verification")
   if (flow.sessionId !== caller.sessionId) {
-    throw new AuthApiError("sessionMismatch")
+    throw new AuthApiError("session_mismatch")
   }
 
   const identifier = accountIdentifier(user)
@@ -127,8 +132,8 @@ async function identityCheck(
     flow,
     notIssued:
       identifier?.kind === "phoneNumber"
-        ? ("phoneCodeNotIssued" as const)
-        : ("emailCodeNotIssued" as const),
+        ? ("phone_code_not_issued" as const)
+        : ("email_code_not_issued" as const),
     actionId: flow.verifyingActionId,
     tags: {
       authSessionId: caller.sessionId,
@@ -167,7 +172,7 @@ async function completeIdentityVerification(
   return { data }
 }
 
-/** OpenAPI metadata for `POST /user/verify/send-code`. */
+/** OpenAPI metadata for `issue_identity_verification_email_code`. */
 export const sendIdentityCodeDocs: EndpointDocs<IdentityVerificationInput> = {
   description:
     "Start the action first. The code goes to the address already on the account and replaces any earlier code for this identity check.",
@@ -175,7 +180,7 @@ export const sendIdentityCodeDocs: EndpointDocs<IdentityVerificationInput> = {
   auth: "bearer",
   body: tokenBody,
   responses: {
-    204: { description: "Accepted for delivery." },
+    200: { description: "Accepted for delivery." },
     401: invalidToken,
     403: sessionMismatch,
     409: "GuestCannotReceiveCode",
@@ -185,10 +190,12 @@ export const sendIdentityCodeDocs: EndpointDocs<IdentityVerificationInput> = {
 
 /** Send an identity code. */
 export const sendIdentityCode = defineEndpoint({
-  method: "POST",
-  path: "/user/verify/send-code",
-  parse: async ({ request }): Promise<IdentityVerificationInput> => {
-    const body = await readBody<IdentityVerificationInput>(request, [
+  action: [
+    "issue_identity_verification_email_code",
+    "issue_identity_verification_phone_code"
+  ],
+  parse: ({ request, values }): IdentityVerificationInput => {
+    const body = readValues<IdentityVerificationInput>(values, [
       "identityVerificationSessionToken"
     ])
 
@@ -200,7 +207,7 @@ export const sendIdentityCode = defineEndpoint({
       internals,
       input
     )
-    if (!identifier) throw new AuthApiError("guestCannotReceiveCode")
+    if (!identifier) throw new AuthApiError("guest_cannot_receive_code")
 
     await checkRateLimit(
       internals,
@@ -213,7 +220,7 @@ export const sendIdentityCode = defineEndpoint({
       where: { id: { eq: flow.id } },
       values: { ...stored, updatedAt: new Date() }
     })
-    if (!issued) throw new AuthApiError("invalidCode")
+    if (!issued) throw invalidSessionToken("identity_verification")
     const current = await selectOne(internals, "users", {
       id: { eq: caller.userId }
     })
@@ -223,7 +230,7 @@ export const sendIdentityCode = defineEndpoint({
         where: { id: { eq: flow.id } },
         values: { ...NO_CODE, updatedAt: new Date() }
       })
-      throw new AuthApiError("invalidCode")
+      throw invalidSessionToken("identity_verification")
     }
     internals.log.info(
       identifier.kind === "email"
@@ -233,23 +240,23 @@ export const sendIdentityCode = defineEndpoint({
     )
     await sendCode(internals, identifier, code, "identity", headers)
 
-    return { data: undefined, status: 204 }
+    return { data: undefined }
   }
 })
 
-/** OpenAPI metadata for `POST /user/verify/revoke-code`. */
+/** OpenAPI metadata for `revoke_identity_verification_email_code`. */
 export const revokeIdentityCodeDocs: EndpointDocs<IdentityVerificationInput> = {
   description: "The identity check stays open for a new code.",
   tag: "User",
   auth: "bearer",
   body: tokenBody,
   responses: {
-    204: { description: "The code no longer works." },
+    200: { description: "The code no longer works." },
     401: invalidToken,
     403: sessionMismatch,
     409: {
       description:
-        "`emailCodeNotIssued` or `phoneCodeNotIssued`: no code was sent. `conflict`: another request finished or cancelled the check at the same moment.",
+        "`email_code_not_issued` or `phone_code_not_issued`: no code was sent. `conflict`: another request finished or cancelled the check at the same moment.",
       schema: "AuthError"
     }
   }
@@ -257,10 +264,12 @@ export const revokeIdentityCodeDocs: EndpointDocs<IdentityVerificationInput> = {
 
 /** Revoke an identity code. */
 export const revokeIdentityCode = defineEndpoint({
-  method: "POST",
-  path: "/user/verify/revoke-code",
-  parse: async ({ request }): Promise<IdentityVerificationInput> => {
-    const body = await readBody<IdentityVerificationInput>(request, [
+  action: [
+    "revoke_identity_verification_email_code",
+    "revoke_identity_verification_phone_code"
+  ],
+  parse: ({ request, values }): IdentityVerificationInput => {
+    const body = readValues<IdentityVerificationInput>(values, [
       "identityVerificationSessionToken"
     ])
 
@@ -277,11 +286,11 @@ export const revokeIdentityCode = defineEndpoint({
     })
     if (!revoked) throw new AuthApiError("conflict")
 
-    return { data: undefined, status: 204 }
+    return { data: undefined }
   }
 })
 
-/** OpenAPI metadata for `POST /user/verify`. */
+/** OpenAPI metadata for `verify_identity_verification_email_code`. */
 export const verifyIdentityDocs: EndpointDocs<VerifyIdentityInput> = {
   description:
     "Marks the one action this identity check was started for as verified, and ends the check. It authorises nothing else.",
@@ -303,13 +312,13 @@ export const verifyIdentityDocs: EndpointDocs<VerifyIdentityInput> = {
     400: "InvalidField",
     401: {
       description:
-        "`incorrectCode` for a wrong code; `invalidCode` when the check is missing, expired or used; `unauthenticated` when not signed in.",
+        "`incorrect_email_code` or `incorrect_phone_code` for a wrong code; `invalid_identity_verification_session_token` when the check is missing, expired or used; `invalid_auth_session_token` when not signed in.",
       schema: "AuthError"
     },
     403: sessionMismatch,
     409: {
       description:
-        "`emailCodeNotIssued` or `phoneCodeNotIssued`: no code was sent. `conflict`: another request finished or cancelled the check at the same moment.",
+        "`email_code_not_issued` or `phone_code_not_issued`: no code was sent. `conflict`: another request finished or cancelled the check at the same moment.",
       schema: "AuthError"
     },
     429: "RateLimited"
@@ -318,10 +327,12 @@ export const verifyIdentityDocs: EndpointDocs<VerifyIdentityInput> = {
 
 /** Verify identity. */
 export const verifyIdentity = defineEndpoint({
-  method: "POST",
-  path: "/user/verify",
-  parse: async ({ request }): Promise<VerifyIdentityInput> => {
-    const body = await readBody<VerifyIdentityInput>(request, [
+  action: [
+    "verify_identity_verification_email_code",
+    "verify_identity_verification_phone_code"
+  ],
+  parse: ({ request, values }): VerifyIdentityInput => {
+    const body = readValues<VerifyIdentityInput>(values, [
       "code",
       "identityVerificationSessionToken"
     ])
@@ -361,7 +372,7 @@ export const verifyIdentity = defineEndpoint({
   }
 })
 
-/** OpenAPI metadata for `POST /user/verify/passkey`. */
+/** OpenAPI metadata for `verify_identity_verification_passkey_webauthn_signature`. */
 export const verifyIdentityWithPasskeyDocs: EndpointDocs<VerifyIdentityWithPasskeyInput> =
   {
     description:
@@ -383,21 +394,21 @@ export const verifyIdentityWithPasskeyDocs: EndpointDocs<VerifyIdentityWithPassk
       },
       400: {
         description:
-          "`invalidWebauthnAuthenticatorData` when the authenticator data is malformed, or the RP ID, origin, challenge, user presence or user verification do not check out; `invalidWebauthnClientDataJSON` when the client data does not parse; `invalidField` for a value that is not base64url.",
+          "`invalid_webauthn_authenticator_data` when the authenticator data is malformed, or the RP ID, origin, challenge, user presence or user verification do not check out; `invalid_webauthn_client_data_json` when the client data does not parse; `invalid_field` for a value that is not base64url.",
         schema: "AuthError"
       },
       401: {
         description:
-          "`invalidWebauthnSignature` when the signature does not verify; `invalidCode` when the check is missing, expired or used; `unauthenticated` when not signed in.",
+          "`invalid_webauthn_signature` when the signature does not verify; `invalid_identity_verification_session_token` when the check is missing, expired or used; `invalid_auth_session_token` when not signed in.",
         schema: "AuthError"
       },
       403: {
         description:
-          "`userMismatch`: the passkey is another user's; `sessionMismatch`: the action was started from another session.",
+          "`user_mismatch`: the passkey is another user's; `session_mismatch`: the action was started from another session.",
         schema: "AuthError"
       },
       404: {
-        description: "`passkeyNotFound`: no passkey has that credential id.",
+        description: "`passkey_not_found`: no passkey has that credential id.",
         schema: "AuthError"
       },
       409: LOST_CLAIM
@@ -406,10 +417,9 @@ export const verifyIdentityWithPasskeyDocs: EndpointDocs<VerifyIdentityWithPassk
 
 /** Verify identity with a passkey. */
 export const verifyIdentityWithPasskey = defineEndpoint({
-  method: "POST",
-  path: "/user/verify/passkey",
-  parse: async ({ request }): Promise<VerifyIdentityWithPasskeyInput> => {
-    const body = await readBody<VerifyIdentityWithPasskeyInput>(request, [
+  action: "verify_identity_verification_passkey_webauthn_signature",
+  parse: ({ request, values }): VerifyIdentityWithPasskeyInput => {
+    const body = readValues<VerifyIdentityWithPasskeyInput>(values, [
       ...WEBAUTHN_ASSERTION_FIELDS,
       "identityVerificationSessionToken"
     ])
@@ -422,7 +432,8 @@ export const verifyIdentityWithPasskey = defineEndpoint({
       internals,
       input.webauthnCredentialId
     )
-    if (passkey.userId !== caller.userId) throw new AuthApiError("userMismatch")
+    if (passkey.userId !== caller.userId)
+      throw new AuthApiError("user_mismatch")
     const passkeyTags = { ...tags, passkeyId: passkey.id }
     if (
       !(await verifyPasskeyAssertion(
@@ -436,7 +447,7 @@ export const verifyIdentityWithPasskey = defineEndpoint({
         "identityVerificationPasskeyWebauthnSignatureVerificationFailed",
         passkeyTags
       )
-      throw new AuthApiError("invalidWebauthnSignature")
+      throw new AuthApiError("invalid_webauthn_signature")
     }
 
     const completed = await completeIdentityVerification(internals, flow)
@@ -449,7 +460,7 @@ export const verifyIdentityWithPasskey = defineEndpoint({
   }
 })
 
-/** OpenAPI metadata for `POST /user/verify/password`. */
+/** OpenAPI metadata for `verify_identity_verification_user_password`. */
 export const verifyIdentityWithPasswordDocs: EndpointDocs<VerifyIdentityWithPasswordInput> =
   {
     description:
@@ -472,7 +483,7 @@ export const verifyIdentityWithPasswordDocs: EndpointDocs<VerifyIdentityWithPass
       400: "InvalidField",
       401: {
         description:
-          "`incorrectPassword` for a wrong password or an account with none; `invalidCode` when the check is missing, expired or used; `unauthenticated` when not signed in.",
+          "`incorrect_password` for a wrong password or an account with none; `invalid_identity_verification_session_token` when the check is missing, expired or used; `invalid_auth_session_token` when not signed in.",
         schema: "AuthError"
       },
       403: sessionMismatch,
@@ -483,11 +494,10 @@ export const verifyIdentityWithPasswordDocs: EndpointDocs<VerifyIdentityWithPass
 
 /** Verify identity with a password. */
 export const verifyIdentityWithPassword = defineEndpoint({
-  method: "POST",
-  path: "/user/verify/password",
+  action: "verify_identity_verification_user_password",
   requires: "password",
-  parse: async ({ request }): Promise<VerifyIdentityWithPasswordInput> => {
-    const body = await readBody<VerifyIdentityWithPasswordInput>(request, [
+  parse: ({ request, values }): VerifyIdentityWithPasswordInput => {
+    const body = readValues<VerifyIdentityWithPasswordInput>(values, [
       "password",
       "identityVerificationSessionToken"
     ])
@@ -502,10 +512,10 @@ export const verifyIdentityWithPassword = defineEndpoint({
       { id: { eq: caller.userId } },
       input.password
     )
-    if (!checked) throw new AuthApiError("unauthenticated")
+    if (!checked) throw new AuthApiError("invalid_auth_session_token")
     if (!checked.correct) {
       internals.log.info(`${name}UserPasswordVerificationFailed`, tags)
-      throw new AuthApiError("incorrectPassword")
+      throw new AuthApiError("incorrect_password")
     }
 
     const completed = await completeIdentityVerification(internals, flow)
@@ -515,7 +525,7 @@ export const verifyIdentityWithPassword = defineEndpoint({
   }
 })
 
-/** OpenAPI metadata for `POST /user/verify/provider/$provider`. */
+/** OpenAPI metadata for `start_identity_verification_provider_signin`. */
 export const verifyIdentityWithProviderDocs: EndpointDocs<
   VerifyIdentityWithProviderInput,
   "provider"
@@ -538,7 +548,7 @@ export const verifyIdentityWithProviderDocs: EndpointDocs<
       errorRedirect: {
         type: "string",
         description:
-          "Path, or URL on a trusted origin, a failed check returns to, with the code in `?error=`: `providerAccountMismatch` when the provider signed in another account. Falls back to `/`."
+          "Path, or URL on a trusted origin, a failed check returns to, with the code in `?error=`: `provider_account_mismatch` when the provider signed in another account. Falls back to `/`."
       },
       identityVerificationSessionToken: FLOW_TOKEN_SCHEMA
     }
@@ -551,14 +561,14 @@ export const verifyIdentityWithProviderDocs: EndpointDocs<
     },
     400: {
       description:
-        "`invalidField` for a redirect that is not a string, or under bearer transport, which drops the state cookie the callback needs.",
+        "`invalid_field` for a redirect that is not a string, or under bearer transport, which drops the state cookie the callback needs.",
       schema: "AuthError"
     },
     401: invalidToken,
     403: sessionMismatch,
     404: {
       description:
-        "`providerNotLinked`: the user has no identity at that provider; `notFound` for a provider you did not configure.",
+        "`provider_not_linked`: the user has no identity at that provider; `not_found` for a provider you did not configure.",
       schema: "AuthError"
     }
   }
@@ -566,16 +576,11 @@ export const verifyIdentityWithProviderDocs: EndpointDocs<
 
 /** Verify identity with a provider. */
 export const verifyIdentityWithProvider = defineEndpoint({
-  method: "POST",
-  path: "/user/verify/provider/$provider",
+  action: "start_identity_verification_provider_signin",
   requires: "providers",
-  parse: async ({
-    request,
-    params
-  }): Promise<VerifyIdentityWithProviderInput> => {
-    const body = await readBody<
-      Omit<VerifyIdentityWithProviderInput, "provider">
-    >(request, [
+  parse: ({ request, values }): VerifyIdentityWithProviderInput => {
+    const body = readValues<Partial<VerifyIdentityWithProviderInput>>(values, [
+      "provider",
       "redirect",
       "errorRedirect",
       "identityVerificationSessionToken"
@@ -583,13 +588,14 @@ export const verifyIdentityWithProvider = defineEndpoint({
 
     return {
       ...body,
-      provider: params.provider ?? "",
+      provider: String(body.provider ?? ""),
       headers: request.headers,
       requestURL: request.url
     }
   },
   run: async (internals, input: VerifyIdentityWithProviderInput) => {
-    if (isBearerTransport(input.headers)) throw new AuthApiError("invalidField")
+    if (isBearerTransport(input.headers))
+      throw new AuthApiError("invalid_field")
     const { caller, flow } = await identityCheck(internals, input)
     const configured = getProvider(internals.config.providers, input.provider)
     if (!configured) throw notFound()
@@ -597,7 +603,7 @@ export const verifyIdentityWithProvider = defineEndpoint({
       userId: { eq: caller.userId },
       provider: { eq: input.provider }
     })
-    if (!linked) throw new AuthApiError("providerNotLinked")
+    if (!linked) throw new AuthApiError("provider_not_linked")
 
     return startProviderFlow(internals, configured, input, {
       intent: "verifyIdentity",
@@ -616,7 +622,7 @@ export async function completeIdentityVerificationWithProvider(
   { providerUserId, tokens }: ProviderIdentity
 ) {
   if (typeof verificationId !== "string") {
-    throw new AuthApiError("invalidCode")
+    throw invalidSessionToken("identity_verification")
   }
   const flow = await selectOne(internals, "verifications", {
     id: { eq: verificationId }
@@ -626,10 +632,10 @@ export async function completeIdentityVerificationWithProvider(
     flowExpired(flow) ||
     !VERIFIED_ACTIONS.includes(flow.verifyingAction as VerifiedAction)
   ) {
-    throw new AuthApiError("invalidCode")
+    throw invalidSessionToken("identity_verification")
   }
   if (flow.sessionId !== caller.sessionId || flow.userId !== caller.userId) {
-    throw new AuthApiError("sessionMismatch")
+    throw new AuthApiError("session_mismatch")
   }
   const tags = {
     authSessionId: caller.sessionId,
@@ -646,7 +652,7 @@ export async function completeIdentityVerificationWithProvider(
   })
   if (!linked) {
     internals.log.info("identityVerificationProviderVerificationFailed", tags)
-    throw new AuthApiError("providerAccountMismatch")
+    throw new AuthApiError("provider_account_mismatch")
   }
 
   await completeIdentityVerification(
@@ -678,7 +684,7 @@ export async function completeIdentityVerificationWithProvider(
   }
 }
 
-/** OpenAPI metadata for `POST /user/verify/cancel`. */
+/** OpenAPI metadata for `cancel_identity_verification`. */
 export const cancelIdentityVerificationDocs: EndpointDocs<IdentityVerificationInput> =
   {
     description:
@@ -699,10 +705,9 @@ export const cancelIdentityVerificationDocs: EndpointDocs<IdentityVerificationIn
 
 /** Cancel an identity verification. */
 export const cancelIdentityVerification = defineEndpoint({
-  method: "POST",
-  path: "/user/verify/cancel",
-  parse: async ({ request }): Promise<IdentityVerificationInput> => {
-    const body = await readBody<IdentityVerificationInput>(request, [
+  action: "cancel_identity_verification",
+  parse: ({ request, values }): IdentityVerificationInput => {
+    const body = readValues<IdentityVerificationInput>(values, [
       "identityVerificationSessionToken"
     ])
 

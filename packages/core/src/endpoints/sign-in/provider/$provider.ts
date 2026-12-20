@@ -1,6 +1,6 @@
 import { AuthApiError, notFound } from "../../../http/auth-api-error"
 import { defineEndpoint } from "../../../http/define-endpoint"
-import { readBody } from "../../../http/read-body"
+import { readValues } from "../../../http/read-body"
 import { validateAdditionalFields } from "../../../http/validate-additional-fields"
 import { getProvider } from "../../../oauth/providers/get-provider"
 import { startProviderFlow } from "../../../oauth/start-provider-flow"
@@ -24,7 +24,7 @@ export interface AuthorizeURLResult {
   url: string
 }
 
-/** OpenAPI metadata for `POST /sign-in/provider/$provider`. */
+/** OpenAPI metadata for `start_provider_signin`. */
 export const signInWithProviderDocs: EndpointDocs<
   SignInWithProviderInput,
   "provider"
@@ -59,7 +59,7 @@ export const signInWithProviderDocs: EndpointDocs<
     },
     400: {
       description:
-        "`invalidField` for a redirect that is not a string, or under bearer transport, which drops the state cookie the callback needs.",
+        "`invalid_field` for a redirect that is not a string, or under bearer transport, which drops the state cookie the callback needs.",
       schema: "AuthError"
     },
     404: "NotFound"
@@ -68,24 +68,26 @@ export const signInWithProviderDocs: EndpointDocs<
 
 /** Sign in with a provider. */
 export const signInWithProvider = defineEndpoint({
-  method: "POST",
-  path: "/sign-in/provider/$provider",
+  action: "start_provider_signin",
   requires: "providers",
-  parse: async ({ request, params }): Promise<SignInWithProviderInput> => {
-    const body = await readBody<Omit<SignInWithProviderInput, "provider">>(
-      request,
-      ["redirect", "errorRedirect", "additionalFields"]
-    )
+  parse: ({ request, values }): SignInWithProviderInput => {
+    const body = readValues<Partial<SignInWithProviderInput>>(values, [
+      "provider",
+      "redirect",
+      "errorRedirect",
+      "additionalFields"
+    ])
 
     return {
       ...body,
-      provider: params.provider ?? "",
+      provider: String(body.provider ?? ""),
       headers: request.headers,
       requestURL: request.url
     }
   },
   run: async (internals, input: SignInWithProviderInput) => {
-    if (isBearerTransport(input.headers)) throw new AuthApiError("invalidField")
+    if (isBearerTransport(input.headers))
+      throw new AuthApiError("invalid_field")
     const { config } = internals
     const configured = getProvider(config.providers, input.provider)
     if (!configured) throw notFound()

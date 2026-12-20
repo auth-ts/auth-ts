@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createTestServer } from "../helpers/create-test-server"
-import { request } from "../helpers/request"
+import { action, request } from "../helpers/request"
 import { selectRows } from "../helpers/rows"
 
 const from = (ipAddress: string, header = "cf-connecting-ip") => ({
@@ -34,7 +34,7 @@ describe.each(["memory", "database"] as const)(
       expect(refused.status).toBe(429)
       expect(refused.headers.get("retry-after")).toBe("1")
       expect(await refused.json()).toMatchObject({
-        code: "rateLimited",
+        errorCode: "rate_limited",
         retryAfter: 1
       })
 
@@ -76,18 +76,15 @@ describe.each(["memory", "database"] as const)(
       const responses = [
         await auth.handler(request("GET", "/api/auth/openapi.json", options)),
         await auth.handler(request("GET", "/api/auth/no-such-route", options)),
-        await auth.handlers.getToken(
-          request("POST", "/api/auth/token", options)
-        ),
+        await auth.handler(action("get_access_token", {}, options)),
         await auth.handler(
-          request("POST", "/api/auth/sign-in/send-code", {
-            ...options,
-            body: { email: "ada@example.com" }
-          })
+          action(
+            "start_email_code_signin",
+            { email: "ada@example.com" },
+            options
+          )
         ),
-        await auth.handlers.getOpenAPIDocument(
-          request("GET", "/api/auth/openapi.json", options)
-        )
+        await auth.handler(request("GET", "/api/auth/openapi.json", options))
       ]
 
       expect(responses.map(({ status }) => status)).toEqual([
@@ -221,16 +218,18 @@ describe.each(["memory", "database"] as const)(
       const malformed = from("203.0.113.7:54321")
 
       await server.auth.handler(
-        request("POST", "/api/auth/sign-in/send-code", {
-          ...malformed,
-          body: { email: "ada@example.com" }
-        })
+        action(
+          "start_email_code_signin",
+          { email: "ada@example.com" },
+          malformed
+        )
       )
       const response = await server.auth.handler(
-        request("POST", "/api/auth/sign-in/code", {
-          ...malformed,
-          body: { code: server.sentCodes.at(-1)?.code }
-        })
+        action(
+          "verify_email_code_signin_email_code",
+          { code: server.sentCodes.at(-1)?.code },
+          malformed
+        )
       )
 
       expect(response.status).toBe(200)

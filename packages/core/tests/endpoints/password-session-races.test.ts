@@ -3,7 +3,7 @@ import { createMemoryDatabase } from "../../src/lib/memory-database"
 import { beforeWrite } from "../helpers/before-write"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
-import { request } from "../helpers/request"
+import { action, errorCodeOf, valuesOf } from "../helpers/request"
 import { required } from "../helpers/required"
 
 afterEach(() => {
@@ -24,58 +24,56 @@ const passwords = (transaction = true) =>
 
 const post = (
   server: TestServer,
-  path: string,
-  body: unknown = {},
-  options: Parameters<typeof request>[2] = {}
-) =>
-  server.auth.handler(request("POST", `/api/auth${path}`, { ...options, body }))
+  name: string,
+  values: object = {},
+  options: Parameters<typeof action>[2] = {}
+) => server.auth.handler(action(name, values, options))
 
 const lastCode = (server: TestServer) =>
   required(server.sentCodes.at(-1), "sent code").code
 
 const errorOf = async (response: Response) =>
-  [
-    response.status,
-    ((await response.json()) as { code?: string }).code
-  ] as const
+  [response.status, await errorCodeOf(response)] as const
 
 const signIn = (server: TestServer, password: string) =>
-  post(server, "/sign-in/password", { email: EMAIL, password })
+  post(server, "sign_in", { email: EMAIL, password })
 
 async function startSignUp(server: TestServer) {
-  await post(server, "/sign-in/send-code", { email: EMAIL })
-  await post(server, "/sign-in/code", { code: lastCode(server) })
+  await post(server, "start_email_code_signin", { email: EMAIL })
+  await post(server, "verify_email_code_signin_email_code", {
+    code: lastCode(server)
+  })
 
-  return () => post(server, "/sign-in/set-password", { password: PASSWORD })
+  return () => post(server, "set_signup_password", { password: PASSWORD })
 }
 
 async function signUp(server: TestServer) {
   const response = await (await startSignUp(server))()
   expect(response.status).toBe(200)
 
-  return ((await response.json()) as { token: string }).token
+  return (await valuesOf<{ token: string }>(response)).token
 }
 
 async function reset(server: TestServer) {
   const started = await post(
     server,
-    "/reset-password/start",
+    "start_password_reset",
     { email: EMAIL },
     { headers: BEARER }
   )
-  const { passwordResetSessionToken } = (await started.json()) as {
+  const { passwordResetSessionToken } = await valuesOf<{
     passwordResetSessionToken: string
-  }
+  }>(started)
   await post(
     server,
-    "/reset-password/verify",
+    "verify_password_reset_email_code",
     { code: lastCode(server), passwordResetSessionToken },
     { headers: BEARER }
   )
 
   return post(
     server,
-    "/reset-password/set-new-password",
+    "set_password_reset_new_password",
     { newPassword: NEW_PASSWORD, passwordResetSessionToken },
     { headers: BEARER }
   )
@@ -83,19 +81,19 @@ async function reset(server: TestServer) {
 
 async function change(server: TestServer, token: string) {
   const options = { token, headers: BEARER }
-  const started = await post(server, "/user/update-password/start", {}, options)
+  const started = await post(server, "start_password_update", {}, options)
   const { passwordUpdateSessionToken, identityVerificationSessionToken } =
-    (await started.json()) as Record<string, string>
+    await valuesOf<Record<string, string>>(started)
   await post(
     server,
-    "/user/verify/password",
+    "verify_identity_verification_user_password",
     { password: PASSWORD, identityVerificationSessionToken },
     options
   )
 
   return post(
     server,
-    "/user/update-password/set-new-password",
+    "set_password_update_new_password",
     { newPassword: NEW_PASSWORD, passwordUpdateSessionToken },
     options
   )
@@ -169,7 +167,7 @@ describe("a password reset that crashes after its write", () => {
     expect((await signIn(server, PASSWORD)).status).toBe(200)
     expect(await errorOf(await signIn(server, NEW_PASSWORD))).toEqual([
       401,
-      "incorrectPassword"
+      "incorrect_password"
     ])
   })
 })
@@ -195,7 +193,7 @@ describe.each(Object.entries(writes))(
         const response = await signIn(server, PASSWORD)
 
         expect((await written()).status).toBeLessThan(300)
-        expect(await errorOf(response)).toEqual([401, "incorrectPassword"])
+        expect(await errorOf(response)).toEqual([401, "incorrect_password"])
         expect(server.db.sessions()).toMatchObject([{ amr: ["otp"] }])
         expect((await signIn(server, NEW_PASSWORD)).status).toBe(200)
       }

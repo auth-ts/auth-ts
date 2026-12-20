@@ -25,6 +25,8 @@ export interface AuthClientInternals {
   exchangeSession: (token: string) => Promise<TokenResult | null>
   revokeReplaced: () => Promise<Array<{ userId: string; error: unknown }>>
   flowTokens: FlowTokens
+  /** The channel the last sign-in code went to. */
+  signInChannel?: "email" | "phone"
   passkeySignIn?: PasskeySignInAttempt & { createdAt: number }
   passkeySignInStart?: Promise<PasskeySignInAttempt>
   passkeySignInCall?: AbortController
@@ -65,13 +67,15 @@ export function createAuthClientInternals(
     exchangeSession: async (bearer) => {
       try {
         return await fetchJson({
-          method: "POST",
-          path: "/token",
-          body: {},
+          action: "get_access_token",
+          values: {},
           bearer
         })
       } catch (error) {
-        if (error instanceof AuthError && error.code === "unauthenticated")
+        if (
+          error instanceof AuthError &&
+          error.errorCode === "invalid_auth_session_token"
+        )
           return null
         throw error
       }
@@ -84,9 +88,8 @@ export function createAuthClientInternals(
           const old = await internals.exchangeSession(token)
           if (old)
             await fetchJson({
-              method: "POST",
-              path: "/sign-out",
-              body: {},
+              action: "sign_out",
+              values: {},
               bearer: old.token
             })
           await sessionStore.forget(token)

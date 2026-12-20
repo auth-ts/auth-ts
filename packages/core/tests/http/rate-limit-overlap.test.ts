@@ -65,7 +65,7 @@ it("refuses a request that loses every write race", async () => {
   await checkRateLimit(internals, "sends", "send:ada@example.com")
   await expect(
     checkRateLimit(internals, "sends", "send:ada@example.com")
-  ).rejects.toMatchObject({ code: "rateLimited" })
+  ).rejects.toMatchObject({ errorCode: "rate_limited" })
   expect(warn).toHaveBeenCalledWith("rate limit contended", { key: "send" })
 })
 

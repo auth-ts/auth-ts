@@ -71,11 +71,13 @@ describe("linking GitHub from the account page", () => {
 
     await expect(
       browser.authClient.connectProvider(CONNECT_GITHUB)
-    ).rejects.toMatchObject({ code: "invalidCode" })
+    ).rejects.toMatchObject({
+      errorCode: "invalid_provider_connection_session_token"
+    })
     await browser.authClient.startProviderConnection()
     await expect(
       browser.authClient.connectProvider(CONNECT_GITHUB)
-    ).rejects.toMatchObject({ code: "verificationRequired" })
+    ).rejects.toMatchObject({ errorCode: "identity_not_verified" })
   })
 
   it("returns to the account page when the user cancels at GitHub", async () => {
@@ -84,7 +86,7 @@ describe("linking GitHub from the account page", () => {
 
     expectFailure(
       await connect(browser, "error=access_denied"),
-      "providerDenied"
+      "provider_denied"
     )
   })
 
@@ -98,7 +100,7 @@ describe("linking GitHub from the account page", () => {
     await browser.authClient.signOut()
     await browser.signUp("ada@example.test")
 
-    expectFailure(await connect(browser, "code=abc"), "providerConflict")
+    expectFailure(await connect(browser, "code=abc"), "provider_conflict")
   })
 
   it("returns there when GitHub does not answer", async () => {
@@ -107,7 +109,7 @@ describe("linking GitHub from the account page", () => {
     })
     await browser.signUp("ada@example.test")
 
-    expectFailure(await connect(browser, "code=abc"), "providerUnavailable")
+    expectFailure(await connect(browser, "code=abc"), "provider_unavailable")
   })
 })
 
@@ -120,11 +122,13 @@ describe("disconnecting GitHub from the account page", () => {
 
     await expect(
       browser.authClient.deleteIdentity({ id })
-    ).rejects.toMatchObject({ code: "invalidCode" })
+    ).rejects.toMatchObject({
+      errorCode: "invalid_identity_deletion_session_token"
+    })
     await browser.authClient.startIdentityDeletion()
     await expect(
       browser.authClient.deleteIdentity({ id })
-    ).rejects.toMatchObject({ code: "verificationRequired" })
+    ).rejects.toMatchObject({ errorCode: "identity_not_verified" })
     await browser.verifyWithCode()
     await browser.authClient.deleteIdentity({ id })
 

@@ -13,65 +13,44 @@ import { checkRateLimit } from "./check-rate-limit"
 import type { AnyEndpoint } from "./define-endpoint"
 import { requirementMet } from "./endpoint-requirement"
 import { ERROR_STATUS, errorResponse } from "./error-response"
-import { getErrorMessage } from "./get-error-message"
-import { matchEndpointParams, methodMatches, pathSegments } from "./match-route"
-import { resolveLocale } from "./resolve-locale"
+import { splitPathSegments } from "./get-route-param"
+import { compileRoutes, matchRoute } from "./match-route"
+import { readAction } from "./read-body"
 
 /** A mounted endpoint: what the consumer's framework calls. */
 export type AuthHandler = (request: Request) => Promise<Response>
 
-/** Wraps an endpoint as an HTTP handler. */
+/** Serves `POST /action` and the routes; HEAD gets GET's headers. */
 export function createHandler(
   internals: AuthInternals,
-  endpoint: AnyEndpoint
+  registry: Readonly<Record<string, AnyEndpoint>>
 ): AuthHandler {
-  const segments = pathSegments(endpoint.path)
-  const dynamic = segments.some((segment) => segment.startsWith("$"))
+  const actions = new Map<string, AnyEndpoint>()
+  for (const endpoint of Object.values(registry)) {
+    if (!("action" in endpoint)) continue
+    for (const action of [endpoint.action].flat()) actions.set(action, endpoint)
+  }
+  const routes = compileRoutes(registry)
 
-  return (request) =>
-    handleRequest(
-      internals,
-      endpoint,
-      request,
-      dynamic ? matchEndpointParams(internals, request, segments) : {}
-    )
+  return async (request) => {
+    const response = await respond(internals, actions, routes, request)
+
+    return request.method === "HEAD" ? new Response(null, response) : response
+  }
 }
 
 let warnedMissingIpAddress = false
 
-/** Serves one request with one endpoint; HEAD gets GET's headers. */
-export async function handleRequest(
-  internals: AuthInternals,
-  endpoint: AnyEndpoint,
-  request: Request,
-  params: Record<string, string>,
-  routeError?: AuthApiError
-): Promise<Response> {
-  const response = await respond(
-    internals,
-    endpoint,
-    request,
-    params,
-    routeError
-  )
-
-  return request.method === "HEAD" ? new Response(null, response) : response
-}
-
 async function respond(
   internals: AuthInternals,
-  endpoint: AnyEndpoint,
-  request: Request,
-  params: Record<string, string>,
-  routeError?: AuthApiError
+  actions: Map<string, AnyEndpoint>,
+  routes: ReturnType<typeof compileRoutes>,
+  request: Request
 ): Promise<Response> {
   const scoped = scopeToRequest(internals, request.headers, request.url)
   const { config } = scoped
-
-  const locale = resolveLocale(
-    request.headers.get("accept-language"),
-    config.localization
-  )
+  const { pathname } = new URL(request.url)
+  let name = `${request.method} ${pathname}`
 
   try {
     const clientIPAddress = getIpAddress(
@@ -90,51 +69,72 @@ async function respond(
         header: config.ipAddressHeader
       })
     }
-    if (routeError) throw routeError
-    if (!methodMatches(endpoint, request)) {
-      throw new AuthApiError("methodNotAllowed", {
-        headers: new Headers({
-          allow: endpoint.head ? "GET, HEAD" : endpoint.method
-        })
+    const segments = splitPathSegments(pathname, config.basePath)
+    const isAction = segments?.length === 1 && segments[0] === "action"
+    const route = isAction ? null : matchRoute(request, segments, routes)
+    if (isAction && request.method !== "POST") {
+      throw new AuthApiError("method_not_allowed", {
+        headers: new Headers({ allow: "POST" })
       })
     }
     const transport = request.headers.get(SESSION_TRANSPORT_HEADER)
     if (transport !== null && transport !== "bearer" && transport !== "cookie")
-      throw new AuthApiError("invalidField")
+      throw new AuthApiError("invalid_field")
     if (isBearerTransport(request.headers)) {
       const headers = new Headers(request.headers)
       headers.delete("cookie")
       request = new Request(request, { headers })
     }
     assertAllowedOrigin(scoped, request)
-    if (endpoint.requires && !requirementMet(config, endpoint.requires)) {
+
+    const called = isAction ? await readAction(request) : null
+    if (called) name = called.action
+    const endpoint = called ? actions.get(called.action) : route?.endpoint
+    if (
+      !endpoint ||
+      (endpoint.requires && !requirementMet(config, endpoint.requires))
+    ) {
       throw notFound()
     }
 
     const input = endpoint.parse
-      ? await endpoint.parse({ request, params, internals: scoped })
+      ? await endpoint.parse({
+          request,
+          values: called?.values ?? {},
+          action: called?.action ?? "",
+          params: route?.params ?? {},
+          internals: scoped
+        })
       : undefined
-    const result = await endpoint.run(scoped, input as never)
-    scoped.log.debug("actionSuccessResult", {
-      action: `${endpoint.method} ${endpoint.path}`
-    })
+    const result = await endpoint.run(scoped, input as never, called?.action)
+    scoped.log.debug("actionSuccessResult", { action: name })
 
     const headers = responseHeaders(result.headers)
     if (isBearerTransport(request.headers)) headers.delete("set-cookie")
-    const status = result.status ?? 200
 
+    if (called) {
+      headers.set("content-type", "application/json; charset=utf-8")
+      return new Response(
+        JSON.stringify({
+          requestId: scoped.requestId,
+          values: result.data === undefined ? {} : result.data
+        }),
+        { headers }
+      )
+    }
+
+    const status = result.status ?? 200
     if (result.body !== undefined) {
       return new Response(result.body, { status, headers })
     }
-
-    if (status === 204 || result.data === undefined) {
+    if (result.data === undefined) {
       return new Response(null, { status, headers })
     }
 
     headers.set("content-type", "application/json; charset=utf-8")
     return new Response(JSON.stringify(result.data), { status, headers })
   } catch (error) {
-    return toErrorResponse(scoped, error, locale, endpoint, request)
+    return toErrorResponse(scoped, error, name, request)
   }
 }
 
@@ -181,12 +181,10 @@ function responseHeaders(init?: Headers) {
 function toErrorResponse(
   internals: ReturnType<typeof scopeToRequest>,
   error: unknown,
-  locale: string,
-  endpoint: AnyEndpoint,
+  action: string,
   request: Request
 ) {
-  const { config, requestId } = internals
-  const action = `${endpoint.method} ${endpoint.path}`
+  const { requestId } = internals
   const headers = responseHeaders(
     isAuthApiError(error) ? error.headers : undefined
   )
@@ -194,16 +192,18 @@ function toErrorResponse(
   if (isBearerTransport(request.headers)) headers.delete("set-cookie")
 
   if (isAuthApiError(error)) {
-    internals.log.debug("actionErrorResult", { action, errorCode: error.code })
-    const retryAfter =
-      error.retryAfter === undefined ? {} : { retryAfter: error.retryAfter }
+    internals.log.debug("actionErrorResult", {
+      action,
+      errorCode: error.errorCode
+    })
 
-    return errorResponse(
-      error.code,
-      error.status,
-      getErrorMessage(error.code, locale, config.localization, retryAfter),
-      { headers, requestId, ...retryAfter }
-    )
+    return errorResponse(error.errorCode, error.status, {
+      headers,
+      requestId,
+      ...(error.retryAfter === undefined
+        ? {}
+        : { retryAfter: error.retryAfter })
+    })
   }
 
   // Only our own messages are safe
@@ -214,10 +214,8 @@ function toErrorResponse(
   })
   internals.log.debug("requestError", { action, error: String(error) })
 
-  return errorResponse(
-    "internalError",
-    ERROR_STATUS.internalError,
-    getErrorMessage("internalError", locale, config.localization),
-    { headers, requestId }
-  )
+  return errorResponse("unexpected_error", ERROR_STATUS.unexpected_error, {
+    headers,
+    requestId
+  })
 }

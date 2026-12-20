@@ -27,15 +27,13 @@ async function connect(multiUser = true) {
       items.delete(key)
     }
   }
-  const paths: string[] = []
   const offline = new Set<string>()
   const unreachable = new Set<string>()
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const incoming = new Request(input as string, init)
-    const path = new URL(incoming.url).pathname.replace("/api/auth", "")
-    paths.push(path)
+    const { action } = (await incoming.clone().json()) as { action: string }
     if (
-      offline.has(path) ||
+      offline.has(action) ||
       unreachable.has(incoming.headers.get("authorization")?.slice(7) ?? "")
     )
       throw new TypeError("Failed to fetch")
@@ -49,7 +47,6 @@ async function connect(multiUser = true) {
     server,
     client,
     store,
-    paths,
     offline,
     unreachable,
     signIn: async (email: string, auth: AuthClient = client) => {
@@ -94,7 +91,7 @@ describe("signing in again as a user native storage already holds", () => {
   it("has the server retire the active session in the same request", async () => {
     const device = await connect()
     const ada = await device.signIn("ada@example.com")
-    device.offline.add("/sign-out")
+    device.offline.add("sign_out")
 
     await device.signIn("ada@example.com")
 
@@ -107,7 +104,7 @@ describe("signing in again as a user native storage already holds", () => {
     const ada = await device.signIn("ada@example.com")
     const grace = await device.signIn("grace@example.com")
     const replaced = (await device.store.read()).accounts[ada.user.id]
-    device.offline.add("/sign-out")
+    device.offline.add("sign_out")
 
     const again = await device.signIn("ada@example.com")
 
@@ -138,7 +135,7 @@ describe("signing in again as a user native storage already holds", () => {
     const device = await connect()
     const ada = await device.signIn("ada@example.com")
     await device.signIn("grace@example.com")
-    device.offline.add("/sign-out")
+    device.offline.add("sign_out")
     await device.signIn("ada@example.com")
     expect(device.sessionsOf(ada.user.id)).toHaveLength(2)
 
@@ -161,7 +158,7 @@ describe("signing in again as a user native storage already holds", () => {
     const device = await connect()
     const ada = await device.signIn("ada@example.com")
     await device.signIn("grace@example.com")
-    device.offline.add("/sign-out")
+    device.offline.add("sign_out")
     await device.signIn("ada@example.com")
     const [replaced] = (await device.store.read()).replaced
     await device.server.db.delete({
@@ -266,7 +263,7 @@ describe("signing out while a replaced session cannot be revoked", () => {
     expect(device.sessionsOf(grace.user.id)).toHaveLength(1)
     await expect(
       device.client.signOut({ userId: ada.user.id })
-    ).rejects.toMatchObject({ code: "notFound" })
+    ).rejects.toMatchObject({ errorCode: "not_found" })
   })
 
   it("ends the sessions it can reach when one account's sign-out fails", async () => {

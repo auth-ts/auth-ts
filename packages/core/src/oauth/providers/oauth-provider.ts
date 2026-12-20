@@ -86,7 +86,7 @@ export interface OAuthProvider {
    * Trades a stored refresh token for a fresh access token. Omit it when the
    * provider's access tokens do not expire.
    *
-   * @throws {AuthApiError} `providerReconnectRequired` when the provider says
+   * @throws {AuthApiError} `provider_reconnect_required` when the provider says
    * the grant is gone. The caller then clears the stored tokens.
    */
   refreshAccessToken?(input: RefreshAccessTokenInput): Promise<ProviderTokens>

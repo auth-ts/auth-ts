@@ -2,7 +2,7 @@ import { expect, it } from "vitest"
 import { beforeWrite } from "../helpers/before-write"
 import { createTestServer } from "../helpers/create-test-server"
 import { generateTestKeys } from "../helpers/generate-test-keys"
-import { request } from "../helpers/request"
+import { action } from "../helpers/request"
 import { required } from "../helpers/required"
 
 it("logs a failed cleanup and reports the error that ended the sign-in", async () => {
@@ -20,13 +20,11 @@ it("logs a failed cleanup and reports the error that ended the sign-in", async (
   })
 
   await server.auth.handler(
-    request("POST", "/api/auth/sign-in/send-code", {
-      body: { email: "ada@example.com" }
-    })
+    action("start_email_code_signin", { email: "ada@example.com" })
   )
   const failed = await server.auth.handler(
-    request("POST", "/api/auth/sign-in/code", {
-      body: { code: required(server.sentCodes.at(-1), "code").code }
+    action("verify_email_code_signin_email_code", {
+      code: required(server.sentCodes.at(-1), "code").code
     })
   )
 
@@ -54,13 +52,11 @@ it("reports a long session id when its cleanup also fails", async () => {
   })
 
   await server.auth.handler(
-    request("POST", "/api/auth/sign-in/send-code", {
-      body: { email: "ada@example.com" }
-    })
+    action("start_email_code_signin", { email: "ada@example.com" })
   )
   const failed = await server.auth.handler(
-    request("POST", "/api/auth/sign-in/code", {
-      body: { code: required(server.sentCodes.at(-1), "code").code }
+    action("verify_email_code_signin_email_code", {
+      code: required(server.sentCodes.at(-1), "code").code
     })
   )
 

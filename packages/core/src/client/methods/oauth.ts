@@ -17,7 +17,7 @@ export interface OAuthNavigationInput {
 // The fetch sets the state cookie first.
 async function startFlow(
   internals: AuthClientInternals,
-  path: string,
+  action: string,
   input: OAuthNavigationInput,
   authenticated: boolean
 ) {
@@ -34,9 +34,9 @@ async function startFlow(
   const redirect = onPage(input.redirect ?? (away ? "/" : undefined))
   const errorRedirect = onPage(input.errorRedirect ?? (away ? "/" : undefined))
   const { url } = await internals.fetchJson<AuthorizeURLResult>({
-    method: "POST",
-    path: `${path}/${encodeURIComponent(input.provider)}`,
-    body: {
+    action,
+    values: {
+      provider: input.provider,
       ...(redirect ? { redirect } : {}),
       ...(errorRedirect ? { errorRedirect } : {})
     },
@@ -46,26 +46,36 @@ async function startFlow(
   globalThis.location.assign(url)
 }
 
-/** `POST /sign-in/provider/:provider`, then navigates there. */
+/** `start_provider_signin`, then navigates there. */
 export function signInWithProvider(
   internals: AuthClientInternals,
   input: OAuthNavigationInput
 ): Promise<void> {
-  return startFlow(internals, "/sign-in/provider", input, false)
+  return startFlow(internals, "start_provider_signin", input, false)
 }
 
-/** `POST /identities/connect/:provider`, then navigates there. */
+/** `start_provider_connection_provider_signin`, then navigates there. */
 export function connectProvider(
   internals: AuthClientInternals,
   input: OAuthNavigationInput
 ): Promise<void> {
-  return startFlow(internals, "/identities/connect", input, true)
+  return startFlow(
+    internals,
+    "start_provider_connection_provider_signin",
+    input,
+    true
+  )
 }
 
-/** `POST /user/verify/provider/:provider`, then navigates there. */
+/** `start_identity_verification_provider_signin`, then navigates there. */
 export function verifyIdentityWithProvider(
   internals: AuthClientInternals,
   input: OAuthNavigationInput
 ): Promise<void> {
-  return startFlow(internals, "/user/verify/provider", input, true)
+  return startFlow(
+    internals,
+    "start_identity_verification_provider_signin",
+    input,
+    true
+  )
 }

@@ -1,7 +1,7 @@
 /** Selects credential delivery, never authentication authority. */
 export const SESSION_TRANSPORT_HEADER = "X-Auth-Transport"
 
-/** Native session credentials for `GET /users`. */
+/** Native session credentials for `get_users`. */
 export const SESSIONS_HEADER = "X-Auth-Sessions"
 
 /** Explicit bearer transport excludes ambient cookies. */

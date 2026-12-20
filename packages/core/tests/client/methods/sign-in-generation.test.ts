@@ -13,9 +13,14 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+const actionOf = (init?: RequestInit) =>
+  (JSON.parse(String(init?.body)) as { action: string }).action
+
+const answer = (values: unknown) => Response.json({ requestId: "r", values })
+
 it.each([
-  ["code", { code: "incorrectCode" }],
-  ["password", { code: "incorrectPassword" }]
+  ["code", { errorCode: "incorrect_email_code" }],
+  ["password", { errorCode: "incorrect_password" }]
 ] as const)(
   "a refused %s sign-in leaves a request waiting on its token alone",
   async (method, refusal) => {
@@ -29,17 +34,17 @@ it.each([
     })
     const token = fakeAccessToken()
     const mutations: string[] = []
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
-      if (String(url).endsWith("/token")) {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
+      if (actionOf(init) === "get_access_token") {
         entered()
         await gate
-        return Response.json({ token, user })
+        return answer({ token, user })
       }
-      if (String(url).endsWith("/user")) {
+      if (actionOf(init) === "update_user") {
         mutations.push(new Headers(init?.headers).get("authorization") ?? "")
-        return Response.json(user)
+        return answer(user)
       }
-      return Response.json(refusal, { status: 400 })
+      return Response.json({ requestId: "r", ...refusal }, { status: 400 })
     })
     const client = createAuthClient({ password: true })
     const pending = client.updateUser({ name: "Ada" })
@@ -64,13 +69,13 @@ it("a double-submitted sign-in resolves both calls", async () => {
   const second = fakeAccessToken({ sessionId: "session-2" })
   const replies = [first, second]
   const answered: Array<() => void> = []
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
-    if (String(url).endsWith("/token"))
-      return Response.json({ token: second, user })
-    if (!String(url).endsWith("/sign-in/password")) return Response.json(null)
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
+    if (actionOf(init) === "get_access_token")
+      return answer({ token: second, user })
+    if (actionOf(init) !== "sign_in") return answer(null)
     const token = replies.shift()
     await new Promise<void>((resolve) => answered.push(resolve))
-    return Response.json({ token, user })
+    return answer({ token, user })
   })
   const client = createAuthClient({ password: true })
   const input = { email: "ada@example.com", password: "right" }

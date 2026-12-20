@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest"
 import { createTestServer } from "../helpers/create-test-server"
 import {
+  action,
+  errorCodeOf,
   REFRESH_COOKIE,
   readSetCookies,
   refreshCookie,
   refreshCookieUser,
-  request
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 import { selectRow, selectRows } from "../helpers/rows"
@@ -29,9 +31,9 @@ const cookiesOf = (cookies: Cookies, userId: string) =>
 
 async function tokenFor(context: TestContext, cookies: Cookies) {
   const response = await context.auth.handler(
-    request("POST", "/api/auth/token", { cookies })
+    action("get_access_token", {}, { cookies })
   )
-  const body = (await response.json()) as { token?: string } | null
+  const body = await valuesOf<{ token?: string } | null>(response)
 
   return required(body?.token, "token")
 }
@@ -52,18 +54,16 @@ async function signIn(
   cookies: Cookies = {}
 ) {
   await context.auth.handler(
-    request("POST", "/api/auth/sign-in/send-code", {
-      body: { email },
-      cookies
-    })
+    action("start_email_code_signin", { email }, { cookies })
   )
   const response = await context.auth.handler(
-    request("POST", "/api/auth/sign-in/code", {
-      body: { code: required(context.sentCodes.at(-1), "code").code },
-      cookies
-    })
+    action(
+      "verify_email_code_signin_email_code",
+      { code: required(context.sentCodes.at(-1), "code").code },
+      { cookies }
+    )
   )
-  const { user } = (await response.clone().json()) as { user: { id: string } }
+  const { user } = await valuesOf<{ user: { id: string } }>(response.clone())
 
   return { response, user, cookies: applyCookies(cookies, response) }
 }
@@ -75,19 +75,26 @@ describe("multiUser disabled", () => {
     const second = await signIn(context, "grace@example.com", first.cookies)
 
     const listed = await context.auth.handler(
-      request("GET", "/api/auth/users", {
-        cookies: second.cookies,
-        token: await tokenFor(context, second.cookies)
-      })
+      action(
+        "get_users",
+        {},
+        {
+          cookies: second.cookies,
+          token: await tokenFor(context, second.cookies)
+        }
+      )
     )
     expect(listed.status).toBe(404)
 
     const switched = await context.auth.handler(
-      request("POST", "/api/auth/users/switch", {
-        body: { userId: first.user.id },
-        cookies: second.cookies,
-        token: await tokenFor(context, second.cookies)
-      })
+      action(
+        "switch_user",
+        { userId: first.user.id },
+        {
+          cookies: second.cookies,
+          token: await tokenFor(context, second.cookies)
+        }
+      )
     )
     expect(switched.status).toBe(404)
 
@@ -120,12 +127,16 @@ describe("multiUser enabled", () => {
     const grace = await signIn(context, "grace@example.com", ada.cookies)
 
     const response = await context.auth.handler(
-      request("GET", "/api/auth/users", {
-        cookies: grace.cookies,
-        token: await tokenFor(context, grace.cookies)
-      })
+      action(
+        "get_users",
+        {},
+        {
+          cookies: grace.cookies,
+          token: await tokenFor(context, grace.cookies)
+        }
+      )
     )
-    const users = (await response.json()) as { id: string }[]
+    const users = await valuesOf<{ id: string }[]>(response)
 
     expect(users.map(({ id }) => id).sort()).toEqual(
       [ada.user.id, grace.user.id].sort()
@@ -152,15 +163,18 @@ describe("multiUser enabled", () => {
     const grace = await signIn(context, "grace@example.com", ada.cookies)
 
     const response = await context.auth.handler(
-      request("POST", "/api/auth/users/switch", {
-        body: { userId: ada.user.id },
-        cookies: grace.cookies,
-        token: await tokenFor(context, grace.cookies)
-      })
+      action(
+        "switch_user",
+        { userId: ada.user.id },
+        {
+          cookies: grace.cookies,
+          token: await tokenFor(context, grace.cookies)
+        }
+      )
     )
     expect(response.status).toBe(200)
 
-    const body = (await response.clone().json()) as { user: { id: string } }
+    const body = await valuesOf<{ user: { id: string } }>(response.clone())
     expect(body.user.id).toBe(ada.user.id)
 
     const [adas] = Object.entries(cookiesOf(grace.cookies, ada.user.id))
@@ -173,9 +187,9 @@ describe("multiUser enabled", () => {
     const after = applyCookies(grace.cookies, response)
 
     const whoami = await context.auth.handler(
-      request("POST", "/api/auth/token", { cookies: after })
+      action("get_access_token", {}, { cookies: after })
     )
-    expect(((await whoami.json()) as { user: { id: string } }).user.id).toBe(
+    expect((await valuesOf<{ user: { id: string } }>(whoami)).user.id).toBe(
       ada.user.id
     )
   })
@@ -186,11 +200,11 @@ describe("multiUser enabled", () => {
     const stranger = await signIn(context, "grace@example.com")
 
     const response = await context.auth.handler(
-      request("POST", "/api/auth/users/switch", {
-        body: { userId: stranger.user.id },
-        cookies: ada.cookies,
-        token: await tokenFor(context, ada.cookies)
-      })
+      action(
+        "switch_user",
+        { userId: stranger.user.id },
+        { cookies: ada.cookies, token: await tokenFor(context, ada.cookies) }
+      )
     )
 
     expect(response.status).toBe(404)
@@ -207,12 +221,16 @@ describe("multiUser enabled", () => {
     })
 
     const response = await context.auth.handler(
-      request("GET", "/api/auth/users", {
-        cookies: grace.cookies,
-        token: await tokenFor(context, grace.cookies)
-      })
+      action(
+        "get_users",
+        {},
+        {
+          cookies: grace.cookies,
+          token: await tokenFor(context, grace.cookies)
+        }
+      )
     )
-    const users = (await response.json()) as { id: string }[]
+    const users = await valuesOf<{ id: string }[]>(response)
 
     expect(users.map(({ id }) => id)).toEqual([grace.user.id])
   })
@@ -229,24 +247,22 @@ describe("multiUser enabled", () => {
     })
 
     for (const revoked of [
-      request("GET", "/api/auth/users", { cookies: grace.cookies, token }),
-      request("POST", "/api/auth/users/switch", {
-        body: { userId: ada.user.id },
-        cookies: grace.cookies,
-        token
-      }),
-      request("POST", "/api/auth/user", {
-        body: { name: "Grace" },
-        cookies: grace.cookies,
-        token
-      })
+      action("get_users", {}, { cookies: grace.cookies, token }),
+      action(
+        "switch_user",
+        { userId: ada.user.id },
+        { cookies: grace.cookies, token }
+      ),
+      action(
+        "update_user",
+        { name: "Grace" },
+        { cookies: grace.cookies, token }
+      )
     ]) {
       const response = await context.auth.handler(revoked)
 
       expect(response.status).toBe(401)
-      expect(((await response.json()) as { code: string }).code).toBe(
-        "unauthenticated"
-      )
+      expect(await errorCodeOf(response)).toBe("invalid_auth_session_token")
     }
     expect(
       required(
@@ -262,12 +278,16 @@ describe("multiUser enabled", () => {
     const grace = await signIn(context, "grace@example.com", ada.cookies)
 
     const response = await context.auth.handler(
-      request("POST", "/api/auth/sign-out", {
-        cookies: grace.cookies,
-        token: await tokenFor(context, grace.cookies)
-      })
+      action(
+        "sign_out",
+        {},
+        {
+          cookies: grace.cookies,
+          token: await tokenFor(context, grace.cookies)
+        }
+      )
     )
-    expect(response.status).toBe(204)
+    expect(response.status).toBe(200)
 
     expect(await selectRows(context.db, "sessions")).toHaveLength(0)
     expect(usersInCookies(applyCookies(grace.cookies, response))).toEqual([])
@@ -279,13 +299,16 @@ describe("multiUser enabled", () => {
     const grace = await signIn(context, "grace@example.com", ada.cookies)
 
     const response = await context.auth.handler(
-      request("POST", "/api/auth/sign-out", {
-        body: { userId: ada.user.id },
-        cookies: grace.cookies,
-        token: await tokenFor(context, grace.cookies)
-      })
+      action(
+        "sign_out",
+        { userId: ada.user.id },
+        {
+          cookies: grace.cookies,
+          token: await tokenFor(context, grace.cookies)
+        }
+      )
     )
-    expect(response.status).toBe(204)
+    expect(response.status).toBe(200)
 
     const after = applyCookies(grace.cookies, response)
     expect(usersInCookies(after)).toEqual([grace.user.id])
@@ -305,11 +328,14 @@ describe("multiUser enabled", () => {
     const grace = await signIn(context, "grace@example.com", ada.cookies)
 
     const response = await context.auth.handler(
-      request("POST", "/api/auth/sign-out", {
-        body: { userId: grace.user.id },
-        cookies: grace.cookies,
-        token: await tokenFor(context, grace.cookies)
-      })
+      action(
+        "sign_out",
+        { userId: grace.user.id },
+        {
+          cookies: grace.cookies,
+          token: await tokenFor(context, grace.cookies)
+        }
+      )
     )
 
     const after = applyCookies(grace.cookies, response)
@@ -322,9 +348,9 @@ describe("multiUser enabled", () => {
     ).toHaveLength(1)
 
     const whoami = await context.auth.handler(
-      request("POST", "/api/auth/token", { cookies: after })
+      action("get_access_token", {}, { cookies: after })
     )
-    expect(((await whoami.json()) as { user: { id: string } }).user.id).toBe(
+    expect((await valuesOf<{ user: { id: string } }>(whoami)).user.id).toBe(
       ada.user.id
     )
   })
@@ -346,11 +372,14 @@ describe("multiUser enabled", () => {
       })
 
       const response = await context.auth.handler(
-        request("POST", "/api/auth/sign-out", {
-          body: { userId: carol.user.id },
-          cookies: carol.cookies,
-          token: await tokenFor(context, carol.cookies)
-        })
+        action(
+          "sign_out",
+          { userId: carol.user.id },
+          {
+            cookies: carol.cookies,
+            token: await tokenFor(context, carol.cookies)
+          }
+        )
       )
 
       const after = applyCookies(carol.cookies, response)
@@ -379,28 +408,28 @@ describe("multiUser enabled", () => {
     }
 
     const response = await context.auth.handler(
-      request("POST", "/api/auth/sign-out", {
-        body: { userId: carol.user.id },
-        cookies,
-        token: await tokenFor(context, cookies)
-      })
+      action(
+        "sign_out",
+        { userId: carol.user.id },
+        { cookies, token: await tokenFor(context, cookies) }
+      )
     )
 
-    expect(response.status).toBe(204)
+    expect(response.status).toBe(200)
     expect([...readSetCookies(response).keys()]).not.toContain(REFRESH_COOKIE)
     const after = applyCookies(cookies, response)
     expect(usersInCookies(after).sort()).toEqual(
       [ada.user.id, grace.user.id].sort()
     )
     const whoami = await context.auth.handler(
-      request("POST", "/api/auth/token", { cookies: after })
+      action("get_access_token", {}, { cookies: after })
     )
-    expect(((await whoami.json()) as { user: { id: string } }).user.id).toBe(
+    expect((await valuesOf<{ user: { id: string } }>(whoami)).user.id).toBe(
       ada.user.id
     )
   })
 
-  it("reaches every signed in user's other devices under scope: global", async () => {
+  it("reaches every signed in user's other devices with sign_out_all_devices", async () => {
     const context = await server()
     const ada = await signIn(context, "ada@example.com")
     const grace = await signIn(context, "grace@example.com", ada.cookies)
@@ -409,11 +438,14 @@ describe("multiUser enabled", () => {
     expect(await selectRows(context.db, "sessions")).toHaveLength(4)
 
     await context.auth.handler(
-      request("POST", "/api/auth/sign-out", {
-        body: { scope: "global" },
-        cookies: grace.cookies,
-        token: await tokenFor(context, grace.cookies)
-      })
+      action(
+        "sign_out_all_devices",
+        {},
+        {
+          cookies: grace.cookies,
+          token: await tokenFor(context, grace.cookies)
+        }
+      )
     )
 
     expect(await selectRows(context.db, "sessions")).toHaveLength(0)
@@ -425,11 +457,11 @@ describe("multiUser enabled", () => {
     const stranger = await signIn(context, "grace@example.com")
 
     const response = await context.auth.handler(
-      request("POST", "/api/auth/sign-out", {
-        body: { userId: stranger.user.id },
-        cookies: ada.cookies,
-        token: await tokenFor(context, ada.cookies)
-      })
+      action(
+        "sign_out",
+        { userId: stranger.user.id },
+        { cookies: ada.cookies, token: await tokenFor(context, ada.cookies) }
+      )
     )
 
     expect(response.status).toBe(404)
@@ -439,12 +471,10 @@ describe("multiUser enabled", () => {
 describe("guest conversion under multiUser", () => {
   it("replaces the guest session instead of leaving it beside the new one", async () => {
     const context = await createTestServer({ multiUser: true, guest: true })
-    const guestResponse = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
+    const guestResponse = await context.auth.handler(action("sign_in_as_guest"))
+    const guest = await valuesOf<{ user: { id: string } }>(
+      guestResponse.clone()
     )
-    const guest = (await guestResponse.clone().json()) as {
-      user: { id: string }
-    }
     const guestCookies = applyCookies({}, guestResponse)
 
     const converted = await signIn(context, "ada@example.com", guestCookies)
@@ -479,11 +509,14 @@ describe("a refresh cookie carrying somebody else's name", () => {
     const attacker = await signIn(context, "attacker@example.com")
 
     const response = await context.auth.handler(
-      request("POST", "/api/auth/users/switch", {
-        body: { userId: victim.user.id },
-        cookies: relabelled(attacker.cookies, victim.user.id),
-        token: await tokenFor(context, attacker.cookies)
-      })
+      action(
+        "switch_user",
+        { userId: victim.user.id },
+        {
+          cookies: relabelled(attacker.cookies, victim.user.id),
+          token: await tokenFor(context, attacker.cookies)
+        }
+      )
     )
 
     expect(response.status).toBe(404)
@@ -495,12 +528,14 @@ describe("a refresh cookie carrying somebody else's name", () => {
     const attacker = await signIn(context, "attacker@example.com")
 
     const response = await context.auth.handler(
-      request("POST", "/api/auth/token", {
-        cookies: relabelled(attacker.cookies, victim.user.id)
-      })
+      action(
+        "get_access_token",
+        {},
+        { cookies: relabelled(attacker.cookies, victim.user.id) }
+      )
     )
 
-    expect(await response.json()).toBeNull()
+    expect(await valuesOf(response)).toBeNull()
     expect(response.headers.getSetCookie()).toEqual([])
   })
 
@@ -510,12 +545,16 @@ describe("a refresh cookie carrying somebody else's name", () => {
     const attacker = await signIn(context, "attacker@example.com")
 
     const response = await context.auth.handler(
-      request("GET", "/api/auth/users", {
-        cookies: relabelled(attacker.cookies, victim.user.id),
-        token: await tokenFor(context, attacker.cookies)
-      })
+      action(
+        "get_users",
+        {},
+        {
+          cookies: relabelled(attacker.cookies, victim.user.id),
+          token: await tokenFor(context, attacker.cookies)
+        }
+      )
     )
-    const users = (await response.json()) as { id: string }[]
+    const users = await valuesOf<{ id: string }[]>(response)
 
     expect(users.map(({ id }) => id)).not.toContain(victim.user.id)
   })
@@ -527,11 +566,14 @@ describe("a refresh cookie carrying somebody else's name", () => {
       const attacker = await signIn(context, "attacker@example.com")
 
       await context.auth.handler(
-        request("POST", "/api/auth/sign-out", {
-          body: { scope, userId: victim.user.id },
-          cookies: relabelled(attacker.cookies, victim.user.id),
-          token: await tokenFor(context, attacker.cookies)
-        })
+        action(
+          scope === "global" ? "sign_out_all_devices" : "sign_out",
+          { userId: victim.user.id },
+          {
+            cookies: relabelled(attacker.cookies, victim.user.id),
+            token: await tokenFor(context, attacker.cookies)
+          }
+        )
       )
 
       expect(
@@ -548,13 +590,16 @@ describe("a refresh cookie carrying somebody else's name", () => {
     const attacker = await signIn(context, "attacker@example.com")
 
     await context.auth.handler(
-      request("POST", "/api/auth/sign-out", {
-        body: { scope: "global", userId: victim.user.id },
-        cookies: {
-          [refreshCookie(victim.user.id, "not-a.token")]: "not-a.token"
-        },
-        token: await tokenFor(context, attacker.cookies)
-      })
+      action(
+        "sign_out_all_devices",
+        { userId: victim.user.id },
+        {
+          cookies: {
+            [refreshCookie(victim.user.id, "not-a.token")]: "not-a.token"
+          },
+          token: await tokenFor(context, attacker.cookies)
+        }
+      )
     )
 
     expect(
@@ -577,10 +622,10 @@ describe("retiring a browser's cookies", () => {
     })
 
     const response = await context.auth.handler(
-      request("POST", "/api/auth/token", { cookies: grace.cookies })
+      action("get_access_token", {}, { cookies: grace.cookies })
     )
 
-    expect(((await response.json()) as { user: { id: string } }).user.id).toBe(
+    expect((await valuesOf<{ user: { id: string } }>(response)).user.id).toBe(
       ada.user.id
     )
     const after = applyCookies(grace.cookies, response)
@@ -600,10 +645,10 @@ describe("retiring a browser's cookies", () => {
     await context.db.delete({ table: "sessions", where: {} })
 
     const response = await context.auth.handler(
-      request("POST", "/api/auth/token", { cookies: grace.cookies })
+      action("get_access_token", {}, { cookies: grace.cookies })
     )
 
-    expect(await response.clone().json()).toBeNull()
+    expect(await valuesOf(response.clone())).toBeNull()
     expect(applyCookies(grace.cookies, response)).toEqual({})
     expect(
       [...readSetCookies(response).values()].map(({ value }) => value)
@@ -621,12 +666,14 @@ describe("retiring a browser's cookies", () => {
     )
 
     const response = await context.auth.handler(
-      request("POST", "/api/auth/token", {
-        cookies: { [refreshCookie("someone-else", own)]: own }
-      })
+      action(
+        "get_access_token",
+        {},
+        { cookies: { [refreshCookie("someone-else", own)]: own } }
+      )
     )
 
-    expect(await response.clone().json()).toBeNull()
+    expect(await valuesOf(response.clone())).toBeNull()
     expect(response.headers.getSetCookie()).toEqual([])
     expect(await selectRows(context.db, "sessions")).toHaveLength(1)
   })

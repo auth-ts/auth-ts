@@ -38,7 +38,7 @@ import {
 } from "../endpoints/sign-in/password"
 import { signInWithProviderDocs } from "../endpoints/sign-in/provider/$provider"
 import { sendSignInCodeDocs } from "../endpoints/sign-in/send-code"
-import { signOutDocs } from "../endpoints/sign-out"
+import { signOutAllDevicesDocs, signOutDocs } from "../endpoints/sign-out"
 import { getTokenDocs } from "../endpoints/token"
 import {
   cancelUserDeletionDocs,
@@ -62,6 +62,7 @@ import {
   cancelPasskeyDeletionDocs,
   cancelPasskeyRegistrationDocs,
   deletePasskeyDocs,
+  getWebauthnCredentialIdsDocs,
   listPasskeysDocs,
   setPasskeyNameDocs,
   setPasskeyWebauthnCredentialDocs,
@@ -127,6 +128,7 @@ export const endpointDocs: {
   verifyPasswordReset: verifyPasswordResetDocs,
   setPasswordResetNewPassword: setPasswordResetNewPasswordDocs,
   signOut: signOutDocs,
+  signOutAllDevices: signOutAllDevicesDocs,
   updateUser: updateUserDocs,
   startUserDeletion: startUserDeletionDocs,
   cancelUserDeletion: cancelUserDeletionDocs,
@@ -152,6 +154,7 @@ export const endpointDocs: {
   cancelSessionRevocation: cancelSessionRevocationDocs,
   revokeSession: revokeSessionDocs,
   listPasskeys: listPasskeysDocs,
+  getWebauthnCredentialIds: getWebauthnCredentialIdsDocs,
   startPasskeyRegistration: startPasskeyRegistrationDocs,
   cancelPasskeyRegistration: cancelPasskeyRegistrationDocs,
   setPasskeyWebauthnCredential: setPasskeyWebauthnCredentialDocs,
@@ -199,6 +202,7 @@ export const summaries: { [Name in keyof EndpointRegistry]: string } = {
   verifyPasswordReset: "Verify a password reset",
   setPasswordResetNewPassword: "Set the reset's new password",
   signOut: "Sign out",
+  signOutAllDevices: "Sign out of all devices",
   updateUser: "Update the current user",
   startUserDeletion: "Start deleting the current user",
   cancelUserDeletion: "Cancel deleting the current user",
@@ -224,6 +228,7 @@ export const summaries: { [Name in keyof EndpointRegistry]: string } = {
   cancelSessionRevocation: "Cancel revoking a session",
   revokeSession: "Revoke a session",
   listPasskeys: "List the user's passkeys",
+  getWebauthnCredentialIds: "Get the passkey credential ids",
   startPasskeyRegistration: "Start registering a passkey",
   cancelPasskeyRegistration: "Cancel registering a passkey",
   setPasskeyWebauthnCredential: "Set the passkey's credential",

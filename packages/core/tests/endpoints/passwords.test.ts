@@ -16,11 +16,14 @@ import {
 } from "../helpers/flows"
 import { generateTestKeys } from "../helpers/generate-test-keys"
 import {
+  action,
+  errorCodeOf,
   readRefreshCookie,
   readSetCookies,
   refreshCookieFor,
   request,
-  sessionIdOf
+  sessionIdOf,
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 import { insertUser, loseClaim } from "../helpers/rows"
@@ -52,20 +55,16 @@ const passwords = (overrides: Partial<AuthOptions> = {}) =>
 
 const post = (
   server: TestServer,
-  path: string,
-  body: unknown = {},
-  options: Parameters<typeof request>[2] = {}
-) =>
-  server.auth.handler(request("POST", `/api/auth${path}`, { ...options, body }))
+  name: string,
+  values: object = {},
+  options: Parameters<typeof action>[2] = {}
+) => server.auth.handler(action(name, values, options))
 
 const lastCode = (server: TestServer) =>
   required(server.sentCodes.at(-1), "sent code").code
 
 const errorOf = async (response: Response) =>
-  [
-    response.status,
-    ((await response.json()) as { code?: string }).code
-  ] as const
+  [response.status, await errorCodeOf(response)] as const
 
 const logged = (server: TestServer, message: string) =>
   server.logCalls.find((call) => call.message === message)?.data
@@ -121,15 +120,17 @@ async function insertUserWithPassword(
 }
 
 async function verifySignup(server: TestServer, email = EMAIL) {
-  await post(server, "/sign-in/send-code", { email })
-  return post(server, "/sign-in/code", { code: lastCode(server) })
+  await post(server, "start_email_code_signin", { email })
+  return post(server, "verify_email_code_signin_email_code", {
+    code: lastCode(server)
+  })
 }
 
 async function signUp(server: TestServer, email = EMAIL, password = PASSWORD) {
   await verifySignup(server, email)
-  const response = await post(server, "/sign-in/set-password", { password })
+  const response = await post(server, "set_signup_password", { password })
   expect(response.status, "set the sign-up password").toBe(200)
-  const body = (await response.json()) as { user: AuthUser; token: string }
+  const body = await valuesOf<{ user: AuthUser; token: string }>(response)
 
   return {
     ...body,
@@ -138,11 +139,13 @@ async function signUp(server: TestServer, email = EMAIL, password = PASSWORD) {
 }
 
 const signIn = (server: TestServer, password = PASSWORD, email = EMAIL) =>
-  post(server, "/sign-in/password", { email, password })
+  post(server, "sign_in", { email, password })
 
 async function verifyReset(server: TestServer, email = EMAIL) {
-  await post(server, "/reset-password/start", { email })
-  return post(server, "/reset-password/verify", { code: lastCode(server) })
+  await post(server, "start_password_reset", { email })
+  return post(server, "verify_password_reset_email_code", {
+    code: lastCode(server)
+  })
 }
 
 async function verifyWithPassword(
@@ -152,7 +155,12 @@ async function verifyWithPassword(
   password = PASSWORD
 ) {
   await post(server, startPath, {}, { token })
-  return post(server, "/user/verify/password", { password }, { token })
+  return post(
+    server,
+    "verify_identity_verification_user_password",
+    { password },
+    { token }
+  )
 }
 
 function failing(table: "users" | "identities", transaction = true) {
@@ -186,16 +194,16 @@ function failing(table: "users" | "identities", transaction = true) {
 async function startBearerSignup(server: TestServer, email = EMAIL) {
   const sent = await post(
     server,
-    "/sign-in/send-code",
+    "start_email_code_signin",
     { email },
     { headers: BEARER }
   )
-  const { signInSessionToken } = (await sent.json()) as {
+  const { signInSessionToken } = await valuesOf<{
     signInSessionToken: string
-  }
+  }>(sent)
   await post(
     server,
-    "/sign-in/code",
+    "verify_email_code_signin_email_code",
     { code: lastCode(server), signInSessionToken },
     { headers: BEARER }
   )
@@ -209,7 +217,7 @@ describe("password sign-up", () => {
 
     const verified = await verifySignup(server)
     expect(verified.status).toBe(200)
-    expect(await verified.json()).toEqual({ passwordRequired: true })
+    expect(await valuesOf(verified)).toEqual({ passwordRequired: true })
     expect(readRefreshCookie(verified)).toBeUndefined()
     expect(server.db.users()).toHaveLength(0)
     expect(server.db.sessions()).toHaveLength(0)
@@ -217,11 +225,11 @@ describe("password sign-up", () => {
       { verifyingAction: "signup", identityVerified: true }
     ])
 
-    const response = await post(server, "/sign-in/set-password", {
+    const response = await post(server, "set_signup_password", {
       password: PASSWORD
     })
     expect(response.status).toBe(200)
-    const body = (await response.json()) as { user: AuthUser; token: string }
+    const body = await valuesOf<{ user: AuthUser; token: string }>(response)
     expect(body.user).toMatchObject({ email: EMAIL, type: "user" })
     expect(body.token).toBeTruthy()
     expect(readRefreshCookie(response)?.value).toBeTruthy()
@@ -264,48 +272,50 @@ describe("password sign-up", () => {
 
     const sent = await post(
       server,
-      "/sign-in/send-code",
+      "start_email_code_signin",
       { email: EMAIL },
       { headers: BEARER }
     )
-    const { signInSessionToken } = (await sent.json()) as {
+    const { signInSessionToken } = await valuesOf<{
       signInSessionToken: string
-    }
+    }>(sent)
     const verified = await post(
       server,
-      "/sign-in/code",
+      "verify_email_code_signin_email_code",
       { code: lastCode(server), signInSessionToken },
       { headers: BEARER, cookies: { none: "1" } }
     )
-    expect(await verified.json()).toEqual({ passwordRequired: true })
+    expect(await valuesOf(verified)).toEqual({ passwordRequired: true })
 
     const response = await post(
       server,
-      "/sign-in/set-password",
+      "set_signup_password",
       { password: PASSWORD, signInSessionToken },
       { headers: BEARER }
     )
     expect(response.status).toBe(200)
     expect(
-      ((await response.json()) as { sessionToken?: string }).sessionToken
+      (await valuesOf<{ sessionToken?: string }>(response)).sessionToken
     ).toBeTruthy()
   })
 
   it("refuses a second code check and a password before the first", async () => {
     const server = await passwords()
 
-    await post(server, "/sign-in/send-code", { email: EMAIL })
+    await post(server, "start_email_code_signin", { email: EMAIL })
     expect(
       await errorOf(
-        await post(server, "/sign-in/set-password", { password: PASSWORD })
+        await post(server, "set_signup_password", { password: PASSWORD })
       )
-    ).toEqual([403, "emailNotVerified"])
+    ).toEqual([403, "email_address_not_verified"])
 
     const code = lastCode(server)
-    await post(server, "/sign-in/code", { code })
+    await post(server, "verify_email_code_signin_email_code", { code })
     expect(
-      await errorOf(await post(server, "/sign-in/code", { code }))
-    ).toEqual([409, "emailAlreadyVerified"])
+      await errorOf(
+        await post(server, "verify_email_code_signin_email_code", { code })
+      )
+    ).toEqual([409, "email_address_already_verified"])
     expect(server.db.users()).toHaveLength(0)
   })
 
@@ -315,18 +325,17 @@ describe("password sign-up", () => {
 
     expect(
       await errorOf(
-        await post(server, "/sign-in/set-password", { password: "short" })
+        await post(server, "set_signup_password", { password: "short" })
       )
-    ).toEqual([400, "invalidPassword"])
+    ).toEqual([400, "invalid_password"])
     expect(
-      (await post(server, "/sign-in/set-password", { password: PASSWORD }))
-        .status
+      (await post(server, "set_signup_password", { password: PASSWORD })).status
     ).toBe(200)
     expect(
       await errorOf(
-        await post(server, "/sign-in/set-password", { password: PASSWORD })
+        await post(server, "set_signup_password", { password: PASSWORD })
       )
-    ).toEqual([401, "invalidCode"])
+    ).toEqual([401, "invalid_signup_session_token"])
     expect(server.db.users()).toHaveLength(1)
   })
 
@@ -337,9 +346,9 @@ describe("password sign-up", () => {
 
     expect(
       await errorOf(
-        await post(server, "/sign-in/set-password", { password: PASSWORD })
+        await post(server, "set_signup_password", { password: PASSWORD })
       )
-    ).toEqual([409, "emailTaken"])
+    ).toEqual([409, "email_address_already_used"])
     expect(passwordRows(server)).toHaveLength(0)
   })
 
@@ -353,7 +362,7 @@ describe("password sign-up", () => {
 
     expect(
       await errorOf(
-        await post(server, "/sign-in/set-password", { password: PASSWORD })
+        await post(server, "set_signup_password", { password: PASSWORD })
       )
     ).toEqual([409, "conflict"])
     expect(passwordRows(server)).toHaveLength(0)
@@ -363,14 +372,19 @@ describe("password sign-up", () => {
 
   it("answers conflict when a guest takes the address while the password hashes", async () => {
     const server = await passwords({ guest: true })
-    const guest = await post(server, "/sign-in/guest")
-    const { user: guestUser } = (await guest.json()) as { user: AuthUser }
+    const guest = await post(server, "sign_in_as_guest")
+    const { user: guestUser } = await valuesOf<{ user: AuthUser }>(guest)
     const cookies = refreshCookieFor(
       required(readRefreshCookie(guest), "guest cookie").value,
       guestUser.id
     )
-    await post(server, "/sign-in/send-code", { email: EMAIL })
-    await post(server, "/sign-in/code", { code: lastCode(server) }, { cookies })
+    await post(server, "start_email_code_signin", { email: EMAIL })
+    await post(
+      server,
+      "verify_email_code_signin_email_code",
+      { code: lastCode(server) },
+      { cookies }
+    )
     vi.mocked(hashCode).mockImplementationOnce(async () => {
       await server.db.update({
         table: "users",
@@ -384,7 +398,7 @@ describe("password sign-up", () => {
       await errorOf(
         await post(
           server,
-          "/sign-in/set-password",
+          "set_signup_password",
           { password: PASSWORD },
           { cookies }
         )
@@ -401,7 +415,7 @@ describe("password sign-up", () => {
     const setPassword = (signInSessionToken: string, password: string) =>
       post(
         server,
-        "/sign-in/set-password",
+        "set_signup_password",
         { password, signInSessionToken },
         { headers: BEARER }
       )
@@ -412,17 +426,17 @@ describe("password sign-up", () => {
     verifyPasswordStrength.mockClear()
     expect(await errorOf(await setPassword(second, NEW_PASSWORD))).toEqual([
       409,
-      "emailTaken"
+      "email_address_already_used"
     ])
     expect(verifyPasswordStrength).toHaveBeenCalledTimes(1)
     expect(server.db.rows("verifications")).toHaveLength(1)
     expect(await errorOf(await setPassword(second, NEW_PASSWORD))).toEqual([
       409,
-      "emailTaken"
+      "email_address_already_used"
     ])
     expect(await errorOf(await setPassword(second, "short"))).toEqual([
       400,
-      "invalidPassword"
+      "invalid_password"
     ])
     expect(server.db.rows("verifications")).toHaveLength(1)
     expect(hashCode).not.toHaveBeenCalled()
@@ -434,16 +448,21 @@ describe("password sign-up", () => {
 
   it("upgrades a guest in place", async () => {
     const server = await passwords({ guest: true })
-    const guest = await post(server, "/sign-in/guest")
-    const { user: guestUser } = (await guest.json()) as { user: AuthUser }
+    const guest = await post(server, "sign_in_as_guest")
+    const { user: guestUser } = await valuesOf<{ user: AuthUser }>(guest)
     const cookie = required(readRefreshCookie(guest), "guest cookie").value
     const cookies = refreshCookieFor(cookie, guestUser.id)
 
-    await post(server, "/sign-in/send-code", { email: EMAIL })
-    await post(server, "/sign-in/code", { code: lastCode(server) }, { cookies })
+    await post(server, "start_email_code_signin", { email: EMAIL })
+    await post(
+      server,
+      "verify_email_code_signin_email_code",
+      { code: lastCode(server) },
+      { cookies }
+    )
     const response = await post(
       server,
-      "/sign-in/set-password",
+      "set_signup_password",
       { password: PASSWORD },
       { cookies }
     )
@@ -459,13 +478,13 @@ describe("password sign-up", () => {
   it("leaves the password with its account when a guest signs in to it", async () => {
     const server = await passwords({ guest: true })
     const { user } = await signUp(server)
-    const guest = await post(server, "/sign-in/guest")
-    const { user: guestUser } = (await guest.json()) as { user: AuthUser }
+    const guest = await post(server, "sign_in_as_guest")
+    const { user: guestUser } = await valuesOf<{ user: AuthUser }>(guest)
     const cookie = required(readRefreshCookie(guest), "guest cookie").value
 
     const response = await post(
       server,
-      "/sign-in/password",
+      "sign_in",
       { email: EMAIL, password: PASSWORD },
       { cookies: refreshCookieFor(cookie, guestUser.id) }
     )
@@ -486,7 +505,7 @@ describe("password sign-up", () => {
 
     for (const email of [EMAIL, "grace@example.com"]) {
       const response = await verifySignup(server, email)
-      const body = (await response.json()) as { user?: AuthUser }
+      const body = await valuesOf<{ user?: AuthUser }>(response)
       expect(body.user?.email).toBe(email)
     }
     expect(stored(server).id).toBe(user.id)
@@ -500,13 +519,13 @@ describe("password sign-up", () => {
     for (const email of [EMAIL, "nobody@example.com"]) {
       const response = await post(
         server,
-        "/sign-in/send-code",
+        "start_email_code_signin",
         { email },
         { headers: BEARER }
       )
       answers.push([
         response.status,
-        Object.keys((await response.json()) as object)
+        Object.keys(await valuesOf<object>(response))
       ])
     }
 
@@ -522,7 +541,7 @@ describe("password sign-in", () => {
     const response = await signIn(server)
 
     expect(response.status).toBe(200)
-    const body = (await response.json()) as { user: AuthUser; token: string }
+    const body = await valuesOf<{ user: AuthUser; token: string }>(response)
     expect(body.user.id).toBe(user.id)
     expect(readRefreshCookie(response)?.value).toBeTruthy()
     expect(server.db.sessions().at(-1)).toMatchObject({ amr: ["pwd"] })
@@ -543,7 +562,7 @@ describe("password sign-in", () => {
     const response = await signIn(server, NEW_PASSWORD)
 
     expect(response.headers.getSetCookie()).toEqual([])
-    expect(await errorOf(response)).toEqual([401, "incorrectPassword"])
+    expect(await errorOf(response)).toEqual([401, "incorrect_password"])
     expect(
       vi
         .mocked(hashCode)
@@ -567,7 +586,7 @@ describe("password sign-in", () => {
     for (let attempt = 0; attempt < 6; attempt++) {
       expect(
         await errorOf(await signIn(server, PASSWORD, "nobody@example.com"))
-      ).toEqual([404, "userNotFound"])
+      ).toEqual([404, "user_not_found"])
     }
 
     expect(hashCode).not.toHaveBeenCalled()
@@ -586,11 +605,11 @@ describe("password sign-in", () => {
     for (let attempt = 0; attempt < 5; attempt++) {
       expect(
         await errorOf(await signIn(server, PASSWORD, "grace@example.com"))
-      ).toEqual([401, "incorrectPassword"])
+      ).toEqual([401, "incorrect_password"])
     }
     expect(
       await errorOf(await signIn(server, PASSWORD, "grace@example.com"))
-    ).toEqual([429, "rateLimited"])
+    ).toEqual([429, "rate_limited"])
 
     expect(hashCode).not.toHaveBeenCalled()
     expect(server.db.rows("rateLimits").map((row) => row.key)).toContain(
@@ -613,7 +632,7 @@ describe("password sign-in", () => {
     ]) {
       expect(await errorOf(await signIn(server, password)), password).toEqual([
         401,
-        "incorrectPassword"
+        "incorrect_password"
       ])
     }
   })
@@ -622,21 +641,19 @@ describe("password sign-in", () => {
     const server = await passwords()
 
     expect(
-      await errorOf(await post(server, "/sign-in/password", { email: EMAIL }))
-    ).toEqual([400, "invalidField"])
+      await errorOf(await post(server, "sign_in", { email: EMAIL }))
+    ).toEqual([400, "invalid_field"])
+    expect(
+      await errorOf(await post(server, "sign_in", { password: PASSWORD }))
+    ).toEqual([400, "invalid_field"])
     expect(
       await errorOf(
-        await post(server, "/sign-in/password", { password: PASSWORD })
-      )
-    ).toEqual([400, "invalidField"])
-    expect(
-      await errorOf(
-        await post(server, "/sign-in/password", {
+        await post(server, "sign_in", {
           email: "not an address",
           password: PASSWORD
         })
       )
-    ).toEqual([400, "invalidEmail"])
+    ).toEqual([400, "invalid_email_address"])
   })
 
   it("allows five attempts a minute for one account, right or wrong", async () => {
@@ -648,7 +665,7 @@ describe("password sign-in", () => {
       expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
     }
     vi.mocked(hashCode).mockClear()
-    expect(await errorOf(await signIn(server))).toEqual([429, "rateLimited"])
+    expect(await errorOf(await signIn(server))).toEqual([429, "rate_limited"])
     expect(hashCode).not.toHaveBeenCalled()
 
     vi.setSystemTime(Date.now() + 61_000)
@@ -694,7 +711,7 @@ describe("the scrypt cost", () => {
     expect(storedPassword(server)).toEqual(after)
     expect(await errorOf(await signIn(server, NEW_PASSWORD))).toEqual([
       401,
-      "incorrectPassword"
+      "incorrect_password"
     ])
   })
 
@@ -704,14 +721,14 @@ describe("the scrypt cost", () => {
     const server = await at(13, database)
     const refreshed = await post(
       server,
-      "/token",
+      "get_access_token",
       {},
       { cookies: refreshCookieFor(refreshToken, user.id) }
     )
-    const { token } = (await refreshed.json()) as { token: string }
+    const { token } = await valuesOf<{ token: string }>(refreshed)
 
     expect(
-      (await verifyWithPassword(server, token, "/user/delete/start")).status
+      (await verifyWithPassword(server, token, "start_account_deletion")).status
     ).toBe(200)
     expect(storedPassword(server).passwordHash).toMatch(/^scrypt\$13\$/)
   })
@@ -748,7 +765,7 @@ describe("the scrypt cost", () => {
 
     expect(await errorOf(await signIn(server))).toEqual([
       401,
-      "incorrectPassword"
+      "incorrect_password"
     ])
     expect(storedPassword(server)).toMatchObject(changed)
   })
@@ -843,7 +860,7 @@ describe("argon2id with a supplied function", () => {
     expect((await signIn(server)).status).toBe(200)
     expect(await errorOf(await signIn(server, NEW_PASSWORD))).toEqual([
       401,
-      "incorrectPassword"
+      "incorrect_password"
     ])
     expect(settings()).toEqual(["argon2id 16384", "argon2id 16384"])
     expect(storedPassword(server).passwordHash).toBe(passwordHash)
@@ -953,7 +970,7 @@ describe("argon2id with a supplied function", () => {
 
     expect(await errorOf(await signIn(server))).toEqual([
       401,
-      "incorrectPassword"
+      "incorrect_password"
     ])
     expect(storedPassword(server)).toMatchObject(changed)
   })
@@ -981,7 +998,7 @@ describe("argon2id with a supplied function", () => {
     })
 
     expect(
-      (await post(server, "/sign-in/send-code", { email: EMAIL })).status
+      (await post(server, "start_email_code_signin", { email: EMAIL })).status
     ).toBe(500)
     expect(logged(server, "requestError")).toMatchObject({
       errorName: "AuthConfigError",
@@ -1010,7 +1027,7 @@ describe("an argon2id password nothing here can compute", () => {
     vi.mocked(hashCode).mockClear()
     expect(await errorOf(await signIn(server))).toEqual([
       401,
-      "incorrectPassword"
+      "incorrect_password"
     ])
     expect(hashCode).not.toHaveBeenCalled()
     expect(storedPassword(server)).toEqual(before)
@@ -1032,10 +1049,10 @@ describe("an argon2id password nothing here can compute", () => {
     expect(lines).not.toContain(before.passwordHash?.slice(-64))
     expect(lines).not.toContain(before.passwordSalt)
 
-    expect((await verifyReset(server)).status).toBe(204)
+    expect((await verifyReset(server)).status).toBe(200)
     expect(
       (
-        await post(server, "/reset-password/set-new-password", {
+        await post(server, "set_password_reset_new_password", {
           newPassword: NEW_PASSWORD
         })
       ).status
@@ -1056,7 +1073,7 @@ describe("an argon2id password nothing here can compute", () => {
     vi.mocked(hashCode).mockClear()
     expect(await errorOf(await signIn(server))).toEqual([
       401,
-      "incorrectPassword"
+      "incorrect_password"
     ])
     expect(hashCode).not.toHaveBeenCalled()
     expect(logged(server, "password hash unusable")).toMatchObject({
@@ -1082,7 +1099,7 @@ describe.runIf(builtin)("argon2id built into the runtime", () => {
     expect((await signIn(server)).status).toBe(200)
     expect(await errorOf(await signIn(server, NEW_PASSWORD))).toEqual([
       401,
-      "incorrectPassword"
+      "incorrect_password"
     ])
   })
 
@@ -1245,7 +1262,7 @@ describe("a stored password hash", () => {
       vi.mocked(hashCode).mockClear()
       expect(await errorOf(await signIn(server))).toEqual([
         401,
-        "incorrectPassword"
+        "incorrect_password"
       ])
       expect(hashCode).not.toHaveBeenCalled()
       expect(
@@ -1275,7 +1292,7 @@ describe("a stored password hash", () => {
 
     expect(await errorOf(await signIn(server))).toEqual([
       401,
-      "incorrectPassword"
+      "incorrect_password"
     ])
     expect(logged(server, "password hash unusable")).toBeUndefined()
   })
@@ -1286,7 +1303,7 @@ describe("a stored password hash", () => {
 
     expect(await errorOf(await signIn(server))).toEqual([
       401,
-      "incorrectPassword"
+      "incorrect_password"
     ])
     expect(logged(server, "password hash unusable")).toBeUndefined()
   })
@@ -1294,22 +1311,22 @@ describe("a stored password hash", () => {
 
 describe("password rules", () => {
   it.each([
-    ["nine characters", "a1b2c3d4e", "invalidPassword"],
-    ["a hundred and one", "a".repeat(101), "invalidPassword"],
-    ["a leading space", ` ${PASSWORD}`, "invalidPassword"],
-    ["a trailing space", `${PASSWORD} `, "invalidPassword"],
-    ["a control character", "correct\u0000horse", "invalidPassword"],
-    ["a tab", "correct\thorse battery", "invalidPassword"],
-    ["delete", "correct\u007fhorse", "invalidPassword"],
-    ["an accented letter", "caf\u00e9 au lait 12", "invalidPassword"],
-    ["an emoji", "\u{1F511}".repeat(10), "invalidPassword"],
-    ["a number", 1234567890, "invalidField"]
+    ["nine characters", "a1b2c3d4e", "invalid_password"],
+    ["a hundred and one", "a".repeat(101), "invalid_password"],
+    ["a leading space", ` ${PASSWORD}`, "invalid_password"],
+    ["a trailing space", `${PASSWORD} `, "invalid_password"],
+    ["a control character", "correct\u0000horse", "invalid_password"],
+    ["a tab", "correct\thorse battery", "invalid_password"],
+    ["delete", "correct\u007fhorse", "invalid_password"],
+    ["an accented letter", "caf\u00e9 au lait 12", "invalid_password"],
+    ["an emoji", "\u{1F511}".repeat(10), "invalid_password"],
+    ["a number", 1234567890, "invalid_field"]
   ])("refuses %s", async (_, password, code) => {
     const server = await passwords()
     await verifySignup(server)
 
     expect(
-      await errorOf(await post(server, "/sign-in/set-password", { password }))
+      await errorOf(await post(server, "set_signup_password", { password }))
     ).toEqual([400, code])
     expect(server.db.users()).toHaveLength(0)
   })
@@ -1331,7 +1348,7 @@ describe("password rules", () => {
     const { token } = await signUp(server)
 
     await verifyReset(server)
-    await verifyWithPassword(server, token, "/user/update-password/start")
+    await verifyWithPassword(server, token, "start_password_update")
     for (const newPassword of [
       "a1b2c3d4e",
       "caf\u00e9 au lait 12",
@@ -1339,21 +1356,21 @@ describe("password rules", () => {
     ]) {
       expect(
         await errorOf(
-          await post(server, "/reset-password/set-new-password", {
+          await post(server, "set_password_reset_new_password", {
             newPassword
           })
         )
-      ).toEqual([400, "invalidPassword"])
+      ).toEqual([400, "invalid_password"])
       expect(
         await errorOf(
           await post(
             server,
-            "/user/update-password/set-new-password",
+            "set_password_update_new_password",
             { newPassword },
             { token }
           )
         )
-      ).toEqual([400, "invalidPassword"])
+      ).toEqual([400, "invalid_password"])
     }
     expect((await signIn(server)).status).toBe(200)
   })
@@ -1368,37 +1385,37 @@ describe("password rules", () => {
     await verifySignup(server)
     expect(
       await errorOf(
-        await post(server, "/sign-in/set-password", {
+        await post(server, "set_signup_password", {
           password: "password1234"
         })
       )
-    ).toEqual([400, "weakPassword"])
+    ).toEqual([400, "weak_password"])
     expect(server.db.users()).toHaveLength(0)
-    const created = await post(server, "/sign-in/set-password", {
+    const created = await post(server, "set_signup_password", {
       password: PASSWORD
     })
-    const { token } = (await created.json()) as { token: string }
+    const { token } = await valuesOf<{ token: string }>(created)
 
     await verifyReset(server)
     expect(
       await errorOf(
-        await post(server, "/reset-password/set-new-password", {
+        await post(server, "set_password_reset_new_password", {
           newPassword: "password1234"
         })
       )
-    ).toEqual([400, "weakPassword"])
+    ).toEqual([400, "weak_password"])
 
-    await verifyWithPassword(server, token, "/user/update-password/start")
+    await verifyWithPassword(server, token, "start_password_update")
     expect(
       await errorOf(
         await post(
           server,
-          "/user/update-password/set-new-password",
+          "set_password_update_new_password",
           { newPassword: "password1234" },
           { token }
         )
       )
-    ).toEqual([400, "weakPassword"])
+    ).toEqual([400, "weak_password"])
     expect((await signIn(server)).status).toBe(200)
   })
 
@@ -1444,10 +1461,10 @@ describe("password rules", () => {
       const { token } = await signUp(server)
       expect(warnings()).toMatchObject([{ level: "warn", data }])
 
-      await verifyWithPassword(server, token, "/user/update-password/start")
+      await verifyWithPassword(server, token, "start_password_update")
       const updated = await post(
         server,
-        "/user/update-password/set-new-password",
+        "set_password_update_new_password",
         { newPassword: NEW_PASSWORD },
         { token }
       )
@@ -1455,7 +1472,7 @@ describe("password rules", () => {
       expect(warnings()).toHaveLength(2)
 
       await verifyReset(server)
-      const reset = await post(server, "/reset-password/set-new-password", {
+      const reset = await post(server, "set_password_reset_new_password", {
         newPassword: PASSWORD
       })
       expect(reset.ok).toBe(true)
@@ -1481,23 +1498,22 @@ describe("password rules", () => {
     await verifySignup(server)
     expect(
       await errorOf(
-        await post(server, "/sign-in/set-password", { password: "password1" })
+        await post(server, "set_signup_password", { password: "password1" })
       )
-    ).toEqual([400, "invalidPassword"])
+    ).toEqual([400, "invalid_password"])
     expect(fetched).toEqual([])
 
     expect(
       await errorOf(
-        await post(server, "/sign-in/set-password", { password: "password12" })
+        await post(server, "set_signup_password", { password: "password12" })
       )
-    ).toEqual([400, "weakPassword"])
+    ).toEqual([400, "weak_password"])
     expect(fetched).toEqual([
       `https://api.pwnedpasswords.com/range/${breached.slice(0, 5).toLowerCase()}`
     ])
 
     expect(
-      (await post(server, "/sign-in/set-password", { password: PASSWORD }))
-        .status
+      (await post(server, "set_signup_password", { password: PASSWORD })).status
     ).toBe(200)
     expect(JSON.stringify(fetched)).not.toContain(PASSWORD)
   })
@@ -1509,7 +1525,7 @@ describe("password reset", () => {
     const { user } = await signUp(server)
     const before = { ...stored(server) }
 
-    const started = await post(server, "/reset-password/start", {
+    const started = await post(server, "start_password_reset", {
       email: EMAIL
     })
     expect(started.status).toBe(200)
@@ -1524,30 +1540,32 @@ describe("password reset", () => {
 
     expect(
       await errorOf(
-        await post(server, "/reset-password/set-new-password", {
+        await post(server, "set_password_reset_new_password", {
           newPassword: NEW_PASSWORD
         })
       )
-    ).toEqual([403, "verificationRequired"])
+    ).toEqual([403, "identity_not_verified"])
 
-    const verified = await post(server, "/reset-password/verify", {
+    const verified = await post(server, "verify_password_reset_email_code", {
       code: lastCode(server)
     })
-    expect(verified.status).toBe(204)
+    expect(verified.status).toBe(200)
     expect(logged(server, "passwordResetCodeVerified")).toMatchObject({
       userId: user.id
     })
     expect(
       await errorOf(
-        await post(server, "/reset-password/verify", { code: lastCode(server) })
+        await post(server, "verify_password_reset_email_code", {
+          code: lastCode(server)
+        })
       )
-    ).toEqual([409, "userIdentityAlreadyVerified"])
+    ).toEqual([409, "identity_verification_already_completed"])
 
-    const response = await post(server, "/reset-password/set-new-password", {
+    const response = await post(server, "set_password_reset_new_password", {
       newPassword: NEW_PASSWORD
     })
     expect(response.status).toBe(200)
-    const body = (await response.json()) as { user: AuthUser; token: string }
+    const body = await valuesOf<{ user: AuthUser; token: string }>(response)
     expect(body.user.id).toBe(user.id)
     expect(readRefreshCookie(response)?.value).toBeTruthy()
 
@@ -1569,11 +1587,11 @@ describe("password reset", () => {
     expect((await signIn(server, NEW_PASSWORD)).status).toBe(200)
     expect(
       await errorOf(
-        await post(server, "/reset-password/set-new-password", {
+        await post(server, "set_password_reset_new_password", {
           newPassword: PASSWORD
         })
       )
-    ).toEqual([401, "invalidCode"])
+    ).toEqual([401, "invalid_password_reset_session_token"])
   })
 
   it("works under bearer transport", async () => {
@@ -1582,24 +1600,24 @@ describe("password reset", () => {
 
     const started = await post(
       server,
-      "/reset-password/start",
+      "start_password_reset",
       { email: EMAIL },
       { headers: BEARER }
     )
-    const { passwordResetSessionToken } = (await started.json()) as {
+    const { passwordResetSessionToken } = await valuesOf<{
       passwordResetSessionToken: string
-    }
+    }>(started)
     expect(started.headers.getSetCookie()).toEqual([])
     const verified = await post(
       server,
-      "/reset-password/verify",
+      "verify_password_reset_email_code",
       { code: lastCode(server), passwordResetSessionToken },
       { headers: BEARER }
     )
-    expect(verified.status).toBe(204)
+    expect(verified.status).toBe(200)
     const response = await post(
       server,
-      "/reset-password/set-new-password",
+      "set_password_reset_new_password",
       { newPassword: NEW_PASSWORD, passwordResetSessionToken },
       { headers: BEARER }
     )
@@ -1612,12 +1630,12 @@ describe("password reset", () => {
     const sent = server.sentCodes.length
     const limits = server.db.rows("rateLimits").length
 
-    const response = await post(server, "/reset-password/start", {
+    const response = await post(server, "start_password_reset", {
       email: "nobody@example.com"
     })
 
     expect(response.headers.getSetCookie()).toEqual([])
-    expect(await errorOf(response)).toEqual([404, "userNotFound"])
+    expect(await errorOf(response)).toEqual([404, "user_not_found"])
     expect(server.sentCodes).toHaveLength(sent)
     expect(server.db.rows("verifications")).toHaveLength(0)
     expect(server.db.rows("rateLimits")).toHaveLength(limits)
@@ -1629,15 +1647,17 @@ describe("password reset", () => {
     await insertUser(server.db, { email: EMAIL })
     expect(await errorOf(await signIn(server))).toEqual([
       401,
-      "incorrectPassword"
+      "incorrect_password"
     ])
 
-    const started = await post(server, "/reset-password/start", {
+    const started = await post(server, "start_password_reset", {
       email: EMAIL
     })
     expect(started.status).toBe(200)
-    await post(server, "/reset-password/verify", { code: lastCode(server) })
-    const response = await post(server, "/reset-password/set-new-password", {
+    await post(server, "verify_password_reset_email_code", {
+      code: lastCode(server)
+    })
+    const response = await post(server, "set_password_reset_new_password", {
       newPassword: PASSWORD
     })
 
@@ -1646,7 +1666,7 @@ describe("password reset", () => {
     expect((await signIn(server)).status).toBe(200)
 
     await verifyReset(server)
-    await post(server, "/reset-password/set-new-password", {
+    await post(server, "set_password_reset_new_password", {
       newPassword: NEW_PASSWORD
     })
     expect(passwordRows(server)).toHaveLength(1)
@@ -1685,7 +1705,7 @@ describe("password reset", () => {
       await insertUser(server.db, { email: EMAIL })
       await verifyReset(server)
 
-      const response = await post(server, "/reset-password/set-new-password", {
+      const response = await post(server, "set_password_reset_new_password", {
         newPassword: PASSWORD
       })
 
@@ -1701,46 +1721,54 @@ describe("password reset", () => {
   it("allows five wrong codes a minute", async () => {
     const server = await passwords()
     await signUp(server)
-    await post(server, "/reset-password/start", { email: EMAIL })
+    await post(server, "start_password_reset", { email: EMAIL })
 
     for (let attempt = 0; attempt < 5; attempt++) {
       expect(
         await errorOf(
-          await post(server, "/reset-password/verify", { code: "ABCD2345" })
+          await post(server, "verify_password_reset_email_code", {
+            code: "ABCD2345"
+          })
         )
-      ).toEqual([401, "incorrectCode"])
+      ).toEqual([401, "incorrect_email_code"])
     }
     expect(
       await errorOf(
-        await post(server, "/reset-password/verify", { code: lastCode(server) })
+        await post(server, "verify_password_reset_email_code", {
+          code: lastCode(server)
+        })
       )
-    ).toEqual([429, "rateLimited"])
+    ).toEqual([429, "rate_limited"])
     expect(logged(server, "passwordResetCodeVerificationFailed")).toBeDefined()
   })
 
   it("counts wrong reset codes apart from the account's other codes", async () => {
     const server = await passwords({ rateLimit: { storage: "database" } })
     const { token, user } = await signUp(server)
-    await post(server, "/reset-password/start", { email: EMAIL })
+    await post(server, "start_password_reset", { email: EMAIL })
     const resetCode = lastCode(server)
 
     for (let attempt = 0; attempt < 5; attempt++) {
-      await post(server, "/reset-password/verify", { code: "ABCD2345" })
+      await post(server, "verify_password_reset_email_code", {
+        code: "ABCD2345"
+      })
     }
     expect(
       await errorOf(
-        await post(server, "/reset-password/verify", { code: resetCode })
+        await post(server, "verify_password_reset_email_code", {
+          code: resetCode
+        })
       )
-    ).toEqual([429, "rateLimited"])
+    ).toEqual([429, "rate_limited"])
 
     expect((await verifySignup(server)).status).toBe(200)
-    await post(server, "/user/delete/start", {}, { token })
-    await post(server, "/user/verify/send-code", {}, { token })
+    await post(server, "start_account_deletion", {}, { token })
+    await post(server, "issue_identity_verification_email_code", {}, { token })
     expect(
       (
         await post(
           server,
-          "/user/verify",
+          "verify_identity_verification_email_code",
           { code: lastCode(server) },
           { token }
         )
@@ -1754,30 +1782,50 @@ describe("password reset", () => {
   it("keeps wrong sign-in and identity codes from blocking a reset", async () => {
     const server = await passwords()
     const { token } = await signUp(server)
-    await post(server, "/reset-password/start", { email: EMAIL })
+    await post(server, "start_password_reset", { email: EMAIL })
     const resetCode = lastCode(server)
-    await post(server, "/sign-in/send-code", { email: EMAIL })
-    await post(server, "/user/delete/start", {}, { token })
-    await post(server, "/user/verify/send-code", {}, { token })
+    await post(server, "start_email_code_signin", { email: EMAIL })
+    await post(server, "start_account_deletion", {}, { token })
+    await post(server, "issue_identity_verification_email_code", {}, { token })
 
     for (let attempt = 0; attempt < 3; attempt++) {
-      await post(server, "/sign-in/code", { code: "ABCD2345" })
+      await post(server, "verify_email_code_signin_email_code", {
+        code: "ABCD2345"
+      })
     }
     for (let attempt = 0; attempt < 2; attempt++) {
-      await post(server, "/user/verify", { code: "ABCD2345" }, { token })
+      await post(
+        server,
+        "verify_identity_verification_email_code",
+        { code: "ABCD2345" },
+        { token }
+      )
     }
     expect(
-      await errorOf(await post(server, "/sign-in/code", { code: "ABCD2345" }))
-    ).toEqual([429, "rateLimited"])
+      await errorOf(
+        await post(server, "verify_email_code_signin_email_code", {
+          code: "ABCD2345"
+        })
+      )
+    ).toEqual([429, "rate_limited"])
     expect(
       await errorOf(
-        await post(server, "/user/verify", { code: "ABCD2345" }, { token })
+        await post(
+          server,
+          "verify_identity_verification_email_code",
+          { code: "ABCD2345" },
+          { token }
+        )
       )
-    ).toEqual([429, "rateLimited"])
+    ).toEqual([429, "rate_limited"])
 
     expect(
-      (await post(server, "/reset-password/verify", { code: resetCode })).status
-    ).toBe(204)
+      (
+        await post(server, "verify_password_reset_email_code", {
+          code: resetCode
+        })
+      ).status
+    ).toBe(200)
   })
 
   it("has its own configurable limit on wrong codes", async () => {
@@ -1785,18 +1833,22 @@ describe("password reset", () => {
       rateLimit: { resetGuesses: { capacity: 1, refill: "1m" } }
     })
     await signUp(server)
-    await post(server, "/reset-password/start", { email: EMAIL })
+    await post(server, "start_password_reset", { email: EMAIL })
 
     expect(
       await errorOf(
-        await post(server, "/reset-password/verify", { code: "ABCD2345" })
+        await post(server, "verify_password_reset_email_code", {
+          code: "ABCD2345"
+        })
       )
-    ).toEqual([401, "incorrectCode"])
+    ).toEqual([401, "incorrect_email_code"])
     expect(
       await errorOf(
-        await post(server, "/reset-password/verify", { code: lastCode(server) })
+        await post(server, "verify_password_reset_email_code", {
+          code: lastCode(server)
+        })
       )
-    ).toEqual([429, "rateLimited"])
+    ).toEqual([429, "rate_limited"])
   })
 
   it.each([[{}], [5], [true], [["a.b"]]])(
@@ -1806,30 +1858,32 @@ describe("password reset", () => {
       const { token } = await signUp(server)
       await verifySignup(server, "grace@example.com")
       await verifyReset(server)
-      await verifyWithPassword(server, token, "/user/update-password/start")
+      await verifyWithPassword(server, token, "start_password_update")
 
       for (const [path, body] of [
-        ["/reset-password/verify", { code: "ABCD2345" }],
-        ["/reset-password/cancel", {}],
-        ["/reset-password/set-new-password", { newPassword: NEW_PASSWORD }],
-        ["/sign-in/set-password", { password: NEW_PASSWORD }],
-        [
-          "/user/update-password/set-new-password",
-          { newPassword: NEW_PASSWORD }
-        ],
-        ["/user/update-password/cancel", {}]
+        ["verify_password_reset_email_code", { code: "ABCD2345" }],
+        ["cancel_password_reset", {}],
+        ["set_password_reset_new_password", { newPassword: NEW_PASSWORD }],
+        ["set_signup_password", { password: NEW_PASSWORD }],
+        ["set_password_update_new_password", { newPassword: NEW_PASSWORD }],
+        ["cancel_password_update", {}]
       ] as const) {
-        const field = path.startsWith("/reset")
+        const field = path.includes("password_reset")
           ? "passwordResetSessionToken"
-          : path.startsWith("/sign-in")
+          : path.includes("signup")
             ? "signInSessionToken"
             : "passwordUpdateSessionToken"
+        const flow = path.includes("password_reset")
+          ? "password_reset"
+          : path.includes("signup")
+            ? "signup"
+            : "password_update"
         expect(
           await errorOf(
             await post(server, path, { ...body, [field]: flowToken }, { token })
           ),
           path
-        ).toEqual([401, "invalidCode"])
+        ).toEqual([401, `invalid_${flow}_session_token`])
       }
       expect(server.db.rows("verifications")).toHaveLength(3)
       expect(server.db.users()).toHaveLength(1)
@@ -1840,13 +1894,15 @@ describe("password reset", () => {
   it("stops working once cancelled", async () => {
     const server = await passwords()
     await signUp(server)
-    await post(server, "/reset-password/start", { email: EMAIL })
+    await post(server, "start_password_reset", { email: EMAIL })
     const code = lastCode(server)
 
-    expect((await post(server, "/reset-password/cancel")).status).toBe(204)
+    expect((await post(server, "cancel_password_reset")).status).toBe(200)
     expect(
-      await errorOf(await post(server, "/reset-password/verify", { code }))
-    ).toEqual([401, "invalidCode"])
+      await errorOf(
+        await post(server, "verify_password_reset_email_code", { code })
+      )
+    ).toEqual([401, "invalid_password_reset_session_token"])
   })
 
   it("signs out every other session, clears their cookies and keeps other flows", async () => {
@@ -1858,18 +1914,18 @@ describe("password reset", () => {
     ).value
     const native = await post(
       server,
-      "/sign-in/password",
+      "sign_in",
       { email: EMAIL, password: PASSWORD },
       { headers: BEARER }
     )
-    const { sessionToken } = (await native.json()) as { sessionToken: string }
-    await post(server, "/sign-in/send-code", { email: EMAIL })
+    const { sessionToken } = await valuesOf<{ sessionToken: string }>(native)
+    await post(server, "start_email_code_signin", { email: EMAIL })
     expect(server.db.sessions()).toHaveLength(3)
 
     await verifyReset(server)
     const response = await post(
       server,
-      "/reset-password/set-new-password",
+      "set_password_reset_new_password",
       { newPassword: NEW_PASSWORD },
       { cookies: refreshCookieFor(refreshToken, user.id) }
     )
@@ -1890,27 +1946,27 @@ describe("password reset", () => {
     for (const token of [refreshToken, other]) {
       const refreshed = await post(
         server,
-        "/token",
+        "get_access_token",
         {},
         { cookies: refreshCookieFor(token, user.id) }
       )
-      expect(await refreshed.json()).toBeNull()
+      expect(await valuesOf(refreshed)).toBeNull()
     }
     expect(
       await errorOf(
         await post(
           server,
-          "/token",
+          "get_access_token",
           {},
           { headers: { ...BEARER, authorization: `Bearer ${sessionToken}` } }
         )
       )
-    ).toEqual([401, "unauthenticated"])
+    ).toEqual([401, "invalid_auth_session_token"])
     expect(
       (
         await post(
           server,
-          "/token",
+          "get_access_token",
           {},
           { cookies: refreshCookieFor(issued.value, user.id) }
         )
@@ -1921,19 +1977,19 @@ describe("password reset", () => {
   it("is dropped, before its code is verified, when the email address changes", async () => {
     const server = await passwords()
     const { token } = await signUp(server)
-    await post(server, "/reset-password/start", { email: EMAIL })
+    await post(server, "start_password_reset", { email: EMAIL })
     const resetCode = lastCode(server)
 
-    await verifyWithPassword(server, token, "/user/update-email/start")
+    await verifyWithPassword(server, token, "start_email_address_update")
     await post(
       server,
-      "/user/update-email/set-new-email",
+      "set_email_address_update_new_email_address",
       { newEmail: "ada@new.example.com" },
       { token }
     )
     const changed = await post(
       server,
-      "/user/update-email/verify",
+      "verify_email_address_update_new_email_address_verification_code",
       { code: lastCode(server) },
       { token }
     )
@@ -1941,9 +1997,11 @@ describe("password reset", () => {
 
     expect(
       await errorOf(
-        await post(server, "/reset-password/verify", { code: resetCode })
+        await post(server, "verify_password_reset_email_code", {
+          code: resetCode
+        })
       )
-    ).toEqual([401, "invalidCode"])
+    ).toEqual([401, "invalid_password_reset_session_token"])
   })
 })
 
@@ -1952,32 +2010,27 @@ describe("password update", () => {
     const server = await passwords()
     const { token, user } = await signUp(server)
 
-    const started = await post(
-      server,
-      "/user/update-password/start",
-      {},
-      { token }
-    )
+    const started = await post(server, "start_password_update", {}, { token })
     expect(started.status).toBe(200)
     expect(
       await errorOf(
         await post(
           server,
-          "/user/update-password/set-new-password",
+          "set_password_update_new_password",
           { newPassword: NEW_PASSWORD },
           { token }
         )
       )
-    ).toEqual([403, "verificationRequired"])
+    ).toEqual([403, "identity_not_verified"])
 
     const verified = await post(
       server,
-      "/user/verify/password",
+      "verify_identity_verification_user_password",
       { password: PASSWORD },
       { token }
     )
     expect(verified.status).toBe(200)
-    expect(await verified.json()).toEqual({
+    expect(await valuesOf(verified)).toEqual({
       verifyingAction: "password_update"
     })
     expect(logged(server, "passwordUpdateUserPasswordVerified")).toMatchObject({
@@ -1986,11 +2039,11 @@ describe("password update", () => {
 
     const response = await post(
       server,
-      "/user/update-password/set-new-password",
+      "set_password_update_new_password",
       { newPassword: NEW_PASSWORD },
       { token }
     )
-    expect(response.status).toBe(204)
+    expect(response.status).toBe(200)
     expect(server.db.rows("verifications")).toHaveLength(0)
     expect(server.db.sessions()).toHaveLength(1)
     expect(logged(server, "passwordUpdateCompleted")).toMatchObject({
@@ -2007,12 +2060,12 @@ describe("password update", () => {
       await errorOf(
         await post(
           server,
-          "/user/update-password/set-new-password",
+          "set_password_update_new_password",
           { newPassword: PASSWORD },
           { token }
         )
       )
-    ).toEqual([401, "invalidCode"])
+    ).toEqual([401, "invalid_password_update_session_token"])
   })
 
   it("keeps the account's other sessions", async () => {
@@ -2022,70 +2075,81 @@ describe("password update", () => {
       readRefreshCookie(await signIn(server)),
       "other cookie"
     ).value
-    await verifyWithPassword(server, token, "/user/update-password/start")
+    await verifyWithPassword(server, token, "start_password_update")
 
     const response = await post(
       server,
-      "/user/update-password/set-new-password",
+      "set_password_update_new_password",
       { newPassword: NEW_PASSWORD },
       { token }
     )
-    expect(response.status).toBe(204)
+    expect(response.status).toBe(200)
     expect(server.db.sessions()).toHaveLength(2)
     const refreshed = await post(
       server,
-      "/token",
+      "get_access_token",
       {},
       { cookies: refreshCookieFor(other) }
     )
-    expect(await refreshed.json()).toMatchObject({ token: expect.any(String) })
+    expect(await valuesOf(refreshed)).toMatchObject({
+      token: expect.any(String)
+    })
   })
 
   it("accepts an emailed code as the identity check", async () => {
     const server = await passwords()
     const { token } = await signUp(server)
 
-    await post(server, "/user/update-password/start", {}, { token })
-    await post(server, "/user/verify/send-code", {}, { token })
-    await post(server, "/user/verify", { code: lastCode(server) }, { token })
+    await post(server, "start_password_update", {}, { token })
+    await post(server, "issue_identity_verification_email_code", {}, { token })
+    await post(
+      server,
+      "verify_identity_verification_email_code",
+      { code: lastCode(server) },
+      { token }
+    )
     const response = await post(
       server,
-      "/user/update-password/set-new-password",
+      "set_password_update_new_password",
       { newPassword: NEW_PASSWORD },
       { token }
     )
 
-    expect(response.status).toBe(204)
+    expect(response.status).toBe(200)
     expect((await signIn(server, NEW_PASSWORD)).status).toBe(200)
   })
 
   it("can be cancelled once verified", async () => {
     const server = await passwords()
     const { token } = await signUp(server)
-    await verifyWithPassword(server, token, "/user/update-password/start")
+    await verifyWithPassword(server, token, "start_password_update")
 
     expect(
-      (await post(server, "/user/update-password/cancel", {}, { token })).status
-    ).toBe(204)
+      (await post(server, "cancel_password_update", {}, { token })).status
+    ).toBe(200)
     expect(
       await errorOf(
         await post(
           server,
-          "/user/update-password/set-new-password",
+          "set_password_update_new_password",
           { newPassword: NEW_PASSWORD },
           { token }
         )
       )
-    ).toEqual([401, "invalidCode"])
+    ).toEqual([401, "invalid_password_update_session_token"])
     expect((await signIn(server)).status).toBe(200)
   })
 
   it("needs a signed-in caller", async () => {
     const server = await passwords()
 
-    for (const path of ["start", "cancel", "set-new-password"]) {
-      const response = await post(server, `/user/update-password/${path}`)
-      expect(response.status, path).toBe(401)
+    for (const name of [
+      "start_password_update",
+      "cancel_password_update",
+      "set_password_update_new_password"
+    ]) {
+      const response = await post(server, name)
+      expect(response.status, name).toBe(401)
     }
   })
 })
@@ -2098,10 +2162,10 @@ describe("identity verification by password", () => {
     const wrong = await verifyWithPassword(
       server,
       token,
-      "/user/delete/start",
+      "start_account_deletion",
       NEW_PASSWORD
     )
-    expect(await errorOf(wrong)).toEqual([401, "incorrectPassword"])
+    expect(await errorOf(wrong)).toEqual([401, "incorrect_password"])
     expect(
       logged(server, "accountDeletionUserPasswordVerificationFailed")
     ).toMatchObject({ userId: user.id })
@@ -2109,7 +2173,7 @@ describe("identity verification by password", () => {
       (
         await post(
           server,
-          "/user/verify/password",
+          "verify_identity_verification_user_password",
           { password: PASSWORD },
           { token }
         )
@@ -2118,12 +2182,12 @@ describe("identity verification by password", () => {
 
     await insertUser(server.db, { email: "grace@example.com" })
     const signedIn = await verifySignup(server, "grace@example.com")
-    const grace = (await signedIn.json()) as { token: string }
+    const grace = await valuesOf<{ token: string }>(signedIn)
     expect(
       await errorOf(
-        await verifyWithPassword(server, grace.token, "/user/delete/start")
+        await verifyWithPassword(server, grace.token, "start_account_deletion")
       )
-    ).toEqual([401, "incorrectPassword"])
+    ).toEqual([401, "incorrect_password"])
   })
 
   it("is single use", async () => {
@@ -2131,18 +2195,18 @@ describe("identity verification by password", () => {
     const { token } = await signUp(server)
 
     expect(
-      (await verifyWithPassword(server, token, "/user/delete/start")).status
+      (await verifyWithPassword(server, token, "start_account_deletion")).status
     ).toBe(200)
     expect(
       await errorOf(
         await post(
           server,
-          "/user/verify/password",
+          "verify_identity_verification_user_password",
           { password: PASSWORD },
           { token }
         )
       )
-    ).toEqual([401, "invalidCode"])
+    ).toEqual([401, "invalid_identity_verification_session_token"])
   })
 
   it("verifies only the action it was started for", async () => {
@@ -2152,24 +2216,24 @@ describe("identity verification by password", () => {
     const verified = await verifyWithPassword(
       server,
       token,
-      "/user/update-email/start"
+      "start_email_address_update"
     )
-    expect(await verified.json()).toEqual({
-      verifyingAction: "email_update"
+    expect(await valuesOf(verified)).toEqual({
+      verifyingAction: "email_address_update"
     })
 
     expect(
       await errorOf(
         await post(
           server,
-          "/user/update-password/set-new-password",
+          "set_password_update_new_password",
           { newPassword: NEW_PASSWORD },
           { token }
         )
       )
-    ).toEqual([401, "invalidCode"])
+    ).toEqual([401, "invalid_password_update_session_token"])
     const deleted = await server.auth.handler(
-      request("DELETE", "/api/auth/user", { token, body: {} })
+      action("confirm_account_deletion", {}, { token })
     )
     expect(deleted.status).toBe(401)
     expect(server.db.users()).toHaveLength(1)
@@ -2186,9 +2250,9 @@ describe("identity verification by password", () => {
 
     expect(
       await errorOf(
-        await verifyWithPassword(server, token, "/user/delete/start")
+        await verifyWithPassword(server, token, "start_account_deletion")
       )
-    ).toEqual([429, "rateLimited"])
+    ).toEqual([429, "rate_limited"])
   })
 })
 
@@ -2217,7 +2281,7 @@ describe.each(["memory", "database"] as const)(
     ) {
       vi.useFakeTimers({ toFake: ["Date"] })
       for (let attempt = 0; attempt < 5; attempt++) {
-        expect(await errorOf(await set())).toEqual([400, "weakPassword"])
+        expect(await errorOf(await set())).toEqual([400, "weak_password"])
       }
       vi.mocked(hashCode).mockClear()
       strength.mockClear()
@@ -2227,7 +2291,7 @@ describe.each(["memory", "database"] as const)(
       expect(refused.status).toBe(429)
       expect(refused.headers.get("retry-after")).toBe("60")
       expect(await refused.json()).toMatchObject({
-        code: "rateLimited",
+        errorCode: "rate_limited",
         retryAfter: 60
       })
       expect(hashCode).not.toHaveBeenCalled()
@@ -2238,7 +2302,7 @@ describe.each(["memory", "database"] as const)(
       const { server, verifyPasswordStrength } = await limited()
       await verifySignup(server)
       const set = () =>
-        post(server, "/sign-in/set-password", { password: PASSWORD })
+        post(server, "set_signup_password", { password: PASSWORD })
 
       await refusesTheSixth(verifyPasswordStrength, set)
 
@@ -2255,7 +2319,7 @@ describe.each(["memory", "database"] as const)(
       const user = await insertUser(server.db, { email: EMAIL })
       await verifyReset(server)
       const set = () =>
-        post(server, "/reset-password/set-new-password", {
+        post(server, "set_password_reset_new_password", {
           newPassword: NEW_PASSWORD
         })
 
@@ -2273,11 +2337,11 @@ describe.each(["memory", "database"] as const)(
       const { server, verifyPasswordStrength } = await limited()
       await insertUser(server.db, { email: EMAIL })
       const { token, user } = await signInWithCode(server, EMAIL)
-      await startVerifiedAction(server, token, "/user/update-password/start")
+      await startVerifiedAction(server, token, "start_password_update")
       const set = () =>
         post(
           server,
-          "/user/update-password/set-new-password",
+          "set_password_update_new_password",
           { newPassword: NEW_PASSWORD },
           { token }
         )
@@ -2289,7 +2353,7 @@ describe.each(["memory", "database"] as const)(
       if (storage === "database")
         expect(keys(server)).toContain(`password:${user.id}`)
       accept(verifyPasswordStrength)
-      expect((await set()).status).toBe(204)
+      expect((await set()).status).toBe(200)
     })
 
     it("spends one budget on a user's sign-ins and sets", async () => {
@@ -2297,23 +2361,23 @@ describe.each(["memory", "database"] as const)(
       await signUp(server)
       await verifyReset(server)
       const set = () =>
-        post(server, "/reset-password/set-new-password", { newPassword: "x" })
+        post(server, "set_password_reset_new_password", { newPassword: "x" })
 
       for (let attempt = 0; attempt < 3; attempt++) {
         expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
       }
       for (let attempt = 0; attempt < 2; attempt++) {
-        expect(await errorOf(await set())).toEqual([400, "invalidPassword"])
+        expect(await errorOf(await set())).toEqual([400, "invalid_password"])
       }
 
-      expect(await errorOf(await signIn(server))).toEqual([429, "rateLimited"])
-      expect(await errorOf(await set())).toEqual([429, "rateLimited"])
+      expect(await errorOf(await signIn(server))).toEqual([429, "rate_limited"])
+      expect(await errorOf(await set())).toEqual([429, "rate_limited"])
     })
 
     it("refuses a set once sign-in attempts have spent the budget", async () => {
       const server = await passwords({ rateLimit: { storage } })
       const { token } = await signUp(server)
-      await startVerifiedAction(server, token, "/user/update-password/start")
+      await startVerifiedAction(server, token, "start_password_update")
       for (let attempt = 0; attempt < 5; attempt++) {
         expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
       }
@@ -2322,12 +2386,12 @@ describe.each(["memory", "database"] as const)(
         await errorOf(
           await post(
             server,
-            "/user/update-password/set-new-password",
+            "set_password_update_new_password",
             { newPassword: NEW_PASSWORD },
             { token }
           )
         )
-      ).toEqual([429, "rateLimited"])
+      ).toEqual([429, "rate_limited"])
       expect((await signIn(server, NEW_PASSWORD)).status).toBe(429)
     })
   }
@@ -2371,12 +2435,12 @@ describe("the password columns", () => {
     remember()
     const cookies = refreshCookieFor(refreshToken, user.id)
     const ok = async (
-      path: string,
-      body: unknown = {},
-      options: Parameters<typeof request>[2] = {}
+      name: string,
+      values: object = {},
+      options: Parameters<typeof action>[2] = {}
     ) => {
-      const response = await post(server, path, body, options)
-      expect(response.ok, `${path} answered ${response.status}`).toBe(true)
+      const response = await post(server, name, values, options)
+      expect(response.ok, `${name} answered ${response.status}`).toBe(true)
 
       return response
     }
@@ -2385,54 +2449,68 @@ describe("the password columns", () => {
       expect(await response.text(), step[0]).toContain(user.id)
     }
 
-    await returnsUser("/sign-in/password", {
+    await returnsUser("sign_in", {
       email: EMAIL,
       password: PASSWORD
     })
     expect((await signIn(server, "not the password")).status).toBe(401)
-    await returnsUser("/token", {}, { cookies })
+    await returnsUser("get_access_token", {}, { cookies })
     const listed = await server.auth.handler(
-      request("GET", "/api/auth/users", { cookies, token })
+      action("get_users", {}, { cookies, token })
     )
     expect(listed.status).toBe(200)
-    expect(await listed.json()).toMatchObject([{ id: user.id }])
-    await returnsUser("/users/switch", { userId: user.id }, { cookies, token })
-    await returnsUser("/user", { name: "Ada" }, { token })
-    await ok("/sign-in/send-code", { email: EMAIL })
-    await returnsUser("/sign-in/code", { code: lastCode(server) })
+    expect(await valuesOf(listed)).toMatchObject([{ id: user.id }])
+    await returnsUser("switch_user", { userId: user.id }, { cookies, token })
+    await returnsUser("update_user", { name: "Ada" }, { token })
+    await ok("start_email_code_signin", { email: EMAIL })
+    await returnsUser("verify_email_code_signin_email_code", {
+      code: lastCode(server)
+    })
 
-    await ok("/user/update-password/start", {}, { token })
-    await ok("/user/verify/password", { password: PASSWORD }, { token })
+    await ok("start_password_update", {}, { token })
     await ok(
-      "/user/update-password/set-new-password",
+      "verify_identity_verification_user_password",
+      { password: PASSWORD },
+      { token }
+    )
+    await ok(
+      "set_password_update_new_password",
       { newPassword: NEW_PASSWORD },
       { token }
     )
     remember()
 
-    await ok("/user/delete/start", {}, { token })
-    await ok("/user/verify/send-code", {}, { token })
-    await ok("/user/verify", { code: lastCode(server) }, { token })
-    await ok("/user/delete/cancel", {}, { token })
+    await ok("start_account_deletion", {}, { token })
+    await ok("issue_identity_verification_email_code", {}, { token })
+    await ok(
+      "verify_identity_verification_email_code",
+      { code: lastCode(server) },
+      { token }
+    )
+    await ok("cancel_account_deletion", {}, { token })
 
-    await ok("/reset-password/start", { email: EMAIL })
-    await ok("/reset-password/verify", { code: lastCode(server) })
-    const reset = (await (
-      await ok("/reset-password/set-new-password", { newPassword: PASSWORD })
-    ).json()) as { user: AuthUser; token: string }
+    await ok("start_password_reset", { email: EMAIL })
+    await ok("verify_password_reset_email_code", { code: lastCode(server) })
+    const reset = await valuesOf<{ user: AuthUser; token: string }>(
+      await ok("set_password_reset_new_password", { newPassword: PASSWORD })
+    )
     expect(reset.user.id).toBe(user.id)
     remember()
 
     const signedIn = { token: reset.token }
-    await ok("/user/update-email/start", {}, signedIn)
-    await ok("/user/verify/password", { password: PASSWORD }, signedIn)
+    await ok("start_email_address_update", {}, signedIn)
     await ok(
-      "/user/update-email/set-new-email",
+      "verify_identity_verification_user_password",
+      { password: PASSWORD },
+      signedIn
+    )
+    await ok(
+      "set_email_address_update_new_email_address",
       { newEmail: "ada@new.example.com" },
       signedIn
     )
     await returnsUser(
-      "/user/update-email/verify",
+      "verify_email_address_update_new_email_address_verification_code",
       { code: lastCode(server) },
       signedIn
     )
@@ -2487,21 +2565,29 @@ describe("the password row", () => {
     const { id } = storedPassword(server)
 
     const read = await server.auth.handler(
-      request("GET", `/api/auth/identities/${id}/token`, { token })
+      action("get_provider_access_token", { id }, { token })
     )
-    expect(await errorOf(read)).toEqual([404, "notFound"])
+    expect(await errorOf(read)).toEqual([404, "not_found"])
     expect(await server.auth.getProviderRefreshToken(id)).toBeNull()
     await startConnection(server, token)
-    for (const [method, path] of [
-      ["POST", "/sign-in/provider/password"],
-      ["POST", "/identities/connect/password"],
-      ["GET", "/callback/password?code=code&state=state"]
-    ] as const) {
-      const response = await server.auth.handler(
-        request(method, `/api/auth${path}`, { token })
+    for (const name of [
+      "start_provider_signin",
+      "start_provider_connection_provider_signin"
+    ]) {
+      const response = await post(
+        server,
+        name,
+        { provider: "password" },
+        { token }
       )
-      expect(response.status, path).toBe(404)
+      expect(response.status, name).toBe(404)
     }
+    const callback = await server.auth.handler(
+      request("GET", "/api/auth/callback/password?code=code&state=state", {
+        token
+      })
+    )
+    expect(callback.status).toBe(404)
     expect(server.db.rows("identities")).toHaveLength(1)
     expect((await signIn(server)).status).toBe(200)
   })
@@ -2552,32 +2638,32 @@ describe("with passwords off", () => {
       rateLimit: { storage: "database" }
     })
 
-    for (const path of [
-      "/sign-in/password",
-      "/sign-in/set-password",
-      "/reset-password/start",
-      "/reset-password/cancel",
-      "/reset-password/verify",
-      "/reset-password/set-new-password",
-      "/user/update-password/start",
-      "/user/update-password/cancel",
-      "/user/update-password/set-new-password",
-      "/user/verify/password"
+    for (const name of [
+      "sign_in",
+      "set_signup_password",
+      "start_password_reset",
+      "cancel_password_reset",
+      "verify_password_reset_email_code",
+      "set_password_reset_new_password",
+      "start_password_update",
+      "cancel_password_update",
+      "set_password_update_new_password",
+      "verify_identity_verification_user_password"
     ]) {
-      const response = await post(server, path, {
+      const response = await post(server, name, {
         email: EMAIL,
         password: PASSWORD
       })
-      expect(response.status, path).toBe(404)
+      expect(response.status, name).toBe(404)
     }
 
     const document = await server.auth.handler(
       request("GET", "/api/auth/openapi.json")
     )
-    const { paths } = (await document.json()) as {
-      paths: Record<string, unknown>
+    const { components } = (await document.json()) as {
+      components: { schemas: Record<string, unknown> }
     }
-    expect(Object.keys(paths).join()).not.toMatch(/password/)
+    expect(Object.keys(components.schemas).join()).not.toMatch(/password/)
     expect(
       server.db.rows("rateLimits").map((row) => row.key)
     ).not.toContainEqual(expect.stringContaining("password"))
@@ -2589,22 +2675,22 @@ describe("with passwords off", () => {
     const document = await server.auth.handler(
       request("GET", "/api/auth/openapi.json")
     )
-    const { paths } = (await document.json()) as {
-      paths: Record<string, unknown>
+    const { components } = (await document.json()) as {
+      components: { schemas: Record<string, unknown> }
     }
 
-    expect(Object.keys(paths)).toEqual(
+    expect(Object.keys(components.schemas)).toEqual(
       expect.arrayContaining([
-        "/sign-in/password",
-        "/sign-in/set-password",
-        "/reset-password/start",
-        "/reset-password/cancel",
-        "/reset-password/verify",
-        "/reset-password/set-new-password",
-        "/user/update-password/start",
-        "/user/update-password/cancel",
-        "/user/update-password/set-new-password",
-        "/user/verify/password"
+        "sign_in",
+        "set_signup_password",
+        "start_password_reset",
+        "cancel_password_reset",
+        "verify_password_reset_email_code",
+        "set_password_reset_new_password",
+        "start_password_update",
+        "cancel_password_update",
+        "set_password_update_new_password",
+        "verify_identity_verification_user_password"
       ])
     )
   })
@@ -2615,7 +2701,7 @@ describe("with passwords off", () => {
     const response = await verifySignup(server)
 
     expect(response.status).toBe(200)
-    const body = (await response.json()) as { user: AuthUser }
+    const body = await valuesOf<{ user: AuthUser }>(response)
     expect(body.user.email).toBe(EMAIL)
     expect(Object.keys(stored(server))).not.toContain("passwordHash")
     expect(Object.keys(stored(server))).not.toContain("passwordSalt")
@@ -2630,8 +2716,7 @@ describe("a database failure after the claim", () => {
 
     state.down = true
     expect(
-      (await post(server, "/sign-in/set-password", { password: PASSWORD }))
-        .status
+      (await post(server, "set_signup_password", { password: PASSWORD })).status
     ).toBe(500)
     state.down = false
 
@@ -2639,9 +2724,9 @@ describe("a database failure after the claim", () => {
     expect(server.db.sessions()).toHaveLength(0)
     expect(
       await errorOf(
-        await post(server, "/sign-in/set-password", { password: PASSWORD })
+        await post(server, "set_signup_password", { password: PASSWORD })
       )
-    ).toEqual([401, "invalidCode"])
+    ).toEqual([401, "invalid_signup_session_token"])
     expect((await signIn(server)).status).toBe(404)
   })
 
@@ -2651,7 +2736,7 @@ describe("a database failure after the claim", () => {
     await verifySignup(server)
 
     state.down = true
-    const failed = await post(server, "/sign-in/set-password", {
+    const failed = await post(server, "set_signup_password", {
       password: PASSWORD
     })
     state.down = false
@@ -2663,10 +2748,10 @@ describe("a database failure after the claim", () => {
     expect(server.db.rows("identities")).toHaveLength(0)
     expect(
       await errorOf(
-        await post(server, "/sign-in/set-password", { password: PASSWORD })
+        await post(server, "set_signup_password", { password: PASSWORD })
       )
-    ).toEqual([401, "invalidCode"])
-    expect(await errorOf(await signIn(server))).toEqual([404, "userNotFound"])
+    ).toEqual([401, "invalid_signup_session_token"])
+    expect(await errorOf(await signIn(server))).toEqual([404, "user_not_found"])
   })
 
   it.each([
@@ -2685,7 +2770,7 @@ describe("a database failure after the claim", () => {
       await verifyReset(server)
 
       state.down = true
-      const failed = await post(server, "/reset-password/set-new-password", {
+      const failed = await post(server, "set_password_reset_new_password", {
         newPassword: NEW_PASSWORD
       })
       state.down = false
@@ -2697,11 +2782,11 @@ describe("a database failure after the claim", () => {
       expect((await signIn(server)).status).toBe(200)
       expect(
         await errorOf(
-          await post(server, "/reset-password/set-new-password", {
+          await post(server, "set_password_reset_new_password", {
             newPassword: NEW_PASSWORD
           })
         )
-      ).toEqual([401, "invalidCode"])
+      ).toEqual([401, "invalid_password_reset_session_token"])
     }
   )
 
@@ -2709,12 +2794,12 @@ describe("a database failure after the claim", () => {
     const { database, state } = failing("identities")
     const server = await passwords({ database })
     const { token } = await signUp(server)
-    await verifyWithPassword(server, token, "/user/update-password/start")
+    await verifyWithPassword(server, token, "start_password_update")
 
     state.down = true
     const failed = await post(
       server,
-      "/user/update-password/set-new-password",
+      "set_password_update_new_password",
       { newPassword: NEW_PASSWORD },
       { token }
     )
@@ -2725,12 +2810,12 @@ describe("a database failure after the claim", () => {
       await errorOf(
         await post(
           server,
-          "/user/update-password/set-new-password",
+          "set_password_update_new_password",
           { newPassword: NEW_PASSWORD },
           { token }
         )
       )
-    ).toEqual([401, "invalidCode"])
+    ).toEqual([401, "invalid_password_update_session_token"])
     expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
     expect((await signIn(server)).status).toBe(200)
   })
@@ -2758,7 +2843,7 @@ describe("a database error that quotes its parameters", () => {
     await verifySignup(server)
 
     state.down = true
-    const failed = await post(server, "/sign-in/set-password", {
+    const failed = await post(server, "set_signup_password", {
       password: PASSWORD
     })
 
@@ -2773,32 +2858,37 @@ describe("a database error that quotes its parameters", () => {
     const { token } = await signUp(server)
     await signUp(server, "linus@example.com")
     await verifyReset(server, "linus@example.com")
-    await verifyWithPassword(server, token, "/user/update-password/start")
-    const guest = await post(server, "/sign-in/guest")
-    const { user } = (await guest.json()) as { user: AuthUser }
+    await verifyWithPassword(server, token, "start_password_update")
+    const guest = await post(server, "sign_in_as_guest")
+    const { user } = await valuesOf<{ user: AuthUser }>(guest)
     const cookies = refreshCookieFor(
       required(readRefreshCookie(guest), "guest cookie").value,
       user.id
     )
-    await post(server, "/sign-in/send-code", {
+    await post(server, "start_email_code_signin", {
       email: "grace@example.com"
     })
-    await post(server, "/sign-in/code", { code: lastCode(server) }, { cookies })
+    await post(
+      server,
+      "verify_email_code_signin_email_code",
+      { code: lastCode(server) },
+      { cookies }
+    )
 
     state.down = true
     const failures = [
-      await post(server, "/reset-password/set-new-password", {
+      await post(server, "set_password_reset_new_password", {
         newPassword: NEW_PASSWORD
       }),
       await post(
         server,
-        "/user/update-password/set-new-password",
+        "set_password_update_new_password",
         { newPassword: NEW_PASSWORD },
         { token }
       ),
       await post(
         server,
-        "/sign-in/set-password",
+        "set_signup_password",
         { password: NEW_PASSWORD },
         { cookies }
       )
@@ -2902,14 +2992,17 @@ describe("a database error that quotes its parameters", () => {
 describe("password flows that race, cross or go stale", () => {
   const NEW_EMAIL = "ada@new.example.com"
 
-  async function race(submit: (password: string) => Promise<Response>) {
+  async function race(
+    flow: string,
+    submit: (password: string) => Promise<Response>
+  ) {
     const candidates = [NEW_PASSWORD, "battery staple correct"] as const
     const responses = await Promise.all(candidates.map(submit))
     const winner = responses.findIndex(({ status }) => status < 300)
 
     expect(responses.filter(({ status }) => status < 300)).toHaveLength(1)
     expect([
-      [401, "invalidCode"],
+      [401, `invalid_${flow}_session_token`],
       [409, "conflict"]
     ]).toContainEqual(
       await errorOf(required(responses[1 - winner], "losing response"))
@@ -2922,16 +3015,16 @@ describe("password flows that race, cross or go stale", () => {
   }
 
   async function changeEmail(server: TestServer, token: string) {
-    await verifyWithPassword(server, token, "/user/update-email/start")
+    await verifyWithPassword(server, token, "start_email_address_update")
     await post(
       server,
-      "/user/update-email/set-new-email",
+      "set_email_address_update_new_email_address",
       { newEmail: NEW_EMAIL },
       { token }
     )
     const changed = await post(
       server,
-      "/user/update-email/verify",
+      "verify_email_address_update_new_email_address_verification_code",
       { code: lastCode(server) },
       { token }
     )
@@ -2945,21 +3038,21 @@ describe("password flows that race, cross or go stale", () => {
   ) {
     const started = await post(
       server,
-      "/reset-password/start",
+      "start_password_reset",
       { email },
       { headers: BEARER }
     )
-    const { passwordResetSessionToken } = (await started.json()) as {
+    const { passwordResetSessionToken } = await valuesOf<{
       passwordResetSessionToken: string
-    }
+    }>(started)
     if (verify) {
       const verified = await post(
         server,
-        "/reset-password/verify",
+        "verify_password_reset_email_code",
         { code: lastCode(server), passwordResetSessionToken },
         { headers: BEARER }
       )
-      expect(verified.status).toBe(204)
+      expect(verified.status).toBe(200)
     }
 
     return {
@@ -2975,7 +3068,7 @@ describe("password flows that race, cross or go stale", () => {
   ) =>
     post(
       server,
-      "/reset-password/set-new-password",
+      "set_password_reset_new_password",
       {
         newPassword,
         passwordResetSessionToken: reset.passwordResetSessionToken
@@ -2987,8 +3080,8 @@ describe("password flows that race, cross or go stale", () => {
     const server = await passwords()
     await verifySignup(server)
 
-    const { won, lost } = await race((password) =>
-      post(server, "/sign-in/set-password", { password })
+    const { won, lost } = await race("signup", (password) =>
+      post(server, "set_signup_password", { password })
     )
 
     expect(server.db.users()).toHaveLength(1)
@@ -3005,7 +3098,7 @@ describe("password flows that race, cross or go stale", () => {
 
     expect(
       await errorOf(
-        await post(server, "/sign-in/set-password", { password: PASSWORD })
+        await post(server, "set_signup_password", { password: PASSWORD })
       )
     ).toEqual([409, "conflict"])
     expect(server.db.users()).toHaveLength(0)
@@ -3019,7 +3112,7 @@ describe("password flows that race, cross or go stale", () => {
 
     expect(
       await errorOf(
-        await post(server, "/reset-password/set-new-password", {
+        await post(server, "set_password_reset_new_password", {
           newPassword: NEW_PASSWORD
         })
       )
@@ -3031,14 +3124,14 @@ describe("password flows that race, cross or go stale", () => {
   it("answers conflict when an update is claimed between the read and the claim", async () => {
     const server = await passwords({ rateLimit: ROOMY })
     const { token } = await signUp(server)
-    await verifyWithPassword(server, token, "/user/update-password/start")
+    await verifyWithPassword(server, token, "start_password_update")
     loseClaim(server.db)
 
     expect(
       await errorOf(
         await post(
           server,
-          "/user/update-password/set-new-password",
+          "set_password_update_new_password",
           { newPassword: NEW_PASSWORD },
           { token }
         )
@@ -3053,8 +3146,8 @@ describe("password flows that race, cross or go stale", () => {
     await signUp(server)
     await verifyReset(server)
 
-    const { won, lost } = await race((newPassword) =>
-      post(server, "/reset-password/set-new-password", { newPassword })
+    const { won, lost } = await race("password_reset", (newPassword) =>
+      post(server, "set_password_reset_new_password", { newPassword })
     )
 
     expect(server.db.users()).toHaveLength(1)
@@ -3068,12 +3161,12 @@ describe("password flows that race, cross or go stale", () => {
   it("sets one password from a double-submitted update", async () => {
     const server = await passwords({ rateLimit: ROOMY })
     const { token } = await signUp(server)
-    await verifyWithPassword(server, token, "/user/update-password/start")
+    await verifyWithPassword(server, token, "start_password_update")
 
-    const { won, lost } = await race((newPassword) =>
+    const { won, lost } = await race("password_update", (newPassword) =>
       post(
         server,
-        "/user/update-password/set-new-password",
+        "set_password_update_new_password",
         { newPassword },
         { token }
       )
@@ -3094,32 +3187,32 @@ describe("password flows that race, cross or go stale", () => {
     const signup = await startBearerSignup(server, "grace@example.com")
     const startedReset = await post(
       server,
-      "/reset-password/start",
+      "start_password_reset",
       { email: EMAIL },
       { headers: BEARER }
     )
-    const { passwordResetSessionToken: reset } =
-      (await startedReset.json()) as { passwordResetSessionToken: string }
+    const { passwordResetSessionToken: reset } = await valuesOf<{
+      passwordResetSessionToken: string
+    }>(startedReset)
     await post(
       server,
-      "/reset-password/verify",
+      "verify_password_reset_email_code",
       { code: lastCode(server), passwordResetSessionToken: reset },
       { headers: BEARER }
     )
     const startedUpdate = await post(
       server,
-      "/user/update-password/start",
+      "start_password_update",
       {},
       signedIn
     )
-    const { passwordUpdateSessionToken: update, ...identity } =
-      (await startedUpdate.json()) as {
-        passwordUpdateSessionToken: string
-        identityVerificationSessionToken: string
-      }
+    const { passwordUpdateSessionToken: update, ...identity } = await valuesOf<{
+      passwordUpdateSessionToken: string
+      identityVerificationSessionToken: string
+    }>(startedUpdate)
     await post(
       server,
-      "/user/verify/password",
+      "verify_identity_verification_user_password",
       {
         password: PASSWORD,
         identityVerificationSessionToken:
@@ -3134,42 +3227,47 @@ describe("password flows that race, cross or go stale", () => {
       signup: (signInSessionToken: string) =>
         post(
           server,
-          "/sign-in/set-password",
+          "set_signup_password",
           { password: NEW_PASSWORD, signInSessionToken },
           { headers: BEARER }
         ),
       reset: (passwordResetSessionToken: string) =>
         post(
           server,
-          "/reset-password/set-new-password",
+          "set_password_reset_new_password",
           { newPassword: NEW_PASSWORD, passwordResetSessionToken },
           { headers: BEARER }
         ),
       update: (passwordUpdateSessionToken: string) =>
         post(
           server,
-          "/user/update-password/set-new-password",
+          "set_password_update_new_password",
           { newPassword: NEW_PASSWORD, passwordUpdateSessionToken },
           signedIn
         )
     }
     const flows = ["signup", "reset", "update"] as const
+    const refusals = {
+      signup: "invalid_signup_session_token",
+      reset: "invalid_password_reset_session_token",
+      update: "invalid_password_update_session_token"
+    }
     for (const step of flows) {
       for (const flow of flows.filter((name) => name !== step)) {
         expect(
           await errorOf(await steps[step](tokens[flow])),
           `${flow} token at the ${step} step`
-        ).toEqual([401, "invalidCode"])
+        ).toEqual([401, refusals[step]])
       }
     }
     expect(stored(server)).toEqual(before)
     expect(server.db.users()).toHaveLength(1)
     expect(server.db.rows("verifications")).toHaveLength(3)
 
-    expect((await steps.update(update)).status).toBe(204)
+    expect((await steps.update(update)).status).toBe(200)
     expect(await errorOf(await steps.reset(reset))).toEqual([
       401,
-      "invalidCode"
+      "invalid_password_reset_session_token"
     ])
     expect((await steps.signup(signup)).status).toBe(200)
   })
@@ -3182,11 +3280,11 @@ describe("password flows that race, cross or go stale", () => {
 
     expect(
       await errorOf(
-        await post(server, "/reset-password/set-new-password", {
+        await post(server, "set_password_reset_new_password", {
           newPassword: NEW_PASSWORD
         })
       )
-    ).toEqual([401, "invalidCode"])
+    ).toEqual([401, "invalid_password_reset_session_token"])
 
     expect(server.db.rows("verifications")).toHaveLength(0)
     expect(server.sentPasswordUpdates).toHaveLength(0)
@@ -3211,7 +3309,7 @@ describe("password flows that race, cross or go stale", () => {
         await errorOf(
           await setResetPassword(server, reset, "battery staple correct")
         )
-      ).toEqual([401, "invalidCode"])
+      ).toEqual([401, "invalid_password_reset_session_token"])
     }
     expect((await signIn(server, NEW_PASSWORD)).status).toBe(200)
     expect((await setResetPassword(server, other)).status).toBe(200)
@@ -3224,15 +3322,15 @@ describe("password flows that race, cross or go stale", () => {
     const verified = await startBearerReset(server, true)
     const unverified = await startBearerReset(server, false)
     const other = await startBearerReset(server, true, "grace@example.com")
-    await verifyWithPassword(server, token, "/user/update-password/start")
+    await verifyWithPassword(server, token, "start_password_update")
 
     const updated = await post(
       server,
-      "/user/update-password/set-new-password",
+      "set_password_update_new_password",
       { newPassword: NEW_PASSWORD },
       { token }
     )
-    expect(updated.status).toBe(204)
+    expect(updated.status).toBe(200)
 
     expect(server.db.rows("verifications")).toMatchObject([{ id: other.id }])
     for (const reset of [verified, unverified]) {
@@ -3240,7 +3338,7 @@ describe("password flows that race, cross or go stale", () => {
         await errorOf(
           await setResetPassword(server, reset, "battery staple correct")
         )
-      ).toEqual([401, "invalidCode"])
+      ).toEqual([401, "invalid_password_reset_session_token"])
     }
     expect((await signIn(server, NEW_PASSWORD)).status).toBe(200)
   })
@@ -3251,18 +3349,18 @@ describe("password flows that race, cross or go stale", () => {
     const { token } = await signUp(server)
     const kept = await startBearerReset(server, true)
     const failed = await startBearerReset(server, true)
-    await verifyWithPassword(server, token, "/user/update-password/start")
+    await verifyWithPassword(server, token, "start_password_update")
 
     expect(
       await errorOf(
         await post(
           server,
-          "/user/update-password/set-new-password",
+          "set_password_update_new_password",
           { newPassword: "short" },
           { token }
         )
       )
-    ).toEqual([400, "invalidPassword"])
+    ).toEqual([400, "invalid_password"])
     state.down = true
     expect((await setResetPassword(server, failed)).status).toBe(500)
     state.down = false
@@ -3292,12 +3390,12 @@ describe("password flows that race, cross or go stale", () => {
     await signUp(server)
     const sent = server.sentCodes.length
 
-    const response = await post(server, "/reset-password/start", {
+    const response = await post(server, "start_password_reset", {
       email: EMAIL
     })
 
     expect(response.headers.getSetCookie()).toEqual([])
-    expect(await errorOf(response)).toEqual([404, "userNotFound"])
+    expect(await errorOf(response)).toEqual([404, "user_not_found"])
     expect(server.sentCodes).toHaveLength(sent)
     expect(server.db.rows("verifications")).toHaveLength(0)
     expect(storedPassword(server, NEW_EMAIL).passwordHash).toMatch(
@@ -3309,19 +3407,19 @@ describe("password flows that race, cross or go stale", () => {
     const server = await passwords()
     const { token } = await signUp(server)
     await verifyReset(server)
-    await verifyWithPassword(server, token, "/user/delete/start")
+    await verifyWithPassword(server, token, "start_account_deletion")
     const deleted = await server.auth.handler(
-      request("DELETE", "/api/auth/user", { token })
+      action("confirm_account_deletion", {}, { token })
     )
-    expect(deleted.status).toBe(204)
+    expect(deleted.status).toBe(200)
 
     expect(
       await errorOf(
-        await post(server, "/reset-password/set-new-password", {
+        await post(server, "set_password_reset_new_password", {
           newPassword: NEW_PASSWORD
         })
       )
-    ).toEqual([401, "invalidCode"])
+    ).toEqual([401, "invalid_password_reset_session_token"])
     expect(server.db.users()).toHaveLength(0)
     expect(server.db.sessions()).toHaveLength(0)
     expect(server.db.rows("identities")).toHaveLength(0)
@@ -3330,24 +3428,26 @@ describe("password flows that race, cross or go stale", () => {
   it("answers conflict for a reset whose user row is gone", async () => {
     const server = await passwords()
     const { user } = await signUp(server)
-    await post(server, "/reset-password/start", { email: EMAIL })
+    await post(server, "start_password_reset", { email: EMAIL })
     const code = lastCode(server)
     const gone = () =>
       server.db.delete({ table: "users", where: { id: { eq: user.id } } })
     const [row] = await gone()
 
     expect(
-      await errorOf(await post(server, "/reset-password/verify", { code }))
+      await errorOf(
+        await post(server, "verify_password_reset_email_code", { code })
+      )
     ).toEqual([409, "conflict"])
 
     await server.db.insert({ table: "users", values: required(row, "user") })
     expect(
-      (await post(server, "/reset-password/verify", { code })).status
-    ).toBe(204)
+      (await post(server, "verify_password_reset_email_code", { code })).status
+    ).toBe(200)
     await gone()
     expect(
       await errorOf(
-        await post(server, "/reset-password/set-new-password", {
+        await post(server, "set_password_reset_new_password", {
           newPassword: NEW_PASSWORD
         })
       )
@@ -3364,13 +3464,13 @@ describe("password flows that race, cross or go stale", () => {
     await verifyReset(server)
     const cookies = refreshCookieFor(refreshToken, user.id)
     const signedIn = async () => {
-      const refreshed = await post(server, "/token", {}, { cookies })
-      return { token: ((await refreshed.json()) as { token: string }).token }
+      const refreshed = await post(server, "get_access_token", {}, { cookies })
+      return { token: (await valuesOf<{ token: string }>(refreshed)).token }
     }
     await verifyWithPassword(
       server,
       (await signedIn()).token,
-      "/user/update-password/start"
+      "start_password_update"
     )
 
     vi.useFakeTimers({ toFake: ["Date"] })
@@ -3378,26 +3478,26 @@ describe("password flows that race, cross or go stale", () => {
 
     expect(
       await errorOf(
-        await post(server, "/sign-in/set-password", { password: NEW_PASSWORD })
+        await post(server, "set_signup_password", { password: NEW_PASSWORD })
       )
-    ).toEqual([401, "invalidCode"])
+    ).toEqual([401, "invalid_signup_session_token"])
     expect(
       await errorOf(
-        await post(server, "/reset-password/set-new-password", {
+        await post(server, "set_password_reset_new_password", {
           newPassword: NEW_PASSWORD
         })
       )
-    ).toEqual([401, "invalidCode"])
+    ).toEqual([401, "invalid_password_reset_session_token"])
     expect(
       await errorOf(
         await post(
           server,
-          "/user/update-password/set-new-password",
+          "set_password_update_new_password",
           { newPassword: NEW_PASSWORD },
           await signedIn()
         )
       )
-    ).toEqual([401, "invalidCode"])
+    ).toEqual([401, "invalid_password_update_session_token"])
     expect(server.db.users()).toHaveLength(1)
     expect(stored(server)).toEqual(before)
   })
@@ -3414,16 +3514,16 @@ describe("password flows that race, cross or go stale", () => {
     const { token } = await signInWithCode(server, "grace@example.com")
     await verifySignup(server)
     await verifyReset(server, "grace@example.com")
-    await startVerifiedAction(server, token, "/user/update-password/start")
+    await startVerifiedAction(server, token, "start_password_update")
 
     for (const failed of [
-      await post(server, "/sign-in/set-password", { password: PASSWORD }),
-      await post(server, "/reset-password/set-new-password", {
+      await post(server, "set_signup_password", { password: PASSWORD }),
+      await post(server, "set_password_reset_new_password", {
         newPassword: PASSWORD
       }),
       await post(
         server,
-        "/user/update-password/set-new-password",
+        "set_password_update_new_password",
         { newPassword: PASSWORD },
         { token }
       )

@@ -15,10 +15,10 @@ async function signedOutWithPasskey() {
   const heldStarts: Array<() => void> = []
   let holdStarts = false
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    const response = await server.auth.handler(
-      new Request(input as string, init)
-    )
-    if (holdStarts && String(input).endsWith("/sign-in/passkey/start"))
+    const request = new Request(input as string, init)
+    const { action } = (await request.clone().json()) as { action: string }
+    const response = await server.auth.handler(request)
+    if (holdStarts && action === "start_passkey_signin")
       await new Promise<void>((release) => heldStarts.push(release))
     return response
   })

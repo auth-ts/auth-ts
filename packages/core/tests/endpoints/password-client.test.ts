@@ -83,13 +83,13 @@ describe.each([
     const second = client()
     await expect(
       second.signInWithPassword({ email: EMAIL, password: NEW_PASSWORD })
-    ).rejects.toMatchObject({ code: "incorrectPassword", status: 401 })
+    ).rejects.toMatchObject({ errorCode: "incorrect_password", status: 401 })
     await expect(
       second.signInWithPassword({
         email: "nobody@example.com",
         password: PASSWORD
       })
-    ).rejects.toMatchObject({ code: "userNotFound", status: 404 })
+    ).rejects.toMatchObject({ errorCode: "user_not_found", status: 404 })
     const signedIn = await second.signInWithPassword({
       email: EMAIL,
       password: PASSWORD
@@ -134,7 +134,9 @@ describe.each([
     expect(changed.updatedAt).toBeInstanceOf(Date)
     await expect(
       first.setNewUsername({ newUsername: null })
-    ).rejects.toMatchObject({ code: "invalidCode" })
+    ).rejects.toMatchObject({
+      errorCode: "invalid_username_update_session_token"
+    })
   })
 
   it("resets a forgotten password and signs in", async () => {
@@ -147,18 +149,20 @@ describe.each([
     const second = client()
     await expect(
       second.startPasswordReset({ email: "nobody@example.com" })
-    ).rejects.toMatchObject({ code: "userNotFound", status: 404 })
+    ).rejects.toMatchObject({ errorCode: "user_not_found", status: 404 })
     await second.startPasswordReset({ email: EMAIL })
     await second.cancelPasswordReset()
     await expect(
       second.verifyPasswordReset({ code: lastCode() })
-    ).rejects.toMatchObject({ code: "invalidCode" })
+    ).rejects.toMatchObject({
+      errorCode: "invalid_password_reset_session_token"
+    })
 
     await second.startPasswordReset({ email: EMAIL })
     await second.verifyPasswordReset({ code: lastCode() })
     await expect(
       second.setPasswordResetNewPassword({ newPassword: "short" })
-    ).rejects.toMatchObject({ code: "invalidPassword", status: 400 })
+    ).rejects.toMatchObject({ errorCode: "invalid_password", status: 400 })
     const reset = await second.setPasswordResetNewPassword({
       newPassword: NEW_PASSWORD
     })
@@ -166,7 +170,7 @@ describe.each([
     expect(await second.getToken()).toBe(reset.token)
     await expect(
       client().signInWithPassword({ email: EMAIL, password: PASSWORD })
-    ).rejects.toMatchObject({ code: "incorrectPassword" })
+    ).rejects.toMatchObject({ errorCode: "incorrect_password" })
   })
 
   it("updates the password after verifying with the current one", async () => {
@@ -179,14 +183,16 @@ describe.each([
     await first.startPasswordUpdate()
     await expect(
       first.verifyIdentityWithPassword({ password: NEW_PASSWORD })
-    ).rejects.toMatchObject({ code: "incorrectPassword" })
+    ).rejects.toMatchObject({ errorCode: "incorrect_password" })
     expect(
       await first.verifyIdentityWithPassword({ password: PASSWORD })
     ).toEqual({ verifyingAction: "password_update" })
     await first.cancelPasswordUpdate()
     await expect(
       first.setPasswordUpdateNewPassword({ newPassword: NEW_PASSWORD })
-    ).rejects.toMatchObject({ code: "invalidCode" })
+    ).rejects.toMatchObject({
+      errorCode: "invalid_password_update_session_token"
+    })
 
     await first.startPasswordUpdate()
     await first.verifyIdentityWithPassword({ password: PASSWORD })

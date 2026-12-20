@@ -1,6 +1,8 @@
+import type { AuthInternals } from "../core/auth-internals"
 import { AuthApiError } from "../http/auth-api-error"
+import type { ParseContext } from "../http/define-endpoint"
 import { defineEndpoint } from "../http/define-endpoint"
-import { readBody } from "../http/read-body"
+import { readValues } from "../http/read-body"
 import { selectOne } from "../lib/select-one"
 import type { EndpointDocs } from "../openapi/endpoint-docs"
 import type { CallerInput } from "../session/authenticate"
@@ -13,12 +15,8 @@ import {
 } from "../session/session-cookies"
 import { sessionAge } from "../session/session-token"
 
-/** This device (`"local"`, the default) or every device (`"global"`). */
-export type SignOutScope = "local" | "global"
-
-/** Body accepted by `POST /sign-out`. */
+/** Values accepted by `sign_out` and `sign_out_all_devices`. */
 export interface SignOutInput extends CallerInput {
-  scope?: SignOutScope
   /**
    * Under `multiUser`, the one user in this browser to sign out.
    * Omit it to sign out every user here. An id not signed in here is a 404.
@@ -26,18 +24,14 @@ export interface SignOutInput extends CallerInput {
   userId?: string
 }
 
-/** OpenAPI metadata for `POST /sign-out`. */
+/** OpenAPI metadata for `sign_out`. */
 export const signOutDocs: EndpointDocs<SignOutInput> = {
+  description: "Ends the sessions signed in on this device.",
   tag: "Session",
   auth: "bearer",
   body: {
     type: "object",
     properties: {
-      scope: {
-        type: "string",
-        enum: ["local", "global"],
-        description: "This device or everywhere. Defaults to `local`."
-      },
       userId: {
         type: "string",
         description:
@@ -46,11 +40,11 @@ export const signOutDocs: EndpointDocs<SignOutInput> = {
     }
   },
   responses: {
-    204: { description: "Signed out.", setsCookie: "signedOut" },
+    200: { description: "Signed out.", setsCookie: "signedOut" },
     400: "InvalidField",
     401: {
       description:
-        "`unauthenticated`: not signed in, or the session is revoked or expired. Its cookie is cleared.",
+        "`invalid_auth_session_token`: not signed in, or the session is revoked or expired. Its cookie is cleared.",
       setsCookie: "signedOut",
       schema: "AuthError"
     },
@@ -58,108 +52,116 @@ export const signOutDocs: EndpointDocs<SignOutInput> = {
   }
 }
 
+/** OpenAPI metadata for `sign_out_all_devices`. */
+export const signOutAllDevicesDocs: EndpointDocs<SignOutInput> = {
+  ...signOutDocs,
+  description: "Ends every session of each user signed out, on every device."
+}
+
+const parseSignOut = ({ request, values }: ParseContext): SignOutInput => ({
+  ...readValues<SignOutInput>(values, ["userId"]),
+  headers: request.headers
+})
+
 /** Sign out. */
 export const signOut = defineEndpoint({
-  method: "POST",
-  path: "/sign-out",
-  parse: async ({ request }): Promise<SignOutInput> => {
-    const body = await readBody<{ scope?: SignOutScope; userId?: string }>(
-      request,
-      ["scope", "userId"]
-    )
+  action: "sign_out",
+  parse: parseSignOut,
+  run: (internals, input: SignOutInput) =>
+    signOutSessions(internals, input, "local")
+})
 
-    return { ...body, headers: request.headers }
-  },
-  run: async (internals, input: SignOutInput) => {
-    if (
-      input.scope !== undefined &&
-      input.scope !== "local" &&
-      input.scope !== "global"
-    ) {
-      throw new AuthApiError("invalidField")
-    }
-    const headers = input.headers ?? new Headers()
-    const caller = await authenticate(internals, input)
-    const live = await selectOne(internals, "sessions", {
-      id: { eq: caller.sessionId },
-      ...sessionAge(internals).live
-    })
-    if (!live) {
-      throw new AuthApiError("unauthenticated", {
-        headers: cookieHeaders(
-          await clearedRefreshCookies(internals, {
-            headers,
-            sessionId: caller.sessionId
-          })
-        )
-      })
-    }
+/** Sign out of all devices. */
+export const signOutAllDevices = defineEndpoint({
+  action: "sign_out_all_devices",
+  parse: parseSignOut,
+  run: (internals, input: SignOutInput) =>
+    signOutSessions(internals, input, "global")
+})
 
-    const scope = input.scope ?? "local"
-
-    // Read without sliding; row's userId must match.
-    const fromCookies = (
-      await presentedSessions(
-        internals,
-        await readRefreshCookies(internals, headers)
-      )
-    ).map(({ userId, session }) => ({
-      userId,
-      session: session?.userId === userId ? session : undefined
-    }))
-    // Bearer-only clients present no cookie but count.
-    const signedIn = fromCookies.some(({ userId }) => userId === caller.userId)
-      ? fromCookies
-      : [...fromCookies, { userId: caller.userId, session: undefined }]
-
-    const targets =
-      input.userId === undefined
-        ? signedIn
-        : signedIn.filter(({ userId }) => userId === input.userId)
-    if (targets.length === 0) throw new AuthApiError("notFound")
-
-    // Names are forgeable; revoke only proven sessions.
-    const proven = targets.flatMap(({ userId, session }) => [
-      ...(session ? [{ userId, sessionId: session.id }] : []),
-      ...(userId === caller.userId
-        ? [{ userId, sessionId: caller.sessionId }]
-        : [])
-    ])
-    await Promise.all(
-      [
-        ...new Set(
-          proven.map(({ userId, sessionId }) =>
-            scope === "global" ? userId : sessionId
-          )
-        )
-      ].map((id) =>
-        deleteSessions(
-          internals,
-          scope === "global" ? { userId: { eq: id } } : { id: { eq: id } }
-        )
-      )
-    )
-
-    internals.log.info("signedOut", {
-      authSessionId: caller.sessionId,
-      userId: caller.userId,
-      scope,
-      users: [...new Set(targets.map(({ userId }) => userId))]
-    })
-
-    // Each session clears only its own cookie
-    return {
-      data: undefined,
-      status: 204,
+async function signOutSessions(
+  internals: AuthInternals,
+  input: SignOutInput,
+  scope: "local" | "global"
+) {
+  const headers = input.headers ?? new Headers()
+  const caller = await authenticate(internals, input)
+  const live = await selectOne(internals, "sessions", {
+    id: { eq: caller.sessionId },
+    ...sessionAge(internals).live
+  })
+  if (!live) {
+    throw new AuthApiError("invalid_auth_session_token", {
       headers: cookieHeaders(
         await clearedRefreshCookies(internals, {
           headers,
-          ...(input.userId === undefined ? {} : { userIds: [input.userId] })
+          sessionId: caller.sessionId
         })
       )
-    }
+    })
   }
-})
+
+  // Read without sliding; row's userId must match.
+  const fromCookies = (
+    await presentedSessions(
+      internals,
+      await readRefreshCookies(internals, headers)
+    )
+  ).map(({ userId, session }) => ({
+    userId,
+    session: session?.userId === userId ? session : undefined
+  }))
+  // Bearer-only clients present no cookie but count.
+  const signedIn = fromCookies.some(({ userId }) => userId === caller.userId)
+    ? fromCookies
+    : [...fromCookies, { userId: caller.userId, session: undefined }]
+
+  const targets =
+    input.userId === undefined
+      ? signedIn
+      : signedIn.filter(({ userId }) => userId === input.userId)
+  if (targets.length === 0) throw new AuthApiError("not_found")
+
+  // Names are forgeable; revoke only proven sessions.
+  const proven = targets.flatMap(({ userId, session }) => [
+    ...(session ? [{ userId, sessionId: session.id }] : []),
+    ...(userId === caller.userId
+      ? [{ userId, sessionId: caller.sessionId }]
+      : [])
+  ])
+  await Promise.all(
+    [
+      ...new Set(
+        proven.map(({ userId, sessionId }) =>
+          scope === "global" ? userId : sessionId
+        )
+      )
+    ].map((id) =>
+      deleteSessions(
+        internals,
+        scope === "global" ? { userId: { eq: id } } : { id: { eq: id } }
+      )
+    )
+  )
+
+  internals.log.info("signedOut", {
+    authSessionId: caller.sessionId,
+    userId: caller.userId,
+    scope,
+    users: [...new Set(targets.map(({ userId }) => userId))]
+  })
+
+  // Each session clears only its own cookie
+  return {
+    data: undefined,
+    headers: cookieHeaders(
+      await clearedRefreshCookies(internals, {
+        headers,
+        ...(input.userId === undefined ? {} : { userIds: [input.userId] })
+      })
+    )
+  }
+}
 
 function cookieHeaders(cookies: string[]) {
   const headers = new Headers()

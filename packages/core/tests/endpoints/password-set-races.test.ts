@@ -3,7 +3,7 @@ import type { MemoryDatabase } from "../../src/lib/memory-database"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
-import { request } from "../helpers/request"
+import { action, errorCodeOf, valuesOf } from "../helpers/request"
 import { required } from "../helpers/required"
 import { holdMicroseconds, insertUser } from "../helpers/rows"
 
@@ -28,57 +28,55 @@ const passwords = () =>
 
 const post = (
   server: TestServer,
-  path: string,
-  body: unknown = {},
-  options: Parameters<typeof request>[2] = {}
-) =>
-  server.auth.handler(request("POST", `/api/auth${path}`, { ...options, body }))
+  name: string,
+  values: object = {},
+  options: Parameters<typeof action>[2] = {}
+) => server.auth.handler(action(name, values, options))
 
 const lastCode = (server: TestServer) =>
   required(server.sentCodes.at(-1), "sent code").code
 
 const errorOf = async (response: Response) =>
-  [
-    response.status,
-    ((await response.json()) as { code?: string }).code
-  ] as const
+  [response.status, await errorCodeOf(response)] as const
 
 const signIn = (server: TestServer, password: string) =>
-  post(server, "/sign-in/password", { email: EMAIL, password })
+  post(server, "sign_in", { email: EMAIL, password })
 
 async function signUp(server: TestServer) {
-  await post(server, "/sign-in/send-code", { email: EMAIL })
-  await post(server, "/sign-in/code", { code: lastCode(server) })
-  const response = await post(server, "/sign-in/set-password", {
+  await post(server, "start_email_code_signin", { email: EMAIL })
+  await post(server, "verify_email_code_signin_email_code", {
+    code: lastCode(server)
+  })
+  const response = await post(server, "set_signup_password", {
     password: PASSWORD
   })
   expect(response.status).toBe(200)
 
-  return ((await response.json()) as { token: string }).token
+  return (await valuesOf<{ token: string }>(response)).token
 }
 
 async function verifiedReset(server: TestServer): Promise<Submit> {
   const started = await post(
     server,
-    "/reset-password/start",
+    "start_password_reset",
     { email: EMAIL },
     { headers: BEARER }
   )
-  const { passwordResetSessionToken } = (await started.json()) as {
+  const { passwordResetSessionToken } = await valuesOf<{
     passwordResetSessionToken: string
-  }
+  }>(started)
   const verified = await post(
     server,
-    "/reset-password/verify",
+    "verify_password_reset_email_code",
     { code: lastCode(server), passwordResetSessionToken },
     { headers: BEARER }
   )
-  expect(verified.status).toBe(204)
+  expect(verified.status).toBe(200)
 
   return (newPassword) =>
     post(
       server,
-      "/reset-password/set-new-password",
+      "set_password_reset_new_password",
       { newPassword, passwordResetSessionToken },
       { headers: BEARER }
     )
@@ -89,12 +87,12 @@ async function verifiedChange(
   token: string
 ): Promise<Submit> {
   const options = { token, headers: BEARER }
-  const started = await post(server, "/user/update-password/start", {}, options)
+  const started = await post(server, "start_password_update", {}, options)
   const { passwordUpdateSessionToken, identityVerificationSessionToken } =
-    (await started.json()) as Record<string, string>
+    await valuesOf<Record<string, string>>(started)
   const verified = await post(
     server,
-    "/user/verify/password",
+    "verify_identity_verification_user_password",
     { password: PASSWORD, identityVerificationSessionToken },
     options
   )
@@ -103,7 +101,7 @@ async function verifiedChange(
   return (newPassword) =>
     post(
       server,
-      "/user/update-password/set-new-password",
+      "set_password_update_new_password",
       { newPassword, passwordUpdateSessionToken },
       options
     )
@@ -217,7 +215,7 @@ describe("two password writes for one account at once", () => {
       reset
     )
 
-    expect(won.status).toBe(204)
+    expect(won.status).toBe(200)
     expect(await errorOf(lost)).toEqual([409, "conflict"])
     expect(server.db.sessions()).toHaveLength(0)
     await expectOnePassword(server)
@@ -229,7 +227,7 @@ describe("two password writes for one account at once", () => {
     const again = await signIn(server, PASSWORD)
     const second = await verifiedChange(
       server,
-      ((await again.json()) as { token: string }).token
+      (await valuesOf<{ token: string }>(again)).token
     )
 
     const [won, lost] = await claimBothThenFinishInTurn(
@@ -238,7 +236,7 @@ describe("two password writes for one account at once", () => {
       second
     )
 
-    expect(won.status).toBe(204)
+    expect(won.status).toBe(200)
     expect(await errorOf(lost)).toEqual([409, "conflict"])
     expect(server.db.sessions()).toHaveLength(2)
     await expectOnePassword(server)
@@ -353,7 +351,7 @@ describe("two password writes for one account at once", () => {
     expect(won.status).toBe(200)
     expect(await errorOf(required(rival, "rival response"))).toEqual([
       401,
-      "invalidCode"
+      "invalid_password_reset_session_token"
     ])
     expect(server.db.sessions()).toMatchObject([{ amr: ["otp"] }])
     await expectOnePassword(server)

@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode, startConnection } from "../helpers/flows"
-import { readSetCookies, request, STATE_COOKIE } from "../helpers/request"
+import {
+  action,
+  errorCodeOf,
+  readSetCookies,
+  STATE_COOKIE
+} from "../helpers/request"
 
 const OAUTH_OPTIONS = {
   baseURL: "https://app.example.com",
@@ -20,15 +25,14 @@ describe("redirect field type", () => {
         const { auth } = await createTestServer(OAUTH_OPTIONS)
 
         const response = await auth.handler(
-          request("POST", "/api/auth/sign-in/provider/github", {
-            body: { [field]: value }
+          action("start_provider_signin", {
+            provider: "github",
+            [field]: value
           })
         )
 
         expect(response.status).toBe(400)
-        expect(((await response.json()) as { code: string }).code).toBe(
-          "invalidField"
-        )
+        expect(await errorCodeOf(response)).toBe("invalid_field")
         expect(readSetCookies(response).get(STATE_COOKIE)).toBeUndefined()
       }
     )
@@ -41,16 +45,15 @@ describe("redirect field type", () => {
         await startConnection(server, token)
 
         const response = await server.auth.handler(
-          request("POST", "/api/auth/identities/connect/github", {
-            token,
-            body: { [field]: value }
-          })
+          action(
+            "start_provider_connection_provider_signin",
+            { provider: "github", [field]: value },
+            { token }
+          )
         )
 
         expect(response.status).toBe(400)
-        expect(((await response.json()) as { code: string }).code).toBe(
-          "invalidField"
-        )
+        expect(await errorCodeOf(response)).toBe("invalid_field")
       }
     )
   }

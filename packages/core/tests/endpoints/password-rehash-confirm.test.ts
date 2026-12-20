@@ -3,7 +3,7 @@ import { hashUserPassword } from "../../src/password/password"
 import { createTestInternals } from "../helpers/create-test-internals"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
-import { request } from "../helpers/request"
+import { action } from "../helpers/request"
 import { required } from "../helpers/required"
 
 afterEach(() => {
@@ -13,19 +13,19 @@ afterEach(() => {
 const EMAIL = "ada@example.com"
 const PASSWORD = "correct horse battery"
 
-const post = (server: TestServer, path: string, body: unknown = {}) =>
-  server.auth.handler(request("POST", `/api/auth${path}`, { body }))
+const post = (server: TestServer, name: string, values: object = {}) =>
+  server.auth.handler(action(name, values))
 
 it("signs in when another sign-in rehashed the password meanwhile, without a second attempt", async () => {
   const server = await createTestServer({
     password: { verifyPasswordStrength: () => true },
     rateLimit: { passwords: { capacity: 1, refill: "1h" } }
   })
-  await post(server, "/sign-in/send-code", { email: EMAIL })
-  await post(server, "/sign-in/code", {
+  await post(server, "start_email_code_signin", { email: EMAIL })
+  await post(server, "verify_email_code_signin_email_code", {
     code: required(server.sentCodes.at(-1), "sent code").code
   })
-  await post(server, "/sign-in/set-password", { password: PASSWORD })
+  await post(server, "set_signup_password", { password: PASSWORD })
   const { internals } = await createTestInternals({ database: server.db })
   const rehashed = await hashUserPassword(internals, PASSWORD)
   const userId = required(server.db.users()[0], "user").id
@@ -40,7 +40,7 @@ it("signs in when another sign-in rehashed the password meanwhile, without a sec
     return insert(query)
   })
 
-  const response = await post(server, "/sign-in/password", {
+  const response = await post(server, "sign_in", {
     email: EMAIL,
     password: PASSWORD
   })

@@ -3,7 +3,7 @@ import type { AdditionalFieldsSchema } from "../../src/core/auth-database"
 import { AuthConfigError } from "../../src/http/auth-config-error"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode } from "../helpers/flows"
-import { request } from "../helpers/request"
+import { action } from "../helpers/request"
 
 it.each(["requestURL", "headers", "token"])(
   "refuses %s as an additional field when the config is built",
@@ -24,10 +24,11 @@ it("refuses requestURL in an HTTP profile update instead of dropping it", async 
   const { token } = await signInWithCode(server)
 
   const response = await server.auth.handler(
-    request("POST", "/api/auth/user", {
-      token,
-      body: { name: "Ada", requestURL: "https://example.com/profile" }
-    })
+    action(
+      "update_user",
+      { name: "Ada", requestURL: "https://example.com/profile" },
+      { token }
+    )
   )
 
   expect(response.status).toBe(400)

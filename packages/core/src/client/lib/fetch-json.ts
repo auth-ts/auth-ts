@@ -1,5 +1,6 @@
 import type { AuthErrorBody } from "../../http/error-response"
 import { joinBasePath } from "../../shared/base-path"
+import { builtInErrorMessages } from "../../shared/error-messages"
 import { SESSION_TRANSPORT_HEADER } from "../../shared/session-transport"
 import type { AuthClientConfig } from "../core/auth-client-config"
 import { AuthError, AuthNetworkError } from "./auth-error"
@@ -7,15 +8,14 @@ import { decodeToken } from "./decode-token"
 
 /** Per-request options. */
 export interface FetchJsonOptions {
-  method: "GET" | "POST" | "DELETE"
-  path: string
-  body?: unknown
+  action: string
+  values?: object
   bearer?: string
   authenticated?: boolean
   headers?: Record<string, string>
 }
 
-/** Sends a request and unwraps the response. */
+/** Sends an action and unwraps its `values`. */
 export type FetchJson = <Result>(options: FetchJsonOptions) => Promise<Result>
 
 function subject(token: string | undefined) {
@@ -24,7 +24,7 @@ function subject(token: string | undefined) {
 
 function userMismatch() {
   return new AuthError(
-    "userMismatch",
+    "user_mismatch",
     403,
     "The account changed during the request."
   )
@@ -46,19 +46,22 @@ export function createFetchJson(
       .json()
       .catch(() => null)) as AuthErrorBody | null
 
+    const errorCode = parsed?.errorCode ?? "unexpected_error"
     return {
-      code: parsed?.code ?? "internalError",
+      errorCode,
       message:
-        parsed?.message ?? `Request failed with status ${response.status}.`,
+        builtInErrorMessages[errorCode]?.replaceAll(
+          "{retryAfter}",
+          String(parsed?.retryAfter)
+        ) ?? `Request failed with status ${response.status}.`,
       retryAfter: parsed?.retryAfter,
       requestId: parsed?.requestId
     }
   }
 
   return async <Result>({
-    method,
-    path,
-    body,
+    action,
+    values = {},
     authenticated,
     bearer: providedBearer,
     headers: extraHeaders
@@ -67,25 +70,25 @@ export function createFetchJson(
     const send = async (bearer: string | undefined) => {
       if (authenticated && generation !== getGeneration())
         throw new AuthError(
-          "unauthenticated",
+          "invalid_auth_session_token",
           401,
           "The account changed during the request."
         )
       const headers = new Headers(extraHeaders)
       const locale = getLocale()
       if (locale) headers.set("accept-language", locale)
-      if (method !== "GET") headers.set("content-type", "application/json")
+      headers.set("content-type", "application/json")
       if (bearer) headers.set("authorization", `Bearer ${bearer}`)
       if (config.sessionStorage) headers.set(SESSION_TRANSPORT_HEADER, "bearer")
 
       try {
         return await fetch(
-          `${config.baseURL}${joinBasePath(config.basePath, path)}`,
+          `${config.baseURL}${joinBasePath(config.basePath, "/action")}`,
           {
-            method,
+            method: "POST",
             headers,
             credentials: config.sessionStorage ? "omit" : "include",
-            ...(body === undefined ? {} : { body: JSON.stringify(body) })
+            body: JSON.stringify({ action, values })
           }
         )
       } catch (cause) {
@@ -96,7 +99,7 @@ export function createFetchJson(
     const holder = authenticated && subject(getHeldToken())
     const sent =
       providedBearer ??
-      (path === "/token"
+      (action === "get_access_token"
         ? undefined
         : authenticated
           ? await ensureToken()
@@ -109,11 +112,11 @@ export function createFetchJson(
     if (
       authenticated &&
       providedBearer === undefined &&
-      failure?.code === "unauthenticated"
+      failure?.errorCode === "invalid_auth_session_token"
     ) {
       if (generation !== getGeneration())
         throw new AuthError(
-          "unauthenticated",
+          "invalid_auth_session_token",
           401,
           "The account changed during the request."
         )
@@ -126,7 +129,7 @@ export function createFetchJson(
 
     if (failure) {
       throw new AuthError(
-        failure.code,
+        failure.errorCode,
         response.status,
         failure.message,
         failure.retryAfter,
@@ -134,16 +137,11 @@ export function createFetchJson(
       )
     }
 
-    if (response.status === 204) return undefined as Result
-
-    const text = await response.text()
-    if (!text) return undefined as Result
-
     try {
-      return JSON.parse(text) as Result
+      return ((await response.json()) as { values: Result }).values
     } catch {
       throw new AuthError(
-        "internalError",
+        "unexpected_error",
         response.status,
         "The server answered with a malformed body."
       )

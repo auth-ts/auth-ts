@@ -11,7 +11,7 @@ export interface RefreshToken {
   refresh: () => Promise<TokenResult | null>
   /** A usable token, or `null` when nobody is signed in. */
   getToken: (options?: GetTokenOptions) => Promise<string | null>
-  /** A usable token, or the server's own `unauthenticated` error. */
+  /** A usable token, or the server's own `invalid_auth_session_token` error. */
   requireToken: () => Promise<string>
 }
 
@@ -44,9 +44,8 @@ export function createGetToken(internals: AuthClientInternals): RefreshToken {
         }
         try {
           const wire = await internals.fetchJson<TokenResult | null>({
-            method: "POST",
-            path: "/token",
-            body: {},
+            action: "get_access_token",
+            values: {},
             ...(credential ? { bearer: credential } : {})
           })
           const result = wire && { ...wire, user: reviveUser(wire.user) }
@@ -97,7 +96,7 @@ export function createGetToken(internals: AuthClientInternals): RefreshToken {
         } catch (error) {
           if (
             error instanceof AuthError &&
-            error.code === "unauthenticated" &&
+            error.errorCode === "invalid_auth_session_token" &&
             internals.tokenStore.version() === started
           ) {
             const current = await internals.sessionStore?.read()
@@ -149,7 +148,7 @@ export function createGetToken(internals: AuthClientInternals): RefreshToken {
         const current = internals.tokenStore.get()
         if (
           error instanceof AuthError &&
-          error.code === "unauthenticated" &&
+          error.errorCode === "invalid_auth_session_token" &&
           current &&
           !internals.tokenStore.mustRefresh()
         )
@@ -168,11 +167,15 @@ export function createGetToken(internals: AuthClientInternals): RefreshToken {
       )
         result = await refresh()
       if (!result) {
-        throw new AuthError("unauthenticated", 401, "You are not signed in.")
+        throw new AuthError(
+          "invalid_auth_session_token",
+          401,
+          "You are not signed in."
+        )
       }
       if (accepted.get(result) !== internals.tokenStore.version())
         throw new AuthError(
-          "unauthenticated",
+          "invalid_auth_session_token",
           401,
           "The account changed during the request."
         )
@@ -200,7 +203,10 @@ export function createGetToken(internals: AuthClientInternals): RefreshToken {
     try {
       return await read()
     } catch (error) {
-      if (error instanceof AuthError && error.code === "unauthenticated") {
+      if (
+        error instanceof AuthError &&
+        error.errorCode === "invalid_auth_session_token"
+      ) {
         return null
       }
 

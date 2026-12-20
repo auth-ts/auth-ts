@@ -2,7 +2,7 @@ import type { AuthPasskey, AuthUser } from "../../core/auth-database"
 import type { AuthInternals } from "../../core/auth-internals"
 import { AuthApiError } from "../../http/auth-api-error"
 import { defineEndpoint } from "../../http/define-endpoint"
-import { readBody } from "../../http/read-body"
+import { readValues } from "../../http/read-body"
 import { resolveLocale } from "../../http/resolve-locale"
 import { defer } from "../../lib/defer"
 import { insertRow } from "../../lib/insert-row"
@@ -33,7 +33,7 @@ export interface PasskeyRegistrationInput extends CallerInput {
   passkeyRegistrationSessionToken?: string
 }
 
-/** Body of `POST /user/passkeys/register/set-passkey-webauthn-credential`. */
+/** Body of `set_passkey_registration_passkey_webauthn_credential`. */
 export interface SetPasskeyWebauthnCredentialInput
   extends PasskeyRegistrationInput,
     WebauthnRequestInput {
@@ -47,18 +47,18 @@ export interface PasskeyNameSuggestion {
   passkeyNameSuggestion: string | null
 }
 
-/** Body of `POST /user/passkeys/register/set-passkey-name`. */
+/** Body of `set_passkey_registration_passkey_name`. */
 export interface SetPasskeyNameInput extends PasskeyRegistrationInput {
   passkeyName: string
 }
 
-/** Body of `POST /user/passkeys/delete/start`. */
+/** Body of `start_passkey_deletion`. */
 export interface StartPasskeyDeletionInput extends CallerInput {
-  /** The passkey's id, from /user/passkeys. */
+  /** The passkey's id, from `get_passkeys`. */
   passkeyId: string
 }
 
-/** Body of `POST /user/passkeys/delete/cancel`. */
+/** Body of `cancel_passkey_deletion`. */
 export interface PasskeyDeletionInput extends CallerInput {
   passkeyDeletionSessionToken?: string
 }
@@ -104,9 +104,9 @@ const deletionToken = {
   properties: { passkeyDeletionSessionToken: FLOW_TOKEN_SCHEMA }
 } as const
 
-const invalidToken = (noun: string) =>
+const invalidToken = (flow: "registration" | "deletion") =>
   ({
-    description: `\`invalidCode\`: no live ${noun}; \`unauthenticated\` when not signed in.`,
+    description: `\`invalid_passkey_${flow}_session_token\`: no live ${flow}; \`invalid_auth_session_token\` when not signed in.`,
     schema: "AuthError"
   }) as const
 
@@ -127,7 +127,7 @@ async function requirePasskeyCapacity(
 ) {
   const passkeys = await selectPasskeys(internals, userId)
   if (passkeys.length >= MAX_PASSKEY_COUNT) {
-    throw new AuthApiError("passkeyLimitReached")
+    throw new AuthApiError("passkey_limit_reached")
   }
 }
 
@@ -138,7 +138,7 @@ async function requireUnusedCredentialId(
   const used = await selectOne(internals, "passkeys", {
     webauthnCredentialId: { eq: webauthnCredentialId }
   })
-  if (used) throw new AuthApiError("webauthnCredentialIdAlreadyUsed")
+  if (used) throw new AuthApiError("webauthn_credential_id_already_used")
 }
 
 function notifyPasskeyChanged(
@@ -174,7 +174,7 @@ function notifyPasskeyChanged(
   )
 }
 
-/** OpenAPI metadata for `GET /user/passkeys`. */
+/** OpenAPI metadata for `get_passkeys`. */
 export const listPasskeysDocs: EndpointDocs<never> = {
   description:
     "Oldest first. The credential ids are what `excludeCredentials` takes when registering and `allowCredentials` when verifying identity.",
@@ -191,9 +191,7 @@ export const listPasskeysDocs: EndpointDocs<never> = {
 
 /** List the user's passkeys. */
 export const listPasskeys = defineEndpoint({
-  method: "GET",
-  path: "/user/passkeys",
-  head: true,
+  action: "get_passkeys",
   parse: ({ request }): CallerInput => ({ headers: request.headers }),
   run: async (internals, input: CallerInput) => {
     const { caller } = await authenticateUser(internals, input)
@@ -203,10 +201,55 @@ export const listPasskeys = defineEndpoint({
   }
 })
 
-/** OpenAPI metadata for `POST /user/passkeys/register/start`. */
+/** The user's passkey credential ids. */
+export interface WebauthnCredentialIdsResult {
+  /** Base64url, oldest first. */
+  webauthnCredentialIds: string[]
+}
+
+/** OpenAPI metadata for `get_webauthn_credential_ids`. */
+export const getWebauthnCredentialIdsDocs: EndpointDocs<never> = {
+  description:
+    "What `excludeCredentials` takes when registering a passkey, so one authenticator is not registered twice.",
+  tag: "User",
+  auth: "bearer",
+  responses: {
+    200: {
+      description: "The credential ids.",
+      schema: {
+        type: "object",
+        properties: {
+          webauthnCredentialIds: { type: "array", items: { type: "string" } }
+        },
+        required: ["webauthnCredentialIds"]
+      }
+    },
+    401: "Unauthenticated"
+  }
+}
+
+/** Get the passkey credential ids. */
+export const getWebauthnCredentialIds = defineEndpoint({
+  action: "get_webauthn_credential_ids",
+  parse: ({ request }): CallerInput => ({ headers: request.headers }),
+  run: async (internals, input: CallerInput) => {
+    const { caller } = await authenticateUser(internals, input)
+    const passkeys = await selectPasskeys(internals, caller.userId)
+
+    return {
+      data: {
+        webauthnCredentialIds: passkeys.map(
+          (passkey) => passkey.webauthnCredentialId
+        )
+      } satisfies WebauthnCredentialIdsResult
+    }
+  }
+})
+
+/** OpenAPI metadata for `start_passkey_registration`. */
 export const startPasskeyRegistrationDocs: EndpointDocs<CallerInput> = {
   description:
-    "Starts a registration and its identity check. Continue with /user/verify or /user/verify/passkey, then set the credential and the name. A user holds at most 10 passkeys.",
+    "Starts a registration and its identity check. Continue with `verify_identity_verification_email_code` or `verify_identity_verification_passkey_webauthn_signature`, then set the credential and the name. A user holds at most 10 passkeys.",
   tag: "User",
   auth: "bearer",
   responses: {
@@ -227,7 +270,7 @@ export const startPasskeyRegistrationDocs: EndpointDocs<CallerInput> = {
     401: "Unauthenticated",
     409: {
       description:
-        "`passkeyLimitReached` at 10 passkeys; `guestCannotReceiveCode` for a guest.",
+        "`passkey_limit_reached` at 10 passkeys; `guest_cannot_receive_code` for a guest.",
       schema: "AuthError"
     }
   }
@@ -235,8 +278,7 @@ export const startPasskeyRegistrationDocs: EndpointDocs<CallerInput> = {
 
 /** Start registering a passkey. */
 export const startPasskeyRegistration = defineEndpoint({
-  method: "POST",
-  path: "/user/passkeys/register/start",
+  action: "start_passkey_registration",
   parse: ({ request }): CallerInput => ({ headers: request.headers }),
   run: (internals, input: CallerInput) =>
     startAction(internals, input, "passkey_registration", async (userId) => {
@@ -245,16 +287,16 @@ export const startPasskeyRegistration = defineEndpoint({
     })
 })
 
-/** OpenAPI metadata for `POST /user/passkeys/register/cancel`. */
+/** OpenAPI metadata for `cancel_passkey_registration`. */
 export const cancelPasskeyRegistrationDocs: EndpointDocs<PasskeyRegistrationInput> =
   {
     description:
-      "For a registration whose identity is verified. Before that, cancel with /user/verify/cancel.",
+      "For a registration whose identity is verified. Before that, cancel with `cancel_identity_verification`.",
     tag: "User",
     auth: "bearer",
     body: { type: "object", properties: registrationToken },
     responses: {
-      204: { description: "Cancelled." },
+      200: { description: "Cancelled." },
       401: "Unauthenticated",
       403: "VerificationRequired",
       409: LOST_CLAIM
@@ -263,10 +305,9 @@ export const cancelPasskeyRegistrationDocs: EndpointDocs<PasskeyRegistrationInpu
 
 /** Cancel registering a passkey. */
 export const cancelPasskeyRegistration = defineEndpoint({
-  method: "POST",
-  path: "/user/passkeys/register/cancel",
-  parse: async ({ request }): Promise<PasskeyRegistrationInput> => {
-    const body = await readBody<PasskeyRegistrationInput>(request, [
+  action: "cancel_passkey_registration",
+  parse: ({ request, values }): PasskeyRegistrationInput => {
+    const body = readValues<PasskeyRegistrationInput>(values, [
       "passkeyRegistrationSessionToken"
     ])
 
@@ -276,7 +317,7 @@ export const cancelPasskeyRegistration = defineEndpoint({
     cancelAction(internals, input, "passkey_registration")
 })
 
-/** OpenAPI metadata for `POST /user/passkeys/register/set-passkey-webauthn-credential`. */
+/** OpenAPI metadata for `set_passkey_registration_passkey_webauthn_credential`. */
 export const setPasskeyWebauthnCredentialDocs: EndpointDocs<SetPasskeyWebauthnCredentialInput> =
   {
     description:
@@ -312,14 +353,14 @@ export const setPasskeyWebauthnCredentialDocs: EndpointDocs<SetPasskeyWebauthnCr
       },
       400: {
         description:
-          "`invalidWebauthnAuthenticatorData` when it is malformed, carries no credential, is for another RP ID, or the user was not present and verified; `invalidOrUnsupportedPublicKey` unless the key is Ed25519, ES256 or 2048-bit RS256; `invalidField` when it is not base64url.",
+          "`invalid_webauthn_authenticator_data` when it is malformed, carries no credential, is for another RP ID, or the user was not present and verified; `invalid_or_unsupported_public_key` unless the key is Ed25519, ES256 or 2048-bit RS256; `invalid_field` when it is not base64url.",
         schema: "AuthError"
       },
       401: invalidToken("registration"),
       403: "VerificationRequired",
       409: {
         description:
-          "`webauthnCredentialAlreadySet` when this registration holds a credential; `webauthnCredentialIdAlreadyUsed` when a passkey has that credential id; `conflict` when another request set one first.",
+          "`webauthn_credential_already_set` when this registration holds a credential; `webauthn_credential_id_already_used` when a passkey has that credential id; `conflict` when another request set one first.",
         schema: "AuthError"
       }
     }
@@ -327,10 +368,9 @@ export const setPasskeyWebauthnCredentialDocs: EndpointDocs<SetPasskeyWebauthnCr
 
 /** Set the passkey's credential. */
 export const setPasskeyWebauthnCredential = defineEndpoint({
-  method: "POST",
-  path: "/user/passkeys/register/set-passkey-webauthn-credential",
-  parse: async ({ request }): Promise<SetPasskeyWebauthnCredentialInput> => {
-    const body = await readBody<SetPasskeyWebauthnCredentialInput>(request, [
+  action: "set_passkey_registration_passkey_webauthn_credential",
+  parse: ({ request, values }): SetPasskeyWebauthnCredentialInput => {
+    const body = readValues<SetPasskeyWebauthnCredentialInput>(values, [
       "webauthnAuthenticatorData",
       "passkeyRegistrationSessionToken"
     ])
@@ -344,7 +384,7 @@ export const setPasskeyWebauthnCredential = defineEndpoint({
       "passkey_registration"
     )
     if (flow.passkeyWebauthnCredentialId) {
-      throw new AuthApiError("webauthnCredentialAlreadySet")
+      throw new AuthApiError("webauthn_credential_already_set")
     }
     const credential = await parsePasskeyRegistration(internals, input)
     await requireUnusedCredentialId(
@@ -374,7 +414,7 @@ export const setPasskeyWebauthnCredential = defineEndpoint({
   }
 })
 
-/** OpenAPI metadata for `POST /user/passkeys/register/set-passkey-name`. */
+/** OpenAPI metadata for `set_passkey_registration_passkey_name`. */
 export const setPasskeyNameDocs: EndpointDocs<SetPasskeyNameInput> = {
   description:
     "Names the credential and completes the registration: the passkey can sign in from here on.",
@@ -398,14 +438,14 @@ export const setPasskeyNameDocs: EndpointDocs<SetPasskeyNameInput> = {
       schema: passkeySchema
     },
     400: {
-      description: "`invalidPasskeyName`.",
+      description: "`invalid_passkey_name`.",
       schema: "AuthError"
     },
     401: invalidToken("registration"),
     403: "VerificationRequired",
     409: {
       description:
-        "`webauthnCredentialNotSet` before the credential is set; `passkeyLimitReached` at 10 passkeys; `webauthnCredentialIdAlreadyUsed` or `conflict` when the credential was registered meanwhile; `conflict` when another request finished or cancelled the registration at the same moment.",
+        "`webauthn_credential_not_set` before the credential is set; `passkey_limit_reached` at 10 passkeys; `webauthn_credential_id_already_used` or `conflict` when the credential was registered meanwhile; `conflict` when another request finished or cancelled the registration at the same moment.",
       schema: "AuthError"
     }
   }
@@ -413,10 +453,9 @@ export const setPasskeyNameDocs: EndpointDocs<SetPasskeyNameInput> = {
 
 /** Name the passkey. */
 export const setPasskeyName = defineEndpoint({
-  method: "POST",
-  path: "/user/passkeys/register/set-passkey-name",
-  parse: async ({ request }): Promise<SetPasskeyNameInput> => {
-    const body = await readBody<SetPasskeyNameInput>(request, [
+  action: "set_passkey_registration_passkey_name",
+  parse: ({ request, values }): SetPasskeyNameInput => {
+    const body = readValues<SetPasskeyNameInput>(values, [
       "passkeyName",
       "passkeyRegistrationSessionToken"
     ])
@@ -436,14 +475,14 @@ export const setPasskeyName = defineEndpoint({
       passkeyWebauthnAuthenticatorId: webauthnAuthenticatorId
     } = flow
     if (!webauthnCredentialId || !cosePublicKey || !webauthnAuthenticatorId) {
-      throw new AuthApiError("webauthnCredentialNotSet")
+      throw new AuthApiError("webauthn_credential_not_set")
     }
     const name = input.passkeyName
     if (
       typeof name !== "string" ||
       !/^[!#-~]([ !#-~]{0,48}[!#-~])?$/.test(name)
     ) {
-      throw new AuthApiError("invalidPasskeyName")
+      throw new AuthApiError("invalid_passkey_name")
     }
     await requirePasskeyCapacity(internals, caller.userId)
     await requireUnusedCredentialId(internals, webauthnCredentialId)
@@ -472,7 +511,7 @@ export const setPasskeyName = defineEndpoint({
         table: "passkeys",
         where: { id: { eq: passkey.id } }
       })
-      throw new AuthApiError("passkeyLimitReached")
+      throw new AuthApiError("passkey_limit_reached")
     }
     internals.log.info("passkeyRegistrationCompleted", {
       authSessionId: caller.sessionId,
@@ -486,17 +525,17 @@ export const setPasskeyName = defineEndpoint({
   }
 })
 
-/** OpenAPI metadata for `POST /user/passkeys/delete/start`. */
+/** OpenAPI metadata for `start_passkey_deletion`. */
 export const startPasskeyDeletionDocs: EndpointDocs<StartPasskeyDeletionInput> =
   {
     description:
-      "Starts deleting one passkey and its identity check. Continue with /user/verify or /user/verify/passkey, then DELETE /user/passkeys/{id}.",
+      "Starts deleting one passkey and its identity check. Continue with `verify_identity_verification_email_code` or `verify_identity_verification_passkey_webauthn_signature`, then `confirm_passkey_deletion`.",
     tag: "User",
     auth: "bearer",
     body: {
       type: "object",
       properties: {
-        passkeyId: { type: "string", description: "From /user/passkeys." }
+        passkeyId: { type: "string", description: "From `get_passkeys`." }
       },
       required: ["passkeyId"]
     },
@@ -517,7 +556,7 @@ export const startPasskeyDeletionDocs: EndpointDocs<StartPasskeyDeletionInput> =
       },
       401: "Unauthenticated",
       404: {
-        description: "`passkeyNotFound`: the user has no such passkey.",
+        description: "`passkey_not_found`: the user has no such passkey.",
         schema: "AuthError"
       },
       409: "GuestCannotReceiveCode"
@@ -526,12 +565,9 @@ export const startPasskeyDeletionDocs: EndpointDocs<StartPasskeyDeletionInput> =
 
 /** Start deleting a passkey. */
 export const startPasskeyDeletion = defineEndpoint({
-  method: "POST",
-  path: "/user/passkeys/delete/start",
-  parse: async ({ request }): Promise<StartPasskeyDeletionInput> => {
-    const body = await readBody<StartPasskeyDeletionInput>(request, [
-      "passkeyId"
-    ])
+  action: "start_passkey_deletion",
+  parse: ({ request, values }): StartPasskeyDeletionInput => {
+    const body = readValues<StartPasskeyDeletionInput>(values, ["passkeyId"])
 
     return { ...body, headers: request.headers }
   },
@@ -544,21 +580,21 @@ export const startPasskeyDeletion = defineEndpoint({
               userId: { eq: userId }
             })
           : null
-      if (!passkey) throw new AuthApiError("passkeyNotFound")
+      if (!passkey) throw new AuthApiError("passkey_not_found")
 
       return { passkeyId: passkey.id }
     })
 })
 
-/** OpenAPI metadata for `POST /user/passkeys/delete/cancel`. */
+/** OpenAPI metadata for `cancel_passkey_deletion`. */
 export const cancelPasskeyDeletionDocs: EndpointDocs<PasskeyDeletionInput> = {
   description:
-    "For a deletion whose identity is verified. Before that, cancel with /user/verify/cancel.",
+    "For a deletion whose identity is verified. Before that, cancel with `cancel_identity_verification`.",
   tag: "User",
   auth: "bearer",
   body: deletionToken,
   responses: {
-    204: { description: "Cancelled." },
+    200: { description: "Cancelled." },
     401: "Unauthenticated",
     403: "VerificationRequired"
   }
@@ -566,10 +602,9 @@ export const cancelPasskeyDeletionDocs: EndpointDocs<PasskeyDeletionInput> = {
 
 /** Cancel deleting a passkey. */
 export const cancelPasskeyDeletion = defineEndpoint({
-  method: "POST",
-  path: "/user/passkeys/delete/cancel",
-  parse: async ({ request }): Promise<PasskeyDeletionInput> => {
-    const body = await readBody<PasskeyDeletionInput>(request, [
+  action: "cancel_passkey_deletion",
+  parse: ({ request, values }): PasskeyDeletionInput => {
+    const body = readValues<PasskeyDeletionInput>(values, [
       "passkeyDeletionSessionToken"
     ])
 
@@ -579,21 +614,21 @@ export const cancelPasskeyDeletion = defineEndpoint({
     cancelAction(internals, input, "passkey_deletion")
 })
 
-/** OpenAPI metadata for `DELETE /user/passkeys/$id`. */
+/** OpenAPI metadata for `confirm_passkey_deletion`. */
 export const deletePasskeyDocs: EndpointDocs<DeletePasskeyInput, "id"> = {
   description:
-    "Confirms a deletion started with /user/passkeys/delete/start, once its identity is verified. Only 204 means deleted.",
+    "Confirms a deletion started with `start_passkey_deletion`, once its identity is verified. Only 200 means deleted.",
   tag: "User",
   auth: "bearer",
   params: { id: "The passkey the deletion was started for." },
   body: deletionToken,
   responses: {
-    204: { description: "Deleted." },
+    200: { description: "Deleted." },
     401: invalidToken("deletion"),
     403: "VerificationRequired",
     404: {
       description:
-        "`passkeyNotFound`: the deletion was started for another passkey.",
+        "`passkey_not_found`: the deletion was started for another passkey.",
       schema: "AuthError"
     },
     409: {
@@ -606,14 +641,14 @@ export const deletePasskeyDocs: EndpointDocs<DeletePasskeyInput, "id"> = {
 
 /** Delete a passkey. */
 export const deletePasskey = defineEndpoint({
-  method: "DELETE",
-  path: "/user/passkeys/$id",
-  parse: async ({ request, params }): Promise<DeletePasskeyInput> => {
-    const body = await readBody<PasskeyDeletionInput>(request, [
+  action: "confirm_passkey_deletion",
+  parse: ({ request, values }): DeletePasskeyInput => {
+    const body = readValues<Partial<DeletePasskeyInput>>(values, [
+      "id",
       "passkeyDeletionSessionToken"
     ])
 
-    return { ...body, id: params.id ?? "", headers: request.headers }
+    return { ...body, id: String(body.id ?? ""), headers: request.headers }
   },
   run: async (internals, input: DeletePasskeyInput) => {
     const headers = input.headers ?? new Headers()
@@ -623,7 +658,7 @@ export const deletePasskey = defineEndpoint({
       "passkey_deletion"
     )
     if (!flow.passkeyId || flow.passkeyId !== input.id) {
-      throw new AuthApiError("passkeyNotFound")
+      throw new AuthApiError("passkey_not_found")
     }
 
     await claimAction(internals, flow.id)
@@ -650,6 +685,6 @@ export const deletePasskey = defineEndpoint({
       headers
     )
 
-    return { data: undefined, status: 204 }
+    return { data: undefined }
   }
 })

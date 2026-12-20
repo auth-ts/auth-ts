@@ -1,6 +1,6 @@
 import { AuthApiError, notFound } from "../../http/auth-api-error"
 import { defineEndpoint } from "../../http/define-endpoint"
-import { readBody } from "../../http/read-body"
+import { readValues } from "../../http/read-body"
 import { selectOne } from "../../lib/select-one"
 import { getProvider } from "../../oauth/providers/get-provider"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
@@ -18,10 +18,10 @@ export interface DeleteIdentityInput extends CallerInput {
   identityDeletionSessionToken?: string
 }
 
-/** OpenAPI metadata for `DELETE /identities/$id`. */
+/** OpenAPI metadata for `confirm_identity_deletion`. */
 export const deleteIdentityDocs: EndpointDocs<DeleteIdentityInput, "id"> = {
   description:
-    "Confirms a disconnection started with /identities/delete/start, once its identity is verified. One verified disconnection deletes one identity. A password is not an identity here.",
+    "Confirms a disconnection started with `start_identity_deletion`, once its identity is verified. One verified disconnection deletes one identity. A password is not an identity here.",
   tag: "Identities",
   auth: "bearer",
   params: { id: "The identity's id, from your `identities` table." },
@@ -30,17 +30,17 @@ export const deleteIdentityDocs: EndpointDocs<DeleteIdentityInput, "id"> = {
     properties: { identityDeletionSessionToken: FLOW_TOKEN_SCHEMA }
   },
   responses: {
-    204: { description: "Disconnected." },
+    200: { description: "Disconnected." },
     401: {
       description:
-        "`invalidCode`: no live disconnection; `unauthenticated` when not signed in.",
+        "`invalid_identity_deletion_session_token`: no live disconnection; `invalid_auth_session_token` when not signed in.",
       schema: "AuthError"
     },
     403: "VerificationRequired",
     404: "NotFound",
     409: {
       description:
-        "`lastSignInMethod`: nothing else could sign the user in; `conflict` when another request claimed the disconnection first.",
+        "`last_sign_in_method`: nothing else could sign the user in; `conflict` when another request claimed the disconnection first.",
       schema: "AuthError"
     }
   }
@@ -48,15 +48,14 @@ export const deleteIdentityDocs: EndpointDocs<DeleteIdentityInput, "id"> = {
 
 /** Disconnect a provider. */
 export const deleteIdentity = defineEndpoint({
-  method: "DELETE",
-  path: "/identities/$id",
-  parse: async ({ request, params }): Promise<DeleteIdentityInput> => {
-    const body = await readBody<{ identityDeletionSessionToken?: string }>(
-      request,
-      ["identityDeletionSessionToken"]
-    )
+  action: "confirm_identity_deletion",
+  parse: ({ request, values }): DeleteIdentityInput => {
+    const body = readValues<Partial<DeleteIdentityInput>>(values, [
+      "id",
+      "identityDeletionSessionToken"
+    ])
 
-    return { ...body, id: params.id ?? "", headers: request.headers }
+    return { ...body, id: String(body.id ?? ""), headers: request.headers }
   },
   run: async (internals, input: DeleteIdentityInput) => {
     const { caller, user, flow } = await requireVerifiedAction(
@@ -93,7 +92,7 @@ export const deleteIdentity = defineEndpoint({
       !(user.email && config.email) &&
       !(user.phoneNumber && config.sms)
     ) {
-      throw new AuthApiError("lastSignInMethod")
+      throw new AuthApiError("last_sign_in_method")
     }
 
     await claimAction(internals, flow.id)
@@ -110,6 +109,6 @@ export const deleteIdentity = defineEndpoint({
       provider: deleted.provider
     })
 
-    return { data: undefined, status: 204 }
+    return { data: undefined }
   }
 })

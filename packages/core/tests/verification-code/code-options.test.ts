@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { resolveCodeIdentifier } from "../../src/verification-code/resolve-code-identifier"
 import { createTestInternals } from "../helpers/create-test-internals"
 import { createTestServer } from "../helpers/create-test-server"
-import { request } from "../helpers/request"
+import { action } from "../helpers/request"
 import { required } from "../helpers/required"
 
 describe("resolveCodeIdentifier", () => {
@@ -13,7 +13,7 @@ describe("resolveCodeIdentifier", () => {
     ).toEqual({ kind: "email", value: "ada@example.com" })
 
     const invalid = expect.objectContaining({
-      code: "invalidEmail",
+      errorCode: "invalid_email_address",
       status: 400
     })
     for (const email of [
@@ -33,7 +33,7 @@ describe("resolveCodeIdentifier", () => {
 
   it("requires exactly one identifier", async () => {
     const { internals } = await createTestInternals()
-    const invalid = expect.objectContaining({ code: "invalidField" })
+    const invalid = expect.objectContaining({ errorCode: "invalid_field" })
 
     expect(() => resolveCodeIdentifier(internals, {})).toThrow(invalid)
     expect(() =>
@@ -48,7 +48,7 @@ describe("resolveCodeIdentifier", () => {
     const { internals } = await createTestInternals()
     expect(() =>
       resolveCodeIdentifier(internals, { phoneNumber: "+15555550123" })
-    ).toThrow(expect.objectContaining({ code: "channelNotConfigured" }))
+    ).toThrow(expect.objectContaining({ errorCode: "channel_not_configured" }))
   })
 
   it("accepts and normalizes a phone number when sms is configured", async () => {
@@ -64,15 +64,12 @@ describe("resolveCodeIdentifier", () => {
 describe("verificationCode and rateLimit options", () => {
   const send = (auth: { handler: (request: Request) => Promise<Response> }) =>
     auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
   const verify = (
     auth: { handler: (request: Request) => Promise<Response> },
     code: string
-  ) =>
-    auth.handler(request("POST", "/api/auth/sign-in/code", { body: { code } }))
+  ) => auth.handler(action("verify_email_code_signin_email_code", { code }))
 
   it("honours a numeric alphabet and a longer code", async () => {
     const formatted: string[] = []

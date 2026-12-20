@@ -2,11 +2,10 @@ import { describe, expect, it } from "vitest"
 import type { MemoryDatabase } from "../../src/lib/memory-database"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
 import { createTestServer } from "../helpers/create-test-server"
-import { request } from "../helpers/request"
+import { action, errorCodeOf } from "../helpers/request"
 import { selectRows } from "../helpers/rows"
 
-const sendCode = (email: string) =>
-  request("POST", "/api/auth/sign-in/send-code", { body: { email } })
+const sendCode = (email: string) => action("start_email_code_signin", { email })
 
 describe("database rate limiter, failed bucket insert", () => {
   it("answers 500 and logs when the insert fails for a schema reason", async () => {
@@ -26,9 +25,7 @@ describe("database rate limiter, failed bucket insert", () => {
     const response = await auth.handler(sendCode("ada@example.com"))
 
     expect(response.status).toBe(500)
-    expect(((await response.json()) as { code: string }).code).toBe(
-      "internalError"
-    )
+    expect(await errorCodeOf(response)).toBe("unexpected_error")
     expect(logCalls).toContainEqual(
       expect.objectContaining({ level: "error", message: "requestError" })
     )

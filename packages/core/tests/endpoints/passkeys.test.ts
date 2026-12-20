@@ -3,7 +3,13 @@ import type { Passkey } from "../../src/endpoints/user/passkeys"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInAgain, signInWithCode } from "../helpers/flows"
-import { readRefreshCookie, readSetCookies, request } from "../helpers/request"
+import {
+  action,
+  errorCodeOf,
+  readRefreshCookie,
+  readSetCookies,
+  valuesOf
+} from "../helpers/request"
 import { required } from "../helpers/required"
 import { loseClaim } from "../helpers/rows"
 import type { Authenticator } from "../helpers/webauthn"
@@ -17,31 +23,25 @@ import {
 } from "../helpers/webauthn"
 
 const HOUR = 60 * 60 * 1000
-const REGISTER = "/user/passkeys/register"
 
 type Body = Record<string, unknown>
 
 function api(
   server: TestServer,
-  path: string,
+  name: string,
   options: {
     token?: string
     body?: Body
-    method?: string
     bearer?: boolean
   } = {}
 ) {
   return server.auth.handler(
-    request(options.method ?? "POST", `/api/auth${path}`, {
+    action(name, options.body, {
       ...(options.token ? { token: options.token } : {}),
-      ...(options.body ? { body: options.body } : {}),
       ...(options.bearer ? { headers: { "x-auth-transport": "bearer" } } : {})
     })
   )
 }
-
-const codeOf = async (response: Response) =>
-  ((await response.json()) as { code: string }).code
 
 const flows = (server: TestServer) => server.db.rows("verifications")
 const passkeys = (server: TestServer) => server.db.rows("passkeys")
@@ -62,16 +62,20 @@ async function start(
   })
   expect(response.status, `start ${path}`).toBe(200)
 
-  return ((await response.json()) as { passkeyVerificationChallenge: string })
+  return (await valuesOf<{ passkeyVerificationChallenge: string }>(response))
     .passkeyVerificationChallenge
 }
 
 async function verifyWithCode(server: TestServer, token: string) {
-  await api(server, "/user/verify/send-code", { token })
-  const verified = await api(server, "/user/verify", {
-    token,
-    body: { code: required(server.sentCodes.at(-1), "identity code").code }
-  })
+  await api(server, "issue_identity_verification_email_code", { token })
+  const verified = await api(
+    server,
+    "verify_identity_verification_email_code",
+    {
+      token,
+      body: { code: required(server.sentCodes.at(-1), "identity code").code }
+    }
+  )
   expect(verified.status, "verify identity").toBe(200)
 }
 
@@ -82,22 +86,26 @@ async function registerPasskey(
   passkeyName = "Laptop",
   rpId = RP_ID
 ) {
-  await start(server, token, `${REGISTER}/start`)
+  await start(server, token, "start_passkey_registration")
   await verifyWithCode(server, token)
-  const set = await api(server, `${REGISTER}/set-passkey-webauthn-credential`, {
-    token,
-    body: {
-      webauthnAuthenticatorData: await authenticator.registration({ rpId })
+  const set = await api(
+    server,
+    "set_passkey_registration_passkey_webauthn_credential",
+    {
+      token,
+      body: {
+        webauthnAuthenticatorData: await authenticator.registration({ rpId })
+      }
     }
-  })
+  )
   expect(set.status, "set credential").toBe(200)
-  const named = await api(server, `${REGISTER}/set-passkey-name`, {
+  const named = await api(server, "set_passkey_registration_passkey_name", {
     token,
     body: { passkeyName }
   })
   expect(named.status, "set name").toBe(200)
 
-  return (await named.json()) as Passkey
+  return await valuesOf<Passkey>(named)
 }
 
 async function prepareRegistration(
@@ -105,18 +113,18 @@ async function prepareRegistration(
   token: string,
   authenticator: Authenticator
 ) {
-  const started = await api(server, `${REGISTER}/start`, {
+  const started = await api(server, "start_passkey_registration", {
     token,
     bearer: true
   })
-  const tokens = (await started.json()) as Record<string, string>
+  const tokens = await valuesOf<Record<string, string>>(started)
   const { identityVerificationSessionToken } = tokens
-  await api(server, "/user/verify/send-code", {
+  await api(server, "issue_identity_verification_email_code", {
     token,
     bearer: true,
     body: { identityVerificationSessionToken }
   })
-  await api(server, "/user/verify", {
+  await api(server, "verify_identity_verification_email_code", {
     token,
     bearer: true,
     body: {
@@ -128,14 +136,18 @@ async function prepareRegistration(
     tokens.passkeyRegistrationSessionToken,
     "registration token"
   )
-  const set = await api(server, `${REGISTER}/set-passkey-webauthn-credential`, {
-    token,
-    bearer: true,
-    body: {
-      passkeyRegistrationSessionToken: registration,
-      webauthnAuthenticatorData: await authenticator.registration()
+  const set = await api(
+    server,
+    "set_passkey_registration_passkey_webauthn_credential",
+    {
+      token,
+      bearer: true,
+      body: {
+        passkeyRegistrationSessionToken: registration,
+        webauthnAuthenticatorData: await authenticator.registration()
+      }
     }
-  })
+  )
   expect(set.status).toBe(200)
 
   return registration
@@ -147,7 +159,7 @@ const setPasskeyName = (
   registration: string,
   passkeyName: string
 ) =>
-  api(server, `${REGISTER}/set-passkey-name`, {
+  api(server, "set_passkey_registration_passkey_name", {
     token,
     bearer: true,
     body: { passkeyRegistrationSessionToken: registration, passkeyName }
@@ -176,13 +188,13 @@ async function userWithPasskey(email = "ada@example.com") {
 }
 
 async function startSignIn(server: TestServer) {
-  const response = await api(server, "/sign-in/passkey/start")
+  const response = await api(server, "start_passkey_signin")
   expect(response.status).toBe(200)
 
-  return (await response.json()) as {
+  return await valuesOf<{
     passkeySigninAttemptId: string
     webauthnChallenge: string
-  }
+  }>(response)
 }
 
 type AssertionOptions = Parameters<Authenticator["assertion"]>[1]
@@ -194,7 +206,7 @@ async function signInWithPasskey(
 ) {
   const attempt = await startSignIn(server)
 
-  return api(server, "/sign-in/passkey", {
+  return api(server, "verify_passkey_signin_webauthn_signature", {
     body: {
       passkeySigninAttemptId: attempt.passkeySigninAttemptId,
       ...(await authenticator.assertion(attempt.webauthnChallenge, options))
@@ -212,11 +224,11 @@ describe("registering a passkey", () => {
     )
     const authenticator = await createAuthenticator(aaguid)
 
-    await start(server, token, `${REGISTER}/start`)
+    await start(server, token, "start_passkey_registration")
     await verifyWithCode(server, token)
     const set = await api(
       server,
-      `${REGISTER}/set-passkey-webauthn-credential`,
+      "set_passkey_registration_passkey_webauthn_credential",
       {
         token,
         body: { webauthnAuthenticatorData: await authenticator.registration() }
@@ -224,7 +236,7 @@ describe("registering a passkey", () => {
     )
 
     expect(set.status).toBe(200)
-    expect(await set.json()).toEqual({
+    expect(await valuesOf(set)).toEqual({
       passkeyNameSuggestion: "Google Password Manager"
     })
     expect(passkeys(server)).toEqual([])
@@ -237,7 +249,7 @@ describe("registering a passkey", () => {
       passkeyWebauthnAuthenticatorId: authenticator.webauthnAuthenticatorId
     })
 
-    const named = await api(server, `${REGISTER}/set-passkey-name`, {
+    const named = await api(server, "set_passkey_registration_passkey_name", {
       token,
       body: { passkeyName: "Work laptop" }
     })
@@ -254,7 +266,7 @@ describe("registering a passkey", () => {
     })
     expect(stored?.createdAt).toBeInstanceOf(Date)
     expect(stored?.updatedAt).toEqual(stored?.createdAt)
-    expect(await named.json()).toEqual({
+    expect(await valuesOf(named)).toEqual({
       id: stored?.id,
       webauthnCredentialId: authenticator.webauthnCredentialId,
       webauthnAuthenticatorId: authenticator.webauthnAuthenticatorId,
@@ -291,10 +303,10 @@ describe("registering a passkey", () => {
     const grace = await signInWithCode(server, "grace@example.com")
     await registerPasskey(server, grace.token, await createAuthenticator())
 
-    const listed = await api(server, "/user/passkeys", { token, method: "GET" })
+    const listed = await api(server, "get_passkeys", { token })
 
     expect(listed.status).toBe(200)
-    expect(await listed.json()).toEqual([
+    expect(await valuesOf(listed)).toEqual([
       {
         id: passkey.id,
         webauthnCredentialId: authenticator.webauthnCredentialId,
@@ -304,9 +316,21 @@ describe("registering a passkey", () => {
         updatedAt: passkey.updatedAt
       }
     ])
-    expect(
-      (await api(server, "/user/passkeys", { method: "GET" })).status
-    ).toBe(401)
+    expect((await api(server, "get_passkeys")).status).toBe(401)
+  })
+
+  it("lists only the user's own credential ids", async () => {
+    const { server, token, authenticator } = await userWithPasskey()
+    const grace = await signInWithCode(server, "grace@example.com")
+    await registerPasskey(server, grace.token, await createAuthenticator())
+
+    const listed = await api(server, "get_webauthn_credential_ids", { token })
+
+    expect(listed.status).toBe(200)
+    expect(await valuesOf(listed)).toEqual({
+      webauthnCredentialIds: [authenticator.webauthnCredentialId]
+    })
+    expect((await api(server, "get_webauthn_credential_ids")).status).toBe(401)
   })
 
   it("hands the tokens back in the body under bearer transport", async () => {
@@ -314,11 +338,11 @@ describe("registering a passkey", () => {
     const { token } = await signInWithCode(server)
     const authenticator = await createAuthenticator()
 
-    const started = await api(server, `${REGISTER}/start`, {
+    const started = await api(server, "start_passkey_registration", {
       token,
       bearer: true
     })
-    const tokens = (await started.json()) as Record<string, string>
+    const tokens = await valuesOf<Record<string, string>>(started)
     expect(started.headers.getSetCookie()).toEqual([])
     expect(Object.keys(tokens).sort()).toEqual([
       "identityVerificationSessionToken",
@@ -329,12 +353,12 @@ describe("registering a passkey", () => {
       identityVerificationSessionToken,
       passkeyRegistrationSessionToken
     } = tokens
-    await api(server, "/user/verify/send-code", {
+    await api(server, "issue_identity_verification_email_code", {
       token,
       bearer: true,
       body: { identityVerificationSessionToken }
     })
-    await api(server, "/user/verify", {
+    await api(server, "verify_identity_verification_email_code", {
       token,
       bearer: true,
       body: {
@@ -345,7 +369,7 @@ describe("registering a passkey", () => {
 
     const set = await api(
       server,
-      `${REGISTER}/set-passkey-webauthn-credential`,
+      "set_passkey_registration_passkey_webauthn_credential",
       {
         token,
         bearer: true,
@@ -355,7 +379,7 @@ describe("registering a passkey", () => {
         }
       }
     )
-    const named = await api(server, `${REGISTER}/set-passkey-name`, {
+    const named = await api(server, "set_passkey_registration_passkey_name", {
       token,
       bearer: true,
       body: { passkeyRegistrationSessionToken, passkeyName: "Phone" }
@@ -389,12 +413,12 @@ describe("registering a passkey", () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
     const authenticator = await createAuthenticator()
-    await start(server, token, `${REGISTER}/start`)
+    await start(server, token, "start_passkey_registration")
     await verifyWithCode(server, token)
 
     const refused = await api(
       server,
-      `${REGISTER}/set-passkey-webauthn-credential`,
+      "set_passkey_registration_passkey_webauthn_credential",
       {
         token,
         body: {
@@ -404,7 +428,9 @@ describe("registering a passkey", () => {
     )
 
     expect(refused.status).toBe(400)
-    expect(await codeOf(refused)).toBe("invalidWebauthnAuthenticatorData")
+    expect(await errorCodeOf(refused)).toBe(
+      "invalid_webauthn_authenticator_data"
+    )
     expect(flows(server)[0]?.passkeyWebauthnCredentialId).toBeNull()
   })
 
@@ -412,12 +438,12 @@ describe("registering a passkey", () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
     const authenticator = await createAuthenticator()
-    await start(server, token, `${REGISTER}/start`)
+    await start(server, token, "start_passkey_registration")
     await verifyWithCode(server, token)
 
     const set = await api(
       server,
-      `${REGISTER}/set-passkey-webauthn-credential`,
+      "set_passkey_registration_passkey_webauthn_credential",
       {
         token,
         body: {
@@ -429,14 +455,14 @@ describe("registering a passkey", () => {
     )
 
     expect(set.status).toBe(200)
-    expect(await set.json()).toEqual({ passkeyNameSuggestion: null })
+    expect(await valuesOf(set)).toEqual({ passkeyNameSuggestion: null })
   })
 
   it("refuses an unsupported algorithm, and a value that is not base64url", async () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
     const authenticator = await createAuthenticator()
-    await start(server, token, `${REGISTER}/start`)
+    await start(server, token, "start_passkey_registration")
     await verifyWithCode(server, token)
     const es384 = Uint8Array.from([
       0xa5,
@@ -457,7 +483,7 @@ describe("registering a passkey", () => {
       ...new Uint8Array(48)
     ])
     const set = (webauthnAuthenticatorData: unknown) =>
-      api(server, `${REGISTER}/set-passkey-webauthn-credential`, {
+      api(server, "set_passkey_registration_passkey_webauthn_credential", {
         token,
         body: { webauthnAuthenticatorData }
       })
@@ -466,12 +492,14 @@ describe("registering a passkey", () => {
       await authenticator.registration({ publicKey: es384 })
     )
     expect(unsupported.status).toBe(400)
-    expect(await codeOf(unsupported)).toBe("invalidOrUnsupportedPublicKey")
+    expect(await errorCodeOf(unsupported)).toBe(
+      "invalid_or_unsupported_public_key"
+    )
 
     for (const value of ["not base64url!", "", 7, undefined]) {
       const invalid = await set(value)
       expect(invalid.status).toBe(400)
-      expect(await codeOf(invalid)).toBe("invalidField")
+      expect(await errorCodeOf(invalid)).toBe("invalid_field")
     }
     expect(flows(server)[0]?.passkeyWebauthnCredentialId).toBeNull()
   })
@@ -480,20 +508,20 @@ describe("registering a passkey", () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
     const authenticator = await createAuthenticator()
-    await start(server, token, `${REGISTER}/start`)
+    await start(server, token, "start_passkey_registration")
     await verifyWithCode(server, token)
     const set = async () =>
-      api(server, `${REGISTER}/set-passkey-webauthn-credential`, {
+      api(server, "set_passkey_registration_passkey_webauthn_credential", {
         token,
         body: { webauthnAuthenticatorData: await authenticator.registration() }
       })
 
-    const early = await api(server, `${REGISTER}/set-passkey-name`, {
+    const early = await api(server, "set_passkey_registration_passkey_name", {
       token,
       body: { passkeyName: "Laptop" }
     })
     expect(early.status).toBe(409)
-    expect(await codeOf(early)).toBe("webauthnCredentialNotSet")
+    expect(await errorCodeOf(early)).toBe("webauthn_credential_not_set")
 
     const racing = await Promise.all([set(), set(), set()])
     expect(racing.map((response) => response.status).sort()).toEqual([
@@ -501,7 +529,7 @@ describe("registering a passkey", () => {
     ])
     const again = await set()
     expect(again.status).toBe(409)
-    expect(await codeOf(again)).toBe("webauthnCredentialAlreadySet")
+    expect(await errorCodeOf(again)).toBe("webauthn_credential_already_set")
     expect(passkeys(server)).toEqual([])
   })
 
@@ -519,20 +547,20 @@ describe("registering a passkey", () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
     const authenticator = await createAuthenticator()
-    await start(server, token, `${REGISTER}/start`)
+    await start(server, token, "start_passkey_registration")
     await verifyWithCode(server, token)
-    await api(server, `${REGISTER}/set-passkey-webauthn-credential`, {
+    await api(server, "set_passkey_registration_passkey_webauthn_credential", {
       token,
       body: { webauthnAuthenticatorData: await authenticator.registration() }
     })
 
-    const refused = await api(server, `${REGISTER}/set-passkey-name`, {
+    const refused = await api(server, "set_passkey_registration_passkey_name", {
       token,
       body: { passkeyName }
     })
 
     expect(refused.status).toBe(400)
-    expect(await codeOf(refused)).toBe("invalidPasskeyName")
+    expect(await errorCodeOf(refused)).toBe("invalid_passkey_name")
     expect(passkeys(server)).toEqual([])
     expect(flows(server)).toHaveLength(1)
   })
@@ -557,12 +585,12 @@ describe("registering a passkey", () => {
   it("registers a credential for one account only", async () => {
     const { server, authenticator } = await userWithPasskey()
     const grace = await signInWithCode(server, "grace@example.com")
-    await start(server, grace.token, `${REGISTER}/start`)
+    await start(server, grace.token, "start_passkey_registration")
     await verifyWithCode(server, grace.token)
 
     const refused = await api(
       server,
-      `${REGISTER}/set-passkey-webauthn-credential`,
+      "set_passkey_registration_passkey_webauthn_credential",
       {
         token: grace.token,
         body: { webauthnAuthenticatorData: await authenticator.registration() }
@@ -570,7 +598,9 @@ describe("registering a passkey", () => {
     )
 
     expect(refused.status).toBe(409)
-    expect(await codeOf(refused)).toBe("webauthnCredentialIdAlreadyUsed")
+    expect(await errorCodeOf(refused)).toBe(
+      "webauthn_credential_id_already_used"
+    )
     expect(passkeys(server)).toHaveLength(1)
   })
 
@@ -601,16 +631,16 @@ describe("registering a passkey", () => {
     const server = await createTestServer()
     const { token } = await signInWithCode(server)
     const authenticator = await createAuthenticator()
-    await start(server, token, `${REGISTER}/start`)
+    await start(server, token, "start_passkey_registration")
     await verifyWithCode(server, token)
-    await api(server, `${REGISTER}/set-passkey-webauthn-credential`, {
+    await api(server, "set_passkey_registration_passkey_webauthn_credential", {
       token,
       body: { webauthnAuthenticatorData: await authenticator.registration() }
     })
 
     const named = await Promise.all(
       Array.from({ length: 4 }, () =>
-        api(server, `${REGISTER}/set-passkey-name`, {
+        api(server, "set_passkey_registration_passkey_name", {
           token,
           body: { passkeyName: "Laptop" }
         })
@@ -625,10 +655,10 @@ describe("registering a passkey", () => {
   it("stops at 10 passkeys", async () => {
     const server = await createTestServer()
     const { user, token } = await signInWithCode(server)
-    await start(server, token, `${REGISTER}/start`)
+    await start(server, token, "start_passkey_registration")
     await verifyWithCode(server, token)
     const authenticator = await createAuthenticator()
-    await api(server, `${REGISTER}/set-passkey-webauthn-credential`, {
+    await api(server, "set_passkey_registration_passkey_webauthn_credential", {
       token,
       body: { webauthnAuthenticatorData: await authenticator.registration() }
     })
@@ -647,15 +677,15 @@ describe("registering a passkey", () => {
       })
     }
 
-    const named = await api(server, `${REGISTER}/set-passkey-name`, {
+    const named = await api(server, "set_passkey_registration_passkey_name", {
       token,
       body: { passkeyName: "Eleventh" }
     })
-    const started = await api(server, `${REGISTER}/start`, { token })
+    const started = await api(server, "start_passkey_registration", { token })
 
     for (const response of [named, started]) {
       expect(response.status).toBe(409)
-      expect(await codeOf(response)).toBe("passkeyLimitReached")
+      expect(await errorCodeOf(response)).toBe("passkey_limit_reached")
     }
     expect(passkeys(server)).toHaveLength(10)
   })
@@ -712,7 +742,7 @@ describe("registering a passkey", () => {
       named.find((response) => response.status === 409),
       "refused"
     )
-    expect(await codeOf(refused)).toBe("passkeyLimitReached")
+    expect(await errorCodeOf(refused)).toBe("passkey_limit_reached")
     expect(passkeys(server)).toHaveLength(10)
     expect(server.sentPasskeyChanges).toHaveLength(1)
     expect(flows(server)).toEqual([])
@@ -720,15 +750,13 @@ describe("registering a passkey", () => {
 
   it("refuses a guest, who has no way to verify identity", async () => {
     const server = await createTestServer({ guest: true })
-    const guest = await server.auth.handler(
-      request("POST", "/api/auth/sign-in/guest", { body: {} })
-    )
-    const { token } = (await guest.json()) as { token: string }
+    const guest = await server.auth.handler(action("sign_in_as_guest"))
+    const { token } = await valuesOf<{ token: string }>(guest)
 
-    const started = await api(server, `${REGISTER}/start`, { token })
+    const started = await api(server, "start_passkey_registration", { token })
 
     expect(started.status).toBe(409)
-    expect(await codeOf(started)).toBe("guestCannotReceiveCode")
+    expect(await errorCodeOf(started)).toBe("guest_cannot_receive_code")
   })
 })
 
@@ -742,7 +770,7 @@ describe("signing in with a passkey", () => {
     expect(flows(server)).toHaveLength(1)
     expect(flows(server)[0]).toMatchObject({
       id: attempt.passkeySigninAttemptId,
-      verifyingAction: "passkey_signin",
+      verifyingAction: "passkey_signin_attempt",
       challenge: attempt.webauthnChallenge,
       secretHash: null,
       userId: null,
@@ -761,10 +789,10 @@ describe("signing in with a passkey", () => {
     const response = await signInWithPasskey(server, authenticator)
 
     expect(response.status).toBe(200)
-    const body = (await response.json()) as {
+    const body = await valuesOf<{
       user: { id: string }
       token: string
-    }
+    }>(response)
     expect(body.user.id).toBe(user.id)
     expect(readRefreshCookie(response)).toBeDefined()
     const session = required(server.db.sessions().at(-1), "session")
@@ -779,7 +807,7 @@ describe("signing in with a passkey", () => {
     expect(server.sentNotifications).toHaveLength(1)
     expect(server.sentNotifications[0]?.session.amr).toEqual(["pop"])
 
-    const profile = await api(server, "/user", {
+    const profile = await api(server, "update_user", {
       token: body.token,
       body: { name: "Ada" }
     })
@@ -790,17 +818,21 @@ describe("signing in with a passkey", () => {
     const { server, authenticator } = await userWithPasskey()
     const attempt = await startSignIn(server)
 
-    const response = await api(server, "/sign-in/passkey", {
-      bearer: true,
-      body: {
-        passkeySigninAttemptId: attempt.passkeySigninAttemptId,
-        ...(await authenticator.assertion(attempt.webauthnChallenge))
+    const response = await api(
+      server,
+      "verify_passkey_signin_webauthn_signature",
+      {
+        bearer: true,
+        body: {
+          passkeySigninAttemptId: attempt.passkeySigninAttemptId,
+          ...(await authenticator.assertion(attempt.webauthnChallenge))
+        }
       }
-    })
+    )
 
     expect(response.status).toBe(200)
     expect(response.headers.getSetCookie()).toEqual([])
-    expect(await response.json()).toMatchObject({
+    expect(await valuesOf(response)).toMatchObject({
       sessionToken: expect.any(String),
       token: expect.any(String)
     })
@@ -811,104 +843,109 @@ describe("signing in with a passkey", () => {
       "another origin",
       { origin: "https://evil.example.com" },
       400,
-      "invalidWebauthnAuthenticatorData"
+      "invalid_webauthn_authenticator_data"
     ],
     [
       "another RP ID",
       { rpId: "evil.example.com" },
       400,
-      "invalidWebauthnAuthenticatorData"
+      "invalid_webauthn_authenticator_data"
     ],
     [
       "no user verification",
       { flags: AUTHENTICATOR_FLAG.UP },
       400,
-      "invalidWebauthnAuthenticatorData"
+      "invalid_webauthn_authenticator_data"
     ],
     [
       "no user presence",
       { flags: AUTHENTICATOR_FLAG.UV },
       400,
-      "invalidWebauthnAuthenticatorData"
+      "invalid_webauthn_authenticator_data"
     ],
     [
       "an attested credential flag",
       { flags: VERIFIED | AUTHENTICATOR_FLAG.AT },
       400,
-      "invalidWebauthnAuthenticatorData"
+      "invalid_webauthn_authenticator_data"
     ],
     [
       "backed up but not backup eligible",
       { flags: VERIFIED | AUTHENTICATOR_FLAG.BS },
       400,
-      "invalidWebauthnAuthenticatorData"
+      "invalid_webauthn_authenticator_data"
     ],
     [
       "an extension",
       { extensions: credProtect(3) },
       400,
-      "invalidWebauthnAuthenticatorData"
+      "invalid_webauthn_authenticator_data"
     ],
     [
       "trailing bytes",
       { trailing: new Uint8Array(1) },
       400,
-      "invalidWebauthnAuthenticatorData"
+      "invalid_webauthn_authenticator_data"
     ],
     [
       "a registration's client data",
       { type: "webauthn.create" },
       400,
-      "invalidWebauthnAuthenticatorData"
+      "invalid_webauthn_authenticator_data"
     ],
     [
       "a cross-origin frame",
       { crossOrigin: true },
       400,
-      "invalidWebauthnAuthenticatorData"
+      "invalid_webauthn_authenticator_data"
     ],
     [
       "client data that is not JSON",
       { clientData: "{" },
       400,
-      "invalidWebauthnClientDataJSON"
+      "invalid_webauthn_client_data_json"
     ],
     [
       "client data of another type",
       { type: "payment.get" },
       400,
-      "invalidWebauthnClientDataJSON"
+      "invalid_webauthn_client_data_json"
     ],
     [
       "no user verification and client data that is not JSON",
       { flags: AUTHENTICATOR_FLAG.UP, clientData: "{" },
       400,
-      "invalidWebauthnAuthenticatorData"
+      "invalid_webauthn_authenticator_data"
     ],
     [
       "another RP ID and client data that is not JSON",
       { rpId: "evil.example.com", clientData: "{" },
       400,
-      "invalidWebauthnAuthenticatorData"
+      "invalid_webauthn_authenticator_data"
     ],
     [
       "an extension and client data of another type",
       { extensions: credProtect(3), type: "payment.get" },
       400,
-      "invalidWebauthnAuthenticatorData"
+      "invalid_webauthn_authenticator_data"
     ],
     [
       "trailing bytes and client data that is not JSON",
       { trailing: new Uint8Array(1), clientData: "{" },
       400,
-      "invalidWebauthnAuthenticatorData"
+      "invalid_webauthn_authenticator_data"
     ],
-    ["a tampered signature", { tamper: true }, 401, "invalidWebauthnSignature"],
+    [
+      "a tampered signature",
+      { tamper: true },
+      401,
+      "invalid_webauthn_signature"
+    ],
     [
       "a signature that is not ASN.1",
       { rawSignature: true },
       401,
-      "invalidWebauthnSignature"
+      "invalid_webauthn_signature"
     ]
   ])("refuses an assertion with %s", async (_, options, status, code) => {
     const { server, authenticator } = await userWithPasskey()
@@ -916,7 +953,7 @@ describe("signing in with a passkey", () => {
     const response = await signInWithPasskey(server, authenticator, options)
 
     expect(response.status).toBe(status)
-    expect(await codeOf(response)).toBe(code)
+    expect(await errorCodeOf(response)).toBe(code)
     expect(server.db.sessions()).toHaveLength(1)
     expect(flows(server)).toHaveLength(1)
   })
@@ -947,15 +984,21 @@ describe("signing in with a passkey", () => {
     const attempt = await startSignIn(server)
     const other = await startSignIn(server)
 
-    const response = await api(server, "/sign-in/passkey", {
-      body: {
-        passkeySigninAttemptId: attempt.passkeySigninAttemptId,
-        ...(await authenticator.assertion(other.webauthnChallenge))
+    const response = await api(
+      server,
+      "verify_passkey_signin_webauthn_signature",
+      {
+        body: {
+          passkeySigninAttemptId: attempt.passkeySigninAttemptId,
+          ...(await authenticator.assertion(other.webauthnChallenge))
+        }
       }
-    })
+    )
 
     expect(response.status).toBe(400)
-    expect(await codeOf(response)).toBe("invalidWebauthnAuthenticatorData")
+    expect(await errorCodeOf(response)).toBe(
+      "invalid_webauthn_authenticator_data"
+    )
     expect(server.db.sessions()).toHaveLength(1)
   })
 
@@ -967,12 +1010,20 @@ describe("signing in with a passkey", () => {
       ...(await authenticator.assertion(attempt.webauthnChallenge))
     }
 
-    const first = await api(server, "/sign-in/passkey", { body })
-    const replay = await api(server, "/sign-in/passkey", { body })
+    const first = await api(
+      server,
+      "verify_passkey_signin_webauthn_signature",
+      { body }
+    )
+    const replay = await api(
+      server,
+      "verify_passkey_signin_webauthn_signature",
+      { body }
+    )
 
     expect(first.status).toBe(200)
     expect(replay.status).toBe(404)
-    expect(await codeOf(replay)).toBe("passkeySigninAttemptNotFound")
+    expect(await errorCodeOf(replay)).toBe("passkey_signin_attempt_not_found")
     expect(server.db.sessions()).toHaveLength(2)
   })
 
@@ -985,7 +1036,9 @@ describe("signing in with a passkey", () => {
     }
 
     const responses = await Promise.all(
-      Array.from({ length: 6 }, () => api(server, "/sign-in/passkey", { body }))
+      Array.from({ length: 6 }, () =>
+        api(server, "verify_passkey_signin_webauthn_signature", { body })
+      )
     )
 
     const statuses = responses.map((response) => response.status)
@@ -1006,7 +1059,7 @@ describe("signing in with a passkey", () => {
     )
 
     expect(response.status).toBe(404)
-    expect(await codeOf(response)).toBe("passkeyNotFound")
+    expect(await errorCodeOf(response)).toBe("passkey_not_found")
     expect(server.db.sessions()).toHaveLength(1)
   })
 
@@ -1017,16 +1070,20 @@ describe("signing in with a passkey", () => {
     await registerPasskey(server, grace.token, hers)
     const attempt = await startSignIn(server)
 
-    const response = await api(server, "/sign-in/passkey", {
-      body: {
-        passkeySigninAttemptId: attempt.passkeySigninAttemptId,
-        ...(await hers.assertion(attempt.webauthnChallenge)),
-        webauthnCredentialId: authenticator.webauthnCredentialId
+    const response = await api(
+      server,
+      "verify_passkey_signin_webauthn_signature",
+      {
+        body: {
+          passkeySigninAttemptId: attempt.passkeySigninAttemptId,
+          ...(await hers.assertion(attempt.webauthnChallenge)),
+          webauthnCredentialId: authenticator.webauthnCredentialId
+        }
       }
-    })
+    )
 
     expect(response.status).toBe(401)
-    expect(await codeOf(response)).toBe("invalidWebauthnSignature")
+    expect(await errorCodeOf(response)).toBe("invalid_webauthn_signature")
     expect(server.db.sessions()).toHaveLength(2)
   })
 
@@ -1045,16 +1102,23 @@ describe("signing in with a passkey", () => {
       })
 
     await age(HOUR)
-    const expired = await api(server, "/sign-in/passkey", { body })
+    const expired = await api(
+      server,
+      "verify_passkey_signin_webauthn_signature",
+      { body }
+    )
     expect(expired.status).toBe(404)
-    expect(await codeOf(expired)).toBe("passkeySigninAttemptNotFound")
-    const cancelled = await api(server, "/sign-in/passkey/cancel", {
+    expect(await errorCodeOf(expired)).toBe("passkey_signin_attempt_not_found")
+    const cancelled = await api(server, "cancel_passkey_signin", {
       body: { passkeySigninAttemptId: attempt.passkeySigninAttemptId }
     })
     expect(cancelled.status).toBe(404)
 
     await age(HOUR - 60_000)
-    expect((await api(server, "/sign-in/passkey", { body })).status).toBe(200)
+    expect(
+      (await api(server, "verify_passkey_signin_webauthn_signature", { body }))
+        .status
+    ).toBe(200)
   })
 
   it("sweeps expired attempts when the next one starts", async () => {
@@ -1078,42 +1142,46 @@ describe("signing in with a passkey", () => {
     const attempt = await startSignIn(server)
     const { passkeySigninAttemptId } = attempt
 
-    const cancelled = await api(server, "/sign-in/passkey/cancel", {
+    const cancelled = await api(server, "cancel_passkey_signin", {
       body: { passkeySigninAttemptId }
     })
-    const again = await api(server, "/sign-in/passkey/cancel", {
+    const again = await api(server, "cancel_passkey_signin", {
       body: { passkeySigninAttemptId }
     })
-    const late = await api(server, "/sign-in/passkey", {
+    const late = await api(server, "verify_passkey_signin_webauthn_signature", {
       body: {
         passkeySigninAttemptId,
         ...(await authenticator.assertion(attempt.webauthnChallenge))
       }
     })
 
-    expect(cancelled.status).toBe(204)
+    expect(cancelled.status).toBe(200)
     expect(again.status).toBe(404)
     expect(late.status).toBe(404)
-    expect(await codeOf(late)).toBe("passkeySigninAttemptNotFound")
+    expect(await errorCodeOf(late)).toBe("passkey_signin_attempt_not_found")
     expect(flows(server)).toEqual([])
     expect(server.db.sessions()).toHaveLength(1)
   })
 
   it("does not take another flow's id for an attempt", async () => {
     const { server, token, authenticator } = await userWithPasskey()
-    const challenge = await start(server, token, "/user/delete/start")
+    const challenge = await start(server, token, "start_account_deletion")
     const identityRow = required(
       flows(server).find((flow) => flow.verifyingActionId),
       "identity row"
     )
 
-    const response = await api(server, "/sign-in/passkey", {
-      body: {
-        passkeySigninAttemptId: identityRow.id,
-        ...(await authenticator.assertion(challenge))
+    const response = await api(
+      server,
+      "verify_passkey_signin_webauthn_signature",
+      {
+        body: {
+          passkeySigninAttemptId: identityRow.id,
+          ...(await authenticator.assertion(challenge))
+        }
       }
-    })
-    const cancelled = await api(server, "/sign-in/passkey/cancel", {
+    )
+    const cancelled = await api(server, "cancel_passkey_signin", {
       body: { passkeySigninAttemptId: identityRow.id }
     })
 
@@ -1134,15 +1202,23 @@ describe("signing in with a passkey", () => {
       "webauthnClientDataJSON",
       "webauthnSignature"
     ]) {
-      const response = await api(server, "/sign-in/passkey", {
-        body: { passkeySigninAttemptId, ...assertion, [field]: "***" }
-      })
+      const response = await api(
+        server,
+        "verify_passkey_signin_webauthn_signature",
+        {
+          body: { passkeySigninAttemptId, ...assertion, [field]: "***" }
+        }
+      )
       expect(response.status, field).toBe(400)
-      expect(await codeOf(response), field).toBe("invalidField")
+      expect(await errorCodeOf(response), field).toBe("invalid_field")
     }
-    const extra = await api(server, "/sign-in/passkey", {
-      body: { passkeySigninAttemptId, ...assertion, userId: "someone" }
-    })
+    const extra = await api(
+      server,
+      "verify_passkey_signin_webauthn_signature",
+      {
+        body: { passkeySigninAttemptId, ...assertion, userId: "someone" }
+      }
+    )
     expect(extra.status).toBe(400)
     expect(server.db.sessions()).toHaveLength(1)
   })
@@ -1157,13 +1233,14 @@ describe("signing in with a passkey", () => {
 
     const attempt = await startSignIn(server)
     const response = await server.auth.handler(
-      request("POST", "/api/auth/sign-in/passkey", {
-        origin: "http://internal.example.net",
-        body: {
+      action(
+        "verify_passkey_signin_webauthn_signature",
+        {
           passkeySigninAttemptId: attempt.passkeySigninAttemptId,
           ...(await authenticator.assertion(attempt.webauthnChallenge))
-        }
-      })
+        },
+        { origin: "http://internal.example.net" }
+      )
     )
 
     expect(response.status).toBe(200)
@@ -1174,32 +1251,31 @@ describe("signing in with a passkey", () => {
     const fresh = await import("../helpers/create-test-server")
     const server = await fresh.createTestServer()
     const origin = "http://localhost:3000"
-    const local = (path: string, token?: string, body?: Body) =>
+    const local = (name: string, token?: string, values?: Body) =>
       server.auth.handler(
-        request("POST", `/api/auth${path}`, {
+        action(name, values, {
           origin,
           ...(token ? { token } : {}),
-          ...(body ? { body } : {}),
           headers: { "x-auth-transport": "bearer" }
         })
       )
     const { token } = await signInWithCode(server)
     const authenticator = await createAuthenticator()
-    const started = await local(`${REGISTER}/start`, token)
-    const tokens = (await started.json()) as Record<string, string>
+    const started = await local("start_passkey_registration", token)
+    const tokens = await valuesOf<Record<string, string>>(started)
     const {
       identityVerificationSessionToken,
       passkeyRegistrationSessionToken
     } = tokens
-    await local("/user/verify/send-code", token, {
+    await local("issue_identity_verification_email_code", token, {
       identityVerificationSessionToken
     })
-    await local("/user/verify", token, {
+    await local("verify_identity_verification_email_code", token, {
       identityVerificationSessionToken,
       code: required(server.sentCodes.at(-1), "code").code
     })
     const set = await local(
-      `${REGISTER}/set-passkey-webauthn-credential`,
+      "set_passkey_registration_passkey_webauthn_credential",
       token,
       {
         passkeyRegistrationSessionToken,
@@ -1209,22 +1285,26 @@ describe("signing in with a passkey", () => {
       }
     )
     expect(set.status).toBe(200)
-    await local(`${REGISTER}/set-passkey-name`, token, {
+    await local("set_passkey_registration_passkey_name", token, {
       passkeyRegistrationSessionToken,
       passkeyName: "Local"
     })
 
-    const attempt = (await (await local("/sign-in/passkey/start")).json()) as {
+    const attempt = await valuesOf<{
       passkeySigninAttemptId: string
       webauthnChallenge: string
-    }
-    const response = await local("/sign-in/passkey", undefined, {
-      passkeySigninAttemptId: attempt.passkeySigninAttemptId,
-      ...(await authenticator.assertion(attempt.webauthnChallenge, {
-        rpId: "localhost",
-        origin
-      }))
-    })
+    }>(await local("start_passkey_signin"))
+    const response = await local(
+      "verify_passkey_signin_webauthn_signature",
+      undefined,
+      {
+        passkeySigninAttemptId: attempt.passkeySigninAttemptId,
+        ...(await authenticator.assertion(attempt.webauthnChallenge, {
+          rpId: "localhost",
+          origin
+        }))
+      }
+    )
 
     expect(response.status).toBe(200)
     expect(originWarnings(server)).toEqual([])
@@ -1243,14 +1323,20 @@ describe("an app at another address than the server", () => {
     const { token } = await signInWithCode(server)
     const authenticator = await createAuthenticator()
     const set = async () => {
-      await start(server, token, `${REGISTER}/start`)
+      await start(server, token, "start_passkey_registration")
       await verifyWithCode(server, token)
-      return api(server, `${REGISTER}/set-passkey-webauthn-credential`, {
-        token,
-        body: {
-          webauthnAuthenticatorData: await authenticator.registration({ rpId })
+      return api(
+        server,
+        "set_passkey_registration_passkey_webauthn_credential",
+        {
+          token,
+          body: {
+            webauthnAuthenticatorData: await authenticator.registration({
+              rpId
+            })
+          }
         }
-      })
+      )
     }
 
     return { server, token, authenticator, set }
@@ -1258,7 +1344,9 @@ describe("an app at another address than the server", () => {
 
   async function expectRefused(response: Response) {
     expect(response.status).toBe(400)
-    expect(await codeOf(response)).toBe("invalidWebauthnAuthenticatorData")
+    expect(await errorCodeOf(response)).toBe(
+      "invalid_webauthn_authenticator_data"
+    )
   }
 
   it("accepts a front end in trustedOrigins, under the front end's host", async () => {
@@ -1269,11 +1357,15 @@ describe("an app at another address than the server", () => {
     await registerPasskey(server, token, authenticator)
 
     const signedIn = await signInWithPasskey(server, authenticator)
-    const challenge = await start(server, token, "/user/delete/start")
-    const verified = await api(server, "/user/verify/passkey", {
-      token,
-      body: await authenticator.assertion(challenge)
-    })
+    const challenge = await start(server, token, "start_account_deletion")
+    const verified = await api(
+      server,
+      "verify_identity_verification_passkey_webauthn_signature",
+      {
+        token,
+        body: await authenticator.assertion(challenge)
+      }
+    )
 
     expect(signedIn.status).toBe(200)
     expect(verified.status).toBe(200)
@@ -1461,16 +1553,20 @@ describe("verifying identity with a passkey", () => {
   it("verifies the action its challenge was issued for, once", async () => {
     const { server, user, token, authenticator, passkey } =
       await userWithPasskey()
-    const challenge = await start(server, token, "/user/delete/start")
+    const challenge = await start(server, token, "start_account_deletion")
     const assertion = await authenticator.assertion(challenge)
 
-    const verified = await api(server, "/user/verify/passkey", {
-      token,
-      body: assertion
-    })
+    const verified = await api(
+      server,
+      "verify_identity_verification_passkey_webauthn_signature",
+      {
+        token,
+        body: assertion
+      }
+    )
 
     expect(verified.status).toBe(200)
-    expect(await verified.json()).toEqual({
+    expect(await valuesOf(verified)).toEqual({
       verifyingAction: "account_deletion"
     })
     expect(
@@ -1491,27 +1587,36 @@ describe("verifying identity with a passkey", () => {
     })
     expect(server.sentCodes).toHaveLength(2)
 
-    const replay = await api(server, "/user/verify/passkey", {
-      token,
-      body: assertion
-    })
+    const replay = await api(
+      server,
+      "verify_identity_verification_passkey_webauthn_signature",
+      {
+        token,
+        body: assertion
+      }
+    )
     expect(replay.status).toBe(401)
-    expect(await codeOf(replay)).toBe("invalidCode")
+    expect(await errorCodeOf(replay)).toBe(
+      "invalid_identity_verification_session_token"
+    )
 
-    const deleted = await api(server, "/user", { token, method: "DELETE" })
-    expect(deleted.status).toBe(204)
+    const deleted = await api(server, "confirm_account_deletion", { token })
+    expect(deleted.status).toBe(200)
     expect(server.db.users()).toEqual([])
     expect(passkeys(server)).toEqual([])
   })
 
   it("lets exactly one of several concurrent verifies succeed", async () => {
     const { server, token, authenticator } = await userWithPasskey()
-    const challenge = await start(server, token, "/user/delete/start")
+    const challenge = await start(server, token, "start_account_deletion")
     const body = await authenticator.assertion(challenge)
 
     const responses = await Promise.all(
       Array.from({ length: 6 }, () =>
-        api(server, "/user/verify/passkey", { token, body })
+        api(server, "verify_identity_verification_passkey_webauthn_signature", {
+          token,
+          body
+        })
       )
     )
 
@@ -1525,15 +1630,19 @@ describe("verifying identity with a passkey", () => {
   it("refuses another user's passkey", async () => {
     const { server, authenticator } = await userWithPasskey()
     const grace = await signInWithCode(server, "grace@example.com")
-    const challenge = await start(server, grace.token, "/user/delete/start")
+    const challenge = await start(server, grace.token, "start_account_deletion")
 
-    const response = await api(server, "/user/verify/passkey", {
-      token: grace.token,
-      body: await authenticator.assertion(challenge)
-    })
+    const response = await api(
+      server,
+      "verify_identity_verification_passkey_webauthn_signature",
+      {
+        token: grace.token,
+        body: await authenticator.assertion(challenge)
+      }
+    )
 
     expect(response.status).toBe(403)
-    expect(await codeOf(response)).toBe("userMismatch")
+    expect(await errorCodeOf(response)).toBe("user_mismatch")
     expect(flows(server).every((flow) => !flow.identityVerified)).toBe(true)
     expect(flows(server)).toHaveLength(2)
   })
@@ -1543,62 +1652,75 @@ describe("verifying identity with a passkey", () => {
       "another origin",
       { origin: "https://evil.example.com" },
       400,
-      "invalidWebauthnAuthenticatorData"
+      "invalid_webauthn_authenticator_data"
     ],
     [
       "another RP ID",
       { rpId: "evil.example.com" },
       400,
-      "invalidWebauthnAuthenticatorData"
+      "invalid_webauthn_authenticator_data"
     ],
     [
       "no user verification",
       { flags: AUTHENTICATOR_FLAG.UP },
       400,
-      "invalidWebauthnAuthenticatorData"
+      "invalid_webauthn_authenticator_data"
     ],
     [
       "client data that is not JSON",
       { clientData: "[" },
       400,
-      "invalidWebauthnClientDataJSON"
+      "invalid_webauthn_client_data_json"
     ],
     [
       "no user verification and client data that is not JSON",
       { flags: AUTHENTICATOR_FLAG.UP, clientData: "[" },
       400,
-      "invalidWebauthnAuthenticatorData"
+      "invalid_webauthn_authenticator_data"
     ],
     [
       "another RP ID and client data that is not JSON",
       { rpId: "evil.example.com", clientData: "[" },
       400,
-      "invalidWebauthnAuthenticatorData"
+      "invalid_webauthn_authenticator_data"
     ],
-    ["a tampered signature", { tamper: true }, 401, "invalidWebauthnSignature"]
+    [
+      "a tampered signature",
+      { tamper: true },
+      401,
+      "invalid_webauthn_signature"
+    ]
   ])("refuses an assertion with %s", async (_, options, status, code) => {
     const { server, token, authenticator } = await userWithPasskey()
-    const challenge = await start(server, token, "/user/delete/start")
+    const challenge = await start(server, token, "start_account_deletion")
 
-    const response = await api(server, "/user/verify/passkey", {
-      token,
-      body: await authenticator.assertion(challenge, options)
-    })
+    const response = await api(
+      server,
+      "verify_identity_verification_passkey_webauthn_signature",
+      {
+        token,
+        body: await authenticator.assertion(challenge, options)
+      }
+    )
 
     expect(response.status).toBe(status)
-    expect(await codeOf(response)).toBe(code)
+    expect(await errorCodeOf(response)).toBe(code)
     expect(flows(server)).toHaveLength(2)
     expect(flows(server).every((flow) => !flow.identityVerified)).toBe(true)
   })
 
   it("logs a signature that does not verify", async () => {
     const { server, token, authenticator, passkey } = await userWithPasskey()
-    const challenge = await start(server, token, "/user/delete/start")
+    const challenge = await start(server, token, "start_account_deletion")
 
-    await api(server, "/user/verify/passkey", {
-      token,
-      body: await authenticator.assertion(challenge, { tamper: true })
-    })
+    await api(
+      server,
+      "verify_identity_verification_passkey_webauthn_signature",
+      {
+        token,
+        body: await authenticator.assertion(challenge, { tamper: true })
+      }
+    )
 
     expect(
       events(
@@ -1610,32 +1732,42 @@ describe("verifying identity with a passkey", () => {
 
   it("refuses a challenge from a sign-in attempt or another action", async () => {
     const { server, token, authenticator } = await userWithPasskey()
-    const earlier = await start(server, token, "/user/update-email/start")
-    await start(server, token, "/user/delete/start")
+    const earlier = await start(server, token, "start_email_address_update")
+    await start(server, token, "start_account_deletion")
     const attempt = await startSignIn(server)
 
     for (const challenge of [earlier, attempt.webauthnChallenge]) {
-      const response = await api(server, "/user/verify/passkey", {
-        token,
-        body: await authenticator.assertion(challenge)
-      })
+      const response = await api(
+        server,
+        "verify_identity_verification_passkey_webauthn_signature",
+        {
+          token,
+          body: await authenticator.assertion(challenge)
+        }
+      )
       expect(response.status).toBe(400)
-      expect(await codeOf(response)).toBe("invalidWebauthnAuthenticatorData")
+      expect(await errorCodeOf(response)).toBe(
+        "invalid_webauthn_authenticator_data"
+      )
     }
     expect(flows(server).every((flow) => !flow.identityVerified)).toBe(true)
   })
 
   it("does not sign in with an identity check's assertion", async () => {
     const { server, token, authenticator } = await userWithPasskey()
-    const challenge = await start(server, token, "/user/delete/start")
+    const challenge = await start(server, token, "start_account_deletion")
     const attempt = await startSignIn(server)
 
-    const response = await api(server, "/sign-in/passkey", {
-      body: {
-        passkeySigninAttemptId: attempt.passkeySigninAttemptId,
-        ...(await authenticator.assertion(challenge))
+    const response = await api(
+      server,
+      "verify_passkey_signin_webauthn_signature",
+      {
+        body: {
+          passkeySigninAttemptId: attempt.passkeySigninAttemptId,
+          ...(await authenticator.assertion(challenge))
+        }
       }
-    })
+    )
 
     expect(response.status).toBe(400)
     expect(server.db.sessions()).toHaveLength(1)
@@ -1643,45 +1775,63 @@ describe("verifying identity with a passkey", () => {
 
   it("refuses an unknown credential, a missing check and a signed-out caller", async () => {
     const { server, token, authenticator } = await userWithPasskey()
-    const none = await api(server, "/user/verify/passkey", {
-      token,
-      body: await authenticator.assertion("AAAA")
-    })
+    const none = await api(
+      server,
+      "verify_identity_verification_passkey_webauthn_signature",
+      {
+        token,
+        body: await authenticator.assertion("AAAA")
+      }
+    )
     expect(none.status).toBe(401)
-    expect(await codeOf(none)).toBe("invalidCode")
+    expect(await errorCodeOf(none)).toBe(
+      "invalid_identity_verification_session_token"
+    )
 
-    const challenge = await start(server, token, "/user/delete/start")
-    const unknown = await api(server, "/user/verify/passkey", {
-      token,
-      body: await (await createAuthenticator()).assertion(challenge)
-    })
+    const challenge = await start(server, token, "start_account_deletion")
+    const unknown = await api(
+      server,
+      "verify_identity_verification_passkey_webauthn_signature",
+      {
+        token,
+        body: await (await createAuthenticator()).assertion(challenge)
+      }
+    )
     expect(unknown.status).toBe(404)
-    expect(await codeOf(unknown)).toBe("passkeyNotFound")
+    expect(await errorCodeOf(unknown)).toBe("passkey_not_found")
 
-    const signedOut = await api(server, "/user/verify/passkey", {
-      body: await authenticator.assertion(challenge)
-    })
+    const signedOut = await api(
+      server,
+      "verify_identity_verification_passkey_webauthn_signature",
+      {
+        body: await authenticator.assertion(challenge)
+      }
+    )
     expect(signedOut.status).toBe(401)
-    expect(await codeOf(signedOut)).toBe("unauthenticated")
+    expect(await errorCodeOf(signedOut)).toBe("invalid_auth_session_token")
   })
 
   it("binds the check to the session that started it", async () => {
     const { server, token, authenticator } = await userWithPasskey()
-    const challenge = await start(server, token, "/user/delete/start")
+    const challenge = await start(server, token, "start_account_deletion")
     const other = await signInAgain(server, "ada@example.com")
 
-    const response = await api(server, "/user/verify/passkey", {
-      token: other.token,
-      body: await authenticator.assertion(challenge)
-    })
+    const response = await api(
+      server,
+      "verify_identity_verification_passkey_webauthn_signature",
+      {
+        token: other.token,
+        body: await authenticator.assertion(challenge)
+      }
+    )
 
     expect(response.status).toBe(403)
-    expect(await codeOf(response)).toBe("sessionMismatch")
+    expect(await errorCodeOf(response)).toBe("session_mismatch")
   })
 
   it("expires with the identity check", async () => {
     const { server, token, authenticator } = await userWithPasskey()
-    const challenge = await start(server, token, "/user/delete/start")
+    const challenge = await start(server, token, "start_account_deletion")
     const identityRow = required(
       flows(server).find((flow) => flow.verifyingActionId),
       "identity row"
@@ -1692,25 +1842,37 @@ describe("verifying identity with a passkey", () => {
       values: { createdAt: new Date(Date.now() - HOUR) }
     })
 
-    const response = await api(server, "/user/verify/passkey", {
-      token,
-      body: await authenticator.assertion(challenge)
-    })
+    const response = await api(
+      server,
+      "verify_identity_verification_passkey_webauthn_signature",
+      {
+        token,
+        body: await authenticator.assertion(challenge)
+      }
+    )
 
     expect(response.status).toBe(401)
-    expect(await codeOf(response)).toBe("invalidCode")
+    expect(await errorCodeOf(response)).toBe(
+      "invalid_identity_verification_session_token"
+    )
   })
 
   it("is cancelled with its action", async () => {
     const { server, token, authenticator } = await userWithPasskey()
-    const challenge = await start(server, token, "/user/delete/start")
+    const challenge = await start(server, token, "start_account_deletion")
     const assertion = await authenticator.assertion(challenge)
 
-    const cancelled = await api(server, "/user/verify/cancel", { token })
-    const late = await api(server, "/user/verify/passkey", {
-      token,
-      body: assertion
+    const cancelled = await api(server, "cancel_identity_verification", {
+      token
     })
+    const late = await api(
+      server,
+      "verify_identity_verification_passkey_webauthn_signature",
+      {
+        token,
+        body: assertion
+      }
+    )
 
     expect(cancelled.status).toBe(200)
     expect(late.status).toBe(401)
@@ -1720,21 +1882,25 @@ describe("verifying identity with a passkey", () => {
   it("verifies a second passkey registration", async () => {
     const { server, token, authenticator } = await userWithPasskey()
     const second = await createAuthenticator()
-    const challenge = await start(server, token, `${REGISTER}/start`)
+    const challenge = await start(server, token, "start_passkey_registration")
 
-    const verified = await api(server, "/user/verify/passkey", {
-      token,
-      body: await authenticator.assertion(challenge)
-    })
+    const verified = await api(
+      server,
+      "verify_identity_verification_passkey_webauthn_signature",
+      {
+        token,
+        body: await authenticator.assertion(challenge)
+      }
+    )
     const set = await api(
       server,
-      `${REGISTER}/set-passkey-webauthn-credential`,
+      "set_passkey_registration_passkey_webauthn_credential",
       {
         token,
         body: { webauthnAuthenticatorData: await second.registration() }
       }
     )
-    const named = await api(server, `${REGISTER}/set-passkey-name`, {
+    const named = await api(server, "set_passkey_registration_passkey_name", {
       token,
       body: { passkeyName: "Phone" }
     })
@@ -1749,12 +1915,10 @@ describe("verifying identity with a passkey", () => {
 })
 
 describe("deleting a passkey", () => {
-  const DELETE = "/user/passkeys/delete"
-
   it("deletes the passkey the deletion was started for", async () => {
     const { server, user, token, authenticator, passkey } =
       await userWithPasskey()
-    const challenge = await start(server, token, `${DELETE}/start`, {
+    const challenge = await start(server, token, "start_passkey_deletion", {
       passkeyId: passkey.id
     })
     expect(flows(server).find((flow) => !flow.verifyingActionId)).toMatchObject(
@@ -1768,23 +1932,27 @@ describe("deleting a passkey", () => {
       passkeyId: passkey.id
     })
 
-    const early = await api(server, `/user/passkeys/${passkey.id}`, {
+    const early = await api(server, "confirm_passkey_deletion", {
       token,
-      method: "DELETE"
+      body: { id: passkey.id }
     })
     expect(early.status).toBe(403)
-    expect(await codeOf(early)).toBe("verificationRequired")
+    expect(await errorCodeOf(early)).toBe("identity_not_verified")
 
-    await api(server, "/user/verify/passkey", {
+    await api(
+      server,
+      "verify_identity_verification_passkey_webauthn_signature",
+      {
+        token,
+        body: await authenticator.assertion(challenge)
+      }
+    )
+    const deleted = await api(server, "confirm_passkey_deletion", {
       token,
-      body: await authenticator.assertion(challenge)
-    })
-    const deleted = await api(server, `/user/passkeys/${passkey.id}`, {
-      token,
-      method: "DELETE"
+      body: { id: passkey.id }
     })
 
-    expect(deleted.status).toBe(204)
+    expect(deleted.status).toBe(200)
     expect(readSetCookies(deleted).has("__Host-auth-ts.passkey-deletion")).toBe(
       false
     )
@@ -1802,7 +1970,7 @@ describe("deleting a passkey", () => {
 
     const signIn = await signInWithPasskey(server, authenticator)
     expect(signIn.status).toBe(404)
-    expect(await codeOf(signIn)).toBe("passkeyNotFound")
+    expect(await errorCodeOf(signIn)).toBe("passkey_not_found")
   })
 
   it("does not start for another user's passkey, or one that does not exist", async () => {
@@ -1810,12 +1978,12 @@ describe("deleting a passkey", () => {
     const grace = await signInWithCode(server, "grace@example.com")
 
     for (const passkeyId of [passkey.id, "missing", 7, undefined]) {
-      const response = await api(server, `${DELETE}/start`, {
+      const response = await api(server, "start_passkey_deletion", {
         token: grace.token,
         body: { passkeyId }
       })
       expect(response.status).toBe(404)
-      expect(await codeOf(response)).toBe("passkeyNotFound")
+      expect(await errorCodeOf(response)).toBe("passkey_not_found")
     }
     expect(flows(server)).toEqual([])
     expect(passkeys(server)).toHaveLength(1)
@@ -1829,39 +1997,46 @@ describe("deleting a passkey", () => {
       await createAuthenticator(),
       "Phone"
     )
-    await start(server, token, `${DELETE}/start`, { passkeyId: passkey.id })
+    await start(server, token, "start_passkey_deletion", {
+      passkeyId: passkey.id
+    })
     await verifyWithCode(server, token)
 
-    const wrong = await api(server, `/user/passkeys/${other.id}`, {
+    const wrong = await api(server, "confirm_passkey_deletion", {
       token,
-      method: "DELETE"
+      body: { id: other.id }
     })
 
     expect(wrong.status).toBe(404)
-    expect(await codeOf(wrong)).toBe("passkeyNotFound")
+    expect(await errorCodeOf(wrong)).toBe("passkey_not_found")
     expect(passkeys(server)).toHaveLength(2)
 
-    const right = await api(server, `/user/passkeys/${passkey.id}`, {
+    const right = await api(server, "confirm_passkey_deletion", {
       token,
-      method: "DELETE"
+      body: { id: passkey.id }
     })
-    expect(right.status).toBe(204)
+    expect(right.status).toBe(200)
     expect(passkeys(server).map((row) => row.id)).toEqual([other.id])
   })
 
   it("lets exactly one of several concurrent deletions through", async () => {
     const { server, token, passkey } = await userWithPasskey()
-    await start(server, token, `${DELETE}/start`, { passkeyId: passkey.id })
+    await start(server, token, "start_passkey_deletion", {
+      passkeyId: passkey.id
+    })
     await verifyWithCode(server, token)
 
     const responses = await Promise.all(
       Array.from({ length: 4 }, () =>
-        api(server, `/user/passkeys/${passkey.id}`, { token, method: "DELETE" })
+        api(server, "confirm_passkey_deletion", {
+          token,
+          body: { id: passkey.id }
+        })
       )
     )
 
     const statuses = responses.map((response) => response.status).sort()
-    expect(statuses.shift()).toBe(204)
+    expect(statuses.shift()).toBe(200)
     expect([401, 409]).toEqual(expect.arrayContaining(statuses))
     expect(
       server.sentPasskeyChanges.filter(({ change }) => change === "deleted")
@@ -1870,88 +2045,97 @@ describe("deleting a passkey", () => {
 
   it("answers conflict when the deletion is claimed between the read and the claim", async () => {
     const { server, token, passkey } = await userWithPasskey()
-    await start(server, token, `${DELETE}/start`, { passkeyId: passkey.id })
+    await start(server, token, "start_passkey_deletion", {
+      passkeyId: passkey.id
+    })
     await verifyWithCode(server, token)
     loseClaim(server.db)
 
-    const response = await api(server, `/user/passkeys/${passkey.id}`, {
+    const response = await api(server, "confirm_passkey_deletion", {
       token,
-      method: "DELETE"
+      body: { id: passkey.id }
     })
 
     expect(response.status).toBe(409)
-    expect(await codeOf(response)).toBe("conflict")
+    expect(await errorCodeOf(response)).toBe("conflict")
     expect(passkeys(server)).toHaveLength(1)
   })
 
   it("takes other pending deletions of the same passkey with it", async () => {
     const { server, token, passkey } = await userWithPasskey()
     const other = await signInAgain(server, "ada@example.com")
-    const pending = await api(server, `${DELETE}/start`, {
+    const pending = await api(server, "start_passkey_deletion", {
       token: other.token,
       bearer: true,
       body: { passkeyId: passkey.id }
     })
-    const { passkeyDeletionSessionToken } = (await pending.json()) as Record<
-      string,
-      string
-    >
-    await start(server, token, `${DELETE}/start`, { passkeyId: passkey.id })
+    const { passkeyDeletionSessionToken } =
+      await valuesOf<Record<string, string>>(pending)
+    await start(server, token, "start_passkey_deletion", {
+      passkeyId: passkey.id
+    })
     await verifyWithCode(server, token)
 
-    const deleted = await api(server, `/user/passkeys/${passkey.id}`, {
+    const deleted = await api(server, "confirm_passkey_deletion", {
       token,
-      method: "DELETE"
+      body: { id: passkey.id }
     })
 
-    expect(deleted.status).toBe(204)
+    expect(deleted.status).toBe(200)
     expect(flows(server).filter((flow) => flow.passkeyId)).toEqual([])
-    const late = await api(server, `/user/passkeys/${passkey.id}`, {
+    const late = await api(server, "confirm_passkey_deletion", {
       token: other.token,
-      method: "DELETE",
       bearer: true,
-      body: { passkeyDeletionSessionToken }
+      body: { id: passkey.id, passkeyDeletionSessionToken }
     })
     expect(late.status).toBe(401)
   })
 
   it("answers conflict when the passkey is already gone", async () => {
     const { server, token, passkey } = await userWithPasskey()
-    await start(server, token, `${DELETE}/start`, { passkeyId: passkey.id })
+    await start(server, token, "start_passkey_deletion", {
+      passkeyId: passkey.id
+    })
     await verifyWithCode(server, token)
     await server.db.delete({ table: "passkeys", where: {} })
 
-    const response = await api(server, `/user/passkeys/${passkey.id}`, {
+    const response = await api(server, "confirm_passkey_deletion", {
       token,
-      method: "DELETE"
+      body: { id: passkey.id }
     })
 
     expect(response.status).toBe(409)
-    expect(await codeOf(response)).toBe("conflict")
+    expect(await errorCodeOf(response)).toBe("conflict")
     expect(flows(server)).toEqual([])
   })
 
   it("cancels: before verification through the identity check, after it directly", async () => {
     const { server, token, passkey } = await userWithPasskey()
-    await start(server, token, `${DELETE}/start`, { passkeyId: passkey.id })
+    await start(server, token, "start_passkey_deletion", {
+      passkeyId: passkey.id
+    })
 
-    const early = await api(server, `${DELETE}/cancel`, { token })
+    const early = await api(server, "cancel_passkey_deletion", { token })
     expect(early.status).toBe(403)
-    const viaIdentity = await api(server, "/user/verify/cancel", { token })
-    expect(await viaIdentity.json()).toEqual({
+    const viaIdentity = await api(server, "cancel_identity_verification", {
+      token
+    })
+    expect(await valuesOf(viaIdentity)).toEqual({
       verifyingAction: "passkey_deletion"
     })
     expect(flows(server)).toEqual([])
 
-    await start(server, token, `${DELETE}/start`, { passkeyId: passkey.id })
+    await start(server, token, "start_passkey_deletion", {
+      passkeyId: passkey.id
+    })
     await verifyWithCode(server, token)
-    const cancelled = await api(server, `${DELETE}/cancel`, { token })
-    expect(cancelled.status).toBe(204)
+    const cancelled = await api(server, "cancel_passkey_deletion", { token })
+    expect(cancelled.status).toBe(200)
     expect(flows(server)).toEqual([])
 
-    const late = await api(server, `/user/passkeys/${passkey.id}`, {
+    const late = await api(server, "confirm_passkey_deletion", {
       token,
-      method: "DELETE"
+      body: { id: passkey.id }
     })
     expect(late.status).toBe(401)
     expect(passkeys(server)).toHaveLength(1)
@@ -1964,20 +2148,23 @@ describe("clean-up without cascade", () => {
     const grace = await signInWithCode(server, "grace@example.com")
     const hers = await createAuthenticator()
     await registerPasskey(server, grace.token, hers)
-    await start(server, grace.token, `${REGISTER}/start`)
+    await start(server, grace.token, "start_passkey_registration")
     const other = await signInAgain(server, "ada@example.com")
-    await api(server, "/user/passkeys/delete/start", {
+    await api(server, "start_passkey_deletion", {
       token: other.token,
       bearer: true,
       body: { passkeyId: passkey.id }
     })
-    await api(server, `${REGISTER}/start`, { token: other.token, bearer: true })
-    await start(server, token, "/user/delete/start")
+    await api(server, "start_passkey_registration", {
+      token: other.token,
+      bearer: true
+    })
+    await start(server, token, "start_account_deletion")
     await verifyWithCode(server, token)
 
-    const deleted = await api(server, "/user", { token, method: "DELETE" })
+    const deleted = await api(server, "confirm_account_deletion", { token })
 
-    expect(deleted.status).toBe(204)
+    expect(deleted.status).toBe(200)
     expect(passkeys(server).map((row) => row.userId)).toEqual([grace.user.id])
     expect(new Set(flows(server).map((flow) => flow.userId))).toEqual(
       new Set([grace.user.id])
@@ -1992,8 +2179,8 @@ describe("clean-up without cascade", () => {
     const other = await signInAgain(server, "ada@example.com")
     const [first, second] = server.db.sessions()
     for (const [path, body] of [
-      [`${REGISTER}/start`, undefined],
-      ["/user/passkeys/delete/start", { passkeyId: passkey.id }]
+      ["start_passkey_registration", undefined],
+      ["start_passkey_deletion", { passkeyId: passkey.id }]
     ] as const) {
       await api(server, path, {
         token: other.token,
@@ -2002,15 +2189,15 @@ describe("clean-up without cascade", () => {
       })
     }
     expect(flows(server)).toHaveLength(4)
-    await start(server, token, "/sessions/revoke/start")
+    await start(server, token, "start_session_revocation")
     await verifyWithCode(server, token)
 
-    const revoked = await api(server, `/sessions/${second?.id}`, {
+    const revoked = await api(server, "confirm_session_revocation", {
       token,
-      method: "DELETE"
+      body: { id: second?.id }
     })
 
-    expect(revoked.status).toBe(204)
+    expect(revoked.status).toBe(200)
     expect(flows(server)).toEqual([])
     expect(server.db.sessions().map((session) => session.id)).toEqual([
       first?.id
@@ -2020,10 +2207,10 @@ describe("clean-up without cascade", () => {
 
   it("takes a signed-out session's passkey flows with it", async () => {
     const { server, token } = await userWithPasskey()
-    await start(server, token, `${REGISTER}/start`)
+    await start(server, token, "start_passkey_registration")
     expect(flows(server)).toHaveLength(2)
 
-    await api(server, "/sign-out", { token, bearer: true, body: {} })
+    await api(server, "sign_out", { token, bearer: true, body: {} })
 
     expect(flows(server)).toEqual([])
   })

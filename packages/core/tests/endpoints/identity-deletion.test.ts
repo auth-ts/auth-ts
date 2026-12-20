@@ -3,6 +3,8 @@ import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode, startVerifiedAction } from "../helpers/flows"
 import {
+  action,
+  errorCodeOf,
   mintToken,
   readRefreshCookie,
   readSetCookies,
@@ -26,9 +28,6 @@ const GITHUB_ONLY = {
 afterEach(() => {
   vi.restoreAllMocks()
 })
-
-const codeOf = async (response: Response) =>
-  ((await response.json()) as { code: string }).code
 
 const deletionRows = (server: TestServer) =>
   server.db
@@ -60,7 +59,7 @@ async function link(server: TestServer, userId: string, provider = "github") {
 
 function remove(server: TestServer, token: string, id: string) {
   return server.auth.handler(
-    request("DELETE", `/api/auth/identities/${id}`, { token })
+    action("confirm_identity_deletion", { id }, { token })
   )
 }
 
@@ -73,10 +72,10 @@ describe("disconnecting a provider", () => {
     const { user, token } = await signInWithCode(server)
     const github = await link(server, user.id)
     const google = await link(server, user.id, "google")
-    await startVerifiedAction(server, token, "/identities/delete/start")
+    await startVerifiedAction(server, token, "start_identity_deletion")
 
     const deleted = await remove(server, token, github)
-    expect(deleted.status).toBe(204)
+    expect(deleted.status).toBe(200)
     expect(identityIds(server)).toEqual([google])
     expect(deletionRows(server)).toEqual([])
     expect(
@@ -87,7 +86,9 @@ describe("disconnecting a provider", () => {
 
     const again = await remove(server, token, google)
     expect(again.status).toBe(401)
-    expect(await codeOf(again)).toBe("invalidCode")
+    expect(await errorCodeOf(again)).toBe(
+      "invalid_identity_deletion_session_token"
+    )
     expect(identityIds(server)).toEqual([google])
   })
 
@@ -98,14 +99,14 @@ describe("disconnecting a provider", () => {
 
     const unstarted = await remove(server, token, github)
     expect(unstarted.status).toBe(401)
-    expect(await codeOf(unstarted)).toBe("invalidCode")
-
-    await server.auth.handler(
-      request("POST", "/api/auth/identities/delete/start", { token })
+    expect(await errorCodeOf(unstarted)).toBe(
+      "invalid_identity_deletion_session_token"
     )
+
+    await server.auth.handler(action("start_identity_deletion", {}, { token }))
     const unverified = await remove(server, token, github)
     expect(unverified.status).toBe(403)
-    expect(await codeOf(unverified)).toBe("verificationRequired")
+    expect(await errorCodeOf(unverified)).toBe("identity_not_verified")
     expect(identityIds(server)).toEqual([github])
   })
 
@@ -115,16 +116,16 @@ describe("disconnecting a provider", () => {
     const other = await signInWithCode(server, "grace@example.com")
     const own = await link(server, user.id)
     const theirs = await link(server, other.user.id)
-    await startVerifiedAction(server, token, "/identities/delete/start")
+    await startVerifiedAction(server, token, "start_identity_deletion")
 
     for (const id of [theirs, "unknown"]) {
       const refused = await remove(server, token, id)
       expect(refused.status, id).toBe(404)
-      expect(await codeOf(refused)).toBe("notFound")
+      expect(await errorCodeOf(refused)).toBe("not_found")
     }
     expect(identityIds(server)).toEqual([own, theirs])
 
-    expect((await remove(server, token, own)).status).toBe(204)
+    expect((await remove(server, token, own)).status).toBe(200)
     expect(identityIds(server)).toEqual([theirs])
   })
 
@@ -132,7 +133,7 @@ describe("disconnecting a provider", () => {
     const server = await createTestServer()
     const { user, token } = await signInWithCode(server)
     const password = await link(server, user.id, "password")
-    await startVerifiedAction(server, token, "/identities/delete/start")
+    await startVerifiedAction(server, token, "start_identity_deletion")
 
     const refused = await remove(server, token, password)
     expect(refused.status).toBe(404)
@@ -143,7 +144,7 @@ describe("disconnecting a provider", () => {
     const server = await createTestServer()
     const { user, token } = await signInWithCode(server)
     const github = await link(server, user.id)
-    await startVerifiedAction(server, token, "/identities/delete/start")
+    await startVerifiedAction(server, token, "start_identity_deletion")
     loseClaim(server.db)
 
     const lost = await remove(server, token, github)
@@ -172,7 +173,7 @@ const stateOf = (response: Response) =>
 
 async function signUpWithGitHub(server: TestServer) {
   const started = await server.auth.handler(
-    request("POST", "/api/auth/sign-in/provider/github", { body: {} })
+    action("start_provider_signin", { provider: "github" })
   )
   const signedIn = await gitHubCallback(server, stateOf(started))
   const refreshToken = required(readRefreshCookie(signedIn), "refresh").value
@@ -190,14 +191,13 @@ async function verifyWithGitHub(
   token: string,
   refreshToken: string
 ) {
-  await server.auth.handler(
-    request("POST", "/api/auth/identities/delete/start", { token })
-  )
+  await server.auth.handler(action("start_identity_deletion", {}, { token }))
   const started = await server.auth.handler(
-    request("POST", "/api/auth/user/verify/provider/github", {
-      token,
-      body: { redirect: "/account" }
-    })
+    action(
+      "start_identity_verification_provider_signin",
+      { provider: "github", redirect: "/account" },
+      { token }
+    )
   )
   const verified = await gitHubCallback(
     server,
@@ -219,7 +219,7 @@ describe("disconnecting the last way to sign in", () => {
 
     const refused = await remove(server, token, required(github, "github").id)
     expect(refused.status).toBe(409)
-    expect(await codeOf(refused)).toBe("lastSignInMethod")
+    expect(await errorCodeOf(refused)).toBe("last_sign_in_method")
     expect(server.db.rows("identities")).toHaveLength(2)
 
     await server.db.insert({
@@ -235,7 +235,7 @@ describe("disconnecting the last way to sign in", () => {
       }
     })
     const deleted = await remove(server, token, required(github, "github").id)
-    expect(deleted.status).toBe(204)
+    expect(deleted.status).toBe(200)
   })
 
   it("lets a GitHub-only user go once another provider signs them in", async () => {
@@ -252,15 +252,15 @@ describe("disconnecting the last way to sign in", () => {
     await verifyWithGitHub(server, token, refreshToken)
 
     const deleted = await remove(server, token, required(github, "github").id)
-    expect(deleted.status).toBe(204)
+    expect(deleted.status).toBe(200)
   })
 
   it("counts an address the server can send a code to", async () => {
     const server = await createTestServer()
     const { user, token } = await signInWithCode(server)
     const github = await link(server, user.id)
-    await startVerifiedAction(server, token, "/identities/delete/start")
+    await startVerifiedAction(server, token, "start_identity_deletion")
 
-    expect((await remove(server, token, github)).status).toBe(204)
+    expect((await remove(server, token, github)).status).toBe(200)
   })
 })

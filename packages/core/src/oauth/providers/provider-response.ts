@@ -17,6 +17,6 @@ export function isProviderUnavailable(response: Response) {
 /** Maps a non-2xx to unavailable or rejected. */
 export function providerRejected(response: Response) {
   return isProviderUnavailable(response)
-    ? new AuthApiError("providerUnavailable")
-    : new AuthApiError("providerRejected")
+    ? new AuthApiError("provider_unavailable")
+    : new AuthApiError("provider_rejected")
 }

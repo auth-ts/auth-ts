@@ -1,6 +1,6 @@
 import { checkRateLimit } from "../../http/check-rate-limit"
 import { defineEndpoint } from "../../http/define-endpoint"
-import { readBody } from "../../http/read-body"
+import { readValues } from "../../http/read-body"
 import { selectOne } from "../../lib/select-one"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import { generateCode, sendCode } from "../../verification-code/code"
@@ -13,12 +13,12 @@ import {
 import type { IdentifierBody } from "../../verification-code/resolve-code-identifier"
 import { resolveCodeIdentifier } from "../../verification-code/resolve-code-identifier"
 
-/** Body of `POST /sign-in/send-code`. */
+/** Body of `start_email_code_signin`. */
 export interface SendSignInCodeInput extends IdentifierBody {
   headers?: Headers
 }
 
-/** OpenAPI metadata for `POST /sign-in/send-code`. */
+/** OpenAPI metadata for `start_email_code_signin`. */
 export const sendSignInCodeDocs: EndpointDocs<SendSignInCodeInput> = {
   description:
     "Send either an email address or a phone number, not both. Each call starts a new attempt with its own code.",
@@ -56,13 +56,9 @@ export const sendSignInCodeDocs: EndpointDocs<SendSignInCodeInput> = {
 
 /** Send a sign in code. */
 export const sendSignInCode = defineEndpoint({
-  method: "POST",
-  path: "/sign-in/send-code",
-  parse: async ({ request }): Promise<SendSignInCodeInput> => {
-    const body = await readBody<IdentifierBody>(request, [
-      "email",
-      "phoneNumber"
-    ])
+  action: ["start_email_code_signin", "start_phone_code_signin"],
+  parse: ({ request, values }): SendSignInCodeInput => {
+    const body = readValues<IdentifierBody>(values, ["email", "phoneNumber"])
 
     return { ...body, headers: request.headers }
   },

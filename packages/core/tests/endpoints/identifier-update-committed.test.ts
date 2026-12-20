@@ -5,7 +5,7 @@ import { SESSION_TRANSPORT_HEADER } from "../../src/shared/session-transport"
 import { beforeWrite } from "../helpers/before-write"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode } from "../helpers/flows"
-import { request } from "../helpers/request"
+import { action, errorCodeOf, valuesOf } from "../helpers/request"
 import { required } from "../helpers/required"
 
 const native = { [SESSION_TRANSPORT_HEADER]: "bearer" }
@@ -13,18 +13,22 @@ const native = { [SESSION_TRANSPORT_HEADER]: "bearer" }
 const updates = {
   email: {
     kind: "email",
-    route: "update-email",
+    flow: "email_address_update",
     field: "newEmail",
-    set: "set-new-email",
+    set: "set_email_address_update_new_email_address",
+    verify: "verify_email_address_update_new_email_address_verification_code",
+    channel: "email",
     tokenField: "emailUpdateSessionToken",
     previous: "ada@example.com",
     next: "ada@lovelace.example"
   },
   phone: {
     kind: "phoneNumber",
-    route: "update-phone",
+    flow: "phone_number_update",
     field: "newPhoneNumber",
-    set: "set-new-phone-number",
+    set: "set_phone_number_update_new_phone_number",
+    verify: "verify_phone_number_update_new_phone_number_verification_code",
+    channel: "phone",
     tokenField: "phoneNumberUpdateSessionToken",
     previous: "+15550100100",
     next: "+15550100111"
@@ -62,10 +66,8 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
         ? required(codes.at(-1), "text")
         : required(server.sentCodes.at(-1), "code").code
     const { user, token } = await signInWithCode(server)
-    const call = (path: string, body: Record<string, unknown> = {}) =>
-      server.auth.handler(
-        request("POST", `/api/auth${path}`, { token, headers: native, body })
-      )
+    const call = (name: string, values: Record<string, unknown> = {}) =>
+      server.auth.handler(action(name, values, { token, headers: native }))
     if (spec.kind === "phoneNumber") {
       await server.db.update({
         table: "users",
@@ -74,19 +76,21 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
       })
     }
 
-    const started = (await (
-      await call(`/user/${spec.route}/start`)
-    ).json()) as Record<string, string>
+    const started = await valuesOf<Record<string, string>>(
+      await call(`start_${spec.flow}`)
+    )
     const flowToken = required(started[spec.tokenField], "flow token")
     const identity = {
       identityVerificationSessionToken: started.identityVerificationSessionToken
     }
-    expect((await call("/user/verify/send-code", identity)).status).toBe(204)
-    await call("/user/verify", {
+    expect(
+      (await call("issue_identity_verification_email_code", identity)).status
+    ).toBe(200)
+    await call("verify_identity_verification_email_code", {
       ...identity,
       code: required(server.sentCodes.at(-1), "identity code").code
     })
-    await call(`/user/${spec.route}/${spec.set}`, {
+    await call(spec.set, {
       [spec.field]: spec.next,
       [spec.tokenField]: flowToken
     })
@@ -108,13 +112,14 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
       ) {
         if (!stale) {
           const signIn = await server.auth.handler(
-            request("POST", "/api/auth/sign-in/send-code", {
-              body: { [spec.kind]: spec.previous },
-              headers: native
-            })
+            action(
+              `start_${spec.channel}_code_signin`,
+              { [spec.kind]: spec.previous },
+              { headers: native }
+            )
           )
           stale = {
-            ...((await signIn.json()) as { signInSessionToken: string }),
+            ...(await valuesOf<{ signInSessionToken: string }>(signIn)),
             code: lastCode()
           }
         }
@@ -134,7 +139,7 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
     })
 
     const verify = () =>
-      call(`/user/${spec.route}/verify`, { code, [spec.tokenField]: flowToken })
+      call(spec.verify, { code, [spec.tokenField]: flowToken })
 
     return {
       server,
@@ -144,7 +149,7 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
           : server.sentEmailChanges.map(({ email }) => email),
       verify,
       cancel: () =>
-        call(`/user/${spec.route}/cancel`, { [spec.tokenField]: flowToken }),
+        call(`cancel_${spec.flow}`, { [spec.tokenField]: flowToken }),
       stale: () => required(stale, "stale sign-in")
     }
   }
@@ -160,7 +165,7 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
 
         const done = await verify()
         expect(done.status).toBe(200)
-        expect(((await done.json()) as AuthUser)[spec.kind]).toBe(spec.next)
+        expect((await valuesOf<AuthUser>(done))[spec.kind]).toBe(spec.next)
         expect(server.db.users()[0]?.[spec.kind]).toBe(spec.next)
         expect(told()).toEqual([spec.previous])
         expect(server.logCalls).toContainEqual(
@@ -169,16 +174,17 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
 
         for (const again of [await verify(), await cancel()]) {
           expect(again.status).toBe(401)
-          expect(((await again.json()) as { code: string }).code).toBe(
-            "invalidCode"
+          expect(await errorCodeOf(again)).toBe(
+            `invalid_${spec.flow}_session_token`
           )
         }
 
         const leftover = await server.auth.handler(
-          request("POST", "/api/auth/sign-in/code", {
-            body: stale(),
-            headers: native
-          })
+          action(
+            `verify_${spec.channel}_code_signin_${spec.channel}_code`,
+            stale(),
+            { headers: native }
+          )
         )
         expect(leftover.status).toBe(401)
       })

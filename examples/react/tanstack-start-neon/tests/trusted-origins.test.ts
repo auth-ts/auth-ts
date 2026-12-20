@@ -24,7 +24,7 @@ function preflight(origin: string) {
   return Promise.resolve(
     cors?.({
       next,
-      request: new Request("https://example.test/api/auth/sign-in/send-code", {
+      request: new Request("https://example.test/api/auth/action", {
         method: "OPTIONS",
         headers: { origin, "access-control-request-method": "POST" }
       })
@@ -32,9 +32,9 @@ function preflight(origin: string) {
   ).then((result) => ({ result: result as unknown, next }))
 }
 
-function sendCode(origin: string) {
+function postAction(origin: string) {
   return auth.handler(
-    new Request("https://example.test/api/auth/sign-in/send-code", {
+    new Request("https://example.test/api/auth/action", {
       method: "POST",
       headers: {
         origin,
@@ -64,9 +64,9 @@ describe("trusted origins", () => {
         "true"
       )
 
-      const answer = await sendCode(origin)
+      const answer = await postAction(origin)
       expect(answer.status).toBe(400)
-      expect(await answer.json()).toMatchObject({ code: "invalidField" })
+      expect(await answer.json()).toMatchObject({ errorCode: "invalid_field" })
     }
   )
 
@@ -75,9 +75,9 @@ describe("trusted origins", () => {
     expect(next).toHaveBeenCalledOnce()
     expect(result).not.toBeInstanceOf(Response)
 
-    const answer = await sendCode(UNLISTED)
+    const answer = await postAction(UNLISTED)
     expect(answer.status).toBe(403)
-    expect(await answer.json()).toMatchObject({ code: "forbiddenOrigin" })
+    expect(await answer.json()).toMatchObject({ errorCode: "forbidden_origin" })
   })
 })
 

@@ -3,7 +3,7 @@ import { updateUser } from "../../src/user/update-user"
 import { createTestInternals } from "../helpers/create-test-internals"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode } from "../helpers/flows"
-import { request } from "../helpers/request"
+import { action, errorCodeOf } from "../helpers/request"
 import { required } from "../helpers/required"
 import { insertUser, selectRow } from "../helpers/rows"
 
@@ -129,12 +129,10 @@ describe("updateUser", () => {
     })
 
     const response = await server.auth.handler(
-      request("POST", "/api/auth/user", { token, body: { name: "Ada" } })
+      action("update_user", { name: "Ada" }, { token })
     )
 
     expect(response.status).toBe(401)
-    expect(((await response.json()) as { code: string }).code).toBe(
-      "unauthenticated"
-    )
+    expect(await errorCodeOf(response)).toBe("invalid_auth_session_token")
   })
 })

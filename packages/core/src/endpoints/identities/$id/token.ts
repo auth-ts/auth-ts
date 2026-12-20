@@ -6,6 +6,7 @@ import {
   unauthenticated
 } from "../../../http/auth-api-error"
 import { defineEndpoint } from "../../../http/define-endpoint"
+import { readValues } from "../../../http/read-body"
 import { decrypt } from "../../../lib/encrypt"
 import { stampAfter, unchangedSince } from "../../../lib/row-stamp"
 import { selectOne } from "../../../lib/select-one"
@@ -36,7 +37,7 @@ export interface ProviderTokenResult {
   scope: string | null
 }
 
-/** OpenAPI metadata for `GET /identities/$id/token`. */
+/** OpenAPI metadata for `get_provider_access_token`. */
 export const getProviderTokenDocs: EndpointDocs<GetProviderTokenInput, "id"> = {
   description:
     "Refreshes the token if needed. Reconnect the provider if it answers providerReconnectRequired.",
@@ -60,12 +61,12 @@ export const getProviderTokenDocs: EndpointDocs<GetProviderTokenInput, "id"> = {
 
 /** Get an access token for a provider. */
 export const getProviderToken = defineEndpoint({
-  method: "GET",
-  path: "/identities/$id/token",
-  parse: ({ request, params }): GetProviderTokenInput => ({
-    id: params.id ?? "",
-    headers: request.headers
-  }),
+  action: "get_provider_access_token",
+  parse: ({ request, values }): GetProviderTokenInput => {
+    const body = readValues<Partial<GetProviderTokenInput>>(values, ["id"])
+
+    return { id: String(body.id ?? ""), headers: request.headers }
+  },
   run: async (internals, input: GetProviderTokenInput) => {
     const caller = await authenticate(internals, input)
 
@@ -120,7 +121,7 @@ async function refreshProviderToken(
     (identity.refreshTokenExpiresAt &&
       identity.refreshTokenExpiresAt.getTime() <= Date.now())
   ) {
-    throw new AuthApiError("providerReconnectRequired")
+    throw new AuthApiError("provider_reconnect_required")
   }
 
   const refreshToken = await decrypt(
@@ -143,9 +144,9 @@ async function refreshProviderToken(
     })
   } catch (error) {
     if (!(error instanceof AuthApiError)) {
-      throw new AuthApiError("providerUnavailable")
+      throw new AuthApiError("provider_unavailable")
     }
-    if (error.code === "providerReconnectRequired") {
+    if (error.errorCode === "provider_reconnect_required") {
       const cleared = await internals.db.update({
         table: "identities",
         where: grant,
@@ -172,7 +173,7 @@ async function refreshProviderToken(
   }
 
   if (!tokens.accessToken) {
-    throw new AuthApiError("providerUnavailable")
+    throw new AuthApiError("provider_unavailable")
   }
 
   const values = {

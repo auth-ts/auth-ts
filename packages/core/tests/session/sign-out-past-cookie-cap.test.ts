@@ -4,7 +4,7 @@ import {
   MAX_SESSIONS
 } from "../../src/shared/session-transport"
 import { APP_ORIGIN, openBrowser } from "../helpers/browser"
-import { refreshCookie } from "../helpers/request"
+import { refreshCookie, valuesOf } from "../helpers/request"
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -26,11 +26,12 @@ describe(`signing out past ${MAX_REFRESH_COOKIES} refresh cookies`, () => {
       await browser.tab().signOut({ scope })
 
       expect(browser.refreshCookies()).toEqual([])
-      const refreshed = await fetch(`${APP_ORIGIN}/api/auth/token`, {
+      const refreshed = await fetch(`${APP_ORIGIN}/api/auth/action`, {
         method: "POST",
-        headers: { "content-type": "application/json" }
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "get_access_token", values: {} })
       })
-      expect(await refreshed.json()).toBeNull()
+      expect(await valuesOf(refreshed)).toBeNull()
     },
     60_000
   )

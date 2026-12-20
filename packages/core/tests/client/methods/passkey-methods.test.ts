@@ -130,7 +130,7 @@ describe("passkeys against the real server, through a native adapter", () => {
     expect(await client.listPasskeys()).toEqual([])
     expect(server.db.rows("verifications")).toEqual([])
     await expect(client.signInWithPasskey()).rejects.toMatchObject({
-      code: "passkeyNotFound"
+      errorCode: "passkey_not_found"
     })
   })
 
@@ -146,7 +146,7 @@ describe("passkeys against the real server, through a native adapter", () => {
         await client.setPasskeyName({ passkeyName })
       } else {
         await expect(set).rejects.toMatchObject({
-          code: "webauthnCredentialIdAlreadyUsed"
+          errorCode: "webauthn_credential_id_already_used"
         })
         await client.cancelPasskeyRegistration()
       }
@@ -186,13 +186,15 @@ describe("passkeys against the real server, through a native adapter", () => {
     const { client } = await nativeClient()
 
     await expect(client.verifyIdentityWithPasskey()).rejects.toMatchObject({
-      code: "invalidCode"
+      errorCode: "invalid_identity_verification_session_token"
     })
 
     await client.startUserDeletion()
     const refused = client.verifyIdentityWithPasskey()
     await expect(refused).rejects.toBeInstanceOf(AuthError)
-    await expect(refused).rejects.toMatchObject({ code: "passkeyNotFound" })
+    await expect(refused).rejects.toMatchObject({
+      errorCode: "passkey_not_found"
+    })
   })
 })
 
@@ -285,7 +287,7 @@ describe("passkey state on a native client", () => {
     await client.signOut()
 
     await expect(client.verifyIdentityWithPasskey()).rejects.toMatchObject({
-      code: "invalidCode"
+      errorCode: "invalid_identity_verification_session_token"
     })
     expect(gets).toEqual([])
   })
@@ -319,7 +321,7 @@ describe("passkey state on a native client", () => {
     await end(client, lastCode)
 
     await expect(client.verifyIdentityWithPasskey()).rejects.toMatchObject({
-      code: "invalidCode"
+      errorCode: "invalid_identity_verification_session_token"
     })
     expect(gets).toEqual([])
   })
@@ -335,7 +337,7 @@ describe("passkey state on a native client", () => {
     await client.switchUser({ userId: user.id })
 
     await expect(client.verifyIdentityWithPasskey()).rejects.toMatchObject({
-      code: "invalidCode"
+      errorCode: "invalid_identity_verification_session_token"
     })
     expect(gets).toEqual([])
   })
@@ -359,8 +361,8 @@ describe.each([
   >([
     [
       "a code check",
-      "/user/verify",
-      "email_update",
+      "verify_identity_verification_email_code",
+      "email_address_update",
       async (client, lastCode) => {
         await client.sendIdentityCode()
         await client.verifyIdentity({ code: lastCode() })
@@ -369,19 +371,19 @@ describe.each([
     ],
     [
       "a cancel",
-      "/user/verify/cancel",
-      "email_update",
+      "cancel_identity_verification",
+      "email_address_update",
       (client) => client.cancelIdentityVerification(),
       (client) => client.startEmailUpdate()
     ],
     [
       "a cancel",
-      "/user/verify/cancel",
+      "cancel_identity_verification",
       "account_deletion",
       (client) => client.cancelIdentityVerification(),
       (client) => client.startUserDeletion()
     ]
-  ])("%s (%s) keeps a newer %s", async (_, path, action, end, newer) => {
+  ])("%s (%s) keeps a newer %s", async (_, name, action, end, newer) => {
     const { server, client, gets, lastCode } = await nativeClient()
     await client.startPasskeyRegistration()
     await client.sendIdentityCode()
@@ -401,7 +403,8 @@ describe.each([
       const response = await server.auth.handler(
         new Request(input as string, init)
       )
-      if (late && new URL(input as string).pathname === `/api/auth${path}`) {
+      const sent = JSON.parse(String(init?.body)) as { action: string }
+      if (late && sent.action === name) {
         handled()
         await gate
       }
@@ -469,13 +472,13 @@ const MINUTE = 60 * 1000
 
 function signInStubs(server: ReturnType<typeof fakeAuthServer>) {
   let attempts = 0
-  server.on("POST", "/api/auth/sign-in/passkey/start", () => ({
+  server.on("start_passkey_signin", () => ({
     body: {
       passkeySigninAttemptId: `attempt-${++attempts}`,
       webauthnChallenge: challenge
     }
   }))
-  server.on("POST", "/api/auth/sign-in/passkey", {
+  server.on("verify_passkey_signin_webauthn_signature", {
     body: { user },
     token: fakeAccessToken()
   })
@@ -499,7 +502,7 @@ describe("passkeys in a browser", () => {
     })
     expect(options.mediation).toBeUndefined()
     expect(options.signal).toBeInstanceOf(AbortSignal)
-    expect(server.requests.at(-1)?.body).toEqual({
+    expect(server.requests.at(-1)?.values).toEqual({
       passkeySigninAttemptId: "attempt-1",
       webauthnCredentialId: encoded("credential"),
       webauthnAuthenticatorData: encoded("authenticator data"),
@@ -549,7 +552,7 @@ describe("passkeys in a browser", () => {
     const client = createAuthClient()
     const starts = () =>
       server.requests.filter(
-        (request) => request.path === "/api/auth/sign-in/passkey/start"
+        (request) => request.action === "start_passkey_signin"
       ).length
 
     await client.startPasskeySignIn()
@@ -562,7 +565,7 @@ describe("passkeys in a browser", () => {
     await client.signInWithPasskey()
 
     expect(starts()).toBe(2)
-    expect(server.requests.at(-1)?.body).toMatchObject({
+    expect(server.requests.at(-1)?.values).toMatchObject({
       passkeySigninAttemptId: "attempt-2"
     })
     server.restore()
@@ -594,7 +597,7 @@ describe("passkeys in a browser", () => {
     expect(outcome).toBe("AbortError")
     expect(
       server.requests.filter(
-        (request) => request.path === "/api/auth/sign-in/passkey/start"
+        (request) => request.action === "start_passkey_signin"
       )
     ).toHaveLength(1)
     server.restore()
@@ -603,12 +606,12 @@ describe("passkeys in a browser", () => {
   it("names the configured RP ID to the browser", async () => {
     const server = fakeAuthServer()
     signInStubs(server)
-    server.on("GET", "/api/auth/user/passkeys", { body: [] })
-    server.on(
-      "POST",
-      "/api/auth/user/passkeys/register/set-passkey-webauthn-credential",
-      { body: { passkeyNameSuggestion: null } }
-    )
+    server.on("get_webauthn_credential_ids", {
+      body: { webauthnCredentialIds: [] }
+    })
+    server.on("set_passkey_registration_passkey_webauthn_credential", {
+      body: { passkeyNameSuggestion: null }
+    })
     const { get, create } = browserCredentials()
     const client = createAuthClient({
       passkey: { relyingPartyId: "example.com" }
@@ -634,20 +637,22 @@ describe("passkeys in a browser", () => {
     ["deleting the user", (client) => client.deleteUser()]
   ])("forgets the identity challenge on %s", async (_, change) => {
     const server = fakeAuthServer()
-    server.on("POST", "/api/auth/sign-in/code", {
+    server.on("verify_email_code_signin_email_code", {
       body: { user },
       token: fakeAccessToken()
     })
-    server.on("POST", "/api/auth/user/delete/start", {
+    server.on("start_account_deletion", {
       body: { passkeyVerificationChallenge: challenge }
     })
-    server.on("POST", "/api/auth/sign-out", { status: 204 })
-    server.on("POST", "/api/auth/users/switch", {
+    server.on("sign_out", {})
+    server.on("switch_user", {
       body: { user: { ...user, id: "user-2" } },
       token: fakeAccessToken({ userId: "user-2" })
     })
-    server.on("DELETE", "/api/auth/user", { status: 204 })
-    server.on("GET", "/api/auth/user/passkeys", { body: [stored] })
+    server.on("confirm_account_deletion", {})
+    server.on("get_webauthn_credential_ids", {
+      body: { webauthnCredentialIds: [stored.webauthnCredentialId] }
+    })
     const { get } = browserCredentials()
     const client = createAuthClient()
     await client.signInWithCode({ code: "123456" })
@@ -656,7 +661,7 @@ describe("passkeys in a browser", () => {
     await change(client)
 
     await expect(client.verifyIdentityWithPasskey()).rejects.toMatchObject({
-      code: "invalidCode"
+      errorCode: "invalid_identity_verification_session_token"
     })
     expect(get).not.toHaveBeenCalled()
     server.restore()
@@ -686,7 +691,7 @@ describe("passkeys in a browser", () => {
   it("aborts a pending sign-in prompt on cancel", async () => {
     const server = fakeAuthServer()
     signInStubs(server)
-    server.on("POST", "/api/auth/sign-in/passkey/cancel", { status: 204 })
+    server.on("cancel_passkey_signin", {})
     const { get } = browserCredentials()
     get.mockImplementationOnce(pending)
     const client = createAuthClient()
@@ -709,12 +714,14 @@ describe("passkeys in a browser", () => {
     async (_, started) => {
       const server = fakeAuthServer()
       signInStubs(server)
-      server.on("POST", "/api/auth/sign-in/code", {
+      server.on("verify_email_code_signin_email_code", {
         body: { user },
         token: fakeAccessToken()
       })
-      server.on("POST", "/api/auth/sign-in/passkey/cancel", { status: 204 })
-      server.on("GET", "/api/auth/user/passkeys", { body: [stored] })
+      server.on("cancel_passkey_signin", {})
+      server.on("get_webauthn_credential_ids", {
+        body: { webauthnCredentialIds: [stored.webauthnCredentialId] }
+      })
       const { create } = browserCredentials()
       create.mockImplementationOnce(pending)
       const client = createAuthClient()
@@ -791,16 +798,16 @@ describe("passkeys in a browser", () => {
 
   it("creates a discoverable, user-verified credential and sends its authenticator data", async () => {
     const server = fakeAuthServer()
-    server.on("POST", "/api/auth/sign-in/code", {
+    server.on("verify_email_code_signin_email_code", {
       body: { user },
       token: fakeAccessToken()
     })
-    server.on("GET", "/api/auth/user/passkeys", { body: [stored] })
-    server.on(
-      "POST",
-      "/api/auth/user/passkeys/register/set-passkey-webauthn-credential",
-      { body: { passkeyNameSuggestion: "Chrome on Mac" } }
-    )
+    server.on("get_webauthn_credential_ids", {
+      body: { webauthnCredentialIds: [stored.webauthnCredentialId] }
+    })
+    server.on("set_passkey_registration_passkey_webauthn_credential", {
+      body: { passkeyNameSuggestion: "Chrome on Mac" }
+    })
     const { create } = browserCredentials()
     const client = createAuthClient()
     await client.signInWithCode({ code: "123456" })
@@ -842,7 +849,7 @@ describe("passkeys in a browser", () => {
         enforceCredentialProtectionPolicy: false
       }
     })
-    expect(server.requests.at(-1)?.body).toEqual({
+    expect(server.requests.at(-1)?.values).toEqual({
       webauthnAuthenticatorData: encoded("new credential")
     })
     server.restore()
@@ -850,15 +857,17 @@ describe("passkeys in a browser", () => {
 
   it("verifies identity with one of the user's own passkeys", async () => {
     const server = fakeAuthServer()
-    server.on("POST", "/api/auth/sign-in/code", {
+    server.on("verify_email_code_signin_email_code", {
       body: { user },
       token: fakeAccessToken()
     })
-    server.on("POST", "/api/auth/user/delete/start", {
+    server.on("start_account_deletion", {
       body: { passkeyVerificationChallenge: challenge }
     })
-    server.on("GET", "/api/auth/user/passkeys", { body: [stored] })
-    server.on("POST", "/api/auth/user/verify/passkey", {
+    server.on("get_webauthn_credential_ids", {
+      body: { webauthnCredentialIds: [stored.webauthnCredentialId] }
+    })
+    server.on("verify_identity_verification_passkey_webauthn_signature", {
       body: { verifyingAction: "account_deletion" }
     })
     const { get } = browserCredentials()
@@ -881,11 +890,11 @@ describe("passkeys in a browser", () => {
         }
       ]
     })
-    expect(server.requests.at(-1)?.body).toMatchObject({
+    expect(server.requests.at(-1)?.values).toMatchObject({
       webauthnCredentialId: encoded("credential")
     })
     await expect(client.verifyIdentityWithPasskey()).rejects.toMatchObject({
-      code: "invalidCode"
+      errorCode: "invalid_identity_verification_session_token"
     })
     server.restore()
   })

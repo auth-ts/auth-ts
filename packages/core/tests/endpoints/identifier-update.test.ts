@@ -10,7 +10,12 @@ import {
   signInWithCode,
   startVerifiedAction
 } from "../helpers/flows"
-import { readSetCookies, request } from "../helpers/request"
+import {
+  action,
+  errorCodeOf,
+  readSetCookies,
+  valuesOf
+} from "../helpers/request"
 import { required } from "../helpers/required"
 import { insertFlow, insertUser } from "../helpers/rows"
 
@@ -22,21 +27,17 @@ const HOUR = 60 * 60 * 1000
 const step = (
   server: TestServer,
   token: string,
-  path: string,
-  body?: Record<string, unknown>
-) =>
-  server.auth.handler(
-    request("POST", `/api/auth/user/update-email/${path}`, { token, body })
-  )
+  name: string,
+  values?: Record<string, unknown>
+) => server.auth.handler(action(name, values, { token }))
 
 const setNew = (server: TestServer, token: string, newEmail = NEW) =>
-  step(server, token, "set-new-email", { newEmail })
+  step(server, token, "set_email_address_update_new_email_address", {
+    newEmail
+  })
 
 const lastCode = (server: TestServer) =>
   required(server.sentCodes.at(-1), "code").code
-
-const codeOf = async (response: Response) =>
-  ((await response.json()) as { code: string }).code
 
 const flows = (server: TestServer) => server.db.rows("verifications")
 
@@ -45,7 +46,7 @@ async function verifiedUpdate(
 ) {
   const server = await createTestServer(overrides)
   const session = await signInWithCode(server, OLD)
-  await startVerifiedAction(server, session.token, "/user/update-email/start")
+  await startVerifiedAction(server, session.token, "start_email_address_update")
 
   return { server, ...session }
 }
@@ -55,13 +56,13 @@ describe("changing the email address", () => {
     const { server, token, user } = await verifiedUpdate()
 
     const set = await setNew(server, token)
-    expect(set.status).toBe(204)
+    expect(set.status).toBe(200)
     const sent = required(server.sentCodes.at(-1), "code")
     expect(sent.destination).toBe(NEW)
     expect(sent.purpose).toBe("emailChange")
     expect(flows(server)).toHaveLength(1)
     expect(flows(server)[0]).toMatchObject({
-      verifyingAction: "email_update",
+      verifyingAction: "email_address_update",
       userId: user.id,
       identityVerified: true,
       email: NEW,
@@ -72,9 +73,14 @@ describe("changing the email address", () => {
     expect(JSON.stringify(flows(server))).not.toContain(sent.code)
     expect(server.db.users()[0]?.email).toBe(OLD)
 
-    const response = await step(server, token, "verify", { code: sent.code })
+    const response = await step(
+      server,
+      token,
+      "verify_email_address_update_new_email_address_verification_code",
+      { code: sent.code }
+    )
     expect(response.status).toBe(200)
-    expect(((await response.json()) as { email: string }).email).toBe(NEW)
+    expect((await valuesOf<{ email: string }>(response)).email).toBe(NEW)
     expect(server.db.users()[0]?.email).toBe(NEW)
     expect(readSetCookies(response).has(UPDATE_COOKIE)).toBe(false)
     expect(flows(server)).toEqual([])
@@ -88,26 +94,40 @@ describe("changing the email address", () => {
 
     const upper = await setNew(server, token, "Ada@Example.com")
     expect(upper.status).toBe(400)
-    expect(await codeOf(upper)).toBe("invalidEmail")
+    expect(await errorCodeOf(upper)).toBe("invalid_email_address")
 
-    const missing = await step(server, token, "set-new-email", {})
+    const missing = await step(
+      server,
+      token,
+      "set_email_address_update_new_email_address",
+      {}
+    )
     expect(missing.status).toBe(400)
-    expect(await codeOf(missing)).toBe("invalidField")
+    expect(await errorCodeOf(missing)).toBe("invalid_field")
     expect(flows(server)[0]?.email).toBeNull()
   })
 
   it("sets the new address once", async () => {
     const { server, token } = await verifiedUpdate()
-    expect((await setNew(server, token)).status).toBe(204)
+    expect((await setNew(server, token)).status).toBe(200)
     const code = lastCode(server)
 
     const again = await setNew(server, token, "other@example.com")
 
     expect(again.status).toBe(409)
-    expect(await codeOf(again)).toBe("newEmailAlreadySet")
+    expect(await errorCodeOf(again)).toBe("new_email_address_already_set")
     expect(flows(server)[0]?.email).toBe(NEW)
     expect(server.sentCodes.at(-1)?.destination).toBe(NEW)
-    expect((await step(server, token, "verify", { code })).status).toBe(200)
+    expect(
+      (
+        await step(
+          server,
+          token,
+          "verify_email_address_update_new_email_address_verification_code",
+          { code }
+        )
+      ).status
+    ).toBe(200)
   })
 
   it("lets exactly one of two concurrent sets win", async () => {
@@ -119,7 +139,7 @@ describe("changing the email address", () => {
     ])
 
     expect(responses.map((response) => response.status).sort()).toEqual([
-      204, 409
+      200, 409
     ])
   })
 
@@ -127,13 +147,22 @@ describe("changing the email address", () => {
     const { server, token } = await verifiedUpdate()
     const sent = server.sentCodes.length
 
-    const resend = await step(server, token, "send-code")
+    const resend = await step(
+      server,
+      token,
+      "send_email_address_update_new_email_address_verification_code"
+    )
     expect(resend.status).toBe(409)
-    expect(await codeOf(resend)).toBe("newEmailNotSet")
+    expect(await errorCodeOf(resend)).toBe("new_email_address_not_set")
 
-    const verify = await step(server, token, "verify", { code: "AAAAAAAA" })
+    const verify = await step(
+      server,
+      token,
+      "verify_email_address_update_new_email_address_verification_code",
+      { code: "AAAAAAAA" }
+    )
     expect(verify.status).toBe(409)
-    expect(await codeOf(verify)).toBe("newEmailNotSet")
+    expect(await errorCodeOf(verify)).toBe("new_email_address_not_set")
     expect(server.sentCodes).toHaveLength(sent)
   })
 
@@ -142,18 +171,34 @@ describe("changing the email address", () => {
     await setNew(server, token)
     const first = lastCode(server)
 
-    const resend = await step(server, token, "send-code")
+    const resend = await step(
+      server,
+      token,
+      "send_email_address_update_new_email_address_verification_code"
+    )
 
-    expect(resend.status).toBe(204)
+    expect(resend.status).toBe(200)
     const second = required(server.sentCodes.at(-1), "code")
     expect(second.destination).toBe(NEW)
     expect(second.purpose).toBe("emailChange")
     expect(second.code).not.toBe(first)
-    const stale = await step(server, token, "verify", { code: first })
+    const stale = await step(
+      server,
+      token,
+      "verify_email_address_update_new_email_address_verification_code",
+      { code: first }
+    )
     expect(stale.status).toBe(401)
-    expect(await codeOf(stale)).toBe("incorrectCode")
+    expect(await errorCodeOf(stale)).toBe("incorrect_verification_code")
     expect(
-      (await step(server, token, "verify", { code: second.code })).status
+      (
+        await step(
+          server,
+          token,
+          "verify_email_address_update_new_email_address_verification_code",
+          { code: second.code }
+        )
+      ).status
     ).toBe(200)
   })
 
@@ -163,15 +208,20 @@ describe("changing the email address", () => {
 
     const taken = await setNew(server, token, "grace@example.com")
     expect(taken.status).toBe(409)
-    expect(await codeOf(taken)).toBe("emailTaken")
+    expect(await errorCodeOf(taken)).toBe("email_address_already_used")
     expect(flows(server)[0]?.email).toBeNull()
 
     await setNew(server, token)
     const code = lastCode(server)
     await insertUser(server.db, { email: NEW })
-    const late = await step(server, token, "verify", { code })
+    const late = await step(
+      server,
+      token,
+      "verify_email_address_update_new_email_address_verification_code",
+      { code }
+    )
     expect(late.status).toBe(409)
-    expect(await codeOf(late)).toBe("emailTaken")
+    expect(await errorCodeOf(late)).toBe("email_address_already_used")
     expect(server.db.users()[0]?.email).toBe(OLD)
     expect(flows(server)).toHaveLength(1)
     expect(readSetCookies(late).get(UPDATE_COOKIE)).toBeUndefined()
@@ -182,15 +232,27 @@ describe("changing the email address", () => {
     await setNew(server, token)
     const code = lastCode(server)
     await insertUser(server.db, { email: NEW })
-    expect(await codeOf(await step(server, token, "verify", { code }))).toBe(
-      "emailTaken"
-    )
+    expect(
+      await errorCodeOf(
+        await step(
+          server,
+          token,
+          "verify_email_address_update_new_email_address_verification_code",
+          { code }
+        )
+      )
+    ).toBe("email_address_already_used")
 
     await server.db.delete({
       table: "users",
       where: { email: { eq: NEW } }
     })
-    const retried = await step(server, token, "verify", { code })
+    const retried = await step(
+      server,
+      token,
+      "verify_email_address_update_new_email_address_verification_code",
+      { code }
+    )
 
     expect(retried.status).toBe(200)
     expect(server.db.users()[0]?.email).toBe(NEW)
@@ -202,13 +264,20 @@ describe("changing the email address", () => {
     await setNew(server, token)
     const code = lastCode(server)
     await insertUser(server.db, { email: NEW })
-    expect(await codeOf(await step(server, token, "verify", { code }))).toBe(
-      "emailTaken"
-    )
+    expect(
+      await errorCodeOf(
+        await step(
+          server,
+          token,
+          "verify_email_address_update_new_email_address_verification_code",
+          { code }
+        )
+      )
+    ).toBe("email_address_already_used")
 
-    const cancelled = await step(server, token, "cancel")
+    const cancelled = await step(server, token, "cancel_email_address_update")
 
-    expect(cancelled.status).toBe(204)
+    expect(cancelled.status).toBe(200)
     expect(flows(server)).toEqual([])
     expect(server.db.users()[0]?.email).toBe(OLD)
   })
@@ -228,9 +297,14 @@ describe("changing the email address", () => {
       }
     })
 
-    const response = await step(server, token, "verify", { code })
+    const response = await step(
+      server,
+      token,
+      "verify_email_address_update_new_email_address_verification_code",
+      { code }
+    )
     expect(response.status).toBe(409)
-    expect(await codeOf(response)).toBe("emailTaken")
+    expect(await errorCodeOf(response)).toBe("email_address_already_used")
     expect(server.db.users()[0]?.email).toBe(OLD)
     expect(flows(server)).toMatchObject([{ identityVerified: false }])
   })
@@ -242,13 +316,23 @@ describe("changing the email address", () => {
     await setNew(server, token)
 
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      const wrong = await step(server, token, "verify", { code: "WRONG234" })
+      const wrong = await step(
+        server,
+        token,
+        "verify_email_address_update_new_email_address_verification_code",
+        { code: "WRONG234" }
+      )
       expect(wrong.status).toBe(401)
-      expect(await codeOf(wrong)).toBe("incorrectCode")
+      expect(await errorCodeOf(wrong)).toBe("incorrect_verification_code")
     }
-    const limited = await step(server, token, "verify", {
-      code: lastCode(server)
-    })
+    const limited = await step(
+      server,
+      token,
+      "verify_email_address_update_new_email_address_verification_code",
+      {
+        code: lastCode(server)
+      }
+    )
     expect(limited.status).toBe(429)
     expect(server.db.users()[0]?.email).toBe(OLD)
     expect(server.db.rows("rateLimits").map((row) => row.key)).toContain(
@@ -263,10 +347,18 @@ describe("changing the email address", () => {
 
     const statuses = [(await setNew(server, token)).status]
     for (let send = 0; send < 5; send++) {
-      statuses.push((await step(server, token, "send-code")).status)
+      statuses.push(
+        (
+          await step(
+            server,
+            token,
+            "send_email_address_update_new_email_address_verification_code"
+          )
+        ).status
+      )
     }
 
-    expect(statuses).toEqual([204, 204, 204, 204, 204, 429])
+    expect(statuses).toEqual([200, 200, 200, 200, 200, 429])
     expect(server.db.rows("rateLimits").map((row) => row.key)).toContain(
       `send:${NEW}`
     )
@@ -277,40 +369,37 @@ describe("changing the email address", () => {
     const { token } = await signInWithCode(server, OLD)
     const bearer = { "x-auth-transport": "bearer" }
     const started = await server.auth.handler(
-      request("POST", "/api/auth/user/update-email/start", {
-        token,
-        headers: bearer
-      })
+      action("start_email_address_update", {}, { token, headers: bearer })
     )
-    const tokens = (await started.json()) as Record<string, string>
+    const tokens = await valuesOf<Record<string, string>>(started)
     await server.auth.handler(
-      request("POST", "/api/auth/user/verify/send-code", {
-        token,
-        headers: bearer,
-        body: {
+      action(
+        "issue_identity_verification_email_code",
+        {
           identityVerificationSessionToken:
             tokens.identityVerificationSessionToken
-        }
-      })
+        },
+        { token, headers: bearer }
+      )
     )
     await server.auth.handler(
-      request("POST", "/api/auth/user/verify", {
-        token,
-        headers: bearer,
-        body: {
+      action(
+        "verify_identity_verification_email_code",
+        {
           code: lastCode(server),
           identityVerificationSessionToken:
             tokens.identityVerificationSessionToken
-        }
-      })
+        },
+        { token, headers: bearer }
+      )
     )
     const set = (emailUpdateSessionToken: string | undefined) =>
       server.auth.handler(
-        request("POST", "/api/auth/user/update-email/set-new-email", {
-          token,
-          headers: bearer,
-          body: { newEmail: NEW, emailUpdateSessionToken }
-        })
+        action(
+          "set_email_address_update_new_email_address",
+          { newEmail: NEW, emailUpdateSessionToken },
+          { token, headers: bearer }
+        )
       )
 
     for (const wrong of [
@@ -320,9 +409,11 @@ describe("changing the email address", () => {
     ]) {
       const response = await set(wrong)
       expect(response.status).toBe(401)
-      expect(await codeOf(response)).toBe("invalidCode")
+      expect(await errorCodeOf(response)).toBe(
+        "invalid_email_address_update_session_token"
+      )
     }
-    expect((await set(tokens.emailUpdateSessionToken)).status).toBe(204)
+    expect((await set(tokens.emailUpdateSessionToken)).status).toBe(200)
   })
 
   it("binds the update to the session that started it", async () => {
@@ -332,23 +423,24 @@ describe("changing the email address", () => {
     const elsewhere = await setNew(server, other.token)
 
     expect(elsewhere.status).toBe(403)
-    expect(await codeOf(elsewhere)).toBe("sessionMismatch")
+    expect(await errorCodeOf(elsewhere)).toBe("session_mismatch")
     expect(flows(server)).toHaveLength(1)
-    expect((await setNew(server, token)).status).toBe(204)
+    expect((await setNew(server, token)).status).toBe(200)
   })
 
   it("never spends a sign-in code as an email change", async () => {
     const { server, token } = await verifiedUpdate()
     await setNew(server, token)
-    await server.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: NEW }
-      })
-    )
+    await server.auth.handler(action("start_email_code_signin", { email: NEW }))
 
-    const crossed = await step(server, token, "verify", {
-      code: lastCode(server)
-    })
+    const crossed = await step(
+      server,
+      token,
+      "verify_email_address_update_new_email_address_verification_code",
+      {
+        code: lastCode(server)
+      }
+    )
     expect(crossed.status).toBe(401)
     expect(server.db.users()[0]?.email).toBe(OLD)
   })
@@ -357,18 +449,29 @@ describe("changing the email address", () => {
     const { server, token } = await verifiedUpdate()
     await setNew(server, token)
     const code = lastCode(server)
-    expect((await step(server, token, "verify", { code })).status).toBe(200)
+    expect(
+      (
+        await step(
+          server,
+          token,
+          "verify_email_address_update_new_email_address_verification_code",
+          { code }
+        )
+      ).status
+    ).toBe(200)
 
     const again = await server.auth.handler(
-      request("POST", "/api/auth/user/update-email/verify", {
-        token,
-        body: { code },
-        cookies: { [UPDATE_COOKIE]: "gone.gone" }
-      })
+      action(
+        "verify_email_address_update_new_email_address_verification_code",
+        { code },
+        { token, cookies: { [UPDATE_COOKIE]: "gone.gone" } }
+      )
     )
 
     expect(again.status).toBe(401)
-    expect(await codeOf(again)).toBe("invalidCode")
+    expect(await errorCodeOf(again)).toBe(
+      "invalid_email_address_update_session_token"
+    )
     expect(server.sentEmailChanges).toHaveLength(1)
   })
 
@@ -380,7 +483,14 @@ describe("changing the email address", () => {
     const code = lastCode(server)
 
     const responses = await Promise.all(
-      Array.from({ length: 6 }, () => step(server, token, "verify", { code }))
+      Array.from({ length: 6 }, () =>
+        step(
+          server,
+          token,
+          "verify_email_address_update_new_email_address_verification_code",
+          { code }
+        )
+      )
     )
 
     const statuses = responses.map((response) => response.status).sort()
@@ -395,7 +505,7 @@ describe("changing the email address", () => {
       when: "without transaction, before it moves the account, and again after",
       transaction: false,
       atMove: [
-        ["email_update", expect.any(String)],
+        ["email_address_update", expect.any(String)],
         ["account_deletion", null],
         ["account_deletion", null]
       ]
@@ -404,7 +514,7 @@ describe("changing the email address", () => {
       when: "with transaction, in the same write as the move",
       transaction: true,
       atMove: [
-        ["email_update", expect.any(String)],
+        ["email_address_update", expect.any(String)],
         ["account_deletion", null],
         ["account_deletion", expect.any(String)],
         ["email_code_signin", expect.any(String)]
@@ -419,31 +529,29 @@ describe("changing the email address", () => {
       const other = await signInAgain(server, OLD)
       const bearer = { "x-auth-transport": "bearer" }
       const deletion = await server.auth.handler(
-        request("POST", "/api/auth/user/delete/start", {
-          token: other.token,
-          headers: bearer
-        })
+        action(
+          "start_account_deletion",
+          {},
+          { token: other.token, headers: bearer }
+        )
       )
-      const { identityVerificationSessionToken } = (await deletion.json()) as {
+      const { identityVerificationSessionToken } = await valuesOf<{
         identityVerificationSessionToken: string
-      }
+      }>(deletion)
       await server.auth.handler(
-        request("POST", "/api/auth/user/verify/send-code", {
-          token: other.token,
-          headers: bearer,
-          body: { identityVerificationSessionToken }
-        })
+        action(
+          "issue_identity_verification_email_code",
+          { identityVerificationSessionToken },
+          { token: other.token, headers: bearer }
+        )
       )
       const identityCode = lastCode(server)
       const signIn = await server.auth.handler(
-        request("POST", "/api/auth/sign-in/send-code", {
-          body: { email: OLD },
-          headers: bearer
-        })
+        action("start_email_code_signin", { email: OLD }, { headers: bearer })
       )
-      const { signInSessionToken } = (await signIn.json()) as {
+      const { signInSessionToken } = await valuesOf<{
         signInSessionToken: string
-      }
+      }>(signIn)
       const signInCode = lastCode(server)
       const stranger = await insertFlow(server.db, {
         userId: "someone-else",
@@ -484,27 +592,33 @@ describe("changing the email address", () => {
           })
         }
       })
-      const moved = await step(server, token, "verify", {
-        code: lastCode(server)
-      })
+      const moved = await step(
+        server,
+        token,
+        "verify_email_address_update_new_email_address_verification_code",
+        {
+          code: lastCode(server)
+        }
+      )
       expect(moved.status).toBe(200)
       expect(beforeMove).toEqual(atMove)
 
       const staleSignIn = await server.auth.handler(
-        request("POST", "/api/auth/sign-in/code", {
-          body: { code: signInCode, signInSessionToken }
+        action("verify_email_code_signin_email_code", {
+          code: signInCode,
+          signInSessionToken
         })
       )
       expect(staleSignIn.status).toBe(401)
       const staleIdentity = await server.auth.handler(
-        request("POST", "/api/auth/user/verify", {
-          token: other.token,
-          headers: bearer,
-          body: { code: identityCode, identityVerificationSessionToken }
-        })
+        action(
+          "verify_identity_verification_email_code",
+          { code: identityCode, identityVerificationSessionToken },
+          { token: other.token, headers: bearer }
+        )
       )
       expect(staleIdentity.status).toBe(409)
-      expect(await codeOf(staleIdentity)).toBe("emailCodeNotIssued")
+      expect(await errorCodeOf(staleIdentity)).toBe("email_code_not_issued")
 
       expect(
         flows(server).map((flow) => [
@@ -530,19 +644,35 @@ describe("changing the email address", () => {
     vi.spyOn(server.db, "update").mockImplementation(async (query) => {
       if (raced === undefined && query.table === "verifications") {
         raced = 0
-        raced = (await step(server, token, "send-code")).status
+        raced = (
+          await step(
+            server,
+            token,
+            "send_email_address_update_new_email_address_verification_code"
+          )
+        ).status
       }
       return update(query)
     })
-    const response = await step(server, token, "verify", { code: stale })
+    const response = await step(
+      server,
+      token,
+      "verify_email_address_update_new_email_address_verification_code",
+      { code: stale }
+    )
 
-    expect(raced).toBe(204)
+    expect(raced).toBe(200)
     expect(response.status).toBe(409)
-    expect(await codeOf(response)).toBe("conflict")
+    expect(await errorCodeOf(response)).toBe("conflict")
     expect(server.db.users()[0]?.email).toBe(OLD)
-    const fresh = await step(server, token, "verify", {
-      code: lastCode(server)
-    })
+    const fresh = await step(
+      server,
+      token,
+      "verify_email_address_update_new_email_address_verification_code",
+      {
+        code: lastCode(server)
+      }
+    )
     expect(fresh.status).toBe(200)
   })
 
@@ -553,12 +683,9 @@ describe("changing the email address", () => {
     const bearer = { "x-auth-transport": "bearer" }
     const send = async (email: string) => {
       const response = await server.auth.handler(
-        request("POST", "/api/auth/sign-in/send-code", {
-          body: { email },
-          headers: bearer
-        })
+        action("start_email_code_signin", { email }, { headers: bearer })
       )
-      const body = (await response.json()) as { signInSessionToken: string }
+      const body = await valuesOf<{ signInSessionToken: string }>(response)
       return {
         token: body.signInSessionToken,
         shape: {
@@ -578,7 +705,14 @@ describe("changing the email address", () => {
         const rows = await select(query)
         if (moved === undefined && query.table === "users") {
           moved = 0
-          moved = (await step(server, token, "verify", { code })).status
+          moved = (
+            await step(
+              server,
+              token,
+              "verify_email_address_update_new_email_address_verification_code",
+              { code }
+            )
+          ).status
         }
         return rows
       })
@@ -592,12 +726,15 @@ describe("changing the email address", () => {
     const normal = await send(NEW)
     expect(raced.shape).toEqual(normal.shape)
     const stale = await server.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: { code, signInSessionToken: raced.token }
+      action("verify_email_code_signin_email_code", {
+        code,
+        signInSessionToken: raced.token
       })
     )
     expect(stale.status).toBe(401)
-    expect(await codeOf(stale)).toBe("invalidCode")
+    expect(await errorCodeOf(stale)).toBe(
+      "invalid_email_code_signin_session_token"
+    )
   })
 
   it("delivers no identity code to an address the account left mid-send", async () => {
@@ -605,21 +742,22 @@ describe("changing the email address", () => {
     const other = await signInAgain(server, OLD)
     const bearer = { "x-auth-transport": "bearer" }
     const deletion = await server.auth.handler(
-      request("POST", "/api/auth/user/delete/start", {
-        token: other.token,
-        headers: bearer
-      })
+      action(
+        "start_account_deletion",
+        {},
+        { token: other.token, headers: bearer }
+      )
     )
-    const { identityVerificationSessionToken } = (await deletion.json()) as {
+    const { identityVerificationSessionToken } = await valuesOf<{
       identityVerificationSessionToken: string
-    }
+    }>(deletion)
     const sendIdentityCode = () =>
       server.auth.handler(
-        request("POST", "/api/auth/user/verify/send-code", {
-          token: other.token,
-          headers: bearer,
-          body: { identityVerificationSessionToken }
-        })
+        action(
+          "issue_identity_verification_email_code",
+          { identityVerificationSessionToken },
+          { token: other.token, headers: bearer }
+        )
       )
     await setNew(server, token)
     const code = lastCode(server)
@@ -635,7 +773,14 @@ describe("changing the email address", () => {
           "codeHash" in query.values
         ) {
           moved = 0
-          moved = (await step(server, token, "verify", { code })).status
+          moved = (
+            await step(
+              server,
+              token,
+              "verify_email_address_update_new_email_address_verification_code",
+              { code }
+            )
+          ).status
         }
         return update(query)
       })
@@ -644,11 +789,13 @@ describe("changing the email address", () => {
 
     expect(moved).toBe(200)
     expect(raced.status).toBe(401)
-    expect(await codeOf(raced)).toBe("invalidCode")
+    expect(await errorCodeOf(raced)).toBe(
+      "invalid_identity_verification_session_token"
+    )
     expect(lastCode(server)).toBe(code)
     expect(flows(server).map((flow) => flow.codeHash)).toEqual([null, null])
 
-    expect((await sendIdentityCode()).status).toBe(204)
+    expect((await sendIdentityCode()).status).toBe(200)
     expect(server.sentCodes.at(-1)).toMatchObject({
       destination: NEW,
       purpose: "identity"
@@ -667,13 +814,29 @@ describe("changing the email address", () => {
       })
 
     await age(HOUR)
-    const late = await step(server, token, "verify", { code })
+    const late = await step(
+      server,
+      token,
+      "verify_email_address_update_new_email_address_verification_code",
+      { code }
+    )
     expect(late.status).toBe(401)
-    expect(await codeOf(late)).toBe("invalidCode")
+    expect(await errorCodeOf(late)).toBe(
+      "invalid_email_address_update_session_token"
+    )
     expect(server.db.users()[0]?.email).toBe(OLD)
 
     await age(HOUR - 60_000)
-    expect((await step(server, token, "verify", { code })).status).toBe(200)
+    expect(
+      (
+        await step(
+          server,
+          token,
+          "verify_email_address_update_new_email_address_verification_code",
+          { code }
+        )
+      ).status
+    ).toBe(200)
   })
 
   it("cancels by deleting the update, new address and code with it", async () => {
@@ -681,16 +844,16 @@ describe("changing the email address", () => {
     await setNew(server, token)
     const code = lastCode(server)
 
-    const cancelled = await step(server, token, "cancel")
+    const cancelled = await step(server, token, "cancel_email_address_update")
 
-    expect(cancelled.status).toBe(204)
+    expect(cancelled.status).toBe(200)
     expect(flows(server)).toEqual([])
     const spent = await server.auth.handler(
-      request("POST", "/api/auth/user/update-email/verify", {
-        token,
-        body: { code },
-        cookies: { [UPDATE_COOKIE]: "gone.gone" }
-      })
+      action(
+        "verify_email_address_update_new_email_address_verification_code",
+        { code },
+        { token, cookies: { [UPDATE_COOKIE]: "gone.gone" } }
+      )
     )
     expect(spent.status).toBe(401)
     expect(server.db.users()[0]?.email).toBe(OLD)
@@ -718,7 +881,7 @@ describe("changing the email address", () => {
       sentCodes
     }
     const { token } = await signInWithCode(server, OLD)
-    await startVerifiedAction(server, token, "/user/update-email/start")
+    await startVerifiedAction(server, token, "start_email_address_update")
     failing = true
 
     const failed = await setNew(server, token)
@@ -726,10 +889,25 @@ describe("changing the email address", () => {
 
     expect(failed.status).toBe(500)
     expect(flows(server)[0]?.email).toBe(NEW)
-    expect((await step(server, token, "send-code")).status).toBe(204)
+    expect(
+      (
+        await step(
+          server,
+          token,
+          "send_email_address_update_new_email_address_verification_code"
+        )
+      ).status
+    ).toBe(200)
     expect(sentCodes.at(-1)?.destination).toBe(NEW)
     expect(
-      (await step(server, token, "verify", { code: lastCode(server) })).status
+      (
+        await step(
+          server,
+          token,
+          "verify_email_address_update_new_email_address_verification_code",
+          { code: lastCode(server) }
+        )
+      ).status
     ).toBe(200)
   })
 })
@@ -757,35 +935,36 @@ describe("changing the phone number", () => {
     })
     const { token, user } = await signInWithCode(server, OLD)
     await insertUser(server.db, { phoneNumber: "+15550100199" })
-    const call = (path: string, body?: Record<string, unknown>) =>
-      server.auth.handler(
-        request("POST", `/api/auth/user/update-phone/${path}`, { token, body })
-      )
+    const call = (name: string, values?: Record<string, unknown>) =>
+      server.auth.handler(action(name, values, { token }))
 
-    const early = await call("set-new-phone-number", {
+    const early = await call("set_phone_number_update_new_phone_number", {
       newPhoneNumber: "+1 (555) 010-0100"
     })
     expect(early.status).toBe(401)
-    await startVerifiedAction(server, token, "/user/update-phone/start")
+    await startVerifiedAction(server, token, "start_phone_number_update")
 
     for (const unset of [
-      await call("send-code"),
-      await call("verify", { code: "AAAAAAAA" })
+      await call("send_phone_number_update_new_phone_number_verification_code"),
+      await call(
+        "verify_phone_number_update_new_phone_number_verification_code",
+        { code: "AAAAAAAA" }
+      )
     ]) {
       expect(unset.status).toBe(409)
-      expect(await codeOf(unset)).toBe("newPhoneNumberNotSet")
+      expect(await errorCodeOf(unset)).toBe("new_phone_number_not_set")
     }
 
-    const taken = await call("set-new-phone-number", {
+    const taken = await call("set_phone_number_update_new_phone_number", {
       newPhoneNumber: "+1 (555) 010-0199"
     })
     expect(taken.status).toBe(409)
-    expect(await codeOf(taken)).toBe("phoneNumberTaken")
+    expect(await errorCodeOf(taken)).toBe("phone_number_taken")
 
-    const set = await call("set-new-phone-number", {
+    const set = await call("set_phone_number_update_new_phone_number", {
       newPhoneNumber: "+1 (555) 010-0100"
     })
-    expect(set.status).toBe(204)
+    expect(set.status).toBe(200)
     expect(texts[0]?.destination).toBe("+15550100100")
     expect(texts[0]?.purpose).toBe("phoneChange")
     expect(flows(server)[0]).toMatchObject({
@@ -797,19 +976,31 @@ describe("changing the phone number", () => {
     expect(flows(server)[0]?.codeHash).toMatch(/^[0-9a-f]{64}$/)
     expect(flows(server)[0]?.codeSalt).toMatch(/^[0-9a-f]{64}$/)
 
-    const again = await call("set-new-phone-number", {
+    const again = await call("set_phone_number_update_new_phone_number", {
       newPhoneNumber: "+15550100111"
     })
     expect(again.status).toBe(409)
-    expect(await codeOf(again)).toBe("newPhoneNumberAlreadySet")
+    expect(await errorCodeOf(again)).toBe("new_phone_number_already_set")
 
-    const wrong = await call("verify", { code: "WRONG234" })
+    const wrong = await call(
+      "verify_phone_number_update_new_phone_number_verification_code",
+      { code: "WRONG234" }
+    )
     expect(wrong.status).toBe(401)
 
-    expect((await call("send-code")).status).toBe(204)
-    const done = await call("verify", {
-      code: required(texts.at(-1), "text").code
-    })
+    expect(
+      (
+        await call(
+          "send_phone_number_update_new_phone_number_verification_code"
+        )
+      ).status
+    ).toBe(200)
+    const done = await call(
+      "verify_phone_number_update_new_phone_number_verification_code",
+      {
+        code: required(texts.at(-1), "text").code
+      }
+    )
     expect(done.status).toBe(200)
     expect(server.db.users()[0]?.phoneNumber).toBe("+15550100100")
     expect(server.db.users()[0]?.email).toBe(OLD)
@@ -820,24 +1011,27 @@ describe("changing the phone number", () => {
     expect(flows(server)).toEqual([])
   })
 
-  it("keeps the flow after phoneNumberTaken, to retry or cancel", async () => {
+  it("keeps the flow after phone_number_taken, to retry or cancel", async () => {
     const texts: { phoneNumber: string; code: string }[] = []
     const server = await createTestServer({
       sms: { sendCode: (context) => void texts.push(context) }
     })
     const { token } = await signInWithCode(server, OLD)
-    const call = (path: string, body?: Record<string, unknown>) =>
-      server.auth.handler(
-        request("POST", `/api/auth/user/update-phone/${path}`, { token, body })
-      )
-    await startVerifiedAction(server, token, "/user/update-phone/start")
-    await call("set-new-phone-number", { newPhoneNumber: "+15550100100" })
+    const call = (name: string, values?: Record<string, unknown>) =>
+      server.auth.handler(action(name, values, { token }))
+    await startVerifiedAction(server, token, "start_phone_number_update")
+    await call("set_phone_number_update_new_phone_number", {
+      newPhoneNumber: "+15550100100"
+    })
     const { code } = required(texts.at(-1), "text")
     await insertUser(server.db, { phoneNumber: "+15550100100" })
 
-    const taken = await call("verify", { code })
+    const taken = await call(
+      "verify_phone_number_update_new_phone_number_verification_code",
+      { code }
+    )
     expect(taken.status).toBe(409)
-    expect(await codeOf(taken)).toBe("phoneNumberTaken")
+    expect(await errorCodeOf(taken)).toBe("phone_number_taken")
     expect(flows(server)).toHaveLength(1)
 
     await server.db.delete({
@@ -845,24 +1039,43 @@ describe("changing the phone number", () => {
       where: { phoneNumber: { eq: "+15550100100" } }
     })
     await insertUser(server.db, { phoneNumber: "+15550100100" })
-    expect(await codeOf(await call("verify", { code }))).toBe(
-      "phoneNumberTaken"
-    )
-    expect((await call("cancel")).status).toBe(204)
+    expect(
+      await errorCodeOf(
+        await call(
+          "verify_phone_number_update_new_phone_number_verification_code",
+          { code }
+        )
+      )
+    ).toBe("phone_number_taken")
+    expect((await call("cancel_phone_number_update")).status).toBe(200)
     expect(flows(server)).toEqual([])
 
-    await startVerifiedAction(server, token, "/user/update-phone/start")
-    await call("set-new-phone-number", { newPhoneNumber: "+15550100111" })
+    await startVerifiedAction(server, token, "start_phone_number_update")
+    await call("set_phone_number_update_new_phone_number", {
+      newPhoneNumber: "+15550100111"
+    })
     const next = required(texts.at(-1), "text").code
     await insertUser(server.db, { phoneNumber: "+15550100111" })
-    expect(await codeOf(await call("verify", { code: next }))).toBe(
-      "phoneNumberTaken"
-    )
+    expect(
+      await errorCodeOf(
+        await call(
+          "verify_phone_number_update_new_phone_number_verification_code",
+          { code: next }
+        )
+      )
+    ).toBe("phone_number_taken")
     await server.db.delete({
       table: "users",
       where: { phoneNumber: { eq: "+15550100111" } }
     })
-    expect((await call("verify", { code: next })).status).toBe(200)
+    expect(
+      (
+        await call(
+          "verify_phone_number_update_new_phone_number_verification_code",
+          { code: next }
+        )
+      ).status
+    ).toBe(200)
     expect(server.db.users()[0]?.phoneNumber).toBe("+15550100111")
   })
 
@@ -877,70 +1090,67 @@ describe("changing the phone number", () => {
     })
     const send = () =>
       server.auth.handler(
-        request("POST", "/api/auth/sign-in/send-code", {
-          body: { phoneNumber: "+15550100100" },
-          headers: { "x-auth-transport": "bearer" }
-        })
+        action(
+          "start_phone_code_signin",
+          { phoneNumber: "+15550100100" },
+          { headers: { "x-auth-transport": "bearer" } }
+        )
       )
     await send()
     const signedIn = await server.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: {
-          code: required(texts[0], "text").code,
-          signInSessionToken: required(
-            server.db.rows("verifications")[0],
-            "flow"
-          ).id
-        }
+      action("verify_phone_code_signin_phone_code", {
+        code: required(texts[0], "text").code,
+        signInSessionToken: required(server.db.rows("verifications")[0], "flow")
+          .id
       })
     )
     expect(signedIn.status).toBe(401)
     await server.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { phoneNumber: "+15550100100" }
-      })
+      action("start_phone_code_signin", { phoneNumber: "+15550100100" })
     )
     const browser = await server.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: { code: required(texts.at(-1), "text").code }
+      action("verify_phone_code_signin_phone_code", {
+        code: required(texts.at(-1), "text").code
       })
     )
-    const { token } = (await browser.json()) as { token: string }
-    const stale = (await (await send()).json()) as {
-      signInSessionToken: string
-    }
+    const { token } = await valuesOf<{ token: string }>(browser)
+    const stale = await valuesOf<{ signInSessionToken: string }>(await send())
     const staleCode = required(texts.at(-1), "text").code
 
     await server.auth.handler(
-      request("POST", "/api/auth/user/update-phone/start", { token })
+      action("start_phone_number_update", {}, { token })
     )
     await server.auth.handler(
-      request("POST", "/api/auth/user/verify/send-code", { token })
+      action("issue_identity_verification_phone_code", {}, { token })
     )
     await server.auth.handler(
-      request("POST", "/api/auth/user/verify", {
-        token,
-        body: { code: required(texts.at(-1), "text").code }
-      })
+      action(
+        "verify_identity_verification_phone_code",
+        { code: required(texts.at(-1), "text").code },
+        { token }
+      )
     )
     await server.auth.handler(
-      request("POST", "/api/auth/user/update-phone/set-new-phone-number", {
-        token,
-        body: { newPhoneNumber: "+15550100111" }
-      })
+      action(
+        "set_phone_number_update_new_phone_number",
+        { newPhoneNumber: "+15550100111" },
+        { token }
+      )
     )
     const moved = await server.auth.handler(
-      request("POST", "/api/auth/user/update-phone/verify", {
-        token,
-        body: { code: required(texts.at(-1), "text").code }
-      })
+      action(
+        "verify_phone_number_update_new_phone_number_verification_code",
+        { code: required(texts.at(-1), "text").code },
+        { token }
+      )
     )
     expect(moved.status).toBe(200)
     expect(told[0]?.phoneNumber).toBe("+15550100100")
 
     const spent = await server.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: { code: staleCode, ...stale }
+      action("verify_phone_code_signin_phone_code", {
+        code: staleCode,
+        ...stale
       })
     )
     expect(spent.status).toBe(401)

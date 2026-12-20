@@ -2,29 +2,42 @@ import { AuthApiError } from "./auth-api-error"
 
 const MAX_BODY_BYTES = 16 * 1024
 
-/** The JSON body; unknown keys are refused. */
-export async function readBody<T>(
-  request: Request,
+/** An action's `values`; unknown keys are refused. */
+export function readValues<T>(
+  values: Record<string, unknown>,
   accepted: readonly string[]
-): Promise<T> {
+): T {
+  for (const key of Object.keys(values)) {
+    if (!accepted.includes(key)) throw new AuthApiError("invalid_field")
+  }
+
+  return values as T
+}
+
+/** The `POST /action` body. */
+export async function readAction(request: Request) {
   const parsed = parse(await readCapped(request))
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new AuthApiError("invalidField")
+  const { action, values, ...rest } = isObject(parsed)
+    ? parsed
+    : ({} as Record<string, unknown>)
+  if (
+    typeof action !== "string" ||
+    !isObject(values) ||
+    Object.keys(rest).length > 0
+  ) {
+    throw new AuthApiError("invalid_field")
   }
-  const body = parsed as Record<string, unknown>
 
-  for (const key of Object.keys(body)) {
-    if (!accepted.includes(key)) {
-      throw new AuthApiError("invalidField")
-    }
-  }
+  return { action, values }
+}
 
-  return body as T
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
 async function readCapped(request: Request) {
   if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) {
-    throw new AuthApiError("payloadTooLarge")
+    throw new AuthApiError("payload_too_large")
   }
   const reader = request.body?.getReader()
   if (!reader) return ""
@@ -37,7 +50,7 @@ async function readCapped(request: Request) {
     received += value.byteLength
     if (received > MAX_BODY_BYTES) {
       await reader.cancel()
-      throw new AuthApiError("payloadTooLarge")
+      throw new AuthApiError("payload_too_large")
     }
     chunks.push(value)
   }
@@ -56,7 +69,6 @@ function concat(chunks: Uint8Array[], length: number) {
 }
 
 function parse(text: string): unknown {
-  if (text === "") return {}
   try {
     return JSON.parse(text)
   } catch {

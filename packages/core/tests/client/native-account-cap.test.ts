@@ -21,7 +21,8 @@ async function fullApp() {
   }> = []
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     const incoming = new Request(String(url), init)
-    if (new URL(incoming.url).pathname === "/api/auth/sign-out")
+    const { action } = (await incoming.clone().json()) as { action: string }
+    if (action === "sign_out")
       signOuts.push({
         authorization: incoming.headers.get("authorization"),
         credentials: init?.credentials

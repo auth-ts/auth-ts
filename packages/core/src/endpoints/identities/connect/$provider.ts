@@ -1,6 +1,6 @@
 import { AuthApiError, notFound } from "../../../http/auth-api-error"
 import { defineEndpoint } from "../../../http/define-endpoint"
-import { readBody } from "../../../http/read-body"
+import { readValues } from "../../../http/read-body"
 import { getProvider } from "../../../oauth/providers/get-provider"
 import { startProviderFlow } from "../../../oauth/start-provider-flow"
 import type { EndpointDocs } from "../../../openapi/endpoint-docs"
@@ -14,13 +14,13 @@ export interface ConnectProviderInput
   extends SignInWithProviderInput,
     CallerInput {}
 
-/** OpenAPI metadata for `POST /identities/connect/$provider`. */
+/** OpenAPI metadata for `start_provider_connection_provider_signin`. */
 export const connectProviderDocs: EndpointDocs<
   ConnectProviderInput,
   "provider"
 > = {
   description:
-    "Connects to the current user, unlike sign-in, once /identities/connect/start's identity check passed. Navigate to the url. The callback ends the connection.",
+    "Connects to the current user, unlike sign-in, once `start_provider_connection`'s identity check passed. Navigate to the url. The callback ends the connection.",
   tag: "Identities",
   auth: "bearer",
   params: { provider: "The provider to link. Must be one you configured." },
@@ -47,17 +47,17 @@ export const connectProviderDocs: EndpointDocs<
     },
     400: {
       description:
-        "`invalidField` for a redirect that is not a string, or under bearer transport, which drops the state cookie the callback needs.",
+        "`invalid_field` for a redirect that is not a string, or under bearer transport, which drops the state cookie the callback needs.",
       schema: "AuthError"
     },
     401: {
       description:
-        "`invalidCode` with no live connection; `unauthenticated` when not signed in.",
+        "`invalid_provider_connection_session_token` with no live connection; `invalid_auth_session_token` when not signed in.",
       schema: "AuthError"
     },
     403: {
       description:
-        "`verificationRequired` before the identity check passed; `sessionMismatch` for a connection started from another session.",
+        "`identity_not_verified` before the identity check passed; `session_mismatch` for a connection started from another session.",
       schema: "AuthError"
     },
     404: "NotFound"
@@ -66,24 +66,25 @@ export const connectProviderDocs: EndpointDocs<
 
 /** Connect a provider. */
 export const connectProvider = defineEndpoint({
-  method: "POST",
-  path: "/identities/connect/$provider",
+  action: "start_provider_connection_provider_signin",
   requires: "providers",
-  parse: async ({ request, params }): Promise<ConnectProviderInput> => {
-    const body = await readBody<Omit<ConnectProviderInput, "provider">>(
-      request,
-      ["redirect", "errorRedirect"]
-    )
+  parse: ({ request, values }): ConnectProviderInput => {
+    const body = readValues<Partial<ConnectProviderInput>>(values, [
+      "provider",
+      "redirect",
+      "errorRedirect"
+    ])
 
     return {
       ...body,
-      provider: params.provider ?? "",
+      provider: String(body.provider ?? ""),
       headers: request.headers,
       requestURL: request.url
     }
   },
   run: async (internals, input: ConnectProviderInput) => {
-    if (isBearerTransport(input.headers)) throw new AuthApiError("invalidField")
+    if (isBearerTransport(input.headers))
+      throw new AuthApiError("invalid_field")
     const { caller, flow } = await requireVerifiedAction(
       internals,
       input,

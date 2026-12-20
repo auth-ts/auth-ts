@@ -61,11 +61,18 @@ function CodePage() {
   }
 
   const report = async (error: unknown) => {
-    if (isAuthError(error) && error.code === "emailAlreadyVerified") {
+    if (
+      isAuthError(error) &&
+      error.errorCode === "email_address_already_verified"
+    ) {
       await navigate({ to: "/login/set-password" })
       return
     }
-    if (isAuthError(error) && error.code === "invalidCode") {
+    if (
+      isAuthError(error) &&
+      (error.errorCode === "invalid_email_code_signin_session_token" ||
+        error.errorCode === "invalid_signup_session_token")
+    ) {
       await leave({
         error: "signInExpired",
         ...(error.requestId ? { requestId: error.requestId } : {})
@@ -120,7 +127,12 @@ function CodePage() {
     try {
       await authClient.cancelSignIn()
     } catch (error) {
-      if (!(isAuthError(error) && error.code === "invalidCode")) {
+      if (
+        !(
+          isAuthError(error) &&
+          error.errorCode === "invalid_email_code_signin_session_token"
+        )
+      ) {
         await report(error)
         return
       }

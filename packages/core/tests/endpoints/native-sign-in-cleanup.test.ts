@@ -22,7 +22,8 @@ async function setUp() {
   let holding = false
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     const incoming = new Request(String(url), init)
-    if (holding && new URL(incoming.url).pathname.endsWith("/token")) {
+    const { action } = (await incoming.clone().json()) as { action: string }
+    if (holding && action === "get_access_token") {
       holding = false
       reached = true
       await gate
@@ -84,6 +85,6 @@ describe("a native sign-in awaiting its cleanup", () => {
       await client.verifyIdentity({
         code: required(server.sentCodes.at(-1), "code").code
       })
-    ).toEqual({ verifyingAction: "email_update" })
+    ).toEqual({ verifyingAction: "email_address_update" })
   })
 })

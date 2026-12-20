@@ -103,7 +103,7 @@ export const callbackProvider = defineEndpoint({
       )
 
       if (input.providerError || !input.code)
-        throw new AuthApiError("providerDenied")
+        throw new AuthApiError("provider_denied")
 
       const additionalFields = validateAdditionalFields(
         config.user.additionalFields,
@@ -135,7 +135,7 @@ export const callbackProvider = defineEndpoint({
             provider: input.provider,
             error: String(error)
           })
-          throw new AuthApiError("providerUnavailable")
+          throw new AuthApiError("provider_unavailable")
         })
       const [identity, active] = await Promise.all([
         exchange,
@@ -212,10 +212,10 @@ export const callbackProvider = defineEndpoint({
       if (isAuthApiError(error)) {
         internals.log.info("providerCallbackFailed", {
           provider: input.provider,
-          errorCode: error.code
+          errorCode: error.errorCode
         })
         if (target) {
-          return errorRedirect(internals, error.code, clearState, target)
+          return errorRedirect(internals, error.errorCode, clearState, target)
         }
       }
 
@@ -225,9 +225,9 @@ export const callbackProvider = defineEndpoint({
           errorName: errorName(error)
         })
         internals.log.debug("oauth callback failed", { error: String(error) })
-        throw new AuthApiError("internalError", { headers })
+        throw new AuthApiError("unexpected_error", { headers })
       }
-      throw new AuthApiError(error.code, {
+      throw new AuthApiError(error.errorCode, {
         status: error.status,
         headers,
         ...(error.retryAfter === undefined
@@ -254,9 +254,9 @@ async function connectIdentity(
     ["provider_connection"]
   )
   if (flow.id !== verificationId || flow.sessionId !== resolved.session.id) {
-    throw new AuthApiError("sessionMismatch")
+    throw new AuthApiError("session_mismatch")
   }
-  if (!flow.identityVerified) throw new AuthApiError("verificationRequired")
+  if (!flow.identityVerified) throw new AuthApiError("identity_not_verified")
 
   await claimAction(internals, flow.id)
   await linkIdentity(internals, resolved.user.id, input.provider, identity)

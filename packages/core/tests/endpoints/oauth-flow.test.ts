@@ -9,13 +9,16 @@ import {
 } from "../helpers/flows"
 import { REDIRECT_INPUTS } from "../helpers/redirect-inputs"
 import {
+  action,
+  errorCodeOf,
   mintToken,
   readRefreshCookie,
   readSetCookies,
   refreshCookieFor,
   request,
   STATE_COOKIE,
-  sessionIdOf
+  sessionIdOf,
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 import { insertUser, selectRow, selectRows } from "../helpers/rows"
@@ -48,14 +51,14 @@ async function startSignIn(
   body: Record<string, unknown> = {}
 ) {
   const response = await auth.handler(
-    request("POST", "/api/auth/sign-in/provider/github", { body })
+    action("start_provider_signin", { provider: "github", ...body })
   )
   const stateCookie = required(
     readSetCookies(response).get(STATE_COOKIE),
     "state cookie"
   ).value
   const state = decodeState(stateCookie).state
-  const { url } = (await response.clone().json()) as { url: string }
+  const { url } = await valuesOf<{ url: string }>(response.clone())
 
   return { response, stateCookie, state, url }
 }
@@ -129,15 +132,14 @@ describe("oauth start", () => {
     const { auth } = await createTestServer(OAUTH_OPTIONS)
 
     const response = await auth.handler(
-      request("POST", "/api/auth/sign-in/provider/github", {
-        body: { additionalFields: { nope: "x" } }
+      action("start_provider_signin", {
+        provider: "github",
+        additionalFields: { nope: "x" }
       })
     )
 
     expect(response.status).toBe(400)
-    expect(((await response.json()) as { code: string }).code).toBe(
-      "invalidField"
-    )
+    expect(await errorCodeOf(response)).toBe("invalid_field")
     expect(readSetCookies(response).get(STATE_COOKIE)).toBeUndefined()
   })
 
@@ -152,14 +154,16 @@ describe("oauth start", () => {
       "__proto__",
       "toString"
     ]) {
-      for (const [method, path] of [
-        ["POST", `/api/auth/sign-in/provider/${name}`],
-        ["GET", `/api/auth/callback/${name}`]
-      ] as const) {
-        expect((await auth.handler(request(method, path))).status, path).toBe(
-          404
-        )
-      }
+      expect(
+        (
+          await auth.handler(
+            action("start_provider_signin", { provider: name })
+          )
+        ).status,
+        name
+      ).toBe(404)
+      const path = `/api/auth/callback/${name}`
+      expect((await auth.handler(request("GET", path))).status, path).toBe(404)
     }
   })
 })
@@ -177,9 +181,9 @@ describe("oauth redirect_uri origin", () => {
     options: Parameters<typeof request>[2] = {}
   ) {
     const response = await auth.handler(
-      request("POST", "/api/auth/sign-in/provider/github", options)
+      action("start_provider_signin", { provider: "github" }, options)
     )
-    const { url } = (await response.json()) as { url: string }
+    const { url } = await valuesOf<{ url: string }>(response)
     const location = new URL(url)
     return required(location.searchParams.get("redirect_uri"), "redirect_uri")
   }
@@ -245,9 +249,9 @@ describe("oauth redirect_uri origin", () => {
     }
 
     const start = await auth.handler(
-      request("POST", "/api/auth/sign-in/provider/github", proxied)
+      action("start_provider_signin", { provider: "github" }, proxied)
     )
-    const { url } = (await start.clone().json()) as { url: string }
+    const { url } = await valuesOf<{ url: string }>(start.clone())
     const location = new URL(url)
     const stateCookie = required(
       readSetCookies(start).get(STATE_COOKIE),
@@ -295,13 +299,11 @@ describe("oauth callback", () => {
       const context = await createTestServer(OAUTH_OPTIONS)
       const { auth, db } = context
       await auth.handler(
-        request("POST", "/api/auth/sign-in/send-code", {
-          body: { email: "victim@example.com" }
-        })
+        action("start_email_code_signin", { email: "victim@example.com" })
       )
       const signedIn = await auth.handler(
-        request("POST", "/api/auth/sign-in/code", {
-          body: { code: required(context.sentCodes.at(-1), "code").code }
+        action("verify_email_code_signin_email_code", {
+          code: required(context.sentCodes.at(-1), "code").code
         })
       )
       const refresh = required(readRefreshCookie(signedIn), "refresh").value
@@ -343,7 +345,7 @@ describe("oauth callback", () => {
         })
       )
 
-      expect(callbackError(response)).toBe("invalidState")
+      expect(callbackError(response)).toBe("invalid_state")
       expect(fetchSpy).not.toHaveBeenCalled()
       expect(db.users()).toEqual(users)
       expect(db.sessions()).toEqual(sessions)
@@ -379,18 +381,20 @@ describe("oauth callback", () => {
       let cookies: Record<string, string> = {}
       if (intent === "connect") {
         await auth.handler(
-          request("POST", "/api/auth/sign-in/send-code", {
-            origin,
-            body: { email: "victim@example.com" }
-          })
+          action(
+            "start_email_code_signin",
+            { email: "victim@example.com" },
+            { origin }
+          )
         )
         const signedIn = await auth.handler(
-          request("POST", "/api/auth/sign-in/code", {
-            origin,
-            body: { code: required(context.sentCodes.at(-1), "code").code }
-          })
+          action(
+            "verify_email_code_signin_email_code",
+            { code: required(context.sentCodes.at(-1), "code").code },
+            { origin }
+          )
         )
-        token = ((await signedIn.json()) as { token: string }).token
+        token = (await valuesOf<{ token: string }>(signedIn)).token
         cookies = Object.fromEntries(
           [...readSetCookies(signedIn)].map(([name, { value }]) => [
             name,
@@ -400,16 +404,16 @@ describe("oauth callback", () => {
         await startVerifiedAction(
           context,
           token,
-          "/identities/connect/start",
+          "start_provider_connection",
           origin
         )
       }
       const start = await auth.handler(
-        request(
-          "POST",
+        action(
           intent === "connect"
-            ? "/api/auth/identities/connect/github"
-            : "/api/auth/sign-in/provider/github",
+            ? "start_provider_connection_provider_signin"
+            : "start_provider_signin",
+          { provider: "github" },
           { origin, token }
         )
       )
@@ -446,7 +450,7 @@ describe("oauth callback", () => {
       const name = auth.config.cookie.stateName
       const protectedName = `__Host-${name}`
       const start = await auth.handler(
-        request("POST", "/api/auth/sign-in/provider/github")
+        action("start_provider_signin", { provider: "github" })
       )
       const issued = required(readSetCookies(start).get(protectedName), "state")
       const { state } = decodeState(issued.value)
@@ -459,7 +463,7 @@ describe("oauth callback", () => {
       const rejected = await auth.handler(
         request("GET", callback, { cookies: { [name]: issued.value } })
       )
-      expect(callbackError(rejected)).toBe("invalidState")
+      expect(callbackError(rejected)).toBe("invalid_state")
       expect(fetchSpy).not.toHaveBeenCalled()
       expect(db.users()).toHaveLength(0)
 
@@ -598,7 +602,7 @@ describe("oauth callback", () => {
       )
       expect(response.status, JSON.stringify(stale.issuedAt)).toBe(302)
       expect(callbackError(response), JSON.stringify(stale.issuedAt)).toBe(
-        "invalidState"
+        "invalid_state"
       )
     }
     expect(db.users()).toHaveLength(0)
@@ -632,7 +636,7 @@ describe("oauth callback", () => {
         })
       )
       expect(response.status).toBe(302)
-      expect(callbackError(response)).toBe("invalidState")
+      expect(callbackError(response)).toBe("invalid_state")
     }
   })
 
@@ -655,7 +659,7 @@ describe("oauth callback", () => {
     expect(signals).toHaveLength(1)
     expect(signals[0]).toBeInstanceOf(AbortSignal)
     expect(response.status).toBe(302)
-    expect(callbackError(response)).toBe("providerUnavailable")
+    expect(callbackError(response)).toBe("provider_unavailable")
     expect(
       required(readSetCookies(response).get(STATE_COOKIE), "state").value
     ).toBe("")
@@ -673,7 +677,7 @@ describe("oauth callback", () => {
     )
 
     expect(response.status).toBe(302)
-    expect(callbackError(response)).toBe("providerRejected")
+    expect(callbackError(response)).toBe("provider_rejected")
   })
 
   it("returns a failure to the errorRedirect the flow named", async () => {
@@ -693,7 +697,7 @@ describe("oauth callback", () => {
 
     expect(response.status).toBe(302)
     expect(response.headers.get("location")).toMatch(
-      /^\/login\?error=providerDenied&requestId=[a-z2-9]{32}$/
+      /^\/login\?error=provider_denied&requestId=[a-z2-9]{32}$/
     )
   })
 
@@ -716,7 +720,7 @@ describe("oauth callback", () => {
     expect(location.split("?")[0]).toBe("/")
     expect(
       new URL(location, "https://app.example.com").searchParams.get("error")
-    ).toBe("providerDenied")
+    ).toBe("provider_denied")
     expect(response.headers.get("set-cookie")).toMatch(
       /auth-ts\.state=;.*Max-Age=0/
     )
@@ -735,7 +739,7 @@ describe("oauth callback", () => {
     )
 
     expect(response.status).toBe(302)
-    expect(callbackError(response)).toBe("providerDenied")
+    expect(callbackError(response)).toBe("provider_denied")
     expect(db.users()).toHaveLength(0)
   })
 
@@ -764,7 +768,7 @@ describe("oauth callback", () => {
 
       expect(response.status, JSON.stringify(status)).toBe(302)
       expect(callbackError(response), JSON.stringify(status)).toBe(
-        "providerUnavailable"
+        "provider_unavailable"
       )
     }
     expect(db.users()).toHaveLength(0)
@@ -787,7 +791,7 @@ describe("oauth callback", () => {
       )
       expect(throttled.status, JSON.stringify(headers)).toBe(302)
       expect(callbackError(throttled), JSON.stringify(headers)).toBe(
-        "providerUnavailable"
+        "provider_unavailable"
       )
     }
 
@@ -803,7 +807,7 @@ describe("oauth callback", () => {
       })
     )
     expect(refused.status).toBe(302)
-    expect(callbackError(refused)).toBe("providerEmailUnverified")
+    expect(callbackError(refused)).toBe("provider_email_unverified")
   })
 
   it("merges a guest into the account a provider identity is already linked to, without moving the link", async () => {
@@ -822,15 +826,12 @@ describe("oauth callback", () => {
       }
     })
     const other = await insertUser(db, { email: "other@example.com" })
-    const guestResponse = await auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
-    )
+    const guestResponse = await auth.handler(action("sign_in_as_guest", {}))
     const guestRefresh = required(
       readRefreshCookie(guestResponse),
       "refresh"
     ).value
-    const guest = ((await guestResponse.json()) as { user: { id: string } })
-      .user
+    const guest = (await valuesOf<{ user: { id: string } }>(guestResponse)).user
     const { stateCookie, state } = await startSignIn(auth)
     stubGitHub({ id: 4242, emails: verifiedEmails("other@example.com") })
 
@@ -860,23 +861,28 @@ describe("oauth callback", () => {
     ).toEqual([])
 
     const whoami = await auth.handler(
-      request("POST", "/api/auth/user", {
-        token: await mintToken(
-          auth,
-          required(readRefreshCookie(response), "refresh").value
-        ),
-        body: { name: "Ada" }
-      })
+      action(
+        "update_user",
+        { name: "Ada" },
+        {
+          token: await mintToken(
+            auth,
+            required(readRefreshCookie(response), "refresh").value
+          )
+        }
+      )
     )
-    expect(((await whoami.json()) as { id: string }).id).toBe(owner.id)
+    expect((await valuesOf<{ id: string }>(whoami)).id).toBe(owner.id)
     const refused = await auth.handler(
-      request("POST", "/api/auth/token", {
-        cookies: refreshCookieFor(guestRefresh)
-      })
+      action(
+        "get_access_token",
+        {},
+        { cookies: refreshCookieFor(guestRefresh) }
+      )
     )
 
     expect(refused.status).toBe(200)
-    expect(await refused.json()).toBeNull()
+    expect(await valuesOf(refused)).toBeNull()
   })
 
   it("applies sign-up additionalFields when a guest is upgraded in place", async () => {
@@ -886,15 +892,12 @@ describe("oauth callback", () => {
       user: { additionalFields: { plan: "string" } }
     })
     const { auth } = context
-    const guestResponse = await auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
-    )
+    const guestResponse = await auth.handler(action("sign_in_as_guest", {}))
     const guestRefresh = required(
       readRefreshCookie(guestResponse),
       "guest refresh"
     ).value
-    const guest = ((await guestResponse.json()) as { user: { id: string } })
-      .user
+    const guest = (await valuesOf<{ user: { id: string } }>(guestResponse)).user
 
     const { stateCookie, state } = await startSignIn(auth, {
       additionalFields: { plan: "pro" }
@@ -934,29 +937,24 @@ describe("oauth callback", () => {
         updatedAt: new Date()
       }
     })
-    const guestResponse = await auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
-    )
+    const guestResponse = await auth.handler(action("sign_in_as_guest", {}))
     const guestRefresh = required(
       readRefreshCookie(guestResponse),
       "refresh"
     ).value
-    const guest = ((await guestResponse.json()) as { user: { id: string } })
-      .user
+    const guest = (await valuesOf<{ user: { id: string } }>(guestResponse)).user
     const guestToken = await mintToken(auth, guestRefresh)
     const refused = await auth.handler(
-      request("POST", "/api/auth/identities/connect/start", {
-        token: guestToken
-      })
+      action("start_provider_connection", {}, { token: guestToken })
     )
     expect(refused.status).toBe(409)
-    expect(((await refused.json()) as { code: string }).code).toBe(
-      "guestCannotReceiveCode"
-    )
+    expect(await errorCodeOf(refused)).toBe("guest_cannot_receive_code")
     const startResponse = await auth.handler(
-      request("POST", "/api/auth/sign-in/provider/github", {
-        cookies: refreshCookieFor(guestRefresh)
-      })
+      action(
+        "start_provider_signin",
+        { provider: "github" },
+        { cookies: refreshCookieFor(guestRefresh) }
+      )
     )
     const stateCookie = required(
       readSetCookies(startResponse).get(STATE_COOKIE),
@@ -1010,24 +1008,20 @@ describe("oauth callback", () => {
           }
         })
       }
-      const guestResponse = await auth.handler(
-        request("POST", "/api/auth/sign-in/guest")
-      )
+      const guestResponse = await auth.handler(action("sign_in_as_guest", {}))
       const guestRefresh = required(
         readRefreshCookie(guestResponse),
         "guest refresh"
       ).value
-      const guestBody = (await guestResponse.json()) as {
+      const guestBody = await valuesOf<{
         user: AuthUser
         token: string
-      }
+      }>(guestResponse)
       const cookies = refreshCookieFor(guestRefresh)
       const sent = await auth.handler(
-        request("POST", "/api/auth/sign-in/send-code", {
-          body: { email: "ada@example.com" }
-        })
+        action("start_email_code_signin", { email: "ada@example.com" })
       )
-      const { attempt } = (await sent.json()) as { attempt: string }
+      const { attempt } = await valuesOf<{ attempt: string }>(sent)
       const code = required(context.sentCodes.at(-1), "code").code
       const { stateCookie, state } = await startSignIn(auth)
       stubGitHub({ id: 5555, emails: verifiedEmails("grace@example.com") })
@@ -1051,11 +1045,11 @@ describe("oauth callback", () => {
       })
       const [otp, oauth] = await Promise.all([
         auth.handler(
-          request("POST", "/api/auth/sign-in/code", {
-            cookies,
-            token: guestBody.token,
-            body: { code, attempt }
-          })
+          action(
+            "verify_email_code_signin_email_code",
+            { code, attempt },
+            { cookies, token: guestBody.token }
+          )
         ),
         auth.handler(
           request("GET", `/api/auth/callback/github?code=abc&state=${state}`, {
@@ -1067,20 +1061,22 @@ describe("oauth callback", () => {
       expect(oauth.status).toBe(302)
       expect(callbackError(oauth)).toBeNull()
       expect(arrived).toBeGreaterThanOrEqual(2)
-      const otpBody = (await otp.json()) as { user: AuthUser; token: string }
+      const otpBody = await valuesOf<{ user: AuthUser; token: string }>(otp)
       const oauthRefresh = required(
         readRefreshCookie(oauth),
         "OAuth refresh"
       ).value
       const refreshed = await auth.handler(
-        request("POST", "/api/auth/token", {
-          cookies: refreshCookieFor(oauthRefresh)
-        })
+        action(
+          "get_access_token",
+          {},
+          { cookies: refreshCookieFor(oauthRefresh) }
+        )
       )
-      const oauthBody = (await refreshed.json()) as {
+      const oauthBody = await valuesOf<{
         user: AuthUser
         token: string
-      }
+      }>(refreshed)
 
       expect(otpBody.user.email).toBe("ada@example.com")
       expect(oauthBody.user.email).toBe("grace@example.com")
@@ -1134,15 +1130,12 @@ describe("oauth callback", () => {
   it("upgrades a guest in place for a new provider identity and records the link", async () => {
     const context = await createTestServer({ ...OAUTH_OPTIONS, guest: true })
     const { auth, db } = context
-    const guestResponse = await auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
-    )
+    const guestResponse = await auth.handler(action("sign_in_as_guest", {}))
     const guestRefresh = required(
       readRefreshCookie(guestResponse),
       "refresh"
     ).value
-    const guest = ((await guestResponse.json()) as { user: { id: string } })
-      .user
+    const guest = (await valuesOf<{ user: { id: string } }>(guestResponse)).user
     const { stateCookie, state } = await startSignIn(auth)
     stubGitHub({
       id: 5555,
@@ -1194,7 +1187,7 @@ describe("oauth callback", () => {
     )
 
     expect(response.status).toBe(302)
-    expect(callbackError(response)).toBe("invalidField")
+    expect(callbackError(response)).toBe("invalid_field")
     expect(db.users()).toHaveLength(0)
     expect(
       required(readSetCookies(response).get(STATE_COOKIE), "state").value
@@ -1239,7 +1232,7 @@ describe("oauth callback", () => {
       )
       expect(response.status, JSON.stringify(forged)).toBe(302)
       expect(response.headers.get("location"), JSON.stringify(forged)).toMatch(
-        /^https:\/\/app\.example\.com\/\?error=invalidState&requestId=[a-z2-9]{32}$/
+        /^https:\/\/app\.example\.com\/\?error=invalid_state&requestId=[a-z2-9]{32}$/
       )
     }
     expect(db.users()).toHaveLength(0)
@@ -1283,7 +1276,7 @@ describe("oauth callback", () => {
     )
 
     expect(response.status).toBe(302)
-    expect(callbackError(response)).toBe("invalidState")
+    expect(callbackError(response)).toBe("invalid_state")
     expect(db.users()).toHaveLength(0)
   })
 
@@ -1303,7 +1296,7 @@ describe("oauth callback", () => {
     )
 
     expect(response.status).toBe(302)
-    expect(callbackError(response)).toBe("invalidState")
+    expect(callbackError(response)).toBe("invalid_state")
     expect(db.users()).toHaveLength(0)
   })
 
@@ -1316,7 +1309,7 @@ describe("oauth callback", () => {
     )
 
     expect(response.status).toBe(302)
-    expect(callbackError(response)).toBe("invalidState")
+    expect(callbackError(response)).toBe("invalid_state")
     expect(db.users()).toHaveLength(0)
   })
 
@@ -1335,7 +1328,7 @@ describe("oauth callback", () => {
     )
 
     expect(response.status).toBe(302)
-    expect(callbackError(response)).toBe("providerEmailUnverified")
+    expect(callbackError(response)).toBe("provider_email_unverified")
     expect(db.users()).toHaveLength(0)
   })
 
@@ -1354,7 +1347,7 @@ describe("oauth callback", () => {
     )
 
     expect(response.status).toBe(302)
-    expect(callbackError(response)).toBe("providerEmailUnverified")
+    expect(callbackError(response)).toBe("provider_email_unverified")
     expect(db.users()).toHaveLength(0)
   })
 
@@ -1424,15 +1417,11 @@ describe("oauth callback", () => {
   it("links a verified email to an account that already signed up with a code", async () => {
     const { auth, db, sentCodes } = await createTestServer(OAUTH_OPTIONS)
     await auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
     await auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: {
-          code: required(sentCodes[0], "code").code
-        }
+      action("verify_email_code_signin_email_code", {
+        code: required(sentCodes[0], "code").code
       })
     )
     expect(db.users()).toHaveLength(1)
@@ -1504,7 +1493,7 @@ describe("oauth redirect targets", () => {
       expect(target.pathname, JSON.stringify(input)).toBe(expected.pathname)
       expect(target.hash, JSON.stringify(input)).toBe(expected.hash)
       expect(target.searchParams.get("error"), JSON.stringify(input)).toBe(
-        "providerDenied"
+        "provider_denied"
       )
     }
   })
@@ -1541,15 +1530,11 @@ describe("connect and disconnect", () => {
     context: Awaited<ReturnType<typeof createTestServer>>
   ) => {
     await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
     const verifyResponse = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: {
-          code: required(context.sentCodes.at(-1), "code").code
-        }
+      action("verify_email_code_signin_email_code", {
+        code: required(context.sentCodes.at(-1), "code").code
       })
     )
 
@@ -1571,7 +1556,9 @@ describe("connect and disconnect", () => {
     expect(
       (
         await auth.handler(
-          request("POST", "/api/auth/identities/connect/github")
+          action("start_provider_connection_provider_signin", {
+            provider: "github"
+          })
         )
       ).status
     ).toBe(401)
@@ -1580,8 +1567,13 @@ describe("connect and disconnect", () => {
   it("checks the session before the provider, so a stranger learns nothing", async () => {
     const { auth } = await createTestServer(OAUTH_OPTIONS)
     expect(
-      (await auth.handler(request("POST", "/api/auth/identities/connect/nope")))
-        .status
+      (
+        await auth.handler(
+          action("start_provider_connection_provider_signin", {
+            provider: "nope"
+          })
+        )
+      ).status
     ).toBe(401)
   })
 
@@ -1591,9 +1583,11 @@ describe("connect and disconnect", () => {
     const cookies = refreshCookieFor(refreshToken)
 
     const startResponse = await context.auth.handler(
-      request("POST", "/api/auth/identities/connect/github", {
-        token: await connectingToken(context, refreshToken)
-      })
+      action(
+        "start_provider_connection_provider_signin",
+        { provider: "github" },
+        { token: await connectingToken(context, refreshToken) }
+      )
     )
     const stateCookie = required(
       readSetCookies(startResponse).get(STATE_COOKIE),
@@ -1620,9 +1614,11 @@ describe("connect and disconnect", () => {
     const refreshToken = await signInWithCode(context)
 
     const withToken = await context.auth.handler(
-      request("POST", "/api/auth/identities/connect/github", {
-        token: await connectingToken(context, refreshToken)
-      })
+      action(
+        "start_provider_connection_provider_signin",
+        { provider: "github" },
+        { token: await connectingToken(context, refreshToken) }
+      )
     )
     expect(withToken.status).toBe(200)
 
@@ -1630,7 +1626,11 @@ describe("connect and disconnect", () => {
       expect(
         (
           await context.auth.handler(
-            request("POST", "/api/auth/identities/connect/github", options)
+            action(
+              "start_provider_connection_provider_signin",
+              { provider: "github" },
+              options
+            )
           )
         ).status
       ).toBe(401)
@@ -1642,9 +1642,11 @@ describe("connect and disconnect", () => {
     const refreshToken = await signInWithCode(context)
 
     const startResponse = await context.auth.handler(
-      request("POST", "/api/auth/identities/connect/github", {
-        token: await connectingToken(context, refreshToken)
-      })
+      action(
+        "start_provider_connection_provider_signin",
+        { provider: "github" },
+        { token: await connectingToken(context, refreshToken) }
+      )
     )
     const stateCookie = required(
       readSetCookies(startResponse).get(STATE_COOKIE),
@@ -1660,7 +1662,7 @@ describe("connect and disconnect", () => {
     )
 
     expect(callbackResponse.status).toBe(302)
-    expect(callbackError(callbackResponse)).toBe("unauthenticated")
+    expect(callbackError(callbackResponse)).toBe("invalid_auth_session_token")
     expect(
       await selectRows(context.db, "identities", {
         userId: { eq: required(context.db.users()[0], "user").id }
@@ -1673,9 +1675,11 @@ describe("connect and disconnect", () => {
     const refreshToken = await signInWithCode(context)
 
     const startResponse = await context.auth.handler(
-      request("POST", "/api/auth/identities/connect/github", {
-        token: await connectingToken(context, refreshToken)
-      })
+      action(
+        "start_provider_connection_provider_signin",
+        { provider: "github" },
+        { token: await connectingToken(context, refreshToken) }
+      )
     )
     const stateCookie = required(
       readSetCookies(startResponse).get(STATE_COOKIE),
@@ -1684,14 +1688,13 @@ describe("connect and disconnect", () => {
     const { state } = decodeState(stateCookie)
 
     const guestResponse = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
+      action("sign_in_as_guest", {})
     )
     const guestRefresh = required(
       readRefreshCookie(guestResponse),
       "refresh"
     ).value
-    const guest = ((await guestResponse.json()) as { user: { id: string } })
-      .user
+    const guest = (await valuesOf<{ user: { id: string } }>(guestResponse)).user
 
     stubGitHub({ id: 4242, emails: verifiedEmails("attacker@example.com") })
     const callbackResponse = await context.auth.handler(
@@ -1704,7 +1707,7 @@ describe("connect and disconnect", () => {
     )
 
     expect(callbackResponse.status).toBe(302)
-    expect(callbackError(callbackResponse)).toBe("unauthenticated")
+    expect(callbackError(callbackResponse)).toBe("invalid_auth_session_token")
     expect(readRefreshCookie(callbackResponse)).toBeUndefined()
     expect(await selectRows(context.db, "identities", {})).toEqual([])
     expect(
@@ -1732,9 +1735,11 @@ describe("connect and disconnect", () => {
     const refreshToken = await signInWithCode(context)
     const cookies = refreshCookieFor(refreshToken)
     const startResponse = await context.auth.handler(
-      request("POST", "/api/auth/identities/connect/github", {
-        token: await connectingToken(context, refreshToken)
-      })
+      action(
+        "start_provider_connection_provider_signin",
+        { provider: "github" },
+        { token: await connectingToken(context, refreshToken) }
+      )
     )
     const stateCookie = required(
       readSetCookies(startResponse).get(STATE_COOKIE),
@@ -1750,7 +1755,7 @@ describe("connect and disconnect", () => {
     )
 
     expect(callbackResponse.status).toBe(302)
-    expect(callbackError(callbackResponse)).toBe("providerConflict")
+    expect(callbackError(callbackResponse)).toBe("provider_conflict")
     const identity = await selectRow(context.db, "identities", {
       provider: { eq: "github" },
       providerUserId: { eq: "4242" }
@@ -1764,7 +1769,11 @@ describe("connect and disconnect", () => {
       const { user, token, refreshToken } = await signInAs(context, email)
       const connection = await startConnection(context, token)
       const started = await context.auth.handler(
-        request("POST", "/api/auth/identities/connect/github", { token })
+        action(
+          "start_provider_connection_provider_signin",
+          { provider: "github" },
+          { token }
+        )
       )
       const stateCookie = required(
         readSetCookies(started).get(STATE_COOKIE),
@@ -1812,7 +1821,7 @@ describe("connect and disconnect", () => {
 
     expect(callbackError(required(won, "winner's response"))).toBeNull()
     expect(lost.status).toBe(302)
-    expect(callbackError(lost)).toBe("providerConflict")
+    expect(callbackError(lost)).toBe("provider_conflict")
     expect(linked).toHaveLength(1)
     expect(linked[0]).toMatchObject({ userId: winner.user.id, label: "ada" })
     expect(context.db.rows("identities")).toEqual(linked)
@@ -1831,7 +1840,7 @@ describe("google", () => {
     auth: Awaited<ReturnType<typeof createTestServer>>["auth"]
   ) {
     const response = await auth.handler(
-      request("POST", "/api/auth/sign-in/provider/google")
+      action("start_provider_signin", { provider: "google" })
     )
     const stateCookie = required(
       readSetCookies(response).get(STATE_COOKIE),
@@ -1856,9 +1865,9 @@ describe("google", () => {
   it("sends a PKCE challenge and a nonce, and requires the nonce back in the ID token", async () => {
     const { auth } = await createTestServer(GOOGLE_OPTIONS)
     const start = await auth.handler(
-      request("POST", "/api/auth/sign-in/provider/google")
+      action("start_provider_signin", { provider: "google" })
     )
-    const { url } = (await start.clone().json()) as { url: string }
+    const { url } = await valuesOf<{ url: string }>(start.clone())
     const location = new URL(url)
     const stateCookie = required(
       readSetCookies(start).get(STATE_COOKIE),
@@ -1908,7 +1917,7 @@ describe("google", () => {
       })
       expect(response.status, JSON.stringify(nonce)).toBe(302)
       expect(callbackError(response), JSON.stringify(nonce)).toBe(
-        "providerRejected"
+        "provider_rejected"
       )
     }
     expect(db.users()).toHaveLength(0)
@@ -1945,7 +1954,7 @@ describe("google", () => {
     })
 
     expect(response.status).toBe(302)
-    expect(callbackError(response)).toBe("providerEmailUnverified")
+    expect(callbackError(response)).toBe("provider_email_unverified")
     expect(db.users()).toHaveLength(0)
   })
 
@@ -1970,7 +1979,7 @@ describe("google", () => {
       })
       expect(response.status, JSON.stringify(token)).toBe(302)
       expect(callbackError(response), JSON.stringify(token)).toBe(
-        "providerRejected"
+        "provider_rejected"
       )
     }
     expect(db.users()).toHaveLength(0)
@@ -1986,7 +1995,7 @@ describe("google", () => {
     })
 
     expect(response.status).toBe(302)
-    expect(callbackError(response)).toBe("providerEmailUnverified")
+    expect(callbackError(response)).toBe("provider_email_unverified")
     expect(db.users()).toHaveLength(0)
   })
 
@@ -2037,7 +2046,7 @@ describe("google", () => {
       }
 
       expect(callbackError(await callback(auth, claims))).toBe(
-        "providerEmailUnverified"
+        "provider_email_unverified"
       )
       expect(db.users()).toHaveLength(0)
 
@@ -2045,7 +2054,7 @@ describe("google", () => {
       const response = await callback(auth, claims)
 
       expect(response.status).toBe(302)
-      expect(callbackError(response)).toBe("providerEmailUnverified")
+      expect(callbackError(response)).toBe("provider_email_unverified")
       expect(readRefreshCookie(response)).toBeUndefined()
       expect(db.users()).toEqual([existing])
       expect(db.rows("identities")).toEqual([])
@@ -2108,7 +2117,7 @@ describe("google", () => {
     })
 
     expect(response.status).toBe(302)
-    expect(callbackError(response)).toBe("providerUnavailable")
+    expect(callbackError(response)).toBe("provider_unavailable")
     expect(db.users()).toHaveLength(0)
   })
 
@@ -2127,6 +2136,6 @@ describe("google", () => {
         nonce: "nonce",
         signal: AbortSignal.timeout(5_000)
       })
-    ).rejects.toMatchObject({ code: "providerUnavailable", status: 502 })
+    ).rejects.toMatchObject({ errorCode: "provider_unavailable", status: 502 })
   })
 })

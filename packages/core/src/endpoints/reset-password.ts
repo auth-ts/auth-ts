@@ -1,7 +1,7 @@
 import { AuthApiError } from "../http/auth-api-error"
 import { checkRateLimit } from "../http/check-rate-limit"
 import { defineEndpoint } from "../http/define-endpoint"
-import { readBody } from "../http/read-body"
+import { readValues } from "../http/read-body"
 import { errorName } from "../lib/logger"
 import { selectOne } from "../lib/select-one"
 import type { EndpointDocs } from "../openapi/endpoint-docs"
@@ -25,13 +25,14 @@ import {
 import {
   createFlow,
   FLOW_TOKEN_SCHEMA,
+  invalidSessionToken,
   issueFlowTokens,
   readFlowToken,
   validateFlowToken
 } from "../verification-code/flow"
 import { resolveCodeIdentifier } from "../verification-code/resolve-code-identifier"
 
-/** Body of `POST /reset-password/start`. */
+/** Body of `start_password_reset`. */
 export interface StartPasswordResetInput {
   email: string
   headers?: Headers
@@ -43,23 +44,23 @@ export interface PasswordResetInput {
   headers?: Headers
 }
 
-/** Body of `POST /reset-password/verify`. */
+/** Body of `verify_password_reset_email_code`. */
 export interface VerifyPasswordResetInput extends PasswordResetInput {
   code: string
 }
 
-/** Body of `POST /reset-password/set-new-password`. */
+/** Body of `set_password_reset_new_password`. */
 export interface SetPasswordResetNewPasswordInput extends PasswordResetInput {
   newPassword: string
 }
 
 const invalidToken = {
   description:
-    "`invalidCode`: the reset is missing, expired, cancelled or already used.",
+    "`invalid_password_reset_session_token`: the reset is missing, expired, cancelled or already used.",
   schema: "AuthError"
 } as const
 
-/** OpenAPI metadata for `POST /reset-password/start`. */
+/** OpenAPI metadata for `start_password_reset`. */
 export const startPasswordResetDocs: EndpointDocs<StartPasswordResetInput> = {
   description:
     "Emails a code to the account with that address. An account with no password gets its first one this way.",
@@ -81,7 +82,7 @@ export const startPasswordResetDocs: EndpointDocs<StartPasswordResetInput> = {
     },
     400: "InvalidField",
     404: {
-      description: "`userNotFound`: no account has that address.",
+      description: "`user_not_found`: no account has that address.",
       schema: "AuthError"
     },
     429: "RateLimited"
@@ -90,11 +91,10 @@ export const startPasswordResetDocs: EndpointDocs<StartPasswordResetInput> = {
 
 /** Start a password reset. */
 export const startPasswordReset = defineEndpoint({
-  method: "POST",
-  path: "/reset-password/start",
+  action: "start_password_reset",
   requires: "password",
-  parse: async ({ request }): Promise<StartPasswordResetInput> => {
-    const body = await readBody<StartPasswordResetInput>(request, ["email"])
+  parse: ({ request, values }): StartPasswordResetInput => {
+    const body = readValues<StartPasswordResetInput>(values, ["email"])
 
     return { ...body, headers: request.headers }
   },
@@ -108,7 +108,7 @@ export const startPasswordReset = defineEndpoint({
     const user = await selectOne(internals, "users", {
       email: { eq: email }
     })
-    if (!user) throw new AuthApiError("userNotFound")
+    if (!user) throw new AuthApiError("user_not_found")
     await checkRateLimit(internals, "sends", `send:${email}`)
 
     const { code, stored } = await generateCode(internals, identifier)
@@ -125,7 +125,7 @@ export const startPasswordReset = defineEndpoint({
         table: "verifications",
         where: { id: { eq: flow.id } }
       })
-      throw new AuthApiError("userNotFound")
+      throw new AuthApiError("user_not_found")
     }
     internals.log.info("passwordResetStarted", {
       passwordResetSessionId: flow.id,
@@ -140,7 +140,7 @@ export const startPasswordReset = defineEndpoint({
   }
 })
 
-/** OpenAPI metadata for `POST /reset-password/cancel`. */
+/** OpenAPI metadata for `cancel_password_reset`. */
 export const cancelPasswordResetDocs: EndpointDocs<PasswordResetInput> = {
   description: "Deletes the reset, so its code stops working.",
   tag: "Sign in",
@@ -150,18 +150,17 @@ export const cancelPasswordResetDocs: EndpointDocs<PasswordResetInput> = {
     properties: { passwordResetSessionToken: FLOW_TOKEN_SCHEMA }
   },
   responses: {
-    204: { description: "Cancelled." },
+    200: { description: "Cancelled." },
     401: invalidToken
   }
 }
 
 /** Cancel a password reset. */
 export const cancelPasswordReset = defineEndpoint({
-  method: "POST",
-  path: "/reset-password/cancel",
+  action: "cancel_password_reset",
   requires: "password",
-  parse: async ({ request }): Promise<PasswordResetInput> => {
-    const body = await readBody<PasswordResetInput>(request, [
+  parse: ({ request, values }): PasswordResetInput => {
+    const body = readValues<PasswordResetInput>(values, [
       "passwordResetSessionToken"
     ])
 
@@ -177,13 +176,13 @@ export const cancelPasswordReset = defineEndpoint({
       table: "verifications",
       where: { id: { eq: flow.id } }
     })
-    if (!deleted) throw new AuthApiError("invalidCode")
+    if (!deleted) throw invalidSessionToken(flow)
 
-    return { data: undefined, status: 204 }
+    return { data: undefined }
   }
 })
 
-/** OpenAPI metadata for `POST /reset-password/verify`. */
+/** OpenAPI metadata for `verify_password_reset_email_code`. */
 export const verifyPasswordResetDocs: EndpointDocs<VerifyPasswordResetInput> = {
   description:
     "Verifies the emailed code, once. The reset can then set a new password.",
@@ -198,16 +197,16 @@ export const verifyPasswordResetDocs: EndpointDocs<VerifyPasswordResetInput> = {
     required: ["code"]
   },
   responses: {
-    204: { description: "Verified." },
+    200: { description: "Verified." },
     400: "InvalidField",
     401: {
       description:
-        "`incorrectCode` for a wrong code; `invalidCode` when the reset is missing, expired, cancelled or already used.",
+        "`incorrect_email_code` for a wrong code; `invalid_password_reset_session_token` when the reset is missing, expired, cancelled or already used.",
       schema: "AuthError"
     },
     409: {
       description:
-        "`userIdentityAlreadyVerified`: set the new password. `conflict`: the account is gone.",
+        "`identity_verification_already_completed`: set the new password. `conflict`: the account is gone.",
       schema: "AuthError"
     },
     429: "RateLimited"
@@ -216,11 +215,10 @@ export const verifyPasswordResetDocs: EndpointDocs<VerifyPasswordResetInput> = {
 
 /** Verify a password reset. */
 export const verifyPasswordReset = defineEndpoint({
-  method: "POST",
-  path: "/reset-password/verify",
+  action: "verify_password_reset_email_code",
   requires: "password",
-  parse: async ({ request }): Promise<VerifyPasswordResetInput> => {
-    const body = await readBody<VerifyPasswordResetInput>(request, [
+  parse: ({ request, values }): VerifyPasswordResetInput => {
+    const body = readValues<VerifyPasswordResetInput>(values, [
       "code",
       "passwordResetSessionToken"
     ])
@@ -235,7 +233,7 @@ export const verifyPasswordReset = defineEndpoint({
       ["password_reset"]
     )
     if (flow.identityVerified) {
-      throw new AuthApiError("userIdentityAlreadyVerified")
+      throw new AuthApiError("identity_verification_already_completed")
     }
     const user = flow.userId
       ? await selectOne(internals, "users", { id: { eq: flow.userId } })
@@ -265,14 +263,14 @@ export const verifyPasswordReset = defineEndpoint({
       },
       values: { identityVerified: true, updatedAt: new Date() }
     })
-    if (!verified) throw new AuthApiError("invalidCode")
+    if (!verified) throw invalidSessionToken(flow)
     internals.log.info("passwordResetCodeVerified", tags)
 
-    return { data: undefined, status: 204 }
+    return { data: undefined }
   }
 })
 
-/** OpenAPI metadata for `POST /reset-password/set-new-password`. */
+/** OpenAPI metadata for `set_password_reset_new_password`. */
 export const setPasswordResetNewPasswordDocs: EndpointDocs<SetPasswordResetNewPasswordInput> =
   {
     description:
@@ -295,12 +293,12 @@ export const setPasswordResetNewPasswordDocs: EndpointDocs<SetPasswordResetNewPa
       },
       400: {
         description:
-          "`invalidPassword` for a password outside the rules; `weakPassword` for one found in a breach; `invalidField` for a missing one.",
+          "`invalid_password` for a password outside the rules; `weak_password` for one found in a breach; `invalid_field` for a missing one.",
         schema: "AuthError"
       },
       401: invalidToken,
       403: {
-        description: "`verificationRequired`: verify the code first.",
+        description: "`identity_not_verified`: verify the code first.",
         schema: "AuthError"
       },
       409: {
@@ -314,11 +312,10 @@ export const setPasswordResetNewPasswordDocs: EndpointDocs<SetPasswordResetNewPa
 
 /** Set the reset's new password. */
 export const setPasswordResetNewPassword = defineEndpoint({
-  method: "POST",
-  path: "/reset-password/set-new-password",
+  action: "set_password_reset_new_password",
   requires: "password",
-  parse: async ({ request }): Promise<SetPasswordResetNewPasswordInput> => {
-    const body = await readBody<SetPasswordResetNewPasswordInput>(request, [
+  parse: ({ request, values }): SetPasswordResetNewPasswordInput => {
+    const body = readValues<SetPasswordResetNewPasswordInput>(values, [
       "newPassword",
       "passwordResetSessionToken"
     ])
@@ -336,7 +333,7 @@ export const setPasswordResetNewPassword = defineEndpoint({
       ),
       resolveCallerSession(internals, input)
     ])
-    if (!flow.identityVerified) throw new AuthApiError("verificationRequired")
+    if (!flow.identityVerified) throw new AuthApiError("identity_not_verified")
     const user = flow.userId
       ? await selectOne(internals, "users", { id: { eq: flow.userId } })
       : null

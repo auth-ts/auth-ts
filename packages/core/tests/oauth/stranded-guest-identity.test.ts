@@ -3,11 +3,13 @@ import type { AuthUser } from "../../src/core/auth-database"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
 import { createTestServer } from "../helpers/create-test-server"
 import {
+  action,
   readRefreshCookie,
   readSetCookies,
   refreshCookieFor,
   request,
-  STATE_COOKIE
+  STATE_COOKIE,
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 import { insertUser } from "../helpers/rows"
@@ -50,7 +52,7 @@ async function strandedGuest(transaction: boolean) {
 
   const signIn = async (cookies: Record<string, string> = {}) => {
     const start = await auth.handler(
-      request("POST", "/api/auth/sign-in/provider/github")
+      action("start_provider_signin", { provider: "github" })
     )
     const stateCookie = required(
       readSetCookies(start).get(STATE_COOKIE),
@@ -79,8 +81,8 @@ async function strandedGuest(transaction: boolean) {
     }
   }
 
-  const started = await auth.handler(request("POST", "/api/auth/sign-in/guest"))
-  const { user: guest } = (await started.json()) as { user: AuthUser }
+  const started = await auth.handler(action("sign_in_as_guest"))
+  const { user: guest } = await valuesOf<{ user: AuthUser }>(started)
   const cookies = refreshCookieFor(
     required(readRefreshCookie(started), "refresh").value
   )

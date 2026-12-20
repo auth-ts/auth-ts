@@ -10,7 +10,10 @@ export function useReportError() {
   const navigate = useNavigate()
 
   return async (error: unknown, show: (notice: Notice) => void) => {
-    if (isAuthError(error) && error.code === "unauthenticated") {
+    if (
+      isAuthError(error) &&
+      error.errorCode === "invalid_auth_session_token"
+    ) {
       await navigate({ to: "/login", search: { error: "sessionExpired" } })
       await queryClient.resetQueries()
       return
@@ -19,7 +22,8 @@ export function useReportError() {
       isAuthError(error)
         ? {
             text:
-              error.code === "invalidCode" || error.code === "sessionMismatch"
+              error.errorCode.endsWith("_session_token") ||
+              error.errorCode === "session_mismatch"
                 ? "Your session has expired."
                 : error.message,
             tone: "error",

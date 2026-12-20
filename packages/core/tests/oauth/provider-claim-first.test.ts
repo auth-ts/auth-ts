@@ -4,10 +4,12 @@ import { createMemoryDatabase } from "../../src/lib/memory-database"
 import { beforeWrite } from "../helpers/before-write"
 import { createTestServer } from "../helpers/create-test-server"
 import {
+  action,
   readSetCookies,
   refreshCookieFor,
   request,
-  STATE_COOKIE
+  STATE_COOKIE,
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 import { insertUser } from "../helpers/rows"
@@ -58,7 +60,7 @@ async function setup(transaction: boolean) {
 
   const signIn = async (cookies: Record<string, string> = {}) => {
     const start = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/provider/github")
+      action("start_provider_signin", { provider: "github" })
     )
     const stateCookie = required(
       readSetCookies(start).get(STATE_COOKIE),
@@ -84,10 +86,8 @@ async function setup(transaction: boolean) {
   }
 
   const startGuest = async () => {
-    const started = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
-    )
-    const body = (await started.json()) as { user: AuthUser; token: string }
+    const started = await context.auth.handler(action("sign_in_as_guest", {}))
+    const body = await valuesOf<{ user: AuthUser; token: string }>(started)
     const refresh = required(
       [...readSetCookies(started)].find(([name]) =>
         name.startsWith("__Host-auth-ts.refresh")
@@ -176,7 +176,7 @@ describe.each([true, false])(
       const users = structuredClone(db.users())
       beforeSignInWrite(() => connect(other.id))
 
-      expect(await signIn()).toBe("providerConflict")
+      expect(await signIn()).toBe("provider_conflict")
 
       expect(db.users()).toEqual(users)
       expect(db.rows("identities")).toHaveLength(1)
@@ -191,16 +191,13 @@ describe.each([true, false])(
       const guest = await startGuest()
       beforeSignInWrite(async () => {
         const edited = await auth.handler(
-          request("POST", "/api/auth/user", {
-            token: guest.token,
-            body: { name: "Edited" }
-          })
+          action("update_user", { name: "Edited" }, { token: guest.token })
         )
         expect(edited.status).toBe(200)
         await connect(other.id)
       })
 
-      expect(await signIn(guest.cookies)).toBe("providerConflict")
+      expect(await signIn(guest.cookies)).toBe("provider_conflict")
 
       expect(db.users().find(({ id }) => id === guest.user.id)).toMatchObject({
         type: "guest",

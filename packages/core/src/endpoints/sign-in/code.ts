@@ -2,7 +2,7 @@ import type { AuthUser } from "../../core/auth-database"
 import { AuthApiError } from "../../http/auth-api-error"
 import type { EndpointResult } from "../../http/define-endpoint"
 import { defineEndpoint } from "../../http/define-endpoint"
-import { readBody } from "../../http/read-body"
+import { readValues } from "../../http/read-body"
 import { validateAdditionalFields } from "../../http/validate-additional-fields"
 import { selectOne } from "../../lib/select-one"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
@@ -15,13 +15,14 @@ import { requireCode, verifyCode } from "../../verification-code/code"
 import {
   FLOW_TOKEN_SCHEMA,
   flowName,
+  invalidSessionToken,
   readFlowToken,
-  SIGN_IN_ACTIONS,
+  signInActions,
   validateFlowToken
 } from "../../verification-code/flow"
 import type { CodeIdentifier } from "../../verification-code/resolve-code-identifier"
 
-/** Body of `POST /sign-in/code`. */
+/** Body of `verify_email_code_signin_email_code`. */
 export interface SignInWithCodeInput {
   code: string
   signInSessionToken?: string
@@ -35,7 +36,7 @@ export interface PasswordRequiredResult {
   passwordRequired: true
 }
 
-/** What `POST /sign-in/code` answers. */
+/** What `verify_email_code_signin_email_code` answers. */
 export type SignInWithCodeResult =
   | PasswordRequiredResult
   | {
@@ -45,10 +46,10 @@ export type SignInWithCodeResult =
       multiUser?: boolean
     }
 
-/** OpenAPI metadata for `POST /sign-in/code`. */
+/** OpenAPI metadata for `verify_email_code_signin_email_code`. */
 export const signInWithCodeDocs: EndpointDocs<SignInWithCodeInput> = {
   description:
-    "Signs in, creating the account when the address is new. With `password` on, a new email address is verified instead, and /sign-in/set-password creates the account. A rejected body does not use up the code.",
+    "Signs in, creating the account when the address is new. With `password` on, a new email address is verified instead, and `set_signup_password` creates the account. A rejected body does not use up the code.",
   tag: "Sign in",
   auth: "none",
   additionalFields: "nested",
@@ -79,12 +80,12 @@ export const signInWithCodeDocs: EndpointDocs<SignInWithCodeInput> = {
     400: "InvalidField",
     401: {
       description:
-        "`incorrectCode` for a wrong code; `invalidCode` when the attempt is missing, expired, cancelled or already used.",
+        "`incorrect_email_code` or `incorrect_phone_code` for a wrong code; `invalid_email_code_signin_session_token` or `invalid_phone_code_signin_session_token` when the attempt is missing, expired, cancelled or already used, or `invalid_signup_session_token` when the sign-up is.",
       schema: "AuthError"
     },
     409: {
       description:
-        "`emailTaken` or `phoneNumberTaken`: an account was created for the address after this attempt started. Start again. `emailAlreadyVerified`: set the password. `conflict`: another request finished or cancelled this sign-in at the same moment, or the account is gone.",
+        "`email_address_already_used` or `phone_number_taken`: an account was created for the address after this attempt started. Start again. `email_address_already_verified`: set the password. `conflict`: another request finished or cancelled this sign-in at the same moment, or the account is gone.",
       schema: "AuthError"
     },
     429: "RateLimited"
@@ -106,10 +107,12 @@ const EVENTS = {
 
 /** Sign in with a code. */
 export const signInWithCode = defineEndpoint({
-  method: "POST",
-  path: "/sign-in/code",
-  parse: async ({ request }): Promise<SignInWithCodeInput> => {
-    const body = await readBody<SignInWithCodeInput>(request, [
+  action: [
+    "verify_email_code_signin_email_code",
+    "verify_phone_code_signin_phone_code"
+  ],
+  parse: ({ request, values }): SignInWithCodeInput => {
+    const body = readValues<SignInWithCodeInput>(values, [
       "code",
       "signInSessionToken",
       "additionalFields"
@@ -119,7 +122,8 @@ export const signInWithCode = defineEndpoint({
   },
   run: async (
     internals,
-    input: SignInWithCodeInput
+    input: SignInWithCodeInput,
+    action
   ): Promise<EndpointResult<SignInWithCodeResult>> => {
     const headers = input.headers ?? new Headers()
     const code = requireCode(input.code)
@@ -132,21 +136,21 @@ export const signInWithCode = defineEndpoint({
       validateFlowToken(
         internals,
         readFlowToken(internals, input, "signInSessionToken"),
-        SIGN_IN_ACTIONS
+        signInActions(action)
       ),
       resolveCallerSession(internals, input)
     ])
     const kind: CodeIdentifier["kind"] = flow.email ? "email" : "phoneNumber"
     const address = flow[kind]
     const guessKey = flow.userId ?? address
-    if (!guessKey) throw new AuthApiError("invalidCode")
+    if (!guessKey) throw invalidSessionToken(flow)
     const name = flowName(flow.verifyingAction)
     const tags = {
       [`${name}SessionId`]: flow.id,
       ...(flow.userId ? { userId: flow.userId } : { [kind]: address })
     }
     if (flow.identityVerified) {
-      throw new AuthApiError("emailAlreadyVerified")
+      throw new AuthApiError("email_address_already_verified")
     }
     const checkedCode = await verifyCode(
       internals,
@@ -168,7 +172,7 @@ export const signInWithCode = defineEndpoint({
         },
         values: { identityVerified: true, updatedAt: new Date() }
       })
-      if (!verified) throw new AuthApiError("invalidCode")
+      if (!verified) throw invalidSessionToken(flow)
       internals.log.info(EVENTS[kind].signupVerified, tags)
 
       return { data: { passwordRequired: true } }
@@ -179,7 +183,9 @@ export const signInWithCode = defineEndpoint({
       where: { id: { eq: flow.id } }
     })
     if (!claimed) {
-      throw new AuthApiError(flow.userId ? "conflict" : "invalidCode")
+      throw flow.userId
+        ? new AuthApiError("conflict")
+        : invalidSessionToken(flow)
     }
     if (!flow.userId) internals.log.info(EVENTS[kind].signupVerified, tags)
 
@@ -192,8 +198,9 @@ export const signInWithCode = defineEndpoint({
       if (!existing) throw new AuthApiError("conflict")
       user = existing
     } else {
-      const taken = kind === "email" ? "emailTaken" : "phoneNumberTaken"
-      if (!address) throw new AuthApiError("invalidCode")
+      const taken =
+        kind === "email" ? "email_address_already_used" : "phone_number_taken"
+      if (!address) throw invalidSessionToken(flow)
       if (await selectOne(internals, "users", { [kind]: { eq: address } })) {
         throw new AuthApiError(taken)
       }

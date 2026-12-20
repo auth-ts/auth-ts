@@ -3,20 +3,20 @@ import type { AuthErrorCode } from "../../http/error-response"
 /**
  * A failure returned by the auth server.
  *
- * Switch on `code`. The message is localized and may change.
+ * Switch on `errorCode`. The message is English and may change.
  */
 export class AuthError extends Error {
   /** The stable, machine-readable reason. */
-  readonly code: AuthErrorCode
+  readonly errorCode: AuthErrorCode
   /** The HTTP status. */
   readonly status: number
-  /** Seconds to wait, present on `rateLimited`. Render a countdown. */
+  /** Seconds to wait, present on `rate_limited`. Render a countdown. */
   readonly retryAfter?: number
   /** Names the request in the server's logs. */
   readonly requestId?: string
 
   constructor(
-    code: AuthErrorCode,
+    errorCode: AuthErrorCode,
     status: number,
     message: string,
     retryAfter?: number,
@@ -24,7 +24,7 @@ export class AuthError extends Error {
   ) {
     super(message)
     this.name = "AuthError"
-    this.code = code
+    this.errorCode = errorCode
     this.status = status
     if (retryAfter !== undefined) this.retryAfter = retryAfter
     if (requestId !== undefined) this.requestId = requestId

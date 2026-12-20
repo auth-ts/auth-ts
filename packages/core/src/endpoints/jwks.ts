@@ -23,7 +23,7 @@ export const getJwks = defineEndpoint({
   requires: "jwks",
   run: async (internals) => {
     const json = internals.config.jwks?.json
-    if (json === undefined) throw new AuthApiError("notFound")
+    if (json === undefined) throw new AuthApiError("not_found")
 
     // The only cacheable response here.
     return {

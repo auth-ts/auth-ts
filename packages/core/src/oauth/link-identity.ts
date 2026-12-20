@@ -119,5 +119,5 @@ export async function linkIdentity(
 
     existing = await selectOne(internals, "identities", where)
   }
-  throw new AuthApiError("providerConflict")
+  throw new AuthApiError("provider_conflict")
 }

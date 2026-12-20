@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest"
 import type { AuthTable } from "../../src/core/auth-database"
 import { createTestServer } from "../helpers/create-test-server"
 import {
+  action,
   readRefreshCookie,
   refreshCookieFor,
-  request,
-  sessionIdOf
+  sessionIdOf,
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 import { selectRows } from "../helpers/rows"
@@ -14,7 +15,7 @@ describe("generateId", () => {
   it("is unset by default, so the store names its own rows", async () => {
     const context = await createTestServer({ guest: true })
 
-    await context.auth.handler(request("POST", "/api/auth/sign-in/guest"))
+    await context.auth.handler(action("sign_in_as_guest"))
 
     expect(context.db.users()[0]?.id).toEqual(expect.any(String))
   })
@@ -31,7 +32,7 @@ describe("generateId", () => {
       }
     })
 
-    await context.auth.handler(request("POST", "/api/auth/sign-in/guest"))
+    await context.auth.handler(action("sign_in_as_guest"))
 
     expect(context.db.users()[0]?.id).toBe("users_1")
     expect(context.db.sessions()[0]?.id).toBe("sessions_2")
@@ -44,19 +45,15 @@ describe("generateId", () => {
       generateId: (table) => `${table}.v1.${crypto.randomUUID()}`
     })
 
-    const signIn = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
-    )
+    const signIn = await context.auth.handler(action("sign_in_as_guest"))
     const refresh = required(readRefreshCookie(signIn), "refresh").value
     expect(sessionIdOf(refresh)).toMatch(/^sessions\.v1\./)
 
     const token = await context.auth.handler(
-      request("POST", "/api/auth/token", {
-        cookies: refreshCookieFor(refresh)
-      })
+      action("get_access_token", {}, { cookies: refreshCookieFor(refresh) })
     )
     expect(token.status).toBe(200)
-    expect(((await token.json()) as { token?: string }).token).toEqual(
+    expect((await valuesOf<{ token?: string }>(token)).token).toEqual(
       expect.any(String)
     )
   })
@@ -67,9 +64,7 @@ describe("generateId", () => {
     })
 
     await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
 
     const [code] = await selectRows(context.db, "verifications")

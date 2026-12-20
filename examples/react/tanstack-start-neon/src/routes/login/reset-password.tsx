@@ -67,18 +67,24 @@ function ResetPasswordPage() {
     try {
       await action()
     } catch (error) {
-      if (isAuthError(error) && error.code === "invalidCode") {
+      if (
+        isAuthError(error) &&
+        error.errorCode === "invalid_password_reset_session_token"
+      ) {
         await leave({
           error: "passwordResetExpired",
           ...(error.requestId ? { requestId: error.requestId } : {})
         })
         return
       }
-      if (isAuthError(error) && error.code === "userIdentityAlreadyVerified") {
+      if (
+        isAuthError(error) &&
+        error.errorCode === "identity_verification_already_completed"
+      ) {
         await open("password")
         return
       }
-      if (isAuthError(error) && error.code === "verificationRequired") {
+      if (isAuthError(error) && error.errorCode === "identity_not_verified") {
         await open("code")
         return
       }

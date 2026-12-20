@@ -3,6 +3,7 @@ import { createMemoryDatabase } from "../../src/lib/memory-database"
 import { beforeWrite } from "../helpers/before-write"
 import { createTestServer } from "../helpers/create-test-server"
 import {
+  action,
   readRefreshCookie,
   readSetCookies,
   refreshCookieFor,
@@ -30,7 +31,7 @@ async function setup() {
 
   const signIn = async (cookies: Record<string, string> = {}) => {
     const start = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/provider/github")
+      action("start_provider_signin", { provider: "github" })
     )
     const stateCookie = required(
       readSetCookies(start).get(STATE_COOKIE),
@@ -105,16 +106,14 @@ describe("an identity whose user is gone", () => {
     const error = await signIn()
 
     expect(db.users()).toEqual([other])
-    expect(error).toBe("providerConflict")
+    expect(error).toBe("provider_conflict")
     expect(db.rows("identities")).toHaveLength(1)
     expect(db.rows("identities")[0]?.userId).toBe(other.id)
   })
 
   it("leaves a guest as it was when another user relinks it first", async () => {
     const { auth, db, signIn, other } = await relinkedBeforeTheDrop()
-    const started = await auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
-    )
+    const started = await auth.handler(action("sign_in_as_guest"))
     const refresh = required(readRefreshCookie(started), "refresh").value
     const guest = structuredClone(
       required(
@@ -126,7 +125,7 @@ describe("an identity whose user is gone", () => {
     const error = await signIn(refreshCookieFor(refresh))
 
     expect(db.users()).toEqual([other, guest])
-    expect(error).toBe("providerConflict")
+    expect(error).toBe("provider_conflict")
     expect(db.rows("identities")[0]?.userId).toBe(other.id)
   })
 })

@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { MAX_SESSIONS } from "../../src/shared/session-transport"
 import { openBrowser } from "../helpers/browser"
-import { readSetCookies, refreshCookieUser, request } from "../helpers/request"
+import {
+  action,
+  readSetCookies,
+  refreshCookieUser,
+  valuesOf
+} from "../helpers/request"
 import { required } from "../helpers/required"
 
 afterEach(() => {
@@ -43,9 +48,9 @@ describe(`a browser with ${MAX_SESSIONS} users`, { timeout: 60_000 }, () => {
     expect(browser.refreshCookies()).not.toContain(oldest)
     expect(browser.refreshCookies()).toContain(newest)
     const refreshed = await browser.server.auth.handler(
-      request("POST", "/api/auth/token", { cookies: cookie })
+      action("get_access_token", {}, { cookies: cookie })
     )
-    expect(await refreshed.json()).toBeNull()
+    expect(await valuesOf(refreshed)).toBeNull()
     expect(
       browser.server.db.sessions().filter(({ userId }) => userId === oldest)
     ).toEqual([])
@@ -82,7 +87,7 @@ describe(`a browser with ${MAX_SESSIONS} users`, { timeout: 60_000 }, () => {
     "%s sign-out ends every session after overlapping sign-ins",
     async (scope) => {
       const { browser, issued } = await fullBrowser(MAX_SESSIONS - 1)
-      const held = browser.hold("/sign-in/code")
+      const held = browser.hold("verify_email_code_signin_email_code")
       const first = browser.signIn(`user-${MAX_SESSIONS - 1}@example.com`)
       await held.answered()
       await browser.signIn(`user-${MAX_SESSIONS}@example.com`)
@@ -96,9 +101,9 @@ describe(`a browser with ${MAX_SESSIONS} users`, { timeout: 60_000 }, () => {
       expect(browser.server.db.sessions()).toEqual([])
       for (const cookie of cookies) {
         const refreshed = await browser.server.auth.handler(
-          request("POST", "/api/auth/token", { cookies: cookie })
+          action("get_access_token", {}, { cookies: cookie })
         )
-        expect(await refreshed.json()).toBeNull()
+        expect(await valuesOf(refreshed)).toBeNull()
       }
     }
   )

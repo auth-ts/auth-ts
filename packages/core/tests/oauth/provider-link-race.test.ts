@@ -4,6 +4,7 @@ import { createMemoryDatabase } from "../../src/lib/memory-database"
 import { beforeWrite } from "../helpers/before-write"
 import { createTestServer } from "../helpers/create-test-server"
 import {
+  action,
   readRefreshCookie,
   readSetCookies,
   refreshCookieFor,
@@ -38,7 +39,7 @@ async function setup({
 
   const signIn = async (cookies: Record<string, string> = {}) => {
     const start = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/provider/github")
+      action("start_provider_signin", { provider: "github" })
     )
     const stateCookie = required(
       readSetCookies(start).get(STATE_COOKIE),
@@ -83,7 +84,7 @@ describe.each([
     { orphaned: true, asGuest: false },
     { orphaned: true, asGuest: true }
   ])("%o", ({ orphaned, asGuest }) => {
-    it("answers providerConflict and changes no existing account", async () => {
+    it("answers provider_conflict and changes no existing account", async () => {
       const { auth, db, signIn } = await setup(options)
       if (orphaned) {
         expect(await signIn()).toBeNull()
@@ -96,9 +97,7 @@ describe.each([
       const other = await insertUser(db, { email: "grace@example.com" })
       let cookies = {}
       if (asGuest) {
-        const started = await auth.handler(
-          request("POST", "/api/auth/sign-in/guest")
-        )
+        const started = await auth.handler(action("sign_in_as_guest"))
         cookies = refreshCookieFor(
           required(readRefreshCookie(started), "refresh").value
         )
@@ -132,7 +131,7 @@ describe.each([
       const error = await signIn(cookies)
 
       expect(connected).toBe(true)
-      expect(error).toBe("providerConflict")
+      expect(error).toBe("provider_conflict")
       expect(db.users()).toEqual(
         asGuest || (options.transaction && options.generateId)
           ? users
@@ -176,9 +175,7 @@ describe("a first provider sign-in", () => {
       transaction: true,
       generateId: false
     })
-    const started = await auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
-    )
+    const started = await auth.handler(action("sign_in_as_guest"))
     const writes = accountWrites(db)
 
     expect(
@@ -199,9 +196,7 @@ describe("a first provider sign-in", () => {
       transaction: true,
       generateId: false
     })
-    const started = await auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
-    )
+    const started = await auth.handler(action("sign_in_as_guest"))
     const guest = required(db.users()[0], "guest")
     let changed = false
     beforeWrite(db, async (write) => {

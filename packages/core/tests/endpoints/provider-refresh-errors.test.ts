@@ -3,7 +3,7 @@ import { deriveEncryptionKey, encrypt } from "../../src/lib/encrypt"
 import { TEST_SECRET } from "../helpers/create-test-internals"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode } from "../helpers/flows"
-import { request } from "../helpers/request"
+import { action, errorCodeOf } from "../helpers/request"
 import { required } from "../helpers/required"
 import { selectRow } from "../helpers/rows"
 
@@ -40,7 +40,7 @@ async function storedGrant(provider: "github" | "google") {
   const readToken = async (answer: () => Promise<Response>) => {
     vi.spyOn(globalThis, "fetch").mockImplementation(answer)
     const response = await server.auth.handler(
-      request("GET", `/api/auth/identities/${identity.id}/token`, { token })
+      action("get_provider_access_token", { id: identity.id }, { token })
     )
     const stored = await selectRow(server.db, "identities", {
       id: { eq: identity.id }
@@ -48,7 +48,7 @@ async function storedGrant(provider: "github" | "google") {
 
     return {
       status: response.status,
-      code: ((await response.json()) as { code?: string }).code,
+      errorCode: await errorCodeOf(response),
       stored
     }
   }
@@ -112,13 +112,16 @@ describe.each<Case>([
   ]
 ])("refreshing a %s grant", (provider, { dead, live }) => {
   it.each(live)(
-    "keeps the grant and answers providerUnavailable on %s",
+    "keeps the grant and answers provider_unavailable on %s",
     async (_, answer) => {
       const { identity, readToken } = await storedGrant(provider)
 
       const result = await readToken(answer)
 
-      expect(result).toMatchObject({ status: 502, code: "providerUnavailable" })
+      expect(result).toMatchObject({
+        status: 502,
+        errorCode: "provider_unavailable"
+      })
       expect(result.stored).toEqual(identity)
     }
   )
@@ -130,7 +133,10 @@ describe.each<Case>([
       throw new TypeError("fetch failed")
     })
 
-    expect(result).toMatchObject({ status: 502, code: "providerUnavailable" })
+    expect(result).toMatchObject({
+      status: 502,
+      errorCode: "provider_unavailable"
+    })
     expect(result.stored).toEqual(identity)
   })
 
@@ -141,7 +147,7 @@ describe.each<Case>([
 
     expect(result).toMatchObject({
       status: 403,
-      code: "providerReconnectRequired"
+      errorCode: "provider_reconnect_required"
     })
     expect(result.stored).toMatchObject({
       scope: null,

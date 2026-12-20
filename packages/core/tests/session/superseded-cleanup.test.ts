@@ -4,10 +4,11 @@ import { SESSION_TRANSPORT_HEADER } from "../../src/shared/session-transport"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode } from "../helpers/flows"
 import {
+  action,
   mintToken,
   readRefreshCookie,
   refreshCookieFor,
-  request
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 
@@ -47,18 +48,16 @@ describe.each(Object.entries(failures))(
       const { user, refreshToken } = await signInWithCode(server)
       const cookies = refreshCookieFor(refreshToken, user.id)
       await server.auth.handler(
-        request("POST", "/api/auth/sign-in/send-code", {
-          body: { email: user.email },
-          cookies
-        })
+        action("start_email_code_signin", { email: user.email }, { cookies })
       )
 
       arm()
       const again = await server.auth.handler(
-        request("POST", "/api/auth/sign-in/code", {
-          body: { code: required(server.sentCodes.at(-1), "code").code },
-          cookies
-        })
+        action(
+          "verify_email_code_signin_email_code",
+          { code: required(server.sentCodes.at(-1), "code").code },
+          { cookies }
+        )
       )
 
       expect(again.status).toBe(200)
@@ -76,42 +75,45 @@ describe.each(Object.entries(failures))(
       const { server, arm } = await failingCleanup()
       const signIn = async (token?: string) => {
         const sent = await server.auth.handler(
-          request("POST", "/api/auth/sign-in/send-code", {
-            body: { email: "ada@example.com" },
-            headers: native
-          })
+          action(
+            "start_email_code_signin",
+            { email: "ada@example.com" },
+            { headers: native }
+          )
         )
-        const { signInSessionToken } = (await sent.json()) as {
+        const { signInSessionToken } = await valuesOf<{
           signInSessionToken: string
-        }
+        }>(sent)
         return server.auth.handler(
-          request("POST", "/api/auth/sign-in/code", {
-            body: {
+          action(
+            "verify_email_code_signin_email_code",
+            {
               code: required(server.sentCodes.at(-1), "code").code,
               signInSessionToken
             },
-            headers: native,
-            ...(token ? { token } : {})
-          })
+            { headers: native, ...(token ? { token } : {}) }
+          )
         )
       }
-      const first = (await (await signIn()).json()) as { token: string }
+      const first = await valuesOf<{ token: string }>(await signIn())
 
       arm()
       const again = await signIn(first.token)
 
       expect(again.status).toBe(200)
-      const { sessionToken, user } = (await again.json()) as {
+      const { sessionToken, user } = await valuesOf<{
         sessionToken: string
         user: AuthUser
-      }
+      }>(again)
       const refreshed = await server.auth.handler(
-        request("POST", "/api/auth/token", {
-          headers: { ...native, authorization: `Bearer ${sessionToken}` }
-        })
+        action(
+          "get_access_token",
+          {},
+          { headers: { ...native, authorization: `Bearer ${sessionToken}` } }
+        )
       )
       expect(refreshed.status).toBe(200)
-      expect(((await refreshed.json()) as { user: AuthUser }).user.id).toBe(
+      expect((await valuesOf<{ user: AuthUser }>(refreshed)).user.id).toBe(
         user.id
       )
     })
@@ -123,22 +125,20 @@ describe("a password sign-in whose final check cannot run", () => {
     const server = await createTestServer({
       password: { verifyPasswordStrength: () => true }
     })
-    const post = (path: string, body: unknown, cookies = {}) =>
-      server.auth.handler(
-        request("POST", `/api/auth${path}`, { body, cookies })
-      )
+    const post = (name: string, values: object, cookies = {}) =>
+      server.auth.handler(action(name, values, { cookies }))
     const credentials = {
       email: "ada@example.com",
       password: "correct horse battery"
     }
-    await post("/sign-in/send-code", { email: credentials.email })
-    await post("/sign-in/code", {
+    await post("start_email_code_signin", { email: credentials.email })
+    await post("verify_email_code_signin_email_code", {
       code: required(server.sentCodes.at(-1), "code").code
     })
-    const signedUp = await post("/sign-in/set-password", {
+    const signedUp = await post("set_signup_password", {
       password: credentials.password
     })
-    const { user } = (await signedUp.json()) as { user: AuthUser }
+    const { user } = await valuesOf<{ user: AuthUser }>(signedUp)
     const refreshToken = required(readRefreshCookie(signedUp), "cookie").value
     const [before] = server.db.sessions()
     const select = server.db.select.bind(server.db)
@@ -151,7 +151,7 @@ describe("a password sign-in whose final check cannot run", () => {
     })
 
     const failed = await post(
-      "/sign-in/password",
+      "sign_in",
       credentials,
       refreshCookieFor(refreshToken, user.id)
     )

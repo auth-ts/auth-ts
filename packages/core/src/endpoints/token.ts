@@ -1,7 +1,7 @@
 import type { AuthUser } from "../core/auth-database"
 import { unauthenticated } from "../http/auth-api-error"
 import { defineEndpoint } from "../http/define-endpoint"
-import { readBody } from "../http/read-body"
+import { readValues } from "../http/read-body"
 import type { EndpointDocs } from "../openapi/endpoint-docs"
 import { mintAccessToken } from "../session/issue-session"
 import type {
@@ -28,7 +28,7 @@ export interface TokenResult {
   user: AuthUser
 }
 
-/** What `POST /token` is called with. */
+/** What `get_access_token` is called with. */
 export type TokenInput = HeadersInput
 
 /** Documents cookie and bearer session exchange. */
@@ -49,10 +49,9 @@ export const getTokenDocs: EndpointDocs<TokenInput> = {
 
 /** Get an access token. */
 export const getToken = defineEndpoint({
-  method: "POST",
-  path: "/token",
-  parse: async ({ request }): Promise<TokenInput> => {
-    await readBody(request, [])
+  action: "get_access_token",
+  parse: ({ request, values }): TokenInput => {
+    readValues(values, [])
     return { headers: request.headers }
   },
   run: async (internals, input: TokenInput) => {

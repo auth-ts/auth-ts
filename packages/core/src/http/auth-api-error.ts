@@ -3,15 +3,14 @@ import { ERROR_STATUS } from "./error-response"
 import { getErrorMessage } from "./get-error-message"
 
 /**
- * The error every endpoint throws when it cannot complete.
+ * The error every action throws when it cannot complete.
  *
- * Over HTTP, the handler sends it as the error envelope in the request's
- * locale. In-process, catch it and switch on `code`. `.message` is the English
- * text for the code.
+ * Over HTTP, the handler answers with its `errorCode`. In-process, catch it
+ * and switch on `errorCode`. `.message` is the English text for the code.
  */
 export class AuthApiError extends Error {
   /** The stable, machine-readable reason. */
-  readonly code: AuthErrorCode
+  readonly errorCode: AuthErrorCode
   /** HTTP status, derived from the code unless overridden. */
   readonly status: number
   /** Seconds to wait, for the throttling codes. */
@@ -20,7 +19,7 @@ export class AuthApiError extends Error {
   readonly headers?: Headers
 
   constructor(
-    code: AuthErrorCode,
+    errorCode: AuthErrorCode,
     options: {
       status?: number
       retryAfter?: number
@@ -29,7 +28,7 @@ export class AuthApiError extends Error {
   ) {
     super(
       getErrorMessage(
-        code,
+        errorCode,
         undefined,
         undefined,
         options.retryAfter === undefined
@@ -38,8 +37,8 @@ export class AuthApiError extends Error {
       )
     )
     this.name = "AuthApiError"
-    this.code = code
-    this.status = options.status ?? ERROR_STATUS[code]
+    this.errorCode = errorCode
+    this.status = options.status ?? ERROR_STATUS[errorCode]
     if (options.retryAfter !== undefined) this.retryAfter = options.retryAfter
     if (options.headers) this.headers = options.headers
   }
@@ -50,12 +49,12 @@ export function isAuthApiError(error: unknown): error is AuthApiError {
   return error instanceof AuthApiError
 }
 
-/** 401 with the `unauthenticated` code. */
+/** 401 with the `invalid_auth_session_token` code. */
 export function unauthenticated() {
-  return new AuthApiError("unauthenticated")
+  return new AuthApiError("invalid_auth_session_token")
 }
 
-/** 404 with the `notFound` code. */
+/** 404 with the `not_found` code. */
 export function notFound() {
-  return new AuthApiError("notFound")
+  return new AuthApiError("not_found")
 }

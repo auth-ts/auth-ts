@@ -1,6 +1,6 @@
 /** Each verified action's token field. */
 export const ACTION_TOKEN_FIELDS = {
-  email_update: "emailUpdateSessionToken",
+  email_address_update: "emailUpdateSessionToken",
   phone_number_update: "phoneNumberUpdateSessionToken",
   account_deletion: "accountDeletionSessionToken",
   session_revocation: "sessionRevocationSessionToken",

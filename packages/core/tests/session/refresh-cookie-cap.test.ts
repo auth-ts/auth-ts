@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from "vitest"
 import { MAX_REFRESH_COOKIES } from "../../src/shared/session-transport"
 import { createTestServer } from "../helpers/create-test-server"
 import {
+  action,
   REFRESH_COOKIE,
   readSetCookies,
   refreshCookie,
-  request
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 
@@ -20,16 +21,14 @@ const forged = Object.fromEntries(
 
 async function signIn(context: TestContext) {
   await context.auth.handler(
-    request("POST", "/api/auth/sign-in/send-code", {
-      body: { email: "ada@example.com" }
-    })
+    action("start_email_code_signin", { email: "ada@example.com" })
   )
   const response = await context.auth.handler(
-    request("POST", "/api/auth/sign-in/code", {
-      body: { code: required(context.sentCodes.at(-1), "code").code }
+    action("verify_email_code_signin_email_code", {
+      code: required(context.sentCodes.at(-1), "code").code
     })
   )
-  const { user } = (await response.clone().json()) as { user: { id: string } }
+  const { user } = await valuesOf<{ user: { id: string } }>(response.clone())
   const cookies = Object.fromEntries(
     [...readSetCookies(response)].map(([name, { value }]) => [name, value])
   )
@@ -49,44 +48,43 @@ describe("refresh cookies per request", () => {
     const count = sessionSelects(context)
 
     const response = await context.auth.handler(
-      request("POST", "/api/auth/token", { cookies: forged })
+      action("get_access_token", {}, { cookies: forged })
     )
 
-    expect(await response.json()).toBeNull()
+    expect(await valuesOf(response)).toBeNull()
     expect(count()).toBeLessThanOrEqual(MAX_REFRESH_COOKIES)
   })
 
-  it.each([
-    ["POST", "/api/auth/token"],
-    ["GET", "/api/auth/users"],
-    ["POST", "/api/auth/sign-out"]
-  ])("keeps the active user's cookie on %s %s", async (method, path) => {
-    const context = await createTestServer({ multiUser: true })
-    const ada = await signIn(context)
-    const cookies = { ...forged, ...ada.cookies }
-    const token = await context.auth
-      .handler(request("POST", "/api/auth/token", { cookies }))
-      .then((response) => response.json() as Promise<{ token: string }>)
-    const count = sessionSelects(context)
+  it.each([["get_access_token"], ["get_users"], ["sign_out"]])(
+    "keeps the active user's cookie on %s",
+    async (name) => {
+      const context = await createTestServer({ multiUser: true })
+      const ada = await signIn(context)
+      const cookies = { ...forged, ...ada.cookies }
+      const token = await context.auth
+        .handler(action("get_access_token", {}, { cookies }))
+        .then((response) => valuesOf<{ token: string }>(response))
+      const count = sessionSelects(context)
 
-    const response = await context.auth.handler(
-      request(method, path, { cookies, token: token.token })
-    )
+      const response = await context.auth.handler(
+        action(name, {}, { cookies, token: token.token })
+      )
 
-    expect(response.ok).toBe(true)
-    expect(count()).toBeLessThanOrEqual(MAX_REFRESH_COOKIES + 1)
-    if (path.endsWith("/users")) {
-      const users = (await response.json()) as { id: string }[]
-      expect(users.map(({ id }) => id)).toEqual([ada.user.id])
+      expect(response.ok).toBe(true)
+      expect(count()).toBeLessThanOrEqual(MAX_REFRESH_COOKIES + 1)
+      if (name === "get_users") {
+        const users = await valuesOf<{ id: string }[]>(response)
+        expect(users.map(({ id }) => id)).toEqual([ada.user.id])
+      }
+      if (name === "sign_out") {
+        expect(
+          [...readSetCookies(response)].some(
+            ([name, { attributes }]) =>
+              name.startsWith(`${REFRESH_COOKIE}.`) &&
+              attributes.includes("Max-Age=0")
+          )
+        ).toBe(true)
+      }
     }
-    if (path.endsWith("/sign-out")) {
-      expect(
-        [...readSetCookies(response)].some(
-          ([name, { attributes }]) =>
-            name.startsWith(`${REFRESH_COOKIE}.`) &&
-            attributes.includes("Max-Age=0")
-        )
-      ).toBe(true)
-    }
-  })
+  )
 })

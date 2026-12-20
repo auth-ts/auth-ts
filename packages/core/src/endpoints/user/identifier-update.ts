@@ -3,8 +3,9 @@ import type { AuthInternals } from "../../core/auth-internals"
 import type { ChangedNotificationContext } from "../../core/auth-options"
 import { AuthApiError, unauthenticated } from "../../http/auth-api-error"
 import { checkRateLimit } from "../../http/check-rate-limit"
+import type { ParseContext } from "../../http/define-endpoint"
 import { defineEndpoint } from "../../http/define-endpoint"
-import { readBody } from "../../http/read-body"
+import { readValues } from "../../http/read-body"
 import { resolveLocale } from "../../http/resolve-locale"
 import { defer } from "../../lib/defer"
 import { errorName } from "../../lib/logger"
@@ -22,6 +23,7 @@ import {
 import {
   FLOW_TOKEN_SCHEMA,
   flowName,
+  invalidSessionToken,
   LOST_CLAIM
 } from "../../verification-code/flow"
 import type { ActionInput } from "../../verification-code/identity"
@@ -38,12 +40,12 @@ export interface EmailUpdateInput extends CallerInput {
   emailUpdateSessionToken?: string
 }
 
-/** Body of `POST /user/update-email/set-new-email`. */
+/** Body of `set_email_address_update_new_email_address`. */
 export interface SetNewEmailInput extends EmailUpdateInput {
   newEmail: string
 }
 
-/** Body of `POST /user/update-email/verify`. */
+/** Body of `verify_email_address_update_new_email_address_verification_code`. */
 export interface VerifyEmailUpdateInput extends EmailUpdateInput {
   code: string
 }
@@ -53,26 +55,26 @@ export interface PhoneUpdateInput extends CallerInput {
   phoneNumberUpdateSessionToken?: string
 }
 
-/** Body of `POST /user/update-phone/set-new-phone-number`. */
+/** Body of `set_phone_number_update_new_phone_number`. */
 export interface SetNewPhoneNumberInput extends PhoneUpdateInput {
   newPhoneNumber: string
 }
 
-/** Body of `POST /user/update-phone/verify`. */
+/** Body of `verify_phone_number_update_new_phone_number_verification_code`. */
 export interface VerifyPhoneUpdateInput extends PhoneUpdateInput {
   code: string
 }
 
 const email = {
   kind: "email",
-  verifyingAction: "email_update",
+  verifyingAction: "email_address_update",
   signIn: "email_code_signin",
   route: "update-email",
   field: "newEmail",
   purpose: "emailChange",
-  taken: "emailTaken",
-  alreadySet: "newEmailAlreadySet",
-  notSet: "newEmailNotSet",
+  taken: "email_address_already_used",
+  alreadySet: "new_email_address_already_set",
+  notSet: "new_email_address_not_set",
   noun: "email address",
   unset: { email: { eq: null } },
   property: {
@@ -81,7 +83,7 @@ const email = {
     description:
       "Lowercase; letters, digits and . _ + - before one @, a dotted domain after; at most 100 characters. Taken as sent, never modified."
   },
-  failed: "emailUpdateNewEmailVerificationFailed",
+  failed: "emailAddressUpdateNewEmailAddressVerificationFailed",
   notify: async (
     internals: AuthInternals,
     previous: string,
@@ -104,9 +106,9 @@ const phone = {
   route: "update-phone",
   field: "newPhoneNumber",
   purpose: "phoneChange",
-  taken: "phoneNumberTaken",
-  alreadySet: "newPhoneNumberAlreadySet",
-  notSet: "newPhoneNumberNotSet",
+  taken: "phone_number_taken",
+  alreadySet: "new_phone_number_already_set",
+  notSet: "new_phone_number_not_set",
   noun: "phone number",
   unset: { phoneNumber: { eq: null } },
   property: { type: "string", description: "E.164, e.g. `+15551234567`." },
@@ -134,7 +136,7 @@ async function availableIdentifier(
   value: unknown
 ) {
   if (typeof value !== "string" || value.length === 0) {
-    throw new AuthApiError("invalidField")
+    throw new AuthApiError("invalid_field")
   }
   const identifier = resolveCodeIdentifier(internals, { [spec.kind]: value })
   if (
@@ -178,7 +180,7 @@ async function setNewIdentifier(
     input.headers ?? new Headers()
   )
 
-  return { data: undefined, status: 204 }
+  return { data: undefined }
 }
 
 async function sendUpdateCode(
@@ -202,7 +204,7 @@ async function sendUpdateCode(
     where: { id: { eq: flow.id } },
     values: { ...stored, updatedAt: new Date() }
   })
-  if (!issued) throw new AuthApiError("invalidCode")
+  if (!issued) throw invalidSessionToken(flow)
   await sendCode(
     internals,
     identifier,
@@ -211,7 +213,7 @@ async function sendUpdateCode(
     input.headers ?? new Headers()
   )
 
-  return { data: undefined, status: 204 }
+  return { data: undefined }
 }
 
 async function verifyUpdate(
@@ -344,18 +346,18 @@ const tokenProperty = (spec: UpdateSpec) => ({
   [ACTION_TOKEN_FIELDS[spec.verifyingAction]]: FLOW_TOKEN_SCHEMA
 })
 
-const refused = {
-  401: {
-    description:
-      "`invalidCode`: no live update; `unauthenticated` when not signed in.",
-    schema: "AuthError"
-  },
-  403: "VerificationRequired"
-} as const
+const refused = (spec: UpdateSpec) =>
+  ({
+    401: {
+      description: `\`invalid_${spec.verifyingAction}_session_token\`: no live update; \`invalid_auth_session_token\` when not signed in.`,
+      schema: "AuthError"
+    },
+    403: "VerificationRequired"
+  }) as const
 
 function startDocs(spec: UpdateSpec): AnyEndpointDocs {
   return {
-    description: `Starts the update and its identity check. Continue with /user/verify/send-code and /user/verify, then set the new ${spec.noun}.`,
+    description: `Starts the update and its identity check. Continue with \`issue_identity_verification_email_code\` and \`verify_identity_verification_email_code\`, then set the new ${spec.noun}.`,
     tag: "User",
     auth: "bearer",
     responses: {
@@ -382,13 +384,13 @@ function startDocs(spec: UpdateSpec): AnyEndpointDocs {
 function cancelDocs(spec: UpdateSpec): AnyEndpointDocs {
   return {
     description:
-      "For an update whose identity is verified. Before that, cancel with /user/verify/cancel.",
+      "For an update whose identity is verified. Before that, cancel with `cancel_identity_verification`.",
     tag: "User",
     auth: "bearer",
     body: { type: "object", properties: tokenProperty(spec) },
     responses: {
-      204: { description: "Cancelled." },
-      ...refused,
+      200: { description: "Cancelled." },
+      ...refused(spec),
       409: LOST_CLAIM
     }
   }
@@ -405,9 +407,9 @@ function setDocs(spec: UpdateSpec): AnyEndpointDocs {
       required: [spec.field]
     },
     responses: {
-      204: { description: "Accepted for delivery." },
+      200: { description: "Accepted for delivery." },
       400: "InvalidField",
-      ...refused,
+      ...refused(spec),
       409: {
         description: `\`${spec.taken}\` when the ${spec.noun} belongs to an account; \`${spec.alreadySet}\` when one is already set; \`conflict\` when another request set it meanwhile.`,
         schema: "AuthError"
@@ -424,8 +426,8 @@ function sendCodeDocs(spec: UpdateSpec): AnyEndpointDocs {
     auth: "bearer",
     body: { type: "object", properties: tokenProperty(spec) },
     responses: {
-      204: { description: "Accepted for delivery." },
-      ...refused,
+      200: { description: "Accepted for delivery." },
+      ...refused(spec),
       409: {
         description: `\`${spec.notSet}\`: no new ${spec.noun} is set.`,
         schema: "AuthError"
@@ -458,8 +460,7 @@ function verifyDocs(spec: UpdateSpec): AnyEndpointDocs {
       },
       400: "InvalidField",
       401: {
-        description:
-          "`incorrectCode` for a wrong code; `invalidCode` when the update is missing, expired or used; `unauthenticated` when not signed in.",
+        description: `\`incorrect_verification_code\` for a wrong code; \`invalid_${spec.verifyingAction}_session_token\` when the update is missing, expired or used; \`invalid_auth_session_token\` when not signed in.`,
         schema: "AuthError"
       },
       403: "VerificationRequired",
@@ -472,48 +473,42 @@ function verifyDocs(spec: UpdateSpec): AnyEndpointDocs {
   }
 }
 
-const tokenOnly = async <Input extends CallerInput>(
-  request: Request,
+const tokenOnly = <Input extends CallerInput>(
+  { request, values }: ParseContext,
   accepted: string[]
-) => ({
-  ...(await readBody<Input>(request, accepted)),
-  headers: request.headers
-})
+) => ({ ...readValues<Input>(values, accepted), headers: request.headers })
 
-/** OpenAPI metadata for `POST /user/update-email/start`. */
+/** OpenAPI metadata for `start_email_address_update`. */
 export const startEmailUpdateDocs = startDocs(email)
 
 /** Start an email update. */
 export const startEmailUpdate = defineEndpoint({
-  method: "POST",
-  path: "/user/update-email/start",
+  action: "start_email_address_update",
   parse: ({ request }): CallerInput => ({ headers: request.headers }),
   run: (internals, input: CallerInput) =>
     startAction(internals, input, email.verifyingAction)
 })
 
-/** OpenAPI metadata for `POST /user/update-email/cancel`. */
+/** OpenAPI metadata for `cancel_email_address_update`. */
 export const cancelEmailUpdateDocs = cancelDocs(email)
 
 /** Cancel an email update. */
 export const cancelEmailUpdate = defineEndpoint({
-  method: "POST",
-  path: "/user/update-email/cancel",
-  parse: ({ request }) =>
-    tokenOnly<EmailUpdateInput>(request, ["emailUpdateSessionToken"]),
+  action: "cancel_email_address_update",
+  parse: (context) =>
+    tokenOnly<EmailUpdateInput>(context, ["emailUpdateSessionToken"]),
   run: (internals, input: EmailUpdateInput) =>
     cancelAction(internals, input, email.verifyingAction)
 })
 
-/** OpenAPI metadata for `POST /user/update-email/set-new-email`. */
+/** OpenAPI metadata for `set_email_address_update_new_email_address`. */
 export const setNewEmailDocs = setDocs(email)
 
 /** Set the new email address. */
 export const setNewEmail = defineEndpoint({
-  method: "POST",
-  path: "/user/update-email/set-new-email",
-  parse: ({ request }) =>
-    tokenOnly<SetNewEmailInput>(request, [
+  action: "set_email_address_update_new_email_address",
+  parse: (context) =>
+    tokenOnly<SetNewEmailInput>(context, [
       "newEmail",
       "emailUpdateSessionToken"
     ]),
@@ -521,28 +516,26 @@ export const setNewEmail = defineEndpoint({
     setNewIdentifier(internals, input, email, input.newEmail)
 })
 
-/** OpenAPI metadata for `POST /user/update-email/send-code`. */
+/** OpenAPI metadata for `send_email_address_update_new_email_address_verification_code`. */
 export const sendEmailUpdateCodeDocs = sendCodeDocs(email)
 
 /** Send an email update code. */
 export const sendEmailUpdateCode = defineEndpoint({
-  method: "POST",
-  path: "/user/update-email/send-code",
-  parse: ({ request }) =>
-    tokenOnly<EmailUpdateInput>(request, ["emailUpdateSessionToken"]),
+  action: "send_email_address_update_new_email_address_verification_code",
+  parse: (context) =>
+    tokenOnly<EmailUpdateInput>(context, ["emailUpdateSessionToken"]),
   run: (internals, input: EmailUpdateInput) =>
     sendUpdateCode(internals, input, email)
 })
 
-/** OpenAPI metadata for `POST /user/update-email/verify`. */
+/** OpenAPI metadata for `verify_email_address_update_new_email_address_verification_code`. */
 export const verifyEmailUpdateDocs = verifyDocs(email)
 
 /** Verify an email update. */
 export const verifyEmailUpdate = defineEndpoint({
-  method: "POST",
-  path: "/user/update-email/verify",
-  parse: ({ request }) =>
-    tokenOnly<VerifyEmailUpdateInput>(request, [
+  action: "verify_email_address_update_new_email_address_verification_code",
+  parse: (context) =>
+    tokenOnly<VerifyEmailUpdateInput>(context, [
       "code",
       "emailUpdateSessionToken"
     ]),
@@ -550,40 +543,37 @@ export const verifyEmailUpdate = defineEndpoint({
     verifyUpdate(internals, input, email)
 })
 
-/** OpenAPI metadata for `POST /user/update-phone/start`. */
+/** OpenAPI metadata for `start_phone_number_update`. */
 export const startPhoneUpdateDocs = startDocs(phone)
 
 /** Start a phone update. */
 export const startPhoneUpdate = defineEndpoint({
-  method: "POST",
-  path: "/user/update-phone/start",
+  action: "start_phone_number_update",
   parse: ({ request }): CallerInput => ({ headers: request.headers }),
   run: (internals, input: CallerInput) =>
     startAction(internals, input, phone.verifyingAction)
 })
 
-/** OpenAPI metadata for `POST /user/update-phone/cancel`. */
+/** OpenAPI metadata for `cancel_phone_number_update`. */
 export const cancelPhoneUpdateDocs = cancelDocs(phone)
 
 /** Cancel a phone update. */
 export const cancelPhoneUpdate = defineEndpoint({
-  method: "POST",
-  path: "/user/update-phone/cancel",
-  parse: ({ request }) =>
-    tokenOnly<PhoneUpdateInput>(request, ["phoneNumberUpdateSessionToken"]),
+  action: "cancel_phone_number_update",
+  parse: (context) =>
+    tokenOnly<PhoneUpdateInput>(context, ["phoneNumberUpdateSessionToken"]),
   run: (internals, input: PhoneUpdateInput) =>
     cancelAction(internals, input, phone.verifyingAction)
 })
 
-/** OpenAPI metadata for `POST /user/update-phone/set-new-phone-number`. */
+/** OpenAPI metadata for `set_phone_number_update_new_phone_number`. */
 export const setNewPhoneNumberDocs = setDocs(phone)
 
 /** Set the new phone number. */
 export const setNewPhoneNumber = defineEndpoint({
-  method: "POST",
-  path: "/user/update-phone/set-new-phone-number",
-  parse: ({ request }) =>
-    tokenOnly<SetNewPhoneNumberInput>(request, [
+  action: "set_phone_number_update_new_phone_number",
+  parse: (context) =>
+    tokenOnly<SetNewPhoneNumberInput>(context, [
       "newPhoneNumber",
       "phoneNumberUpdateSessionToken"
     ]),
@@ -591,28 +581,26 @@ export const setNewPhoneNumber = defineEndpoint({
     setNewIdentifier(internals, input, phone, input.newPhoneNumber)
 })
 
-/** OpenAPI metadata for `POST /user/update-phone/send-code`. */
+/** OpenAPI metadata for `send_phone_number_update_new_phone_number_verification_code`. */
 export const sendPhoneUpdateCodeDocs = sendCodeDocs(phone)
 
 /** Send a phone update code. */
 export const sendPhoneUpdateCode = defineEndpoint({
-  method: "POST",
-  path: "/user/update-phone/send-code",
-  parse: ({ request }) =>
-    tokenOnly<PhoneUpdateInput>(request, ["phoneNumberUpdateSessionToken"]),
+  action: "send_phone_number_update_new_phone_number_verification_code",
+  parse: (context) =>
+    tokenOnly<PhoneUpdateInput>(context, ["phoneNumberUpdateSessionToken"]),
   run: (internals, input: PhoneUpdateInput) =>
     sendUpdateCode(internals, input, phone)
 })
 
-/** OpenAPI metadata for `POST /user/update-phone/verify`. */
+/** OpenAPI metadata for `verify_phone_number_update_new_phone_number_verification_code`. */
 export const verifyPhoneUpdateDocs = verifyDocs(phone)
 
 /** Verify a phone update. */
 export const verifyPhoneUpdate = defineEndpoint({
-  method: "POST",
-  path: "/user/update-phone/verify",
-  parse: ({ request }) =>
-    tokenOnly<VerifyPhoneUpdateInput>(request, [
+  action: "verify_phone_number_update_new_phone_number_verification_code",
+  parse: (context) =>
+    tokenOnly<VerifyPhoneUpdateInput>(context, [
       "code",
       "phoneNumberUpdateSessionToken"
     ]),

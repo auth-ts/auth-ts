@@ -27,7 +27,7 @@ async function connect(native: boolean, options: Partial<AuthOptions> = {}) {
       items.delete(key)
     }
   }
-  const sent: Request[] = []
+  const sent: string[] = []
   let beforeUpdate: (() => Promise<unknown>) | undefined
   let refusals = 0
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -40,13 +40,17 @@ async function connect(native: boolean, options: Partial<AuthOptions> = {}) {
       )
     }
     const incoming = new Request(input as string, { ...init, headers })
-    sent.push(incoming.clone())
-    if (new URL(incoming.url).pathname === "/api/auth/user") {
+    const { action } = (await incoming.clone().json()) as { action: string }
+    sent.push(action)
+    if (action === "update_user") {
       const run = beforeUpdate
       beforeUpdate = undefined
       await run?.()
       if (refusals-- > 0)
-        return Response.json({ code: "unauthenticated" }, { status: 401 })
+        return Response.json(
+          { errorCode: "invalid_auth_session_token" },
+          { status: 401 }
+        )
     }
     const response = await server.auth.handler(incoming)
     if (!native)
@@ -72,10 +76,7 @@ async function connect(native: boolean, options: Partial<AuthOptions> = {}) {
         code: required(server.sentCodes.at(-1), "code").code
       })
     },
-    updates: () =>
-      sent.filter(
-        (request) => new URL(request.url).pathname === "/api/auth/user"
-      ),
+    updates: () => sent.filter((action) => action === "update_user"),
     beforeNextUpdate(run: () => Promise<unknown>) {
       beforeUpdate = run
     },
@@ -98,7 +99,7 @@ describe("an authenticated request retried after its credential is refused", () 
 
     await expect(first.updateUser({ name: "Ada" })).rejects.toMatchObject({
       name: "AuthError",
-      code: "userMismatch",
+      errorCode: "user_mismatch",
       status: 403
     })
 
@@ -116,7 +117,7 @@ describe("an authenticated request retried after its credential is refused", () 
     const grace = await browser.signIn(browser.client(), "grace@example.com")
 
     await expect(first.updateUser({ name: "Ada" })).rejects.toMatchObject({
-      code: "userMismatch"
+      errorCode: "user_mismatch"
     })
 
     expect(browser.updates()).toHaveLength(1)
@@ -133,7 +134,7 @@ describe("an authenticated request retried after its credential is refused", () 
 
     await expect(first.updateUser({ name: "Ada" })).rejects.toMatchObject({
       name: "AuthError",
-      code: "userMismatch",
+      errorCode: "user_mismatch",
       status: 403
     })
 
@@ -226,7 +227,7 @@ describe("an authenticated request made after another client changed the account
 
       await expect(first.updateUser({ name: "Ada" })).rejects.toMatchObject({
         name: "AuthError",
-        code: "userMismatch",
+        errorCode: "user_mismatch",
         status: 403
       })
 
@@ -247,7 +248,7 @@ describe("an authenticated request made after another client changed the account
     vi.setSystemTime(Date.now() + HELD_TOKEN_IS_SPENT)
 
     await expect(first.updateUser({ name: "Ada" })).rejects.toMatchObject({
-      code: "userMismatch"
+      errorCode: "user_mismatch"
     })
 
     expect(browser.updates()).toHaveLength(0)
@@ -262,7 +263,7 @@ describe("an authenticated request made after another client changed the account
     vi.setSystemTime(Date.now() + HELD_TOKEN_IS_SPENT)
 
     await expect(first.listPasskeys()).rejects.toMatchObject({
-      code: "userMismatch"
+      errorCode: "user_mismatch"
     })
   })
 
@@ -279,7 +280,7 @@ describe("an authenticated request made after another client changed the account
 
       await expect(first.updateUser({ name: "Ada" })).rejects.toMatchObject({
         name: "AuthError",
-        code: "userMismatch",
+        errorCode: "user_mismatch",
         status: 403
       })
 

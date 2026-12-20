@@ -2,9 +2,12 @@ import { describe, expect, it, vi } from "vitest"
 import type { AuthCondition } from "../../src/core/auth-database"
 import { createTestServer } from "../helpers/create-test-server"
 import {
+  action,
+  errorCodeOf,
   readRefreshCookie,
   refreshCookieFor,
-  request
+  request,
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 import { insertFlow, insertUser } from "../helpers/rows"
@@ -21,13 +24,13 @@ describe("sweeping", () => {
   type TestContext = Awaited<ReturnType<typeof createTestServer>>
 
   const sendCode = (email = "ada@example.com") =>
-    request("POST", "/api/auth/sign-in/send-code", { body: { email } })
+    action("start_email_code_signin", { email })
 
   const signIn = async (context: TestContext, email = "ada@example.com") => {
     await context.auth.handler(sendCode(email))
     return context.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: { code: required(context.sentCodes.at(-1), "code").code }
+      action("verify_email_code_signin_email_code", {
+        code: required(context.sentCodes.at(-1), "code").code
       })
     )
   }
@@ -107,16 +110,13 @@ describe("sweeping", () => {
 type Server = Awaited<ReturnType<typeof createTestServer>>
 
 const sendTo = (email: string, headers: Record<string, string> = {}) =>
-  request("POST", "/api/auth/sign-in/send-code", {
-    body: { email },
-    headers
-  })
+  action("start_email_code_signin", { email }, { headers })
 
 const signInTo = async (server: Server, email: string) => {
   await server.auth.handler(sendTo(email))
   return server.auth.handler(
-    request("POST", "/api/auth/sign-in/code", {
-      body: { code: required(server.sentCodes.at(-1), "code").code }
+    action("verify_email_code_signin_email_code", {
+      code: required(server.sentCodes.at(-1), "code").code
     })
   )
 }
@@ -165,9 +165,7 @@ describe("the daily prune of the memory limits", () => {
     const send = () => server.auth.handler(sendTo("ada@example.com"))
     const guess = () =>
       server.auth.handler(
-        request("POST", "/api/auth/sign-in/code", {
-          body: { code: "WRONG234" }
-        })
+        action("verify_email_code_signin_email_code", { code: "WRONG234" })
       )
     const visit = () =>
       server.auth.handler(
@@ -242,9 +240,7 @@ describe("the two code guess limits", () => {
     const guess = async (email: string) => {
       await server.auth.handler(sendTo(email))
       return server.auth.handler(
-        request("POST", "/api/auth/sign-in/code", {
-          body: { code: "WRONG234" }
-        })
+        action("verify_email_code_signin_email_code", { code: "WRONG234" })
       )
     }
 
@@ -252,9 +248,7 @@ describe("the two code guess limits", () => {
     expect((await guess("ada@example.com")).status).toBe(429)
     const fresh = await guess("grace@example.com")
     expect(fresh.status).toBe(401)
-    expect(((await fresh.json()) as { code: string }).code).toBe(
-      "incorrectCode"
-    )
+    expect(await errorCodeOf(fresh)).toBe("incorrect_email_code")
     expect((await guess("grace@example.com")).status).toBe(429)
   })
 })
@@ -363,9 +357,7 @@ describe.each(["auto", "manual"] as const)(
       const send = () => server.auth.handler(sendTo("ada@example.com"))
       const guess = () =>
         server.auth.handler(
-          request("POST", "/api/auth/sign-in/code", {
-            body: { code: "WRONG234" }
-          })
+          action("verify_email_code_signin_email_code", { code: "WRONG234" })
         )
       const visit = () =>
         server.auth.handler(
@@ -425,20 +417,11 @@ describe("an unhandled throw", () => {
     }
   }
 
-  it("answers the standard envelope, localized like every other code", async () => {
-    const { auth } = await createTestServer({
-      ...failing,
-      localization: {
-        defaultLocale: "en",
-        messages: { de: { internalError: "Etwas ist schiefgelaufen." } }
-      }
-    })
+  it("answers the standard envelope, with no message", async () => {
+    const { auth } = await createTestServer(failing)
 
     const response = await auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" },
-        headers: { "accept-language": "de" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
 
     expect(response.status).toBe(500)
@@ -446,9 +429,7 @@ describe("an unhandled throw", () => {
       "application/json; charset=utf-8"
     )
     expect(await response.json()).toEqual({
-      name: "AuthError",
-      code: "internalError",
-      message: "Etwas ist schiefgelaufen.",
+      errorCode: "unexpected_error",
       requestId: expect.any(String)
     })
   })
@@ -464,10 +445,11 @@ describe("an unhandled throw", () => {
     ] as const) {
       const context = await createTestServer({ ...failing, ...options })
       const response = await context.auth.handler(
-        request("POST", "/api/auth/sign-in/send-code", {
-          body: { email: "ada@example.com" },
-          headers
-        })
+        action(
+          "start_email_code_signin",
+          { email: "ada@example.com" },
+          { headers }
+        )
       )
       const { requestId } = (await response.json()) as { requestId: string }
       const logged = context.logCalls.find(
@@ -483,9 +465,7 @@ describe("an unhandled throw", () => {
     const context = await createTestServer(failing)
 
     const response = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
     const body = await response.text()
 
@@ -498,7 +478,7 @@ describe("an unhandled throw", () => {
     ).toEqual(["debug"])
     expect(
       context.logCalls.find((call) => call.message === "requestError")?.data
-    ).toMatchObject({ action: "POST /sign-in/send-code" })
+    ).toMatchObject({ action: "start_email_code_signin" })
   })
 })
 
@@ -511,17 +491,15 @@ describe("security events", () => {
   it("logs a wrong code, a sign-in, and each refused request", async () => {
     const context = await createTestServer()
     await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
     const code = required(context.sentCodes.at(-1), "code").code
     const wrong = code === "AAAAAAAA" ? "BBBBBBBB" : "AAAAAAAA"
     await context.auth.handler(
-      request("POST", "/api/auth/sign-in/code", { body: { code: wrong } })
+      action("verify_email_code_signin_email_code", { code: wrong })
     )
     await context.auth.handler(
-      request("POST", "/api/auth/sign-in/code", { body: { code } })
+      action("verify_email_code_signin_email_code", { code })
     )
 
     expect(
@@ -538,7 +516,10 @@ describe("security events", () => {
     })
     expect(find(context.logCalls, "actionErrorResult")).toMatchObject({
       level: "debug",
-      data: { action: "POST /sign-in/code", errorCode: "incorrectCode" }
+      data: {
+        action: "verify_email_code_signin_email_code",
+        errorCode: "incorrect_email_code"
+      }
     })
   })
 })
@@ -548,37 +529,25 @@ describe("logging redaction", () => {
     const context = await createTestServer({ guest: true, logLevel: "debug" })
 
     await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
     const sent = required(context.sentCodes.at(-1), "sent code")
 
     const verifyResponse = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: { code: sent.code }
-      })
+      action("verify_email_code_signin_email_code", { code: sent.code })
     )
     const refreshToken = required(
       readRefreshCookie(verifyResponse),
       "refresh"
     ).value
-    const { token } = (await verifyResponse.json()) as {
-      token: string
-    }
+    const { token } = await valuesOf<{ token: string }>(verifyResponse)
     const cookies = refreshCookieFor(refreshToken)
 
     await context.auth.handler(
-      request("POST", "/api/auth/user", {
-        cookies,
-        token,
-        body: { name: "Ada" }
-      })
+      action("update_user", { name: "Ada" }, { cookies, token })
     )
-    await context.auth.handler(request("POST", "/api/auth/sign-in/guest"))
-    await context.auth.handler(
-      request("POST", "/api/auth/sign-out", { cookies })
-    )
+    await context.auth.handler(action("sign_in_as_guest"))
+    await context.auth.handler(action("sign_out", {}, { cookies }))
     await settle()
 
     const logged = JSON.stringify(context.logCalls)
@@ -595,14 +564,10 @@ describe("logging redaction", () => {
     const context = await createTestServer({ logLevel: "info" })
 
     await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
     await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
     await settle()
 
@@ -616,13 +581,9 @@ describe("logging redaction", () => {
     const context = await createTestServer({ logLevel: "silent" })
 
     await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
-    await context.auth.handler(
-      request("POST", "/api/auth/user", { body: { name: "Ada" } })
-    )
+    await context.auth.handler(action("update_user", { name: "Ada" }))
     await settle()
 
     expect(context.logCalls).toHaveLength(0)
@@ -633,14 +594,10 @@ describe("logging redaction", () => {
     const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {})
 
     await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
     await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
 
     expect(context.logCalls.length).toBeGreaterThan(0)

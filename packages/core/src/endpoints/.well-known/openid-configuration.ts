@@ -22,7 +22,7 @@ export const getDiscovery = defineEndpoint({
   requires: "baseURL",
   run: async (internals) => {
     const { issuer, basePath, baseURL, jwks } = internals.config
-    if (!issuer || !baseURL) throw new AuthApiError("notFound")
+    if (!issuer || !baseURL) throw new AuthApiError("not_found")
 
     // The fallback is where `keygen` writes it.
     const jwksUri =

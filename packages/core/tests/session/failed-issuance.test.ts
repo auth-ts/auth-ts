@@ -5,10 +5,11 @@ import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode } from "../helpers/flows"
 import { generateTestKeys } from "../helpers/generate-test-keys"
 import {
+  action,
   mintToken,
   readRefreshCookie,
   refreshCookieFor,
-  request
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 
@@ -47,16 +48,14 @@ describe.each([false, true])(
 
       failNext(true)
       await server.auth.handler(
-        request("POST", "/api/auth/sign-in/send-code", {
-          body: { email: user.email },
-          cookies
-        })
+        action("start_email_code_signin", { email: user.email }, { cookies })
       )
       const failed = await server.auth.handler(
-        request("POST", "/api/auth/sign-in/code", {
-          body: { code: required(server.sentCodes.at(-1), "code").code },
-          cookies
-        })
+        action(
+          "verify_email_code_signin_email_code",
+          { code: required(server.sentCodes.at(-1), "code").code },
+          { cookies }
+        )
       )
       failNext(false)
 
@@ -70,30 +69,31 @@ describe.each([false, true])(
       const { server, failNext } = await failingClaims(multiUser)
       const signIn = async (token?: string) => {
         const sent = await server.auth.handler(
-          request("POST", "/api/auth/sign-in/send-code", {
-            body: { email: "ada@example.com" },
-            headers: native
-          })
+          action(
+            "start_email_code_signin",
+            { email: "ada@example.com" },
+            { headers: native }
+          )
         )
-        const { signInSessionToken } = (await sent.json()) as {
+        const { signInSessionToken } = await valuesOf<{
           signInSessionToken: string
-        }
+        }>(sent)
         return server.auth.handler(
-          request("POST", "/api/auth/sign-in/code", {
-            body: {
+          action(
+            "verify_email_code_signin_email_code",
+            {
               code: required(server.sentCodes.at(-1), "code").code,
               signInSessionToken
             },
-            headers: native,
-            ...(token ? { token } : {})
-          })
+            { headers: native, ...(token ? { token } : {}) }
+          )
         )
       }
-      const first = (await (await signIn()).json()) as {
+      const first = await valuesOf<{
         user: AuthUser
         token: string
         sessionToken: string
-      }
+      }>(await signIn())
       const [before] = server.db.sessions()
 
       failNext(true)
@@ -103,37 +103,44 @@ describe.each([false, true])(
       expect(failed.status).toBe(500)
       expect(server.db.sessions()).toEqual([before])
       const refreshed = await server.auth.handler(
-        request("POST", "/api/auth/token", {
-          headers: { ...native, authorization: `Bearer ${first.sessionToken}` }
-        })
+        action(
+          "get_access_token",
+          {},
+          {
+            headers: {
+              ...native,
+              authorization: `Bearer ${first.sessionToken}`
+            }
+          }
+        )
       )
       expect(refreshed.status).toBe(200)
-      expect(((await refreshed.json()) as { user: AuthUser }).user.id).toBe(
+      expect((await valuesOf<{ user: AuthUser }>(refreshed)).user.id).toBe(
         first.user.id
       )
     })
 
     it("keeps the guest session a sign-in would have replaced", async () => {
       const { server, failNext } = await failingClaims(multiUser)
-      const guest = await server.auth.handler(
-        request("POST", "/api/auth/sign-in/guest")
-      )
-      const guestId = ((await guest.json()) as { user: AuthUser }).user.id
+      const guest = await server.auth.handler(action("sign_in_as_guest", {}))
+      const guestId = (await valuesOf<{ user: AuthUser }>(guest)).user.id
       const refreshToken = required(readRefreshCookie(guest), "cookie").value
       const cookies = refreshCookieFor(refreshToken, guestId)
 
       failNext(true)
       await server.auth.handler(
-        request("POST", "/api/auth/sign-in/send-code", {
-          body: { email: "ada@example.com" },
-          cookies
-        })
+        action(
+          "start_email_code_signin",
+          { email: "ada@example.com" },
+          { cookies }
+        )
       )
       const failed = await server.auth.handler(
-        request("POST", "/api/auth/sign-in/code", {
-          body: { code: required(server.sentCodes.at(-1), "code").code },
-          cookies
-        })
+        action(
+          "verify_email_code_signin_email_code",
+          { code: required(server.sentCodes.at(-1), "code").code },
+          { cookies }
+        )
       )
       failNext(false)
 

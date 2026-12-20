@@ -59,11 +59,9 @@ async function connect(password: boolean, multiUser = false) {
     multiUser,
     ...(password ? { password: { verifyPasswordStrength: () => true } } : {})
   })
-  const paths: string[] = []
-  vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
-    paths.push(new URL(input as string).pathname.replace("/api/auth", ""))
-    return server.auth.handler(new Request(input as string, init))
-  })
+  vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+    server.auth.handler(new Request(input as string, init))
+  )
   const device = memoryStorage()
   const start = (sessionStorage = device.storage) =>
     createAuthClient({ baseURL: origin, password, sessionStorage })
@@ -90,7 +88,6 @@ async function connect(password: boolean, multiUser = false) {
 
   return {
     server,
-    paths,
     device,
     start,
     store,

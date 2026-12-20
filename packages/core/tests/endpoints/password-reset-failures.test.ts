@@ -5,7 +5,7 @@ import { createMemoryDatabase } from "../../src/lib/memory-database"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
 import { generateTestKeys } from "../helpers/generate-test-keys"
-import { request } from "../helpers/request"
+import { action, errorCodeOf, valuesOf } from "../helpers/request"
 import { required } from "../helpers/required"
 
 afterEach(() => {
@@ -19,22 +19,19 @@ const BEARER = { "x-auth-transport": "bearer" }
 
 const post = (
   server: TestServer,
-  path: string,
-  body: unknown = {},
+  name: string,
+  values: object = {},
   headers: Record<string, string> = BEARER
-) => server.auth.handler(request("POST", `/api/auth${path}`, { body, headers }))
+) => server.auth.handler(action(name, values, { headers }))
 
 const lastCode = (server: TestServer) =>
   required(server.sentCodes.at(-1), "sent code").code
 
 const errorOf = async (response: Response) =>
-  [
-    response.status,
-    ((await response.json()) as { code?: string }).code
-  ] as const
+  [response.status, await errorCodeOf(response)] as const
 
 const signIn = (server: TestServer, password: string) =>
-  post(server, "/sign-in/password", { email: EMAIL, password })
+  post(server, "sign_in", { email: EMAIL, password })
 
 const storedHash = (server: TestServer) =>
   required(
@@ -109,30 +106,35 @@ async function verifiedReset(transaction: boolean) {
       }
     }
   })
-  await post(server, "/sign-in/send-code", { email: EMAIL }, {})
-  await post(server, "/sign-in/code", { code: lastCode(server) }, {})
+  await post(server, "start_email_code_signin", { email: EMAIL }, {})
+  await post(
+    server,
+    "verify_email_code_signin_email_code",
+    { code: lastCode(server) },
+    {}
+  )
   expect(
-    (await post(server, "/sign-in/set-password", { password: PASSWORD }, {}))
+    (await post(server, "set_signup_password", { password: PASSWORD }, {}))
       .status
   ).toBe(200)
   expect((await signIn(server, PASSWORD)).status).toBe(200)
   expect(server.db.sessions()).toHaveLength(2)
-  const started = await post(server, "/reset-password/start", {
+  const started = await post(server, "start_password_reset", {
     email: EMAIL
   })
-  const { passwordResetSessionToken } = (await started.json()) as {
+  const { passwordResetSessionToken } = await valuesOf<{
     passwordResetSessionToken: string
-  }
+  }>(started)
   expect(
     (
-      await post(server, "/reset-password/verify", {
+      await post(server, "verify_password_reset_email_code", {
         code: lastCode(server),
         passwordResetSessionToken
       })
     ).status
-  ).toBe(204)
+  ).toBe(200)
   const set = (newPassword: string) =>
-    post(server, "/reset-password/set-new-password", {
+    post(server, "set_password_reset_new_password", {
       newPassword,
       passwordResetSessionToken
     })
@@ -183,7 +185,7 @@ describe.each([true, false])(
         expect(server.sentPasswordUpdates).toEqual([])
         expect(await errorOf(await set(NEW_PASSWORD))).toEqual([
           401,
-          "invalidCode"
+          "invalid_password_reset_session_token"
         ])
         expect((await signIn(server, PASSWORD)).status).toBe(200)
       }
@@ -202,7 +204,7 @@ describe.each([true, false])(
       await vi.waitFor(() => expect(server.sentPasswordUpdates).toHaveLength(1))
       expect(await errorOf(await set(NEW_PASSWORD))).toEqual([
         401,
-        "invalidCode"
+        "invalid_password_reset_session_token"
       ])
       expect((await signIn(server, NEW_PASSWORD)).status).toBe(200)
     })

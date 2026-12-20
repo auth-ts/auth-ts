@@ -12,6 +12,8 @@ import {
   hexToBytes,
   toHex
 } from "../lib/hash"
+import type { TokenFlow } from "./flow"
+import { invalidSessionToken } from "./flow"
 import type { CodeIdentifier } from "./resolve-code-identifier"
 
 /** A new code and its stored columns, address included. */
@@ -36,7 +38,7 @@ export async function generateCode(
 /** Refuses a body without a code. */
 export function requireCode(code: unknown) {
   if (typeof code !== "string" || code.length === 0) {
-    throw new AuthApiError("invalidField")
+    throw new AuthApiError("invalid_field")
   }
 
   return code
@@ -45,7 +47,7 @@ export function requireCode(code: unknown) {
 /** Checks a code; returns the claim condition. */
 export async function verifyCode(
   internals: AuthInternals,
-  flow: AuthVerification,
+  flow: AuthVerification & { verifyingAction: TokenFlow },
   input: string,
   guessKey: string,
   failed: string,
@@ -53,7 +55,7 @@ export async function verifyCode(
   limit: "guesses" | "addressGuesses" | "resetGuesses" = "guesses"
 ) {
   const { codeHash: hash, codeSalt: salt } = flow
-  if (!hash || !salt) throw new AuthApiError("invalidCode")
+  if (!hash || !salt) throw invalidSessionToken(flow)
 
   await checkRateLimit(internals, limit, guessKey)
 
@@ -64,7 +66,15 @@ export async function verifyCode(
   )
   if (!correct) {
     internals.log.info(failed, tags)
-    throw new AuthApiError("incorrectCode")
+    throw new AuthApiError(
+      !flow.verifyingActionId &&
+        (flow.verifyingAction === "email_address_update" ||
+          flow.verifyingAction === "phone_number_update")
+        ? "incorrect_verification_code"
+        : flow.phoneNumber
+          ? "incorrect_phone_code"
+          : "incorrect_email_code"
+    )
   }
 
   return { codeHash: { eq: hash } }
@@ -89,14 +99,14 @@ export async function sendCode(
   }
 
   if (identifier.kind === "email") {
-    if (!config.email) throw new AuthApiError("channelNotConfigured")
+    if (!config.email) throw new AuthApiError("channel_not_configured")
     await config.email.sendCode({ ...context, email: identifier.value })
     internals.log.info("requestEmail", {
       email: identifier.value,
       emailType: purpose
     })
   } else {
-    if (!config.sms) throw new AuthApiError("channelNotConfigured")
+    if (!config.sms) throw new AuthApiError("channel_not_configured")
     await config.sms.sendCode({ ...context, phoneNumber: identifier.value })
     internals.log.info("requestSms", {
       phoneNumber: identifier.value,

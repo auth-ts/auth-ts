@@ -99,7 +99,9 @@ export async function openBrowser(
     headers.set("origin", APP_ORIGIN)
     headers.set("cookie", cookieHeader(auth))
     const incoming = new Request(input as string, { ...init, headers })
-    const path = new URL(incoming.url).pathname.replace("/api/auth", "")
+    const path = new URL(incoming.url).pathname.endsWith("/action")
+      ? ((await incoming.clone().json()) as { action: string }).action
+      : new URL(incoming.url).pathname.replace("/api/auth", "")
     asked.push(path)
     const response = await server.rawHandler(incoming)
     const hold = held.find((entry) => entry.path === path && !entry.reached)

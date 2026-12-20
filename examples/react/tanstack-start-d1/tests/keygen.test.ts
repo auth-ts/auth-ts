@@ -35,10 +35,10 @@ function generateKey(command: string) {
 }
 
 const signInAsGuest = (browser: Awaited<ReturnType<typeof openBrowser>>) =>
-  browser.visit("/api/auth/sign-in/guest", {
+  browser.visit("/api/auth/action", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: "{}"
+    body: JSON.stringify({ action: "sign_in_as_guest", values: {} })
   })
 
 describe("keygen", () => {
@@ -50,7 +50,9 @@ describe("keygen", () => {
     const response = await signInAsGuest(browser)
 
     expect(response.status).toBe(200)
-    const { token } = (await response.json()) as { token: string }
+    const {
+      values: { token }
+    } = (await response.json()) as { values: { token: string } }
     expect(
       JSON.parse(Buffer.from(token.split(".")[0] ?? "", "base64url").toString())
     ).toMatchObject({ alg: "RS256" })

@@ -10,6 +10,7 @@ import type { FlowTokens } from "./flow"
 import {
   createFlow,
   flowName,
+  invalidSessionToken,
   issueFlowTokens,
   readFlowToken,
   validateFlowToken
@@ -34,7 +35,8 @@ export async function startAction(
   prepare?: (userId: string) => Promise<{ passkeyId?: string }>
 ) {
   const { caller, user } = await authenticateUser(internals, input)
-  if (!accountIdentifier(user)) throw new AuthApiError("guestCannotReceiveCode")
+  if (!accountIdentifier(user))
+    throw new AuthApiError("guest_cannot_receive_code")
   const target = await prepare?.(caller.userId)
 
   const owner = {
@@ -83,19 +85,19 @@ export async function requireVerifiedAction(
     [verifyingAction]
   )
   if (flow.sessionId !== caller.sessionId) {
-    throw new AuthApiError("sessionMismatch")
+    throw new AuthApiError("session_mismatch")
   }
   // The account already has it: used
   if (
     (flow.email && flow.email === user.email) ||
     (flow.phoneNumber && flow.phoneNumber === user.phoneNumber)
   ) {
-    throw new AuthApiError("invalidCode")
+    throw invalidSessionToken(flow)
   }
   // A set identifier proves identity was verified
   const locked = cancelling && (flow.email || flow.phoneNumber)
   if (!flow.identityVerified && !locked) {
-    throw new AuthApiError("verificationRequired")
+    throw new AuthApiError("identity_not_verified")
   }
 
   return { caller, user, flow }
@@ -146,5 +148,5 @@ export async function cancelAction(
   )
   await deleteAction(internals, flow.id)
 
-  return { data: undefined, status: 204 }
+  return { data: undefined }
 }

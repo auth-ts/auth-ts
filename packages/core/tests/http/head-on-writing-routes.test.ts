@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest"
 import { createTestServer } from "../helpers/create-test-server"
 import {
+  action,
   mintToken,
   readRefreshCookie,
   readSetCookies,
@@ -32,13 +33,9 @@ afterEach(() => {
 
 type Auth = Awaited<ReturnType<typeof createTestServer>>["auth"]
 
-async function callback(
-  auth: Auth,
-  method: "GET" | "HEAD",
-  handle = auth.handler
-) {
+async function callback(auth: Auth, method: "GET" | "HEAD") {
   const started = await auth.handler(
-    request("POST", "/api/auth/sign-in/provider/github")
+    action("start_provider_signin", { provider: "github" })
   )
   const stateCookie = required(
     readSetCookies(started).get(STATE_COOKIE),
@@ -46,7 +43,7 @@ async function callback(
   ).value
   const { state } = decodeState(stateCookie)
 
-  return handle(
+  return auth.handler(
     request(method, `/api/auth/callback/github?code=abc&state=${state}`, {
       cookies: { [STATE_COOKIE]: stateCookie }
     })
@@ -57,19 +54,17 @@ it("refuses HEAD on the provider callback without running it", async () => {
   const { auth, db } = await createTestServer(OAUTH_OPTIONS)
   const network = stubGitHub(GRANT)
 
-  for (const handle of [auth.handler, auth.handlers.callbackProvider]) {
-    const response = await callback(auth, "HEAD", handle)
+  const response = await callback(auth, "HEAD")
 
-    expect(response.status).toBe(405)
-    expect(response.headers.get("allow")).toBe("GET")
-    expect(readRefreshCookie(response)).toBeUndefined()
-  }
+  expect(response.status).toBe(405)
+  expect(response.headers.get("allow")).toBe("GET")
+  expect(readRefreshCookie(response)).toBeUndefined()
   expect(network).not.toHaveBeenCalled()
   expect(db.users()).toHaveLength(0)
   expect(db.rows("sessions")).toHaveLength(0)
 })
 
-it("refuses HEAD on a provider token read that may refresh it", async () => {
+it("refuses HEAD on the action endpoint without running it", async () => {
   const context = await createTestServer(OAUTH_OPTIONS)
   stubGitHub(GRANT)
   const signedIn = await callback(context.auth, "GET")
@@ -82,13 +77,13 @@ it("refuses HEAD on a provider token read that may refresh it", async () => {
   const network = stubGitHub(GRANT)
 
   const response = await context.auth.handler(
-    request("HEAD", `/api/auth/identities/${identity.id}/token`, {
+    request("HEAD", "/api/auth/action", {
       token: await mintToken(context.auth, refreshToken)
     })
   )
 
   expect(response.status).toBe(405)
-  expect(response.headers.get("allow")).toBe("GET")
+  expect(response.headers.get("allow")).toBe("POST")
   expect(network).not.toHaveBeenCalled()
   expect(
     await selectRow(context.db, "identities", { id: { eq: identity.id } })
@@ -105,7 +100,9 @@ it("offers HEAD in Allow only where GET is read-only", async () => {
     request("PUT", "/api/auth/callback/github")
   )
   const jwksPut = await auth.handler(request("PUT", "/api/auth/jwks"))
+  const actionGet = await auth.handler(request("GET", "/api/auth/action"))
 
   expect(callbackPut.headers.get("allow")).toBe("GET")
   expect(jwksPut.headers.get("allow")).toBe("GET, HEAD")
+  expect(actionGet.headers.get("allow")).toBe("POST")
 })

@@ -4,7 +4,13 @@ import type { MemoryDatabase } from "../../src/lib/memory-database"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
-import { readSetCookies, request, STATE_COOKIE } from "../helpers/request"
+import {
+  action,
+  readSetCookies,
+  request,
+  STATE_COOKIE,
+  valuesOf
+} from "../helpers/request"
 import { required } from "../helpers/required"
 import { decodeState } from "../helpers/state-cookie"
 import { stubGitHub } from "../helpers/stub-provider-network"
@@ -21,8 +27,8 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const post = (server: TestServer, path: string, body: unknown = {}) =>
-  server.auth.handler(request("POST", `/api/auth${path}`, { body }))
+const post = (server: TestServer, name: string, values: object = {}) =>
+  server.auth.handler(action(name, values))
 
 function driverError() {
   const error = new Error(`connect ECONNREFUSED ${CONNECTION}`, {
@@ -51,7 +57,9 @@ function failingWrites(table: string, database = createMemoryDatabase()) {
 }
 
 async function githubCallback(server: TestServer) {
-  const started = await post(server, "/sign-in/provider/github")
+  const started = await post(server, "start_provider_signin", {
+    provider: "github"
+  })
   const stateCookie = required(
     readSetCookies(started).get(STATE_COOKIE),
     "state cookie"
@@ -86,7 +94,7 @@ const failures: Array<
           }
         }
       })
-      const response = await post(server, "/sign-in/send-code", {
+      const response = await post(server, "start_email_code_signin", {
         email: EMAIL
       })
       expect(response.status).toBe(500)
@@ -95,7 +103,7 @@ const failures: Array<
       return {
         server,
         message: "requestError",
-        data: { action: "POST /sign-in/send-code", errorName: "Error" }
+        data: { action: "start_email_code_signin", errorName: "Error" }
       }
     }
   ],
@@ -106,7 +114,7 @@ const failures: Array<
         ...options,
         email: { sendCode: () => Promise.reject(`api key ${SECRET} refused`) }
       })
-      const response = await post(server, "/sign-in/send-code", {
+      const response = await post(server, "start_email_code_signin", {
         email: EMAIL
       })
       expect(response.status).toBe(500)
@@ -114,7 +122,7 @@ const failures: Array<
       return {
         server,
         message: "requestError",
-        data: { action: "POST /sign-in/send-code", errorName: "string" }
+        data: { action: "start_email_code_signin", errorName: "string" }
       }
     }
   ],
@@ -125,7 +133,7 @@ const failures: Array<
         ...options,
         ...failingWrites("verifications")
       })
-      const response = await post(server, "/sign-in/send-code", {
+      const response = await post(server, "start_email_code_signin", {
         email: EMAIL
       })
       expect(response.status).toBe(500)
@@ -134,7 +142,7 @@ const failures: Array<
       return {
         server,
         message: "requestError",
-        data: { action: "POST /sign-in/send-code", errorName: "PostgresError" }
+        data: { action: "start_email_code_signin", errorName: "PostgresError" }
       }
     }
   ],
@@ -154,10 +162,14 @@ const failures: Array<
         }
       })
       for (const expected of [200, 200]) {
-        await post(server, "/sign-in/send-code", { email: EMAIL })
-        const response = await post(server, "/sign-in/code", {
-          code: codes.at(-1)
-        })
+        await post(server, "start_email_code_signin", { email: EMAIL })
+        const response = await post(
+          server,
+          "verify_email_code_signin_email_code",
+          {
+            code: codes.at(-1)
+          }
+        )
         expect(response.status).toBe(expected)
       }
 
@@ -176,7 +188,7 @@ const failures: Array<
         new TypeError(`fetch failed with client_secret=${SECRET}`)
       )
       const response = await githubCallback(server)
-      expect(response.headers.get("location")).toContain("providerUnavailable")
+      expect(response.headers.get("location")).toContain("provider_unavailable")
       expect(response.headers.get("location")).not.toContain(SECRET)
 
       return {
@@ -226,13 +238,15 @@ const failures: Array<
           }
         }
       })
-      await post(weak, "/sign-in/send-code", { email: EMAIL })
-      await post(weak, "/sign-in/code", { code: codes.at(-1) })
-      const created = await post(weak, "/sign-in/set-password", {
+      await post(weak, "start_email_code_signin", { email: EMAIL })
+      await post(weak, "verify_email_code_signin_email_code", {
+        code: codes.at(-1)
+      })
+      const created = await post(weak, "set_signup_password", {
         password: "correct horse battery"
       })
       expect(created.status).toBe(200)
-      const { user } = (await created.json()) as { user: { id: string } }
+      const { user } = await valuesOf<{ user: { id: string } }>(created)
 
       const server = await createTestServer({
         ...options,
@@ -241,7 +255,7 @@ const failures: Array<
         hash: { cost: 13 }
       })
       state.down = true
-      const response = await post(server, "/sign-in/password", {
+      const response = await post(server, "sign_in", {
         email: EMAIL,
         password: "correct horse battery"
       })

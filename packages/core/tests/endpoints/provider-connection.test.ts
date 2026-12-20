@@ -3,10 +3,13 @@ import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode, startConnection } from "../helpers/flows"
 import {
+  action,
+  errorCodeOf,
   readSetCookies,
   refreshCookieFor,
   request,
-  STATE_COOKIE
+  STATE_COOKIE,
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 import { decodeState, forgeState } from "../helpers/state-cookie"
@@ -25,9 +28,6 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const codeOf = async (response: Response) =>
-  ((await response.json()) as { code: string }).code
-
 const errorOf = (response: Response) =>
   new URL(
     required(response.headers.get("location"), "location"),
@@ -41,7 +41,11 @@ const connectionRows = (server: TestServer) =>
 
 function connect(server: TestServer, token: string) {
   return server.auth.handler(
-    request("POST", "/api/auth/identities/connect/github", { token })
+    action(
+      "start_provider_connection_provider_signin",
+      { provider: "github" },
+      { token }
+    )
   )
 }
 
@@ -88,7 +92,9 @@ describe("connecting a provider", () => {
       { userId: user.id, provider: "github" }
     ])
     expect(connectionRows(server)).toEqual([])
-    expect(await codeOf(await connect(server, token))).toBe("invalidCode")
+    expect(await errorCodeOf(await connect(server, token))).toBe(
+      "invalid_provider_connection_session_token"
+    )
   })
 
   it("refuses to start the provider flow before identity is verified", async () => {
@@ -97,30 +103,30 @@ describe("connecting a provider", () => {
 
     const unstarted = await connect(server, token)
     expect(unstarted.status).toBe(401)
-    expect(await codeOf(unstarted)).toBe("invalidCode")
+    expect(await errorCodeOf(unstarted)).toBe(
+      "invalid_provider_connection_session_token"
+    )
 
     await server.auth.handler(
-      request("POST", "/api/auth/identities/connect/start", { token })
+      action("start_provider_connection", {}, { token })
     )
     const unverified = await connect(server, token)
     expect(unverified.status).toBe(403)
-    expect(await codeOf(unverified)).toBe("verificationRequired")
+    expect(await errorCodeOf(unverified)).toBe("identity_not_verified")
     expect(readSetCookies(unverified).get(STATE_COOKIE)).toBeUndefined()
   })
 
   it("refuses a guest, who signs in with the provider instead", async () => {
     const server = await createTestServer({ ...OAUTH_OPTIONS, guest: true })
-    const guest = await server.auth.handler(
-      request("POST", "/api/auth/sign-in/guest")
-    )
-    const { token } = (await guest.json()) as { token: string }
+    const guest = await server.auth.handler(action("sign_in_as_guest"))
+    const { token } = await valuesOf<{ token: string }>(guest)
 
     const response = await server.auth.handler(
-      request("POST", "/api/auth/identities/connect/start", { token })
+      action("start_provider_connection", {}, { token })
     )
 
     expect(response.status).toBe(409)
-    expect(await codeOf(response)).toBe("guestCannotReceiveCode")
+    expect(await errorCodeOf(response)).toBe("guest_cannot_receive_code")
   })
 
   it("cannot use a connection verified in another session", async () => {
@@ -137,7 +143,7 @@ describe("connecting a provider", () => {
       connection
     )
 
-    expect(errorOf(response)).toBe("sessionMismatch")
+    expect(errorOf(response)).toBe("session_mismatch")
     expect(server.db.rows("identities")).toEqual([])
     expect(connectionRows(server)).toHaveLength(1)
   })
@@ -149,18 +155,16 @@ describe("a stolen session", () => {
     const victim = await signInWithCode(server, "ada@example.com")
 
     await server.auth.handler(
-      request("POST", "/api/auth/identities/connect/start", {
-        token: victim.token
-      })
+      action("start_provider_connection", {}, { token: victim.token })
     )
     const refused = await connect(server, victim.token)
-    expect(await codeOf(refused)).toBe("verificationRequired")
+    expect(await errorCodeOf(refused)).toBe("identity_not_verified")
 
     const forged = forgeState({
       ...decodeState(
         stateOf(
           await server.auth.handler(
-            request("POST", "/api/auth/sign-in/provider/github")
+            action("start_provider_signin", { provider: "github" })
           )
         )
       ),
@@ -169,22 +173,24 @@ describe("a stolen session", () => {
       verificationId: connectionRows(server)[0]?.id
     })
     const linked = await finish(server, victim.refreshToken, forged)
-    expect(errorOf(linked)).toBe("verificationRequired")
+    expect(errorOf(linked)).toBe("identity_not_verified")
     expect(server.db.rows("identities")).toEqual([])
 
     await server.auth.handler(
-      request("POST", "/api/auth/user/delete/start", { token: victim.token })
+      action("start_account_deletion", {}, { token: victim.token })
     )
     const verify = await server.auth.handler(
-      request("POST", "/api/auth/user/verify/provider/github", {
-        token: victim.token
-      })
+      action(
+        "start_identity_verification_provider_signin",
+        { provider: "github" },
+        { token: victim.token }
+      )
     )
-    expect(await codeOf(verify)).toBe("providerNotLinked")
+    expect(await errorCodeOf(verify)).toBe("provider_not_linked")
     const deleted = await server.auth.handler(
-      request("DELETE", "/api/auth/user", { token: victim.token })
+      action("confirm_account_deletion", {}, { token: victim.token })
     )
-    expect(await codeOf(deleted)).toBe("verificationRequired")
+    expect(await errorCodeOf(deleted)).toBe("identity_not_verified")
     expect(server.db.users()).toHaveLength(1)
   })
 })

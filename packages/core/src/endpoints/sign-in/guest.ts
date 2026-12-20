@@ -1,6 +1,6 @@
 import { AuthApiError } from "../../http/auth-api-error"
 import { defineEndpoint } from "../../http/define-endpoint"
-import { readBody } from "../../http/read-body"
+import { readValues } from "../../http/read-body"
 import { validateAdditionalFields } from "../../http/validate-additional-fields"
 import { insertRow } from "../../lib/insert-row"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
@@ -10,13 +10,13 @@ import { resolveCallerSession } from "../../session/resolve-session"
 import { readRefreshCookies } from "../../session/session-cookies"
 import { isBearerTransport } from "../../shared/session-transport"
 
-/** Body accepted by `POST /sign-in/guest`. */
+/** Body accepted by `sign_in_as_guest`. */
 export interface SignInAsGuestInput {
   additionalFields?: Record<string, unknown>
   headers?: Headers
 }
 
-/** OpenAPI metadata for `POST /sign-in/guest`. */
+/** OpenAPI metadata for `sign_in_as_guest`. */
 export const signInAsGuestDocs: EndpointDocs<SignInAsGuestInput> = {
   description: "Fails if this browser is already signed in.",
   tag: "Sign in",
@@ -35,13 +35,10 @@ export const signInAsGuestDocs: EndpointDocs<SignInAsGuestInput> = {
 
 /** Sign in as a guest. */
 export const signInAsGuest = defineEndpoint({
-  method: "POST",
-  path: "/sign-in/guest",
+  action: "sign_in_as_guest",
   requires: "guest",
-  parse: async ({ request }): Promise<SignInAsGuestInput> => {
-    const body = await readBody<SignInAsGuestInput>(request, [
-      "additionalFields"
-    ])
+  parse: ({ request, values }): SignInAsGuestInput => {
+    const body = readValues<SignInAsGuestInput>(values, ["additionalFields"])
 
     return { ...body, headers: request.headers }
   },
@@ -60,7 +57,7 @@ export const signInAsGuest = defineEndpoint({
       (isBearerTransport(headers) &&
         (await resolveCallerSession(internals, { headers })))
     ) {
-      throw new AuthApiError("guestRequiresSignOut")
+      throw new AuthApiError("guest_requires_sign_out")
     }
 
     const additionalFields = validateAdditionalFields(

@@ -20,10 +20,12 @@ export const auth = createAuth({
 })
 ```
 
-You get the same endpoints three ways, derived from one registry so they cannot
+You get the same endpoints two ways, derived from one registry so they cannot
 disagree: callable directly from your backend (`auth.getToken({ headers })`),
-as one catch-all handler (`auth.handler`), or as individual handlers
-(`auth.handlers.sendSignInCode`).
+or over HTTP through one catch-all handler (`auth.handler`). Every operation is
+a `POST /action` with `{ action, values }`, like `start_email_code_signin`.
+Five `GET` routes remain: the provider callback, `jwks`, the OpenID
+configuration, `openapi.json` and `reference`.
 
 ## Passkeys
 
@@ -136,9 +138,9 @@ holds the algorithm and its parameters, like `scrypt$12$<hex>` or
 hashed. After the algorithm changes or a parameter is raised, a password is
 rehashed the next time it is entered correctly.
 
-`signInWithPassword()` throws `userNotFound` for an address with no account and
-`incorrectPassword` for a wrong password. `startPasswordReset()` throws
-`userNotFound` too.
+`signInWithPassword()` throws `user_not_found` for an address with no account and
+`incorrect_password` for a wrong password. `startPasswordReset()` throws
+`user_not_found` too.
 
 ### Usernames
 

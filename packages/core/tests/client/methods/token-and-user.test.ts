@@ -73,7 +73,7 @@ describe("decodeToken", () => {
 
 describe("getToken", () => {
   it("reports the user it minted from, and only when it minted", async () => {
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       body: { user },
       token: fakeAccessToken()
     })
@@ -90,7 +90,7 @@ describe("getToken", () => {
   })
 
   it("refreshes once and caches the token", async () => {
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       body: { user },
       token: fakeAccessToken()
     })
@@ -101,12 +101,12 @@ describe("getToken", () => {
 
     expect(first).toBe(second)
     expect(
-      server.requests.filter((entry) => entry.path === "/api/auth/token")
+      server.requests.filter((entry) => entry.action === "get_access_token")
     ).toHaveLength(1)
   })
 
   it("sends credentials, which is what carries the refresh cookie", async () => {
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       body: { user },
       token: fakeAccessToken()
     })
@@ -117,7 +117,7 @@ describe("getToken", () => {
   })
 
   it("makes exactly one request for ten concurrent callers", async () => {
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       body: { user },
       token: fakeAccessToken()
     })
@@ -133,7 +133,7 @@ describe("getToken", () => {
 
   it("refreshes early, inside the 60 second window before expiry", async () => {
     vi.useFakeTimers()
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       body: { user },
       token: fakeAccessToken({ lifetimeSeconds: 600 })
     })
@@ -151,7 +151,7 @@ describe("getToken", () => {
   })
 
   it("clears the token and resolves null on 401, because signed out is an answer", async () => {
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       body: { user },
       token: fakeAccessToken()
     })
@@ -160,9 +160,9 @@ describe("getToken", () => {
 
     server.restore()
     server = fakeAuthServer()
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       status: 401,
-      body: { code: "unauthenticated", message: "You are not signed in." }
+      body: { requestId: "r", errorCode: "invalid_auth_session_token" }
     })
     client.clearToken()
 
@@ -171,7 +171,7 @@ describe("getToken", () => {
   })
 
   it("resolves null and clears the token when the server says nobody is here", async () => {
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       body: { user },
       token: fakeAccessToken()
     })
@@ -180,7 +180,7 @@ describe("getToken", () => {
 
     server.restore()
     server = fakeAuthServer()
-    server.on("POST", "/api/auth/token", { body: null })
+    server.on("get_access_token", { body: null })
     client.clearToken()
 
     expect(await client.getToken()).toBeNull()
@@ -188,20 +188,20 @@ describe("getToken", () => {
   })
 
   it("still throws from the methods that need a credential", async () => {
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       status: 401,
-      body: { code: "unauthenticated", message: "You are not signed in." }
+      body: { requestId: "r", errorCode: "invalid_auth_session_token" }
     })
     const client = createAuthClient()
 
     expect(await client.getToken()).toBeNull()
     await expect(client.listUsers()).rejects.toMatchObject({
-      code: "unauthenticated"
+      errorCode: "invalid_auth_session_token"
     })
   })
 
   it("throws on a server failure and keeps the token, because a 500 is not a verdict", async () => {
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       body: { user },
       token: fakeAccessToken()
     })
@@ -211,17 +211,17 @@ describe("getToken", () => {
     for (const reply of [
       {
         status: 500,
-        body: { code: "internalError", message: "Something broke." }
+        body: { requestId: "r", errorCode: "unexpected_error" }
       },
       { status: 502, body: "Bad Gateway" },
       {
         status: 429,
-        body: { code: "rateLimited", message: "Slow down." }
+        body: { requestId: "r", errorCode: "rate_limited" }
       }
     ]) {
       server.restore()
       server = fakeAuthServer()
-      server.on("POST", "/api/auth/token", reply)
+      server.on("get_access_token", reply)
       client.clearToken()
 
       await expect(
@@ -232,33 +232,32 @@ describe("getToken", () => {
   })
 
   it("surfaces retryAfter from a throttled response", async () => {
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       status: 429,
       body: {
-        code: "rateLimited",
-        message: "Too many attempts.",
+        requestId: "r",
+        errorCode: "rate_limited",
         retryAfter: 42
       }
     })
 
     await expect(createAuthClient().getToken()).rejects.toMatchObject({
-      code: "rateLimited",
+      errorCode: "rate_limited",
       retryAfter: 42
     })
   })
 
   it("surfaces requestId from an unexpected failure", async () => {
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       status: 500,
       body: {
-        code: "internalError",
-        message: "Something went wrong.",
-        requestId: "req-7"
+        requestId: "req-7",
+        errorCode: "unexpected_error"
       }
     })
 
     await expect(createAuthClient().getToken()).rejects.toMatchObject({
-      code: "internalError",
+      errorCode: "unexpected_error",
       requestId: "req-7"
     })
   })
@@ -266,25 +265,27 @@ describe("getToken", () => {
 
 describe("a signed-out browser", () => {
   it("asks the server once per page load and answers null", async () => {
-    server.on("POST", "/api/auth/token", { body: null })
+    server.on("get_access_token", { body: null })
     const client = createAuthClient()
 
     expect(await client.getToken()).toBeNull()
     expect(await client.getToken()).toBeNull()
     await expect(client.refresh()).resolves.toBeNull()
-    expect(server.requests.map(({ path }) => path)).toEqual(["/api/auth/token"])
+    expect(server.requests.map(({ action }) => action)).toEqual([
+      "get_access_token"
+    ])
 
     expect(await createAuthClient().getToken()).toBeNull()
     expect(server.requests).toHaveLength(2)
   })
 
   it("asks again once this page signs someone in", async () => {
-    server.on("POST", "/api/auth/token", { body: null })
-    server.on("POST", "/api/auth/sign-in/code", {
+    server.on("get_access_token", { body: null })
+    server.on("verify_email_code_signin_email_code", {
       body: { user },
       token: fakeAccessToken({ lifetimeSeconds: 1 })
     })
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       body: { user },
       token: fakeAccessToken()
     })
@@ -298,14 +299,16 @@ describe("a signed-out browser", () => {
   })
 
   it("still throws from requireToken, which has nothing to do with null", async () => {
-    server.on("POST", "/api/auth/token", { body: null })
+    server.on("get_access_token", { body: null })
     const client = createAuthClient()
 
     await expect(client.listUsers()).rejects.toMatchObject({
-      code: "unauthenticated",
+      errorCode: "invalid_auth_session_token",
       status: 401
     })
-    expect(server.requests.map(({ path }) => path)).toEqual(["/api/auth/token"])
+    expect(server.requests.map(({ action }) => action)).toEqual([
+      "get_access_token"
+    ])
   })
 
   it("costs a client using native session storage no request", async () => {
@@ -318,7 +321,7 @@ describe("a signed-out browser", () => {
         removeItem: (key) => void storage.delete(key)
       }
     })
-    server.on("POST", "/api/auth/token", { body: null })
+    server.on("get_access_token", { body: null })
 
     expect(await client.getToken()).toBeNull()
     expect(server.requests).toHaveLength(0)
@@ -327,16 +330,16 @@ describe("a signed-out browser", () => {
 
 describe("a refused token", () => {
   it("retries once with a fresh one, because refresh-ahead can still lose", async () => {
-    server.on("POST", "/api/auth/sign-in/code", {
+    server.on("verify_email_code_signin_email_code", {
       body: { user },
       token: fakeAccessToken()
     })
-    server.on("GET", "/api/auth/users", {
+    server.on("get_users", {
       status: 401,
-      body: { code: "unauthenticated", message: "You are not signed in." }
+      body: { requestId: "r", errorCode: "invalid_auth_session_token" }
     })
-    server.on("GET", "/api/auth/users", { body: [] })
-    server.on("POST", "/api/auth/token", {
+    server.on("get_users", { body: [] })
+    server.on("get_access_token", {
       body: { user },
       token: fakeAccessToken()
     })
@@ -345,7 +348,7 @@ describe("a refused token", () => {
 
     expect(await client.listUsers()).toEqual([])
     expect(
-      server.requests.filter((entry) => entry.path === "/api/auth/token")
+      server.requests.filter((entry) => entry.action === "get_access_token")
     ).toHaveLength(1)
   })
 
@@ -359,7 +362,7 @@ describe("a refused token", () => {
     vi.stubGlobal(
       "fetch",
       async (input: string | URL | Request, init?: RequestInit) => {
-        if (String(input).endsWith("/api/auth/token")) {
+        if (String(init?.body).includes("get_access_token")) {
           await new Promise<void>((resolve) => {
             gates.push(resolve)
             if (gates.length === 2) bothAsked()
@@ -370,16 +373,16 @@ describe("a refused token", () => {
     )
     const refused = {
       status: 401,
-      body: { code: "unauthenticated", message: "You are not signed in." }
+      body: { requestId: "r", errorCode: "invalid_auth_session_token" }
     }
-    server.on("POST", "/api/auth/sign-in/code", {
+    server.on("verify_email_code_signin_email_code", {
       body: { user },
       token: fakeAccessToken({ sessionId: "session-1" })
     })
-    server.on("GET", "/api/auth/users", refused)
-    server.on("GET", "/api/auth/users", refused)
-    server.on("GET", "/api/auth/users", { body: [] })
-    server.on("POST", "/api/auth/token", {
+    server.on("get_users", refused)
+    server.on("get_users", refused)
+    server.on("get_users", { body: [] })
+    server.on("get_access_token", {
       body: { user },
       token: fakeAccessToken({ sessionId: "session-2" })
     })
@@ -405,33 +408,33 @@ describe("a refused token", () => {
   it("gives up when the refresh is refused too, rather than looping", async () => {
     const refused = {
       status: 401,
-      body: { code: "unauthenticated", message: "You are not signed in." }
+      body: { requestId: "r", errorCode: "invalid_auth_session_token" }
     }
-    server.on("POST", "/api/auth/sign-in/code", {
+    server.on("verify_email_code_signin_email_code", {
       body: { user },
       token: fakeAccessToken()
     })
-    server.on("GET", "/api/auth/users", refused)
-    server.on("POST", "/api/auth/token", refused)
+    server.on("get_users", refused)
+    server.on("get_access_token", refused)
     const client = createAuthClient()
     await client.signInWithCode({ code: "123456" })
 
     await expect(client.listUsers()).rejects.toMatchObject({
-      code: "unauthenticated"
+      errorCode: "invalid_auth_session_token"
     })
     expect(
-      server.requests.filter((entry) => entry.path === "/api/auth/users")
+      server.requests.filter((entry) => entry.action === "get_users")
     ).toHaveLength(1)
   })
 })
 
 describe("a network failure", () => {
   it("throws AuthNetworkError and keeps the token it holds", async () => {
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       body: { user },
       token: fakeAccessToken()
     })
-    server.on("POST", "/api/auth/token", { networkError: true })
+    server.on("get_access_token", { networkError: true })
     const client = createAuthClient()
     const held = await client.getToken()
 
@@ -450,9 +453,9 @@ describe("a network failure", () => {
 
     try {
       await expect(createAuthClient().getToken()).rejects.toMatchObject({
-        code: "internalError",
+        errorCode: "unexpected_error",
         status: 502,
-        message: "Request failed with status 502."
+        message: "Something went wrong."
       })
     } finally {
       proxy.mockRestore()
@@ -463,7 +466,7 @@ describe("a network failure", () => {
 
 describe("refresh", () => {
   it("costs one request on a cold start, since the refresh carries the user", async () => {
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       body: { user },
       token: fakeAccessToken()
     })
@@ -476,7 +479,7 @@ describe("refresh", () => {
   })
 
   it("asks every time, so it is a reload rather than a read", async () => {
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       body: { user },
       token: fakeAccessToken()
     })
@@ -487,14 +490,14 @@ describe("refresh", () => {
     await client.refresh()
 
     expect(
-      server.requests.filter((entry) => entry.path === "/api/auth/token")
+      server.requests.filter((entry) => entry.action === "get_access_token")
     ).toHaveLength(3)
   })
 
   it("resolves null when the session is gone", async () => {
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       status: 401,
-      body: { code: "unauthenticated", message: "You are not signed in." }
+      body: { requestId: "r", errorCode: "invalid_auth_session_token" }
     })
 
     expect(await createAuthClient().refresh()).toBeNull()
@@ -506,11 +509,11 @@ describe("refresh", () => {
     try {
       const first = fakeAccessToken()
       const second = fakeAccessToken()
-      server.on("POST", "/api/auth/token", {
+      server.on("get_access_token", {
         body: { user },
         token: first
       })
-      server.on("POST", "/api/auth/token", {
+      server.on("get_access_token", {
         body: { user },
         token: second
       })
@@ -523,7 +526,9 @@ describe("refresh", () => {
 
       for (let tick = 0; tick < 10; tick++) await Promise.resolve()
       expect(
-        server.requests.filter((request) => request.path === "/api/auth/token")
+        server.requests.filter(
+          (request) => request.action === "get_access_token"
+        )
       ).toHaveLength(2)
       expect(await client.getToken()).toBe(second)
     } finally {
@@ -544,24 +549,24 @@ describe("refresh", () => {
     vi.stubGlobal(
       "fetch",
       async (input: string | URL | Request, init?: RequestInit) => {
-        if (String(input).endsWith("/api/auth/token")) await gate
+        if (String(init?.body).includes("get_access_token")) await gate
 
         const response = await scripted(input, init)
-        if (String(input).endsWith("/api/auth/token")) finished()
+        if (String(init?.body).includes("get_access_token")) finished()
         return response
       }
     )
     vi.useFakeTimers()
-    server.on("POST", "/api/auth/sign-in/code", {
+    server.on("verify_email_code_signin_email_code", {
       body: { user },
       token: fakeAccessToken()
     })
-    server.on("POST", "/api/auth/sign-out", { status: 204 })
-    server.on("POST", "/api/auth/token", {
+    server.on("sign_out", {})
+    server.on("get_access_token", {
       body: { user },
       token: fakeAccessToken()
     })
-    server.on("POST", "/api/auth/token", { body: null })
+    server.on("get_access_token", { body: null })
     const client = createAuthClient()
 
     try {
@@ -579,7 +584,9 @@ describe("refresh", () => {
       expect(await client.getToken()).toBeNull()
       expect(onRefresh).not.toHaveBeenCalled()
       expect(
-        server.requests.filter((request) => request.path === "/api/auth/token")
+        server.requests.filter(
+          (request) => request.action === "get_access_token"
+        )
       ).toHaveLength(2)
     } finally {
       vi.unstubAllGlobals()
@@ -593,22 +600,22 @@ describe("refresh", () => {
     vi.stubGlobal(
       "fetch",
       async (input: string | URL | Request, init?: RequestInit) => {
-        if (String(input).endsWith("/api/auth/token"))
+        if (String(init?.body).includes("get_access_token"))
           await new Promise<void>((resolve) => gates.push(resolve))
         return scripted(input, init)
       }
     )
     vi.useFakeTimers()
-    server.on("POST", "/api/auth/sign-in/code", {
+    server.on("verify_email_code_signin_email_code", {
       body: { user },
       token: fakeAccessToken()
     })
-    server.on("POST", "/api/auth/sign-out", { status: 204 })
-    server.on("POST", "/api/auth/token", {
+    server.on("sign_out", {})
+    server.on("get_access_token", {
       body: { user },
       token: fakeAccessToken()
     })
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       body: { user: { ...user, id: "user-2" } },
       token: fakeAccessToken({ userId: "user-2", sessionId: "session-2" })
     })
@@ -641,11 +648,11 @@ describe("refresh", () => {
     try {
       const spent = fakeAccessToken()
       const fresh = fakeAccessToken()
-      server.on("POST", "/api/auth/token", {
+      server.on("get_access_token", {
         body: { user },
         token: spent
       })
-      server.on("POST", "/api/auth/token", {
+      server.on("get_access_token", {
         body: { user },
         token: fresh
       })
@@ -661,7 +668,7 @@ describe("refresh", () => {
   })
 
   it("shares one refresh between concurrent callers", async () => {
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       body: { user },
       token: fakeAccessToken()
     })
@@ -670,7 +677,7 @@ describe("refresh", () => {
     await Promise.all(Array.from({ length: 5 }, () => client.getToken()))
 
     expect(
-      server.requests.filter((request) => request.path === "/api/auth/token")
+      server.requests.filter((request) => request.action === "get_access_token")
     ).toHaveLength(1)
   })
 })

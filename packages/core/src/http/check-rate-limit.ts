@@ -91,10 +91,10 @@ async function consumeRow(
   }
 
   internals.log.warn("rate limit contended", { key: key.split(":")[0] })
-  throw new AuthApiError("rateLimited", { retryAfter: 1 })
+  throw new AuthApiError("rate_limited", { retryAfter: 1 })
 }
 
-/** Takes one token, or throws `rateLimited`. */
+/** Takes one token, or throws `rate_limited`. */
 export async function checkRateLimit(
   internals: AuthInternals,
   name: MemoryRateLimitName,
@@ -116,7 +116,7 @@ export async function checkRateLimit(
   internals.log[name === "requests" ? "debug" : "warn"]("rate limit exceeded", {
     key: key.split(":")[0]
   })
-  throw new AuthApiError("rateLimited", {
+  throw new AuthApiError("rate_limited", {
     retryAfter: Math.max(1, Math.ceil(retryAfter ?? 1))
   })
 }

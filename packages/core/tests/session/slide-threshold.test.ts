@@ -5,7 +5,12 @@ import { resolveSession } from "../../src/session/resolve-session"
 import { createTestInternals } from "../helpers/create-test-internals"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode } from "../helpers/flows"
-import { readRefreshCookie, refreshCookie, request } from "../helpers/request"
+import {
+  action,
+  readRefreshCookie,
+  refreshCookie,
+  valuesOf
+} from "../helpers/request"
 import { required } from "../helpers/required"
 import { insertUser } from "../helpers/rows"
 
@@ -56,11 +61,13 @@ describe("the session write threshold", () => {
     for (const minutes of [10, 20, 29, 31, 45, 59, 73]) {
       vi.setSystemTime(start + minutes * MINUTE)
       const response = await server.auth.handler(
-        request("POST", "/api/auth/token", {
-          cookies: { [refreshCookie(user.id, refreshToken)]: refreshToken }
-        })
+        action(
+          "get_access_token",
+          {},
+          { cookies: { [refreshCookie(user.id, refreshToken)]: refreshToken } }
+        )
       )
-      expect(await response.json(), `minute ${minutes}`).toMatchObject({
+      expect(await valuesOf(response), `minute ${minutes}`).toMatchObject({
         user: { id: user.id }
       })
     }

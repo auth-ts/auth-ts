@@ -5,16 +5,17 @@ export const CONNECT_GITHUB = {
 }
 
 export const connectFailures: Record<string, string> = {
-  providerDenied: "Linking GitHub was cancelled.",
-  providerRejected: "GitHub could not be linked. Please try again.",
-  providerUnavailable: "GitHub did not respond. Please try again.",
-  providerConflict:
+  provider_denied: "Linking GitHub was cancelled.",
+  provider_rejected: "GitHub could not be linked. Please try again.",
+  provider_unavailable: "GitHub did not respond. Please try again.",
+  provider_conflict:
     "That GitHub account is already connected to a different user.",
-  invalidState: "That attempt to link GitHub expired. Please start again.",
-  unauthenticated:
+  invalid_state: "That attempt to link GitHub expired. Please start again.",
+  invalid_auth_session_token:
     "You were signed out before GitHub could be linked. Please start again.",
-  invalidCode: "That attempt to link GitHub expired. Please start again.",
-  sessionMismatch:
+  invalid_provider_connection_session_token:
+    "That attempt to link GitHub expired. Please start again.",
+  session_mismatch:
     "That attempt to link GitHub was started from another session. Please start again.",
-  verificationRequired: "Verify your identity before linking GitHub."
+  identity_not_verified: "Verify your identity before linking GitHub."
 }

@@ -7,13 +7,15 @@ import {
   startVerifiedAction
 } from "../helpers/flows"
 import {
+  action,
+  errorCodeOf,
   REFRESH_COOKIE,
   readRefreshCookie,
   readSetCookies,
   refreshCookieFor,
   refreshCookies,
-  request,
-  sessionIdOf
+  sessionIdOf,
+  valuesOf
 } from "../helpers/request"
 import { required } from "../helpers/required"
 import { insertUser, selectRow, selectRows } from "../helpers/rows"
@@ -27,14 +29,12 @@ afterEach(() => {
 async function signInGuest(
   context: Awaited<ReturnType<typeof createTestServer>>
 ) {
-  const response = await context.auth.handler(
-    request("POST", "/api/auth/sign-in/guest")
-  )
+  const response = await context.auth.handler(action("sign_in_as_guest"))
   const refreshToken = required(readRefreshCookie(response), "refresh").value
-  const body = (await response.json()) as {
+  const body = await valuesOf<{
     user: { id: string; type: string }
     token: string
-  }
+  }>(response)
 
   return { refreshToken, user: body.user, token: body.token }
 }
@@ -42,9 +42,7 @@ async function signInGuest(
 describe("guest sign-in", () => {
   it("404s unless guest is enabled, so a disabled endpoint looks absent", async () => {
     const { auth } = await createTestServer()
-    expect(
-      (await auth.handler(request("POST", "/api/auth/sign-in/guest"))).status
-    ).toBe(404)
+    expect((await auth.handler(action("sign_in_as_guest"))).status).toBe(404)
   })
 
   it("creates an identifier-less user and issues a session", async () => {
@@ -57,13 +55,13 @@ describe("guest sign-in", () => {
     expect(context.db.sessions()[0]?.amr).toEqual(["anonymous"])
 
     const whoami = await context.auth.handler(
-      request("POST", "/api/auth/user", {
-        cookies: refreshCookieFor(refreshToken),
-        token,
-        body: { name: "Guest" }
-      })
+      action(
+        "update_user",
+        { name: "Guest" },
+        { cookies: refreshCookieFor(refreshToken), token }
+      )
     )
-    expect(((await whoami.json()) as { id: string }).id).toBe(user.id)
+    expect((await valuesOf<{ id: string }>(whoami)).id).toBe(user.id)
   })
 
   it("creates a separate user per guest sign-in", async () => {
@@ -82,15 +80,15 @@ describe("guests and multiUser never mix", () => {
     const { refreshToken } = await signInGuest(context)
 
     const refused = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/guest", {
-        cookies: refreshCookieFor(refreshToken)
-      })
+      action(
+        "sign_in_as_guest",
+        {},
+        { cookies: refreshCookieFor(refreshToken) }
+      )
     )
 
     expect(refused.status).toBe(409)
-    expect(((await refused.json()) as { code: string }).code).toBe(
-      "guestRequiresSignOut"
-    )
+    expect(await errorCodeOf(refused)).toBe("guest_requires_sign_out")
     expect(context.db.users()).toHaveLength(1)
   })
 
@@ -103,9 +101,11 @@ describe("guests and multiUser never mix", () => {
     })
 
     const response = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/guest", {
-        cookies: refreshCookieFor(refreshToken)
-      })
+      action(
+        "sign_in_as_guest",
+        {},
+        { cookies: refreshCookieFor(refreshToken) }
+      )
     )
 
     expect(response.status).toBe(200)
@@ -115,19 +115,13 @@ describe("guests and multiUser never mix", () => {
     const context = await createTestServer({ guest: true, multiUser: true })
     const signedIn: Array<{ userId: string; refreshToken: string }> = []
     for (const email of ["ada@example.com", "grace@example.com"]) {
-      await context.auth.handler(
-        request("POST", "/api/auth/sign-in/send-code", {
-          body: { email }
-        })
-      )
+      await context.auth.handler(action("start_email_code_signin", { email }))
       const response = await context.auth.handler(
-        request("POST", "/api/auth/sign-in/code", {
-          body: {
-            code: required(context.sentCodes.at(-1), "code").code
-          }
+        action("verify_email_code_signin_email_code", {
+          code: required(context.sentCodes.at(-1), "code").code
         })
       )
-      const { user } = (await response.json()) as { user: { id: string } }
+      const { user } = await valuesOf<{ user: { id: string } }>(response)
       signedIn.push({
         userId: user.id,
         refreshToken: required(readRefreshCookie(response), "refresh").value
@@ -141,21 +135,23 @@ describe("guests and multiUser never mix", () => {
     })
 
     const refused = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/guest", {
-        cookies: {
-          ...refreshCookies({
-            [ada.userId]: ada.refreshToken,
-            [grace.userId]: grace.refreshToken
-          }),
-          [REFRESH_COOKIE]: ada.refreshToken
+      action(
+        "sign_in_as_guest",
+        {},
+        {
+          cookies: {
+            ...refreshCookies({
+              [ada.userId]: ada.refreshToken,
+              [grace.userId]: grace.refreshToken
+            }),
+            [REFRESH_COOKIE]: ada.refreshToken
+          }
         }
-      })
+      )
     )
 
     expect(refused.status).toBe(409)
-    expect(((await refused.json()) as { code: string }).code).toBe(
-      "guestRequiresSignOut"
-    )
+    expect(await errorCodeOf(refused)).toBe("guest_requires_sign_out")
     expect(context.db.users()).toHaveLength(2)
   })
 
@@ -164,11 +160,11 @@ describe("guests and multiUser never mix", () => {
     const { token, refreshToken } = await signInGuest(context)
 
     const refused = await context.auth.handler(
-      request("POST", "/api/auth/users/switch", {
-        body: { userId: "anyone" },
-        cookies: refreshCookieFor(refreshToken),
-        token
-      })
+      action(
+        "switch_user",
+        { userId: "anyone" },
+        { cookies: refreshCookieFor(refreshToken), token }
+      )
     )
 
     expect(refused.status).toBe(404)
@@ -215,15 +211,14 @@ describe("guest conversion", () => {
     const attempts: Array<{ signInSessionToken: string; code: string }> = []
     for (const identifier of [{ email: "ada@example.com" }, scenario.second]) {
       const response = await context.auth.handler(
-        request("POST", "/api/auth/sign-in/send-code", {
-          body: identifier,
+        action("start_email_code_signin", identifier, {
           headers: { "x-auth-transport": "bearer" }
         })
       )
       expect(response.status).toBe(200)
-      const { signInSessionToken } = (await response.json()) as {
+      const { signInSessionToken } = await valuesOf<{
         signInSessionToken: string
-      }
+      }>(response)
       const code =
         "phoneNumber" in identifier
           ? required(smsCodes.at(-1), "sms code")
@@ -248,11 +243,11 @@ describe("guest conversion", () => {
     const responses = await Promise.all(
       attempts.map((attempt, index) =>
         context.auth.handler(
-          request("POST", "/api/auth/sign-in/code", {
-            cookies,
-            token,
-            body: { ...attempt, additionalFields: { plan: `request-${index}` } }
-          })
+          action(
+            "verify_email_code_signin_email_code",
+            { ...attempt, additionalFields: { plan: `request-${index}` } },
+            { cookies, token }
+          )
         )
       )
     )
@@ -260,7 +255,7 @@ describe("guest conversion", () => {
     const bodies: Array<{ user: AuthUser; token: string }> = []
     for (const response of responses) {
       expect(response.status).toBe(200)
-      bodies.push((await response.json()) as { user: AuthUser; token: string })
+      bodies.push(await valuesOf<{ user: AuthUser; token: string }>(response))
     }
     const first = required(bodies[0], "first result")
     const second = required(bodies[1], "second result")
@@ -326,13 +321,14 @@ describe("guest conversion", () => {
     const attempts: Array<{ signInSessionToken: string; code: string }> = []
     for (let attempt = 0; attempt < 2; attempt++) {
       const response = await context.auth.handler(
-        request("POST", "/api/auth/sign-in/send-code", {
-          body: { email: "ada@example.com" },
-          headers: { "x-auth-transport": "bearer" }
-        })
+        action(
+          "start_email_code_signin",
+          { email: "ada@example.com" },
+          { headers: { "x-auth-transport": "bearer" } }
+        )
       )
       attempts.push({
-        ...((await response.json()) as { signInSessionToken: string }),
+        ...(await valuesOf<{ signInSessionToken: string }>(response)),
         code: required(context.sentCodes.at(-1), "email code").code
       })
     }
@@ -354,10 +350,9 @@ describe("guest conversion", () => {
     const responses = await Promise.all(
       attempts.map((attempt) =>
         context.auth.handler(
-          request("POST", "/api/auth/sign-in/code", {
+          action("verify_email_code_signin_email_code", attempt, {
             cookies: refreshCookieFor(refreshToken),
-            token,
-            body: attempt
+            token
           })
         )
       )
@@ -370,7 +365,7 @@ describe("guest conversion", () => {
       responses.find((response) => response.status === 409),
       "refused"
     )
-    expect(((await refused.json()) as { code: string }).code).toBe("emailTaken")
+    expect(await errorCodeOf(refused)).toBe("email_address_already_used")
     expect(context.db.users()).toHaveLength(1)
     expect(context.db.users()[0]).toMatchObject({
       id: guest.id,
@@ -386,22 +381,24 @@ describe("guest conversion", () => {
     const cookies = refreshCookieFor(refreshToken)
 
     await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" },
-        cookies
-      })
+      action(
+        "start_email_code_signin",
+        { email: "ada@example.com" },
+        { cookies }
+      )
     )
     const verifyResponse = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: {
+      action(
+        "verify_email_code_signin_email_code",
+        {
           code: required(context.sentCodes.at(-1), "code").code
         },
-        cookies
-      })
+        { cookies }
+      )
     )
-    const body = (await verifyResponse.json()) as {
+    const body = await valuesOf<{
       user: { id: string; type: string; email: string }
-    }
+    }>(verifyResponse)
 
     expect(body.user.id).toBe(guest.id)
     expect(context.sentNotifications).toHaveLength(0)
@@ -411,11 +408,11 @@ describe("guest conversion", () => {
 
     expect(context.db.sessions()).toHaveLength(1)
     const refused = await context.auth.handler(
-      request("POST", "/api/auth/token", { cookies })
+      action("get_access_token", {}, { cookies })
     )
 
     expect(refused.status).toBe(200)
-    expect(await refused.json()).toBeNull()
+    expect(await valuesOf(refused)).toBeNull()
   })
 
   it("finds the guest from the token when no cookie reaches the route", async () => {
@@ -423,19 +420,18 @@ describe("guest conversion", () => {
     const { user: guest, token } = await signInGuest(context)
 
     await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
     const response = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        token,
-        body: {
+      action(
+        "verify_email_code_signin_email_code",
+        {
           code: required(context.sentCodes.at(-1), "code").code
-        }
-      })
+        },
+        { token }
+      )
     )
-    const body = (await response.json()) as { user: { id: string } }
+    const body = await valuesOf<{ user: { id: string } }>(response)
 
     expect(body.user.id).toBe(guest.id)
     expect(context.db.users()).toHaveLength(1)
@@ -447,9 +443,7 @@ describe("guest conversion", () => {
     const second = await signInGuest(context)
 
     await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
     await context.db.delete({
       table: "sessions",
@@ -465,15 +459,15 @@ describe("guest conversion", () => {
     expect(refreshToken).not.toBe(second.refreshToken)
 
     const response = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        token,
-        cookies: refreshCookieFor(second.refreshToken),
-        body: {
+      action(
+        "verify_email_code_signin_email_code",
+        {
           code: required(context.sentCodes.at(-1), "code").code
-        }
-      })
+        },
+        { token, cookies: refreshCookieFor(second.refreshToken) }
+      )
     )
-    const body = (await response.json()) as { user: { id: string } }
+    const body = await valuesOf<{ user: { id: string } }>(response)
 
     expect(body.user.id).toBe(second.user.id)
   })
@@ -488,20 +482,22 @@ describe("guest conversion", () => {
     const cookies = refreshCookieFor(refreshToken)
 
     await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" },
-        cookies
-      })
+      action(
+        "start_email_code_signin",
+        { email: "ada@example.com" },
+        { cookies }
+      )
     )
     const verifyResponse = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: {
+      action(
+        "verify_email_code_signin_email_code",
+        {
           code: required(context.sentCodes.at(-1), "code").code
         },
-        cookies
-      })
+        { cookies }
+      )
     )
-    const body = (await verifyResponse.json()) as { user: { id: string } }
+    const body = await valuesOf<{ user: { id: string } }>(verifyResponse)
 
     expect(body.user.id).toBe(existing.id)
     expect(context.sentNotifications[0]?.email).toBe("ada@example.com")
@@ -515,25 +511,21 @@ describe("guest conversion", () => {
     expect(context.db.sessions()).toHaveLength(1)
     expect(context.db.sessions()[0]?.userId).toBe(existing.id)
     const refused = await context.auth.handler(
-      request("POST", "/api/auth/token", { cookies })
+      action("get_access_token", {}, { cookies })
     )
 
     expect(refused.status).toBe(200)
-    expect(await refused.json()).toBeNull()
+    expect(await valuesOf(refused)).toBeNull()
   })
 
   it("never converts a real user — signing in again just replaces the session", async () => {
     const context = await createTestServer()
     await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "ada@example.com" }
-      })
+      action("start_email_code_signin", { email: "ada@example.com" })
     )
     const first = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: {
-          code: required(context.sentCodes.at(-1), "code").code
-        }
+      action("verify_email_code_signin_email_code", {
+        code: required(context.sentCodes.at(-1), "code").code
       })
     )
     const cookies = {
@@ -541,20 +533,22 @@ describe("guest conversion", () => {
     }
 
     await context.auth.handler(
-      request("POST", "/api/auth/sign-in/send-code", {
-        body: { email: "grace@example.com" },
-        cookies
-      })
+      action(
+        "start_email_code_signin",
+        { email: "grace@example.com" },
+        { cookies }
+      )
     )
     const second = await context.auth.handler(
-      request("POST", "/api/auth/sign-in/code", {
-        body: {
+      action(
+        "verify_email_code_signin_email_code",
+        {
           code: required(context.sentCodes.at(-1), "code").code
         },
-        cookies
-      })
+        { cookies }
+      )
     )
-    const body = (await second.json()) as { user: { email: string } }
+    const body = await valuesOf<{ user: { email: string } }>(second)
 
     expect(body.user.email).toBe("grace@example.com")
     expect(context.db.users()).toHaveLength(2)
@@ -568,26 +562,27 @@ describe("revoking a device, deleting the account", () => {
   type Context = Awaited<ReturnType<typeof createTestServer>>
 
   const deleteAccount = (context: Context, token: string) =>
-    context.auth.handler(request("DELETE", "/api/auth/user", { token }))
+    context.auth.handler(action("confirm_account_deletion", {}, { token }))
 
   const revoke = (context: Context, token: string, id: string) =>
     context.auth.handler(
-      request("DELETE", `/api/auth/sessions/${id}`, { token })
+      action("confirm_session_revocation", { id }, { token })
     )
 
   it("deletes the account and clears the cookies once its deletion is verified", async () => {
     const context = await createTestServer()
     const { token, refreshToken } = await signInWithCode(context)
 
-    await startVerifiedAction(context, token, "/user/delete/start")
+    await startVerifiedAction(context, token, "start_account_deletion")
     const response = await context.auth.handler(
-      request("DELETE", "/api/auth/user", {
-        token,
-        cookies: refreshCookieFor(refreshToken)
-      })
+      action(
+        "confirm_account_deletion",
+        {},
+        { token, cookies: refreshCookieFor(refreshToken) }
+      )
     )
 
-    expect(response.status).toBe(204)
+    expect(response.status).toBe(200)
     expect(context.db.users()).toHaveLength(0)
     expect(context.db.sessions()).toHaveLength(0)
     expect(context.db.rows("verifications")).toEqual([])
@@ -606,16 +601,14 @@ describe("revoking a device, deleting the account", () => {
 
     const bare = await deleteAccount(context, token)
     expect(bare.status).toBe(401)
-    expect(((await bare.json()) as { code: string }).code).toBe("invalidCode")
-
-    await context.auth.handler(
-      request("POST", "/api/auth/user/delete/start", { token })
+    expect(await errorCodeOf(bare)).toBe(
+      "invalid_account_deletion_session_token"
     )
+
+    await context.auth.handler(action("start_account_deletion", {}, { token }))
     const unverified = await deleteAccount(context, token)
     expect(unverified.status).toBe(403)
-    expect(((await unverified.json()) as { code: string }).code).toBe(
-      "verificationRequired"
-    )
+    expect(await errorCodeOf(unverified)).toBe("identity_not_verified")
     expect(context.db.users()).toHaveLength(1)
     expect(context.sentCodes.length).toBe(before)
   })
@@ -626,18 +619,18 @@ describe("revoking a device, deleting the account", () => {
     const second = await signInAgain(context, "ada@example.com")
     const grace = await signInAgain(context, "grace@example.com")
     for (const { token } of [first, second, grace]) {
-      await startVerifiedAction(context, token, "/user/update-email/start")
+      await startVerifiedAction(context, token, "start_email_address_update")
     }
 
     const response = await context.auth.handler(
-      request("POST", "/api/auth/sign-out", {
-        cookies: refreshCookieFor(second.refreshToken),
-        token: second.token,
-        body: { scope: "global" }
-      })
+      action(
+        "sign_out_all_devices",
+        {},
+        { cookies: refreshCookieFor(second.refreshToken), token: second.token }
+      )
     )
 
-    expect(response.status).toBe(204)
+    expect(response.status).toBe(200)
     expect(context.db.rows("verifications").map((flow) => flow.userId)).toEqual(
       [grace.user.id]
     )
@@ -664,8 +657,8 @@ describe("revoking a device, deleting the account", () => {
     })
     await insertSession(grace.id, "grace-laptop")
 
-    await startVerifiedAction(context, token, "/user/delete/start")
-    expect((await deleteAccount(context, token)).status).toBe(204)
+    await startVerifiedAction(context, token, "start_account_deletion")
+    expect((await deleteAccount(context, token)).status).toBe(200)
 
     expect(
       await selectRows(context.db, "sessions", { userId: { eq: ada.id } })
@@ -686,7 +679,7 @@ describe("revoking a device, deleting the account", () => {
 
       vi.advanceTimersByTime(2000)
       const response = await context.auth.handler(
-        request("POST", "/api/auth/user/delete/start", { token })
+        action("start_account_deletion", {}, { token })
       )
 
       expect(response.status).toBe(401)
@@ -700,21 +693,17 @@ describe("revoking a device, deleting the account", () => {
   it("starts and sends nothing for a token whose session is already revoked", async () => {
     const context = await createTestServer()
     const { refreshToken, token } = await signInWithCode(context)
+    await context.auth.handler(action("start_account_deletion", {}, { token }))
     await context.auth.handler(
-      request("POST", "/api/auth/user/delete/start", { token })
-    )
-    await context.auth.handler(
-      request("POST", "/api/auth/sign-out", {
-        cookies: refreshCookieFor(refreshToken),
-        token
-      })
+      action("sign_out", {}, { cookies: refreshCookieFor(refreshToken), token })
     )
     const before = context.sentCodes.length
 
-    for (const path of ["/user/delete/start", "/user/verify/send-code"]) {
-      const response = await context.auth.handler(
-        request("POST", `/api/auth${path}`, { token })
-      )
+    for (const name of [
+      "start_account_deletion",
+      "issue_identity_verification_email_code"
+    ]) {
+      const response = await context.auth.handler(action(name, {}, { token }))
       expect(response.status).toBe(401)
     }
     expect(context.sentCodes.length).toBe(before)
@@ -729,27 +718,27 @@ describe("revoking a device, deleting the account", () => {
 
     expect((await revoke(context, owner.token, id)).status).toBe(401)
     await context.auth.handler(
-      request("POST", "/api/auth/sessions/revoke/start", {
-        token: owner.token
-      })
+      action("start_session_revocation", {}, { token: owner.token })
     )
     expect((await revoke(context, owner.token, id)).status).toBe(403)
     expect(context.db.sessions()).toHaveLength(2)
 
-    await startVerifiedAction(context, owner.token, "/sessions/revoke/start")
+    await startVerifiedAction(context, owner.token, "start_session_revocation")
     const revoked = await revoke(context, owner.token, id)
-    expect(revoked.status).toBe(204)
+    expect(revoked.status).toBe(200)
     expect(
       readSetCookies(revoked).has("__Host-auth-ts.session-revocation")
     ).toBe(false)
     expect(context.db.sessions()).toHaveLength(1)
     const refreshed = await context.auth.handler(
-      request("POST", "/api/auth/token", {
-        cookies: refreshCookieFor(other.refreshToken)
-      })
+      action(
+        "get_access_token",
+        {},
+        { cookies: refreshCookieFor(other.refreshToken) }
+      )
     )
     expect(refreshed.status).toBe(200)
-    expect(await refreshed.json()).toBeNull()
+    expect(await valuesOf(refreshed)).toBeNull()
   })
 
   it("404s on a session that is not the caller's, and keeps the revocation", async () => {
@@ -771,14 +760,14 @@ describe("revoking a device, deleting the account", () => {
       }),
       "session"
     )
-    await startVerifiedAction(context, ada.token, "/sessions/revoke/start")
+    await startVerifiedAction(context, ada.token, "start_session_revocation")
 
     expect((await revoke(context, ada.token, hers.id)).status).toBe(404)
     expect(context.db.sessions()).toHaveLength(3)
     expect(context.db.rows("verifications")).toHaveLength(1)
     expect(
       (await revoke(context, ada.token, sessionIdOf(other.refreshToken))).status
-    ).toBe(204)
+    ).toBe(200)
   })
 
   it("refuses a guest, who has no way to verify", async () => {
@@ -786,12 +775,10 @@ describe("revoking a device, deleting the account", () => {
     const { token } = await signInGuest(context)
 
     const started = await context.auth.handler(
-      request("POST", "/api/auth/user/delete/start", { token })
+      action("start_account_deletion", {}, { token })
     )
     expect(started.status).toBe(409)
-    expect(((await started.json()) as { code: string }).code).toBe(
-      "guestCannotReceiveCode"
-    )
+    expect(await errorCodeOf(started)).toBe("guest_cannot_receive_code")
     expect((await deleteAccount(context, token)).status).toBe(401)
     expect(context.db.users()).toHaveLength(1)
   })

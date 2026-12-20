@@ -88,16 +88,16 @@ export async function verifyNewUserPassword(
   password: unknown
 ) {
   if (typeof password !== "string") {
-    throw new AuthApiError("invalidField")
+    throw new AuthApiError("invalid_field")
   }
   if (!verifyUserPasswordPattern(password)) {
-    throw new AuthApiError("invalidPassword")
+    throw new AuthApiError("invalid_password")
   }
   const { verifyPasswordStrength } = internals.config.password
   const strong = verifyPasswordStrength
     ? await verifyPasswordStrength(password)
     : await verifyUserPasswordStrength(password, internals.log)
-  if (!strong) throw new AuthApiError("weakPassword")
+  if (!strong) throw new AuthApiError("weak_password")
 
   return password
 }
@@ -226,7 +226,7 @@ export async function verifyUserPassword(
   { rateLimited = true } = {}
 ) {
   if (typeof password !== "string") {
-    throw new AuthApiError("invalidField")
+    throw new AuthApiError("invalid_field")
   }
   const user = await selectOne(internals, "users", where)
   if (!user) return null

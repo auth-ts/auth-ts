@@ -1,22 +1,22 @@
 import { AuthApiError } from "../../http/auth-api-error"
 import { defineEndpoint } from "../../http/define-endpoint"
-import { readBody } from "../../http/read-body"
+import { readValues } from "../../http/read-body"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import {
   FLOW_TOKEN_SCHEMA,
   LOST_CLAIM,
   readFlowToken,
-  SIGN_IN_ACTIONS,
+  signInActions,
   validateFlowToken
 } from "../../verification-code/flow"
 
-/** Body of `POST /sign-in/cancel`. */
+/** Body of `cancel_email_code_signin`. */
 export interface CancelSignInInput {
   signInSessionToken?: string
   headers?: Headers
 }
 
-/** OpenAPI metadata for `POST /sign-in/cancel`. */
+/** OpenAPI metadata for `cancel_email_code_signin`. */
 export const cancelSignInDocs: EndpointDocs<CancelSignInInput> = {
   description: "Deletes the attempt, so its code stops working.",
   tag: "Sign in",
@@ -26,9 +26,10 @@ export const cancelSignInDocs: EndpointDocs<CancelSignInInput> = {
     properties: { signInSessionToken: FLOW_TOKEN_SCHEMA }
   },
   responses: {
-    204: { description: "Cancelled." },
+    200: { description: "Cancelled." },
     401: {
-      description: "`invalidCode`: no such attempt.",
+      description:
+        "`invalid_email_code_signin_session_token` or `invalid_phone_code_signin_session_token`: no such attempt.",
       schema: "AuthError"
     },
     409: LOST_CLAIM
@@ -37,20 +38,17 @@ export const cancelSignInDocs: EndpointDocs<CancelSignInInput> = {
 
 /** Cancel a sign in. */
 export const cancelSignIn = defineEndpoint({
-  method: "POST",
-  path: "/sign-in/cancel",
-  parse: async ({ request }): Promise<CancelSignInInput> => {
-    const body = await readBody<CancelSignInInput>(request, [
-      "signInSessionToken"
-    ])
+  action: ["cancel_email_code_signin", "cancel_phone_code_signin"],
+  parse: ({ request, values }): CancelSignInInput => {
+    const body = readValues<CancelSignInInput>(values, ["signInSessionToken"])
 
     return { ...body, headers: request.headers }
   },
-  run: async (internals, input: CancelSignInInput) => {
+  run: async (internals, input: CancelSignInInput, action) => {
     const flow = await validateFlowToken(
       internals,
       readFlowToken(internals, input, "signInSessionToken"),
-      SIGN_IN_ACTIONS
+      signInActions(action)
     )
     const [deleted] = await internals.db.delete({
       table: "verifications",
@@ -58,6 +56,6 @@ export const cancelSignIn = defineEndpoint({
     })
     if (!deleted) throw new AuthApiError("conflict")
 
-    return { data: undefined, status: 204 }
+    return { data: undefined }
   }
 })

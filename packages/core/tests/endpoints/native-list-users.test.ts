@@ -5,7 +5,12 @@ import type { SessionStorage } from "../../src/client/lib/session-storage"
 import { createSessionStore } from "../../src/client/lib/session-storage"
 import { SESSIONS_HEADER } from "../../src/shared/session-transport"
 import { createTestServer } from "../helpers/create-test-server"
-import { refreshCookie, request } from "../helpers/request"
+import {
+  action,
+  errorCodeOf,
+  refreshCookie,
+  valuesOf
+} from "../helpers/request"
 import { required } from "../helpers/required"
 
 const origin = "https://app.example.com"
@@ -92,9 +97,14 @@ describe("native listUsers", () => {
 
     await client.listUsers()
 
-    expect(seen.map(({ url }) => new URL(url).pathname)).toEqual([
-      "/api/auth/users"
-    ])
+    expect(
+      await Promise.all(
+        seen.map(
+          async (sent) =>
+            ((await sent.clone().json()) as { action: string }).action
+        )
+      )
+    ).toEqual(["get_users"])
     const sent = required(seen[0], "request").headers.get(SESSIONS_HEADER)
     expect(sent?.split(",").map(decodeURIComponent).sort()).toEqual(
       Object.values(await stored()).sort()
@@ -102,15 +112,19 @@ describe("native listUsers", () => {
   })
 })
 
-describe("GET /users under bearer transport", () => {
+describe("get_users under bearer transport", () => {
   const list = (token: string, sessions?: string) =>
-    request("GET", "/api/auth/users", {
-      token,
-      headers: {
-        "x-auth-transport": "bearer",
-        ...(sessions === undefined ? {} : { [SESSIONS_HEADER]: sessions })
+    action(
+      "get_users",
+      {},
+      {
+        token,
+        headers: {
+          "x-auth-transport": "bearer",
+          ...(sessions === undefined ? {} : { [SESSIONS_HEADER]: sessions })
+        }
       }
-    })
+    )
 
   it("credits a session to its row's owner only", async () => {
     const { context, signIn, stored } = await device()
@@ -122,9 +136,11 @@ describe("GET /users under bearer transport", () => {
     const forged = `${adaToken.slice(0, adaToken.lastIndexOf("."))}${bobToken.slice(bobToken.lastIndexOf("."))}`
 
     const onlyBob = await context.auth.handler(list(ada.token, bobToken))
-    expect(ids(await onlyBob.json())).toEqual([bob.user.id])
+    expect(ids(await valuesOf<Array<{ id: string }>>(onlyBob))).toEqual([
+      bob.user.id
+    ])
     const mixed = await context.auth.handler(list(bob.token, forged))
-    expect(await mixed.json()).toEqual([])
+    expect(await valuesOf(mixed)).toEqual([])
   })
 
   it("lists nobody without the header", async () => {
@@ -134,7 +150,7 @@ describe("GET /users under bearer transport", () => {
     const response = await context.auth.handler(list(ada.token))
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual([])
+    expect(await valuesOf(response)).toEqual([])
   })
 
   it.each([
@@ -157,7 +173,7 @@ describe("GET /users under bearer transport", () => {
     )
 
     expect(response.status).toBe(400)
-    expect(await response.json()).toMatchObject({ code: "invalidField" })
+    expect(await errorCodeOf(response)).toBe("invalid_field")
   })
 
   it("ignores the header under cookie transport", async () => {
@@ -168,15 +184,21 @@ describe("GET /users under bearer transport", () => {
     const adaToken = required(accounts[ada.user.id], "ada")
 
     const response = await context.auth.handler(
-      request("GET", "/api/auth/users", {
-        token: ada.token,
-        cookies: { [refreshCookie(ada.user.id, adaToken)]: adaToken },
-        headers: {
-          [SESSIONS_HEADER]: required(accounts[bob.user.id], "bob")
+      action(
+        "get_users",
+        {},
+        {
+          token: ada.token,
+          cookies: { [refreshCookie(ada.user.id, adaToken)]: adaToken },
+          headers: {
+            [SESSIONS_HEADER]: required(accounts[bob.user.id], "bob")
+          }
         }
-      })
+      )
     )
 
-    expect(ids(await response.json())).toEqual([ada.user.id])
+    expect(ids(await valuesOf<Array<{ id: string }>>(response))).toEqual([
+      ada.user.id
+    ])
   })
 })

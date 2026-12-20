@@ -1,7 +1,8 @@
 import type { AuthUser } from "../../core/auth-database"
 import type {
   Passkey,
-  PasskeyNameSuggestion
+  PasskeyNameSuggestion,
+  WebauthnCredentialIdsResult
 } from "../../endpoints/user/passkeys"
 import type { IdentityVerificationResult } from "../../endpoints/user/verify"
 import { ACTION_TOKEN_FIELDS } from "../../shared/action-token-fields"
@@ -22,15 +23,14 @@ export type UpdateUserInput = {
   displayUsername?: string
 } & Record<string, string | number | boolean | undefined>
 
-/** `POST /user`, returning the updated user. */
+/** `update_user`, returning the updated user. */
 export async function updateUser(
   internals: AuthClientInternals,
   input: UpdateUserInput
 ): Promise<AuthUser> {
   const user = await internals.fetchJson<AuthUser>({
-    method: "POST",
-    path: "/user",
-    body: input,
+    action: "update_user",
+    values: input,
     authenticated: true
   })
   return reviveUser(user)
@@ -50,12 +50,12 @@ export interface SignOutInput {
   userId?: string
 }
 
-/** `POST /sign-out`, then forgets the token. */
+/** `sign_out`, then forgets the token. */
 export async function signOut(
   internals: AuthClientInternals,
   input: SignOutInput = {}
 ): Promise<void> {
-  const scope = input.scope === undefined ? "local" : input.scope
+  const action = input.scope === "global" ? "sign_out_all_devices" : "sign_out"
   const generation = internals.sessionStore
     ? internals.tokenStore.invalidate()
     : internals.tokenStore.generation()
@@ -71,7 +71,7 @@ export async function signOut(
       input.userId !== undefined &&
       !stored.replaced.some(({ userId }) => userId === input.userId)
     )
-      throw new AuthError("notFound", 404, "No such signed-in account.")
+      throw new AuthError("not_found", 404, "No such signed-in account.")
     const failures = (await internals.revokeReplaced())
       .filter(({ userId }) => targeted(userId))
       .map(({ error }) => error)
@@ -79,13 +79,7 @@ export async function signOut(
     for (const [id, credential] of targets) {
       try {
         const result = await internals.exchangeSession(credential)
-        if (result)
-          await internals.fetchJson({
-            method: "POST",
-            path: "/sign-out",
-            body: { scope },
-            bearer: result.token
-          })
+        if (result) await internals.fetchJson({ action, bearer: result.token })
         await internals.sessionStore.remove(id, credential)
       } catch (error) {
         failures.push(error)
@@ -102,17 +96,18 @@ export async function signOut(
   }
   try {
     await internals.fetchJson({
-      method: "POST",
-      path: "/sign-out",
-      body: {
-        scope,
-        ...(input.userId === undefined ? {} : { userId: input.userId })
-      },
+      action,
+      values: input.userId === undefined ? {} : { userId: input.userId },
       authenticated: true
     })
   } catch (error) {
     // Already signed out is success.
-    if (!(error instanceof AuthError && error.code === "unauthenticated")) {
+    if (
+      !(
+        error instanceof AuthError &&
+        error.errorCode === "invalid_auth_session_token"
+      )
+    ) {
       throw error
     }
   }
@@ -161,20 +156,19 @@ export interface SetNewUsernameInput {
 
 async function post(
   internals: AuthClientInternals,
-  path: string,
+  action: string,
   field: FlowTokenField,
-  body: object = {}
+  values: object = {}
 ) {
   const generation = internals.tokenStore.generation()
   const result = await internals.fetchJson<unknown>({
-    method: "POST",
-    path: `${path}`,
-    body: { ...body, [field]: internals.flowTokens[field] },
+    action,
+    values: { ...values, [field]: internals.flowTokens[field] },
     authenticated: true
   })
   if (internals.tokenStore.generation() !== generation)
     throw new AuthError(
-      "unauthenticated",
+      "invalid_auth_session_token",
       401,
       "The account changed during the request."
     )
@@ -184,16 +178,15 @@ async function post(
 
 async function start(
   internals: AuthClientInternals,
-  path: string,
-  body?: object
+  action: string,
+  values?: object
 ) {
   const generation = internals.tokenStore.generation()
   const { passkeyVerificationChallenge, ...tokens } = await internals.fetchJson<
     FlowTokens & { passkeyVerificationChallenge: string }
   >({
-    method: "POST",
-    path: `${path}`,
-    body,
+    action,
+    ...(values ? { values } : {}),
     authenticated: true
   })
   if (internals.tokenStore.generation() === generation) {
@@ -202,29 +195,29 @@ async function start(
   }
 }
 
-/** `POST /user/verify/send-code`. */
+/** `issue_identity_verification_email_code`. */
 export async function sendIdentityCode(
   internals: AuthClientInternals
 ): Promise<void> {
   await post(
     internals,
-    "/user/verify/send-code",
+    "issue_identity_verification_email_code",
     "identityVerificationSessionToken"
   )
 }
 
-/** `POST /user/verify/revoke-code`. */
+/** `revoke_identity_verification_email_code`. */
 export async function revokeIdentityCode(
   internals: AuthClientInternals
 ): Promise<void> {
   await post(
     internals,
-    "/user/verify/revoke-code",
+    "revoke_identity_verification_email_code",
     "identityVerificationSessionToken"
   )
 }
 
-/** `POST /user/verify`. */
+/** `verify_identity_verification_email_code`. */
 export async function verifyIdentity(
   internals: AuthClientInternals,
   input: VerifyCodeInput
@@ -234,7 +227,7 @@ export async function verifyIdentity(
     () =>
       post(
         internals,
-        "/user/verify",
+        "verify_identity_verification_email_code",
         "identityVerificationSessionToken",
         input
       ),
@@ -242,17 +235,21 @@ export async function verifyIdentity(
   )
 }
 
-/** Asks for a passkey, then `POST /user/verify/passkey`. */
+/** Asks for a passkey, then `verify_identity_verification_passkey_webauthn_signature`. */
 export async function verifyIdentityWithPasskey(
   internals: AuthClientInternals,
   input: PasskeyPromptInput = {}
 ): Promise<IdentityVerificationResult> {
   const challenge = internals.passkeyVerificationChallenge
   if (!challenge)
-    throw new AuthError("invalidCode", 401, "Start the action again.")
-  const passkeys = await listPasskeys(internals)
-  if (passkeys.length === 0)
-    throw new AuthError("passkeyNotFound", 404, "No passkey is registered.")
+    throw new AuthError(
+      "invalid_identity_verification_session_token",
+      401,
+      "Start the action again."
+    )
+  const { webauthnCredentialIds } = await getWebauthnCredentialIds(internals)
+  if (webauthnCredentialIds.length === 0)
+    throw new AuthError("passkey_not_found", 404, "No passkey is registered.")
 
   const assertion = await runWebauthn(
     internals,
@@ -260,9 +257,7 @@ export async function verifyIdentityWithPasskey(
     (webauthn, signal) =>
       webauthn.get({
         challenge,
-        allowCredentialIds: passkeys.map(
-          (passkey) => passkey.webauthnCredentialId
-        ),
+        allowCredentialIds: webauthnCredentialIds,
         ...internals.config.passkey,
         signal
       })
@@ -272,7 +267,7 @@ export async function verifyIdentityWithPasskey(
     () =>
       post(
         internals,
-        "/user/verify/passkey",
+        "verify_identity_verification_passkey_webauthn_signature",
         "identityVerificationSessionToken",
         assertion
       ),
@@ -285,7 +280,7 @@ export interface VerifyIdentityWithPasswordInput {
   password: string
 }
 
-/** `POST /user/verify/password`. */
+/** `verify_identity_verification_user_password`. */
 export async function verifyIdentityWithPassword(
   internals: AuthClientInternals,
   input: VerifyIdentityWithPasswordInput
@@ -295,7 +290,7 @@ export async function verifyIdentityWithPassword(
     () =>
       post(
         internals,
-        "/user/verify/password",
+        "verify_identity_verification_user_password",
         "identityVerificationSessionToken",
         input
       ),
@@ -303,30 +298,26 @@ export async function verifyIdentityWithPassword(
   )
 }
 
-/** `POST /user/update-password/start`. */
+/** `start_password_update`. */
 export async function startPasswordUpdate(
   internals: AuthClientInternals
 ): Promise<void> {
-  await start(internals, "/user/update-password/start")
+  await start(internals, "start_password_update")
 }
 
-/** `POST /user/update-password/cancel`. */
+/** `cancel_password_update`. */
 export async function cancelPasswordUpdate(
   internals: AuthClientInternals
 ): Promise<void> {
   await endFlow(
     internals,
     () =>
-      post(
-        internals,
-        "/user/update-password/cancel",
-        "passwordUpdateSessionToken"
-      ),
+      post(internals, "cancel_password_update", "passwordUpdateSessionToken"),
     () => ["passwordUpdateSessionToken"]
   )
 }
 
-/** `POST /user/update-password/set-new-password`. */
+/** `set_password_update_new_password`. */
 export async function setPasswordUpdateNewPassword(
   internals: AuthClientInternals,
   input: SetNewPasswordInput
@@ -336,7 +327,7 @@ export async function setPasswordUpdateNewPassword(
     () =>
       post(
         internals,
-        "/user/update-password/set-new-password",
+        "set_password_update_new_password",
         "passwordUpdateSessionToken",
         input
       ),
@@ -344,30 +335,26 @@ export async function setPasswordUpdateNewPassword(
   )
 }
 
-/** `POST /user/update-username/start`. */
+/** `start_username_update`. */
 export async function startUsernameUpdate(
   internals: AuthClientInternals
 ): Promise<void> {
-  await start(internals, "/user/update-username/start")
+  await start(internals, "start_username_update")
 }
 
-/** `POST /user/update-username/cancel`. */
+/** `cancel_username_update`. */
 export async function cancelUsernameUpdate(
   internals: AuthClientInternals
 ): Promise<void> {
   await endFlow(
     internals,
     () =>
-      post(
-        internals,
-        "/user/update-username/cancel",
-        "usernameUpdateSessionToken"
-      ),
+      post(internals, "cancel_username_update", "usernameUpdateSessionToken"),
     () => ["usernameUpdateSessionToken"]
   )
 }
 
-/** `POST /user/update-username/set-new-username`. */
+/** `set_username_update_new_username`. */
 export async function setNewUsername(
   internals: AuthClientInternals,
   input: SetNewUsernameInput
@@ -377,7 +364,7 @@ export async function setNewUsername(
     () =>
       post(
         internals,
-        "/user/update-username/set-new-username",
+        "set_username_update_new_username",
         "usernameUpdateSessionToken",
         input
       ),
@@ -387,7 +374,7 @@ export async function setNewUsername(
   return reviveUser(user)
 }
 
-/** `POST /user/verify/cancel`. */
+/** `cancel_identity_verification`. */
 export async function cancelIdentityVerification(
   internals: AuthClientInternals
 ): Promise<IdentityVerificationResult> {
@@ -396,7 +383,7 @@ export async function cancelIdentityVerification(
     () =>
       post(
         internals,
-        "/user/verify/cancel",
+        "cancel_identity_verification",
         "identityVerificationSessionToken"
       ),
     (result: IdentityVerificationResult) => [
@@ -406,50 +393,50 @@ export async function cancelIdentityVerification(
   )
 }
 
-/** `POST /user/update-email/start`. */
+/** `start_email_address_update`. */
 export async function startEmailUpdate(
   internals: AuthClientInternals
 ): Promise<void> {
-  await start(internals, "/user/update-email/start")
+  await start(internals, "start_email_address_update")
 }
 
-/** `POST /user/update-email/cancel`. */
+/** `cancel_email_address_update`. */
 export async function cancelEmailUpdate(
   internals: AuthClientInternals
 ): Promise<void> {
   await endFlow(
     internals,
     () =>
-      post(internals, "/user/update-email/cancel", "emailUpdateSessionToken"),
+      post(internals, "cancel_email_address_update", "emailUpdateSessionToken"),
     () => ["emailUpdateSessionToken"]
   )
 }
 
-/** `POST /user/update-email/set-new-email`. */
+/** `set_email_address_update_new_email_address`. */
 export async function setNewEmail(
   internals: AuthClientInternals,
   input: SetNewEmailInput
 ): Promise<void> {
   await post(
     internals,
-    "/user/update-email/set-new-email",
+    "set_email_address_update_new_email_address",
     "emailUpdateSessionToken",
     input
   )
 }
 
-/** `POST /user/update-email/send-code`. */
+/** `send_email_address_update_new_email_address_verification_code`. */
 export async function sendEmailUpdateCode(
   internals: AuthClientInternals
 ): Promise<void> {
   await post(
     internals,
-    "/user/update-email/send-code",
+    "send_email_address_update_new_email_address_verification_code",
     "emailUpdateSessionToken"
   )
 }
 
-/** `POST /user/update-email/verify`. */
+/** `verify_email_address_update_new_email_address_verification_code`. */
 export async function verifyEmailUpdate(
   internals: AuthClientInternals,
   input: VerifyCodeInput
@@ -459,7 +446,7 @@ export async function verifyEmailUpdate(
     () =>
       post(
         internals,
-        "/user/update-email/verify",
+        "verify_email_address_update_new_email_address_verification_code",
         "emailUpdateSessionToken",
         input
       ),
@@ -469,14 +456,14 @@ export async function verifyEmailUpdate(
   return reviveUser(user)
 }
 
-/** `POST /user/update-phone/start`. */
+/** `start_phone_number_update`. */
 export async function startPhoneUpdate(
   internals: AuthClientInternals
 ): Promise<void> {
-  await start(internals, "/user/update-phone/start")
+  await start(internals, "start_phone_number_update")
 }
 
-/** `POST /user/update-phone/cancel`. */
+/** `cancel_phone_number_update`. */
 export async function cancelPhoneUpdate(
   internals: AuthClientInternals
 ): Promise<void> {
@@ -485,38 +472,38 @@ export async function cancelPhoneUpdate(
     () =>
       post(
         internals,
-        "/user/update-phone/cancel",
+        "cancel_phone_number_update",
         "phoneNumberUpdateSessionToken"
       ),
     () => ["phoneNumberUpdateSessionToken"]
   )
 }
 
-/** `POST /user/update-phone/set-new-phone-number`. */
+/** `set_phone_number_update_new_phone_number`. */
 export async function setNewPhoneNumber(
   internals: AuthClientInternals,
   input: SetNewPhoneNumberInput
 ): Promise<void> {
   await post(
     internals,
-    "/user/update-phone/set-new-phone-number",
+    "set_phone_number_update_new_phone_number",
     "phoneNumberUpdateSessionToken",
     input
   )
 }
 
-/** `POST /user/update-phone/send-code`. */
+/** `send_phone_number_update_new_phone_number_verification_code`. */
 export async function sendPhoneUpdateCode(
   internals: AuthClientInternals
 ): Promise<void> {
   await post(
     internals,
-    "/user/update-phone/send-code",
+    "send_phone_number_update_new_phone_number_verification_code",
     "phoneNumberUpdateSessionToken"
   )
 }
 
-/** `POST /user/update-phone/verify`. */
+/** `verify_phone_number_update_new_phone_number_verification_code`. */
 export async function verifyPhoneUpdate(
   internals: AuthClientInternals,
   input: VerifyCodeInput
@@ -526,7 +513,7 @@ export async function verifyPhoneUpdate(
     () =>
       post(
         internals,
-        "/user/update-phone/verify",
+        "verify_phone_number_update_new_phone_number_verification_code",
         "phoneNumberUpdateSessionToken",
         input
       ),
@@ -536,25 +523,26 @@ export async function verifyPhoneUpdate(
   return reviveUser(user)
 }
 
-/** `POST /user/delete/start`. */
+/** `start_account_deletion`. */
 export async function startUserDeletion(
   internals: AuthClientInternals
 ): Promise<void> {
-  await start(internals, "/user/delete/start")
+  await start(internals, "start_account_deletion")
 }
 
-/** `POST /user/delete/cancel`. */
+/** `cancel_account_deletion`. */
 export async function cancelUserDeletion(
   internals: AuthClientInternals
 ): Promise<void> {
   await endFlow(
     internals,
-    () => post(internals, "/user/delete/cancel", "accountDeletionSessionToken"),
+    () =>
+      post(internals, "cancel_account_deletion", "accountDeletionSessionToken"),
     () => ["accountDeletionSessionToken"]
   )
 }
 
-/** `DELETE /user`, then forgets the session. */
+/** `confirm_account_deletion`, then forgets the session. */
 export async function deleteUser(
   internals: AuthClientInternals
 ): Promise<void> {
@@ -562,9 +550,8 @@ export async function deleteUser(
   const generation = internals.tokenStore.generation()
   const { accountDeletionSessionToken } = internals.flowTokens
   await internals.fetchJson({
-    method: "DELETE",
-    path: "/user",
-    body: { accountDeletionSessionToken },
+    action: "confirm_account_deletion",
+    values: { accountDeletionSessionToken },
     authenticated: true
   })
 
@@ -579,14 +566,14 @@ export async function deleteUser(
   }
 }
 
-/** `POST /sessions/revoke/start`. */
+/** `start_session_revocation`. */
 export async function startSessionRevocation(
   internals: AuthClientInternals
 ): Promise<void> {
-  await start(internals, "/sessions/revoke/start")
+  await start(internals, "start_session_revocation")
 }
 
-/** `POST /sessions/revoke/cancel`. */
+/** `cancel_session_revocation`. */
 export async function cancelSessionRevocation(
   internals: AuthClientInternals
 ): Promise<void> {
@@ -595,14 +582,14 @@ export async function cancelSessionRevocation(
     () =>
       post(
         internals,
-        "/sessions/revoke/cancel",
+        "cancel_session_revocation",
         "sessionRevocationSessionToken"
       ),
     () => ["sessionRevocationSessionToken"]
   )
 }
 
-/** `DELETE /sessions/:id`. */
+/** `confirm_session_revocation`. */
 export async function revokeSession(
   internals: AuthClientInternals,
   { id }: RevokeSessionInput
@@ -612,9 +599,8 @@ export async function revokeSession(
     internals,
     () =>
       internals.fetchJson({
-        method: "DELETE",
-        path: `/sessions/${encodeURIComponent(id)}`,
-        body: { sessionRevocationSessionToken },
+        action: "confirm_session_revocation",
+        values: { id, sessionRevocationSessionToken },
         authenticated: true
       }),
     () => ["sessionRevocationSessionToken"]
@@ -653,34 +639,43 @@ const revivePasskey = (passkey: Passkey): Passkey => ({
   updatedAt: new Date(passkey.updatedAt)
 })
 
-/** `GET /user/passkeys`, oldest first. */
+/** `get_passkeys`, oldest first. */
 export async function listPasskeys(
   internals: AuthClientInternals
 ): Promise<Passkey[]> {
   const passkeys = await internals.fetchJson<Passkey[]>({
-    method: "GET",
-    path: "/user/passkeys",
+    action: "get_passkeys",
     authenticated: true
   })
 
   return passkeys.map(revivePasskey)
 }
 
-/** `POST /user/passkeys/register/start`. */
+/** `get_webauthn_credential_ids`, oldest first. */
+export async function getWebauthnCredentialIds(
+  internals: AuthClientInternals
+): Promise<WebauthnCredentialIdsResult> {
+  return internals.fetchJson<WebauthnCredentialIdsResult>({
+    action: "get_webauthn_credential_ids",
+    authenticated: true
+  })
+}
+
+/** `start_passkey_registration`. */
 export async function startPasskeyRegistration(
   internals: AuthClientInternals
 ): Promise<void> {
-  await start(internals, "/user/passkeys/register/start")
+  await start(internals, "start_passkey_registration")
 }
 
-/** `POST /identities/connect/start`. */
+/** `start_provider_connection`. */
 export async function startProviderConnection(
   internals: AuthClientInternals
 ): Promise<void> {
-  await start(internals, "/identities/connect/start")
+  await start(internals, "start_provider_connection")
 }
 
-/** `POST /identities/connect/cancel`. */
+/** `cancel_provider_connection`. */
 export async function cancelProviderConnection(
   internals: AuthClientInternals
 ): Promise<void> {
@@ -689,21 +684,21 @@ export async function cancelProviderConnection(
     () =>
       post(
         internals,
-        "/identities/connect/cancel",
+        "cancel_provider_connection",
         "providerConnectionSessionToken"
       ),
     () => ["providerConnectionSessionToken"]
   )
 }
 
-/** `POST /identities/delete/start`. */
+/** `start_identity_deletion`. */
 export async function startIdentityDeletion(
   internals: AuthClientInternals
 ): Promise<void> {
-  await start(internals, "/identities/delete/start")
+  await start(internals, "start_identity_deletion")
 }
 
-/** `POST /identities/delete/cancel`. */
+/** `cancel_identity_deletion`. */
 export async function cancelIdentityDeletion(
   internals: AuthClientInternals
 ): Promise<void> {
@@ -712,14 +707,14 @@ export async function cancelIdentityDeletion(
     () =>
       post(
         internals,
-        "/identities/delete/cancel",
+        "cancel_identity_deletion",
         "identityDeletionSessionToken"
       ),
     () => ["identityDeletionSessionToken"]
   )
 }
 
-/** `DELETE /identities/:id`. */
+/** `confirm_identity_deletion`. */
 export async function deleteIdentity(
   internals: AuthClientInternals,
   { id }: DeleteIdentityInput
@@ -729,16 +724,15 @@ export async function deleteIdentity(
     internals,
     () =>
       internals.fetchJson({
-        method: "DELETE",
-        path: `/identities/${encodeURIComponent(id)}`,
-        body: { identityDeletionSessionToken },
+        action: "confirm_identity_deletion",
+        values: { id, identityDeletionSessionToken },
         authenticated: true
       }),
     () => ["identityDeletionSessionToken"]
   )
 }
 
-/** `POST /user/passkeys/register/cancel`. */
+/** `cancel_passkey_registration`. */
 export async function cancelPasskeyRegistration(
   internals: AuthClientInternals
 ): Promise<void> {
@@ -747,7 +741,7 @@ export async function cancelPasskeyRegistration(
     () =>
       post(
         internals,
-        "/user/passkeys/register/cancel",
+        "cancel_passkey_registration",
         "passkeyRegistrationSessionToken"
       ),
     () => ["passkeyRegistrationSessionToken"]
@@ -759,13 +753,17 @@ export async function setPasskeyWebauthnCredential(
   internals: AuthClientInternals,
   input: SetPasskeyWebauthnCredentialInput
 ): Promise<PasskeyNameSuggestion> {
-  const [token, passkeys] = await Promise.all([
+  const [token, { webauthnCredentialIds }] = await Promise.all([
     internals.requireToken(),
-    listPasskeys(internals)
+    getWebauthnCredentialIds(internals)
   ])
   const userId = decodeToken(token)?.claims.sub
   if (!userId)
-    throw new AuthError("unauthenticated", 401, "You are not signed in.")
+    throw new AuthError(
+      "invalid_auth_session_token",
+      401,
+      "You are not signed in."
+    )
 
   const webauthnAuthenticatorData = await runWebauthn(
     internals,
@@ -778,15 +776,13 @@ export async function setPasskeyWebauthnCredential(
           ? { relyingPartyName: input.relyingPartyName }
           : {}),
         ...internals.config.passkey,
-        excludeCredentialIds: passkeys.map(
-          (passkey) => passkey.webauthnCredentialId
-        ),
+        excludeCredentialIds: webauthnCredentialIds,
         signal
       })
   )
   const suggestion = await post(
     internals,
-    "/user/passkeys/register/set-passkey-webauthn-credential",
+    "set_passkey_registration_passkey_webauthn_credential",
     "passkeyRegistrationSessionToken",
     { webauthnAuthenticatorData }
   )
@@ -794,7 +790,7 @@ export async function setPasskeyWebauthnCredential(
   return suggestion as PasskeyNameSuggestion
 }
 
-/** `POST /user/passkeys/register/set-passkey-name`: the new passkey. */
+/** `set_passkey_registration_passkey_name`: the new passkey. */
 export async function setPasskeyName(
   internals: AuthClientInternals,
   input: SetPasskeyNameInput
@@ -804,7 +800,7 @@ export async function setPasskeyName(
     () =>
       post(
         internals,
-        "/user/passkeys/register/set-passkey-name",
+        "set_passkey_registration_passkey_name",
         "passkeyRegistrationSessionToken",
         input
       ),
@@ -814,31 +810,27 @@ export async function setPasskeyName(
   return revivePasskey(passkey)
 }
 
-/** `POST /user/passkeys/delete/start`. */
+/** `start_passkey_deletion`. */
 export async function startPasskeyDeletion(
   internals: AuthClientInternals,
   input: StartPasskeyDeletionInput
 ): Promise<void> {
-  await start(internals, "/user/passkeys/delete/start", input)
+  await start(internals, "start_passkey_deletion", input)
 }
 
-/** `POST /user/passkeys/delete/cancel`. */
+/** `cancel_passkey_deletion`. */
 export async function cancelPasskeyDeletion(
   internals: AuthClientInternals
 ): Promise<void> {
   await endFlow(
     internals,
     () =>
-      post(
-        internals,
-        "/user/passkeys/delete/cancel",
-        "passkeyDeletionSessionToken"
-      ),
+      post(internals, "cancel_passkey_deletion", "passkeyDeletionSessionToken"),
     () => ["passkeyDeletionSessionToken"]
   )
 }
 
-/** `DELETE /user/passkeys/:id`. */
+/** `confirm_passkey_deletion`. */
 export async function deletePasskey(
   internals: AuthClientInternals,
   { id }: DeletePasskeyInput
@@ -848,9 +840,8 @@ export async function deletePasskey(
     internals,
     () =>
       internals.fetchJson({
-        method: "DELETE",
-        path: `/user/passkeys/${encodeURIComponent(id)}`,
-        body: { passkeyDeletionSessionToken },
+        action: "confirm_passkey_deletion",
+        values: { id, passkeyDeletionSessionToken },
         authenticated: true
       }),
     () => ["passkeyDeletionSessionToken"]

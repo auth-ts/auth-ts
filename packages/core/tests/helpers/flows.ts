@@ -2,10 +2,11 @@ import { expect } from "vitest"
 import type { AuthUser } from "../../src/core/auth-database"
 import type { TestServer } from "./create-test-server"
 import {
+  action,
   mintToken,
   readRefreshCookie,
   readSetCookies,
-  request
+  valuesOf
 } from "./request"
 import { required } from "./required"
 
@@ -13,20 +14,18 @@ export async function signInWithCode(
   server: TestServer,
   email = "ada@example.com"
 ) {
-  await server.auth.handler(
-    request("POST", "/api/auth/sign-in/send-code", { body: { email } })
-  )
+  await server.auth.handler(action("start_email_code_signin", { email }))
   const response = await server.auth.handler(
-    request("POST", "/api/auth/sign-in/code", {
-      body: { code: required(server.sentCodes.at(-1), "sent code").code }
+    action("verify_email_code_signin_email_code", {
+      code: required(server.sentCodes.at(-1), "sent code").code
     })
   )
-  const body = (await response.json()) as { user: AuthUser; token: string }
+  const values = await valuesOf<{ user: AuthUser; token: string }>(response)
 
   return {
     response,
-    user: body.user,
-    token: body.token,
+    user: values.user,
+    token: values.token,
     refreshToken: required(readRefreshCookie(response), "refresh cookie").value
   }
 }
@@ -44,22 +43,22 @@ export async function signInAgain(server: TestServer, email: string) {
 export async function startVerifiedAction(
   server: TestServer,
   token: string,
-  startPath: string,
+  start: string,
   origin?: string
 ) {
   const started = await server.auth.handler(
-    request("POST", `/api/auth${startPath}`, { token, origin })
+    action(start, {}, { token, origin })
   )
-  expect(started.status, `start ${startPath}`).toBe(200)
+  expect(started.status, start).toBe(200)
   await server.auth.handler(
-    request("POST", "/api/auth/user/verify/send-code", { token, origin })
+    action("issue_identity_verification_email_code", {}, { token, origin })
   )
   const verified = await server.auth.handler(
-    request("POST", "/api/auth/user/verify", {
-      token,
-      origin,
-      body: { code: required(server.sentCodes.at(-1), "identity code").code }
-    })
+    action(
+      "verify_identity_verification_email_code",
+      { code: required(server.sentCodes.at(-1), "identity code").code },
+      { token, origin }
+    )
   )
   expect(verified.status, "verify identity").toBe(200)
 
@@ -74,7 +73,7 @@ export async function startConnection(
   const started = await startVerifiedAction(
     server,
     token,
-    "/identities/connect/start",
+    "start_provider_connection",
     origin
   )
 

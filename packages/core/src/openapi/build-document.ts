@@ -1,7 +1,6 @@
 import type { AuthConfig } from "../core/auth-config"
 import type { EndpointRegistry } from "../core/endpoint-registry"
 import { endpointRegistry } from "../core/endpoint-registry"
-import { SAFE_METHODS } from "../http/check-origin"
 import type { AnyEndpoint } from "../http/define-endpoint"
 import { requirementMet } from "../http/endpoint-requirement"
 import { joinBasePath } from "../shared/base-path"
@@ -9,7 +8,11 @@ import { SESSION_TRANSPORT_HEADER } from "../shared/session-transport"
 import { componentResponses, componentSchemas } from "./components"
 import type { AnyEndpointDocs, EndpointResponse } from "./endpoint-docs"
 import { endpointDocs, summaries } from "./endpoint-docs-registry"
-import type { ComponentName, JsonSchema } from "./json-schema"
+import type {
+  ComponentName,
+  ComponentResponseName,
+  JsonSchema
+} from "./json-schema"
 
 /** The OpenAPI 3.1 document this server serves. */
 export interface OpenAPIDocument {
@@ -22,6 +25,7 @@ export interface OpenAPIDocument {
 }
 
 const TAG_ORDER = [
+  "Actions",
   "Sign in",
   "Session",
   "User",
@@ -70,11 +74,14 @@ function pathParameters(
       in: "path",
       required: true,
       description: docs.params?.[name],
-      schema:
-        name === "provider" && providers?.length
-          ? { type: "string", enum: providers }
-          : { type: "string" }
+      schema: paramSchema(name, providers)
     }))
+}
+
+function paramSchema(name: string, providers?: string[]): JsonSchema {
+  return name === "provider" && providers?.length
+    ? { type: "string", enum: providers }
+    : { type: "string" }
 }
 
 function userSchema(config?: AuthConfig) {
@@ -97,7 +104,29 @@ function userSchema(config?: AuthConfig) {
 }
 
 function bodySchema(docs: AnyEndpointDocs, config?: AuthConfig): JsonSchema {
-  const body = docs.body ?? { type: "object" }
+  const params = Object.entries(docs.params ?? {})
+  const body: JsonSchema = params.length
+    ? {
+        ...docs.body,
+        type: "object",
+        properties: {
+          ...Object.fromEntries(
+            params.map(([name, description]) => [
+              name,
+              {
+                ...paramSchema(name, config && Object.keys(config.providers)),
+                description
+              }
+            ])
+          ),
+          ...docs.body?.properties
+        },
+        required: [
+          ...params.map(([name]) => name),
+          ...(docs.body?.required ?? [])
+        ]
+      }
+    : (docs.body ?? { type: "object" })
   const declared = Object.entries(config?.user.additionalFields ?? {})
   if (!docs.additionalFields || declared.length === 0) return body
 
@@ -143,113 +172,244 @@ function cookieDescription(
   }
 }
 
-function operation(
+function responseObject(
+  response: EndpointResponse | ComponentResponseName,
+  config?: AuthConfig
+) {
+  if (typeof response === "string") return componentResponses[response]
+
+  const content = response.redirect
+    ? undefined
+    : response.contentType === "text/html"
+      ? { "text/html": { schema: { type: "string" } } }
+      : response.schema
+        ? { "application/json": { schema: expand(response.schema) } }
+        : undefined
+
+  const headers = {
+    ...(response.setsCookie
+      ? {
+          "Set-Cookie": {
+            schema: { type: "string" },
+            description: cookieDescription(
+              response.setsCookie,
+              config?.cookie.name ?? "auth-ts.refresh"
+            )
+          }
+        }
+      : {}),
+    ...(response.redirect
+      ? { Location: { schema: { type: "string", format: "uri" } } }
+      : {})
+  }
+
+  return {
+    description: response.description,
+    ...(content ? { content } : {}),
+    ...(Object.keys(headers).length > 0 ? { headers } : {})
+  }
+}
+
+function security(auth: AnyEndpointDocs["auth"]) {
+  return auth === "none"
+    ? []
+    : auth === "session"
+      ? [{ [REFRESH_COOKIE]: [] }, { [SESSION_BEARER]: [] }]
+      : auth === "cookie"
+        ? [{ [REFRESH_COOKIE]: [] }]
+        : [{ [BEARER]: [] }]
+}
+
+const TRANSPORT_PARAMETER = {
+  name: SESSION_TRANSPORT_HEADER,
+  in: "header",
+  required: false,
+  schema: { type: "string", enum: ["cookie", "bearer"], default: "cookie" },
+  description:
+    "Bearer transport ignores cookies. Native sign-in returns a session credential; other authenticated actions still require an access JWT."
+}
+
+function routeOperation(
   name: keyof EndpointRegistry,
-  endpoint: AnyEndpoint,
+  path: string,
   docs: AnyEndpointDocs,
   config?: AuthConfig
 ) {
   const responses: Record<string, unknown> = {}
   for (const [status, response] of Object.entries(docs.responses)) {
-    if (response === undefined) continue
-    if (typeof response === "string") {
-      responses[status] = componentResponses[response]
-      continue
-    }
-
-    const content = response.redirect
-      ? undefined
-      : response.contentType === "text/html"
-        ? { "text/html": { schema: { type: "string" } } }
-        : response.schema
-          ? { "application/json": { schema: expand(response.schema) } }
-          : undefined
-
-    const headers = {
-      ...(response.setsCookie
-        ? {
-            "Set-Cookie": {
-              schema: { type: "string" },
-              description: cookieDescription(
-                response.setsCookie,
-                config?.cookie.name ?? "auth-ts.refresh"
-              )
-            }
-          }
-        : {}),
-      ...(response.redirect
-        ? { Location: { schema: { type: "string", format: "uri" } } }
-        : {})
-    }
-
-    responses[status] = {
-      description: response.description,
-      ...(content ? { content } : {}),
-      ...(Object.keys(headers).length > 0 ? { headers } : {})
-    }
-  }
-
-  // Origin and body checks refuse before endpoints.
-  if (!SAFE_METHODS.has(endpoint.method)) {
-    responses["403"] ??= componentResponses.Forbidden
-    responses["413"] = componentResponses.PayloadTooLarge
-    responses["415"] = componentResponses.UnsupportedMediaType
+    if (response !== undefined)
+      responses[status] = responseObject(response, config)
   }
   responses["405"] = componentResponses.MethodNotAllowed
   responses["429"] ??= componentResponses.RateLimited
   responses["500"] = componentResponses.InternalError
-
-  const security =
-    docs.auth === "none"
-      ? []
-      : docs.auth === "session"
-        ? [{ [REFRESH_COOKIE]: [] }, { [SESSION_BEARER]: [] }]
-        : docs.auth === "cookie"
-          ? [{ [REFRESH_COOKIE]: [] }]
-          : [{ [BEARER]: [] }]
-
-  const body = !SAFE_METHODS.has(endpoint.method) && {
-    required: true,
-    content: {
-      "application/json": { schema: expand(bodySchema(docs, config)) }
-    }
-  }
-
-  const parameters = [
-    {
-      name: SESSION_TRANSPORT_HEADER,
-      in: "header",
-      required: false,
-      schema: { type: "string", enum: ["cookie", "bearer"], default: "cookie" },
-      description:
-        "Bearer transport ignores cookies. Native sign-in returns a session credential; other authenticated routes still require an access JWT."
-    },
-    ...Object.entries(docs.headers ?? {}).map(([name, header]) => ({
-      name,
-      in: "header",
-      required: false,
-      ...header
-    })),
-    ...pathParameters(
-      endpoint.path,
-      docs,
-      config && Object.keys(config.providers)
-    ),
-    ...Object.entries(docs.query ?? {}).map(([name, schema]) => ({
-      name,
-      in: "query",
-      schema
-    }))
-  ]
 
   return {
     operationId: name,
     summary: summaries[name],
     description: docs.description,
     tags: [docs.tag],
-    security,
-    ...(parameters.length > 0 ? { parameters } : {}),
-    ...(body ? { requestBody: body } : {}),
+    security: security(docs.auth),
+    parameters: [
+      TRANSPORT_PARAMETER,
+      ...pathParameters(path, docs, config && Object.keys(config.providers)),
+      ...Object.entries(docs.query ?? {}).map(([name, schema]) => ({
+        name,
+        in: "query",
+        schema
+      }))
+    ],
+    responses
+  }
+}
+
+function responseLines(docs: AnyEndpointDocs, config?: AuthConfig) {
+  return Object.entries(docs.responses).flatMap(([status, response]) =>
+    response === undefined
+      ? []
+      : typeof response === "string"
+        ? [`- ${status}: ${componentResponses[response].description}`]
+        : [
+            [
+              `- ${status}: ${response.description}`,
+              ...(typeof response.schema === "string"
+                ? [`\`values\` is a \`${response.schema}\`.`]
+                : []),
+              ...(response.setsCookie
+                ? [
+                    cookieDescription(
+                      response.setsCookie,
+                      config?.cookie.name ?? "auth-ts.refresh"
+                    )
+                  ]
+                : [])
+            ].join(" ")
+          ]
+  )
+}
+
+function actionSchema(
+  name: keyof EndpointRegistry,
+  action: string,
+  docs: AnyEndpointDocs,
+  config?: AuthConfig
+) {
+  return {
+    type: "object",
+    title: action,
+    description: [
+      `${summaries[name]}. Called as \`${name}\`.`,
+      ...(docs.description ? [docs.description] : []),
+      ...responseLines(docs, config)
+    ].join("\n\n"),
+    properties: {
+      action: { type: "string", enum: [action] },
+      values: expand(bodySchema(docs, config))
+    },
+    required: ["action", "values"],
+    additionalProperties: false
+  }
+}
+
+function actionOperation(
+  actions: Array<{
+    name: keyof EndpointRegistry
+    action: string
+    docs: AnyEndpointDocs
+  }>
+) {
+  const responses: Record<string, unknown> = {
+    200: {
+      description:
+        "The action succeeded. `values` is the action's result: an object, or an array or `null` where the action says so.",
+      content: {
+        "application/json": {
+          schema: {
+            type: "object",
+            properties: {
+              requestId: {
+                type: "string",
+                description: "Names this request in the server's logs."
+              },
+              values: {
+                anyOf: [
+                  ...new Map(
+                    actions.flatMap(({ docs }) => {
+                      const success = docs.responses[200]
+                      if (typeof success !== "object" || !success.schema)
+                        return []
+                      const schema = expand(success.schema)
+                      return [[JSON.stringify(schema), schema] as const]
+                    })
+                  ).values()
+                ]
+              }
+            },
+            required: ["requestId", "values"]
+          }
+        }
+      },
+      headers: {
+        "Set-Cookie": {
+          schema: { type: "string" },
+          description:
+            "Written by the actions that say so. Bearer transport gets no cookies."
+        }
+      }
+    }
+  }
+  const statuses = new Set(
+    actions.flatMap(({ docs }) => Object.keys(docs.responses))
+  )
+  for (const status of [...statuses, "403", "404", "413", "415"].sort()) {
+    if (status === "200") continue
+    responses[status] ??= {
+      description: "See the action for when.",
+      content: {
+        "application/json": {
+          schema: { $ref: "#/components/schemas/AuthError" }
+        }
+      }
+    }
+  }
+  responses["405"] = componentResponses.MethodNotAllowed
+  responses["429"] = componentResponses.RateLimited
+  responses["500"] = componentResponses.InternalError
+
+  return {
+    operationId: "action",
+    summary: "Run an action",
+    description:
+      "Every operation except the routes. The body names the action and carries its values.",
+    tags: ["Actions"],
+    security: [
+      {},
+      { [BEARER]: [] },
+      { [SESSION_BEARER]: [] },
+      { [REFRESH_COOKIE]: [] }
+    ],
+    parameters: [TRANSPORT_PARAMETER],
+    requestBody: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: {
+            oneOf: actions.map(({ action }) => ({
+              $ref: `#/components/schemas/${action}`
+            })),
+            discriminator: {
+              propertyName: "action",
+              mapping: Object.fromEntries(
+                actions.map(({ action }) => [
+                  action,
+                  `#/components/schemas/${action}`
+                ])
+              )
+            }
+          }
+        }
+      }
+    },
     responses
   }
 }
@@ -259,13 +419,14 @@ function operation(
  *
  * Without a config it describes the library: every feature on, every provider
  * offered, a relative `servers` entry, and no database or signing key needed.
- * With a config it drops the routes that config would 404, narrows
- * `{provider}` to the configured providers, and adds the declared additional
- * fields to the user and to the request bodies that take them.
+ * With a config it drops the actions and routes that config would leave
+ * unknown, narrows `provider` to the configured providers, and adds the
+ * declared additional fields to the user and to the values that take them.
  */
 export function buildOpenAPIDocument(config?: AuthConfig): OpenAPIDocument {
   const basePath = config?.basePath ?? "/api/auth"
   const paths: Record<string, Record<string, unknown>> = {}
+  const actions: Parameters<typeof actionOperation>[0] = []
 
   for (const [name, endpoint] of Object.entries(endpointRegistry) as Array<
     [keyof EndpointRegistry, AnyEndpoint]
@@ -278,15 +439,16 @@ export function buildOpenAPIDocument(config?: AuthConfig): OpenAPIDocument {
     )
       continue
 
+    if ("action" in endpoint) {
+      for (const action of [endpoint.action].flat())
+        actions.push({ name, action, docs })
+      continue
+    }
+
     // The server URL already carries the mount.
-    const path = endpoint.path.replace(/\$(\w+)/g, "{$1}")
-    paths[path] ??= {}
-    paths[path][endpoint.method.toLowerCase()] = operation(
-      name,
-      endpoint,
-      docs,
-      config
-    )
+    paths[endpoint.path.replace(/\$(\w+)/g, "{$1}")] = {
+      get: routeOperation(name, endpoint.path, docs, config)
+    }
   }
 
   return {
@@ -295,11 +457,11 @@ export function buildOpenAPIDocument(config?: AuthConfig): OpenAPIDocument {
       title: "auth.ts",
       version: "0.1.0",
       description:
-        "Browser sign-in sets an HttpOnly refresh cookie. Explicit bearer transport returns a native session credential. `POST /token` exchanges the session for an access JWT. `GET /callback/{provider}` answers a top-level navigation with a redirect, so it is not something to fetch."
+        "Every operation is a `POST /action` whose body names the action and carries its `values`. A success answers 200 with `{ requestId, values }`; a failure answers its HTTP status with `{ requestId, errorCode }`. Browser sign-in sets an HttpOnly refresh cookie. Explicit bearer transport returns a native session credential. `get_access_token` exchanges the session for an access JWT. `GET /callback/{provider}` answers a top-level navigation with a redirect, so it is not something to fetch."
     },
     servers: [{ url: (config?.baseURL ?? "") + joinBasePath(basePath, "") }],
     tags: TAG_ORDER.map((name) => ({ name })),
-    paths,
+    paths: { "/action": { post: actionOperation(actions) }, ...paths },
     components: {
       schemas: {
         ...Object.fromEntries(
@@ -308,7 +470,13 @@ export function buildOpenAPIDocument(config?: AuthConfig): OpenAPIDocument {
             expand(schema)
           ])
         ),
-        User: expand(userSchema(config))
+        User: expand(userSchema(config)),
+        ...Object.fromEntries(
+          actions.map(({ name, action, docs }) => [
+            action,
+            actionSchema(name, action, docs, config)
+          ])
+        )
       },
       responses: componentResponses,
       securitySchemes: {
@@ -317,13 +485,13 @@ export function buildOpenAPIDocument(config?: AuthConfig): OpenAPIDocument {
           scheme: "bearer",
           bearerFormat: "Opaque session",
           description:
-            "Native session credential for POST /token with X-Auth-Transport: bearer. Access JWTs cannot renew sessions."
+            "Native session credential for `get_access_token` with X-Auth-Transport: bearer. Access JWTs cannot renew sessions."
         },
         [BEARER]: {
           type: "http",
           scheme: "bearer",
           bearerFormat: "JWT",
-          description: "An access token from `POST /token`."
+          description: "An access token from `get_access_token`."
         },
         [REFRESH_COOKIE]: {
           type: "apiKey",

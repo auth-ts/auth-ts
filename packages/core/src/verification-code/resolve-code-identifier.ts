@@ -28,19 +28,20 @@ export function resolveCodeIdentifier(
     typeof body.phoneNumber === "string" && body.phoneNumber.trim().length > 0
 
   if (hasEmail === hasPhone) {
-    throw new AuthApiError("invalidField")
+    throw new AuthApiError("invalid_field")
   }
 
   if (hasEmail) {
-    if (!internals.config.email) throw new AuthApiError("channelNotConfigured")
+    if (!internals.config.email)
+      throw new AuthApiError("channel_not_configured")
     const value = body.email as string
     if (!verifyAccountIdentifierEmailPattern(value)) {
-      throw new AuthApiError("invalidEmail")
+      throw new AuthApiError("invalid_email_address")
     }
     return { kind: "email", value }
   }
 
-  if (!internals.config.sms) throw new AuthApiError("channelNotConfigured")
+  if (!internals.config.sms) throw new AuthApiError("channel_not_configured")
 
   return {
     kind: "phoneNumber",

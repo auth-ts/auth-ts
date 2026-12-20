@@ -3,7 +3,8 @@ import type { ProviderTokenResult } from "../../endpoints/identities/$id/token"
 import type { PasswordRequiredResult } from "../../endpoints/sign-in/code"
 import type {
   Passkey,
-  PasskeyNameSuggestion
+  PasskeyNameSuggestion,
+  WebauthnCredentialIdsResult
 } from "../../endpoints/user/passkeys"
 import type { IdentityVerificationResult } from "../../endpoints/user/verify"
 import { decodeToken } from "../lib/decode-token"
@@ -37,6 +38,7 @@ import {
   deleteIdentity,
   deletePasskey,
   deleteUser,
+  getWebauthnCredentialIds,
   listPasskeys,
   revokeIdentityCode,
   revokeSession,
@@ -169,7 +171,7 @@ export interface AuthClient<Password extends boolean = false> {
   deleteIdentity: (input: DeleteIdentityInput) => Promise<void>
   /**
    * A live access token for one connected account's API.
-   * @throws {AuthError} `providerReconnectRequired` when the grant is gone.
+   * @throws {AuthError} `provider_reconnect_required` when the grant is gone.
    */
   getProviderToken: (
     input: GetProviderTokenInput
@@ -217,6 +219,8 @@ export interface AuthClient<Password extends boolean = false> {
   cancelIdentityVerification: () => Promise<IdentityVerificationResult>
   /** The user's passkeys, oldest first. */
   listPasskeys: () => Promise<Passkey[]>
+  /** The credential ids of the user's passkeys, oldest first. */
+  getWebauthnCredentialIds: () => Promise<WebauthnCredentialIdsResult>
   /** Starts registering a passkey. */
   startPasskeyRegistration: () => Promise<void>
   /** Cancels a registration whose identity is verified. */
@@ -338,6 +342,7 @@ export function createAuthClient(
       verifyIdentityWithProvider(internals, input),
     cancelIdentityVerification: () => cancelIdentityVerification(internals),
     listPasskeys: () => listPasskeys(internals),
+    getWebauthnCredentialIds: () => getWebauthnCredentialIds(internals),
     startPasskeyRegistration: () => startPasskeyRegistration(internals),
     cancelPasskeyRegistration: () => cancelPasskeyRegistration(internals),
     setPasskeyWebauthnCredential: (input) =>

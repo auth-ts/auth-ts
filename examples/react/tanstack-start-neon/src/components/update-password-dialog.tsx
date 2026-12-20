@@ -35,7 +35,8 @@ export function UpdatePasswordDialog({
     } catch (error) {
       if (
         isAuthError(error) &&
-        (error.code === "invalidCode" || error.code === "sessionMismatch")
+        (error.errorCode === "invalid_password_update_session_token" ||
+          error.errorCode === "session_mismatch")
       ) {
         onExpired(error)
         return

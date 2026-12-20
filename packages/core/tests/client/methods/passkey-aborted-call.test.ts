@@ -16,10 +16,11 @@ async function passkeyApp() {
   let starts = 0
   let holdStarts = false
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const { action } = JSON.parse(String(init?.body)) as { action: string }
     const response = await server.auth.handler(
       new Request(input as string, init)
     )
-    if (String(input).endsWith("/sign-in/passkey/start")) {
+    if (action === "start_passkey_signin") {
       starts += 1
       if (holdStarts)
         await new Promise<void>((release) => heldStarts.push(release))

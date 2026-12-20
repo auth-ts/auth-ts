@@ -32,6 +32,8 @@ const memory = () => {
   }
   return { items, storage }
 }
+const actionOf = (init?: RequestInit) =>
+  (JSON.parse(String(init?.body)) as { action: string }).action
 let server: FakeAuthServer
 beforeEach(() => {
   server = fakeAuthServer()
@@ -45,16 +47,16 @@ describe("native session storage", () => {
   it("persists the session, sends JWTs normally, and renews after restart", async () => {
     const { items, storage } = memory()
     const token = jwt()
-    server.on("POST", "/api/auth/sign-in/guest", {
+    server.on("sign_in_as_guest", {
       token,
       body: { user, sessionToken: credential, multiUser: true },
       setCookies: ["unrelated=ignored"]
     })
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       token,
       body: { user, multiUser: true }
     })
-    server.on("POST", "/api/auth/user", { body: user })
+    server.on("update_user", { body: user })
     const client = createAuthClient({
       baseURL: origin,
       sessionStorage: storage
@@ -121,27 +123,27 @@ describe("native session storage", () => {
     const { storage } = memory()
     const store = createSessionStore(storage, origin, "/api/auth")
     await store.put(user.id, credential, false, () => true)
-    server.on("POST", "/api/auth/token", { networkError: true })
+    server.on("get_access_token", { networkError: true })
     const client = createAuthClient({
       baseURL: origin,
       sessionStorage: storage
     })
     await expect(client.getToken()).rejects.toThrow()
     expect((await store.read()).accounts[user.id]).toBe(credential)
-    server.on("POST", "/api/auth/token", {
+    server.on("get_access_token", {
       status: 401,
-      body: { code: "unauthenticated" }
+      body: { requestId: "r", errorCode: "invalid_auth_session_token" }
     })
     expect(await client.getToken()).toBeNull()
     expect((await store.read()).accounts).toEqual({})
   })
 
-  it.each(["success", "null", "unauthenticated"])(
+  it.each(["success", "null", "invalid_auth_session_token"])(
     "ignores a superseded %s refresh",
     async (outcome) => {
       const { storage } = memory()
       const store = createSessionStore(storage, origin, "/api/auth")
-      server.on("POST", "/api/auth/sign-in/guest", {
+      server.on("sign_in_as_guest", {
         token: jwt(),
         body: { user, sessionToken: credential, multiUser: true }
       })
@@ -161,21 +163,27 @@ describe("native session storage", () => {
       const bUser = { ...user, id: "b" }
       const bJwt = fakeAccessToken({ userId: "b", sessionId: "b-session" })
       const bCredential = `b-session.${btoa("b".repeat(32))}`
-      vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
-        if (String(url).endsWith("/token")) {
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
+        if (actionOf(init) === "get_access_token") {
           entered()
           await gate
           return outcome === "success"
-            ? Response.json({ token: jwt(), user })
+            ? Response.json({ requestId: "r", values: { token: jwt(), user } })
             : outcome === "null"
-              ? Response.json(null)
-              : Response.json({ code: "unauthenticated" }, { status: 401 })
+              ? Response.json({ requestId: "r", values: null })
+              : Response.json(
+                  { requestId: "r", errorCode: "invalid_auth_session_token" },
+                  { status: 401 }
+                )
         }
         return Response.json({
-          token: bJwt,
-          user: bUser,
-          sessionToken: bCredential,
-          multiUser: true
+          requestId: "r",
+          values: {
+            token: bJwt,
+            user: bUser,
+            sessionToken: bCredential,
+            multiUser: true
+          }
         })
       })
       const pending = client.refresh()
@@ -201,7 +209,7 @@ describe("native session storage", () => {
   })
 })
 
-it.each(["success", "null", "unauthenticated"])(
+it.each(["success", "null", "invalid_auth_session_token"])(
   "never dispatches a superseded browser mutation after %s",
   async (outcome) => {
     let release = () => {}
@@ -214,26 +222,32 @@ it.each(["success", "null", "unauthenticated"])(
     })
     const bJwt = fakeAccessToken({ userId: "b", sessionId: "b-session" })
     const mutations: string[] = []
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
-      if (String(url).endsWith("/token")) {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
+      if (actionOf(init) === "get_access_token") {
         entered()
         await gate
         return outcome === "success"
-          ? Response.json({ token: jwt(), user })
+          ? Response.json({ requestId: "r", values: { token: jwt(), user } })
           : outcome === "null"
-            ? Response.json(null)
-            : Response.json({ code: "unauthenticated" }, { status: 401 })
+            ? Response.json({ requestId: "r", values: null })
+            : Response.json(
+                { requestId: "r", errorCode: "invalid_auth_session_token" },
+                { status: 401 }
+              )
       }
-      if (String(url).endsWith("/user")) {
+      if (actionOf(init) === "update_user") {
         mutations.push(new Headers(init?.headers).get("authorization") ?? "")
-        return Response.json(user)
+        return Response.json({ requestId: "r", values: user })
       }
-      return Response.json({ token: bJwt, user: { ...user, id: "b" } })
+      return Response.json({
+        requestId: "r",
+        values: { token: bJwt, user: { ...user, id: "b" } }
+      })
     })
     const client = createAuthClient()
     const pending = client.updateUser({ name: "superseded" })
     const rejected = expect(pending).rejects.toMatchObject({
-      code: "unauthenticated"
+      errorCode: "invalid_auth_session_token"
     })
     await started
     await client.signInWithCode({ code: "123456" })

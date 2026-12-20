@@ -25,7 +25,7 @@ describe("the active cookie", () => {
       expect(await browser.load()).toBeNull()
       expect(await browser.load()).toBeNull()
 
-      expect(browser.asked).toEqual(["/token", "/token"])
+      expect(browser.asked).toEqual(["get_access_token", "get_access_token"])
       expect(browser.activeToken()).toBeUndefined()
       expect(browser.refreshCookies()).toEqual([])
     }
@@ -222,7 +222,7 @@ describe("the active cookie", () => {
       expect(browser.refreshCookies()).toEqual([])
 
       await expect(browser.tab().signInAsGuest()).rejects.toMatchObject({
-        code: "guestRequiresSignOut"
+        errorCode: "guest_requires_sign_out"
       })
     }
   )

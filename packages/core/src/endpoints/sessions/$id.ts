@@ -1,6 +1,6 @@
 import { notFound } from "../../http/auth-api-error"
 import { defineEndpoint } from "../../http/define-endpoint"
-import { readBody } from "../../http/read-body"
+import { readValues } from "../../http/read-body"
 import { selectOne } from "../../lib/select-one"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import type { CallerInput } from "../../session/authenticate"
@@ -18,10 +18,10 @@ export interface RevokeSessionInput extends CallerInput {
   sessionRevocationSessionToken?: string
 }
 
-/** OpenAPI metadata for `DELETE /sessions/$id`. */
+/** OpenAPI metadata for `confirm_session_revocation`. */
 export const revokeSessionDocs: EndpointDocs<RevokeSessionInput, "id"> = {
   description:
-    "Confirms a revocation started with /sessions/revoke/start, once its identity is verified. One verified revocation revokes one session. To sign this device out, call /sign-out instead: only that clears the cookie.",
+    "Confirms a revocation started with `start_session_revocation`, once its identity is verified. One verified revocation revokes one session. To sign this device out, call `sign_out` instead: only that clears the cookie.",
   tag: "User",
   auth: "bearer",
   params: { id: "The session's id, from your `sessions` table." },
@@ -30,10 +30,10 @@ export const revokeSessionDocs: EndpointDocs<RevokeSessionInput, "id"> = {
     properties: { sessionRevocationSessionToken: FLOW_TOKEN_SCHEMA }
   },
   responses: {
-    204: { description: "Revoked." },
+    200: { description: "Revoked." },
     401: {
       description:
-        "`invalidCode`: no live revocation; `unauthenticated` when not signed in.",
+        "`invalid_session_revocation_session_token`: no live revocation; `invalid_auth_session_token` when not signed in.",
       schema: "AuthError"
     },
     403: "VerificationRequired",
@@ -44,15 +44,14 @@ export const revokeSessionDocs: EndpointDocs<RevokeSessionInput, "id"> = {
 
 /** Revoke a session. */
 export const revokeSession = defineEndpoint({
-  method: "DELETE",
-  path: "/sessions/$id",
-  parse: async ({ request, params }): Promise<RevokeSessionInput> => {
-    const body = await readBody<{ sessionRevocationSessionToken?: string }>(
-      request,
-      ["sessionRevocationSessionToken"]
-    )
+  action: "confirm_session_revocation",
+  parse: ({ request, values }): RevokeSessionInput => {
+    const body = readValues<Partial<RevokeSessionInput>>(values, [
+      "id",
+      "sessionRevocationSessionToken"
+    ])
 
-    return { ...body, id: params.id ?? "", headers: request.headers }
+    return { ...body, id: String(body.id ?? ""), headers: request.headers }
   },
   run: async (internals, input: RevokeSessionInput) => {
     const { caller, flow } = await requireVerifiedAction(
@@ -76,6 +75,6 @@ export const revokeSession = defineEndpoint({
       revokedAuthSessionId: input.id
     })
 
-    return { data: undefined, status: 204 }
+    return { data: undefined }
   }
 })

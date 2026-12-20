@@ -1,7 +1,7 @@
 import { AuthApiError } from "../../http/auth-api-error"
 import { checkRateLimit } from "../../http/check-rate-limit"
 import { defineEndpoint } from "../../http/define-endpoint"
-import { readBody } from "../../http/read-body"
+import { readValues } from "../../http/read-body"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import {
   hashUserPassword,
@@ -26,7 +26,7 @@ export interface PasswordUpdateInput extends CallerInput {
   passwordUpdateSessionToken?: string
 }
 
-/** Body of `POST /user/update-password/set-new-password`. */
+/** Body of `set_password_update_new_password`. */
 export interface SetPasswordUpdateNewPasswordInput extends PasswordUpdateInput {
   newPassword: string
 }
@@ -36,10 +36,10 @@ const updateToken = {
   properties: { passwordUpdateSessionToken: FLOW_TOKEN_SCHEMA }
 } as const
 
-/** OpenAPI metadata for `POST /user/update-password/start`. */
+/** OpenAPI metadata for `start_password_update`. */
 export const startPasswordUpdateDocs: EndpointDocs<CallerInput> = {
   description:
-    "Starts the update and its identity check. Verify with the current password at /user/verify/password, an emailed code or a passkey, then set the new password.",
+    "Starts the update and its identity check. Verify with the current password at `verify_identity_verification_user_password`, an emailed code or a passkey, then set the new password.",
   tag: "User",
   auth: "bearer",
   responses: {
@@ -64,23 +64,22 @@ export const startPasswordUpdateDocs: EndpointDocs<CallerInput> = {
 
 /** Start a password update. */
 export const startPasswordUpdate = defineEndpoint({
-  method: "POST",
-  path: "/user/update-password/start",
+  action: "start_password_update",
   requires: "password",
   parse: ({ request }): CallerInput => ({ headers: request.headers }),
   run: (internals, input: CallerInput) =>
     startAction(internals, input, "password_update")
 })
 
-/** OpenAPI metadata for `POST /user/update-password/cancel`. */
+/** OpenAPI metadata for `cancel_password_update`. */
 export const cancelPasswordUpdateDocs: EndpointDocs<PasswordUpdateInput> = {
   description:
-    "For an update whose identity is verified. Before that, cancel with /user/verify/cancel.",
+    "For an update whose identity is verified. Before that, cancel with `cancel_identity_verification`.",
   tag: "User",
   auth: "bearer",
   body: updateToken,
   responses: {
-    204: { description: "Cancelled." },
+    200: { description: "Cancelled." },
     401: "Unauthenticated",
     403: "VerificationRequired",
     409: LOST_CLAIM
@@ -89,11 +88,10 @@ export const cancelPasswordUpdateDocs: EndpointDocs<PasswordUpdateInput> = {
 
 /** Cancel a password update. */
 export const cancelPasswordUpdate = defineEndpoint({
-  method: "POST",
-  path: "/user/update-password/cancel",
+  action: "cancel_password_update",
   requires: "password",
-  parse: async ({ request }): Promise<PasswordUpdateInput> => {
-    const body = await readBody<PasswordUpdateInput>(request, [
+  parse: ({ request, values }): PasswordUpdateInput => {
+    const body = readValues<PasswordUpdateInput>(values, [
       "passwordUpdateSessionToken"
     ])
 
@@ -103,7 +101,7 @@ export const cancelPasswordUpdate = defineEndpoint({
     cancelAction(internals, input, "password_update")
 })
 
-/** OpenAPI metadata for `POST /user/update-password/set-new-password`. */
+/** OpenAPI metadata for `set_password_update_new_password`. */
 export const setPasswordUpdateNewPasswordDocs: EndpointDocs<SetPasswordUpdateNewPasswordInput> =
   {
     description:
@@ -119,15 +117,15 @@ export const setPasswordUpdateNewPasswordDocs: EndpointDocs<SetPasswordUpdateNew
       required: ["newPassword"]
     },
     responses: {
-      204: { description: "The password is set." },
+      200: { description: "The password is set." },
       400: {
         description:
-          "`invalidPassword` for a password outside the rules; `weakPassword` for one found in a breach; `invalidField` for a missing one.",
+          "`invalid_password` for a password outside the rules; `weak_password` for one found in a breach; `invalid_field` for a missing one.",
         schema: "AuthError"
       },
       401: {
         description:
-          "`invalidCode`: no live update; `unauthenticated` when not signed in.",
+          "`invalid_password_update_session_token`: no live update; `invalid_auth_session_token` when not signed in.",
         schema: "AuthError"
       },
       403: "VerificationRequired",
@@ -142,11 +140,10 @@ export const setPasswordUpdateNewPasswordDocs: EndpointDocs<SetPasswordUpdateNew
 
 /** Set the update's new password. */
 export const setPasswordUpdateNewPassword = defineEndpoint({
-  method: "POST",
-  path: "/user/update-password/set-new-password",
+  action: "set_password_update_new_password",
   requires: "password",
-  parse: async ({ request }): Promise<SetPasswordUpdateNewPasswordInput> => {
-    const body = await readBody<SetPasswordUpdateNewPasswordInput>(request, [
+  parse: ({ request, values }): SetPasswordUpdateNewPasswordInput => {
+    const body = readValues<SetPasswordUpdateNewPasswordInput>(values, [
       "newPassword",
       "passwordUpdateSessionToken"
     ])
@@ -204,6 +201,6 @@ export const setPasswordUpdateNewPassword = defineEndpoint({
       input.headers ?? new Headers()
     )
 
-    return { data: undefined, status: 204 }
+    return { data: undefined }
   }
 })

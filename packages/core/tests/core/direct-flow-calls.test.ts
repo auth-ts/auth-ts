@@ -16,7 +16,10 @@ describe("a flow called in-process", () => {
         ...started,
         code: required(sentCodes.at(-1), "code").code
       })
-    ).rejects.toMatchObject({ code: "invalidCode", status: 401 })
+    ).rejects.toMatchObject({
+      errorCode: "invalid_email_code_signin_session_token",
+      status: 401
+    })
   })
 
   it("returns the flow token with bearer transport, and the next step accepts it", async () => {

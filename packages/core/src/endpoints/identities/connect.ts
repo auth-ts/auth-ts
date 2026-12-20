@@ -1,5 +1,5 @@
 import { defineEndpoint } from "../../http/define-endpoint"
-import { readBody } from "../../http/read-body"
+import { readValues } from "../../http/read-body"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import type { CallerInput } from "../../session/authenticate"
 import { FLOW_TOKEN_SCHEMA, LOST_CLAIM } from "../../verification-code/flow"
@@ -9,7 +9,7 @@ import {
   startAction
 } from "../../verification-code/identity"
 
-/** Body of `POST /identities/connect/cancel`. */
+/** Body of `cancel_provider_connection`. */
 export interface ProviderConnectionInput extends CallerInput {
   providerConnectionSessionToken?: string
 }
@@ -18,10 +18,10 @@ const connectionToken = {
   providerConnectionSessionToken: FLOW_TOKEN_SCHEMA
 } as const
 
-/** OpenAPI metadata for `POST /identities/connect/start`. */
+/** OpenAPI metadata for `start_provider_connection`. */
 export const startProviderConnectionDocs: EndpointDocs<CallerInput> = {
   description:
-    "Starts connecting a provider and its identity check. Continue with an identity check, then /identities/connect/{provider}. Guests sign in with the provider instead.",
+    "Starts connecting a provider and its identity check. Continue with an identity check, then `start_provider_connection_provider_signin`. Guests sign in with the provider instead.",
   tag: "Identities",
   auth: "bearer",
   responses: {
@@ -46,24 +46,23 @@ export const startProviderConnectionDocs: EndpointDocs<CallerInput> = {
 
 /** Start connecting a provider. */
 export const startProviderConnection = defineEndpoint({
-  method: "POST",
-  path: "/identities/connect/start",
+  action: "start_provider_connection",
   requires: "providers",
   parse: ({ request }): CallerInput => ({ headers: request.headers }),
   run: (internals, input: CallerInput) =>
     startAction(internals, input, "provider_connection")
 })
 
-/** OpenAPI metadata for `POST /identities/connect/cancel`. */
+/** OpenAPI metadata for `cancel_provider_connection`. */
 export const cancelProviderConnectionDocs: EndpointDocs<ProviderConnectionInput> =
   {
     description:
-      "For a connection whose identity is verified. Before that, cancel with /user/verify/cancel.",
+      "For a connection whose identity is verified. Before that, cancel with `cancel_identity_verification`.",
     tag: "Identities",
     auth: "bearer",
     body: { type: "object", properties: connectionToken },
     responses: {
-      204: { description: "Cancelled." },
+      200: { description: "Cancelled." },
       401: "Unauthenticated",
       403: "VerificationRequired",
       409: LOST_CLAIM
@@ -72,11 +71,10 @@ export const cancelProviderConnectionDocs: EndpointDocs<ProviderConnectionInput>
 
 /** Cancel connecting a provider. */
 export const cancelProviderConnection = defineEndpoint({
-  method: "POST",
-  path: "/identities/connect/cancel",
+  action: "cancel_provider_connection",
   requires: "providers",
-  parse: async ({ request }): Promise<ProviderConnectionInput> => {
-    const body = await readBody<ProviderConnectionInput>(request, [
+  parse: ({ request, values }): ProviderConnectionInput => {
+    const body = readValues<ProviderConnectionInput>(values, [
       "providerConnectionSessionToken"
     ])
 

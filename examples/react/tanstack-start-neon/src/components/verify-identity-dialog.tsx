@@ -23,16 +23,17 @@ const PROVIDER_NAMES: Record<string, string> = {
 }
 
 export const verifyFailures: Record<string, string> = {
-  providerAccountMismatch:
+  provider_account_mismatch:
     "That is not the account connected to you. Sign in with the connected one.",
-  providerDenied: "Verifying your identity was cancelled.",
-  providerRejected: "Your identity could not be verified. Please try again.",
-  providerUnavailable: "The provider did not respond. Please try again.",
-  invalidState: "That attempt expired. Please start again.",
-  invalidCode: "That action expired. Please start again.",
-  sessionMismatch:
+  provider_denied: "Verifying your identity was cancelled.",
+  provider_rejected: "Your identity could not be verified. Please try again.",
+  provider_unavailable: "The provider did not respond. Please try again.",
+  invalid_state: "That attempt expired. Please start again.",
+  invalid_identity_verification_session_token:
+    "That action expired. Please start again.",
+  session_mismatch:
     "That action was started from another session. Please start again.",
-  unauthenticated:
+  invalid_auth_session_token:
     "You were signed out before your identity was verified. Please start again."
 }
 
@@ -110,7 +111,8 @@ function VerifyIdentityDialog({
       if (error instanceof DOMException) return
       if (
         isAuthError(error) &&
-        (error.code === "invalidCode" || error.code === "sessionMismatch")
+        (error.errorCode === "invalid_identity_verification_session_token" ||
+          error.errorCode === "session_mismatch")
       ) {
         onExpired(error)
         return

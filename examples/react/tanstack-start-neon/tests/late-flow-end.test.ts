@@ -4,7 +4,7 @@ import { openBrowser } from "./browser"
 type Browser = Awaited<ReturnType<typeof openBrowser>>
 type Step = (browser: Browser) => Promise<unknown>
 
-async function held(path: string) {
+async function held(action: string) {
   const { auth } = await import("../src/lib/auth")
   const handler = auth.handler
   let answered = () => {}
@@ -16,8 +16,12 @@ async function held(path: string) {
     release = resolve
   })
   vi.spyOn(auth, "handler").mockImplementation(async (request) => {
+    const sent = (await request
+      .clone()
+      .json()
+      .catch(() => ({}))) as { action?: string }
     const response = await handler(request)
-    if (new URL(request.url).pathname.endsWith(path)) {
+    if (sent.action === action) {
       answered()
       await gate
     }
@@ -35,7 +39,7 @@ const verify = async ({ authClient, code }: Browser) => {
 const cases: Array<[string, string, Step, Step, Step]> = [
   [
     "cancelSignIn",
-    "/sign-in/cancel",
+    "cancel_email_code_signin",
     ({ authClient }) =>
       authClient.sendSignInCode({ email: "ada@example.test" }),
     ({ authClient }) => authClient.cancelSignIn(),
@@ -45,14 +49,14 @@ const cases: Array<[string, string, Step, Step, Step]> = [
   ],
   [
     "cancelIdentityVerification",
-    "/user/verify/cancel",
+    "cancel_identity_verification",
     ({ authClient }) => authClient.startEmailUpdate(),
     ({ authClient }) => authClient.cancelIdentityVerification(),
     verify
   ],
   [
     "verifyIdentity",
-    "/user/verify",
+    "verify_identity_verification_email_code",
     async (browser) => {
       await browser.authClient.startEmailUpdate()
       await browser.authClient.sendIdentityCode()
@@ -68,12 +72,12 @@ describe.each([
 ])("a newer flow started %s", (_, late) => {
   it.each(cases)(
     "survives %s ending the one before it",
-    async (_, path, start, end, finish) => {
+    async (_, action, start, end, finish) => {
       const browser = await openBrowser()
       await browser.signUp("ada@example.test")
       await start(browser)
       const { arrived, release } = late
-        ? await held(path)
+        ? await held(action)
         : { arrived: Promise.resolve(), release: () => {} }
 
       const ended = end(browser)
