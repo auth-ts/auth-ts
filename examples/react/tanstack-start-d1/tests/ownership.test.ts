@@ -134,8 +134,12 @@ describe("row ownership", () => {
   })
 
   it("refuses a token it did not sign", async () => {
+    const [header, payload, signature = ""] = (
+      (await browser.authClient.getToken()) ?? ""
+    ).split(".")
+    const forged = `${signature.startsWith("A") ? "B" : "A"}${signature.slice(1)}`
     vi.spyOn(browser.authClient, "getToken").mockResolvedValueOnce(
-      `${(await browser.authClient.getToken())?.slice(0, -2)}AA`
+      `${header}.${payload}.${forged}`
     )
 
     await expect(data.listTodos()).rejects.toThrow("Unauthorized")
