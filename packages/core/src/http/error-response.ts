@@ -54,6 +54,8 @@ export const ERROR_STATUS = {
   providerNotLinked: 404,
   /** The provider signed in an account other than the user's linked one. */
   providerAccountMismatch: 403,
+  /** Disconnecting it would leave no way to sign in. */
+  lastSignInMethod: 409,
   /** The passkey sign-in attempt is gone. */
   passkeySigninAttemptNotFound: 404,
   /** No passkey has that credential id. */

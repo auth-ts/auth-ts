@@ -1,10 +1,11 @@
-import { notFound } from "../../http/auth-api-error"
+import { AuthApiError, notFound } from "../../http/auth-api-error"
 import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
 import { selectOne } from "../../lib/select-one"
+import { getProvider } from "../../oauth/providers/get-provider"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import type { CallerInput } from "../../session/authenticate"
-import { FLOW_TOKEN_SCHEMA, LOST_CLAIM } from "../../verification-code/flow"
+import { FLOW_TOKEN_SCHEMA } from "../../verification-code/flow"
 import {
   claimAction,
   requireVerifiedAction
@@ -37,7 +38,11 @@ export const deleteIdentityDocs: EndpointDocs<DeleteIdentityInput, "id"> = {
     },
     403: "VerificationRequired",
     404: "NotFound",
-    409: LOST_CLAIM
+    409: {
+      description:
+        "`lastSignInMethod`: nothing else could sign the user in; `conflict` when another request claimed the disconnection first.",
+      schema: "AuthError"
+    }
   }
 }
 
@@ -54,7 +59,7 @@ export const deleteIdentity = defineEndpoint({
     return { ...body, id: params.id ?? "", headers: request.headers }
   },
   run: async (internals, input: DeleteIdentityInput) => {
-    const { caller, flow } = await requireVerifiedAction(
+    const { caller, user, flow } = await requireVerifiedAction(
       internals,
       input,
       "identity_deletion"
@@ -65,6 +70,31 @@ export const deleteIdentity = defineEndpoint({
     }
     const identity = await selectOne(internals, "identities", target)
     if (!identity || identity.provider === "password") throw notFound()
+    const { config } = internals
+    const [others, passkey] = await Promise.all([
+      internals.db.select({
+        table: "identities",
+        where: { userId: { eq: caller.userId } },
+        limit: 100,
+        orderBy: { id: "asc" }
+      }),
+      selectOne(internals, "passkeys", { userId: { eq: caller.userId } })
+    ])
+    const signsIn = others.some(
+      (other) =>
+        other.id !== identity.id &&
+        (other.provider === "password"
+          ? config.password.enabled
+          : getProvider(config.providers, other.provider) !== undefined)
+    )
+    if (
+      !signsIn &&
+      !passkey &&
+      !(user.email && config.email) &&
+      !(user.phoneNumber && config.sms)
+    ) {
+      throw new AuthApiError("lastSignInMethod")
+    }
 
     await claimAction(internals, flow.id)
     const [deleted] = await internals.db.delete({

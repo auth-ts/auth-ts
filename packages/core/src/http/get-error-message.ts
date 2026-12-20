@@ -34,6 +34,8 @@ export const builtInErrorMessages: Record<AuthErrorCode, string> = {
   providerNotLinked: "That account is not connected to you.",
   providerAccountMismatch:
     "That is not the account connected to you. Sign in with the connected one.",
+  lastSignInMethod:
+    "That is your only way to sign in. Add another before disconnecting it.",
   passkeySigninAttemptNotFound:
     "That passkey sign-in expired. Please start again.",
   passkeyNotFound: "That passkey is not registered here.",
