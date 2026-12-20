@@ -36,13 +36,13 @@ create table "verifications" (
   "verifyingAction" text not null,
   "verifyingActionId" uuid,
   "emailAddress" text,
+  "phoneNumber" text,
   "challenge" text,
   "passkeyVerificationChallenge" text,
   "passkeyWebauthnCredentialId" text,
   "passkeyCosePublicKey" text,
   "passkeyWebauthnAuthenticatorId" text,
   "passkeyId" uuid,
-  "phoneNumber" text,
   "createdAt" timestamptz not null default now()
 );
 create index on "verifications" ("userId");

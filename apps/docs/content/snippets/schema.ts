@@ -78,13 +78,13 @@ export const verifications = pgTable.withRLS(
     verifyingAction: text("verifyingAction").$type<VerifyingAction>().notNull(),
     verifyingActionId: uuid("verifyingActionId"),
     emailAddress: text("emailAddress"),
+    phoneNumber: text("phoneNumber"),
     challenge: text("challenge"),
     passkeyVerificationChallenge: text("passkeyVerificationChallenge"),
     passkeyWebauthnCredentialId: text("passkeyWebauthnCredentialId"),
     passkeyCosePublicKey: text("passkeyCosePublicKey"),
     passkeyWebauthnAuthenticatorId: text("passkeyWebauthnAuthenticatorId"),
     passkeyId: uuid("passkeyId"),
-    phoneNumber: text("phoneNumber"),
     createdAt: timestamps.createdAt
   },
   (table) => [
