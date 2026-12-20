@@ -6,6 +6,7 @@ export const ACTION_TOKEN_FIELDS = {
   session_revocation: "sessionRevocationSessionToken",
   passkey_registration: "passkeyRegistrationSessionToken",
   passkey_deletion: "passkeyDeletionSessionToken",
+  provider_connection: "providerConnectionSessionToken",
   password_update: "passwordUpdateSessionToken"
 } as const
 

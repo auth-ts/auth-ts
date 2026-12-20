@@ -24,6 +24,7 @@ const COOKIE_NAMES = {
   sessionRevocationSessionToken: "auth-ts.session-revocation",
   passkeyRegistrationSessionToken: "auth-ts.passkey-registration",
   passkeyDeletionSessionToken: "auth-ts.passkey-deletion",
+  providerConnectionSessionToken: "auth-ts.provider-connection",
   passwordUpdateSessionToken: "auth-ts.password-update",
   passwordResetSessionToken: "auth-ts.password-reset"
 } as const

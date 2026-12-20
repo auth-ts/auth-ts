@@ -9,6 +9,7 @@ import {
 import { createRoot } from "react-dom/client"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { verifyFailures } from "../src/components/verify-identity-dialog"
+import { CONNECT_GITHUB } from "../src/lib/connect-github"
 import { Route as AccountRoute } from "../src/routes/account"
 
 // Runs the handler in this process
@@ -21,17 +22,25 @@ vi.mock("../src/lib/auth", () => ({
   auth: { config: { providers: { github: {} } } }
 }))
 
+const user = vi.hoisted(() => ({
+  current: {
+    id: "user-1",
+    emailAddress: "ada@example.test" as string | null,
+    type: "user"
+  }
+}))
+
 vi.mock("../src/lib/client", async () => {
   const { NeonPostgrestClient } = await import("@neondatabase/postgrest-js")
   const rows: Record<string, unknown> = {
-    users: { id: "user-1", emailAddress: "ada@example.test" },
+    passkeys: [{ id: "passkey-1", name: "123" }],
     identities: [{ id: "identity-1", provider: "github", label: "octocat" }],
     sessions: [{ id: "session-2", userAgent: "Firefox", ipAddress: null }]
   }
-  const fetch = async (input: RequestInfo | URL) =>
-    Response.json(
-      rows[new URL(String(input)).pathname.split("/").at(-1) ?? ""] ?? []
-    )
+  const fetch = async (input: RequestInfo | URL) => {
+    const table = new URL(String(input)).pathname.split("/").at(-1) ?? ""
+    return Response.json(table === "users" ? user.current : (rows[table] ?? []))
+  }
 
   return {
     client: new NeonPostgrestClient({
@@ -43,6 +52,10 @@ vi.mock("../src/lib/client", async () => {
 
 const authClient = vi.hoisted(() => ({
   startUserDeletion: async () => {},
+  startPasskeyDeletion: async (_input: unknown) => {},
+  startProviderConnection: async () => {},
+  connectProvider: async (_input: unknown) => {},
+  signInWithProvider: async (_input: unknown) => {},
   verifyIdentityWithProvider: async (_input: unknown) => {},
   getToken: async () => null,
   decodeToken: () => null,
@@ -65,6 +78,11 @@ let unmount = () => {}
 afterEach(() => {
   unmount()
   vi.restoreAllMocks()
+  user.current = {
+    id: "user-1",
+    emailAddress: "ada@example.test",
+    type: "user"
+  }
 })
 
 async function render(path: string) {
@@ -167,5 +185,65 @@ describe("coming back from GitHub", () => {
       expect(page.textContent).toContain(verifyFailures.providerAccountMismatch)
     )
     expect(page.textContent).not.toContain("Are you sure")
+  })
+})
+
+describe("a passkey whose name reads as JSON", () => {
+  it("comes back from GitHub with its name as text", async () => {
+    const verify = vi.spyOn(authClient, "verifyIdentityWithProvider")
+    const { page } = await render("/account")
+
+    await click(page, "Delete")
+    await click(page, "Verify with GitHub")
+    await vi.waitFor(() => expect(verify).toHaveBeenCalled())
+    const [input] = verify.mock.lastCall ?? []
+    const { redirect } = input as { redirect: string }
+    unmount()
+    const back = await render(redirect)
+
+    await vi.waitFor(() =>
+      expect(back.page.textContent).toContain(
+        'Are you sure you want to delete passkey "123"?'
+      )
+    )
+  })
+})
+
+describe("linking GitHub", () => {
+  it("verifies identity first, then continues to GitHub", async () => {
+    const verify = vi.spyOn(authClient, "verifyIdentityWithProvider")
+    const { page } = await render("/account")
+
+    await click(page, "Link GitHub")
+    await click(page, "Verify with GitHub")
+
+    await vi.waitFor(() =>
+      expect(verify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          redirect: "/account?verifying=provider_connection"
+        })
+      )
+    )
+  })
+
+  it("continues to GitHub after coming back verified", async () => {
+    const connect = vi.spyOn(authClient, "connectProvider")
+    const { page } = await render("/account?verifying=provider_connection")
+
+    await click(page, "Continue to GitHub")
+
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledWith(CONNECT_GITHUB))
+  })
+
+  it("signs a guest in with GitHub, which keeps the guest's data", async () => {
+    user.current = { id: "user-1", emailAddress: null, type: "guest" }
+    const start = vi.spyOn(authClient, "startProviderConnection")
+    const signIn = vi.spyOn(authClient, "signInWithProvider")
+    const { page } = await render("/account")
+
+    await click(page, "Link GitHub")
+
+    await vi.waitFor(() => expect(signIn).toHaveBeenCalledWith(CONNECT_GITHUB))
+    expect(start).not.toHaveBeenCalled()
   })
 })

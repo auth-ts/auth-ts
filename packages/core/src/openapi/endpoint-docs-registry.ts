@@ -2,6 +2,10 @@ import type { EndpointRegistry } from "../core/endpoint-registry"
 import { getDiscoveryDocs } from "../endpoints/.well-known/openid-configuration"
 import { callbackProviderDocs } from "../endpoints/callback/$provider"
 import { getProviderTokenDocs } from "../endpoints/identities/$id/token"
+import {
+  cancelProviderConnectionDocs,
+  startProviderConnectionDocs
+} from "../endpoints/identities/connect"
 import { connectProviderDocs } from "../endpoints/identities/connect/$provider"
 import { getJwksDocs } from "../endpoints/jwks"
 import {
@@ -153,6 +157,8 @@ export const endpointDocs: {
   signInAsGuest: signInAsGuestDocs,
   signInWithProvider: signInWithProviderDocs,
   callbackProvider: callbackProviderDocs,
+  startProviderConnection: startProviderConnectionDocs,
+  cancelProviderConnection: cancelProviderConnectionDocs,
   connectProvider: connectProviderDocs,
   getProviderToken: getProviderTokenDocs,
   getJwks: getJwksDocs,
@@ -217,6 +223,8 @@ export const summaries: { [Name in keyof EndpointRegistry]: string } = {
   signInAsGuest: "Sign in as a guest",
   signInWithProvider: "Sign in with a provider",
   callbackProvider: "Provider callback",
+  startProviderConnection: "Start connecting a provider",
+  cancelProviderConnection: "Cancel connecting a provider",
   connectProvider: "Connect a provider",
   getProviderToken: "Get an access token for a provider",
   getJwks: "Get the public key set",

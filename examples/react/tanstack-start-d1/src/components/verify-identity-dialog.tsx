@@ -1,5 +1,6 @@
 import { isAuthError } from "@auth-ts/core/client"
 import { ShieldCheckIcon } from "@heroicons/react/24/outline"
+import { useRouter } from "@tanstack/react-router"
 import { useState } from "react"
 import { useCountdown } from "../hooks/use-countdown"
 import { useReportError } from "../hooks/use-report-error"
@@ -96,6 +97,7 @@ function VerifyIdentityDialog({
   >(null)
   const [cooldown, startCooldown] = useCountdown()
   const report = useReportError()
+  const router = useRouter()
 
   const run = async (name: typeof busy, action: () => Promise<void>) => {
     setBusy(name)
@@ -135,7 +137,7 @@ function VerifyIdentityDialog({
 
   const verifyWithProvider = (provider: string) =>
     run("provider", async () => {
-      const back = `/account?${new URLSearchParams(Object.entries(resume))}`
+      const back = router.buildLocation({ to: "/account", search: resume }).href
       await authClient.verifyIdentityWithProvider({
         provider,
         redirect: back,

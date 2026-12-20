@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AuthUser } from "../../src/core/auth-database"
 import { codeChallengeS256 } from "../../src/oauth/pkce"
 import { createTestServer } from "../helpers/create-test-server"
-import { signInWithCode as signInAs } from "../helpers/flows"
+import {
+  signInWithCode as signInAs,
+  startConnection,
+  startVerifiedAction
+} from "../helpers/flows"
 import { REDIRECT_INPUTS } from "../helpers/redirect-inputs"
 import {
   mintToken,
@@ -392,6 +396,12 @@ describe("oauth callback", () => {
             name,
             value
           ])
+        )
+        await startVerifiedAction(
+          context,
+          token,
+          "/identities/connect/start",
+          origin
         )
       }
       const start = await auth.handler(
@@ -909,7 +919,7 @@ describe("oauth callback", () => {
     expect(upgraded.plan).toBe("pro")
   })
 
-  it("treats a guest's connect as a sign-in: merges into the linked account rather than refusing", async () => {
+  it("refuses a guest's connect; its provider sign-in merges into the linked account", async () => {
     const context = await createTestServer({ ...OAUTH_OPTIONS, guest: true })
     const { auth, db } = context
     const owner = await insertUser(db, { emailAddress: "owner@example.com" })
@@ -933,9 +943,18 @@ describe("oauth callback", () => {
     ).value
     const guest = ((await guestResponse.json()) as { user: { id: string } })
       .user
+    const guestToken = await mintToken(auth, guestRefresh)
+    const refused = await auth.handler(
+      request("POST", "/api/auth/identities/connect/start", {
+        token: guestToken
+      })
+    )
+    expect(refused.status).toBe(409)
+    expect(((await refused.json()) as { code: string }).code).toBe(
+      "guestCannotReceiveCode"
+    )
     const startResponse = await auth.handler(
-      request("POST", "/api/auth/identities/connect/github", {
-        token: await mintToken(auth, guestRefresh),
+      request("POST", "/api/auth/sign-in/provider/github", {
         cookies: refreshCookieFor(guestRefresh)
       })
     )
@@ -1537,6 +1556,16 @@ describe("connect and disconnect", () => {
     return required(readRefreshCookie(verifyResponse), "refresh").value
   }
 
+  const connectingToken = async (
+    context: Awaited<ReturnType<typeof createTestServer>>,
+    refreshToken: string
+  ) => {
+    const token = await mintToken(context.auth, refreshToken)
+    await startConnection(context, token)
+
+    return token
+  }
+
   it("requires a session to start a link", async () => {
     const { auth } = await createTestServer(OAUTH_OPTIONS)
     expect(
@@ -1563,7 +1592,7 @@ describe("connect and disconnect", () => {
 
     const startResponse = await context.auth.handler(
       request("POST", "/api/auth/identities/connect/github", {
-        token: await mintToken(context.auth, refreshToken)
+        token: await connectingToken(context, refreshToken)
       })
     )
     const stateCookie = required(
@@ -1592,7 +1621,7 @@ describe("connect and disconnect", () => {
 
     const withToken = await context.auth.handler(
       request("POST", "/api/auth/identities/connect/github", {
-        token: await mintToken(context.auth, refreshToken)
+        token: await connectingToken(context, refreshToken)
       })
     )
     expect(withToken.status).toBe(200)
@@ -1614,7 +1643,7 @@ describe("connect and disconnect", () => {
 
     const startResponse = await context.auth.handler(
       request("POST", "/api/auth/identities/connect/github", {
-        token: await mintToken(context.auth, refreshToken)
+        token: await connectingToken(context, refreshToken)
       })
     )
     const stateCookie = required(
@@ -1645,7 +1674,7 @@ describe("connect and disconnect", () => {
 
     const startResponse = await context.auth.handler(
       request("POST", "/api/auth/identities/connect/github", {
-        token: await mintToken(context.auth, refreshToken)
+        token: await connectingToken(context, refreshToken)
       })
     )
     const stateCookie = required(
@@ -1704,7 +1733,7 @@ describe("connect and disconnect", () => {
     const cookies = refreshCookieFor(refreshToken)
     const startResponse = await context.auth.handler(
       request("POST", "/api/auth/identities/connect/github", {
-        token: await mintToken(context.auth, refreshToken)
+        token: await connectingToken(context, refreshToken)
       })
     )
     const stateCookie = required(
@@ -1736,6 +1765,7 @@ describe("connect and disconnect", () => {
         context,
         emailAddress
       )
+      const connection = await startConnection(context, token)
       const started = await context.auth.handler(
         request("POST", "/api/auth/identities/connect/github", { token })
       )
@@ -1755,6 +1785,7 @@ describe("connect and disconnect", () => {
               {
                 cookies: {
                   ...refreshCookieFor(refreshToken, user.id),
+                  ...connection,
                   [STATE_COOKIE]: stateCookie
                 }
               }

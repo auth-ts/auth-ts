@@ -30,6 +30,8 @@ type Browser = Awaited<ReturnType<typeof openBrowser>>
 
 // The page starts; GitHub answers.
 async function connect(browser: Browser, answer: string) {
+  await browser.authClient.startProviderConnection()
+  await browser.verifyWithCode()
   await browser.authClient.connectProvider(CONNECT_GITHUB)
   const state = new URL(
     browser.assign.mock.lastCall?.[0] ?? ""
@@ -56,6 +58,19 @@ function expectFailure(
 }
 
 describe("linking GitHub from the account page", () => {
+  it("needs a verified identity first", async () => {
+    const browser = await openBrowser(GITHUB, github)
+    await browser.signUp("ada@example.test")
+
+    await expect(
+      browser.authClient.connectProvider(CONNECT_GITHUB)
+    ).rejects.toMatchObject({ code: "invalidCode" })
+    await browser.authClient.startProviderConnection()
+    await expect(
+      browser.authClient.connectProvider(CONNECT_GITHUB)
+    ).rejects.toMatchObject({ code: "verificationRequired" })
+  })
+
   it("returns to the account page when the user cancels at GitHub", async () => {
     const browser = await openBrowser(GITHUB, github)
     await browser.signUp("ada@example.test")

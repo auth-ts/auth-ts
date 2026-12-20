@@ -619,6 +619,29 @@ export async function startPasskeyRegistration(
   await start(internals, "/user/passkeys/register/start")
 }
 
+/** `POST /identities/connect/start`. */
+export async function startProviderConnection(
+  internals: AuthClientInternals
+): Promise<void> {
+  await start(internals, "/identities/connect/start")
+}
+
+/** `POST /identities/connect/cancel`. */
+export async function cancelProviderConnection(
+  internals: AuthClientInternals
+): Promise<void> {
+  await endFlow(
+    internals,
+    () =>
+      post(
+        internals,
+        "/identities/connect/cancel",
+        "providerConnectionSessionToken"
+      ),
+    () => ["providerConnectionSessionToken"]
+  )
+}
+
 /** `POST /user/passkeys/register/cancel`. */
 export async function cancelPasskeyRegistration(
   internals: AuthClientInternals

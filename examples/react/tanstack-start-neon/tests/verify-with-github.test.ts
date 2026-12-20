@@ -50,6 +50,8 @@ async function returnFromGitHub(browser: Browser) {
 
 async function startDeletionWithGitHub(browser: Browser) {
   await browser.signUp("ada@example.test")
+  await browser.authClient.startProviderConnection()
+  await browser.verifyWithCode()
   await browser.authClient.connectProvider(CONNECT_GITHUB)
   await returnFromGitHub(browser)
   await browser.authClient.startUserDeletion()

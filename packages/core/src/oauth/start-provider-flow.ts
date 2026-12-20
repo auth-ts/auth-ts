@@ -24,7 +24,7 @@ export async function startProviderFlow(
   input: StartProviderFlowInput,
   payload: Pick<
     OAuthStatePayload,
-    "intent" | "additionalFields" | "userId" | "identityVerificationSessionId"
+    "intent" | "additionalFields" | "userId" | "verificationId"
   >
 ) {
   for (const field of ["redirect", "errorRedirect"] as const) {

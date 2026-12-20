@@ -4,7 +4,7 @@ import { AuthApiError, notFound } from "../../http/auth-api-error"
 import { checkRateLimit } from "../../http/check-rate-limit"
 import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
-import { stampAfter } from "../../lib/row-stamp"
+import { stampAfter, unchangedSince } from "../../lib/row-stamp"
 import { selectOne } from "../../lib/select-one"
 import { encryptTokens } from "../../oauth/link-identity"
 import { getProvider } from "../../oauth/providers/get-provider"
@@ -601,7 +601,7 @@ export const verifyIdentityWithProvider = defineEndpoint({
     return startProviderFlow(internals, configured, input, {
       intent: "verifyIdentity",
       userId: caller.userId,
-      identityVerificationSessionId: flow.id
+      verificationId: flow.id
     })
   }
 })
@@ -610,15 +610,15 @@ export const verifyIdentityWithProvider = defineEndpoint({
 export async function completeIdentityVerificationWithProvider(
   internals: AuthInternals,
   caller: Caller,
-  identityVerificationSessionId: string | undefined,
+  verificationId: string | undefined,
   provider: string,
   { providerUserId, tokens }: ProviderIdentity
 ) {
-  if (typeof identityVerificationSessionId !== "string") {
+  if (typeof verificationId !== "string") {
     throw new AuthApiError("invalidCode")
   }
   const flow = await selectOne(internals, "verifications", {
-    id: { eq: identityVerificationSessionId }
+    id: { eq: verificationId }
   })
   if (
     !flow?.verifyingActionId ||
@@ -648,21 +648,27 @@ export async function completeIdentityVerificationWithProvider(
     throw new AuthApiError("providerAccountMismatch")
   }
 
+  await completeIdentityVerification(
+    internals,
+    flow as AuthVerification & { verifyingAction: VerifiedAction }
+  )
+  internals.log.info("identityVerificationProviderVerificationCompleted", tags)
+
+  // A refresh meanwhile wins
   if (tokens) {
     await internals.db.update({
       table: "identities",
-      where: { id: { eq: linked.id }, userId: { eq: caller.userId } },
+      where: {
+        id: { eq: linked.id },
+        userId: { eq: caller.userId },
+        updatedAt: unchangedSince(linked.updatedAt)
+      },
       values: {
         ...(await encryptTokens(internals, tokens)),
         updatedAt: stampAfter(linked.updatedAt)
       }
     })
   }
-  await completeIdentityVerification(
-    internals,
-    flow as AuthVerification & { verifyingAction: VerifiedAction }
-  )
-  internals.log.info("identityVerificationProviderVerificationCompleted", tags)
 }
 
 /** OpenAPI metadata for `POST /user/verify/cancel`. */

@@ -215,6 +215,10 @@ function AccountPage() {
           ({ provider }) => provider !== "password"
         )}
         setNotice={setNotice}
+        isGuest={user.type === "guest"}
+        canConnect={canVerify}
+        verifyIdentity={identity.verifyIdentity}
+        resume={resume}
       />
       <SessionsCard
         canRevoke={canVerify}
@@ -620,10 +624,18 @@ function PasskeysCard({
 
 function ProvidersCard({
   identities,
-  setNotice
+  setNotice,
+  isGuest,
+  canConnect,
+  verifyIdentity,
+  resume
 }: {
   identities?: { id: string; provider: string; label: string | null }[]
   setNotice: SetNotice
+  isGuest: boolean
+  canConnect: boolean
+  verifyIdentity: VerifyIdentity
+  resume: Resume | null
 }) {
   // By id: one provider, many identities
   const disconnect = useDeleteMutation(
@@ -637,17 +649,44 @@ function ProvidersCard({
 
   const report = useReportError()
   const [linking, setLinking] = useState(false)
+  const [verified, setVerified] = useState(
+    resume?.verifying === "provider_connection"
+  )
   const { githubEnabled } = Route.useLoaderData()
 
   const linkGitHub = async () => {
     setNotice(null)
     setLinking(true)
     try {
-      await authClient.connectProvider(CONNECT_GITHUB)
+      if (isGuest) {
+        await authClient.signInWithProvider(CONNECT_GITHUB)
+        return
+      }
+      await authClient.startProviderConnection()
+      setVerified(await verifyIdentity({ verifying: "provider_connection" }))
     } catch (error) {
       await report(error, setNotice)
     } finally {
       setLinking(false)
+    }
+  }
+
+  const continueToGitHub = async () => {
+    try {
+      await authClient.connectProvider(CONNECT_GITHUB)
+    } catch (error) {
+      setVerified(false)
+      await report(error, setNotice)
+    }
+  }
+
+  const cancelLink = async () => {
+    try {
+      await authClient.cancelProviderConnection()
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setVerified(false)
     }
   }
 
@@ -656,11 +695,11 @@ function ProvidersCard({
       <div className="card-body gap-4">
         <div className="flex items-center justify-between gap-4">
           <h2 className="card-title">Connected providers</h2>
-          {githubEnabled ? (
+          {githubEnabled && (isGuest || canConnect) ? (
             <button
               type="button"
               onClick={() => void linkGitHub()}
-              disabled={linking}
+              disabled={linking || verified}
               className="btn btn-outline btn-sm"
             >
               {linking ? (
@@ -698,6 +737,15 @@ function ProvidersCard({
           </ul>
         )}
       </div>
+      {verified ? (
+        <ConfirmDialog
+          title="Link GitHub"
+          body="Your identity is verified. Continue to GitHub to link your account."
+          confirmLabel="Continue to GitHub"
+          onConfirm={continueToGitHub}
+          onCancel={cancelLink}
+        />
+      ) : null}
     </div>
   )
 }

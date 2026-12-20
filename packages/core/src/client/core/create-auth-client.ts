@@ -27,6 +27,7 @@ import {
   cancelPasskeyRegistration,
   cancelPasswordUpdate,
   cancelPhoneUpdate,
+  cancelProviderConnection,
   cancelSessionRevocation,
   cancelUserDeletion,
   deletePasskey,
@@ -48,6 +49,7 @@ import {
   startPasskeyRegistration,
   startPasswordUpdate,
   startPhoneUpdate,
+  startProviderConnection,
   startSessionRevocation,
   startUserDeletion,
   updateUser,
@@ -145,7 +147,11 @@ export interface AuthClient<Password extends boolean = false> {
   signInWithPasskey: (input?: SignInWithPasskeyInput) => Promise<SignInResult>
   /** Sends the browser to a provider to sign in. Never links accounts. */
   signInWithProvider: (input: OAuthNavigationInput) => Promise<void>
-  /** Sends the browser to a provider to link it to the signed-in user. */
+  /** Starts connecting a provider. Guests sign in with it instead. */
+  startProviderConnection: () => Promise<void>
+  /** Cancels a connection whose identity is verified. */
+  cancelProviderConnection: () => Promise<void>
+  /** Sends the browser to a provider to link it, once verified. */
   connectProvider: (input: OAuthNavigationInput) => Promise<void>
   /**
    * A live access token for one connected account's API.
@@ -285,6 +291,8 @@ export function createAuthClient(
     cancelPasskeySignIn: () => cancelPasskeySignIn(internals),
     signInWithPasskey: (input) => signInWithPasskey(internals, input),
     signInWithProvider: (input) => signInWithProvider(internals, input),
+    startProviderConnection: () => startProviderConnection(internals),
+    cancelProviderConnection: () => cancelProviderConnection(internals),
     connectProvider: (input) => connectProvider(internals, input),
     getProviderToken: (input) => getProviderToken(internals, input),
     listUsers: () => listUsers(internals),

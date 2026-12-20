@@ -9,7 +9,11 @@ import { beforeWrite } from "../helpers/before-write"
 import { createTestInternals } from "../helpers/create-test-internals"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
-import { signInWithCode, startVerifiedAction } from "../helpers/flows"
+import {
+  signInWithCode,
+  startConnection,
+  startVerifiedAction
+} from "../helpers/flows"
 import { generateTestKeys } from "../helpers/generate-test-keys"
 import {
   readRefreshCookie,
@@ -2500,6 +2504,7 @@ describe("the password row", () => {
     )
     expect(await errorOf(read)).toEqual([404, "notFound"])
     expect(await server.auth.getProviderRefreshToken(id)).toBeNull()
+    await startConnection(server, token)
     for (const [method, path] of [
       ["POST", "/sign-in/provider/password"],
       ["POST", "/identities/connect/password"],

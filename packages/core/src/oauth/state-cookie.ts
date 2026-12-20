@@ -50,8 +50,8 @@ export interface OAuthStatePayload {
   additionalFields?: Record<string, string | number | boolean>
   /** For `connect` and `verifyIdentity`: the user who started the flow, so the callback can require the same one. */
   userId?: string
-  /** For `verifyIdentity`: the one identity check the flow may pass. */
-  identityVerificationSessionId?: string
+  /** For `connect` and `verifyIdentity`: the one verifications row the flow may complete. */
+  verificationId?: string
 }
 
 /** Unsigned; production requires a protected cookie. */

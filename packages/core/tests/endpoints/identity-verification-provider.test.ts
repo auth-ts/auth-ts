@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { beforeWrite } from "../helpers/before-write"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInAgain, signInWithCode } from "../helpers/flows"
@@ -10,7 +11,7 @@ import {
   STATE_COOKIE
 } from "../helpers/request"
 import { required } from "../helpers/required"
-import { selectRows } from "../helpers/rows"
+import { loseClaim, selectRows } from "../helpers/rows"
 import { decodeState } from "../helpers/state-cookie"
 import { stubGitHub } from "../helpers/stub-provider-network"
 
@@ -140,7 +141,7 @@ describe("starting an identity check with a provider", () => {
     expect(new URL(url).origin).toBe("https://github.com")
     expect(decodeState(stateCookie)).toMatchObject({
       intent: "verifyIdentity",
-      identityVerificationSessionId: checks(server)[0]?.id,
+      verificationId: checks(server)[0]?.id,
       redirect: "/account?verified"
     })
   })
@@ -219,6 +220,49 @@ describe("finishing an identity check with a provider", () => {
       request("DELETE", "/api/auth/user", { token })
     )
     expect(deleted.status).toBe(204)
+  })
+
+  it("stores no tokens when it loses the claim", async () => {
+    const server = await createTestServer(OAUTH_OPTIONS)
+    const { token, refreshToken } = await signedInWithGitHub(server)
+    const { stateCookie } = await startCheck(server, token)
+    loseClaim(server.db)
+
+    const response = await finish(server, refreshToken, stateCookie)
+
+    expect(errorOf(response)).toBe("conflict")
+    expect(server.db.rows("identities")[0]?.accessToken).toBeNull()
+  })
+
+  it("keeps tokens refreshed while the callback ran", async () => {
+    const server = await createTestServer(OAUTH_OPTIONS)
+    const { token, refreshToken } = await signedInWithGitHub(server)
+    const { stateCookie } = await startCheck(server, token)
+    let refreshed = false
+    beforeWrite(server.db, async (write) => {
+      if (refreshed || !("update" in write)) return
+      if (write.update.table !== "identities") return
+      refreshed = true
+      await server.db.update({
+        table: "identities",
+        where: {},
+        values: {
+          accessToken: "refreshed-meanwhile",
+          updatedAt: new Date(Date.now() + 60_000)
+        }
+      })
+    })
+
+    const response = await finish(server, refreshToken, stateCookie)
+
+    expect(response.headers.get("location")).toBe("/account?verified")
+    expect(refreshed).toBe(true)
+    expect(server.db.rows("identities")[0]?.accessToken).toBe(
+      "refreshed-meanwhile"
+    )
+    expect(action(server, "account_deletion")).toMatchObject({
+      identityVerified: true
+    })
   })
 
   it("verifies nothing when the provider signs in another account", async () => {

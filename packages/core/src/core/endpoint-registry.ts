@@ -1,6 +1,10 @@
 import { getDiscovery } from "../endpoints/.well-known/openid-configuration"
 import { callbackProvider } from "../endpoints/callback/$provider"
 import { getProviderToken } from "../endpoints/identities/$id/token"
+import {
+  cancelProviderConnection,
+  startProviderConnection
+} from "../endpoints/identities/connect"
 import { connectProvider } from "../endpoints/identities/connect/$provider"
 import { getJwks } from "../endpoints/jwks"
 import { getOpenAPIDocument } from "../endpoints/openapi"
@@ -133,6 +137,8 @@ export const endpointRegistry = {
   signInAsGuest,
   signInWithProvider,
   callbackProvider,
+  startProviderConnection,
+  cancelProviderConnection,
   connectProvider,
   getProviderToken,
   getJwks,
