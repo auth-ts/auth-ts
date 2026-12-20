@@ -61,9 +61,8 @@ export async function convertGuest(
     }).filter(([, value]) => value !== undefined)
   )
 
-  let upgraded: AuthUser | undefined
-  try {
-    ;[upgraded] = await internals.db.update({
+  const [upgraded] = await internals.db
+    .update({
       table: "users",
       where: {
         id: { eq: guest.id },
@@ -72,19 +71,10 @@ export async function convertGuest(
       },
       values
     })
-  } catch (error) {
-    const raced = await find()
-    if (raced?.id === guest.id) {
-      return {
-        user: await fillProfile(internals, raced, input),
-        created: true
-      }
-    }
-    if (!raced) {
+    .catch(async (error: unknown) => {
       await release()
       throw error
-    }
-  }
+    })
   if (!upgraded) {
     await release()
     return findOrCreateUser(internals, input, link)

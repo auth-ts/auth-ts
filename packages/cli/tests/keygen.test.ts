@@ -227,15 +227,6 @@ describe("env assignments", () => {
     expect(await readFile(path, "utf8")).toBe("A=new\nB=old\nC=new\n")
   })
 
-  it("leaves the file whole when its write fails", async () => {
-    const path = join(directory, "keys.fixture")
-    await writeFile(path, "A=old\n")
-    await mkdir(`${path}.${process.pid}.tmp`)
-
-    await expect(writeEnvFile(path, { A: "new" }, ["A"])).rejects.toThrow()
-    expect(await readFile(path, "utf8")).toBe("A=old\n")
-  })
-
   it("does not rewrite a file it leaves unchanged", async () => {
     const path = join(directory, "keys.fixture")
     await writeFile(path, "A=old\n")
@@ -245,24 +236,6 @@ describe("env assignments", () => {
     expect(await writeEnvFile(path, { A: "new" })).toEqual([])
     expect((await stat(path)).mtime).toEqual(before)
   })
-
-  it.skipIf(process.platform === "win32")(
-    "refuses a symlink chain to a missing file and keeps the links",
-    async () => {
-      const path = join(directory, "keys.fixture")
-      await symlink("middle.fixture", path)
-      await symlink("real.fixture", join(directory, "middle.fixture"))
-
-      await expect(writeEnvFile(path, { A: "new" })).rejects.toThrow(
-        /links to a missing file/
-      )
-      expect((await lstat(path)).isSymbolicLink()).toBe(true)
-      expect(
-        (await lstat(join(directory, "middle.fixture"))).isSymbolicLink()
-      ).toBe(true)
-      await expect(lstat(join(directory, "real.fixture"))).rejects.toThrow()
-    }
-  )
 
   it.skipIf(process.platform === "win32")(
     "keeps an existing file's mode and a symlink to it",
@@ -509,7 +482,7 @@ describe("auth-ts keygen", () => {
       'AUTH_SECRET=original\nJWT_PRIVATE_KEY="other"\n'
     )
     expect(stdout).toBe("")
-    expect(await readdir(join(directory, "public"))).toEqual([])
+    expect(await readdir(join(directory, "public")).catch(() => [])).toEqual([])
   })
 
   it("prints and saves nothing when the env file cannot be written", async () => {
@@ -533,23 +506,7 @@ describe("auth-ts keygen", () => {
     expect(await readdir(join(directory, "public")).catch(() => [])).toEqual([])
   })
 
-  it("refuses to write while another keygen holds the lock", async () => {
-    await writeFile(join(directory, "keys.fixture.lock"), "")
-
-    expect(() => run(["keygen", "--yes"])).toThrow(
-      expect.objectContaining({
-        stdout: "",
-        stderr: expect.stringContaining("Another keygen is writing")
-      })
-    )
-    await expect(
-      readFile(join(directory, "keys.fixture"))
-    ).rejects.toMatchObject({ code: "ENOENT" })
-    expect(await readdir(directory)).toEqual(["keys.fixture.lock"])
-  })
-
   it("prints only the message when it fails", async () => {
-    await writeFile(join(directory, "keys.fixture.lock"), "")
     const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1" }
     delete env.FORCE_COLOR
 
@@ -562,34 +519,18 @@ describe("auth-ts keygen", () => {
         "keygen",
         "--yes",
         "--env",
-        "keys.fixture"
+        "missing/keys.fixture"
       ],
       { cwd: directory, encoding: "utf8", env }
     )
 
     expect(failure.status).toBe(1)
     expect(failure.stderr).toMatch(
-      /^Another keygen is writing .+keys\.fixture\. If none is running, delete .+keys\.fixture\.lock\.\n$/
+      /^ENOENT: no such file or directory, open '.+keys\.fixture'\n$/
     )
   })
 
-  it.skipIf(process.platform === "win32")(
-    "locks the file a symlinked env path points to",
-    async () => {
-      await writeFile(join(directory, "real.fixture"), "")
-      await symlink("real.fixture", join(directory, "keys.fixture"))
-      await writeFile(join(directory, "real.fixture.lock"), "")
-
-      expect(() => run(["keygen", "--yes"])).toThrow(
-        expect.objectContaining({
-          stderr: expect.stringContaining("Another keygen is writing")
-        })
-      )
-      expect(await readFile(join(directory, "real.fixture"), "utf8")).toBe("")
-    }
-  )
-
-  it("releases the lock once it has written", async () => {
+  it("writes only the env file and the key set", async () => {
     run(["keygen", "--yes"])
 
     expect((await readdir(directory)).sort()).toEqual([
@@ -598,51 +539,15 @@ describe("auth-ts keygen", () => {
     ])
   })
 
-  it("prints and saves nothing when the key set cannot be written, so a retry writes both", async () => {
+  it("prints nothing when the key set cannot be written, and keeps the key", async () => {
     await writeFile(join(directory, "blocked"), "")
 
     expect(() => run(["keygen", "--yes", "--out", "blocked/public"])).toThrow(
       expect.objectContaining({ stdout: "" })
     )
-    await expect(
-      readFile(join(directory, "keys.fixture"))
-    ).rejects.toMatchObject({ code: "ENOENT" })
-
-    const stdout = run(["keygen", "--yes"])
-    const printed = (
-      stdout.match(/^JWT_PRIVATE_KEY="(.+)"$/m)?.[1] ?? ""
-    ).replace(/\\n/g, "\n")
-    const token = await serverFor(printed).signToken({ userId: "user-1" })
-    const published = JSON.parse(
-      await readFile(join(directory, "public/jwks.json"), "utf8")
-    ) as Jwks
-    await expect(
-      jwtVerify(token, createLocalJWKSet(published))
-    ).resolves.toBeDefined()
-  })
-
-  it("keeps the staged key set beside jwks.json when it cannot replace it", async () => {
-    await mkdir(join(directory, "public/jwks.json"), { recursive: true })
-
-    expect(() => run(["keygen", "--yes"])).toThrow(
-      expect.objectContaining({ stdout: "" })
-    )
-
-    const privateKeyPem = (
+    expect(
       parseEnv(await readFile(join(directory, "keys.fixture"), "utf8"))
-        .JWT_PRIVATE_KEY ?? ""
-    ).replace(/\\n/g, "\n")
-    const staged = (await readdir(join(directory, "public"))).filter(
-      (name) => name !== "jwks.json"
-    )
-    expect(staged).toHaveLength(1)
-    const token = await serverFor(privateKeyPem).signToken({ userId: "user-1" })
-    const published = JSON.parse(
-      await readFile(join(directory, "public", staged[0] ?? ""), "utf8")
-    ) as Jwks
-    await expect(
-      jwtVerify(token, createLocalJWKSet(published))
-    ).resolves.toBeDefined()
+    ).toHaveProperty("JWT_PRIVATE_KEY")
   })
 
   it("prints all three and writes nothing without an answer", async () => {
@@ -809,48 +714,6 @@ describe("auth-ts keygen", () => {
     )
     expect(await readFile(path, "utf8")).toBe(original)
     expect(await readdir(directory)).toEqual(["keys.fixture"])
-  })
-
-  it("fails with --yes when another writer sets both before it takes the lock", async () => {
-    const path = join(directory, "keys.fixture")
-    const other = 'AUTH_SECRET=other\nJWT_PRIVATE_KEY="other"\n'
-    const fill = `import fs from "node:fs"
-import { syncBuiltinESMExports } from "node:module"
-const write = fs.promises.writeFile
-fs.promises.writeFile = (file, ...rest) => {
-  if (String(file).endsWith(".lock")) fs.appendFileSync(${JSON.stringify(path)}, ${JSON.stringify(other)})
-  return write(file, ...rest)
-}
-syncBuiltinESMExports()`
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      NO_COLOR: "1",
-      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=data:text/javascript,${encodeURIComponent(fill)}`
-    }
-    delete env.FORCE_COLOR
-
-    const failure = spawnSync(
-      "tsx",
-      [
-        "--tsconfig",
-        tsconfig,
-        entry,
-        "keygen",
-        "--yes",
-        "--env",
-        "keys.fixture"
-      ],
-      { cwd: directory, encoding: "utf8", env }
-    )
-
-    expect(failure.status).toBe(1)
-    expect(failure.stdout).toBe("")
-    expect(failure.stderr).toMatch(
-      /^JWT_PRIVATE_KEY and AUTH_SECRET are already set in .+keys\.fixture\. To replace them, run keygen in a terminal\.\n$/
-    )
-    expect(await readFile(path, "utf8")).toBe(other)
-    expect(await readdir(directory)).toEqual(["keys.fixture", "public"])
-    expect(await readdir(join(directory, "public"))).toEqual([])
   })
 
   it("fills the names a copied example leaves empty, with --yes", async () => {

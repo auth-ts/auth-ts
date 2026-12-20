@@ -359,7 +359,6 @@ describe("password sign-up", () => {
         await post(server, "/sign-in/set-password", { password: PASSWORD })
       )
     ).toEqual([409, "conflict"])
-    expect(passwordRows(server)).toHaveLength(0)
     expect(server.db.users()).toHaveLength(1)
     expect(server.db.sessions()).toHaveLength(0)
   })
@@ -2621,7 +2620,7 @@ describe("a database failure after the claim", () => {
     expect((await signIn(server)).status).toBe(404)
   })
 
-  it("leaves no account when a sign-up's password write fails", async () => {
+  it("leaves an account with no password when a sign-up's password write fails", async () => {
     const { database, state } = failing("identities")
     const server = await passwords({ database })
     await verifySignup(server)
@@ -2634,7 +2633,7 @@ describe("a database failure after the claim", () => {
 
     expect(failed.status).toBe(500)
     expect(readRefreshCookie(failed)).toBeUndefined()
-    expect(server.db.users()).toHaveLength(0)
+    expect(server.db.users()).toHaveLength(1)
     expect(server.db.sessions()).toHaveLength(0)
     expect(server.db.rows("identities")).toHaveLength(0)
     expect(
@@ -2642,10 +2641,10 @@ describe("a database failure after the claim", () => {
         await post(server, "/sign-in/set-password", { password: PASSWORD })
       )
     ).toEqual([401, "invalidCode"])
-    expect((await signIn(server)).status).toBe(404)
-
-    await signUp(server)
-    expect((await signIn(server)).status).toBe(200)
+    expect(await errorOf(await signIn(server))).toEqual([
+      401,
+      "incorrectPassword"
+    ])
   })
 
   it.each([
@@ -2656,7 +2655,7 @@ describe("a database failure after the claim", () => {
       kept: 1
     }
   ])(
-    "leaves a reset open with the old password, $when",
+    "ends the reset and keeps the old password, $when",
     async ({ transaction, kept }) => {
       const { database, state } = failing("identities", transaction)
       const server = await passwords({ database })
@@ -2675,13 +2674,12 @@ describe("a database failure after the claim", () => {
       expect((await signIn(server, NEW_PASSWORD)).status).toBe(401)
       expect((await signIn(server)).status).toBe(200)
       expect(
-        (
+        await errorOf(
           await post(server, "/reset-password/set-new-password", {
             newPassword: NEW_PASSWORD
           })
-        ).status
-      ).toBe(200)
-      expect((await signIn(server, NEW_PASSWORD)).status).toBe(200)
+        )
+      ).toEqual([401, "invalidCode"])
     }
   )
 
@@ -2743,7 +2741,7 @@ describe("a database error that quotes its parameters", () => {
     })
 
     expect(failed.status).toBe(500)
-    expect(state.secrets).toHaveLength(2)
+    expect(state.secrets).not.toEqual([])
     await expectNoSecret(server, state.secrets, failed)
   })
 

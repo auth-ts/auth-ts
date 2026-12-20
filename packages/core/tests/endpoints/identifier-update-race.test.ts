@@ -72,51 +72,15 @@ describe.each([
     })
   }
 
-  it("keeps the flow, so the same code completes it once the value is free", async () => {
-    const { server, user, call, code } = await settled()
+  it("answers taken, and the update can be cancelled", async () => {
+    const { server, call, code } = await settled()
     winsFirst(server)
 
     const lost = await call("verify", { code })
 
     expect(lost.status).toBe(409)
     expect(((await lost.json()) as { code: string }).code).toBe(spec.taken)
-    expect(server.db.rows("verifications")).toHaveLength(1)
-
-    await server.db.delete({
-      table: "users",
-      where: { [spec.kind]: { eq: spec.value } }
-    })
-    const retried = await call("verify", { code })
-
-    expect(retried.status).toBe(200)
-    expect(
-      server.db.users().find((row) => row.id === user.id)?.[spec.kind]
-    ).toBe(spec.value)
-    expect(server.db.rows("verifications")).toEqual([])
-  })
-
-  it("keeps the flow, so it can be cancelled", async () => {
-    const { server, call, code } = await settled()
-    winsFirst(server)
-    expect((await call("verify", { code })).status).toBe(409)
-
     expect((await call("cancel")).status).toBe(204)
     expect(server.db.rows("verifications")).toEqual([])
-  })
-
-  it("keeps the flow when the write fails for another reason", async () => {
-    const { server, user, call, code } = await settled()
-    const restore = beforeWrite(server.db, (write) => {
-      if (movesUser(write)) {
-        restore()
-        throw new Error("connection reset")
-      }
-    })
-
-    expect((await call("verify", { code })).status).toBe(500)
-    expect((await call("verify", { code })).status).toBe(200)
-    expect(
-      server.db.users().find((row) => row.id === user.id)?.[spec.kind]
-    ).toBe(spec.value)
   })
 })

@@ -105,29 +105,6 @@ describe.each([
     "writing the user": writesUser
   })
 
-  it.each(steps)("%s: a resent code completes it", async (_, step) => {
-    const { server, call, lastCode, stored } = await settled()
-    const before = stored()
-    failOnce(server.db, [step])
-
-    expect((await call("verify", { code: lastCode() })).status).toBe(500)
-    expect(stored()).toBe(before)
-    expect((await call("send-code")).status).toBe(204)
-    expect((await call("verify", { code: lastCode() })).status).toBe(200)
-    expect(stored()).toBe(spec.value)
-    expect(server.db.rows("verifications")).toEqual([])
-  })
-
-  it.each(steps)("%s: the same code completes it", async (_, step) => {
-    const { server, call, lastCode, stored } = await settled()
-    const code = lastCode()
-    failOnce(server.db, [step])
-
-    expect((await call("verify", { code })).status).toBe(500)
-    expect((await call("verify", { code })).status).toBe(200)
-    expect(stored()).toBe(spec.value)
-  })
-
   it.each(steps)("%s: it can be cancelled and restarted", async (_, step) => {
     const { server, token, call, lastCode, stored } = await settled()
     const before = stored()
@@ -140,30 +117,6 @@ describe.each([
     expect((await call(spec.set, { [spec.field]: spec.value })).status).toBe(
       204
     )
-    expect((await call("verify", { code: lastCode() })).status).toBe(200)
-    expect(stored()).toBe(spec.value)
-  })
-
-  it("can be cancelled when putting the flow back fails too", async () => {
-    const { server, token, call, lastCode, stored } = await settled()
-    const before = stored()
-    failOnce(server.db, [
-      writesUser,
-      {
-        method: "update",
-        matches: (query) =>
-          query.table === "verifications" &&
-          "identityVerified" in (query.values ?? {})
-      }
-    ])
-
-    expect((await call("verify", { code: lastCode() })).status).toBe(500)
-    expect((await call("verify", { code: lastCode() })).status).toBe(403)
-    expect((await call("cancel")).status).toBe(204)
-    expect(stored()).toBe(before)
-    expect(server.db.rows("verifications")).toEqual([])
-    await startVerifiedAction(server, token, `/user/${spec.route}/start`)
-    await call(spec.set, { [spec.field]: spec.value })
     expect((await call("verify", { code: lastCode() })).status).toBe(200)
     expect(stored()).toBe(spec.value)
   })

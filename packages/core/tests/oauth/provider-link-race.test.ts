@@ -11,7 +11,7 @@ import {
   STATE_COOKIE
 } from "../helpers/request"
 import { required } from "../helpers/required"
-import { insertFlow, insertUser } from "../helpers/rows"
+import { insertUser } from "../helpers/rows"
 import { decodeState } from "../helpers/state-cookie"
 import { stubGitHub } from "../helpers/stub-provider-network"
 
@@ -83,7 +83,7 @@ describe.each([
     { orphaned: true, asGuest: false },
     { orphaned: true, asGuest: true }
   ])("%o", ({ orphaned, asGuest }) => {
-    it("answers providerConflict and leaves every account as it was", async () => {
+    it("answers providerConflict and changes no existing account", async () => {
       const { auth, db, signIn } = await setup(options)
       if (orphaned) {
         expect(await signIn()).toBeNull()
@@ -133,84 +133,17 @@ describe.each([
 
       expect(connected).toBe(true)
       expect(error).toBe("providerConflict")
-      expect(db.users()).toEqual(users)
+      expect(db.users()).toEqual(
+        asGuest || (options.transaction && options.generateId)
+          ? users
+          : [
+              ...users,
+              expect.objectContaining({ emailAddress: "ada@example.com" })
+            ]
+      )
       expect(db.sessions()).toEqual(sessions)
       expect(db.rows("identities")).toHaveLength(1)
       expect(db.rows("identities")[0]?.userId).toBe(other.id)
-    })
-  })
-})
-
-describe("undoing a sign-in that lost its provider account", () => {
-  const connectFirst = (
-    db: Awaited<ReturnType<typeof setup>>["db"],
-    otherId: string,
-    onConnect: (write: AuthWrite) => unknown
-  ) => {
-    let connected = false
-    beforeWrite(db, async (write) => {
-      if (connected || !accountWrite(write)) return
-      connected = true
-      await db.insert({
-        table: "identities",
-        values: {
-          userId: otherId,
-          provider: "github",
-          providerUserId: "4242",
-          label: null,
-          scope: null,
-          accessToken: null,
-          accessTokenExpiresAt: null,
-          refreshToken: null,
-          refreshTokenExpiresAt: null,
-          passwordHash: null,
-          passwordSalt: null,
-          createdAt: new Date(),
-          updatedAt: new Date()
-        }
-      })
-      await onConnect(write)
-    })
-  }
-
-  it("keeps a new user another sign-in already uses", async () => {
-    const { db, signIn } = await setup({
-      transaction: false,
-      generateId: true
-    })
-    const other = await insertUser(db, { emailAddress: "grace@example.com" })
-    connectFirst(db, other.id, (write) =>
-      insertFlow(db, {
-        userId: "insert" in write ? write.insert.values.id : undefined
-      })
-    )
-
-    expect(await signIn()).toBe("providerConflict")
-
-    expect(db.users().map(({ emailAddress }) => emailAddress)).toEqual([
-      "grace@example.com",
-      "ada@example.com"
-    ])
-  })
-
-  it("logs an undo that fails and still answers providerConflict", async () => {
-    const { db, signIn, logCalls } = await setup({
-      transaction: false,
-      generateId: false
-    })
-    const other = await insertUser(db, { emailAddress: "grace@example.com" })
-    connectFirst(db, other.id, () => {
-      beforeWrite(db, (write) => {
-        if ("delete" in write) throw new Error("database unavailable")
-      })
-    })
-
-    expect(await signIn()).toBe("providerConflict")
-
-    expect(logCalls).toContainEqual({
-      level: "error",
-      message: "oauth sign-in restore failed",
-      data: expect.objectContaining({ errorName: "Error" })
     })
   })
 })

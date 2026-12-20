@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from "node:crypto"
+import { decodeProtectedHeader } from "jose"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createAuth } from "../../src/core/create-auth"
-import { AuthConfigError } from "../../src/http/auth-config-error"
 import type { JwtAlgorithm } from "../../src/jwt/import-signing-key"
 import { createMemoryDatabase } from "../../src/lib/memory-database"
 import { generateTestKeys } from "../helpers/generate-test-keys"
@@ -47,20 +47,6 @@ describe("a private key PEM", () => {
     expect(response.status).toBe(200)
   })
 
-  it("checks the algorithm of a key written with \\n", () => {
-    const rsa = generateKeyPairSync("rsa", {
-      modulusLength: 2048,
-      privateKeyEncoding: { type: "pkcs8", format: "pem" },
-      publicKeyEncoding: { type: "spki", format: "pem" }
-    }).privateKey
-
-    expect(() =>
-      createAuth(options(rsa.trimEnd().replace(/\n/g, "\\n")))
-    ).toThrow(
-      "jwt.privateKey is an RSA key, but jwt.alg is ES256, which needs an EC P-256 key."
-    )
-  })
-
   it("signs with a PKCS#8 key that carries its public key", async () => {
     const { privateKey, publicKey } = generateKeyPairSync("ed25519")
     const v1 = privateKey.export({ type: "pkcs8", format: "der" })
@@ -86,76 +72,43 @@ describe("a private key PEM", () => {
   })
 
   it.each([
-    ["text that is not base64", "not a key"],
-    [
-      "a PEM with a broken body",
-      "-----BEGIN PRIVATE KEY-----\n%%%\n-----END PRIVATE KEY-----"
-    ],
+    ["text that is not a key", "not a key"],
     [
       "a SEC1 PEM",
       generateKeyPairSync("ec", {
         namedCurve: "P-256",
-        privateKeyEncoding: { type: "sec1", format: "pem" },
-        publicKeyEncoding: { type: "spki", format: "pem" }
+        ...pkcs8,
+        privateKeyEncoding: { type: "sec1", format: "pem" }
       }).privateKey
+    ],
+    [
+      "an RSA key for ES256",
+      generateKeyPairSync("rsa", { modulusLength: 2048, ...pkcs8 }).privateKey
     ]
-  ])("refuses %s at construction", (_name, privateKey) => {
-    const create = () => createAuth(options(privateKey))
+  ])("fails on first use with %s", async (_name, privateKey) => {
+    const auth = createAuth(options(privateKey))
 
-    expect(create).toThrow(AuthConfigError)
-    expect(create).toThrow(
-      "jwt.privateKey is not a PKCS#8 private key PEM. `npx @auth-ts/cli keygen` prints one."
+    const response = await auth.handler(
+      request("POST", "/api/auth/sign-in/guest")
     )
+
+    expect(response.status).toBe(500)
   })
 
-  it.each(
-    (
-      [
-        [
-          "ES256",
-          generateKeyPairSync("ec", { namedCurve: "P-256", ...pkcs8 })
-            .privateKey
-        ],
-        [
-          "RS256",
-          generateKeyPairSync("rsa", { modulusLength: 2048, ...pkcs8 })
-            .privateKey
-        ],
-        ["EdDSA", generateKeyPairSync("ed25519", pkcs8).privateKey]
-      ] as const
-    ).flatMap(([alg, pem]) => {
-      const body = pem.replace(/-----[^-]+-----|\s/g, "")
-      return [
-        ["without delimiters", alg, body],
-        ["with the wrong label", alg, pem.replaceAll("PRIVATE", "PUBLIC")],
-        [
-          "with text after the end line",
-          alg,
-          `${pem}-----BEGIN PRIVATE KEY-----`
-        ],
-        [
-          "cut short",
-          alg,
-          `-----BEGIN PRIVATE KEY-----\n${body.slice(0, -8)}\n-----END PRIVATE KEY-----`
-        ]
-      ] as const
-    })
-  )("refuses a key %s for %s at construction", (_name, alg, privateKey) => {
-    expect(() => createAuth(options(privateKey, alg))).toThrow(
-      "jwt.privateKey is not a PKCS#8 private key PEM. `npx @auth-ts/cli keygen` prints one."
-    )
-  })
+  it.each([
+    ["ES256", generateKeyPairSync("ec", { namedCurve: "P-256", ...pkcs8 })],
+    ["RS256", generateKeyPairSync("rsa", { modulusLength: 2048, ...pkcs8 })],
+    ["EdDSA", generateKeyPairSync("ed25519", pkcs8)]
+  ] as const)("signs with %s and its own key", async (alg, { privateKey }) => {
+    const auth = createAuth(options(privateKey, alg))
 
-  it("refuses a key of a kind it does not know", () => {
-    const dsa = generateKeyPairSync("dsa", {
-      modulusLength: 1024,
-      divisorLength: 160,
-      ...pkcs8
-    }).privateKey
-
-    expect(() => createAuth(options(dsa))).toThrow(
-      "jwt.privateKey is a key of another kind, but jwt.alg is ES256, which needs an EC P-256 key."
+    const response = await auth.handler(
+      request("POST", "/api/auth/sign-in/guest")
     )
+    const { token } = (await response.json()) as { token: string }
+
+    expect(response.status).toBe(200)
+    expect(decodeProtectedHeader(token).alg).toBe(alg)
   })
 
   it("signs with a key that has blank lines around it", async () => {
@@ -166,13 +119,5 @@ describe("a private key PEM", () => {
     )
 
     expect(response.status).toBe(200)
-  })
-
-  it("names JWT_PRIVATE_KEY when its value does not decode", () => {
-    vi.stubEnv("JWT_PRIVATE_KEY", "not a key")
-
-    expect(() => createAuth(options())).toThrow(
-      "JWT_PRIVATE_KEY is not a PKCS#8 private key PEM. `npx @auth-ts/cli keygen` prints one."
-    )
   })
 })

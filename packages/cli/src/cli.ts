@@ -1,15 +1,10 @@
-import { rename, rm, stat, writeFile } from "node:fs/promises"
+import { mkdir, stat, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { createInterface } from "node:readline/promises"
 import { parseArgs } from "node:util"
 import type { JwtAlgorithm } from "@auth-ts/core"
 import { keygen } from "./keygen"
-import {
-  envFileTarget,
-  existingEnvNames,
-  stageKeySet,
-  writeEnvFile
-} from "./write"
+import { existingEnvNames, writeEnvFile } from "./write"
 
 const USAGE = `Usage: npx @auth-ts/cli <command>
 
@@ -176,37 +171,16 @@ async function runKeygen(args: string[]) {
         approved.push(name)
       else kept.push(name)
     }
-    // One writer, so key and set match.
-    const lock = `${await envFileTarget(options.envPath)}.lock`
-    await writeFile(lock, "", { flag: "wx" }).catch((error) => {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
-      throw new Error(
-        `Another keygen is writing ${options.envPath}. If none is running, delete ${lock}.`
-      )
-    })
-    try {
-      const staged = kept.includes("JWT_PRIVATE_KEY")
-        ? undefined
-        : await stageKeySet(options.directory, jwks)
-      try {
-        written = await writeEnvFile(
-          options.envPath,
-          Object.fromEntries(
-            Object.entries(values).filter(([name]) => !kept.includes(name))
-          ),
-          approved
-        )
-      } catch (error) {
-        if (staged) await rm(staged, { force: true })
-        throw error
-      }
-      if (staged && written.includes("JWT_PRIVATE_KEY")) {
-        await rename(staged, jwksPath)
-      } else if (staged) {
-        await rm(staged, { force: true })
-      }
-    } finally {
-      await rm(lock, { force: true })
+    written = await writeEnvFile(
+      options.envPath,
+      Object.fromEntries(
+        Object.entries(values).filter(([name]) => !kept.includes(name))
+      ),
+      approved
+    )
+    if (written.includes("JWT_PRIVATE_KEY")) {
+      await mkdir(options.directory, { recursive: true })
+      await writeFile(jwksPath, `${JSON.stringify(jwks, null, 2)}\n`)
     }
     if (options.yes && !process.stdin.isTTY && written.length === 0) {
       throw new Error(

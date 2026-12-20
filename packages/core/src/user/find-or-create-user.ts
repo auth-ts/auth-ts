@@ -3,7 +3,6 @@ import type { AuthInternals } from "../core/auth-internals"
 import { AuthApiError } from "../http/auth-api-error"
 import type { AdditionalFieldValues } from "../http/validate-additional-fields"
 import { insertRow } from "../lib/insert-row"
-import { unchangedSince } from "../lib/row-stamp"
 import { selectOne } from "../lib/select-one"
 
 /** Which identifier a sign-in proved, and its normalized value. */
@@ -110,23 +109,4 @@ export async function fillProfile(
     if (!current) throw new AuthApiError("conflict")
   }
   return current
-}
-
-/** Deletes a new user nothing uses yet. */
-export async function undoUser(internals: AuthInternals, user: AuthUser) {
-  const owned = { userId: { eq: user.id } }
-  // A racing sign-in may already use it
-  const gained = await Promise.all([
-    selectOne(internals, "identities", owned),
-    selectOne(internals, "sessions", owned),
-    selectOne(internals, "passkeys", owned),
-    selectOne(internals, "verifications", owned),
-    selectOne(internals, "users", { primaryUserId: { eq: user.id } })
-  ])
-  if (gained.some(Boolean)) return
-
-  await internals.db.delete({
-    table: "users",
-    where: { id: { eq: user.id }, updatedAt: unchangedSince(user.updatedAt) }
-  })
 }

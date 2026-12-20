@@ -95,7 +95,6 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
     let committed = false
     let failed = false
     let stale: { code: string; signInSessionToken: string } | undefined
-    let staleIdentity: Record<string, string> | undefined
     const { method, matches } = afterCommit[step]
     beforeWrite(server.db, async (write) => {
       const [kind, query] = Object.entries(write)[0] as [
@@ -117,20 +116,6 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
           stale = {
             ...((await signIn.json()) as { signInSessionToken: string }),
             code: lastCode()
-          }
-          const deletion = (await (
-            await call("/user/delete/start")
-          ).json()) as Record<string, string>
-          const check = {
-            identityVerificationSessionToken: required(
-              deletion.identityVerificationSessionToken,
-              "identity token"
-            )
-          }
-          await call("/user/verify/send-code", check)
-          staleIdentity = {
-            ...check,
-            code: required(server.sentCodes.at(-1), "identity code").code
           }
         }
         committed = true
@@ -160,9 +145,7 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
       verify,
       cancel: () =>
         call(`/user/${spec.route}/cancel`, { [spec.tokenField]: flowToken }),
-      stale: () => required(stale, "stale sign-in"),
-      staleIdentity: () =>
-        call("/user/verify", required(staleIdentity, "stale identity code"))
+      stale: () => required(stale, "stale sign-in")
     }
   }
 
@@ -205,9 +188,8 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
   describe.each(Object.keys(afterCommit) as (keyof typeof afterCommit)[])(
     "with transaction, when %s fails",
     (step) => {
-      it("applies nothing, keeps the update open, and the retry leaves nothing usable", async () => {
-        const { server, told, verify, stale, staleIdentity } =
-          await committedUpdate(step, true)
+      it("applies nothing and leaves the update unverified", async () => {
+        const { server, told, verify } = await committedUpdate(step, true)
 
         expect((await verify()).status).toBe(500)
         expect(server.db.users()[0]?.[spec.kind]).toBe(spec.previous)
@@ -216,27 +198,8 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
           server.db
             .rows("verifications")
             .find((flow) => flow.verifyingAction.endsWith("_update"))
-        ).toMatchObject({ identityVerified: true, [spec.kind]: spec.next })
-
-        const done = await verify()
-        expect(done.status).toBe(200)
-        expect(server.db.users()[0]?.[spec.kind]).toBe(spec.next)
-        expect(told()).toEqual([spec.previous])
-
-        const leftover = await server.auth.handler(
-          request("POST", "/api/auth/sign-in/code", {
-            body: stale(),
-            headers: native
-          })
-        )
-        expect(leftover.status).toBe(401)
-        if (spec.kind === "emailAddress") {
-          const identity = await staleIdentity()
-          expect(identity.status).toBe(409)
-          expect(((await identity.json()) as { code: string }).code).toBe(
-            "emailCodeNotIssued"
-          )
-        }
+        ).toMatchObject({ identityVerified: false, [spec.kind]: spec.next })
+        expect((await verify()).status).toBe(403)
       })
     }
   )

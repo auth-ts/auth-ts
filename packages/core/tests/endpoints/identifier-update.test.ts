@@ -234,7 +234,7 @@ describe("changing the email address", () => {
     expect(response.status).toBe(409)
     expect(await codeOf(response)).toBe("emailTaken")
     expect(server.db.users()[0]?.emailAddress).toBe(OLD)
-    expect(flows(server)).toMatchObject([{ identityVerified: true }])
+    expect(flows(server)).toMatchObject([{ identityVerified: false }])
   })
 
   it("limits guesses per new address, five then 429", async () => {

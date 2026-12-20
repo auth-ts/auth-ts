@@ -1,8 +1,5 @@
 import type { JWK } from "jose"
 import { calculateJwkThumbprint, exportJWK, importPKCS8 } from "jose"
-import { AuthConfigError } from "../http/auth-config-error"
-import { toHex } from "../lib/hash"
-import { base64ToBytes } from "../shared/base64url"
 
 /**
  * The signing algorithm. ES256 is the default.
@@ -20,60 +17,6 @@ export interface SigningKeyMaterial {
   kid: string
   /** The public JWK, already carrying `kid`, `alg`, and `use`. */
   publicJwk: JWK
-}
-
-const KEY_KINDS = [
-  ["06072a8648ce3d020106082a8648ce3d030107", "an EC P-256 key"],
-  ["06072a8648ce3d020106052b81040022", "an EC P-384 key"],
-  ["06072a8648ce3d020106052b81040023", "an EC P-521 key"],
-  ["06072a8648ce3d020106052b8104000a", "an EC secp256k1 key"],
-  ["06092a864886f70d010101", "an RSA key"],
-  ["06092a864886f70d01010a", "an RSA-PSS key"],
-  ["06032b6570", "an Ed25519 key"],
-  ["06032b6571", "an Ed448 key"],
-  ["06032b656e", "an X25519 key"],
-  ["06032b656f", "an X448 key"]
-] as const
-
-const FITTING_KEY: Record<JwtAlgorithm, string> = {
-  ES256: "an EC P-256 key",
-  RS256: "an RSA key",
-  EdDSA: "an Ed25519 key"
-}
-
-/** Throws when the key cannot sign with the algorithm. */
-export function requireKeyFitsAlgorithm(
-  privateKeyPem: string,
-  algorithm: JwtAlgorithm,
-  source: string
-) {
-  const body =
-    /^\s*-----BEGIN PRIVATE KEY-----([^-]*)-----END PRIVATE KEY-----\s*$/.exec(
-      privateKeyPem
-    )?.[1]
-  const der = body === undefined ? null : base64ToBytes(body.replace(/\s/g, ""))
-  // PKCS#8: length, version 0 or 1, algorithm
-  const [, length = "", algorithmId] =
-    /^30([0-7].|81..|82....|83......)02010[01]30(?:[0-7].|81..|82....)(06.+)/.exec(
-      der ? toHex(der) : ""
-    ) ?? []
-  const declared = Number.parseInt(
-    length.length > 2 ? length.slice(2) : length,
-    16
-  )
-  if (!der || !algorithmId || der.length !== 1 + length.length / 2 + declared) {
-    throw new AuthConfigError(
-      `${source} is not a PKCS#8 private key PEM. \`npx @auth-ts/cli keygen\` prints one.`
-    )
-  }
-  const kind =
-    KEY_KINDS.find(([prefix]) => algorithmId.startsWith(prefix))?.[1] ??
-    "a key of another kind"
-  if (kind !== FITTING_KEY[algorithm]) {
-    throw new AuthConfigError(
-      `${source} is ${kind}, but jwt.alg is ${algorithm}, which needs ${FITTING_KEY[algorithm]}.`
-    )
-  }
 }
 
 async function toPublicJwk(jwk: JWK, algorithm: JwtAlgorithm): Promise<JWK> {

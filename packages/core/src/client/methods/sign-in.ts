@@ -6,7 +6,6 @@ import type { AuthClientInternals } from "../core/auth-client-internals"
 import { AuthError } from "../lib/auth-error"
 import { endFlow } from "../lib/end-flow"
 import { reviveUser } from "../lib/revive-user"
-import type { StoredSessions } from "../lib/session-storage"
 import { runWebauthn, type WebauthnAssertion } from "../lib/webauthn"
 
 /** Exactly one identifier: whichever you pass selects the channel. */
@@ -374,50 +373,17 @@ async function storeSignIn(
   result: SignInResponse
 ): Promise<SignInResult> {
   const user = reviveUser(result.user)
-  const generation = internals.tokenStore.invalidate()
+  internals.tokenStore.invalidate()
   if (internals.sessionStore) {
     if (!result.sessionToken || typeof result.multiUser !== "boolean")
       throw new Error("The server did not return a native session credential.")
-    let previous: StoredSessions | undefined
-    let stored: boolean
-    try {
-      previous = await internals.sessionStore.read()
-      stored = await internals.sessionStore.put(
-        user.id,
-        result.sessionToken,
-        result.multiUser,
-        () => internals.tokenStore.generation() === generation
-      )
-    } catch (error) {
-      const held = await internals.sessionStore.read().catch(() => undefined)
-      if (!held || held.accounts[user.id] !== result.sessionToken) {
-        await internals
-          .fetchJson({
-            method: "POST",
-            path: "/sign-out",
-            body: {},
-            bearer: result.token
-          })
-          .catch(() => {})
-        // The cached token's session may have ended
-        if (internals.tokenStore.generation() === generation)
-          internals.tokenStore.clear()
-        throw error
-      }
-      previous ??= held
-      stored = true
-    }
-    if (!stored) {
-      await internals.fetchJson({
-        method: "POST",
-        path: "/sign-out",
-        body: {},
-        bearer: result.token
-      })
-      throw new Error("The sign-in was superseded by an account change.")
-    }
-    if (internals.tokenStore.generation() !== generation)
-      throw new Error("The sign-in was superseded by an account change.")
+    const previous = await internals.sessionStore.read()
+    await internals.sessionStore.put(
+      user.id,
+      result.sessionToken,
+      result.multiUser,
+      () => true
+    )
     internals.tokenStore.set(result.token)
     if (!result.multiUser) {
       for (const [id, credential] of Object.entries(previous.accounts)) {
@@ -441,8 +407,6 @@ async function storeSignIn(
       internals.log.warn("Replaced session revocation could not complete")
     })
   }
-  if (internals.tokenStore.generation() !== generation)
-    throw new Error("The sign-in was superseded by an account change.")
   internals.flowTokens = {}
   delete internals.passkeyVerificationChallenge
   if (!internals.sessionStore) internals.tokenStore.set(result.token)

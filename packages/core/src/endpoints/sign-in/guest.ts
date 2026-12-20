@@ -3,14 +3,12 @@ import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
 import { validateAdditionalFields } from "../../http/validate-additional-fields"
 import { insertRow } from "../../lib/insert-row"
-import { errorName } from "../../lib/logger"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import { issueSession } from "../../session/issue-session"
 import { presentedSessions } from "../../session/presented-sessions"
 import { resolveCallerSession } from "../../session/resolve-session"
 import { readRefreshCookies } from "../../session/session-cookies"
 import { isBearerTransport } from "../../shared/session-transport"
-import { undoUser } from "../../user/find-or-create-user"
 
 /** Body accepted by `POST /sign-in/guest`. */
 export interface SignInAsGuestInput {
@@ -84,13 +82,6 @@ export const signInAsGuest = defineEndpoint({
       user,
       headers,
       amr: ["anonymous"]
-    }).catch(async (error: unknown) => {
-      await undoUser(internals, user).catch((undo: unknown) => {
-        internals.log.error("guest sign-in restore failed", {
-          errorName: errorName(undo)
-        })
-      })
-      throw error
     })
     internals.log.info("guestSigninCompleted", {
       userId: user.id,

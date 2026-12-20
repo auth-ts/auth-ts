@@ -1,13 +1,12 @@
 import type { AuthUser } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
-import { AuthApiError, isAuthApiError } from "../http/auth-api-error"
+import { AuthApiError } from "../http/auth-api-error"
 import { insertedRow, stampRow } from "../lib/insert-row"
-import { errorName } from "../lib/logger"
 import { selectOne } from "../lib/select-one"
 import { writeAll } from "../lib/write-all"
 import { convertGuest } from "../session/convert-guest"
 import type { UserLink } from "../user/find-or-create-user"
-import { findOrCreateUser, undoUser } from "../user/find-or-create-user"
+import { findOrCreateUser } from "../user/find-or-create-user"
 import { encryptTokens, identityInsert, linkIdentity } from "./link-identity"
 import type { ProviderIdentity } from "./providers/oauth-provider"
 
@@ -103,18 +102,7 @@ export async function resolveOAuthUser(
         "users",
         await internals.db.insert({ table: "users", values: row })
       )
-      try {
-        await link.claim(user.id)
-      } catch (error) {
-        if (isAuthApiError(error) && error.code === "providerConflict") {
-          await undoUser(internals, user).catch((undo: unknown) => {
-            internals.log.error("oauth sign-in restore failed", {
-              errorName: errorName(undo)
-            })
-          })
-        }
-        throw error
-      }
+      await link.claim(user.id)
       return user
     }
   }

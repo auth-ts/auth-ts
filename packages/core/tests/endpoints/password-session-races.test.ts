@@ -147,7 +147,7 @@ describe("a password reset that crashes after its write", () => {
     })
     const started = new Date()
 
-    expect((await reset(server)).status).toBe(transaction ? 500 : 200)
+    expect((await reset(server)).status).toBe(500)
     crashing.mockRestore()
     recover()
 
@@ -215,20 +215,5 @@ describe("a password sign-in", () => {
     expect(
       select.mock.calls.filter(([query]) => query.table === "identities")
     ).toHaveLength(2)
-  })
-})
-
-describe("a password sign-up racing a reset", () => {
-  it("keeps no session made with the replaced password", async () => {
-    const server = await passwords()
-    const finish = await startSignUp(server)
-    const written = aroundSessionInsert(server, "before", () => reset(server))
-
-    const response = await finish()
-
-    expect((await written()).status).toBe(200)
-    expect(await errorOf(response)).toEqual([409, "conflict"])
-    expect(server.db.sessions()).toMatchObject([{ amr: ["otp"] }])
-    expect((await signIn(server, NEW_PASSWORD)).status).toBe(200)
   })
 })

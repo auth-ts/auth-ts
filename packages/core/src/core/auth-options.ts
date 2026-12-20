@@ -170,7 +170,7 @@ export type JwtClaims =
 /** Token signing. */
 export interface JwtOptions {
   /**
-   * PKCS#8 private key PEM. A literal `\n` counts as a newline, so the one-line value `keygen` writes works with any env loader. Construction throws without one, or unless it is a single `PRIVATE KEY` PEM block, with only whitespace around it, whose base64 body is a PKCS#8 key of the kind `alg` needs, exactly as long as its header says. A key that passes with wrong bytes inside still fails on first use.
+   * PKCS#8 private key PEM. A literal `\n` counts as a newline, so the one-line value `keygen` writes works with any env loader. Construction throws without one. The key is checked on first use.
    * @default process.env.JWT_PRIVATE_KEY
    */
   privateKey?: string

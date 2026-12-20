@@ -54,11 +54,11 @@ describe("keygen", () => {
     ).toMatchObject({ alg: "RS256" })
   })
 
-  it("refuses to start with a key of the default algorithm", async () => {
-    await expect(
-      openBrowser({ JWT_PRIVATE_KEY: generateKey("auth-ts keygen") })
-    ).rejects.toThrow(
-      "JWT_PRIVATE_KEY is an EC P-256 key, but jwt.alg is RS256, which needs an RSA key."
-    )
+  it("fails on first use with a key of the default algorithm", async () => {
+    const browser = await openBrowser({
+      JWT_PRIVATE_KEY: generateKey("auth-ts keygen")
+    })
+
+    expect((await signInAsGuest(browser)).status).toBe(500)
   })
 })

@@ -1,11 +1,9 @@
-import type { AuthUser } from "../../core/auth-database"
 import { AuthApiError } from "../../http/auth-api-error"
 import { checkRateLimit } from "../../http/check-rate-limit"
 import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
 import { validateAdditionalFields } from "../../http/validate-additional-fields"
 import { insertedRow, stampRow } from "../../lib/insert-row"
-import { errorName } from "../../lib/logger"
 import { selectOne } from "../../lib/select-one"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import {
@@ -22,7 +20,7 @@ import { issueSession } from "../../session/issue-session"
 import { notifySignedIn } from "../../session/notify-signed-in"
 import { resolveCallerSession } from "../../session/resolve-session"
 import type { UserLink } from "../../user/find-or-create-user"
-import { findOrCreateUser, undoUser } from "../../user/find-or-create-user"
+import { findOrCreateUser } from "../../user/find-or-create-user"
 import {
   FLOW_TOKEN_SCHEMA,
   readFlowToken,
@@ -197,7 +195,7 @@ export const setSignupPasswordDocs: EndpointDocs<SetSignupPasswordInput> = {
     },
     409: {
       description:
-        "`emailTaken`: an account was created for the address after this sign-up started; `conflict`: another request finished or cancelled this sign-up, took the address, or reset the new account's password, at the same moment.",
+        "`emailTaken`: an account was created for the address after this sign-up started; `conflict`: another request finished or cancelled this sign-up, or took the address, at the same moment.",
       schema: "AuthError"
     },
     429: "RateLimited"
@@ -257,84 +255,34 @@ export const setSignupPassword = defineEndpoint({
       additionalFields
     }
     const guest = active?.user.type === "guest" ? active.user : undefined
-    const restore = async (
-      userId: string,
-      error: unknown,
-      undo?: () => Promise<unknown>
-    ) => {
-      const stored = await selectUserPassword(internals, userId).catch(
-        (reread: unknown) => {
-          internals.log.error("password sign-up restore failed", {
-            errorName: errorName(reread)
-          })
-          throw error
-        }
-      )
-      // Committed, though its reply was lost
-      if (stored?.passwordHash === password.passwordHash) return stored
-      if (stored) throw new AuthApiError("conflict")
-      await undo?.().catch((undone: unknown) => {
-        internals.log.error("password sign-up restore failed", {
-          errorName: errorName(undone)
-        })
-      })
-      throw error
-    }
     const link: UserLink = {
-      claim: async (userId) => {
-        if (
-          userId !== guest?.id ||
-          !(await selectOne(internals, "users", {
-            id: { eq: userId },
-            type: { eq: "guest" }
-          }))
-        ) {
-          throw new AuthApiError("conflict")
-        }
-        return insertUserPassword(internals, userId, password).catch(
-          (error: unknown) => restore(userId, error)
-        )
-      },
+      claim: (userId) =>
+        insertUserPassword(internals, userId, password).catch(
+          async (error: unknown) => {
+            if (await selectUserPassword(internals, userId)) {
+              throw new AuthApiError("conflict")
+            }
+            throw error
+          }
+        ),
       create: async (values) => {
         const row = await stampRow(internals, "users", values)
-        const { id } = row
-        if (internals.db.transaction && id !== undefined) {
-          try {
-            const [user] = await setUserPassword(
-              internals,
-              id,
-              password,
-              undefined,
-              (write) => [{ insert: { table: "users", values: row } }, write]
-            )
-            return user
-          } catch (error) {
-            await restore(id, error)
-            const user = await selectOne(internals, "users", { id: { eq: id } })
-            if (!user) throw error
-            return user
-          }
+        if (internals.db.transaction && row.id !== undefined) {
+          const [user] = await setUserPassword(
+            internals,
+            row.id,
+            password,
+            undefined,
+            (write) => [{ insert: { table: "users", values: row } }, write]
+          )
+          return user
         }
 
-        let user: AuthUser
-        try {
-          user = insertedRow(
-            "users",
-            await internals.db.insert({ table: "users", values: row })
-          )
-        } catch (error) {
-          // Only a generated id proves ownership
-          const found =
-            id === undefined
-              ? null
-              : await selectOne(internals, "users", { id: { eq: id } })
-          if (!found) throw error
-          user = found
-        }
-        await insertUserPassword(internals, user.id, password).catch(
-          (error: unknown) =>
-            restore(user.id, error, () => undoUser(internals, user))
+        const user = insertedRow(
+          "users",
+          await internals.db.insert({ table: "users", values: row })
         )
+        await insertUserPassword(internals, user.id, password)
         return user
       }
     }
@@ -347,13 +295,7 @@ export const setSignupPassword = defineEndpoint({
       user: signedUp.user,
       headers,
       amr: ["otp"],
-      caller: active,
-      confirm: async () => {
-        const current = await selectUserPassword(internals, signedUp.user.id)
-        if (current?.passwordHash !== password.passwordHash) {
-          throw new AuthApiError("conflict")
-        }
-      }
+      caller: active
     })
     internals.log.info("signupCompleted", {
       signupSessionId: flow.id,

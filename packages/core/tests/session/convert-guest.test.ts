@@ -159,27 +159,25 @@ describe("convertGuest", () => {
     })
   })
 
-  it("returns the account that claims the identifier first, merging nothing yet", async () => {
+  it("throws when another account claims the identifier first, leaving the guest", async () => {
     const { internals, db } = await createTestInternals()
     const guest = await insertUser(db, { type: "guest" })
     const update = db.update.bind(db)
-    let ownerId: string | undefined
     vi.spyOn(db, "update").mockImplementation(async (input) => {
       if (
         input.table === "users" &&
         "type" in input.values &&
         input.values.type === "user"
       ) {
-        const owner = await insertUser(db, { emailAddress: ada.value })
-        ownerId = owner.id
+        await insertUser(db, { emailAddress: ada.value })
       }
       return (await update(input)) as never
     })
 
-    const result = await convertGuest(internals, guest, { identifier: ada })
+    await expect(
+      convertGuest(internals, guest, { identifier: ada })
+    ).rejects.toThrow("duplicate key")
 
-    expect(result.created).toBe(false)
-    expect(result.user.id).toBe(ownerId)
     expect(
       await selectRow(db, "users", { id: { eq: guest.id } })
     ).toMatchObject({
