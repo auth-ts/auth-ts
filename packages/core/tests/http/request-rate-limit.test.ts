@@ -82,7 +82,7 @@ describe.each(["memory", "database"] as const)(
         await auth.handler(
           request("POST", "/api/auth/sign-in/send-code", {
             ...options,
-            body: { emailAddress: "ada@example.com" }
+            body: { email: "ada@example.com" }
           })
         ),
         await auth.handlers.getOpenAPIDocument(
@@ -223,7 +223,7 @@ describe.each(["memory", "database"] as const)(
       await server.auth.handler(
         request("POST", "/api/auth/sign-in/send-code", {
           ...malformed,
-          body: { emailAddress: "ada@example.com" }
+          body: { email: "ada@example.com" }
         })
       )
       const response = await server.auth.handler(
@@ -266,7 +266,7 @@ describe.each(["memory", "database"] as const)(
       for (let count = 0; count < 3; count++) {
         await expect(
           auth.sendSignInCode({
-            emailAddress: `ada${count}@example.com`,
+            email: `ada${count}@example.com`,
             headers
           })
         ).resolves.toBeDefined()

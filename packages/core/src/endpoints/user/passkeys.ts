@@ -149,15 +149,15 @@ function notifyPasskeyChanged(
   headers: Headers
 ) {
   const send = internals.config.email?.[`sendPasskey${change}Notification`]
-  const { emailAddress } = user
-  if (!send || !emailAddress) return
+  const { email } = user
+  if (!send || !email) return
 
   return defer(
     internals,
     `passkey ${change.toLowerCase()} notification`,
     Promise.resolve().then(async () => {
       await send({
-        emailAddress,
+        email,
         user,
         passkeyName,
         locale: resolveLocale(
@@ -167,7 +167,7 @@ function notifyPasskeyChanged(
         headers
       })
       internals.log.info("requestEmail", {
-        emailAddress,
+        email,
         emailType: `passkey${change}Notification`
       })
     })

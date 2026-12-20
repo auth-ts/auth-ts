@@ -48,7 +48,7 @@ it.each([
       method === "code"
         ? client.signInWithCode({ code: "000000" })
         : client.signInWithPassword({
-            emailAddress: "ada@example.com",
+            email: "ada@example.com",
             password: "wrong"
           })
     ).rejects.toMatchObject(refusal)
@@ -73,7 +73,7 @@ it("a double-submitted sign-in resolves both calls", async () => {
     return Response.json({ token, user })
   })
   const client = createAuthClient({ password: true })
-  const input = { emailAddress: "ada@example.com", password: "right" }
+  const input = { email: "ada@example.com", password: "right" }
   const submits = [
     client.signInWithPassword(input),
     client.signInWithPassword(input)

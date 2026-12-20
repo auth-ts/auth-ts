@@ -2,25 +2,25 @@ import { describe, expect, it } from "vitest"
 import { AuthApiError } from "../../src/http/auth-api-error"
 import {
   normalizePhone,
-  verifyAccountIdentifierEmailAddressPattern
+  verifyAccountIdentifierEmailPattern
 } from "../../src/lib/normalize-identifiers"
 
-describe("verifyAccountIdentifierEmailAddressPattern", () => {
-  const verify = verifyAccountIdentifierEmailAddressPattern
+describe("verifyAccountIdentifierEmailPattern", () => {
+  const verify = verifyAccountIdentifierEmailPattern
 
   it("accepts the book's shape and nothing looser", () => {
-    for (const emailAddress of [
+    for (const email of [
       "ada@example.com",
       "ada.lovelace+notes_1-2@sub-domain.example.co",
       "a@b.c",
       `${"a".repeat(100 - "@example.com".length)}@example.com`
     ]) {
-      expect(verify(emailAddress), emailAddress).toBe(true)
+      expect(verify(email), email).toBe(true)
     }
   })
 
   it("refuses rather than repairs", () => {
-    for (const emailAddress of [
+    for (const email of [
       "Ada@example.com",
       "ada@Example.com",
       " ada@example.com",
@@ -39,7 +39,7 @@ describe("verifyAccountIdentifierEmailAddressPattern", () => {
       "adä@example.com",
       `${"a".repeat(101 - "@example.com".length)}@example.com`
     ]) {
-      expect(verify(emailAddress), emailAddress).toBe(false)
+      expect(verify(email), email).toBe(false)
     }
   })
 })

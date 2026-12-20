@@ -66,8 +66,8 @@ async function connect(native: boolean, options: Partial<AuthOptions> = {}) {
   return {
     server,
     client,
-    signIn: async (auth: AuthClient, emailAddress: string) => {
-      await auth.sendSignInCode({ emailAddress })
+    signIn: async (auth: AuthClient, email: string) => {
+      await auth.sendSignInCode({ email })
       return auth.signInWithCode({
         code: required(server.sentCodes.at(-1), "code").code
       })

@@ -18,7 +18,7 @@ const seedRow: Record<string, string> = {
   rateLimits: `insert into "rateLimits" ("key", "tokenCount", "lastRefilledAt")
                values ('k', 4, now())`,
   verifications: `insert into "verifications"
-                    ("verifyingAction", "emailAddress", "codeHash", "codeSalt")
+                    ("verifyingAction", "email", "codeHash", "codeSalt")
                   values ('signup', 'a@example.test', 'x', 'y')`
 }
 
@@ -145,11 +145,11 @@ describe("privileges.sql", () => {
 
   it("keeps password hashes from the Data API role", async () => {
     await client.exec(`
-      insert into "users" ("emailAddress") values ('password@example.test');
+      insert into "users" ("email") values ('password@example.test');
       insert into "identities"
         ("userId", "provider", "providerUserId", "passwordHash", "passwordSalt")
       select "id", 'password', "id", '12$secret-hash', 'secret-salt'
-        from "users" where "emailAddress" = 'password@example.test'`)
+        from "users" where "email" = 'password@example.test'`)
     const stored = () =>
       client.query(
         `select "passwordHash", "passwordSalt" from "identities"
@@ -324,7 +324,7 @@ describe("privileges.sql", () => {
         client.exec(`update "users" set "type" = 'admin'`)
       ).rejects.toThrow()
       await expect(
-        client.exec(`update "users" set "emailAddress" = 'someone@example.com'`)
+        client.exec(`update "users" set "email" = 'someone@example.com'`)
       ).rejects.toThrow()
     } finally {
       await client.exec("reset role")

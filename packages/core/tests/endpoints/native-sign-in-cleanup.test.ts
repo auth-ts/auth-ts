@@ -53,12 +53,8 @@ async function setUp() {
   return { server, client, ada, grace, signingIn, release }
 }
 
-async function signIn(
-  server: TestServer,
-  client: AuthClient,
-  emailAddress: string
-) {
-  await client.sendSignInCode({ emailAddress })
+async function signIn(server: TestServer, client: AuthClient, email: string) {
+  await client.sendSignInCode({ email })
   return client.signInWithCode({
     code: required(server.sentCodes.at(-1), "code").code
   })
@@ -88,6 +84,6 @@ describe("a native sign-in awaiting its cleanup", () => {
       await client.verifyIdentity({
         code: required(server.sentCodes.at(-1), "code").code
       })
-    ).toEqual({ verifyingAction: "email_address_update" })
+    ).toEqual({ verifyingAction: "email_update" })
   })
 })

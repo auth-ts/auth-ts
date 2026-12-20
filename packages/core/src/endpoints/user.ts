@@ -73,7 +73,7 @@ export const updateUser = defineEndpoint({
       }
     }
     for (const rejected of [
-      "emailAddress",
+      "email",
       "phoneNumber",
       "type",
       "id",

@@ -21,7 +21,7 @@ it("signs in when another sign-in rehashed the password meanwhile, without a sec
     password: { verifyPasswordStrength: () => true },
     rateLimit: { passwords: { capacity: 1, refill: "1h" } }
   })
-  await post(server, "/sign-in/send-code", { emailAddress: EMAIL })
+  await post(server, "/sign-in/send-code", { email: EMAIL })
   await post(server, "/sign-in/code", {
     code: required(server.sentCodes.at(-1), "sent code").code
   })
@@ -41,7 +41,7 @@ it("signs in when another sign-in rehashed the password meanwhile, without a sec
   })
 
   const response = await post(server, "/sign-in/password", {
-    emailAddress: EMAIL,
+    email: EMAIL,
     password: PASSWORD
   })
 

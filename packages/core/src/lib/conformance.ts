@@ -43,7 +43,7 @@ async function refuses(attempt: () => Promise<unknown>, message: string) {
 const future = () => new Date(Date.now() + 60_000)
 const past = () => new Date(Date.now() - 60_000)
 
-const flow = (emailAddress: string | null, createdAt = new Date()) => ({
+const flow = (email: string | null, createdAt = new Date()) => ({
   secretHash: unique(),
   userId: null,
   sessionId: null,
@@ -52,7 +52,7 @@ const flow = (emailAddress: string | null, createdAt = new Date()) => ({
   identityVerified: false,
   verifyingAction: "signup" as const,
   verifyingActionId: null,
-  emailAddress,
+  email,
   phoneNumber: null,
   challenge: null,
   passkeyVerificationChallenge: null,
@@ -73,7 +73,7 @@ const bucket = (key: string) => ({
 })
 
 const person = (fields: Record<string, unknown> = {}) => ({
-  emailAddress: null,
+  email: null,
   phoneNumber: null,
   name: null,
   image: null,
@@ -97,7 +97,7 @@ async function withUser(
   const user = await create(
     db,
     "users",
-    person({ emailAddress: `${unique()}@example.test`, ...fields })
+    person({ email: `${unique()}@example.test`, ...fields })
   )
   try {
     await run(user)
@@ -160,21 +160,21 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
   {
     name: "insert returns the row as stored, with an id",
     async run(db) {
-      const emailAddress = `${unique()}@example.test`
-      const row = await create(db, "users", person({ emailAddress }))
+      const email = `${unique()}@example.test`
+      const row = await create(db, "users", person({ email }))
       try {
         expect(
           typeof row.id === "string" && row.id.length > 0,
           "the returned row has no id. Core reads the id back rather than assuming one, so an insert that drops it breaks every sign-in."
         )
         expect(
-          row.emailAddress === emailAddress,
+          row.email === email,
           "the returned row does not carry the value it was given"
         )
       } finally {
         await db.delete({
           table: "users",
-          where: { emailAddress: { eq: emailAddress } }
+          where: { email: { eq: email } }
         })
       }
     }
@@ -182,14 +182,14 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
   {
     name: "select matches on every column given, and only on equality",
     async run(db) {
-      const emailAddress = `${unique()}@example.test`
+      const email = `${unique()}@example.test`
       await withUser(
         db,
         async () => {
           const matching = (name: string) =>
             db.select({
               table: "users",
-              where: { emailAddress: { eq: emailAddress }, name: { eq: name } },
+              where: { email: { eq: email }, name: { eq: name } },
               limit: 10,
               orderBy: { id: "asc" }
             })
@@ -203,7 +203,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
             "every column in a where has to match. This one matched a row on some of them, which would let one person's code verify against another's identifier."
           )
         },
-        { emailAddress, name: "Ada" }
+        { email, name: "Ada" }
       )
     }
   },
@@ -221,7 +221,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
         const page = (direction: "asc" | "desc", limit: number) =>
           db.select({
             table: "verifications",
-            where: { emailAddress: { eq: identifier } },
+            where: { email: { eq: identifier } },
             limit,
             orderBy: { createdAt: direction }
           })
@@ -249,7 +249,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
       } finally {
         await db.delete({
           table: "verifications",
-          where: { emailAddress: { eq: identifier } }
+          where: { email: { eq: identifier } }
         })
       }
     }
@@ -352,7 +352,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
                 "a losing guest claim MUST NOT overwrite the stored winner"
               )
             },
-            { type: "guest", emailAddress: null }
+            { type: "guest", email: null }
           )
         )
       )
@@ -367,7 +367,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
       })
       try {
         for (const column of [
-          "emailAddress",
+          "email",
           "phoneNumber",
           "passkeyWebauthnCredentialId"
         ] as const) {
@@ -459,35 +459,35 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
 
         expect(
           (await count({
-            emailAddress: { eq: identifier },
+            email: { eq: identifier },
             createdAt: { gt: second }
           })) === 1,
           "gt must exclude its own bound and everything below it"
         )
         expect(
           (await count({
-            emailAddress: { eq: identifier },
+            email: { eq: identifier },
             createdAt: { lt: second }
           })) === 1,
           "lt must exclude its own bound and everything above it"
         )
         expect(
           (await count({
-            emailAddress: { eq: identifier },
+            email: { eq: identifier },
             createdAt: { gt: first, lt: third }
           })) === 1,
           "lt and gt together must bound both ends"
         )
         expect(
           (await count({
-            emailAddress: { eq: identifier },
+            email: { eq: identifier },
             createdAt: { gt: third }
           })) === 0,
           "a range past every row must match nothing"
         )
         expect(
           (await count({
-            emailAddress: { eq: identifier },
+            email: { eq: identifier },
             createdAt: { eq: second }
           })) === 1,
           "eq on createdAt must still compare for equality, not order"
@@ -495,7 +495,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
       } finally {
         await db.delete({
           table: "verifications",
-          where: { emailAddress: { eq: identifier } }
+          where: { email: { eq: identifier } }
         })
       }
     }
@@ -503,7 +503,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
   {
     name: "update applies the values it is given, and touches nothing else",
     async run(db) {
-      const emailAddress = `${unique()}@example.test`
+      const email = `${unique()}@example.test`
       await withUser(
         db,
         async (row) => {
@@ -514,7 +514,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
           })
           const [updated] = await db.select({
             table: "users",
-            where: { emailAddress: { eq: emailAddress } },
+            where: { email: { eq: email } },
             limit: 10,
             orderBy: { id: "asc" }
           })
@@ -525,33 +525,33 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
             "update did not apply its values"
           )
           expect(
-            updated?.emailAddress === emailAddress,
+            updated?.email === email,
             "update changed a column it was not given. Core sends only what changed, and expects the rest to survive."
           )
         },
-        { emailAddress, name: "Ada" }
+        { email, name: "Ada" }
       )
     }
   },
   {
     name: "delete returns what it removed, and nothing when it matched nothing",
     async run(db) {
-      const emailAddress = `${unique()}@example.test`
-      await create(db, "users", person({ emailAddress }))
+      const email = `${unique()}@example.test`
+      await create(db, "users", person({ email }))
 
       const removed = await db.delete({
         table: "users",
-        where: { emailAddress: { eq: emailAddress } }
+        where: { email: { eq: email } }
       })
       expect(
-        removed.length === 1 && removed[0]?.emailAddress === emailAddress,
+        removed.length === 1 && removed[0]?.email === email,
         "delete must return the rows it removed. A single-use code is spent by this, and a revoke answers 404 from it — an empty return makes both fail open."
       )
       expect(
         (
           await db.delete({
             table: "users",
-            where: { emailAddress: { eq: emailAddress } }
+            where: { email: { eq: email } }
           })
         ).length === 0,
         "delete matched nothing but did not return an empty result"
@@ -685,14 +685,14 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
     name: "users.id is unique",
     async run(db) {
       const id = crypto.randomUUID()
-      const emailAddress = `${unique()}@example.test`
-      await create(db, "users", person({ id, emailAddress }))
+      const email = `${unique()}@example.test`
+      await create(db, "users", person({ id, email }))
       try {
         await refuses(
           () =>
             db.insert({
               table: "users",
-              values: person({ id, emailAddress: `${unique()}@example.test` })
+              values: person({ id, email: `${unique()}@example.test` })
             }),
           "a second user was inserted with an id already in use. id must be the primary key: with generateId, a repeated id would otherwise replace an account instead of failing."
         )
@@ -703,7 +703,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
           orderBy: { id: "asc" }
         })
         expect(
-          stored?.emailAddress === emailAddress,
+          stored?.email === email,
           "an insert with an id already in use changed the stored row. It must throw and leave that row as it was."
         )
       } finally {
@@ -712,18 +712,17 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
     }
   },
   {
-    name: "users.emailAddress is unique",
+    name: "users.email is unique",
     async run(db) {
-      const emailAddress = `${unique()}@example.test`
+      const email = `${unique()}@example.test`
       await withUser(
         db,
         () =>
           refuses(
-            () =>
-              db.insert({ table: "users", values: person({ emailAddress }) }),
+            () => db.insert({ table: "users", values: person({ email }) }),
             "a second user was inserted with the same email address. Core reads before it inserts, so this constraint is what decides the race between two first sign-ins — without it they become two accounts for one person."
           ),
-        { emailAddress }
+        { email }
       )
     }
   },
@@ -963,7 +962,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
         const removed = await db.delete({
           table: "verifications",
           where: {
-            emailAddress: { eq: identifier },
+            email: { eq: identifier },
             createdAt: { lt: new Date() }
           }
         })
@@ -977,7 +976,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
 
         const left = await db.select({
           table: "verifications",
-          where: { emailAddress: { eq: identifier } },
+          where: { email: { eq: identifier } },
           limit: 10,
           orderBy: { id: "asc" }
         })
@@ -990,7 +989,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
       } finally {
         await db.delete({
           table: "verifications",
-          where: { emailAddress: { eq: identifier } }
+          where: { email: { eq: identifier } }
         })
       }
     }
@@ -1002,7 +1001,7 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
       if (!transaction) return
       const id = crypto.randomUUID()
       const added = {
-        ...person({ emailAddress: `${unique()}@example.test` }),
+        ...person({ email: `${unique()}@example.test` }),
         id
       }
       const find = async (userId: string) => {
@@ -1031,11 +1030,11 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
                 {
                   insert: {
                     table: "users",
-                    values: person({ emailAddress: user.emailAddress })
+                    values: person({ email: user.email })
                   }
                 }
               ]),
-            "a transaction whose last write repeats a users.emailAddress resolved. It must throw, as insert does."
+            "a transaction whose last write repeats a users.email resolved. It must throw, as insert does."
           )
           expect(
             (await find(user.id))?.name === null && !(await find(id)),

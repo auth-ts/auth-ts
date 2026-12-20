@@ -61,7 +61,7 @@ CREATE TABLE `todos` (
 --> statement-breakpoint
 CREATE TABLE `users` (
 	`id` text PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-	`emailAddress` text UNIQUE,
+	`email` text UNIQUE,
 	`phoneNumber` text UNIQUE,
 	`name` text,
 	`image` text,
@@ -83,7 +83,7 @@ CREATE TABLE `verifications` (
 	`identityVerified` integer DEFAULT false NOT NULL,
 	`verifyingAction` text NOT NULL,
 	`verifyingActionId` text,
-	`emailAddress` text,
+	`email` text,
 	`phoneNumber` text,
 	`challenge` text,
 	`passkeyVerificationChallenge` text,

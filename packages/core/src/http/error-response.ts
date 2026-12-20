@@ -27,7 +27,7 @@ export const ERROR_STATUS = {
   /** A request field was unknown, reserved, or the wrong primitive type. */
   invalidField: 400,
   /** Not lowercase, not one `@` and a dotted domain, or over 100 characters. */
-  invalidEmailAddress: 400,
+  invalidEmail: 400,
   /** No such route, provider, session, or account. */
   notFound: 404,
   /** The HTTP method is not allowed for this path. */
@@ -59,9 +59,9 @@ export const ERROR_STATUS = {
   /** The flow was started from another session. */
   sessionMismatch: 403,
   /** The email update already has an address. */
-  newEmailAddressAlreadySet: 409,
+  newEmailAlreadySet: 409,
   /** The email update has no address yet. */
-  newEmailAddressNotSet: 409,
+  newEmailNotSet: 409,
   /** The phone update already has a number. */
   newPhoneNumberAlreadySet: 409,
   /** The phone update has no number yet. */
@@ -97,9 +97,9 @@ export const ERROR_STATUS = {
   /** No account has that email address. */
   userNotFound: 404,
   /** The sign-up's address is not verified yet. */
-  emailAddressNotVerified: 403,
+  emailNotVerified: 403,
   /** The sign-up's address is already verified. */
-  emailAddressAlreadyVerified: 409,
+  emailAlreadyVerified: 409,
   /** The reset's code is already verified. */
   userIdentityAlreadyVerified: 409,
   /** An unexpected server error. */

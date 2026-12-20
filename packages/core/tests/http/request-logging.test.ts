@@ -35,7 +35,7 @@ async function fullRun(server: TestServer) {
   const first = await signInWithCode(server, OLD)
   await server.auth.handler(
     request("POST", "/api/auth/sign-in/send-code", {
-      body: { emailAddress: OLD }
+      body: { email: OLD }
     })
   )
   const wrong = lastCode(server) === "AAAAAAAA" ? "BBBBBBBB" : "AAAAAAAA"
@@ -46,9 +46,9 @@ async function fullRun(server: TestServer) {
 
   await startVerifiedAction(server, first.token, "/user/update-email/start")
   await server.auth.handler(
-    request("POST", "/api/auth/user/update-email/set-new-email-address", {
+    request("POST", "/api/auth/user/update-email/set-new-email", {
       token: first.token,
-      body: { newEmailAddress: NEW }
+      body: { newEmail: NEW }
     })
   )
   const changed = await server.auth.handler(
@@ -101,7 +101,7 @@ describe("request ids", () => {
       [
         403,
         request("POST", "/api/auth/sign-in/send-code", {
-          body: { emailAddress: OLD },
+          body: { email: OLD },
           headers: { "sec-fetch-site": "cross-site" }
         })
       ],
@@ -110,14 +110,14 @@ describe("request ids", () => {
       [
         415,
         request("POST", "/api/auth/sign-in/send-code", {
-          body: { emailAddress: OLD },
+          body: { email: OLD },
           headers: { "content-type": "text/plain" }
         })
       ],
       [
         500,
         request("POST", "/api/auth/sign-in/send-code", {
-          body: { emailAddress: OLD }
+          body: { email: OLD }
         })
       ],
       [429, request("POST", "/api/auth/token")]
@@ -211,7 +211,7 @@ describe("log lines", () => {
 
     await server.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: OLD },
+        body: { email: OLD },
         headers: { "cf-connecting-ip": "203.0.113.7" }
       })
     )
@@ -240,7 +240,7 @@ describe("log lines", () => {
     const server = await createTestServer()
 
     await server.auth.sendSignInCode({
-      emailAddress: OLD,
+      email: OLD,
       headers: new Headers({ "cf-connecting-ip": "203.0.113.7" })
     })
 
@@ -280,7 +280,7 @@ describe("log lines", () => {
 
     const response = await server.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: OLD }
+        body: { email: OLD }
       })
     )
     const text = await response.text()
@@ -332,7 +332,7 @@ describe("events", () => {
     expect(events(server)).toEqual([
       "signupStarted",
       "requestEmail",
-      "signupEmailAddressVerified",
+      "signupEmailVerified",
       "signupCompletedWithoutPasskeyRegistration",
       "emailCodeSigninStarted",
       "requestEmail",
@@ -341,10 +341,10 @@ describe("events", () => {
       "requestEmail",
       "emailCodeSigninCompleted",
       "requestEmail",
-      "emailAddressUpdateStarted",
+      "emailUpdateStarted",
       ...identity,
       "requestEmail",
-      "emailAddressUpdateCompleted",
+      "emailUpdateCompleted",
       "requestEmail",
       "sessionRevocationStarted",
       ...identity,
@@ -365,17 +365,17 @@ describe("events", () => {
     const line = { requestId: id, clientIpAddress: "" }
 
     const started = dataOf(server, "signupStarted")
-    expect(started).toEqual({ ...line, signupSessionId: id, emailAddress: OLD })
-    expect(dataOf(server, "signupEmailAddressVerified")).toEqual({
+    expect(started).toEqual({ ...line, signupSessionId: id, email: OLD })
+    expect(dataOf(server, "signupEmailVerified")).toEqual({
       ...line,
       signupSessionId: started?.signupSessionId,
-      emailAddress: OLD
+      email: OLD
     })
     expect(dataOf(server, "signupCompletedWithoutPasskeyRegistration")).toEqual(
       {
         ...line,
         signupSessionId: started?.signupSessionId,
-        emailAddress: OLD,
+        email: OLD,
         userId,
         authSessionId
       }
@@ -384,7 +384,7 @@ describe("events", () => {
       ...line,
       emailCodeSigninSessionId: id,
       userId,
-      emailAddress: OLD
+      email: OLD
     })
     expect(
       dataOf(server, "emailCodeSigninEmailCodeVerificationFailed")
@@ -393,16 +393,16 @@ describe("events", () => {
       ...line,
       emailCodeSigninSessionId: id,
       userId,
-      emailAddress: OLD,
+      email: OLD,
       authSessionId: sessionIdOf(second.refreshToken)
     })
 
-    const update = dataOf(server, "emailAddressUpdateStarted")
+    const update = dataOf(server, "emailUpdateStarted")
     expect(update).toEqual({
       ...line,
       authSessionId,
       userId,
-      emailAddressUpdateSessionId: id,
+      emailUpdateSessionId: id,
       identityVerificationSessionId: id
     })
     const checked = {
@@ -410,8 +410,8 @@ describe("events", () => {
       authSessionId,
       userId,
       identityVerificationSessionId: update?.identityVerificationSessionId,
-      emailAddressUpdateSessionId: update?.emailAddressUpdateSessionId,
-      emailAddress: OLD
+      emailUpdateSessionId: update?.emailUpdateSessionId,
+      email: OLD
     }
     expect(dataOf(server, "identityVerificationEmailCodeIssued")).toEqual(
       checked
@@ -419,12 +419,12 @@ describe("events", () => {
     expect(
       dataOf(server, "identityVerificationEmailCodeVerificationCompleted")
     ).toEqual(checked)
-    expect(dataOf(server, "emailAddressUpdateCompleted")).toEqual({
+    expect(dataOf(server, "emailUpdateCompleted")).toEqual({
       ...line,
       authSessionId,
       userId,
-      emailAddressUpdateSessionId: update?.emailAddressUpdateSessionId,
-      emailAddress: NEW
+      emailUpdateSessionId: update?.emailUpdateSessionId,
+      email: NEW
     })
 
     expect(dataOf(server, "sessionRevocationCompleted")).toEqual({
@@ -445,7 +445,7 @@ describe("events", () => {
     expect(
       server.logCalls
         .filter((call) => call.message === "requestEmail")
-        .map((call) => [call.data?.emailAddress, call.data?.emailType])
+        .map((call) => [call.data?.email, call.data?.emailType])
     ).toEqual([
       [OLD, "signIn"],
       [OLD, "signIn"],
@@ -471,17 +471,17 @@ describe("events", () => {
     await post("/user/verify/send-code")
     await post("/user/verify", { code: wrong() })
     await post("/user/verify", { code: lastCode(server) })
-    await post("/user/update-email/set-new-email-address", {
-      newEmailAddress: NEW
+    await post("/user/update-email/set-new-email", {
+      newEmail: NEW
     })
     await post("/user/update-email/verify", { code: wrong() })
 
     expect(
       dataOf(server, "identityVerificationEmailCodeVerificationFailed")
-    ).toMatchObject({ emailAddress: OLD })
+    ).toMatchObject({ email: OLD })
     expect(
-      dataOf(server, "emailAddressUpdateNewEmailAddressVerificationFailed")
-    ).toMatchObject({ emailAddress: NEW })
+      dataOf(server, "emailUpdateNewEmailVerificationFailed")
+    ).toMatchObject({ email: NEW })
   })
 
   it("stay out of the log at the default level", async () => {

@@ -54,7 +54,7 @@ async function signedOutWithPasskey() {
   const client = createAuthClient({ baseURL: ORIGIN, sessionStorage, webauthn })
   const lastCode = () => required(server.sentCodes.at(-1), "code").code
 
-  await client.sendSignInCode({ emailAddress: "ada@example.com" })
+  await client.sendSignInCode({ email: "ada@example.com" })
   const { user } = await client.signInWithCode({ code: lastCode() })
   await client.startPasskeyRegistration()
   await client.sendIdentityCode()

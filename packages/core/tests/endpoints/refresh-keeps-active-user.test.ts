@@ -64,8 +64,8 @@ function browser(context: TestContext) {
     apply,
     send,
     activeUser,
-    async signIn(emailAddress: string) {
-      await send("/sign-in/send-code", { emailAddress })
+    async signIn(email: string) {
+      await send("/sign-in/send-code", { email })
       const response = apply(
         await send("/sign-in/code", {
           code: required(context.sentCodes.at(-1), "code").code
@@ -482,7 +482,7 @@ describe("a token refresh and the active account", () => {
     const context = await createTestServer({ session: { ttl: "2y" } })
     const signedIn = await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
     expect(signedIn.status).toBe(200)

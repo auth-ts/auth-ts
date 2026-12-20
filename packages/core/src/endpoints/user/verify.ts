@@ -211,7 +211,7 @@ export const sendIdentityCode = defineEndpoint({
       throw new AuthApiError("invalidCode")
     }
     internals.log.info(
-      identifier.kind === "emailAddress"
+      identifier.kind === "email"
         ? "identityVerificationEmailCodeIssued"
         : "identityVerificationPhoneCodeIssued",
       tags
@@ -324,7 +324,7 @@ export const verifyIdentity = defineEndpoint({
       flow,
       requireCode(input.code),
       `guess:${caller.userId}`,
-      flow.emailAddress
+      flow.email
         ? "identityVerificationEmailCodeVerificationFailed"
         : "identityVerificationPhoneCodeVerificationFailed",
       tags
@@ -336,7 +336,7 @@ export const verifyIdentity = defineEndpoint({
       checkedCode
     )
     internals.log.info(
-      flow.emailAddress
+      flow.email
         ? "identityVerificationEmailCodeVerificationCompleted"
         : "identityVerificationPhoneCodeVerificationCompleted",
       tags

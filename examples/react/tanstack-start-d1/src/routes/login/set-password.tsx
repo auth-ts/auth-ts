@@ -21,7 +21,7 @@ export const Route = createFileRoute("/login/set-password")({
 function SetPasswordPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [emailAddress, setEmailAddress] = useState("")
+  const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [notice, setNotice] = useState<Notice | null>(null)
   const [cooldown, startCooldown] = useCountdown()
@@ -29,7 +29,7 @@ function SetPasswordPage() {
 
   // Storage survives a reload; state doesn't
   useEffect(() => {
-    setEmailAddress(sessionStorage.getItem(SIGN_IN_EMAIL_KEY) ?? "")
+    setEmail(sessionStorage.getItem(SIGN_IN_EMAIL_KEY) ?? "")
   }, [])
 
   const leave = async (search: { error?: string; requestId?: string }) => {
@@ -45,7 +45,7 @@ function SetPasswordPage() {
       })
       return
     }
-    if (isAuthError(error) && error.code === "emailAddressNotVerified") {
+    if (isAuthError(error) && error.code === "emailNotVerified") {
       await navigate({ to: "/login/code" })
       return
     }
@@ -103,9 +103,9 @@ function SetPasswordPage() {
             }}
           >
             <input
-              name="emailAddress"
+              name="email"
               autoComplete="username"
-              value={emailAddress}
+              value={email}
               readOnly
               hidden
             />

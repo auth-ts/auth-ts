@@ -14,7 +14,7 @@ type TestContext = Awaited<ReturnType<typeof createTestServer>>
 async function signIn(context: TestContext) {
   await context.auth.handler(
     request("POST", "/api/auth/sign-in/send-code", {
-      body: { emailAddress: "ada@example.com" }
+      body: { email: "ada@example.com" }
     })
   )
   const response = await context.auth.handler(
@@ -61,7 +61,7 @@ describe("getToken as a function", () => {
       "session"
     ).updatedAt.getTime()
 
-    expect(result.user.emailAddress).toBe("ada@example.com")
+    expect(result.user.email).toBe("ada@example.com")
     expect(await context.auth.verifyToken(result.token)).toBeTruthy()
     expect(after).toBeGreaterThan(stale.getTime())
   })
@@ -95,7 +95,7 @@ describe("getToken as a function", () => {
       })
     )
 
-    expect(result?.user.emailAddress).toBe("ada@example.com")
+    expect(result?.user.email).toBe("ada@example.com")
   })
 
   it("answers null for a revoked session, matching the endpoint", async () => {
@@ -188,9 +188,9 @@ describe("getToken as a function", () => {
       () => context.auth.startEmailUpdate({ headers }),
       () => context.auth.cancelEmailUpdate({ headers }),
       () =>
-        context.auth.setNewEmailAddress({
+        context.auth.setNewEmail({
           headers,
-          newEmailAddress: "b@example.com"
+          newEmail: "b@example.com"
         }),
       () => context.auth.sendEmailUpdateCode({ headers }),
       () => context.auth.verifyEmailUpdate({ headers, code: "ABCD2345" }),
@@ -227,7 +227,7 @@ describe("getToken as a function", () => {
     const update = vi.spyOn(context.db, "update")
     const updated = await context.auth.updateUser({ token, name: "Ada" })
 
-    expect(updated.emailAddress).toBe("ada@example.com")
+    expect(updated.email).toBe("ada@example.com")
     expect(
       update.mock.calls.every(([input]) => input.table !== "sessions")
     ).toBe(true)
@@ -290,7 +290,7 @@ describe("verifySession", () => {
 
     const resolved = await context.auth.verifySession({ token })
 
-    expect(resolved?.user.emailAddress).toBe("ada@example.com")
+    expect(resolved?.user.email).toBe("ada@example.com")
     expect(resolved?.session.id).toBe(
       required(context.db.sessions()[0], "session").id
     )
@@ -304,7 +304,7 @@ describe("verifySession", () => {
       headers: new Headers({ authorization: `Bearer ${token}` })
     })
 
-    expect(resolved?.user.emailAddress).toBe("ada@example.com")
+    expect(resolved?.user.email).toBe("ada@example.com")
   })
 
   it("answers null once the session is revoked, where verifyToken does not", async () => {
@@ -415,7 +415,7 @@ describe("callables and handlers agree", () => {
     const jwks = { keys: [{ kty: "RSA", kid: "k1", n: "AQ", e: "AQAB" }] }
     const context = await createTestServer({ jwks: { json: jwks } })
 
-    await context.auth.sendSignInCode({ emailAddress: "ada@example.com" })
+    await context.auth.sendSignInCode({ email: "ada@example.com" })
     expect(required(context.sentCodes.at(-1), "code").destination).toBe(
       "ada@example.com"
     )
@@ -475,7 +475,7 @@ describe("calling with a token instead of a request", () => {
 
     const updated = await auth.updateUser({ token, name: "Ada" })
     expect(updated.name).toBe("Ada")
-    expect(updated.emailAddress).toBe("ada@example.com")
+    expect(updated.email).toBe("ada@example.com")
 
     const headers = new Headers({ "x-auth-transport": "bearer" })
     const lastCode = () => required(context.sentCodes.at(-1), "code").code
@@ -488,20 +488,20 @@ describe("calling with a token instead of a request", () => {
         code: lastCode(),
         identityVerificationSessionToken
       })
-    ).toEqual({ verifyingAction: "email_address_update" })
+    ).toEqual({ verifyingAction: "email_update" })
 
-    const { emailAddressUpdateSessionToken } = update
-    await auth.setNewEmailAddress({
+    const { emailUpdateSessionToken } = update
+    await auth.setNewEmail({
       token,
-      emailAddressUpdateSessionToken,
-      newEmailAddress: "ada@lovelace.example"
+      emailUpdateSessionToken,
+      newEmail: "ada@lovelace.example"
     })
     const changed = await auth.verifyEmailUpdate({
       token,
       code: lastCode(),
-      emailAddressUpdateSessionToken
+      emailUpdateSessionToken
     })
-    expect(changed.emailAddress).toBe("ada@lovelace.example")
+    expect(changed.email).toBe("ada@lovelace.example")
 
     await expect(auth.deleteUser({ token })).rejects.toMatchObject({
       code: "invalidCode"
@@ -529,7 +529,7 @@ describe("calling with a token instead of a request", () => {
       passkeyVerificationChallenge: expect.any(String)
     })
     expect(
-      await context.auth.sendSignInCode({ emailAddress: "ada@example.com" })
+      await context.auth.sendSignInCode({ email: "ada@example.com" })
     ).toEqual({})
   })
 
@@ -553,6 +553,6 @@ describe("calling with a token instead of a request", () => {
 
     const updated = await context.auth.updateUser({ token, name: "Ada" })
 
-    expect(updated.emailAddress).toBe("ada@example.com")
+    expect(updated.email).toBe("ada@example.com")
   })
 })

@@ -3,7 +3,7 @@ import { findOrCreateUser } from "../../src/user/find-or-create-user"
 import { createTestInternals } from "../helpers/create-test-internals"
 import { insertUser, selectRows } from "../helpers/rows"
 
-const ada = { kind: "emailAddress", value: "ada@example.com" } as const
+const ada = { kind: "email", value: "ada@example.com" } as const
 
 describe("findOrCreateUser", () => {
   it("creates the user on a first sign-in, with the columns core owns spelled out", async () => {
@@ -14,7 +14,7 @@ describe("findOrCreateUser", () => {
     })
 
     expect(created).toBe(true)
-    expect(user.emailAddress).toBe("ada@example.com")
+    expect(user.email).toBe("ada@example.com")
     expect(user.type).toBe("user")
     expect(user.phoneNumber).toBeNull()
     expect(db.users()).toHaveLength(1)
@@ -58,7 +58,7 @@ describe("findOrCreateUser", () => {
   it("writes nothing when the user already has a name and image", async () => {
     const { internals, db } = await createTestInternals()
     await insertUser(db, {
-      emailAddress: ada.value,
+      email: ada.value,
       name: "Ada",
       image: "https://img.example/mine.png"
     })
@@ -77,7 +77,7 @@ describe("findOrCreateUser", () => {
 
   it("keeps a name the user sets while the sign-in reads", async () => {
     const { internals, db } = await createTestInternals()
-    const existing = await insertUser(db, { emailAddress: ada.value })
+    const existing = await insertUser(db, { email: ada.value })
     const update = db.update.bind(db)
     vi.spyOn(db, "update").mockImplementationOnce(async (query) => {
       await update({
@@ -99,10 +99,10 @@ describe("findOrCreateUser", () => {
 
   it("never rewrites type, so signing in cannot demote an administrator", async () => {
     const { internals, db } = await createTestInternals()
-    await insertUser(db, { emailAddress: "admin@example.com", type: "admin" })
+    await insertUser(db, { email: "admin@example.com", type: "admin" })
 
     const { user: signedIn } = await findOrCreateUser(internals, {
-      identifier: { kind: "emailAddress", value: "admin@example.com" }
+      identifier: { kind: "email", value: "admin@example.com" }
     })
 
     expect(signedIn.type).toBe("admin")
@@ -137,7 +137,7 @@ describe("findOrCreateUser", () => {
     expect(first.user.id).toBe(second.user.id)
     expect([first.created, second.created].sort()).toEqual([false, true])
     expect(
-      await selectRows(db, "users", { emailAddress: { eq: ada.value } })
+      await selectRows(db, "users", { email: { eq: ada.value } })
     ).toHaveLength(1)
   })
 
@@ -160,7 +160,7 @@ describe("findOrCreateUser", () => {
 
   it("answers conflict when the user is deleted before the profile write", async () => {
     const { internals, db } = await createTestInternals()
-    const existing = await insertUser(db, { emailAddress: ada.value })
+    const existing = await insertUser(db, { email: ada.value })
     const update = db.update.bind(db)
     vi.spyOn(db, "update").mockImplementation(async (query) => {
       await db.delete({ table: "users", where: { id: { eq: existing.id } } })
@@ -180,6 +180,6 @@ describe("findOrCreateUser", () => {
     })
 
     expect(user.phoneNumber).toBe("+15550100")
-    expect(user.emailAddress).toBeNull()
+    expect(user.email).toBeNull()
   })
 })

@@ -15,11 +15,11 @@ const HOUR = 60 * 60 * 1000
 
 const ACTIONS = [
   {
-    verifyingAction: "email_address_update",
+    verifyingAction: "email_update",
     start: "/user/update-email/start",
     cancel: "/user/update-email/cancel",
-    field: "emailAddressUpdateSessionToken",
-    cookie: "__Host-auth-ts.email-address-update"
+    field: "emailUpdateSessionToken",
+    cookie: "__Host-auth-ts.email-update"
   },
   {
     verifyingAction: "phone_number_update",
@@ -139,7 +139,7 @@ describe("starting an action that needs an identity check", () => {
         sessionId: session?.id,
         identityVerified: false,
         verifyingActionId: null,
-        emailAddress: null,
+        email: null,
         phoneNumber: null,
         codeHash: null
       })
@@ -226,7 +226,7 @@ describe("the identity code", () => {
     expect(delivered.purpose).toBe("identity")
     const [actionRow, identityRow] = flows(server)
     expect(actionRow?.codeHash).toBeNull()
-    expect(identityRow?.emailAddress).toBe("ada@example.com")
+    expect(identityRow?.email).toBe("ada@example.com")
     expect(identityRow?.codeHash).toMatch(/^[0-9a-f]{64}$/)
     expect(identityRow?.codeSalt).toMatch(/^[0-9a-f]{64}$/)
     expect(JSON.stringify(identityRow)).not.toContain(delivered.code)
@@ -262,7 +262,7 @@ describe("the identity code", () => {
     expect(texts[1]?.phoneNumber).toBe("+15555550123")
     expect(flows(server)[1]).toMatchObject({
       phoneNumber: "+15555550123",
-      emailAddress: null
+      email: null
     })
     expect(flows(server)[1]?.codeHash).toMatch(/^[0-9a-f]{64}$/)
     const verified = await call(server, "/user/verify", token, {
@@ -356,7 +356,7 @@ describe("the identity code", () => {
     )
     const signIn = await server.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
     expect(signIn.status).toBe(200)
@@ -457,7 +457,7 @@ describe("verifying identity", () => {
     await call(server, "/user/verify/send-code", token, tokens)
     const signIn = await server.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" },
+        body: { email: "ada@example.com" },
         headers: BEARER
       })
     )
@@ -722,11 +722,11 @@ describe("a verified identity is spent by exactly one action", () => {
       const tokens = await start(server, token, action.start)
       const sessionId = required(server.db.sessions()[0], "session").id
       const steps: [string, string, Record<string, unknown>?][] = {
-        email_address_update: [
+        email_update: [
           [
             "POST",
-            "/user/update-email/set-new-email-address",
-            { newEmailAddress: "new@example.com" }
+            "/user/update-email/set-new-email",
+            { newEmail: "new@example.com" }
           ],
           ["POST", "/user/update-email/send-code"],
           ["POST", "/user/update-email/verify", { code: "AAAAAAAA" }],
@@ -862,8 +862,8 @@ describe("a verified identity is spent by exactly one action", () => {
     const update = await start(server, token, "/user/update-email/start")
     expect(
       await (await passIdentityCheck(server, token, update)).json()
-    ).toEqual({ verifyingAction: "email_address_update" })
-    const verified = update.emailAddressUpdateSessionToken
+    ).toEqual({ verifyingAction: "email_update" })
+    const verified = update.emailUpdateSessionToken
 
     const deletion = await call(
       server,
@@ -917,7 +917,7 @@ describe("a verified identity is spent by exactly one action", () => {
     ).toEqual([
       ["account_deletion", false],
       ["account_deletion", false],
-      ["email_address_update", true]
+      ["email_update", true]
     ])
   })
 
@@ -1099,8 +1099,8 @@ describe("cancelling", () => {
     await call(server, "/user/verify/cancel", token, deletion)
 
     expect(flows(server).map((flow) => flow.verifyingAction)).toEqual([
-      "email_address_update",
-      "email_address_update"
+      "email_update",
+      "email_update"
     ])
     expect((await passIdentityCheck(server, token, update)).status).toBe(200)
   })
@@ -1166,12 +1166,12 @@ describe("clean-up without cascade", () => {
     const { server, first, grace } = await twoDevices()
     await server.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
     await server.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "grace@example.com" }
+        body: { email: "grace@example.com" }
       })
     )
     const tokens = await start(server, first.token, "/user/delete/start")
@@ -1201,7 +1201,7 @@ describe("clean-up without cascade", () => {
 
     await server.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
 

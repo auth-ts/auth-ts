@@ -19,7 +19,7 @@ export const Route = createFileRoute("/login/password")({
 function PasswordPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [emailAddress, setEmailAddress] = useState("")
+  const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [notice, setNotice] = useState<Notice | null>(null)
   const [cooldown, startCooldown] = useCountdown()
@@ -29,7 +29,7 @@ function PasswordPage() {
     setNotice(null)
     setPending(true)
     try {
-      await authClient.signInWithPassword({ emailAddress, password })
+      await authClient.signInWithPassword({ email, password })
       await queryClient.invalidateQueries()
       await navigate({ to: "/todos" })
     } catch (error) {
@@ -66,8 +66,8 @@ function PasswordPage() {
                 type="email"
                 required
                 autoComplete="username"
-                value={emailAddress}
-                onChange={(event) => setEmailAddress(event.target.value)}
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
                 maxLength={100}
                 className="input w-full"
               />

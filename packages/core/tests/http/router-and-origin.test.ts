@@ -445,7 +445,7 @@ describe("origin check", () => {
       (
         await post(
           { "content-type": "application/x-www-form-urlencoded" },
-          "emailAddress=ada%40example.com&code=123456"
+          "email=ada%40example.com&code=123456"
         )
       ).status
     ).toBe(415)

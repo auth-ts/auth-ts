@@ -5,12 +5,12 @@ import { fakeAccessToken, fakeAuthServer } from "../helpers/fake-auth-server"
 
 const user = {
   id: "user-1",
-  emailAddress: "ada@example.com",
+  email: "ada@example.com",
   type: "user" as const
 }
 const other = {
   id: "user-2",
-  emailAddress: "grace@example.com",
+  email: "grace@example.com",
   type: "user" as const
 }
 
@@ -48,7 +48,7 @@ describe("signInWithCode", () => {
       code: "123456"
     })
 
-    expect(result.user).toMatchObject({ emailAddress: "ada@example.com" })
+    expect(result.user).toMatchObject({ email: "ada@example.com" })
     expect(server.requests).toHaveLength(1)
   })
 })
@@ -115,13 +115,13 @@ describe("sendSignInCode", () => {
     })
     const client = createAuthClient()
 
-    await client.sendSignInCode({ emailAddress: "ada@example.com" })
+    await client.sendSignInCode({ email: "ada@example.com" })
     expect(server.requests[0]?.body).toEqual({
-      emailAddress: "ada@example.com"
+      email: "ada@example.com"
     })
 
     await expect(
-      client.sendSignInCode({ emailAddress: "ada@example.com" })
+      client.sendSignInCode({ email: "ada@example.com" })
     ).rejects.toMatchObject({
       code: "rateLimited",
       retryAfter: 60
@@ -136,7 +136,7 @@ describe("sendSignInCode", () => {
     const client = createAuthClient()
 
     const thrown = await client
-      .sendSignInCode({ emailAddress: "ada@example.com" })
+      .sendSignInCode({ email: "ada@example.com" })
       .then(() => null)
       .catch((error: unknown) => error)
 
@@ -317,26 +317,26 @@ describe("deleteUser", () => {
 describe("the email and phone updates", () => {
   it("walks the email update one route per step", async () => {
     server.on("POST", "/api/auth/user/update-email/start", { body: {} })
-    server.on("POST", "/api/auth/user/update-email/set-new-email-address", {
+    server.on("POST", "/api/auth/user/update-email/set-new-email", {
       status: 204
     })
     server.on("POST", "/api/auth/user/update-email/send-code", { status: 204 })
     server.on("POST", "/api/auth/user/update-email/verify", {
-      body: { ...user, emailAddress: "ada@lovelace.example" }
+      body: { ...user, email: "ada@lovelace.example" }
     })
     server.on("POST", "/api/auth/user/update-email/cancel", { status: 204 })
     const client = await signedIn()
 
     await client.startEmailUpdate()
-    await client.setNewEmailAddress({
-      newEmailAddress: "ada@lovelace.example"
+    await client.setNewEmail({
+      newEmail: "ada@lovelace.example"
     })
     expect(server.requests.at(-1)?.body).toEqual({
-      newEmailAddress: "ada@lovelace.example"
+      newEmail: "ada@lovelace.example"
     })
     await client.sendEmailUpdateCode()
     const changed = await client.verifyEmailUpdate({ code: "ABCD2345" })
-    expect(changed.emailAddress).toBe("ada@lovelace.example")
+    expect(changed.email).toBe("ada@lovelace.example")
     expect(server.requests.at(-1)?.body).toEqual({ code: "ABCD2345" })
     await client.cancelEmailUpdate()
     expect(server.requests.at(-1)?.path).toBe(
@@ -371,20 +371,19 @@ describe("the email and phone updates", () => {
   })
 
   it("throws the challenge and a taken address alike", async () => {
-    server.on("POST", "/api/auth/user/update-email/set-new-email-address", {
+    server.on("POST", "/api/auth/user/update-email/set-new-email", {
       status: 403,
       body: {
         code: "verificationRequired",
         message: "Confirm it's you to continue."
       }
     })
-    server.on("POST", "/api/auth/user/update-email/set-new-email-address", {
+    server.on("POST", "/api/auth/user/update-email/set-new-email", {
       status: 409,
       body: { code: "emailTaken", message: "Taken." }
     })
     const client = await signedIn()
-    const set = () =>
-      client.setNewEmailAddress({ newEmailAddress: "grace@example.com" })
+    const set = () => client.setNewEmail({ newEmail: "grace@example.com" })
 
     await expect(set()).rejects.toMatchObject({ code: "verificationRequired" })
     await expect(set()).rejects.toMatchObject({ code: "emailTaken" })
@@ -501,7 +500,7 @@ describe("flow tokens under bearer transport", () => {
     const client = createAuthClient({ baseURL, sessionStorage: storage })
 
     expect(
-      await client.sendSignInCode({ emailAddress: "ada@example.com" })
+      await client.sendSignInCode({ email: "ada@example.com" })
     ).toBeUndefined()
     await client.signInWithCode({ code: "ABCD2345" })
 
@@ -519,7 +518,7 @@ describe("flow tokens under bearer transport", () => {
     server.on("POST", "/api/auth/sign-in/cancel", { status: 204 })
     const client = createAuthClient({ baseURL, sessionStorage: memory() })
 
-    await client.sendSignInCode({ emailAddress: "ada@example.com" })
+    await client.sendSignInCode({ email: "ada@example.com" })
     await client.cancelSignIn()
     expect(server.requests.at(-1)?.body).toEqual({
       signInSessionToken: "flow.one"
@@ -532,16 +531,16 @@ describe("flow tokens under bearer transport", () => {
   it("sends each step the token of its own flow", async () => {
     server.on("POST", "/api/auth/user/update-email/start", {
       body: {
-        emailAddressUpdateSessionToken: "update.one",
+        emailUpdateSessionToken: "update.one",
         identityVerificationSessionToken: "identity.one"
       }
     })
     server.on("POST", "/api/auth/user/verify/send-code", { status: 204 })
     server.on("POST", "/api/auth/user/verify", {
-      body: { verifyingAction: "email_address_update" }
+      body: { verifyingAction: "email_update" }
     })
     server.on("POST", "/api/auth/user/verify/send-code", { status: 204 })
-    server.on("POST", "/api/auth/user/update-email/set-new-email-address", {
+    server.on("POST", "/api/auth/user/update-email/set-new-email", {
       status: 204
     })
     server.on("POST", "/api/auth/user/update-email/verify", { body: user })
@@ -561,15 +560,15 @@ describe("flow tokens under bearer transport", () => {
     await client.sendIdentityCode()
     expect(server.requests.at(-1)?.body).toEqual({})
 
-    await client.setNewEmailAddress({ newEmailAddress: "new@example.com" })
+    await client.setNewEmail({ newEmail: "new@example.com" })
     expect(server.requests.at(-1)?.body).toEqual({
-      newEmailAddress: "new@example.com",
-      emailAddressUpdateSessionToken: "update.one"
+      newEmail: "new@example.com",
+      emailUpdateSessionToken: "update.one"
     })
     await client.verifyEmailUpdate({ code: "ABCD2345" })
     expect(server.requests.at(-1)?.body).toEqual({
       code: "ABCD2345",
-      emailAddressUpdateSessionToken: "update.one"
+      emailUpdateSessionToken: "update.one"
     })
     await client.sendEmailUpdateCode()
     expect(server.requests.at(-1)?.body).toEqual({})
@@ -611,12 +610,12 @@ describe("flow tokens under bearer transport", () => {
     })
     server.on("POST", "/api/auth/user/update-email/start", {
       body: {
-        emailAddressUpdateSessionToken: "update.one",
+        emailUpdateSessionToken: "update.one",
         identityVerificationSessionToken: "identity.one"
       }
     })
     server.on("POST", "/api/auth/user/verify", {
-      body: { verifyingAction: "email_address_update" }
+      body: { verifyingAction: "email_update" }
     })
     server.on("POST", "/api/auth/sessions/revoke/start", {
       body: {
@@ -643,7 +642,7 @@ describe("flow tokens under bearer transport", () => {
     server.on("DELETE", "/api/auth/sessions/session-2", { status: 204 })
     server.on("DELETE", "/api/auth/user", { status: 204 })
     const client = await nativeClient()
-    await client.sendSignInCode({ emailAddress: "ada@example.com" })
+    await client.sendSignInCode({ email: "ada@example.com" })
     await client.startEmailUpdate()
     await client.verifyIdentity({ code: "ABCD2345" })
     await client.startSessionRevocation()
@@ -658,7 +657,7 @@ describe("flow tokens under bearer transport", () => {
 
     await client.sendEmailUpdateCode()
     expect(server.requests.at(-1)?.body).toEqual({
-      emailAddressUpdateSessionToken: "update.one"
+      emailUpdateSessionToken: "update.one"
     })
     await client.revokeSession({ id: "session-2" })
     expect(server.requests.at(-1)?.body).toEqual({
@@ -709,7 +708,7 @@ describe("sessions and accounts", () => {
 
     const result = await client.switchUser({ userId: "user-2" })
 
-    expect(result.emailAddress).toBe("grace@example.com")
+    expect(result.email).toBe("grace@example.com")
     expect(await client.getToken()).toBe(switched)
   })
 })
@@ -824,11 +823,11 @@ describe("locale", () => {
     })
     const client = createAuthClient({ locale: "de" })
 
-    await client.sendSignInCode({ emailAddress: "ada@example.com" })
+    await client.sendSignInCode({ email: "ada@example.com" })
     expect(server.requests[0]?.acceptLanguage).toBe("de")
 
     client.setLocale("fr")
-    await client.sendSignInCode({ emailAddress: "ada@example.com" })
+    await client.sendSignInCode({ email: "ada@example.com" })
     expect(server.requests[1]?.acceptLanguage).toBe("fr")
   })
 })
@@ -842,7 +841,7 @@ describe("baseURL", () => {
     await createAuthClient({
       baseURL: "https://auth.example.com"
     }).sendSignInCode({
-      emailAddress: "ada@example.com"
+      email: "ada@example.com"
     })
 
     expect(server.requests[0]?.path).toBe("/api/auth/sign-in/send-code")

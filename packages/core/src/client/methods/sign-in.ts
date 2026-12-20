@@ -10,8 +10,8 @@ import { runWebauthn, type WebauthnAssertion } from "../lib/webauthn"
 
 /** Exactly one identifier: whichever you pass selects the channel. */
 export type SendSignInCodeInput =
-  | { emailAddress: string; phoneNumber?: never }
-  | { phoneNumber: string; emailAddress?: never }
+  | { email: string; phoneNumber?: never }
+  | { phoneNumber: string; email?: never }
 
 /** The code, and any declared sign-up fields. */
 export interface SignInWithCodeInput {
@@ -31,7 +31,7 @@ export interface SignInResult {
 
 /** An email address and its password. */
 export interface SignInWithPasswordInput {
-  emailAddress: string
+  email: string
   password: string
 }
 
@@ -45,7 +45,7 @@ export interface SetSignupPasswordInput {
 
 /** The address whose password to reset. */
 export interface StartPasswordResetInput {
-  emailAddress: string
+  email: string
 }
 
 /** The emailed reset code. */

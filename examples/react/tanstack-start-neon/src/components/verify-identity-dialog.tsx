@@ -206,7 +206,7 @@ function VerifyIdentityDialog({
             }}
           >
             <input
-              name="emailAddress"
+              name="email"
               autoComplete="username"
               value={passwordUserName ?? ""}
               readOnly

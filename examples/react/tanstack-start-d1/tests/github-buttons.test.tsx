@@ -15,7 +15,7 @@ import { Route as LoginRoute } from "../src/routes/login/index"
 vi.mock("../src/lib/github-enabled", () => ({ getGitHubEnabled: vi.fn() }))
 
 vi.mock("../src/lib/data", () => ({
-  getUser: async () => ({ id: "user-1", emailAddress: "ada@example.test" }),
+  getUser: async () => ({ id: "user-1", email: "ada@example.test" }),
   listPasskeys: async () => [],
   listIdentities: async () => [],
   listSessions: async () => [],

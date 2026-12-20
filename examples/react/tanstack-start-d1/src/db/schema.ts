@@ -20,7 +20,7 @@ export const users = sqliteTable(
   "users",
   {
     id: id(),
-    emailAddress: text("emailAddress").unique(),
+    email: text("email").unique(),
     phoneNumber: text("phoneNumber").unique(),
     name: text("name"),
     image: text("image"),
@@ -78,7 +78,7 @@ export const verifications = sqliteTable(
       .default(false),
     verifyingAction: text("verifyingAction").$type<VerifyingAction>().notNull(),
     verifyingActionId: text("verifyingActionId"),
-    emailAddress: text("emailAddress"),
+    email: text("email"),
     phoneNumber: text("phoneNumber"),
     challenge: text("challenge"),
     passkeyVerificationChallenge: text("passkeyVerificationChallenge"),

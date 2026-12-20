@@ -28,7 +28,7 @@ export interface CoreUserFields {
   /** Primary key. */
   id: string
   /** Unique when present. Null for guests. */
-  emailAddress?: string | null
+  email?: string | null
   /** E.164. Unique when present. Null for guests. */
   phoneNumber?: string | null
   /** Display name. */
@@ -76,7 +76,7 @@ export type VerifyingAction =
   | "email_code_signin"
   | "phone_code_signin"
   | "passkey_signin"
-  | "email_address_update"
+  | "email_update"
   | "phone_number_update"
   | "account_deletion"
   | "session_revocation"
@@ -106,7 +106,7 @@ export interface AuthVerification {
   /** On an identity check, its action row. */
   verifyingActionId: string | null
   /** The address the code went to. */
-  emailAddress: string | null
+  email: string | null
   /** The number the code went to. */
   phoneNumber: string | null
   /** A passkey sign-in's challenge, as base64url. */
@@ -254,7 +254,7 @@ type NullableColumn<T extends AuthTable> = T extends "users"
   ? "name" | "image" | "primaryUserId"
   : T extends "verifications"
     ?
-        | "emailAddress"
+        | "email"
         | "phoneNumber"
         | "passkeyWebauthnCredentialId"
         | "passkeyCosePublicKey"

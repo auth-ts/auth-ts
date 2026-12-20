@@ -33,7 +33,7 @@ import { resolveCodeIdentifier } from "../verification-code/resolve-code-identif
 
 /** Body of `POST /reset-password/start`. */
 export interface StartPasswordResetInput {
-  emailAddress: string
+  email: string
   headers?: Headers
 }
 
@@ -67,8 +67,8 @@ export const startPasswordResetDocs: EndpointDocs<StartPasswordResetInput> = {
   auth: "none",
   body: {
     type: "object",
-    properties: { emailAddress: { type: "string", format: "email" } },
-    required: ["emailAddress"]
+    properties: { email: { type: "string", format: "email" } },
+    required: ["email"]
   },
   responses: {
     200: {
@@ -94,24 +94,22 @@ export const startPasswordReset = defineEndpoint({
   path: "/reset-password/start",
   requires: "password",
   parse: async ({ request }): Promise<StartPasswordResetInput> => {
-    const body = await readBody<StartPasswordResetInput>(request, [
-      "emailAddress"
-    ])
+    const body = await readBody<StartPasswordResetInput>(request, ["email"])
 
     return { ...body, headers: request.headers }
   },
   run: async (internals, input: StartPasswordResetInput) => {
     const headers = input.headers ?? new Headers()
     const identifier = resolveCodeIdentifier(internals, {
-      emailAddress: input.emailAddress
+      email: input.email
     })
-    const emailAddress = identifier.value
+    const email = identifier.value
 
     const user = await selectOne(internals, "users", {
-      emailAddress: { eq: emailAddress }
+      email: { eq: email }
     })
     if (!user) throw new AuthApiError("userNotFound")
-    await checkRateLimit(internals, "sends", `send:${emailAddress}`)
+    await checkRateLimit(internals, "sends", `send:${email}`)
 
     const { code, stored } = await generateCode(internals, identifier)
     const { flow, token } = await createFlow(internals, {
@@ -122,7 +120,7 @@ export const startPasswordReset = defineEndpoint({
     const current = await selectOne(internals, "users", {
       id: { eq: user.id }
     })
-    if (current?.emailAddress !== emailAddress) {
+    if (current?.email !== email) {
       await internals.db.delete({
         table: "verifications",
         where: { id: { eq: flow.id } }
@@ -132,7 +130,7 @@ export const startPasswordReset = defineEndpoint({
     internals.log.info("passwordResetStarted", {
       passwordResetSessionId: flow.id,
       userId: user.id,
-      emailAddress
+      email
     })
     await sendCode(internals, identifier, code, "passwordReset", headers)
 
@@ -246,7 +244,7 @@ export const verifyPasswordReset = defineEndpoint({
     const tags = {
       passwordResetSessionId: flow.id,
       userId: user.id,
-      emailAddress: user.emailAddress
+      email: user.email
     }
     const checkedCode = await verifyCode(
       internals,
@@ -408,7 +406,7 @@ export const setPasswordResetNewPassword = defineEndpoint({
     internals.log.info("passwordResetCompleted", {
       passwordResetSessionId: flow.id,
       userId: account.id,
-      emailAddress: account.emailAddress,
+      email: account.email,
       authSessionId: issued.session.id
     })
 

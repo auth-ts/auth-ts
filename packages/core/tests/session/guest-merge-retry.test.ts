@@ -41,7 +41,7 @@ function moveGuestTodos(db: MemoryDatabase) {
   return { todos, lose }
 }
 
-async function guestBeside(emailAddress?: string) {
+async function guestBeside(email?: string) {
   let fail = false
   const server = await createTestServer({
     guest: true,
@@ -53,9 +53,7 @@ async function guestBeside(emailAddress?: string) {
       }
     }
   })
-  const account = emailAddress
-    ? (await signInWithCode(server, emailAddress)).user
-    : undefined
+  const account = email ? (await signInWithCode(server, email)).user : undefined
   const { todos, lose } = moveGuestTodos(server.db)
   const guest = await server.auth.handler(
     request("POST", "/api/auth/sign-in/guest")
@@ -66,7 +64,7 @@ async function guestBeside(emailAddress?: string) {
   const signIn = async (address: string) => {
     await server.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: address },
+        body: { email: address },
         cookies
       })
     )
@@ -146,7 +144,7 @@ describe("a guest sign-in that fails partway", () => {
     expect(((await retried.json()) as { user: AuthUser }).user).toMatchObject({
       id: guestId,
       type: "user",
-      emailAddress: "ada@example.com"
+      email: "ada@example.com"
     })
     expect(todos).toEqual([{ userId: guestId }])
     expect(server.db.sessions().map(({ userId }) => userId)).toEqual([guestId])

@@ -26,9 +26,9 @@ const endsFlows = (action: string): Step => ({
 describe.each([
   {
     route: "update-email",
-    set: "set-new-email-address",
-    kind: "emailAddress",
-    field: "newEmailAddress",
+    set: "set-new-email",
+    kind: "email",
+    field: "newEmail",
     value: "ada@lovelace.example",
     steps: {
       "clearing codes sent to the old address": clearsCodes,
@@ -69,7 +69,7 @@ describe.each([
       )
     const lastCode = () =>
       required(
-        spec.kind === "emailAddress" ? server.sentCodes.at(-1) : texts.at(-1),
+        spec.kind === "email" ? server.sentCodes.at(-1) : texts.at(-1),
         "code"
       ).code
     const stored = () =>

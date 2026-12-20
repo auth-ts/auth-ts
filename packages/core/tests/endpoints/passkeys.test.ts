@@ -166,9 +166,9 @@ function barrier(count: number) {
   }
 }
 
-async function userWithPasskey(emailAddress = "ada@example.com") {
+async function userWithPasskey(email = "ada@example.com") {
   const server = await createTestServer()
-  const signedIn = await signInWithCode(server, emailAddress)
+  const signedIn = await signInWithCode(server, email)
   const authenticator = await createAuthenticator()
   const passkey = await registerPasskey(server, signedIn.token, authenticator)
 
@@ -281,7 +281,7 @@ describe("registering a passkey", () => {
     expect(server.sentPasskeyChanges).toHaveLength(1)
     expect(server.sentPasskeyChanges[0]).toMatchObject({
       change: "registered",
-      emailAddress: "ada@example.com",
+      email: "ada@example.com",
       passkeyName: "Work laptop"
     })
   })
@@ -1796,7 +1796,7 @@ describe("deleting a passkey", () => {
     })
     expect(server.sentPasskeyChanges.at(-1)).toMatchObject({
       change: "deleted",
-      emailAddress: "ada@example.com",
+      email: "ada@example.com",
       passkeyName: "Laptop"
     })
 

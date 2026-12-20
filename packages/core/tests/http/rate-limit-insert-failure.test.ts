@@ -5,8 +5,8 @@ import { createTestServer } from "../helpers/create-test-server"
 import { request } from "../helpers/request"
 import { selectRows } from "../helpers/rows"
 
-const sendCode = (emailAddress: string) =>
-  request("POST", "/api/auth/sign-in/send-code", { body: { emailAddress } })
+const sendCode = (email: string) =>
+  request("POST", "/api/auth/sign-in/send-code", { body: { email } })
 
 describe("database rate limiter, failed bucket insert", () => {
   it("answers 500 and logs when the insert fails for a schema reason", async () => {

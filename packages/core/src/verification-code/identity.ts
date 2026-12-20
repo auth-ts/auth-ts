@@ -87,13 +87,13 @@ export async function requireVerifiedAction(
   }
   // The account already has it: used
   if (
-    (flow.emailAddress && flow.emailAddress === user.emailAddress) ||
+    (flow.email && flow.email === user.email) ||
     (flow.phoneNumber && flow.phoneNumber === user.phoneNumber)
   ) {
     throw new AuthApiError("invalidCode")
   }
   // A set identifier proves identity was verified
-  const locked = cancelling && (flow.emailAddress || flow.phoneNumber)
+  const locked = cancelling && (flow.email || flow.phoneNumber)
   if (!flow.identityVerified && !locked) {
     throw new AuthApiError("verificationRequired")
   }

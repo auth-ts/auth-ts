@@ -93,7 +93,7 @@ describe.each([
         })
         await db.delete({ table: "sessions", where: {} })
       }
-      const other = await insertUser(db, { emailAddress: "grace@example.com" })
+      const other = await insertUser(db, { email: "grace@example.com" })
       let cookies = {}
       if (asGuest) {
         const started = await auth.handler(
@@ -136,10 +136,7 @@ describe.each([
       expect(db.users()).toEqual(
         asGuest || (options.transaction && options.generateId)
           ? users
-          : [
-              ...users,
-              expect.objectContaining({ emailAddress: "ada@example.com" })
-            ]
+          : [...users, expect.objectContaining({ email: "ada@example.com" })]
       )
       expect(db.sessions()).toEqual(sessions)
       expect(db.rows("identities")).toHaveLength(1)
@@ -214,7 +211,7 @@ describe("a first provider sign-in", () => {
       await db.update({
         table: "users",
         where: { id: { eq: guest.id } },
-        values: { type: "user", emailAddress: "guest@example.com" }
+        values: { type: "user", email: "guest@example.com" }
       })
     })
 
@@ -225,7 +222,7 @@ describe("a first provider sign-in", () => {
     ).toBeNull()
 
     const ada = required(
-      db.users().find(({ emailAddress }) => emailAddress === "ada@example.com"),
+      db.users().find(({ email }) => email === "ada@example.com"),
       "ada"
     )
     expect(ada.id).not.toBe(guest.id)

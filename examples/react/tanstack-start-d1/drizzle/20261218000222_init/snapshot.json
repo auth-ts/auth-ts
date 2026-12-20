@@ -468,7 +468,7 @@
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "emailAddress",
+      "name": "email",
       "entityType": "columns",
       "table": "users"
     },
@@ -638,7 +638,7 @@
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "emailAddress",
+      "name": "email",
       "entityType": "columns",
       "table": "verifications"
     },
@@ -1073,9 +1073,9 @@
       "table": "rateLimits"
     },
     {
-      "columns": ["emailAddress"],
+      "columns": ["email"],
       "nameExplicit": false,
-      "name": "users_emailAddress_unique",
+      "name": "users_email_unique",
       "entityType": "uniques",
       "table": "users"
     },

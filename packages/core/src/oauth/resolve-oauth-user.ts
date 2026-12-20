@@ -48,7 +48,7 @@ export async function resolveOAuthUser(
     if (!dropped) throw new AuthApiError("providerConflict")
   }
 
-  if (!identity.emailAddress) {
+  if (!identity.email) {
     internals.log.warn(
       "oauth identity had no verified email and no existing identity",
       { provider }
@@ -57,7 +57,7 @@ export async function resolveOAuthUser(
   }
 
   const input = {
-    identifier: { kind: "emailAddress", value: identity.emailAddress } as const,
+    identifier: { kind: "email", value: identity.email } as const,
     ...(identity.name ? { name: identity.name } : {}),
     ...(identity.image ? { image: identity.image } : {}),
     additionalFields

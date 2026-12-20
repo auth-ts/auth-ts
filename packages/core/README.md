@@ -16,7 +16,7 @@ import { createAuth } from "@auth-ts/core"
 
 export const auth = createAuth({
   database: authDatabase, // four functions against your own tables
-  email: { sendCode: async ({ emailAddress, code }) => {} }
+  email: { sendCode: async ({ email, code }) => {} }
 })
 ```
 
@@ -56,7 +56,7 @@ const authClient = createAuthClient()
 await authClient.startPasskeyRegistration()
 await authClient.sendIdentityCode()
 await authClient.verifyIdentity({ code })
-await authClient.setPasskeyWebauthnCredential({ userName: user.emailAddress })
+await authClient.setPasskeyWebauthnCredential({ userName: user.email })
 await authClient.setPasskeyName({ passkeyName: "Laptop" })
 
 // Signed out, sign in with it.
@@ -85,7 +85,7 @@ named `password`.
 ```ts
 createAuth({
   database: authDatabase,
-  email: { sendCode: async ({ emailAddress, code, purpose }) => {} },
+  email: { sendCode: async ({ email, code, purpose }) => {} },
   password: true
 })
 ```
@@ -99,17 +99,17 @@ throws when the server asks for a password.
 
 ```ts
 // Sign up: the code verifies the address.
-await authClient.sendSignInCode({ emailAddress })
+await authClient.sendSignInCode({ email })
 const result = await authClient.signInWithCode({ code })
 if ("passwordRequired" in result) {
   await authClient.setSignupPassword({ password })
 }
 
 // Sign in.
-await authClient.signInWithPassword({ emailAddress, password })
+await authClient.signInWithPassword({ email, password })
 
 // Forgotten: `sendCode` is called with purpose "passwordReset".
-await authClient.startPasswordReset({ emailAddress })
+await authClient.startPasswordReset({ email })
 await authClient.verifyPasswordReset({ code })
 await authClient.setPasswordResetNewPassword({ newPassword })
 

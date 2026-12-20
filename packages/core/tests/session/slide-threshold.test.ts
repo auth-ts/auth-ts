@@ -21,7 +21,7 @@ async function signedIn(ttl?: Duration) {
   const { internals, db } = await createTestInternals(
     ttl ? { session: { ttl } } : {}
   )
-  const user = await insertUser(db, { emailAddress: "ada@example.com" })
+  const user = await insertUser(db, { email: "ada@example.com" })
   const issued = await issueSession(internals, {
     user,
     amr: ["otp"],

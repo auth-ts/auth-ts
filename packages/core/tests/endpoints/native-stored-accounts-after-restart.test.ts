@@ -27,8 +27,8 @@ async function nativeApp(multiUser: boolean) {
     }
   }
   const start = () => createAuthClient({ baseURL: origin, sessionStorage })
-  const signIn = async (client: AuthClient, emailAddress: string) => {
-    await client.sendSignInCode({ emailAddress })
+  const signIn = async (client: AuthClient, email: string) => {
+    await client.sendSignInCode({ email })
     const result = await client.signInWithCode({
       code: required(context.sentCodes.at(-1), "code").code
     })

@@ -21,7 +21,7 @@ export function UpdateEmailDialog({
   onUpdated: () => Promise<void>
 }) {
   const [step, setStep] = useState<"set" | "verify">("set")
-  const [newEmailAddress, setNewEmailAddress] = useState("")
+  const [newEmail, setNewEmail] = useState("")
   const [sentTo, setSentTo] = useState<string | null>(null)
   const [code, setCode] = useState("")
   const [notice, setNotice] = useState<Notice | null>(null)
@@ -51,7 +51,7 @@ export function UpdateEmailDialog({
         setNotice({ text: TAKEN, tone: "error" })
         return
       }
-      if (isAuthError(error) && error.code === "newEmailAddressAlreadySet") {
+      if (isAuthError(error) && error.code === "newEmailAlreadySet") {
         setStep("verify")
         return
       }
@@ -63,8 +63,8 @@ export function UpdateEmailDialog({
 
   const set = () =>
     run("set", async () => {
-      await authClient.setNewEmailAddress({ newEmailAddress })
-      setSentTo(newEmailAddress)
+      await authClient.setNewEmail({ newEmail })
+      setSentTo(newEmail)
       setStep("verify")
       startCooldown(RESEND_SECONDS)
     })
@@ -138,8 +138,8 @@ export function UpdateEmailDialog({
                 required
                 maxLength={100}
                 autoComplete="email"
-                value={newEmailAddress}
-                onChange={(event) => setNewEmailAddress(event.target.value)}
+                value={newEmail}
+                onChange={(event) => setNewEmail(event.target.value)}
                 className="input w-full"
               />
             </label>
@@ -148,7 +148,7 @@ export function UpdateEmailDialog({
               <button
                 type="submit"
                 disabled={
-                  cooldown > 0 || busy !== null || newEmailAddress.length === 0
+                  cooldown > 0 || busy !== null || newEmail.length === 0
                 }
                 className="btn btn-primary btn-sm"
               >

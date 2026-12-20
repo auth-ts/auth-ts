@@ -64,7 +64,7 @@ async function connect(native: boolean, options: Partial<AuthOptions>) {
     baseURL: origin,
     ...(native ? { sessionStorage: storage } : {})
   })
-  await client.sendSignInCode({ emailAddress: "ada@example.com" })
+  await client.sendSignInCode({ email: "ada@example.com" })
   const { user, token } = await client.signInWithCode({
     code: required(server.sentCodes.at(-1), "code").code
   })

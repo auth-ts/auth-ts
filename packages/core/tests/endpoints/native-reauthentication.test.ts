@@ -52,8 +52,8 @@ async function connect(multiUser = true) {
     paths,
     offline,
     unreachable,
-    signIn: async (emailAddress: string, auth: AuthClient = client) => {
-      await auth.sendSignInCode({ emailAddress })
+    signIn: async (email: string, auth: AuthClient = client) => {
+      await auth.sendSignInCode({ email })
       return auth.signInWithCode({
         code: required(server.sentCodes.at(-1), "code").code
       })

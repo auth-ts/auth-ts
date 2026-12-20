@@ -64,7 +64,7 @@ async function nativeClient(
     ...(passkey ? { passkey } : {})
   })
   const lastCode = () => required(server.sentCodes.at(-1), "code").code
-  await client.sendSignInCode({ emailAddress: "ada@example.com" })
+  await client.sendSignInCode({ email: "ada@example.com" })
   const { user } = await client.signInWithCode({ code: lastCode() })
 
   return {
@@ -328,7 +328,7 @@ describe("passkey state on a native client", () => {
     const { client, user, gets, lastCode } = await nativeClient({
       multiUser: true
     })
-    await client.sendSignInCode({ emailAddress: "grace@example.com" })
+    await client.sendSignInCode({ email: "grace@example.com" })
     await client.signInWithCode({ code: lastCode() })
     await client.startUserDeletion()
 
@@ -360,7 +360,7 @@ describe.each([
     [
       "a code check",
       "/user/verify",
-      "email_address_update",
+      "email_update",
       async (client, lastCode) => {
         await client.sendIdentityCode()
         await client.verifyIdentity({ code: lastCode() })
@@ -370,7 +370,7 @@ describe.each([
     [
       "a cancel",
       "/user/verify/cancel",
-      "email_address_update",
+      "email_update",
       (client) => client.cancelIdentityVerification(),
       (client) => client.startEmailUpdate()
     ],
@@ -419,7 +419,7 @@ describe.each([
     })
     expect(gets).toHaveLength(1)
     if (action === "account_deletion") await client.deleteUser()
-    else await client.setNewEmailAddress({ newEmailAddress: "new@example.com" })
+    else await client.setNewEmail({ newEmail: "new@example.com" })
   })
 })
 
@@ -448,7 +448,7 @@ function browserCredentials() {
 const encoded = (text: string) =>
   bytesToBase64url(new TextEncoder().encode(text))
 const challenge = bytesToBase64url(Uint8Array.from([1, 2, 3, 4]))
-const user = { id: "user-1", emailAddress: "ada@example.com", type: "user" }
+const user = { id: "user-1", email: "ada@example.com", type: "user" }
 const stored = {
   id: "passkey-1",
   webauthnCredentialId: encoded("old credential"),

@@ -33,8 +33,8 @@ const verify = (
 ) =>
   auth.handler(request("POST", "/api/auth/sign-in/code", { ...options, body }))
 
-async function startAttempt(server: TestServer, emailAddress: string) {
-  const response = await send(server.auth, { emailAddress }, BEARER)
+async function startAttempt(server: TestServer, email: string) {
+  const response = await send(server.auth, { email }, BEARER)
   const { signInSessionToken } = (await response.json()) as {
     signInSessionToken: string
   }
@@ -49,7 +49,7 @@ describe("verification code sign-in over HTTP", () => {
   it("signs a new user up end to end", async () => {
     const { auth, sentCodes, db } = await createTestServer()
 
-    const sendResponse = await send(auth, { emailAddress: "ada@example.com" })
+    const sendResponse = await send(auth, { email: "ada@example.com" })
     expect(sendResponse.status).toBe(200)
 
     const sent = required(sentCodes[0], "sent code")
@@ -61,10 +61,10 @@ describe("verification code sign-in over HTTP", () => {
     expect(verifyResponse.status).toBe(200)
 
     const body = (await verifyResponse.json()) as {
-      user: { emailAddress: string; type: string }
+      user: { email: string; type: string }
       token: string
     }
-    expect(body.user.emailAddress).toBe("ada@example.com")
+    expect(body.user.email).toBe("ada@example.com")
     expect(body.user.type).toBe("user")
     expect(await auth.verifyToken(body.token)).toBeTruthy()
 
@@ -79,13 +79,13 @@ describe("verification code sign-in over HTTP", () => {
   it("stores a sign-up as an address with a hashed code, and no user", async () => {
     const { auth, sentCodes, db } = await createTestServer()
 
-    await send(auth, { emailAddress: "ada@example.com" })
+    await send(auth, { email: "ada@example.com" })
 
     const [flow] = db.rows("verifications")
     const { code } = required(sentCodes[0], "sent code")
     expect(flow).toMatchObject({
       verifyingAction: "signup",
-      emailAddress: "ada@example.com",
+      email: "ada@example.com",
       userId: null,
       sessionId: null,
       verifyingActionId: null,
@@ -107,7 +107,7 @@ describe("verification code sign-in over HTTP", () => {
         "identityVerified",
         "verifyingAction",
         "verifyingActionId",
-        "emailAddress",
+        "email",
         "phoneNumber",
         "challenge",
         "passkeyVerificationChallenge",
@@ -125,13 +125,13 @@ describe("verification code sign-in over HTTP", () => {
     const server = await createTestServer()
     const { user } = await signInWithCode(server)
 
-    await send(server.auth, { emailAddress: "ada@example.com" })
+    await send(server.auth, { email: "ada@example.com" })
 
     const [flow] = server.db.rows("verifications")
     expect(flow).toMatchObject({
       verifyingAction: "email_code_signin",
       userId: user.id,
-      emailAddress: "ada@example.com",
+      email: "ada@example.com",
       sessionId: null
     })
     expect(flow?.codeHash).toMatch(/^[0-9a-f]{64}$/)
@@ -147,7 +147,7 @@ describe("verification code sign-in over HTTP", () => {
     expect(db.rows("verifications")[0]).toMatchObject({
       verifyingAction: "signup",
       phoneNumber: "+15555550123",
-      emailAddress: null
+      email: null
     })
     expect(db.rows("verifications")[0]?.codeHash).toMatch(/^[0-9a-f]{64}$/)
 
@@ -171,7 +171,7 @@ describe("verification code sign-in over HTTP", () => {
       email: { sendCode: (context) => void sent.push(context) }
     })
 
-    await send(auth, { emailAddress: "ada@example.com" })
+    await send(auth, { email: "ada@example.com" })
 
     const { code, formattedCode } = required(sent[0], "sent code")
     expect(code).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/)
@@ -185,7 +185,7 @@ describe("verification code sign-in over HTTP", () => {
       (code: string) => code.toLowerCase()
     ]) {
       const { auth, sentCodes } = await createTestServer()
-      await send(auth, { emailAddress: "ada@example.com" })
+      await send(auth, { email: "ada@example.com" })
 
       const response = await verify(auth, {
         code: typed(required(sentCodes[0], "sent code").code)
@@ -211,10 +211,10 @@ describe("verification code sign-in over HTTP", () => {
       ])
     })
     const known = await shape(
-      await send(server.auth, { emailAddress: "ada@example.com" })
+      await send(server.auth, { email: "ada@example.com" })
     )
     const unknown = await shape(
-      await send(server.auth, { emailAddress: "stranger@example.com" })
+      await send(server.auth, { email: "stranger@example.com" })
     )
 
     expect(known).toEqual(unknown)
@@ -222,8 +222,8 @@ describe("verification code sign-in over HTTP", () => {
     expect(known.body).toEqual({})
     expect(server.db.users()).toHaveLength(1)
 
-    const bearerShape = async (emailAddress: string) => {
-      const response = await send(server.auth, { emailAddress }, BEARER)
+    const bearerShape = async (email: string) => {
+      const response = await send(server.auth, { email }, BEARER)
       const body = (await response.json()) as Record<string, string>
       return {
         status: response.status,
@@ -236,13 +236,10 @@ describe("verification code sign-in over HTTP", () => {
       await bearerShape("stranger@example.com")
     )
 
-    const attemptShape = async (emailAddress: string, age: number) => {
+    const attemptShape = async (email: string, age: number) => {
       const answers = []
       for (const path of ["/sign-in/code", "/sign-in/cancel"]) {
-        const { signInSessionToken, code } = await startAttempt(
-          server,
-          emailAddress
-        )
+        const { signInSessionToken, code } = await startAttempt(server, email)
         await server.db.update({
           table: "verifications",
           where: { id: { eq: sessionIdOf(signInSessionToken) } },
@@ -282,7 +279,7 @@ describe("verification code sign-in over HTTP", () => {
   it("tells the account about a sign-in, but not about the one that created it", async () => {
     const { auth, sentCodes, sentNotifications, db } = await createTestServer()
     const signIn = async (userAgent: string) => {
-      await send(auth, { emailAddress: "ada@example.com" })
+      await send(auth, { email: "ada@example.com" })
       return verify(
         auth,
         { code: required(sentCodes.at(-1), "code").code },
@@ -296,7 +293,7 @@ describe("verification code sign-in over HTTP", () => {
     await signIn("second device")
 
     const [notice] = sentNotifications
-    expect(notice?.emailAddress).toBe("ada@example.com")
+    expect(notice?.email).toBe("ada@example.com")
     expect(notice?.session.id).toBe(db.sessions().at(-1)?.id)
     expect(notice?.session.userAgent).toBe("second device")
     expect(notice?.locale).toBe("en")
@@ -304,7 +301,7 @@ describe("verification code sign-in over HTTP", () => {
 
   it("rejects a wrong code as incorrect, in the standard envelope", async () => {
     const { auth, sentCodes, db } = await createTestServer()
-    await send(auth, { emailAddress: "ada@example.com" })
+    await send(auth, { email: "ada@example.com" })
     const sent = required(sentCodes[0], "sent code")
     const wrongCode = sent.code === "AAAAAAAA" ? "BBBBBBBB" : "AAAAAAAA"
 
@@ -327,7 +324,7 @@ describe("verification code sign-in over HTTP", () => {
   it("carries the flow token in an HttpOnly cookie for a browser, and never in the body", async () => {
     const { auth } = await createTestServer()
 
-    const response = await send(auth, { emailAddress: "ada@example.com" })
+    const response = await send(auth, { email: "ada@example.com" })
 
     const cookie = readSetCookies(response).get(SIGN_IN_COOKIE)
     expect(cookie?.value).toMatch(/^[^.]+\.[^.]+$/)
@@ -352,7 +349,7 @@ describe("verification code sign-in over HTTP", () => {
         auth.handler(request("POST", `${mount}${path}`, { ...options, origin }))
 
       const sent = await post("/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
       const cookies = readSetCookies(sent)
       expect([...cookies.keys()]).toEqual([name])
@@ -401,7 +398,7 @@ describe("verification code sign-in over HTTP", () => {
 
     const response = await send(
       server.auth,
-      { emailAddress: "ada@example.com" },
+      { email: "ada@example.com" },
       BEARER
     )
 
@@ -529,10 +526,9 @@ describe("verification code sign-in over HTTP", () => {
     expect(server.db.users()).toHaveLength(0)
 
     const own = await verify(server.auth, ada)
-    expect(
-      ((await own.json()) as { user: { emailAddress: string } }).user
-        .emailAddress
-    ).toBe("ada@example.com")
+    expect(((await own.json()) as { user: { email: string } }).user.email).toBe(
+      "ada@example.com"
+    )
   })
 
   it("refuses another flow's token as a sign-in token", async () => {
@@ -757,7 +753,7 @@ describe("verification code sign-in over HTTP", () => {
 
   it("cancels the browser's attempt from its cookie", async () => {
     const { auth, sentCodes, db } = await createTestServer()
-    await send(auth, { emailAddress: "ada@example.com" })
+    await send(auth, { email: "ada@example.com" })
 
     const cancelled = await auth.handler(
       request("POST", "/api/auth/sign-in/cancel")
@@ -812,18 +808,18 @@ describe("verification code sign-in over HTTP", () => {
     })
     await signInWithCode(server, "known@example.com")
 
-    for (const emailAddress of ["known@example.com", "stranger@example.com"]) {
+    for (const email of ["known@example.com", "stranger@example.com"]) {
       const sent = server.sentCodes.length
       const statuses = []
       for (let call = 0; call < 6; call++) {
-        statuses.push((await send(server.auth, { emailAddress })).status)
+        statuses.push((await send(server.auth, { email })).status)
       }
       expect(statuses.filter((status) => status === 200)).toHaveLength(
-        emailAddress === "known@example.com" ? 4 : 5
+        email === "known@example.com" ? 4 : 5
       )
       expect(statuses.at(-1)).toBe(429)
       expect(server.sentCodes.length - sent).toBe(
-        emailAddress === "known@example.com" ? 4 : 5
+        email === "known@example.com" ? 4 : 5
       )
     }
     expect(server.db.rows("rateLimits").map((row) => row.key)).toEqual(
@@ -882,7 +878,7 @@ describe("verification code sign-in over HTTP", () => {
 
   it("charges no guesses to a caller without the flow token", async () => {
     const { auth, sentCodes } = await createTestServer()
-    await send(auth, { emailAddress: "ada@example.com" })
+    await send(auth, { email: "ada@example.com" })
     const code = required(sentCodes[0], "sent code").code
 
     for (let attempt = 0; attempt < 6; attempt++) {
@@ -903,7 +899,7 @@ describe("verification code sign-in over HTTP", () => {
         messages: { de: { rateLimited: "Bitte warte {retryAfter} Sekunden." } }
       }
     })
-    await send(auth, { emailAddress: "ada@example.com" })
+    await send(auth, { email: "ada@example.com" })
     const code = required(sentCodes[0], "sent code").code
     const wrong = code === "AAAAAAAA" ? "BBBBBBBB" : "AAAAAAAA"
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -932,7 +928,7 @@ describe("verification code sign-in over HTTP", () => {
 
     await send(
       auth,
-      { emailAddress: "ada@example.com" },
+      { email: "ada@example.com" },
       {
         "accept-language": "de"
       }
@@ -948,7 +944,7 @@ describe("what a session records about proving identity", () => {
 
     await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
     const verified = await auth.handler(
@@ -993,7 +989,7 @@ describe("token and user endpoints", () => {
     const context = await createTestServer()
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
     const sent = required(context.sentCodes[0], "sent code")
@@ -1021,11 +1017,11 @@ describe("token and user endpoints", () => {
     )
     const body = (await response.json()) as {
       token: string
-      user: { emailAddress: string }
+      user: { email: string }
     }
 
     expect(response.status).toBe(200)
-    expect(body.user.emailAddress).toBe("ada@example.com")
+    expect(body.user.email).toBe("ada@example.com")
     expect((await auth.verifyToken(body.token))?.role).toBe("authenticated")
   })
 
@@ -1079,7 +1075,7 @@ describe("token and user endpoints", () => {
     expect(body.image).toBe("https://img.example/a.png")
 
     for (const rejected of [
-      { emailAddress: "new@example.com" },
+      { email: "new@example.com" },
       { type: "admin" },
       { unknownField: 1 }
     ]) {
@@ -1193,7 +1189,7 @@ describe("jwks and discovery", () => {
 
     await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
     const verifyResponse = await auth.handler(
@@ -1254,7 +1250,7 @@ describe("POST /token", () => {
 
     await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
     const signIn = await auth.handler(
@@ -1294,7 +1290,7 @@ describe("POST /token", () => {
 
     await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
     const signIn = await auth.handler(
@@ -1333,7 +1329,7 @@ describe("where a token comes from", () => {
     const context = await createTestServer()
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
     const verified = await context.auth.handler(

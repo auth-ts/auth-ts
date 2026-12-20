@@ -23,7 +23,7 @@ it("fails a code request outside development", async () => {
         "sec-fetch-site": "same-origin",
         "content-type": "application/json"
       },
-      body: JSON.stringify({ emailAddress: "ada@example.com" })
+      body: JSON.stringify({ email: "ada@example.com" })
     })
   )
 

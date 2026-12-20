@@ -69,7 +69,7 @@ export const signInAsGuest = defineEndpoint({
     )
 
     const user = await insertRow(internals, "users", {
-      emailAddress: null,
+      email: null,
       phoneNumber: null,
       name: null,
       image: null,

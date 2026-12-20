@@ -12,11 +12,11 @@ const native = { [SESSION_TRANSPORT_HEADER]: "bearer" }
 
 const updates = {
   email: {
-    kind: "emailAddress",
+    kind: "email",
     route: "update-email",
-    field: "newEmailAddress",
-    set: "set-new-email-address",
-    tokenField: "emailAddressUpdateSessionToken",
+    field: "newEmail",
+    set: "set-new-email",
+    tokenField: "emailUpdateSessionToken",
     previous: "ada@example.com",
     next: "ada@lovelace.example"
   },
@@ -141,7 +141,7 @@ describe.each(Object.values(updates))("a $kind update", (spec) => {
       told: () =>
         spec.kind === "phoneNumber"
           ? told
-          : server.sentEmailChanges.map(({ emailAddress }) => emailAddress),
+          : server.sentEmailChanges.map(({ email }) => email),
       verify,
       cancel: () =>
         call(`/user/${spec.route}/cancel`, { [spec.tokenField]: flowToken }),

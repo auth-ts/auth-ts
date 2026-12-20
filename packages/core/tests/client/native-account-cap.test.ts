@@ -40,7 +40,7 @@ async function fullApp() {
   }
   const client = createAuthClient({ baseURL: origin, sessionStorage })
   const signIn = async (index: number, on: AuthClient = client) => {
-    await on.sendSignInCode({ emailAddress: `user${index}@example.com` })
+    await on.sendSignInCode({ email: `user${index}@example.com` })
     const result = await on.signInWithCode({
       code: required(context.sentCodes.at(-1), "code").code
     })

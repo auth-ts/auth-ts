@@ -35,12 +35,8 @@ const code = (context: TestServer) => {
   if (!last) throw new Error("No verification code delivered")
   return last.code
 }
-async function signIn(
-  context: TestServer,
-  client: AuthClient,
-  emailAddress: string
-) {
-  await client.sendSignInCode({ emailAddress })
+async function signIn(context: TestServer, client: AuthClient, email: string) {
+  await client.sendSignInCode({ email })
   return client.signInWithCode({ code: code(context) })
 }
 function connect(context: TestServer) {
@@ -308,13 +304,13 @@ describe("native bearer sessions", () => {
 
     await client.startEmailUpdate()
     expect(await verifyIdentity()).toEqual({
-      verifyingAction: "email_address_update"
+      verifyingAction: "email_update"
     })
-    await client.setNewEmailAddress({ newEmailAddress: "new@example.com" })
+    await client.setNewEmail({ newEmail: "new@example.com" })
     await client.sendEmailUpdateCode()
     expect(
       await client.verifyEmailUpdate({ code: code(context) })
-    ).toMatchObject({ emailAddress: "new@example.com" })
+    ).toMatchObject({ email: "new@example.com" })
 
     await signIn(context, client, "bob@example.com")
     await client.startUserDeletion()
@@ -346,9 +342,9 @@ describe("native bearer sessions", () => {
     expect(context.db.users().some((user) => user.id === ada.user.id)).toBe(
       false
     )
-    expect((await client.listUsers()).map((user) => user.emailAddress)).toEqual(
-      ["bob@example.com"]
-    )
+    expect((await client.listUsers()).map((user) => user.email)).toEqual([
+      "bob@example.com"
+    ])
     expect(seen.some((sent) => sent.headers.has("cookie"))).toBe(false)
   })
 
@@ -360,7 +356,7 @@ describe("native bearer sessions", () => {
       sessionStorage: memory().storage
     })
 
-    await client.sendSignInCode({ emailAddress: "ada@example.com" })
+    await client.sendSignInCode({ email: "ada@example.com" })
     expect(context.db.rows("verifications")).toHaveLength(1)
     await client.cancelSignIn()
 

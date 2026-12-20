@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, errors, jwtVerify } from "jose"
 import { AuthApiError } from "../../http/auth-api-error"
-import { verifyAccountIdentifierEmailAddressPattern } from "../../lib/normalize-identifiers"
+import { verifyAccountIdentifierEmailPattern } from "../../lib/normalize-identifiers"
 import type { TokenResponse } from "./grant"
 import {
   readRefreshResponse,
@@ -113,12 +113,12 @@ export const google: OAuthProvider = {
     // Unverified addresses would allow account takeover.
     const email =
       claims.email_verified === true ? claims.email?.toLowerCase() : undefined
-    const usable = email && verifyAccountIdentifierEmailAddressPattern(email)
+    const usable = email && verifyAccountIdentifierEmailPattern(email)
 
     return {
       providerUserId: claims.sub,
       ...(email ? { label: email } : {}),
-      ...(usable ? { emailAddress: email } : {}),
+      ...(usable ? { email } : {}),
       ...(claims.name ? { name: claims.name } : {}),
       ...(claims.picture ? { image: claims.picture } : {}),
       tokens: readTokens(token)

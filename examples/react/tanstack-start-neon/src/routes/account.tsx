@@ -81,7 +81,7 @@ function AccountPage() {
         }
       : null
   )
-  const identifier = user?.emailAddress ?? user?.phoneNumber
+  const identifier = user?.email ?? user?.phoneNumber
   const passkeys = useQuery(
     client
       .from("passkeys")
@@ -101,7 +101,7 @@ function AccountPage() {
   const identity = useIdentityVerification(
     identifier ?? "your address",
     Boolean(passkeys.data?.length),
-    hasPassword ? (user?.emailAddress ?? null) : null
+    hasPassword ? (user?.email ?? null) : null
   )
 
   const report = useReportError()
@@ -143,14 +143,14 @@ function AccountPage() {
       <ProfileCard
         userId={user.id}
         name={user.name}
-        emailAddress={user.emailAddress}
+        email={user.email}
         setNotice={setNotice}
         verifyIdentity={identity.verifyIdentity}
       />
-      {user.emailAddress && hasPassword !== undefined ? (
+      {user.email && hasPassword !== undefined ? (
         <PasswordCard
           userId={user.id}
-          userName={user.emailAddress}
+          userName={user.email}
           hasPassword={hasPassword}
           setNotice={setNotice}
           verifyIdentity={identity.verifyIdentity}
@@ -188,13 +188,13 @@ function AccountPage() {
 function ProfileCard({
   userId,
   name,
-  emailAddress,
+  email,
   setNotice,
   verifyIdentity
 }: {
   userId: string
   name: string | null
-  emailAddress: string | null
+  email: string | null
   setNotice: SetNotice
   verifyIdentity: VerifyIdentity
 }) {
@@ -257,9 +257,9 @@ function ProfileCard({
             Save
           </button>
         </form>
-        {emailAddress ? (
+        {email ? (
           <div className="flex items-center justify-between gap-4 text-sm">
-            <span className="text-base-content/70">{emailAddress}</span>
+            <span className="text-base-content/70">{email}</span>
             <button
               type="button"
               onClick={() => void startEmailUpdate()}
@@ -797,7 +797,7 @@ function SwitchUserCard({
           {users.data.map((signedIn) => (
             <li key={signedIn.id} className="list-row items-center">
               <span className="list-col-grow text-sm">
-                {signedIn.emailAddress ?? `Guest ${signedIn.id.slice(0, 8)}`}
+                {signedIn.email ?? `Guest ${signedIn.id.slice(0, 8)}`}
               </span>
               {signedIn.id === userId ? (
                 <span className="badge badge-soft badge-sm">current</span>
