@@ -45,17 +45,8 @@ its indentation, `export` prefix and spacing around `=`. A variable added to the
 env file after the question is left alone. An unreadable env file
 stops the command before either file is written.
 
-The new key set is written beside `jwks.json` under a `.tmp` name first. The
-env file is then written the same way and moved into place, so it is never
-left half written, and it is not touched when nothing in it changes. The key
-set is moved into place last. If a write fails, the old key and its
-`jwks.json` stay together. If only the move fails, the new key is
-saved and its key set stays under the `.tmp` name: rename it to `jwks.json`.
-
-Only one `keygen` writes an env file at a time. It holds `.env.lock` beside
-the real file, after following symlinks, while it writes; if a crashed run left one behind, delete it. An env
-file that is a symlink to a missing file is refused, so create the target
-first.
+The env file is written first, and is not touched when nothing in it changes.
+`jwks.json` is written after it, only when the key was written.
 
 A new `.env` is created readable only by you. An existing one keeps its
 permissions; if other accounts have any access to it, `keygen` warns and prints the
