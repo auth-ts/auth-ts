@@ -28,8 +28,11 @@ export interface OAuthStatePayload {
    * provider's callback.
    */
   provider: string
-  /** Whether the callback should sign someone in or link to the current user. */
-  intent: "signIn" | "connect"
+  /**
+   * Whether the callback should sign someone in, link to the current user, or
+   * pass the current user's identity check.
+   */
+  intent: "signIn" | "connect" | "verifyIdentity"
   /** Validated path, or URL on a trusted origin, to return to. */
   redirect: string
   /**
@@ -45,8 +48,10 @@ export interface OAuthStatePayload {
   errorRedirect?: string
   /** Sign-up fields, applied only if the callback creates a user. */
   additionalFields?: Record<string, string | number | boolean>
-  /** For `connect`: the user who started the flow, so the callback can require the same one. */
+  /** For `connect` and `verifyIdentity`: the user who started the flow, so the callback can require the same one. */
   userId?: string
+  /** For `verifyIdentity`: the one identity check the flow may pass. */
+  identityVerificationSessionId?: string
 }
 
 /** Unsigned; production requires a protected cookie. */
@@ -166,7 +171,7 @@ export async function readStateCookie(
     throw new AuthApiError("invalidState")
   }
 
-  if (payload.intent !== "signIn" && payload.intent !== "connect") {
+  if (!["signIn", "connect", "verifyIdentity"].includes(payload.intent)) {
     internals.log.warn("oauth state carries an unknown intent")
     throw new AuthApiError("invalidState")
   }

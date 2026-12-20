@@ -23,6 +23,7 @@ import { issueSession } from "../../session/issue-session"
 import { notifySignedIn } from "../../session/notify-signed-in"
 import type { ResolvedSession } from "../../session/resolve-session"
 import { resolveCallerSession } from "../../session/resolve-session"
+import { completeIdentityVerificationWithProvider } from "../user/verify"
 
 /** Input for finishing an OAuth flow. */
 export interface CallbackProviderInput {
@@ -56,7 +57,7 @@ export const callbackProviderDocs: EndpointDocs<
   responses: {
     302: {
       description:
-        "Redirects to the `redirect` recorded at the start, with `?error=` when the flow failed.",
+        "Redirects to the `redirect` recorded at the start, with `?error=` when the flow failed. An identity check signs no one in.",
       setsCookie: "refresh",
       redirect: true
     }
@@ -138,6 +139,24 @@ export const callbackProvider = defineEndpoint({
         exchange,
         resolveCallerSession(internals, input)
       ])
+
+      if (payload.intent === "verifyIdentity") {
+        if (!active || active.user.id !== payload.userId) {
+          throw unauthenticated()
+        }
+        await completeIdentityVerificationWithProvider(
+          internals,
+          { userId: active.user.id, sessionId: active.session.id },
+          payload.identityVerificationSessionId,
+          input.provider,
+          identity
+        )
+
+        const headers = new Headers({ location: payload.redirect })
+        headers.append("set-cookie", clearState)
+
+        return { data: undefined, status: 302, headers }
+      }
 
       // A guest who connects signs in instead.
       if (payload.intent === "connect") {

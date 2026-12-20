@@ -32,6 +32,9 @@ export const builtInErrorMessages: Record<AuthErrorCode, string> = {
     "The sign-in provider did not respond. Please try again.",
   providerReconnectRequired:
     "Reconnect that account to continue using it here.",
+  providerNotLinked: "That account is not connected to you.",
+  providerAccountMismatch:
+    "That is not the account connected to you. Sign in with the connected one.",
   passkeySigninAttemptNotFound:
     "That passkey sign-in expired. Please start again.",
   passkeyNotFound: "That passkey is not registered here.",

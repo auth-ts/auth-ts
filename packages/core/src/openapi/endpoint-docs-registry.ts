@@ -70,7 +70,8 @@ import {
   sendIdentityCodeDocs,
   verifyIdentityDocs,
   verifyIdentityWithPasskeyDocs,
-  verifyIdentityWithPasswordDocs
+  verifyIdentityWithPasswordDocs,
+  verifyIdentityWithProviderDocs
 } from "../endpoints/user/verify"
 import { listUsersDocs } from "../endpoints/users"
 import { switchUserDocs } from "../endpoints/users/switch"
@@ -121,6 +122,7 @@ export const endpointDocs: {
   verifyIdentity: verifyIdentityDocs,
   verifyIdentityWithPasskey: verifyIdentityWithPasskeyDocs,
   verifyIdentityWithPassword: verifyIdentityWithPasswordDocs,
+  verifyIdentityWithProvider: verifyIdentityWithProviderDocs,
   cancelIdentityVerification: cancelIdentityVerificationDocs,
   startEmailUpdate: startEmailUpdateDocs,
   cancelEmailUpdate: cancelEmailUpdateDocs,
@@ -184,6 +186,7 @@ export const summaries: { [Name in keyof EndpointRegistry]: string } = {
   verifyIdentity: "Verify identity",
   verifyIdentityWithPasskey: "Verify identity with a passkey",
   verifyIdentityWithPassword: "Verify identity with a password",
+  verifyIdentityWithProvider: "Verify identity with a provider",
   cancelIdentityVerification: "Cancel an identity verification",
   startEmailUpdate: "Start an email update",
   cancelEmailUpdate: "Cancel an email update",

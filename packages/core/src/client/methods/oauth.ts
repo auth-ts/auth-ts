@@ -61,3 +61,11 @@ export function connectProvider(
 ): Promise<void> {
   return startFlow(internals, "/identities/connect", input, true)
 }
+
+/** `POST /user/verify/provider/:provider`, then navigates there. */
+export function verifyIdentityWithProvider(
+  internals: AuthClientInternals,
+  input: OAuthNavigationInput
+): Promise<void> {
+  return startFlow(internals, "/user/verify/provider", input, true)
+}

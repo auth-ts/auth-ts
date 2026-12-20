@@ -69,7 +69,11 @@ import {
   switchUser
 } from "../methods/identities-and-users"
 import type { OAuthNavigationInput } from "../methods/oauth"
-import { connectProvider, signInWithProvider } from "../methods/oauth"
+import {
+  connectProvider,
+  signInWithProvider,
+  verifyIdentityWithProvider
+} from "../methods/oauth"
 import type {
   PasskeyPromptInput,
   SendSignInCodeInput,
@@ -184,6 +188,11 @@ export interface AuthClient<Password extends boolean = false> {
   verifyIdentityWithPassword: (
     input: VerifyIdentityWithPasswordInput
   ) => Promise<IdentityVerificationResult>
+  /**
+   * Sends the browser to a linked provider to verify the started action.
+   * Returns to `redirect` verified, or to `errorRedirect` with `?error=`.
+   */
+  verifyIdentityWithProvider: (input: OAuthNavigationInput) => Promise<void>
   /** Cancels the identity check and its action. */
   cancelIdentityVerification: () => Promise<IdentityVerificationResult>
   /** The user's passkeys, oldest first. */
@@ -294,6 +303,8 @@ export function createAuthClient(
       verifyIdentityWithPasskey(internals, input),
     verifyIdentityWithPassword: (input) =>
       verifyIdentityWithPassword(internals, input),
+    verifyIdentityWithProvider: (input) =>
+      verifyIdentityWithProvider(internals, input),
     cancelIdentityVerification: () => cancelIdentityVerification(internals),
     listPasskeys: () => listPasskeys(internals),
     startPasskeyRegistration: () => startPasskeyRegistration(internals),

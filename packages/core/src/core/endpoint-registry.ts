@@ -71,7 +71,8 @@ import {
   sendIdentityCode,
   verifyIdentity,
   verifyIdentityWithPasskey,
-  verifyIdentityWithPassword
+  verifyIdentityWithPassword,
+  verifyIdentityWithProvider
 } from "../endpoints/user/verify"
 import { listUsers } from "../endpoints/users"
 import { switchUser } from "../endpoints/users/switch"
@@ -101,6 +102,7 @@ export const endpointRegistry = {
   verifyIdentity,
   verifyIdentityWithPasskey,
   verifyIdentityWithPassword,
+  verifyIdentityWithProvider,
   cancelIdentityVerification,
   startEmailUpdate,
   cancelEmailUpdate,

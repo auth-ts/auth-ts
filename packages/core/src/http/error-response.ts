@@ -50,6 +50,10 @@ export const ERROR_STATUS = {
   providerUnavailable: 502,
   /** The provider grant is gone. Send the user through `connectProvider` again. */
   providerReconnectRequired: 403,
+  /** The user has no identity at that provider. */
+  providerNotLinked: 404,
+  /** The provider signed in an account other than the user's linked one. */
+  providerAccountMismatch: 403,
   /** The passkey sign-in attempt is gone. */
   passkeySigninAttemptNotFound: 404,
   /** No passkey has that credential id. */
