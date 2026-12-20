@@ -106,24 +106,37 @@ export const authDatabase = defineAuthDatabase<"date", typeof additionalFields>(
 createAuth({ database: authDatabase, user: { additionalFields } })
 ```
 
-## The rows
+## Tables
+
+### users
 
 <auto-type-table path="core/auth-database.ts" name="CoreUserFields" />
 
+### sessions
+
 <auto-type-table path="core/auth-database.ts" name="AuthSession" />
 
+### verifications
+
 Each `verifications` row is one flow: a sign-in, an identity check, or an
-action waiting on one. `verifyingAction` names the flow. Hashes and salts are
+action waiting on one. `verifyingAction` names the flow. A row with a code also
+holds the `emailAddress` or `phoneNumber` the code went to. Hashes and salts are
 hex text, never bytes.
 
 <auto-type-table path="core/auth-database.ts" name="AuthVerification" />
+
+### passkeys
 
 A `passkeys` row is one registered [passkey](/docs/sign-in/passkeys). Its
 binary values are unpadded base64url text.
 
 <auto-type-table path="core/auth-database.ts" name="AuthPasskey" />
 
+### rateLimits
+
 <auto-type-table path="core/auth-database.ts" name="AuthRateLimit" />
+
+### identities
 
 An `identities` row is a connected provider account, or the user's
 [password](/docs/sign-in/passwords). A password row has `provider` set to
