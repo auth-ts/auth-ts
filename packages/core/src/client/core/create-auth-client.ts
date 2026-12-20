@@ -257,6 +257,13 @@ export function createAuthClient(
 
   const { getToken, requireToken, refresh } = createGetToken(internals)
   internals.requireToken = requireToken
+  const changeAccount = <Result>(change: Promise<Result>) => {
+    internals.accountChange = Promise.allSettled([
+      internals.accountChange,
+      change
+    ])
+    return change
+  }
 
   return {
     getToken,
@@ -279,11 +286,11 @@ export function createAuthClient(
     connectProvider: (input) => connectProvider(internals, input),
     getProviderToken: (input) => getProviderToken(internals, input),
     listUsers: () => listUsers(internals),
-    switchUser: (input) => switchUser(internals, input),
+    switchUser: (input) => changeAccount(switchUser(internals, input)),
     updateUser: (input) => updateUser(internals, input),
     startUserDeletion: () => startUserDeletion(internals),
     cancelUserDeletion: () => cancelUserDeletion(internals),
-    deleteUser: () => deleteUser(internals),
+    deleteUser: () => changeAccount(deleteUser(internals)),
     startSessionRevocation: () => startSessionRevocation(internals),
     cancelSessionRevocation: () => cancelSessionRevocation(internals),
     revokeSession: (input) => revokeSession(internals, input),
@@ -318,7 +325,7 @@ export function createAuthClient(
     setNewPhoneNumber: (input) => setNewPhoneNumber(internals, input),
     sendPhoneUpdateCode: () => sendPhoneUpdateCode(internals),
     verifyPhoneUpdate: (input) => verifyPhoneUpdate(internals, input),
-    signOut: (input) => signOut(internals, input),
+    signOut: (input) => changeAccount(signOut(internals, input)),
     setLocale: (locale) => {
       internals.locale = locale
     },

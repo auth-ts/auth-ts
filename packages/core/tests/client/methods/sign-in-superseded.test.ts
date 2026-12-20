@@ -138,7 +138,7 @@ it("a native sign-in answered after an account switch keeps the switch", async (
   expect(await client.getToken()).toBe(first.token)
 })
 
-it("a browser sign-in answered after a sign-out signs out only its own session, with CORS-allowed headers", async () => {
+it("a browser sign-in answered after a sign-out signs out its own session with cookies and CORS-allowed headers", async () => {
   const first = account("user-1")
   const late = account("user-2")
   const { signOuts, answered } = fakeServer([late], [first, late])
@@ -152,7 +152,7 @@ it("a browser sign-in answered after a sign-out signs out only its own session, 
   expect(signOuts.at(-1)).toEqual({
     authorization: `Bearer ${late.token}`,
     body: { userId: "user-2" },
-    credentials: "omit",
+    credentials: "include",
     headers: ["authorization", "content-type"]
   })
 })

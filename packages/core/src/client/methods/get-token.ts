@@ -29,6 +29,7 @@ export function createGetToken(internals: AuthClientInternals): RefreshToken {
   const refresh = (): Promise<TokenResult | null> =>
     internals.tokenStore.singleFlight(
       async function exchange(): Promise<TokenResult | null> {
+        await internals.revokeSuperseded()
         if (!internals.sessionStore && !mayHaveSession(internals.config)) {
           internals.tokenStore.clear()
           return null
