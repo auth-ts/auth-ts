@@ -45,8 +45,11 @@ its indentation, `export` prefix and spacing around `=`. A variable added to the
 env file after the question is left alone. An unreadable env file
 stops the command before either file is written.
 
-The env file is written first, and is not touched when nothing in it changes.
-`jwks.json` is written after it, only when the key was written.
+`jwks.json` is written first, only when the key is being written. The env file
+is written after it, and is not touched when nothing in it changes. If
+`jwks.json` can't be written, nothing is saved. If the env file then can't be
+written, `jwks.json` already holds the new key set: run `keygen` again to write
+both.
 
 A new `.env` is created readable only by you. An existing one keeps its
 permissions; if other accounts have any access to it, `keygen` warns and prints the
