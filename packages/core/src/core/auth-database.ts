@@ -58,14 +58,14 @@ export interface AuthSession {
   userId: string
   /** SHA-256 of the token's secret, as hex. */
   secretHash: string
-  /** When the session was created. Never updated. */
-  createdAt: Date
   /** The browser that signed in. */
   userAgent?: string | null
   /** The client IP at sign-in. */
   ipAddress?: string | null
   /** `otp`, `sms`, `pwd`, `pop`, `fed` or `anonymous`. */
   amr?: string[] | null
+  /** When the session was created. Never updated. */
+  createdAt: Date
   /** When the session was last used, to the hour. */
   updatedAt: Date
 }
@@ -91,23 +91,21 @@ export interface AuthVerification {
   id: string
   /** SHA-256 of the token's secret, as hex. */
   secretHash: string | null
-  /** Written by core on insert. Never updated. */
-  createdAt: Date
   /** The user the flow belongs to. */
   userId: string | null
   /** The session that started the flow. */
   sessionId: string | null
-  /** The emailed code under `hash`, as hex. */
-  emailCodeHash: string | null
+  /** The code under `hash`, as hex. */
+  codeHash: string | null
   /** That hash's salt, as hex. */
-  emailCodeSalt: string | null
+  codeSalt: string | null
   /** Whether the action's identity check passed. */
   identityVerified: boolean
   /** The flow, or the action checked. */
   verifyingAction: VerifyingAction
   /** On an identity check, its action row. */
   verifyingActionId: string | null
-  /** An address being added. */
+  /** The address the code went to. */
   emailAddress: string | null
   /** Whether a password sign-up verified it. */
   emailAddressVerified: boolean
@@ -123,12 +121,10 @@ export interface AuthVerification {
   passkeyWebauthnAuthenticatorId: string | null
   /** The passkey being deleted. */
   passkeyId: string | null
-  /** A number being added. */
+  /** The number the code went to. */
   phoneNumber: string | null
-  /** The texted code under `hash`, as hex. */
-  phoneCodeHash: string | null
-  /** That hash's salt, as hex. */
-  phoneCodeSalt: string | null
+  /** Written by core on insert. Never updated. */
+  createdAt: Date
 }
 
 /** A registered passkey. Binary values are base64url. */

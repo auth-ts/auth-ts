@@ -79,8 +79,8 @@ export async function insertFlow(
   const flow = await insertRow(internals, "verifications", {
     userId: null,
     sessionId: null,
-    emailCodeHash: null,
-    emailCodeSalt: null,
+    codeHash: null,
+    codeSalt: null,
     identityVerified: false,
     verifyingActionId: null,
     emailAddress: null,
@@ -92,8 +92,6 @@ export async function insertFlow(
     passkeyWebauthnAuthenticatorId: null,
     passkeyId: null,
     phoneNumber: null,
-    phoneCodeHash: null,
-    phoneCodeSalt: null,
     ...values
   })
   await swept

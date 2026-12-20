@@ -141,8 +141,7 @@ describe("starting an action that needs an identity check", () => {
         verifyingActionId: null,
         emailAddress: null,
         phoneNumber: null,
-        emailCodeHash: null,
-        phoneCodeHash: null
+        codeHash: null
       })
       expect(identityRow).toMatchObject({
         verifyingAction: action.verifyingAction,
@@ -150,7 +149,7 @@ describe("starting an action that needs an identity check", () => {
         userId: user.id,
         sessionId: session?.id,
         identityVerified: false,
-        emailCodeHash: null
+        codeHash: null
       })
       expect(identityRow?.passkeyVerificationChallenge).toMatch(
         /^[A-Za-z0-9_-]{43}$/
@@ -226,9 +225,10 @@ describe("the identity code", () => {
     expect(delivered.destination).toBe("ada@example.com")
     expect(delivered.purpose).toBe("identity")
     const [actionRow, identityRow] = flows(server)
-    expect(actionRow?.emailCodeHash).toBeNull()
-    expect(identityRow?.emailCodeHash).toMatch(/^[0-9a-f]{64}$/)
-    expect(identityRow?.emailCodeSalt).toMatch(/^[0-9a-f]{64}$/)
+    expect(actionRow?.codeHash).toBeNull()
+    expect(identityRow?.emailAddress).toBe("ada@example.com")
+    expect(identityRow?.codeHash).toMatch(/^[0-9a-f]{64}$/)
+    expect(identityRow?.codeSalt).toMatch(/^[0-9a-f]{64}$/)
     expect(JSON.stringify(identityRow)).not.toContain(delivered.code)
   })
 
@@ -260,8 +260,11 @@ describe("the identity code", () => {
     await call(server, "/user/verify/send-code", token, tokens)
 
     expect(texts[1]?.phoneNumber).toBe("+15555550123")
-    expect(flows(server)[1]?.phoneCodeHash).toMatch(/^[0-9a-f]{64}$/)
-    expect(flows(server)[1]?.emailCodeHash).toBeNull()
+    expect(flows(server)[1]).toMatchObject({
+      phoneNumber: "+15555550123",
+      emailAddress: null
+    })
+    expect(flows(server)[1]?.codeHash).toMatch(/^[0-9a-f]{64}$/)
     const verified = await call(server, "/user/verify", token, {
       ...tokens,
       code: required(texts[1], "text").code
@@ -317,8 +320,8 @@ describe("the identity code", () => {
     const revoked = await call(server, "/user/verify/revoke-code", token, body)
     expect(revoked.status).toBe(204)
     expect(flows(server)[1]).toMatchObject({
-      emailCodeHash: null,
-      emailCodeSalt: null
+      codeHash: null,
+      codeSalt: null
     })
 
     const spent = await call(server, "/user/verify", token, { ...body, code })

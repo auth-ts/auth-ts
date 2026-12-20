@@ -67,8 +67,8 @@ describe("changing the email address", () => {
       emailAddress: NEW,
       phoneNumber: null
     })
-    expect(flows(server)[0]?.emailCodeHash).toMatch(/^[0-9a-f]{64}$/)
-    expect(flows(server)[0]?.emailCodeSalt).toMatch(/^[0-9a-f]{64}$/)
+    expect(flows(server)[0]?.codeHash).toMatch(/^[0-9a-f]{64}$/)
+    expect(flows(server)[0]?.codeSalt).toMatch(/^[0-9a-f]{64}$/)
     expect(JSON.stringify(flows(server))).not.toContain(sent.code)
     expect(server.db.users()[0]?.emailAddress).toBe(OLD)
 
@@ -450,8 +450,9 @@ describe("changing the email address", () => {
       const stranger = await insertFlow(server.db, {
         userId: "someone-else",
         verifyingAction: "email_code_signin",
-        emailCodeHash: "hash",
-        emailCodeSalt: "salt"
+        emailAddress: OLD,
+        codeHash: "hash",
+        codeSalt: "salt"
       })
       await setNew(server, token)
 
@@ -462,7 +463,7 @@ describe("changing the email address", () => {
       const codes = () =>
         flows(server)
           .filter((flow) => flow.userId === user.id)
-          .map((flow) => [flow.verifyingAction, flow.emailCodeHash])
+          .map((flow) => [flow.verifyingAction, flow.codeHash])
       let beforeMove: ReturnType<typeof codes> | undefined
       beforeWrite(server.db, async (write) => {
         if (
@@ -474,13 +475,14 @@ describe("changing the email address", () => {
           await insertFlow(server.db, {
             userId: user.id,
             verifyingAction: "email_code_signin",
-            emailCodeHash: "late",
-            emailCodeSalt: "salt"
+            emailAddress: OLD,
+            codeHash: "late",
+            codeSalt: "salt"
           })
           await server.db.update({
             table: "verifications",
             where: { id: { eq: identityRow.id } },
-            values: { emailCodeHash: "late", emailCodeSalt: "salt" }
+            values: { codeHash: "late", codeSalt: "salt" }
           })
         }
       })
@@ -510,7 +512,7 @@ describe("changing the email address", () => {
         flows(server).map((flow) => [
           flow.userId,
           flow.verifyingAction,
-          flow.emailCodeHash
+          flow.codeHash
         ])
       ).toEqual([
         [user.id, "account_deletion", null],
@@ -632,7 +634,7 @@ describe("changing the email address", () => {
         if (
           moved === undefined &&
           query.table === "verifications" &&
-          "emailCodeHash" in query.values
+          "codeHash" in query.values
         ) {
           moved = 0
           moved = (await step(server, token, "verify", { code })).status
@@ -646,10 +648,7 @@ describe("changing the email address", () => {
     expect(raced.status).toBe(401)
     expect(await codeOf(raced)).toBe("invalidCode")
     expect(lastCode(server)).toBe(code)
-    expect(flows(server).map((flow) => flow.emailCodeHash)).toEqual([
-      null,
-      null
-    ])
+    expect(flows(server).map((flow) => flow.codeHash)).toEqual([null, null])
 
     expect((await sendIdentityCode()).status).toBe(204)
     expect(server.sentCodes.at(-1)).toMatchObject({
@@ -795,11 +794,10 @@ describe("changing the phone number", () => {
       verifyingAction: "phone_number_update",
       userId: user.id,
       phoneNumber: "+15550100100",
-      emailAddress: null,
-      emailCodeHash: null
+      emailAddress: null
     })
-    expect(flows(server)[0]?.phoneCodeHash).toMatch(/^[0-9a-f]{64}$/)
-    expect(flows(server)[0]?.phoneCodeSalt).toMatch(/^[0-9a-f]{64}$/)
+    expect(flows(server)[0]?.codeHash).toMatch(/^[0-9a-f]{64}$/)
+    expect(flows(server)[0]?.codeSalt).toMatch(/^[0-9a-f]{64}$/)
 
     const again = await call("set-new-phone-number", {
       newPhoneNumber: "+15550100111"

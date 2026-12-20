@@ -171,12 +171,12 @@ describe("select", () => {
     const newer = new Date("2026-06-01T00:00:00Z")
     await insertFlow(db, {
       emailAddress: identifier,
-      emailCodeHash: "old",
+      codeHash: "old",
       createdAt: older
     })
     await insertFlow(db, {
       emailAddress: identifier,
-      emailCodeHash: "new",
+      codeHash: "new",
       createdAt: newer
     })
 
@@ -187,7 +187,7 @@ describe("select", () => {
       orderBy: { createdAt: "desc" }
     })
 
-    expect(newest?.emailCodeHash).toBe("new")
+    expect(newest?.codeHash).toBe("new")
   })
 
   it("hands back copies, so a caller cannot edit the table by mutating a row", async () => {

@@ -256,11 +256,11 @@ export type Database = {
       verifications: {
         Row: {
           challenge: string | null
+          codeHash: string | null
+          codeSalt: string | null
           createdAt: string
           emailAddress: string | null
           emailAddressVerified: boolean
-          emailCodeHash: string | null
-          emailCodeSalt: string | null
           id: string
           identityVerified: boolean
           passkeyCosePublicKey: string | null
@@ -268,8 +268,6 @@ export type Database = {
           passkeyVerificationChallenge: string | null
           passkeyWebauthnAuthenticatorId: string | null
           passkeyWebauthnCredentialId: string | null
-          phoneCodeHash: string | null
-          phoneCodeSalt: string | null
           phoneNumber: string | null
           secretHash: string | null
           sessionId: string | null
@@ -279,11 +277,11 @@ export type Database = {
         }
         Insert: {
           challenge?: string | null
+          codeHash?: string | null
+          codeSalt?: string | null
           createdAt?: string
           emailAddress?: string | null
           emailAddressVerified?: boolean
-          emailCodeHash?: string | null
-          emailCodeSalt?: string | null
           id?: string
           identityVerified?: boolean
           passkeyCosePublicKey?: string | null
@@ -291,8 +289,6 @@ export type Database = {
           passkeyVerificationChallenge?: string | null
           passkeyWebauthnAuthenticatorId?: string | null
           passkeyWebauthnCredentialId?: string | null
-          phoneCodeHash?: string | null
-          phoneCodeSalt?: string | null
           phoneNumber?: string | null
           secretHash?: string | null
           sessionId?: string | null
@@ -302,11 +298,11 @@ export type Database = {
         }
         Update: {
           challenge?: string | null
+          codeHash?: string | null
+          codeSalt?: string | null
           createdAt?: string
           emailAddress?: string | null
           emailAddressVerified?: boolean
-          emailCodeHash?: string | null
-          emailCodeSalt?: string | null
           id?: string
           identityVerified?: boolean
           passkeyCosePublicKey?: string | null
@@ -314,8 +310,6 @@ export type Database = {
           passkeyVerificationChallenge?: string | null
           passkeyWebauthnAuthenticatorId?: string | null
           passkeyWebauthnCredentialId?: string | null
-          phoneCodeHash?: string | null
-          phoneCodeSalt?: string | null
           phoneNumber?: string | null
           secretHash?: string | null
           sessionId?: string | null

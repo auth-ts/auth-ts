@@ -14,22 +14,22 @@ import {
 } from "../lib/hash"
 import type { CodeIdentifier } from "./resolve-code-identifier"
 
-/** A new code and its stored columns. */
+/** A new code and its stored columns, address included. */
 export async function generateCode(
   internals: AuthInternals,
-  kind: CodeIdentifier["kind"]
+  identifier: CodeIdentifier
 ) {
   const { alphabet, length } = internals.config.verificationCode
   const code = randomCode(alphabet, length)
   const salt = generateHashingSalt()
-  const hash = toHex(await hashCode(internals.config.hash, code, salt))
 
   return {
     code,
-    stored:
-      kind === "emailAddress"
-        ? { emailCodeHash: hash, emailCodeSalt: toHex(salt) }
-        : { phoneCodeHash: hash, phoneCodeSalt: toHex(salt) }
+    stored: {
+      [identifier.kind]: identifier.value,
+      codeHash: toHex(await hashCode(internals.config.hash, code, salt)),
+      codeSalt: toHex(salt)
+    }
   }
 }
 
@@ -52,8 +52,7 @@ export async function verifyCode(
   tags: Record<string, unknown>,
   limit: "guesses" | "addressGuesses" | "resetGuesses" = "guesses"
 ) {
-  const hash = flow.emailCodeHash ?? flow.phoneCodeHash
-  const salt = flow.emailCodeSalt ?? flow.phoneCodeSalt
+  const { codeHash: hash, codeSalt: salt } = flow
   if (!hash || !salt) throw new AuthApiError("invalidCode")
 
   await checkRateLimit(internals, limit, guessKey)
@@ -68,9 +67,7 @@ export async function verifyCode(
     throw new AuthApiError("incorrectCode")
   }
 
-  return flow.emailCodeHash
-    ? { emailCodeHash: { eq: hash } }
-    : { phoneCodeHash: { eq: hash } }
+  return { codeHash: { eq: hash } }
 }
 
 /** Delivers a code by email or text. */

@@ -18,7 +18,7 @@ const seedRow: Record<string, string> = {
   rateLimits: `insert into "rateLimits" ("key", "tokenCount", "lastRefilledAt")
                values ('k', 4, now())`,
   verifications: `insert into "verifications"
-                    ("verifyingAction", "emailAddress", "emailCodeHash", "emailCodeSalt")
+                    ("verifyingAction", "emailAddress", "codeHash", "codeSalt")
                   values ('signup', 'a@example.test', 'x', 'y')`
 }
 

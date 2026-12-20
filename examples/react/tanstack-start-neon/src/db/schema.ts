@@ -92,15 +92,12 @@ export const verifications = pgTable.withRLS(
   {
     id: uuid("id").primaryKey().default(sql`uuidv7()`),
     secretHash: text("secretHash"),
-    createdAt: timestamp("createdAt", { withTimezone: true, mode: "string" })
-      .notNull()
-      .defaultNow(),
     userId: uuid("userId").references(() => users.id, { onDelete: "cascade" }),
     sessionId: uuid("sessionId").references(() => sessions.id, {
       onDelete: "cascade"
     }),
-    emailCodeHash: text("emailCodeHash"),
-    emailCodeSalt: text("emailCodeSalt"),
+    codeHash: text("codeHash"),
+    codeSalt: text("codeSalt"),
     identityVerified: boolean("identityVerified").notNull().default(false),
     verifyingAction: text("verifyingAction").$type<VerifyingAction>().notNull(),
     verifyingActionId: uuid("verifyingActionId"),
@@ -115,8 +112,9 @@ export const verifications = pgTable.withRLS(
     passkeyWebauthnAuthenticatorId: text("passkeyWebauthnAuthenticatorId"),
     passkeyId: uuid("passkeyId"),
     phoneNumber: text("phoneNumber"),
-    phoneCodeHash: text("phoneCodeHash"),
-    phoneCodeSalt: text("phoneCodeSalt")
+    createdAt: timestamp("createdAt", { withTimezone: true, mode: "string" })
+      .notNull()
+      .defaultNow()
   },
   (table) => [
     index("verificationsUserIdIndex").on(table.userId),

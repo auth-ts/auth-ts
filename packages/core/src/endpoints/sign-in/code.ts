@@ -136,7 +136,7 @@ export const signInWithCode = defineEndpoint({
       ),
       resolveCallerSession(internals, input)
     ])
-    const kind: CodeIdentifier["kind"] = flow.emailCodeHash
+    const kind: CodeIdentifier["kind"] = flow.emailAddress
       ? "emailAddress"
       : "phoneNumber"
     const address = flow[kind]

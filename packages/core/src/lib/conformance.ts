@@ -45,11 +45,10 @@ const past = () => new Date(Date.now() - 60_000)
 
 const flow = (emailAddress: string | null, createdAt = new Date()) => ({
   secretHash: unique(),
-  createdAt,
   userId: null,
   sessionId: null,
-  emailCodeHash: unique(),
-  emailCodeSalt: unique(),
+  codeHash: unique(),
+  codeSalt: unique(),
   identityVerified: false,
   verifyingAction: "signup" as const,
   verifyingActionId: null,
@@ -62,8 +61,7 @@ const flow = (emailAddress: string | null, createdAt = new Date()) => ({
   passkeyWebauthnAuthenticatorId: null,
   passkeyId: null,
   phoneNumber: null,
-  phoneCodeHash: null,
-  phoneCodeSalt: null
+  createdAt
 })
 
 const bucket = (key: string) => ({
@@ -75,14 +73,14 @@ const bucket = (key: string) => ({
 })
 
 const person = (fields: Record<string, unknown> = {}) => ({
-  createdAt: new Date(),
-  updatedAt: new Date(),
   emailAddress: null,
   phoneNumber: null,
   name: null,
   image: null,
   primaryUserId: null,
   type: "user" as const,
+  createdAt: new Date(),
+  updatedAt: new Date(),
   ...fields
 })
 
@@ -111,10 +109,10 @@ async function withUser(
 const session = (userId: string, secretHash: string) => ({
   userId,
   secretHash,
-  createdAt: new Date(),
-  updatedAt: new Date(),
   userAgent: null,
-  ipAddress: null
+  ipAddress: null,
+  createdAt: new Date(),
+  updatedAt: new Date()
 })
 
 const identity = (userId: string, providerUserId: string) => ({
@@ -390,10 +388,10 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
         const cleared = await db.update({
           table: "verifications",
           where: { secretHash: { eq: secretHash } },
-          values: { emailCodeHash: null, emailCodeSalt: null }
+          values: { codeHash: null, codeSalt: null }
         })
         expect(
-          cleared[0]?.emailCodeHash === null,
+          cleared[0]?.codeHash === null,
           "update MUST write null, which is how a code is revoked"
         )
       } finally {

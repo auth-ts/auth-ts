@@ -75,7 +75,6 @@ const email = {
   notSet: "newEmailAddressNotSet",
   noun: "email address",
   unset: { emailAddress: { eq: null } },
-  noCode: { emailCodeHash: null, emailCodeSalt: null },
   property: {
     type: "string",
     format: "email",
@@ -110,7 +109,6 @@ const phone = {
   notSet: "newPhoneNumberNotSet",
   noun: "phone number",
   unset: { phoneNumber: { eq: null } },
-  noCode: { phoneCodeHash: null, phoneCodeSalt: null },
   property: { type: "string", description: "E.164, e.g. `+15551234567`." },
   failed: "phoneNumberUpdateNewPhoneNumberVerificationFailed",
   notify: async (
@@ -165,11 +163,11 @@ async function setNewIdentifier(
   const identifier = await availableIdentifier(internals, spec, value)
   await checkRateLimit(internals, "sends", `send:${identifier.value}`)
 
-  const { code, stored } = await generateCode(internals, spec.kind)
+  const { code, stored } = await generateCode(internals, identifier)
   const [set] = await internals.db.update({
     table: "verifications",
     where: { id: { eq: flow.id }, ...spec.unset },
-    values: { [spec.kind]: identifier.value, ...stored }
+    values: stored
   })
   if (!set) throw new AuthApiError("conflict")
   await sendCode(
@@ -197,7 +195,8 @@ async function sendUpdateCode(
   if (!value) throw new AuthApiError(spec.notSet)
   await checkRateLimit(internals, "sends", `send:${value}`)
 
-  const { code, stored } = await generateCode(internals, spec.kind)
+  const identifier = { kind: spec.kind, value }
+  const { code, stored } = await generateCode(internals, identifier)
   const [issued] = await internals.db.update({
     table: "verifications",
     where: { id: { eq: flow.id } },
@@ -206,7 +205,7 @@ async function sendUpdateCode(
   if (!issued) throw new AuthApiError("invalidCode")
   await sendCode(
     internals,
-    { kind: spec.kind, value },
+    identifier,
     code,
     spec.purpose,
     input.headers ?? new Headers()
@@ -248,14 +247,8 @@ async function verifyUpdate(
 
   await availableIdentifier(internals, spec, value)
   const id = { eq: flow.id }
+  const previous = user[spec.kind]
   const revokeCodes: AuthWrite[] = [
-    {
-      update: {
-        table: "verifications",
-        where: { userId: { eq: user.id }, ...spec.unset },
-        values: spec.noCode
-      }
-    },
     {
       delete: {
         table: "verifications",
@@ -263,6 +256,15 @@ async function verifyUpdate(
       }
     }
   ]
+  if (previous) {
+    revokeCodes.unshift({
+      update: {
+        table: "verifications",
+        where: { userId: { eq: user.id }, [spec.kind]: { eq: previous } },
+        values: { codeHash: null, codeSalt: null }
+      }
+    })
+  }
   if (spec.kind === "emailAddress") {
     revokeCodes.push({
       delete: {
@@ -318,7 +320,6 @@ async function verifyUpdate(
     }
   }
 
-  const previous = user[spec.kind]
   if (previous) {
     await defer(
       internals,

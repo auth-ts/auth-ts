@@ -28,11 +28,10 @@ create index on "sessions" ("updatedAt");
 create table "verifications" (
   "id" uuid primary key default gen_random_uuid(),
   "secretHash" text,
-  "createdAt" timestamptz not null default now(),
   "userId" uuid references "users" on delete cascade,
   "sessionId" uuid references "sessions" on delete cascade,
-  "emailCodeHash" text,
-  "emailCodeSalt" text,
+  "codeHash" text,
+  "codeSalt" text,
   "identityVerified" boolean not null default false,
   "verifyingAction" text not null,
   "verifyingActionId" uuid,
@@ -45,8 +44,7 @@ create table "verifications" (
   "passkeyWebauthnAuthenticatorId" text,
   "passkeyId" uuid,
   "phoneNumber" text,
-  "phoneCodeHash" text,
-  "phoneCodeSalt" text
+  "createdAt" timestamptz not null default now()
 );
 create index on "verifications" ("userId");
 create index on "verifications" ("sessionId");

@@ -303,7 +303,7 @@ describe.each(["auto", "manual"] as const)(
       )
       expect(
         server.db.rows("verifications").map((flow) => flow.emailAddress)
-      ).toEqual([null])
+      ).toEqual(["ada@example.com"])
       expect(
         server.db
           .users()
