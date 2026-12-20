@@ -71,9 +71,17 @@ export const Route = createFileRoute("/account")({
     verifying?: string
     target?: string
     label?: string
+    username?: string
   } =>
     Object.fromEntries(
-      ["error", "requestId", "verifying", "target", "label"].flatMap((key) =>
+      [
+        "error",
+        "requestId",
+        "verifying",
+        "target",
+        "label",
+        "username"
+      ].flatMap((key) =>
         typeof search[key] === "string" ? [[key, search[key]]] : []
       )
     )
@@ -89,7 +97,8 @@ function AccountPage() {
   const { data: user, isPending } = useUser()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const { error, requestId, verifying, target, label } = Route.useSearch()
+  const { error, requestId, verifying, target, label, username } =
+    Route.useSearch()
   const { emailEnabled, githubEnabled } = Route.useLoaderData()
   const [notice, setNotice] = useState<Notice | null>(
     error
@@ -107,7 +116,8 @@ function AccountPage() {
       ? {
           verifying,
           ...(target ? { target } : {}),
-          ...(label ? { label } : {})
+          ...(label ? { label } : {}),
+          ...(username === undefined ? {} : { username })
         }
       : null
   )
@@ -392,7 +402,9 @@ function UsernameCard({
   resume: Resume | null
   settleResume: SettleResume
 }) {
-  const [draft, setDraft] = useState<string | null>(null)
+  const [draft, setDraft] = useState<string | null>(
+    resume?.verifying === "username_update" ? (resume.username ?? null) : null
+  )
   const [recasing, setRecasing] = useState(false)
   const [update, setUpdate] = useState<"starting" | "verified" | null>(
     resume?.verifying === "username_update" ? "verified" : null
@@ -402,7 +414,11 @@ function UsernameCard({
   }, [update, settleResume])
   const queryClient = useQueryClient()
   const refreshUser = () =>
-    queryClient.invalidateQueries({ queryKey: ["user"] })
+    Promise.all(
+      [["user"], ["users"]].map((queryKey) =>
+        queryClient.invalidateQueries({ queryKey })
+      )
+    )
   const report = useReportError()
   const typed = (draft ?? displayUsername ?? "").trim()
 
@@ -425,15 +441,17 @@ function UsernameCard({
     setUpdate("starting")
     try {
       await authClient.startUsernameUpdate()
-      setUpdate(
-        (await verifyIdentity({ verifying: "username_update" }))
-          ? "verified"
-          : null
-      )
+      if (
+        await verifyIdentity({ verifying: "username_update", username: typed })
+      ) {
+        setUpdate("verified")
+        return
+      }
     } catch (error) {
-      setUpdate(null)
       await report(error, setNotice)
     }
+    setUpdate(null)
+    setDraft(null)
   }
 
   return (
@@ -483,9 +501,13 @@ function UsernameCard({
         {update === "verified" ? (
           <UpdateUsernameDialog
             initialUsername={draft === null ? (displayUsername ?? "") : typed}
-            onClose={() => setUpdate(null)}
+            onClose={() => {
+              setUpdate(null)
+              setDraft(null)
+            }}
             onExpired={(error) => {
               setUpdate(null)
+              setDraft(null)
               void report(error, setNotice)
             }}
             onUpdated={async (removed) => {

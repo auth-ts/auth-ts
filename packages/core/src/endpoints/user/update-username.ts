@@ -135,7 +135,7 @@ export const setNewUsernameDocs: EndpointDocs<SetNewUsernameInput> = {
     403: "VerificationRequired",
     409: {
       description:
-        "`usernameTaken` when another account has it; `conflict` when another request finished or cancelled the update at the same moment, or the account is gone.",
+        "`usernameTaken` when another account has it, which leaves the update open; `conflict` when another request finished or cancelled the update, or took the username, at the same moment, or the account is gone. The update is then spent.",
       schema: "AuthError"
     }
   }
@@ -181,7 +181,7 @@ export const setNewUsername = defineEndpoint({
         values: { ...values, updatedAt: new Date() }
       })
       .catch(async (error: unknown) => {
-        if (await owner()) throw new AuthApiError("usernameTaken")
+        if (await owner()) throw new AuthApiError("conflict")
         throw error
       })
     if (!updated) throw new AuthApiError("conflict")

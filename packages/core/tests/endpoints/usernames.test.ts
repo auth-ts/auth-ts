@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest"
 import type { AuthUser } from "../../src/core/auth-database"
+import { beforeWrite } from "../helpers/before-write"
 import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode, startVerifiedAction } from "../helpers/flows"
 import { request } from "../helpers/request"
 import { required } from "../helpers/required"
+import { insertUser } from "../helpers/rows"
 
 const EMAIL = "ada@example.com"
 const PASSWORD = "correct horse battery"
@@ -42,6 +44,21 @@ async function signUp(server: TestServer, username: string, email = EMAIL) {
   })
   expect(response.status, "sign up").toBe(200)
   return (await response.json()) as { user: AuthUser; token: string }
+}
+
+function raceFor(server: TestServer, username: string) {
+  const stop = beforeWrite(server.db, async (write) => {
+    if (!("insert" in write || "update" in write)) return
+    const input = "insert" in write ? write.insert : write.update
+    const values = input.values as { username?: string | null }
+    if (input.table !== "users" || values.username !== username) return
+    stop()
+    await insertUser(server.db, {
+      email: "rival@example.com",
+      username,
+      displayUsername: username
+    })
+  })
 }
 
 const userRow = (server: TestServer, email = EMAIL) =>
@@ -98,6 +115,20 @@ describe("sign-up with a username", () => {
     })
     expect(retried.status).toBe(200)
     expect(userRow(server, "grace@example.com").username).toBe("grace")
+  })
+
+  it("spends the sign-up when another account takes the username at once", async () => {
+    const server = await passwords()
+    await verifySignup(server)
+    raceFor(server, "ada")
+    const setPassword = (username: string) =>
+      post(server, "/sign-in/set-password", { password: PASSWORD, username })
+
+    expect(await errorOf(await setPassword("ada"))).toEqual([409, "conflict"])
+    expect(await errorOf(await setPassword("ada_l"))).toEqual([
+      401,
+      "invalidCode"
+    ])
   })
 
   it("refuses a username outside the rules", async () => {
@@ -227,6 +258,22 @@ describe("changing the username", () => {
     ])
     expect((await setNew(server, token, "ada_l")).status).toBe(200)
     expect(userRow(server).username).toBe("ada_l")
+  })
+
+  it("spends the update when another account takes the username at once", async () => {
+    const { server, token } = await signedUp()
+    await startVerifiedAction(server, token, "/user/update-username/start")
+    raceFor(server, "grace")
+
+    expect(await errorOf(await setNew(server, token, "grace"))).toEqual([
+      409,
+      "conflict"
+    ])
+    expect(await errorOf(await setNew(server, token, "ada_l"))).toEqual([
+      401,
+      "invalidCode"
+    ])
+    expect(userRow(server).username).toBe("ada")
   })
 
   it("removes the username with null, after the check", async () => {

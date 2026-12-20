@@ -748,19 +748,25 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
     name: "users.username is unique",
     async run(db) {
       const username = unique()
-      await withUser(
-        db,
-        () =>
-          refuses(
-            () =>
-              db.insert({
-                table: "users",
-                values: person({ username, displayUsername: username })
-              }),
-            "a second user was inserted with the same username, so one username could sign in to two accounts"
-          ),
-        { username, displayUsername: username }
-      )
+      await create(db, "users", person({ username, displayUsername: username }))
+      try {
+        await refuses(
+          () =>
+            db.insert({
+              table: "users",
+              values: person({
+                username,
+                displayUsername: username.toUpperCase()
+              })
+            }),
+          "a second user was inserted with the same username in other capitals, so one username could sign in to two accounts. The constraint belongs on username, not displayUsername."
+        )
+      } finally {
+        await db.delete({
+          table: "users",
+          where: { username: { eq: username } }
+        })
+      }
     }
   },
   {

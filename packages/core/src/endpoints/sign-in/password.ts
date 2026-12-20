@@ -9,7 +9,7 @@ import {
   USERNAME_SCHEMA
 } from "../../lib/normalize-identifiers"
 import { selectOne } from "../../lib/select-one"
-import type { EndpointDocs } from "../../openapi/endpoint-docs"
+import type { AnyEndpointDocs, EndpointDocs } from "../../openapi/endpoint-docs"
 import {
   hashUserPassword,
   insertUserPassword,
@@ -33,9 +33,10 @@ import {
 import { resolveCodeIdentifier } from "../../verification-code/resolve-code-identifier"
 
 /** Body of `POST /sign-in/password`: an email address or a username, not both. */
-export interface SignInWithPasswordInput {
-  email?: string
-  username?: string
+export type SignInWithPasswordInput = (
+  | { email: string; username?: never }
+  | { username: string; email?: never }
+) & {
   password: string
   headers?: Headers
 }
@@ -52,7 +53,7 @@ export interface SetSignupPasswordInput {
 }
 
 /** OpenAPI metadata for `POST /sign-in/password`. */
-export const signInWithPasswordDocs: EndpointDocs<SignInWithPasswordInput> = {
+export const signInWithPasswordDocs: AnyEndpointDocs = {
   description:
     "Send either an email address or a username, not both. Says whether the account or the password was wrong. Attempts are limited per account.",
   tag: "Sign in",
@@ -64,7 +65,8 @@ export const signInWithPasswordDocs: EndpointDocs<SignInWithPasswordInput> = {
       username: USERNAME_SCHEMA,
       password: { type: "string" }
     },
-    required: ["password"]
+    required: ["password"],
+    oneOf: [{ required: ["email"] }, { required: ["username"] }]
   },
   responses: {
     200: {
@@ -209,7 +211,7 @@ export const setSignupPasswordDocs: EndpointDocs<SetSignupPasswordInput> = {
     },
     409: {
       description:
-        "`emailTaken`: an account was created for the address after this sign-up started; `usernameTaken`: another account has the username, which leaves the sign-up open; `conflict`: another request finished or cancelled this sign-up, or took the address, at the same moment.",
+        "`emailTaken`: an account was created for the address after this sign-up started; `usernameTaken`: another account has the username, which leaves the sign-up open; `conflict`: another request finished or cancelled this sign-up, or took the address or username, at the same moment; the sign-up is spent.",
       schema: "AuthError"
     },
     429: "RateLimited"
@@ -334,7 +336,7 @@ export const setSignupPassword = defineEndpoint({
       ? convertGuest(internals, guest, identity, link)
       : findOrCreateUser(internals, identity, link)
     ).catch(async (error: unknown) => {
-      if (await usernameTaken()) throw new AuthApiError("usernameTaken")
+      if (await usernameTaken()) throw new AuthApiError("conflict")
       throw error
     })
     if (!signedUp.created) throw new AuthApiError("conflict")

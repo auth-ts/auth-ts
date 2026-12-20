@@ -178,6 +178,43 @@ describe("authDatabaseChecks", () => {
     expect(failed).toEqual(["rateLimits.key is unique"])
   })
 
+  it("catches a unique displayUsername in place of username, and cleans up", async () => {
+    const db = createMemoryDatabase()
+    const extra: Record<string, unknown>[] = []
+    const failed = await failures({
+      ...db,
+      insert: async (input) => {
+        const values = input.values as Record<string, unknown>
+        const first = db
+          .rows("users")
+          .find((row) => row.username && row.username === values.username)
+        if (input.table !== "users" || !first) return db.insert(input)
+        if (first.displayUsername === values.displayUsername) {
+          throw new Error("duplicate displayUsername")
+        }
+        const row = { ...values, id: crypto.randomUUID() }
+        extra.push(row)
+        return row as never
+      },
+      delete: async (input) => {
+        const where = input.where as { username?: { eq: string } }
+        const removed = extra.filter(
+          (row) => row.username === where.username?.eq
+        )
+        extra.splice(
+          0,
+          extra.length,
+          ...extra.filter((row) => !removed.includes(row))
+        )
+        return [...removed, ...(await db.delete(input))] as never
+      }
+    })
+
+    expect(failed).toEqual(["users.username is unique"])
+    expect(extra).toEqual([])
+    expect(db.rows("users")).toEqual([])
+  })
+
   it("catches null predicates that never match", async () => {
     const db = createMemoryDatabase()
     const failed = await failures(

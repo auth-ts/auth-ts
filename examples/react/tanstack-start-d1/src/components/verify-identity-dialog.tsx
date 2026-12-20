@@ -12,6 +12,7 @@ export interface Resume {
   verifying: string
   target?: string
   label?: string
+  username?: string
 }
 
 export type VerifyIdentity = (resume: Resume) => Promise<boolean>

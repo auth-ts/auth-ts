@@ -102,7 +102,8 @@ throws when the server asks for a password.
 await authClient.sendSignInCode({ email })
 const result = await authClient.signInWithCode({ code })
 if ("passwordRequired" in result) {
-  await authClient.setSignupPassword({ password })
+  // `username` is optional.
+  await authClient.setSignupPassword({ password, username: "Ada" })
 }
 
 // Sign in.
@@ -147,8 +148,9 @@ account still has an email address or phone number. `username` is stored
 lowercase and is unique; `displayUsername` keeps it as typed. A username is 3
 to 31 letters, digits, `_` or `-`, and spaces around it are trimmed.
 
+Sign-up takes it in `setSignupPassword`, as above.
+
 ```ts
-await authClient.setSignupPassword({ password, username: "Ada" })
 await authClient.signInWithPassword({ username: "ada", password })
 
 // Only the capitals: no identity check.
