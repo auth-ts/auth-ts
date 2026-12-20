@@ -74,12 +74,7 @@ const verifyingActionSchema = {
   required: ["verifyingAction"]
 } as const
 
-const NO_CODE = {
-  emailCodeHash: null,
-  emailCodeSalt: null,
-  phoneCodeHash: null,
-  phoneCodeSalt: null
-}
+const NO_CODE = { codeHash: null, codeSalt: null }
 
 const invalidToken = {
   description:
@@ -197,7 +192,7 @@ export const sendIdentityCode = defineEndpoint({
       "identitySends",
       `identity:${caller.userId}`
     )
-    const { code, stored } = await generateCode(internals, identifier.kind)
+    const { code, stored } = await generateCode(internals, identifier)
     const [issued] = await internals.db.update({
       table: "verifications",
       where: { id: { eq: flow.id } },
@@ -258,9 +253,7 @@ export const revokeIdentityCode = defineEndpoint({
   },
   run: async (internals, input: IdentityVerificationInput) => {
     const { flow, notIssued } = await identityCheck(internals, input)
-    if (!flow.emailCodeHash && !flow.phoneCodeHash) {
-      throw new AuthApiError(notIssued)
-    }
+    if (!flow.codeHash) throw new AuthApiError(notIssued)
 
     const [revoked] = await internals.db.update({
       table: "verifications",
@@ -325,15 +318,13 @@ export const verifyIdentity = defineEndpoint({
       internals,
       input
     )
-    if (!flow.emailCodeHash && !flow.phoneCodeHash) {
-      throw new AuthApiError(notIssued)
-    }
+    if (!flow.codeHash) throw new AuthApiError(notIssued)
     const checkedCode = await verifyCode(
       internals,
       flow,
       requireCode(input.code),
       `guess:${caller.userId}`,
-      flow.emailCodeHash
+      flow.emailAddress
         ? "identityVerificationEmailCodeVerificationFailed"
         : "identityVerificationPhoneCodeVerificationFailed",
       tags
@@ -345,7 +336,7 @@ export const verifyIdentity = defineEndpoint({
       checkedCode
     )
     internals.log.info(
-      flow.emailCodeHash
+      flow.emailAddress
         ? "identityVerificationEmailCodeVerificationCompleted"
         : "identityVerificationPhoneCodeVerificationCompleted",
       tags

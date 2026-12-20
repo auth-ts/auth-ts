@@ -554,16 +554,6 @@
     },
     {
       "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
-      "generated": null,
-      "name": "createdAt",
-      "entityType": "columns",
-      "table": "verifications"
-    },
-    {
-      "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
@@ -588,7 +578,7 @@
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "emailCodeHash",
+      "name": "codeHash",
       "entityType": "columns",
       "table": "verifications"
     },
@@ -598,7 +588,7 @@
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "emailCodeSalt",
+      "name": "codeSalt",
       "entityType": "columns",
       "table": "verifications"
     },
@@ -724,21 +714,11 @@
     },
     {
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
-      "default": null,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
       "generated": null,
-      "name": "phoneCodeHash",
-      "entityType": "columns",
-      "table": "verifications"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "phoneCodeSalt",
+      "name": "createdAt",
       "entityType": "columns",
       "table": "verifications"
     },

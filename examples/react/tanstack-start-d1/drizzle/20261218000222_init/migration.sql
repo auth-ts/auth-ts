@@ -75,11 +75,10 @@ CREATE TABLE `users` (
 CREATE TABLE `verifications` (
 	`id` text PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
 	`secretHash` text,
-	`createdAt` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
 	`userId` text,
 	`sessionId` text,
-	`emailCodeHash` text,
-	`emailCodeSalt` text,
+	`codeHash` text,
+	`codeSalt` text,
 	`identityVerified` integer DEFAULT false NOT NULL,
 	`verifyingAction` text NOT NULL,
 	`verifyingActionId` text,
@@ -92,8 +91,7 @@ CREATE TABLE `verifications` (
 	`passkeyWebauthnAuthenticatorId` text,
 	`passkeyId` text,
 	`phoneNumber` text,
-	`phoneCodeHash` text,
-	`phoneCodeSalt` text,
+	`createdAt` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
 	CONSTRAINT `fk_verifications_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE,
 	CONSTRAINT `fk_verifications_sessionId_sessions_id_fk` FOREIGN KEY (`sessionId`) REFERENCES `sessions`(`id`) ON DELETE CASCADE
 );

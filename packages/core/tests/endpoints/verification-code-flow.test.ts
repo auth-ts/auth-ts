@@ -90,23 +90,20 @@ describe("verification code sign-in over HTTP", () => {
       sessionId: null,
       verifyingActionId: null,
       identityVerified: false,
-      phoneNumber: null,
-      phoneCodeHash: null,
-      phoneCodeSalt: null
+      phoneNumber: null
     })
     expect(flow?.secretHash).toMatch(/^[0-9a-f]{64}$/)
-    expect(flow?.emailCodeHash).toMatch(/^[0-9a-f]{64}$/)
-    expect(flow?.emailCodeSalt).toMatch(/^[0-9a-f]{64}$/)
+    expect(flow?.codeHash).toMatch(/^[0-9a-f]{64}$/)
+    expect(flow?.codeSalt).toMatch(/^[0-9a-f]{64}$/)
     expect(JSON.stringify(flow)).not.toContain(code)
     expect(Object.keys(required(flow, "flow")).sort()).toEqual(
       [
         "id",
         "secretHash",
-        "createdAt",
         "userId",
         "sessionId",
-        "emailCodeHash",
-        "emailCodeSalt",
+        "codeHash",
+        "codeSalt",
         "identityVerified",
         "verifyingAction",
         "verifyingActionId",
@@ -119,13 +116,12 @@ describe("verification code sign-in over HTTP", () => {
         "passkeyWebauthnAuthenticatorId",
         "passkeyId",
         "phoneNumber",
-        "phoneCodeHash",
-        "phoneCodeSalt"
+        "createdAt"
       ].sort()
     )
   })
 
-  it("stores a sign-in as the user with a hashed code, and no address", async () => {
+  it("stores a sign-in as the user with a hashed code and the address", async () => {
     const server = await createTestServer()
     const { user } = await signInWithCode(server)
 
@@ -135,13 +131,13 @@ describe("verification code sign-in over HTTP", () => {
     expect(flow).toMatchObject({
       verifyingAction: "email_code_signin",
       userId: user.id,
-      emailAddress: null,
+      emailAddress: "ada@example.com",
       sessionId: null
     })
-    expect(flow?.emailCodeHash).toMatch(/^[0-9a-f]{64}$/)
+    expect(flow?.codeHash).toMatch(/^[0-9a-f]{64}$/)
   })
 
-  it("stores a texted code in the phone columns", async () => {
+  it("stores a texted code with the phone number", async () => {
     const codes: string[] = []
     const { auth, db } = await createTestServer({
       sms: { sendCode: ({ code }) => void codes.push(code) }
@@ -151,11 +147,9 @@ describe("verification code sign-in over HTTP", () => {
     expect(db.rows("verifications")[0]).toMatchObject({
       verifyingAction: "signup",
       phoneNumber: "+15555550123",
-      emailAddress: null,
-      emailCodeHash: null,
-      emailCodeSalt: null
+      emailAddress: null
     })
-    expect(db.rows("verifications")[0]?.phoneCodeHash).toMatch(/^[0-9a-f]{64}$/)
+    expect(db.rows("verifications")[0]?.codeHash).toMatch(/^[0-9a-f]{64}$/)
 
     const signedUp = await verify(auth, { code: required(codes[0], "code") })
     const { user } = (await signedUp.json()) as { user: { id: string } }
@@ -164,7 +158,7 @@ describe("verification code sign-in over HTTP", () => {
     expect(db.rows("verifications")[0]).toMatchObject({
       verifyingAction: "phone_code_signin",
       userId: user.id,
-      phoneNumber: null
+      phoneNumber: "+15555550123"
     })
     expect(
       (await verify(auth, { code: required(codes[1], "code") })).status

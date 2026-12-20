@@ -67,13 +67,12 @@ export const verifications = sqliteTable(
   {
     id: id(),
     secretHash: text("secretHash"),
-    createdAt: text("createdAt").notNull().default(now),
     userId: text("userId").references(() => users.id, { onDelete: "cascade" }),
     sessionId: text("sessionId").references(() => sessions.id, {
       onDelete: "cascade"
     }),
-    emailCodeHash: text("emailCodeHash"),
-    emailCodeSalt: text("emailCodeSalt"),
+    codeHash: text("codeHash"),
+    codeSalt: text("codeSalt"),
     identityVerified: integer("identityVerified", { mode: "boolean" })
       .notNull()
       .default(false),
@@ -90,8 +89,7 @@ export const verifications = sqliteTable(
     passkeyWebauthnAuthenticatorId: text("passkeyWebauthnAuthenticatorId"),
     passkeyId: text("passkeyId"),
     phoneNumber: text("phoneNumber"),
-    phoneCodeHash: text("phoneCodeHash"),
-    phoneCodeSalt: text("phoneCodeSalt")
+    createdAt: text("createdAt").notNull().default(now)
   },
   (table) => [
     index("verificationsUserIdIndex").on(table.userId),

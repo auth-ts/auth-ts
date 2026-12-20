@@ -113,7 +113,7 @@ export const startPasswordReset = defineEndpoint({
     if (!user) throw new AuthApiError("userNotFound")
     await checkRateLimit(internals, "sends", `send:${emailAddress}`)
 
-    const { code, stored } = await generateCode(internals, "emailAddress")
+    const { code, stored } = await generateCode(internals, identifier)
     const { flow, token } = await createFlow(internals, {
       verifyingAction: "password_reset",
       userId: user.id,

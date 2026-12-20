@@ -43,7 +43,6 @@ describe.each([
     field: "newPhoneNumber",
     value: "+15550100100",
     steps: {
-      "clearing codes sent to the old number": clearsCodes,
       "ending sign-ins to the old number": endsFlows("phone_code_signin")
     }
   }

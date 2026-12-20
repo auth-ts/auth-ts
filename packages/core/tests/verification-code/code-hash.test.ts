@@ -27,9 +27,9 @@ async function sendCode(server: TestServer) {
 
   return {
     code: required(server.sentCodes.at(-1), "sent code").code,
-    hash: required(flow?.emailCodeHash, "code hash"),
+    hash: required(flow?.codeHash, "code hash"),
     salt: Uint8Array.from(
-      Buffer.from(required(flow?.emailCodeSalt, "code salt"), "hex")
+      Buffer.from(required(flow?.codeSalt, "code salt"), "hex")
     )
   }
 }

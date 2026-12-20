@@ -52,11 +52,10 @@ export async function insertFlow(
     table: "verifications",
     values: {
       secretHash: "secret-hash",
-      createdAt: new Date(),
       userId: null,
       sessionId: null,
-      emailCodeHash: null,
-      emailCodeSalt: null,
+      codeHash: null,
+      codeSalt: null,
       identityVerified: false,
       verifyingAction: "signup",
       verifyingActionId: null,
@@ -69,8 +68,7 @@ export async function insertFlow(
       passkeyWebauthnAuthenticatorId: null,
       passkeyId: null,
       phoneNumber: null,
-      phoneCodeHash: null,
-      phoneCodeSalt: null,
+      createdAt: new Date(),
       ...fields
     }
   })
