@@ -8,6 +8,7 @@ import { NoticeAlert } from "../../components/notice"
 import { useCountdown } from "../../hooks/use-countdown"
 import { UNEXPECTED } from "../../hooks/use-report-error"
 import { authClient } from "../../lib/auth-client"
+import { requireEmail } from "../../lib/email-enabled"
 import { PASSWORD_RULES } from "../../lib/password-rules"
 import { PASSWORD_RESET_EMAIL_KEY } from "../../lib/sign-in-email"
 
@@ -17,6 +18,7 @@ export const Route = createFileRoute("/login/reset-password")({
   head: () => ({
     meta: [{ title: "Reset your password · auth.ts Demo" }]
   }),
+  beforeLoad: requireEmail,
   component: ResetPasswordPage,
   validateSearch: (search: Record<string, unknown>): { step?: Step } =>
     search.step === "code" || search.step === "password"

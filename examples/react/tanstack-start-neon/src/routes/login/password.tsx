@@ -8,11 +8,13 @@ import { NoticeAlert } from "../../components/notice"
 import { useCountdown } from "../../hooks/use-countdown"
 import { UNEXPECTED } from "../../hooks/use-report-error"
 import { authClient } from "../../lib/auth-client"
+import { requireEmail } from "../../lib/email-enabled"
 
 export const Route = createFileRoute("/login/password")({
   head: () => ({
     meta: [{ title: "Sign in with password · auth.ts Demo" }]
   }),
+  beforeLoad: requireEmail,
   component: PasswordPage
 })
 
