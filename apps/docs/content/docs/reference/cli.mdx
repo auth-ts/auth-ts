@@ -46,7 +46,9 @@ env file after the question is left alone. An unreadable env file
 stops the command before either file is written.
 
 `jwks.json` is written first, only when the key is being written. The env file
-is written after it, and is not touched when nothing in it changes. If
+is written after it, and is not touched when nothing in it changes. Each file
+is written beside itself under a temporary name, then renamed into place, so a
+failed write leaves the old file whole. A symlinked env file stays a symlink. If
 `jwks.json` can't be written, nothing is saved. If the env file then can't be
 written, `jwks.json` is put back as it was, or removed if it was new. If that
 fails too, `keygen` says the key set no longer matches; run it again in a
