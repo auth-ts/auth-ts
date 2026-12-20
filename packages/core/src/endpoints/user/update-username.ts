@@ -103,7 +103,7 @@ export const cancelUsernameUpdate = defineEndpoint({
 /** OpenAPI metadata for `POST /user/update-username/set-new-username`. */
 export const setNewUsernameDocs: EndpointDocs<SetNewUsernameInput> = {
   description:
-    "Sets or removes the username, once the update's identity is verified. A refused username leaves the update open.",
+    "Sets or removes the username, once the update's identity is verified. A taken or invalid username leaves the update open; `conflict` means it is spent.",
   tag: "User",
   auth: "bearer",
   body: {
