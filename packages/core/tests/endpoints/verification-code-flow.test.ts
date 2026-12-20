@@ -108,7 +108,6 @@ describe("verification code sign-in over HTTP", () => {
         "verifyingAction",
         "verifyingActionId",
         "emailAddress",
-        "emailAddressVerified",
         "challenge",
         "passkeyVerificationChallenge",
         "passkeyWebauthnCredentialId",

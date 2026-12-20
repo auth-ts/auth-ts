@@ -231,7 +231,7 @@ export const setSignupPassword = defineEndpoint({
       resolveCallerSession(internals, input)
     ])
     const { emailAddress } = flow
-    if (!flow.emailAddressVerified || !emailAddress) {
+    if (!flow.identityVerified || !emailAddress) {
       throw new AuthApiError("emailAddressNotVerified")
     }
     await checkRateLimit(internals, "passwords", `password:${emailAddress}`)
@@ -247,7 +247,7 @@ export const setSignupPassword = defineEndpoint({
 
     const [claimed] = await internals.db.delete({
       table: "verifications",
-      where: { id: { eq: flow.id }, emailAddressVerified: { eq: true } }
+      where: { id: { eq: flow.id }, identityVerified: { eq: true } }
     })
     if (!claimed) throw new AuthApiError("conflict")
     const identity = {

@@ -78,9 +78,6 @@ export const verifications = pgTable.withRLS(
     verifyingAction: text("verifyingAction").$type<VerifyingAction>().notNull(),
     verifyingActionId: uuid("verifyingActionId"),
     emailAddress: text("emailAddress"),
-    emailAddressVerified: boolean("emailAddressVerified")
-      .notNull()
-      .default(false),
     challenge: text("challenge"),
     passkeyVerificationChallenge: text("passkeyVerificationChallenge"),
     passkeyWebauthnCredentialId: text("passkeyWebauthnCredentialId"),

@@ -99,7 +99,7 @@ export interface AuthVerification {
   codeHash: string | null
   /** That hash's salt, as hex. */
   codeSalt: string | null
-  /** Whether the action's identity check passed. */
+  /** Set once the code or check passes. */
   identityVerified: boolean
   /** The flow, or the action checked. */
   verifyingAction: VerifyingAction
@@ -107,8 +107,6 @@ export interface AuthVerification {
   verifyingActionId: string | null
   /** The address the code went to. */
   emailAddress: string | null
-  /** Whether a password sign-up verified it. */
-  emailAddressVerified: boolean
   /** A passkey sign-in's challenge, as base64url. */
   challenge: string | null
   /** An identity check's passkey challenge, as base64url. */
