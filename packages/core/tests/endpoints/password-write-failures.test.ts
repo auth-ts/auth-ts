@@ -33,7 +33,7 @@ async function verifiedReset(server: TestServer) {
   const started = await post(
     server,
     "/reset-password/start",
-    { emailAddress: EMAIL },
+    { email: EMAIL },
     { headers: BEARER }
   )
   const { passwordResetSessionToken } = (await started.json()) as {
@@ -56,7 +56,7 @@ async function verifiedReset(server: TestServer) {
 }
 
 const signIn = (server: TestServer, password: string) =>
-  post(server, "/sign-in/password", { emailAddress: EMAIL, password })
+  post(server, "/sign-in/password", { email: EMAIL, password })
 
 async function accountWithoutPassword(database: MemoryDatabase) {
   const byCode = await createTestServer({ database })

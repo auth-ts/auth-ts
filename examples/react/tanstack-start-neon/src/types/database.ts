@@ -101,6 +101,7 @@ export type Database = {
           createdAt: string
           id: string
           name: string
+          updatedAt: string
           userId: string
           webauthnAuthenticatorId: string
           webauthnCredentialId: string
@@ -110,6 +111,7 @@ export type Database = {
           createdAt?: string
           id?: string
           name: string
+          updatedAt?: string
           userId: string
           webauthnAuthenticatorId: string
           webauthnCredentialId: string
@@ -119,6 +121,7 @@ export type Database = {
           createdAt?: string
           id?: string
           name?: string
+          updatedAt?: string
           userId?: string
           webauthnAuthenticatorId?: string
           webauthnCredentialId?: string
@@ -212,7 +215,7 @@ export type Database = {
       users: {
         Row: {
           createdAt: string
-          emailAddress: string | null
+          email: string | null
           id: string
           image: string | null
           name: string | null
@@ -223,7 +226,7 @@ export type Database = {
         }
         Insert: {
           createdAt?: string
-          emailAddress?: string | null
+          email?: string | null
           id?: string
           image?: string | null
           name?: string | null
@@ -234,7 +237,7 @@ export type Database = {
         }
         Update: {
           createdAt?: string
-          emailAddress?: string | null
+          email?: string | null
           id?: string
           image?: string | null
           name?: string | null
@@ -259,7 +262,7 @@ export type Database = {
           codeHash: string | null
           codeSalt: string | null
           createdAt: string
-          emailAddress: string | null
+          email: string | null
           id: string
           identityVerified: boolean
           passkeyCosePublicKey: string | null
@@ -270,6 +273,7 @@ export type Database = {
           phoneNumber: string | null
           secretHash: string | null
           sessionId: string | null
+          updatedAt: string
           userId: string | null
           verifyingAction: string
           verifyingActionId: string | null
@@ -279,7 +283,7 @@ export type Database = {
           codeHash?: string | null
           codeSalt?: string | null
           createdAt?: string
-          emailAddress?: string | null
+          email?: string | null
           id?: string
           identityVerified?: boolean
           passkeyCosePublicKey?: string | null
@@ -290,6 +294,7 @@ export type Database = {
           phoneNumber?: string | null
           secretHash?: string | null
           sessionId?: string | null
+          updatedAt?: string
           userId?: string | null
           verifyingAction: string
           verifyingActionId?: string | null
@@ -299,7 +304,7 @@ export type Database = {
           codeHash?: string | null
           codeSalt?: string | null
           createdAt?: string
-          emailAddress?: string | null
+          email?: string | null
           id?: string
           identityVerified?: boolean
           passkeyCosePublicKey?: string | null
@@ -310,6 +315,7 @@ export type Database = {
           phoneNumber?: string | null
           secretHash?: string | null
           sessionId?: string | null
+          updatedAt?: string
           userId?: string | null
           verifyingAction?: string
           verifyingActionId?: string | null

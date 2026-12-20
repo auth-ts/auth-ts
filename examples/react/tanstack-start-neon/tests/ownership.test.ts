@@ -50,11 +50,11 @@ beforeAll(async () => {
     readFileSync(join(import.meta.dirname, "../src/db/privileges.sql"), "utf8")
   )
 
-  const person = async (emailAddress: string) =>
+  const person = async (email: string) =>
     (
       await client.query<{ id: string }>(
-        `insert into "users" ("emailAddress") values ($1) returning "id"`,
-        [emailAddress]
+        `insert into "users" ("email") values ($1) returning "id"`,
+        [email]
       )
     ).rows[0]?.id ?? ""
 

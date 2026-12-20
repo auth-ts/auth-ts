@@ -87,7 +87,7 @@ const failures: Array<
         }
       })
       const response = await post(server, "/sign-in/send-code", {
-        emailAddress: EMAIL
+        email: EMAIL
       })
       expect(response.status).toBe(500)
       expect(await response.text()).not.toContain(SECRET)
@@ -107,7 +107,7 @@ const failures: Array<
         email: { sendCode: () => Promise.reject(`api key ${SECRET} refused`) }
       })
       const response = await post(server, "/sign-in/send-code", {
-        emailAddress: EMAIL
+        email: EMAIL
       })
       expect(response.status).toBe(500)
 
@@ -126,7 +126,7 @@ const failures: Array<
         ...failingWrites("verifications")
       })
       const response = await post(server, "/sign-in/send-code", {
-        emailAddress: EMAIL
+        email: EMAIL
       })
       expect(response.status).toBe(500)
       expect(await response.text()).not.toContain(SECRET)
@@ -154,7 +154,7 @@ const failures: Array<
         }
       })
       for (const expected of [200, 200]) {
-        await post(server, "/sign-in/send-code", { emailAddress: EMAIL })
+        await post(server, "/sign-in/send-code", { email: EMAIL })
         const response = await post(server, "/sign-in/code", {
           code: codes.at(-1)
         })
@@ -226,7 +226,7 @@ const failures: Array<
           }
         }
       })
-      await post(weak, "/sign-in/send-code", { emailAddress: EMAIL })
+      await post(weak, "/sign-in/send-code", { email: EMAIL })
       await post(weak, "/sign-in/code", { code: codes.at(-1) })
       const created = await post(weak, "/sign-in/set-password", {
         password: "correct horse battery"
@@ -242,7 +242,7 @@ const failures: Array<
       })
       state.down = true
       const response = await post(server, "/sign-in/password", {
-        emailAddress: EMAIL,
+        email: EMAIL,
         password: "correct horse battery"
       })
       expect(response.status).toBe(200)

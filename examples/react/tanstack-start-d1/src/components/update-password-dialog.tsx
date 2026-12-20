@@ -78,7 +78,7 @@ export function UpdatePasswordDialog({
           }}
         >
           <input
-            name="emailAddress"
+            name="email"
             autoComplete="username"
             value={userName}
             readOnly

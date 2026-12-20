@@ -27,7 +27,7 @@ afterEach(() => {
 })
 
 async function guestSignsInWithGitHub(
-  emailAddress: string,
+  email: string,
   profile: { name?: string; image?: string } = {}
 ) {
   const server = await createTestServer(OPTIONS)
@@ -59,7 +59,7 @@ async function guestSignsInWithGitHub(
       id: 4242,
       name: "octocat",
       avatarURL: "https://img.example/octocat.png",
-      emails: [{ email: emailAddress, primary: true, verified: true }]
+      emails: [{ email, primary: true, verified: true }]
     })
     const response = await auth.handler(
       request(
@@ -88,7 +88,7 @@ describe("a guest signing in with a provider", () => {
     const user = await selectRow(server.db, "users", { id: { eq: guest.id } })
     expect(user).toMatchObject({
       type: "user",
-      emailAddress: "ada@example.com",
+      email: "ada@example.com",
       name: "Ada",
       image: "https://img.example/mine.png"
     })
@@ -144,7 +144,7 @@ describe("a guest signing in with a provider", () => {
     const { server, guest, callback } =
       await guestSignsInWithGitHub("owner@example.com")
     const owner = await insertUser(server.db, {
-      emailAddress: "owner@example.com"
+      email: "owner@example.com"
     })
 
     await callback()
@@ -167,7 +167,7 @@ describe("a guest signing in with a provider", () => {
       { name: "Guest name" }
     )
     const owner = await insertUser(server.db, {
-      emailAddress: "owner@example.com",
+      email: "owner@example.com",
       name: "Owner",
       image: "https://img.example/owner.png"
     })

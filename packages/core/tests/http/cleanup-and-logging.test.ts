@@ -20,14 +20,11 @@ const isSweep = ({ where }: { where: object }) =>
 describe("sweeping", () => {
   type TestContext = Awaited<ReturnType<typeof createTestServer>>
 
-  const sendCode = (emailAddress = "ada@example.com") =>
-    request("POST", "/api/auth/sign-in/send-code", { body: { emailAddress } })
+  const sendCode = (email = "ada@example.com") =>
+    request("POST", "/api/auth/sign-in/send-code", { body: { email } })
 
-  const signIn = async (
-    context: TestContext,
-    emailAddress = "ada@example.com"
-  ) => {
-    await context.auth.handler(sendCode(emailAddress))
+  const signIn = async (context: TestContext, email = "ada@example.com") => {
+    await context.auth.handler(sendCode(email))
     return context.auth.handler(
       request("POST", "/api/auth/sign-in/code", {
         body: { code: required(context.sentCodes.at(-1), "code").code }
@@ -62,7 +59,7 @@ describe("sweeping", () => {
   it("sending a code sweeps expired verification rows", async () => {
     const context = await createTestServer()
     await insertFlow(context.db, {
-      emailAddress: "grace@example.com",
+      email: "grace@example.com",
       createdAt: new Date(0)
     })
 
@@ -70,7 +67,7 @@ describe("sweeping", () => {
 
     const remaining = context.db.rows("verifications")
     expect(remaining).toHaveLength(1)
-    expect(required(remaining[0], "flow").emailAddress).toBe("ada@example.com")
+    expect(required(remaining[0], "flow").email).toBe("ada@example.com")
   })
 
   it("hands the sweep to waitUntil instead of making the request wait", async () => {
@@ -109,14 +106,14 @@ describe("sweeping", () => {
 
 type Server = Awaited<ReturnType<typeof createTestServer>>
 
-const sendTo = (emailAddress: string, headers: Record<string, string> = {}) =>
+const sendTo = (email: string, headers: Record<string, string> = {}) =>
   request("POST", "/api/auth/sign-in/send-code", {
-    body: { emailAddress },
+    body: { email },
     headers
   })
 
-const signInTo = async (server: Server, emailAddress: string) => {
-  await server.auth.handler(sendTo(emailAddress))
+const signInTo = async (server: Server, email: string) => {
+  await server.auth.handler(sendTo(email))
   return server.auth.handler(
     request("POST", "/api/auth/sign-in/code", {
       body: { code: required(server.sentCodes.at(-1), "code").code }
@@ -126,7 +123,7 @@ const signInTo = async (server: Server, emailAddress: string) => {
 
 const seedExpired = async (server: Server) => {
   const user = await insertUser(server.db, {
-    emailAddress: "gone@example.com"
+    email: "gone@example.com"
   })
   await server.db.insert({
     table: "sessions",
@@ -140,7 +137,7 @@ const seedExpired = async (server: Server) => {
     }
   })
   await insertFlow(server.db, {
-    emailAddress: "grace@example.com",
+    email: "grace@example.com",
     createdAt: new Date(0)
   })
   await server.db.insert({
@@ -242,8 +239,8 @@ describe("the two code guess limits", () => {
     })
     await signInTo(server, "ada@example.com")
     expect(server.db.users()[0]?.id).toBe("grace@example.com")
-    const guess = async (emailAddress: string) => {
-      await server.auth.handler(sendTo(emailAddress))
+    const guess = async (email: string) => {
+      await server.auth.handler(sendTo(email))
       return server.auth.handler(
         request("POST", "/api/auth/sign-in/code", {
           body: { code: "WRONG234" }
@@ -301,13 +298,13 @@ describe.each(["auto", "manual"] as const)(
       expect(server.db.sessions().map((session) => session.secretHash)).toEqual(
         [expect.not.stringMatching("stale-hash")]
       )
-      expect(
-        server.db.rows("verifications").map((flow) => flow.emailAddress)
-      ).toEqual(["ada@example.com"])
+      expect(server.db.rows("verifications").map((flow) => flow.email)).toEqual(
+        ["ada@example.com"]
+      )
       expect(
         server.db
           .users()
-          .map((user) => user.emailAddress)
+          .map((user) => user.email)
           .sort()
       ).toEqual(["ada@example.com", "gone@example.com"])
     })
@@ -439,7 +436,7 @@ describe("an unhandled throw", () => {
 
     const response = await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" },
+        body: { email: "ada@example.com" },
         headers: { "accept-language": "de" }
       })
     )
@@ -468,7 +465,7 @@ describe("an unhandled throw", () => {
       const context = await createTestServer({ ...failing, ...options })
       const response = await context.auth.handler(
         request("POST", "/api/auth/sign-in/send-code", {
-          body: { emailAddress: "ada@example.com" },
+          body: { email: "ada@example.com" },
           headers
         })
       )
@@ -487,7 +484,7 @@ describe("an unhandled throw", () => {
 
     const response = await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
     const body = await response.text()
@@ -515,7 +512,7 @@ describe("security events", () => {
     const context = await createTestServer()
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
     const code = required(context.sentCodes.at(-1), "code").code
@@ -528,10 +525,10 @@ describe("security events", () => {
     )
 
     expect(
-      find(context.logCalls, "signupEmailAddressVerificationFailed")
+      find(context.logCalls, "signupEmailVerificationFailed")
     ).toMatchObject({
       level: "info",
-      data: { emailAddress: "ada@example.com" }
+      data: { email: "ada@example.com" }
     })
     expect(
       find(context.logCalls, "signupCompletedWithoutPasskeyRegistration")
@@ -552,7 +549,7 @@ describe("logging redaction", () => {
 
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
     const sent = required(context.sentCodes.at(-1), "sent code")
@@ -599,12 +596,12 @@ describe("logging redaction", () => {
 
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
     await settle()
@@ -620,7 +617,7 @@ describe("logging redaction", () => {
 
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
     await context.auth.handler(
@@ -637,12 +634,12 @@ describe("logging redaction", () => {
 
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
 

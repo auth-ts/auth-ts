@@ -54,10 +54,10 @@ export async function createTestInternals(
     database: db,
     secret: TEST_SECRET,
     email: {
-      sendCode: ({ emailAddress, code, locale, purpose, headers }) => {
+      sendCode: ({ email, code, locale, purpose, headers }) => {
         sentCodes.push({
           channel: "email",
-          destination: emailAddress,
+          destination: email,
           code,
           locale,
           purpose,

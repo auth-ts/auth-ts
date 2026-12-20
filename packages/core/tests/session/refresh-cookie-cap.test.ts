@@ -21,7 +21,7 @@ const forged = Object.fromEntries(
 async function signIn(context: TestContext) {
   await context.auth.handler(
     request("POST", "/api/auth/sign-in/send-code", {
-      body: { emailAddress: "ada@example.com" }
+      body: { email: "ada@example.com" }
     })
   )
   const response = await context.auth.handler(

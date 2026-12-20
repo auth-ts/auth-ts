@@ -41,8 +41,8 @@ async function nativeApp(options: Partial<AuthOptions> = {}) {
     }
   }
   const start = () => createAuthClient({ baseURL: origin, sessionStorage })
-  const signIn = async (client: AuthClient, emailAddress: string) => {
-    await client.sendSignInCode({ emailAddress })
+  const signIn = async (client: AuthClient, email: string) => {
+    await client.sendSignInCode({ email })
     const result = await client.signInWithCode({
       code: required(context.sentCodes.at(-1), "code").code
     })
@@ -58,7 +58,7 @@ async function nativeApp(options: Partial<AuthOptions> = {}) {
   const end = (userId: string) =>
     context.db.delete({ table: "sessions", where: { userId: { eq: userId } } })
   // Storage written before the cap
-  const plant = async (emailAddress: string) => {
+  const plant = async (email: string) => {
     const other = new Map<string, string>()
     const userId = await signIn(
       createAuthClient({
@@ -73,7 +73,7 @@ async function nativeApp(options: Partial<AuthOptions> = {}) {
           }
         }
       }),
-      emailAddress
+      email
     )
     const [key, raw] = required([...items].at(0), "stored sessions")
     const data = JSON.parse(raw)

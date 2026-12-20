@@ -11,12 +11,12 @@ async function failFirstDelivery() {
 
   browser.delivery.failing = true
   await expect(
-    authClient.setNewEmailAddress({ newEmailAddress: "new@example.test" })
+    authClient.setNewEmail({ newEmail: "new@example.test" })
   ).rejects.toMatchObject({ code: "internalError" })
   browser.delivery.failing = false
   await expect(
-    authClient.setNewEmailAddress({ newEmailAddress: "new@example.test" })
-  ).rejects.toMatchObject({ code: "newEmailAddressAlreadySet" })
+    authClient.setNewEmail({ newEmail: "new@example.test" })
+  ).rejects.toMatchObject({ code: "newEmailAlreadySet" })
 
   return browser
 }
@@ -30,7 +30,7 @@ describe("an email update whose first code was not delivered", () => {
       code: browser.code()
     })
 
-    expect(user.emailAddress).toBe("new@example.test")
+    expect(user.email).toBe("new@example.test")
   })
 
   it("cancels, and the next update starts clean", async () => {

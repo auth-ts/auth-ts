@@ -244,6 +244,16 @@
     },
     {
       "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "updatedAt",
+      "entityType": "columns",
+      "table": "passkeys"
+    },
+    {
+      "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": "(lower(hex(randomblob(16))))",
@@ -458,7 +468,7 @@
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "emailAddress",
+      "name": "email",
       "entityType": "columns",
       "table": "users"
     },
@@ -628,7 +638,17 @@
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "emailAddress",
+      "name": "email",
+      "entityType": "columns",
+      "table": "verifications"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "phoneNumber",
       "entityType": "columns",
       "table": "verifications"
     },
@@ -694,11 +714,11 @@
     },
     {
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
-      "default": null,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
       "generated": null,
-      "name": "phoneNumber",
+      "name": "createdAt",
       "entityType": "columns",
       "table": "verifications"
     },
@@ -708,7 +728,7 @@
       "autoincrement": false,
       "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
       "generated": null,
-      "name": "createdAt",
+      "name": "updatedAt",
       "entityType": "columns",
       "table": "verifications"
     },
@@ -1053,9 +1073,9 @@
       "table": "rateLimits"
     },
     {
-      "columns": ["emailAddress"],
+      "columns": ["email"],
       "nameExplicit": false,
-      "name": "users_emailAddress_unique",
+      "name": "users_email_unique",
       "entityType": "uniques",
       "table": "users"
     },

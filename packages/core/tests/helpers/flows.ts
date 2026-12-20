@@ -6,10 +6,10 @@ import { required } from "./required"
 
 export async function signInWithCode(
   server: TestServer,
-  emailAddress = "ada@example.com"
+  email = "ada@example.com"
 ) {
   await server.auth.handler(
-    request("POST", "/api/auth/sign-in/send-code", { body: { emailAddress } })
+    request("POST", "/api/auth/sign-in/send-code", { body: { email } })
   )
   const response = await server.auth.handler(
     request("POST", "/api/auth/sign-in/code", {
@@ -26,8 +26,8 @@ export async function signInWithCode(
   }
 }
 
-export async function signInAgain(server: TestServer, emailAddress: string) {
-  const { refreshToken, user } = await signInWithCode(server, emailAddress)
+export async function signInAgain(server: TestServer, email: string) {
+  const { refreshToken, user } = await signInWithCode(server, email)
 
   return {
     user,

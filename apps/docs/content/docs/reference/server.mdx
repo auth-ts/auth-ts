@@ -84,7 +84,7 @@ prompt.
 | `cancelIdentityVerification` | `POST /user/verify/cancel` | |
 | `startEmailUpdate` | `POST /user/update-email/start` | |
 | `cancelEmailUpdate` | `POST /user/update-email/cancel` | |
-| `setNewEmailAddress` | `POST /user/update-email/set-new-email-address` | |
+| `setNewEmail` | `POST /user/update-email/set-new-email` | |
 | `sendEmailUpdateCode` | `POST /user/update-email/send-code` | |
 | `verifyEmailUpdate` | `POST /user/update-email/verify` | |
 | `startPhoneUpdate` | `POST /user/update-phone/start` | |
@@ -145,7 +145,7 @@ import { auth } from "./lib/auth"
 const headers = new Headers({ "X-Auth-Transport": "bearer" })
 
 const { signInSessionToken } = await auth.sendSignInCode({
-  emailAddress,
+  email,
   headers
 })
 

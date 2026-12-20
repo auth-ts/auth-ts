@@ -62,7 +62,7 @@ describe("row ownership", () => {
   it("shows a signed-in caller only their own user", async () => {
     expect(await data.getUser()).toMatchObject({
       id: ada,
-      emailAddress: "ada@example.test"
+      email: "ada@example.test"
     })
   })
 

@@ -22,7 +22,7 @@ const post = (server: TestServer, path: string, body: unknown) =>
   server.auth.handler(request("POST", `/api/auth${path}`, { body }))
 
 async function sendCode(server: TestServer) {
-  await post(server, "/sign-in/send-code", { emailAddress: EMAIL })
+  await post(server, "/sign-in/send-code", { email: EMAIL })
   const [flow] = server.db.rows("verifications")
 
   return {
@@ -123,7 +123,7 @@ describe("a code under the hash setting", () => {
     const database = createMemoryDatabase()
     const issuing = await createTestServer({ database, hash: before })
     const sent = await post(issuing, "/sign-in/send-code", {
-      emailAddress: EMAIL
+      email: EMAIL
     })
     const { code } = required(issuing.sentCodes.at(-1), "sent code")
     const cookies = {

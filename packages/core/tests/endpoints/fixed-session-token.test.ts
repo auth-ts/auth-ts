@@ -87,7 +87,7 @@ describe("a fixed session's access token", () => {
         : {}
       const sent = await server.auth.handler(
         request("POST", "/api/auth/sign-in/send-code", {
-          body: { emailAddress: "ada@example.com" },
+          body: { email: "ada@example.com" },
           headers
         })
       )

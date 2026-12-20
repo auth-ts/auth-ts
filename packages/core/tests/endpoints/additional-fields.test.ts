@@ -22,11 +22,11 @@ type TestContext = Awaited<ReturnType<typeof createTestServer>>
 
 async function verifyWith(
   context: TestContext,
-  emailAddress: string,
+  email: string,
   additionalFields?: Record<string, unknown>
 ) {
   await context.auth.handler(
-    request("POST", "/api/auth/sign-in/send-code", { body: { emailAddress } })
+    request("POST", "/api/auth/sign-in/send-code", { body: { email } })
   )
 
   return context.auth.handler(
@@ -158,7 +158,7 @@ describe("additionalFields on sign-up", () => {
 
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
     const response = await context.auth.handler(
@@ -193,7 +193,7 @@ describe("additionalFields on sign-up", () => {
 
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
     const response = await context.auth.handler(
@@ -276,7 +276,7 @@ describe("additionalFields on update", () => {
 
     for (const body of [
       { type: "admin" },
-      { emailAddress: "new@example.com" },
+      { email: "new@example.com" },
       { somethingElse: 1 }
     ]) {
       const response = await context.auth.handler(

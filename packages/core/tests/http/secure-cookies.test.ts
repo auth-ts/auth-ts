@@ -5,7 +5,7 @@ import { required } from "../helpers/required"
 import { decodeState } from "../helpers/state-cookie"
 import { stubGitHub } from "../helpers/stub-provider-network"
 
-const EMAIL_ADDRESS = "ada@example.com"
+const EMAIL = "ada@example.com"
 
 interface Case {
   baseURL?: string
@@ -23,7 +23,7 @@ async function signIn({ baseURL, origin, headers, trustedProxyHeaders }: Case) {
     request("POST", "/api/auth/sign-in/send-code", {
       origin,
       headers,
-      body: { emailAddress: EMAIL_ADDRESS }
+      body: { email: EMAIL }
     })
   )
   const signedIn = await context.auth.handler(

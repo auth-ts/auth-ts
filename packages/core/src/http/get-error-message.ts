@@ -16,8 +16,7 @@ export const builtInErrorMessages: Record<AuthErrorCode, string> = {
   invalidState: "That sign-in attempt expired. Please start again.",
   channelNotConfigured: "That sign-in method is not available.",
   invalidField: "Some of the submitted fields are not accepted.",
-  invalidEmailAddress:
-    "Enter a lowercase email address with a dot in its domain.",
+  invalidEmail: "Enter a lowercase email address with a dot in its domain.",
   notFound: "Not found.",
   methodNotAllowed: "That method is not allowed here.",
   forbiddenOrigin: "This request came from a site that is not allowed.",
@@ -37,9 +36,8 @@ export const builtInErrorMessages: Record<AuthErrorCode, string> = {
   passkeyNotFound: "That passkey is not registered here.",
   userMismatch: "That passkey belongs to a different account.",
   sessionMismatch: "That step was started from another session. Start again.",
-  newEmailAddressAlreadySet:
-    "A new email address was already set for this step.",
-  newEmailAddressNotSet: "Set the new email address first.",
+  newEmailAlreadySet: "A new email address was already set for this step.",
+  newEmailNotSet: "Set the new email address first.",
   newPhoneNumberAlreadySet: "A new phone number was already set for this step.",
   newPhoneNumberNotSet: "Set the new phone number first.",
   emailCodeNotIssued: "Request a code first.",
@@ -60,8 +58,8 @@ export const builtInErrorMessages: Record<AuthErrorCode, string> = {
     "That password has appeared in a data breach. Choose a different one.",
   incorrectPassword: "Incorrect password.",
   userNotFound: "No account has that email address.",
-  emailAddressNotVerified: "Verify your email address first.",
-  emailAddressAlreadyVerified: "That email address is already verified.",
+  emailNotVerified: "Verify your email address first.",
+  emailAlreadyVerified: "That email address is already verified.",
   userIdentityAlreadyVerified: "That code was already verified.",
   internalError: "Something went wrong."
 }

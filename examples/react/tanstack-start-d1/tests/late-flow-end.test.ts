@@ -37,7 +37,7 @@ const cases: Array<[string, string, Step, Step, Step]> = [
     "cancelSignIn",
     "/sign-in/cancel",
     ({ authClient }) =>
-      authClient.sendSignInCode({ emailAddress: "ada@example.test" }),
+      authClient.sendSignInCode({ email: "ada@example.test" }),
     ({ authClient }) => authClient.cancelSignIn(),
     async ({ authClient, code }) => {
       await authClient.signInWithCode({ code: code() })

@@ -7,7 +7,7 @@ import { fakeAccessToken, fakeAuthServer } from "../helpers/fake-auth-server"
 
 const user = {
   id: "user-1",
-  emailAddress: "ada@example.com",
+  email: "ada@example.com",
   type: "user" as const
 }
 
@@ -470,7 +470,7 @@ describe("refresh", () => {
 
     const found = await createAuthClient().refresh()
 
-    expect(found?.user.emailAddress).toBe("ada@example.com")
+    expect(found?.user.email).toBe("ada@example.com")
     expect(found?.token).toEqual(expect.any(String))
     expect(server.requests).toHaveLength(1)
   })

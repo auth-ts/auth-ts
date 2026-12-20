@@ -61,7 +61,7 @@ async function connect() {
   const textCode = () => required(texts.at(-1), "text")
   const signedIn = async () => {
     const signer = client()
-    await signer.sendSignInCode({ emailAddress: EMAIL })
+    await signer.sendSignInCode({ email: EMAIL })
     if (
       "passwordRequired" in (await signer.signInWithCode({ code: emailCode() }))
     )
@@ -155,13 +155,11 @@ const kinds = {
     probe: ({ client }: Context) => client.cancelPasskeyDeletion()
   },
   "sign-in": {
-    start: ({ client }: Context) =>
-      client.sendSignInCode({ emailAddress: EMAIL }),
+    start: ({ client }: Context) => client.sendSignInCode({ email: EMAIL }),
     probe: ({ client }: Context) => client.cancelSignIn()
   },
   "password reset": {
-    start: ({ client }: Context) =>
-      client.startPasswordReset({ emailAddress: EMAIL }),
+    start: ({ client }: Context) => client.startPasswordReset({ email: EMAIL }),
     probe: ({ client }: Context) => client.cancelPasswordReset()
   }
 }
@@ -193,8 +191,7 @@ const cases: Array<[string, keyof typeof kinds, string, Step, Step?]> = [
     "email update",
     "POST /user/update-email/verify",
     ({ client, emailCode }) => client.verifyEmailUpdate({ code: emailCode() }),
-    ({ client }) =>
-      client.setNewEmailAddress({ newEmailAddress: "new@example.com" })
+    ({ client }) => client.setNewEmail({ newEmail: "new@example.com" })
   ],
   [
     "cancelPhoneUpdate",

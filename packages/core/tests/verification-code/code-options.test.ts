@@ -9,14 +9,14 @@ describe("resolveCodeIdentifier", () => {
   it("takes an email as sent, and refuses one the book would", async () => {
     const { internals } = await createTestInternals()
     expect(
-      resolveCodeIdentifier(internals, { emailAddress: "ada@example.com" })
-    ).toEqual({ kind: "emailAddress", value: "ada@example.com" })
+      resolveCodeIdentifier(internals, { email: "ada@example.com" })
+    ).toEqual({ kind: "email", value: "ada@example.com" })
 
     const invalid = expect.objectContaining({
-      code: "invalidEmailAddress",
+      code: "invalidEmail",
       status: 400
     })
-    for (const emailAddress of [
+    for (const email of [
       "Ada@Example.COM",
       " ada@example.com ",
       "ada",
@@ -25,10 +25,9 @@ describe("resolveCodeIdentifier", () => {
       "ada@example",
       `${"a".repeat(101 - "@example.com".length)}@example.com`
     ]) {
-      expect(
-        () => resolveCodeIdentifier(internals, { emailAddress }),
-        emailAddress
-      ).toThrow(invalid)
+      expect(() => resolveCodeIdentifier(internals, { email }), email).toThrow(
+        invalid
+      )
     }
   })
 
@@ -39,7 +38,7 @@ describe("resolveCodeIdentifier", () => {
     expect(() => resolveCodeIdentifier(internals, {})).toThrow(invalid)
     expect(() =>
       resolveCodeIdentifier(internals, {
-        emailAddress: "ada@example.com",
+        email: "ada@example.com",
         phoneNumber: "+15555550123"
       })
     ).toThrow(invalid)
@@ -66,7 +65,7 @@ describe("verificationCode and rateLimit options", () => {
   const send = (auth: { handler: (request: Request) => Promise<Response> }) =>
     auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
   const verify = (

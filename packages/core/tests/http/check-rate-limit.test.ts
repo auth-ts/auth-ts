@@ -204,7 +204,7 @@ describe("checkRateLimit, memory storage", () => {
 
     await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" },
+        body: { email: "ada@example.com" },
         headers
       })
     )
@@ -534,7 +534,7 @@ describe("checkRateLimit, custom storage", () => {
 
     const response = await auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" },
+        body: { email: "ada@example.com" },
         headers: { "cf-connecting-ip": "203.0.113.7" }
       })
     )

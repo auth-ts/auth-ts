@@ -165,8 +165,8 @@ export async function openBrowser(
       const token = await page.getToken()
       return token ? page.decodeToken(token)?.claims : null
     },
-    async signIn(emailAddress: string, client = tab()) {
-      await client.sendSignInCode({ emailAddress })
+    async signIn(email: string, client = tab()) {
+      await client.sendSignInCode({ email })
       return client.signInWithCode({
         code: required(server.sentCodes.at(-1), "code").code
       })

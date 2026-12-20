@@ -48,7 +48,7 @@ describe.each([false, true])(
       failNext(true)
       await server.auth.handler(
         request("POST", "/api/auth/sign-in/send-code", {
-          body: { emailAddress: user.emailAddress },
+          body: { email: user.email },
           cookies
         })
       )
@@ -71,7 +71,7 @@ describe.each([false, true])(
       const signIn = async (token?: string) => {
         const sent = await server.auth.handler(
           request("POST", "/api/auth/sign-in/send-code", {
-            body: { emailAddress: "ada@example.com" },
+            body: { email: "ada@example.com" },
             headers: native
           })
         )
@@ -125,7 +125,7 @@ describe.each([false, true])(
       failNext(true)
       await server.auth.handler(
         request("POST", "/api/auth/sign-in/send-code", {
-          body: { emailAddress: "ada@example.com" },
+          body: { email: "ada@example.com" },
           cookies
         })
       )

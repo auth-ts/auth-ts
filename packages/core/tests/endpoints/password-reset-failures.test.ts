@@ -34,7 +34,7 @@ const errorOf = async (response: Response) =>
   ] as const
 
 const signIn = (server: TestServer, password: string) =>
-  post(server, "/sign-in/password", { emailAddress: EMAIL, password })
+  post(server, "/sign-in/password", { email: EMAIL, password })
 
 const storedHash = (server: TestServer) =>
   required(
@@ -109,7 +109,7 @@ async function verifiedReset(transaction: boolean) {
       }
     }
   })
-  await post(server, "/sign-in/send-code", { emailAddress: EMAIL }, {})
+  await post(server, "/sign-in/send-code", { email: EMAIL }, {})
   await post(server, "/sign-in/code", { code: lastCode(server) }, {})
   expect(
     (await post(server, "/sign-in/set-password", { password: PASSWORD }, {}))
@@ -118,7 +118,7 @@ async function verifiedReset(transaction: boolean) {
   expect((await signIn(server, PASSWORD)).status).toBe(200)
   expect(server.db.sessions()).toHaveLength(2)
   const started = await post(server, "/reset-password/start", {
-    emailAddress: EMAIL
+    email: EMAIL
   })
   const { passwordResetSessionToken } = (await started.json()) as {
     passwordResetSessionToken: string

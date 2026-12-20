@@ -78,7 +78,7 @@ await authClient.sendIdentityCode()
 await authClient.verifyIdentity({ code: await askForCode() })
 
 const { passkeyNameSuggestion } = await authClient.setPasskeyWebauthnCredential(
-  { userName: emailAddress }
+  { userName: email }
 )
 const passkey = await authClient.setPasskeyName({
   passkeyName: await askForName(passkeyNameSuggestion)
@@ -192,16 +192,16 @@ Both are optional and go to the account's email address:
 createAuth({
   email: {
     sendCode,
-    sendPasskeyRegisteredNotification: async ({ emailAddress, passkeyName }) => {
+    sendPasskeyRegisteredNotification: async ({ email, passkeyName }) => {
       await yourEmailProvider.send({
-        to: emailAddress,
+        to: email,
         subject: "A passkey was added to your account",
         text: `The passkey "${passkeyName}" can now sign in to your account.`
       })
     },
-    sendPasskeyDeletedNotification: async ({ emailAddress, passkeyName }) => {
+    sendPasskeyDeletedNotification: async ({ email, passkeyName }) => {
       await yourEmailProvider.send({
-        to: emailAddress,
+        to: email,
         subject: "A passkey was removed from your account",
         text: `The passkey "${passkeyName}" can no longer sign in.`
       })

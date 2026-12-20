@@ -18,7 +18,7 @@ import { isBearerTransport } from "../shared/session-transport"
 const COOKIE_NAMES = {
   signInSessionToken: "auth-ts.sign-in",
   identityVerificationSessionToken: "auth-ts.identity-verification",
-  emailAddressUpdateSessionToken: "auth-ts.email-address-update",
+  emailUpdateSessionToken: "auth-ts.email-update",
   phoneNumberUpdateSessionToken: "auth-ts.phone-number-update",
   accountDeletionSessionToken: "auth-ts.account-deletion",
   sessionRevocationSessionToken: "auth-ts.session-revocation",
@@ -83,14 +83,14 @@ export async function insertFlow(
     codeSalt: null,
     identityVerified: false,
     verifyingActionId: null,
-    emailAddress: null,
+    email: null,
+    phoneNumber: null,
     challenge: null,
     passkeyVerificationChallenge: null,
     passkeyWebauthnCredentialId: null,
     passkeyCosePublicKey: null,
     passkeyWebauthnAuthenticatorId: null,
     passkeyId: null,
-    phoneNumber: null,
     ...values
   })
   await swept

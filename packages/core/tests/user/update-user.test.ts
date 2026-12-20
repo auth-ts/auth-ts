@@ -10,7 +10,7 @@ import { insertUser, selectRow } from "../helpers/rows"
 describe("updateUser", () => {
   it("applies the defined fields and returns the row as it now stands", async () => {
     const { internals, db } = await createTestInternals()
-    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+    const user = await insertUser(db, { email: "ada@example.com" })
 
     const updated = await updateUser(internals, user, { name: "Ada" })
 
@@ -23,7 +23,7 @@ describe("updateUser", () => {
   it("treats undefined as leave alone rather than as null", async () => {
     const { internals, db } = await createTestInternals()
     const user = await insertUser(db, {
-      emailAddress: "ada@example.com",
+      email: "ada@example.com",
       image: "https://img.example/a.png"
     })
 
@@ -37,7 +37,7 @@ describe("updateUser", () => {
 
   it("writes nothing when every field was undefined", async () => {
     const { internals, db } = await createTestInternals()
-    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+    const user = await insertUser(db, { email: "ada@example.com" })
     const update = vi.spyOn(db, "update")
 
     const unchanged = await updateUser(internals, user, {
@@ -52,7 +52,7 @@ describe("updateUser", () => {
   it("writes null when null is what was asked for", async () => {
     const { internals, db } = await createTestInternals()
     const user = await insertUser(db, {
-      emailAddress: "ada@example.com",
+      email: "ada@example.com",
       name: "Ada"
     })
 
@@ -66,7 +66,7 @@ describe("updateUser", () => {
 
   it("returns what the database stored, not what was asked for", async () => {
     const { internals, db } = await createTestInternals()
-    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+    const user = await insertUser(db, { email: "ada@example.com" })
     const stamped = new Date("2030-01-01T00:00:00Z")
     const update = db.update.bind(db)
     vi.spyOn(db, "update").mockImplementation((query) =>
@@ -94,7 +94,7 @@ describe("updateUser", () => {
 
   it("returns nothing when the user was deleted first", async () => {
     const { internals, db } = await createTestInternals()
-    const user = await insertUser(db, { emailAddress: "ada@example.com" })
+    const user = await insertUser(db, { email: "ada@example.com" })
     await db.delete({ table: "users", where: { id: { eq: user.id } } })
 
     expect(await updateUser(internals, user, { name: "Ada" })).toBeUndefined()

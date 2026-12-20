@@ -26,12 +26,12 @@ const clearedNames = (response: Response) =>
 
 async function signIn(
   server: TestServer,
-  emailAddress: string,
+  email: string,
   cookies: Cookies = {}
 ) {
   await server.auth.handler(
     request("POST", "/api/auth/sign-in/send-code", {
-      body: { emailAddress },
+      body: { email },
       cookies
     })
   )

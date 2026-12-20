@@ -44,10 +44,10 @@ const errorOf = async (response: Response) =>
   ] as const
 
 const signIn = (server: TestServer, password: string) =>
-  post(server, "/sign-in/password", { emailAddress: EMAIL, password })
+  post(server, "/sign-in/password", { email: EMAIL, password })
 
 async function signUp(server: TestServer) {
-  await post(server, "/sign-in/send-code", { emailAddress: EMAIL })
+  await post(server, "/sign-in/send-code", { email: EMAIL })
   await post(server, "/sign-in/code", { code: lastCode(server) })
   const response = await post(server, "/sign-in/set-password", {
     password: PASSWORD
@@ -61,7 +61,7 @@ async function verifiedReset(server: TestServer): Promise<Submit> {
   const started = await post(
     server,
     "/reset-password/start",
-    { emailAddress: EMAIL },
+    { email: EMAIL },
     { headers: BEARER }
   )
   const { passwordResetSessionToken } = (await started.json()) as {
@@ -246,7 +246,7 @@ describe("two password writes for one account at once", () => {
 
   it("lets one of two resets give an account its first password", async () => {
     const server = await passwords()
-    await insertUser(server.db, { emailAddress: EMAIL })
+    await insertUser(server.db, { email: EMAIL })
     const first = await verifiedReset(server)
     const second = await verifiedReset(server)
 
@@ -266,7 +266,7 @@ describe("two password writes for one account at once", () => {
   })
 
   async function hashless(server: TestServer) {
-    const user = await insertUser(server.db, { emailAddress: EMAIL })
+    const user = await insertUser(server.db, { email: EMAIL })
     await server.db.insert({
       table: "identities",
       values: {

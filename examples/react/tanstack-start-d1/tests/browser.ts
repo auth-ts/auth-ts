@@ -86,8 +86,8 @@ export async function openBrowser(
   return {
     authClient,
     userId,
-    async signUp(emailAddress: string) {
-      await authClient.sendSignInCode({ emailAddress })
+    async signUp(email: string) {
+      await authClient.sendSignInCode({ email })
       await authClient.signInWithCode({ code: code() })
       await authClient.setSignupPassword({
         password: "correct horse battery staple 9"

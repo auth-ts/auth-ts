@@ -1,5 +1,5 @@
 import { AuthApiError } from "../../http/auth-api-error"
-import { verifyAccountIdentifierEmailAddressPattern } from "../../lib/normalize-identifiers"
+import { verifyAccountIdentifierEmailPattern } from "../../lib/normalize-identifiers"
 import {
   readRefreshResponse,
   readTokenResponse,
@@ -111,13 +111,13 @@ export const github: OAuthProvider = {
     // Unverified addresses would allow account takeover.
     const verified = emails.find((entry) => entry.primary && entry.verified)
     const email = verified?.email.toLowerCase()
-    const usable = email && verifyAccountIdentifierEmailAddressPattern(email)
+    const usable = email && verifyAccountIdentifierEmailPattern(email)
 
     return {
       providerUserId: String(profile.id),
       // `login` always exists; email often does not.
       label: profile.login,
-      ...(usable ? { emailAddress: email } : {}),
+      ...(usable ? { email } : {}),
       ...(profile.name ? { name: profile.name } : { name: profile.login }),
       ...(profile.avatar_url ? { image: profile.avatar_url } : {}),
       tokens: readTokens(token)

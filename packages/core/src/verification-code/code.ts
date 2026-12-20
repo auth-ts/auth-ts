@@ -88,11 +88,11 @@ export async function sendCode(
     headers
   }
 
-  if (identifier.kind === "emailAddress") {
+  if (identifier.kind === "email") {
     if (!config.email) throw new AuthApiError("channelNotConfigured")
-    await config.email.sendCode({ ...context, emailAddress: identifier.value })
+    await config.email.sendCode({ ...context, email: identifier.value })
     internals.log.info("requestEmail", {
-      emailAddress: identifier.value,
+      email: identifier.value,
       emailType: purpose
     })
   } else {

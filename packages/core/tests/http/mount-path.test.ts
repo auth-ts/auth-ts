@@ -67,7 +67,7 @@ describe.each(MOUNTS)("mounted at $basePath", ({ basePath, mount }) => {
         ...(baseURL ? { baseURL } : {})
       })
 
-      await client.sendSignInCode({ emailAddress: "ada@example.com" })
+      await client.sendSignInCode({ email: "ada@example.com" })
 
       expect(urls).toEqual([`${origin}${mount}/sign-in/send-code`])
     }
@@ -152,7 +152,7 @@ describe.each(MOUNTS)("mounted at $basePath", ({ basePath, mount }) => {
       baseURL: ORIGIN
     })
 
-    await client.sendSignInCode({ emailAddress: "ada@example.com" })
+    await client.sendSignInCode({ email: "ada@example.com" })
     const { token } = await client.signInWithCode({
       code: required(server.sentCodes.at(-1), "code").code
     })

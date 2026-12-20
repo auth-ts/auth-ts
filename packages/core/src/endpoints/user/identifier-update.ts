@@ -35,12 +35,12 @@ import { resolveCodeIdentifier } from "../../verification-code/resolve-code-iden
 
 /** Body of the email update steps. */
 export interface EmailUpdateInput extends CallerInput {
-  emailAddressUpdateSessionToken?: string
+  emailUpdateSessionToken?: string
 }
 
-/** Body of `POST /user/update-email/set-new-email-address`. */
-export interface SetNewEmailAddressInput extends EmailUpdateInput {
-  newEmailAddress: string
+/** Body of `POST /user/update-email/set-new-email`. */
+export interface SetNewEmailInput extends EmailUpdateInput {
+  newEmail: string
 }
 
 /** Body of `POST /user/update-email/verify`. */
@@ -64,24 +64,24 @@ export interface VerifyPhoneUpdateInput extends PhoneUpdateInput {
 }
 
 const email = {
-  kind: "emailAddress",
-  verifyingAction: "email_address_update",
+  kind: "email",
+  verifyingAction: "email_update",
   signIn: "email_code_signin",
   route: "update-email",
-  field: "newEmailAddress",
+  field: "newEmail",
   purpose: "emailChange",
   taken: "emailTaken",
-  alreadySet: "newEmailAddressAlreadySet",
-  notSet: "newEmailAddressNotSet",
+  alreadySet: "newEmailAlreadySet",
+  notSet: "newEmailNotSet",
   noun: "email address",
-  unset: { emailAddress: { eq: null } },
+  unset: { email: { eq: null } },
   property: {
     type: "string",
     format: "email",
     description:
       "Lowercase; letters, digits and . _ + - before one @, a dotted domain after; at most 100 characters. Taken as sent, never modified."
   },
-  failed: "emailAddressUpdateNewEmailAddressVerificationFailed",
+  failed: "emailUpdateNewEmailVerificationFailed",
   notify: async (
     internals: AuthInternals,
     previous: string,
@@ -89,9 +89,9 @@ const email = {
   ) => {
     const send = internals.config.email?.sendEmailChangedNotification
     if (!send) return
-    await send({ emailAddress: previous, ...context })
+    await send({ email: previous, ...context })
     internals.log.info("requestEmail", {
-      emailAddress: previous,
+      email: previous,
       emailType: "emailChangedNotification"
     })
   }
@@ -167,7 +167,7 @@ async function setNewIdentifier(
   const [set] = await internals.db.update({
     table: "verifications",
     where: { id: { eq: flow.id }, ...spec.unset },
-    values: stored
+    values: { ...stored, updatedAt: new Date() }
   })
   if (!set) throw new AuthApiError("conflict")
   await sendCode(
@@ -200,7 +200,7 @@ async function sendUpdateCode(
   const [issued] = await internals.db.update({
     table: "verifications",
     where: { id: { eq: flow.id } },
-    values: stored
+    values: { ...stored, updatedAt: new Date() }
   })
   if (!issued) throw new AuthApiError("invalidCode")
   await sendCode(
@@ -261,11 +261,11 @@ async function verifyUpdate(
       update: {
         table: "verifications",
         where: { userId: { eq: user.id }, [spec.kind]: { eq: previous } },
-        values: { codeHash: null, codeSalt: null }
+        values: { codeHash: null, codeSalt: null, updatedAt: new Date() }
       }
     })
   }
-  if (spec.kind === "emailAddress") {
+  if (spec.kind === "email") {
     revokeCodes.push({
       delete: {
         table: "verifications",
@@ -286,7 +286,7 @@ async function verifyUpdate(
   const [claimed] = await internals.db.update({
     table: "verifications",
     where: { id, identityVerified: { eq: true }, ...checkedCode },
-    values: { identityVerified: false }
+    values: { identityVerified: false, updatedAt: new Date() }
   })
   if (!claimed) throw new AuthApiError("conflict")
   const [[updated]] = await writeAll(internals, [
@@ -500,25 +500,25 @@ export const cancelEmailUpdate = defineEndpoint({
   method: "POST",
   path: "/user/update-email/cancel",
   parse: ({ request }) =>
-    tokenOnly<EmailUpdateInput>(request, ["emailAddressUpdateSessionToken"]),
+    tokenOnly<EmailUpdateInput>(request, ["emailUpdateSessionToken"]),
   run: (internals, input: EmailUpdateInput) =>
     cancelAction(internals, input, email.verifyingAction)
 })
 
-/** OpenAPI metadata for `POST /user/update-email/set-new-email-address`. */
-export const setNewEmailAddressDocs = setDocs(email)
+/** OpenAPI metadata for `POST /user/update-email/set-new-email`. */
+export const setNewEmailDocs = setDocs(email)
 
 /** Set the new email address. */
-export const setNewEmailAddress = defineEndpoint({
+export const setNewEmail = defineEndpoint({
   method: "POST",
-  path: "/user/update-email/set-new-email-address",
+  path: "/user/update-email/set-new-email",
   parse: ({ request }) =>
-    tokenOnly<SetNewEmailAddressInput>(request, [
-      "newEmailAddress",
-      "emailAddressUpdateSessionToken"
+    tokenOnly<SetNewEmailInput>(request, [
+      "newEmail",
+      "emailUpdateSessionToken"
     ]),
-  run: (internals, input: SetNewEmailAddressInput) =>
-    setNewIdentifier(internals, input, email, input.newEmailAddress)
+  run: (internals, input: SetNewEmailInput) =>
+    setNewIdentifier(internals, input, email, input.newEmail)
 })
 
 /** OpenAPI metadata for `POST /user/update-email/send-code`. */
@@ -529,7 +529,7 @@ export const sendEmailUpdateCode = defineEndpoint({
   method: "POST",
   path: "/user/update-email/send-code",
   parse: ({ request }) =>
-    tokenOnly<EmailUpdateInput>(request, ["emailAddressUpdateSessionToken"]),
+    tokenOnly<EmailUpdateInput>(request, ["emailUpdateSessionToken"]),
   run: (internals, input: EmailUpdateInput) =>
     sendUpdateCode(internals, input, email)
 })
@@ -544,7 +544,7 @@ export const verifyEmailUpdate = defineEndpoint({
   parse: ({ request }) =>
     tokenOnly<VerifyEmailUpdateInput>(request, [
       "code",
-      "emailAddressUpdateSessionToken"
+      "emailUpdateSessionToken"
     ]),
   run: (internals, input: VerifyEmailUpdateInput) =>
     verifyUpdate(internals, input, email)

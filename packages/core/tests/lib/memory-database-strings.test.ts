@@ -14,7 +14,7 @@ describe("memory database ranges on strings", () => {
       await db.insert({
         table: "users",
         values: {
-          emailAddress: null,
+          email: null,
           phoneNumber: null,
           name: createdAt,
           image: null,

@@ -28,7 +28,7 @@ export interface CoreUserFields {
   /** Primary key. */
   id: string
   /** Unique when present. Null for guests. */
-  emailAddress?: string | null
+  email?: string | null
   /** E.164. Unique when present. Null for guests. */
   phoneNumber?: string | null
   /** Display name. */
@@ -76,7 +76,7 @@ export type VerifyingAction =
   | "email_code_signin"
   | "phone_code_signin"
   | "passkey_signin"
-  | "email_address_update"
+  | "email_update"
   | "phone_number_update"
   | "account_deletion"
   | "session_revocation"
@@ -106,7 +106,9 @@ export interface AuthVerification {
   /** On an identity check, its action row. */
   verifyingActionId: string | null
   /** The address the code went to. */
-  emailAddress: string | null
+  email: string | null
+  /** The number the code went to. */
+  phoneNumber: string | null
   /** A passkey sign-in's challenge, as base64url. */
   challenge: string | null
   /** An identity check's passkey challenge, as base64url. */
@@ -119,10 +121,10 @@ export interface AuthVerification {
   passkeyWebauthnAuthenticatorId: string | null
   /** The passkey being deleted. */
   passkeyId: string | null
-  /** The number the code went to. */
-  phoneNumber: string | null
-  /** Written by core on insert. Never updated. */
+  /** Written by core on insert. */
   createdAt: Date
+  /** Written by core on every write. */
+  updatedAt: Date
 }
 
 /** A registered passkey. Binary values are base64url. */
@@ -139,8 +141,10 @@ export interface AuthPasskey {
   cosePublicKey: string
   /** The name the user gave it. */
   name: string
-  /** Written by core on insert. Never updated. */
+  /** Written by core on insert. */
   createdAt: Date
+  /** Written by core on every write. */
+  updatedAt: Date
 }
 
 /** One rate-limit token bucket. */
@@ -250,7 +254,7 @@ type NullableColumn<T extends AuthTable> = T extends "users"
   ? "name" | "image" | "primaryUserId"
   : T extends "verifications"
     ?
-        | "emailAddress"
+        | "email"
         | "phoneNumber"
         | "passkeyWebauthnCredentialId"
         | "passkeyCosePublicKey"
@@ -480,8 +484,8 @@ type Loose = Record<string, unknown>
 const timestampColumns: Record<AuthTable, string[]> = {
   users: ["createdAt", "updatedAt"],
   sessions: ["createdAt", "updatedAt"],
-  verifications: ["createdAt"],
-  passkeys: ["createdAt"],
+  verifications: ["createdAt", "updatedAt"],
+  passkeys: ["createdAt", "updatedAt"],
   rateLimits: ["createdAt", "updatedAt", "lastRefilledAt"],
   identities: [
     "createdAt",

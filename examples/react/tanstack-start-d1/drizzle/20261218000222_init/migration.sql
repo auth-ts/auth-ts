@@ -24,6 +24,7 @@ CREATE TABLE `passkeys` (
 	`cosePublicKey` text NOT NULL,
 	`name` text NOT NULL,
 	`createdAt` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
+	`updatedAt` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
 	CONSTRAINT `fk_passkeys_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
@@ -60,7 +61,7 @@ CREATE TABLE `todos` (
 --> statement-breakpoint
 CREATE TABLE `users` (
 	`id` text PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-	`emailAddress` text UNIQUE,
+	`email` text UNIQUE,
 	`phoneNumber` text UNIQUE,
 	`name` text,
 	`image` text,
@@ -82,15 +83,16 @@ CREATE TABLE `verifications` (
 	`identityVerified` integer DEFAULT false NOT NULL,
 	`verifyingAction` text NOT NULL,
 	`verifyingActionId` text,
-	`emailAddress` text,
+	`email` text,
+	`phoneNumber` text,
 	`challenge` text,
 	`passkeyVerificationChallenge` text,
 	`passkeyWebauthnCredentialId` text,
 	`passkeyCosePublicKey` text,
 	`passkeyWebauthnAuthenticatorId` text,
 	`passkeyId` text,
-	`phoneNumber` text,
 	`createdAt` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
+	`updatedAt` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
 	CONSTRAINT `fk_verifications_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE,
 	CONSTRAINT `fk_verifications_sessionId_sessions_id_fk` FOREIGN KEY (`sessionId`) REFERENCES `sessions`(`id`) ON DELETE CASCADE
 );

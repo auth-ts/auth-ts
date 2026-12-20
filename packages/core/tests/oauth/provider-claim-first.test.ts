@@ -155,7 +155,7 @@ describe.each([true, false])(
         await db.update({
           table: "users",
           where: { id: { eq: guest.user.id } },
-          values: { type: "user", emailAddress: "guest@example.com" }
+          values: { type: "user", email: "guest@example.com" }
         })
       })
       loseReply(converts)
@@ -171,8 +171,8 @@ describe.each([true, false])(
     it("leaves an existing user's profile alone when a connect links the provider account first", async () => {
       const { db, signIn, connect, beforeSignInWrite } =
         await setup(transaction)
-      const ada = await insertUser(db, { emailAddress: "ada@example.com" })
-      const other = await insertUser(db, { emailAddress: "grace@example.com" })
+      const ada = await insertUser(db, { email: "ada@example.com" })
+      const other = await insertUser(db, { email: "grace@example.com" })
       const users = structuredClone(db.users())
       beforeSignInWrite(() => connect(other.id))
 
@@ -187,7 +187,7 @@ describe.each([true, false])(
     it("keeps a guest's profile edit when a connect links the provider account first", async () => {
       const { auth, db, signIn, startGuest, connect, beforeSignInWrite } =
         await setup(transaction)
-      const other = await insertUser(db, { emailAddress: "grace@example.com" })
+      const other = await insertUser(db, { email: "grace@example.com" })
       const guest = await startGuest()
       beforeSignInWrite(async () => {
         const edited = await auth.handler(
@@ -204,7 +204,7 @@ describe.each([true, false])(
 
       expect(db.users().find(({ id }) => id === guest.user.id)).toMatchObject({
         type: "guest",
-        emailAddress: null,
+        email: null,
         name: "Edited"
       })
       expect(db.rows("identities")).toHaveLength(1)
@@ -221,7 +221,7 @@ describe.each([true, false])(
         const existing = asGuest
           ? await startGuest()
           : {
-              user: await insertUser(db, { emailAddress: "ada@example.com" }),
+              user: await insertUser(db, { email: "ada@example.com" }),
               cookies: {}
             }
         loseReply(
@@ -236,7 +236,7 @@ describe.each([true, false])(
           db.users().find(({ id }) => id === existing.user.id)
         ).toMatchObject({
           type: "user",
-          emailAddress: "ada@example.com",
+          email: "ada@example.com",
           name: "Ada"
         })
       }

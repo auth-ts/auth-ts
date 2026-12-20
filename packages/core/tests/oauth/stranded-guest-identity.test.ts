@@ -112,7 +112,7 @@ describe.each([true, false])(
         expect(db.users()[0]).toMatchObject({
           id: guest.id,
           type: "user",
-          emailAddress: "ada@example.com",
+          email: "ada@example.com",
           name: "Ada",
           primaryUserId: null
         })
@@ -123,7 +123,7 @@ describe.each([true, false])(
 
     it("links the user who took the email since, and merges the guest into it", async () => {
       const { db, guest, cookies, signIn } = await strandedGuest(transaction)
-      const ada = await insertUser(db, { emailAddress: "ada@example.com" })
+      const ada = await insertUser(db, { email: "ada@example.com" })
 
       expect(await signIn(cookies)).toEqual({ error: null, userId: ada.id })
 
@@ -131,14 +131,14 @@ describe.each([true, false])(
       expect(db.rows("identities")[0]?.userId).toBe(ada.id)
       expect(db.users().find(({ id }) => id === guest.id)).toMatchObject({
         type: "guest",
-        emailAddress: null,
+        email: null,
         primaryUserId: ada.id
       })
     })
 
     it("does not sign in as the guest once it is merged", async () => {
       const { db, guest, signIn } = await strandedGuest(transaction)
-      const other = await insertUser(db, { emailAddress: "grace@example.com" })
+      const other = await insertUser(db, { email: "grace@example.com" })
       await db.update({
         table: "users",
         where: { id: { eq: guest.id } },
@@ -151,7 +151,7 @@ describe.each([true, false])(
       expect([guest.id, other.id]).not.toContain(userId)
       expect(db.users().find(({ id }) => id === userId)).toMatchObject({
         type: "user",
-        emailAddress: "ada@example.com"
+        email: "ada@example.com"
       })
       expect(db.rows("identities")).toHaveLength(1)
       expect(db.rows("identities")[0]?.userId).toBe(userId)

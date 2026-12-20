@@ -3,8 +3,8 @@ import { convertGuest, mergeGuestInto } from "../../src/session/convert-guest"
 import { createTestInternals } from "../helpers/create-test-internals"
 import { insertUser, selectRow } from "../helpers/rows"
 
-const ada = { kind: "emailAddress", value: "ada@example.com" } as const
-const grace = { kind: "emailAddress", value: "grace@example.com" } as const
+const ada = { kind: "email", value: "ada@example.com" } as const
+const grace = { kind: "email", value: "grace@example.com" } as const
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -29,7 +29,7 @@ describe("convertGuest", () => {
     expect(result.user).toMatchObject({
       id: guest.id,
       type: "user",
-      emailAddress: ada.value,
+      email: ada.value,
       name: "Stored name",
       plan: "pro",
       primaryUserId: null
@@ -60,7 +60,7 @@ describe("convertGuest", () => {
 
       expect(first.user.id).toBe(guest.id)
       expect(second.user.id).not.toBe(guest.id)
-      expect(first.user.emailAddress).toBe(ada.value)
+      expect(first.user.email).toBe(ada.value)
       expect(first.user.plan).toBe("first")
       expect(second.user[identifier.kind]).toBe(identifier.value)
       expect(second.user).toMatchObject({
@@ -104,19 +104,19 @@ describe("convertGuest", () => {
   it("does not upgrade a guest already merged elsewhere", async () => {
     const { internals, db } = await createTestInternals()
     const guest = await insertUser(db, { type: "guest" })
-    const owner = await insertUser(db, { emailAddress: ada.value })
+    const owner = await insertUser(db, { email: ada.value })
     await mergeGuestInto(internals, guest, owner)
 
     const result = await convertGuest(internals, guest, { identifier: grace })
 
     expect(result.created).toBe(true)
     expect(result.user.id).not.toBe(guest.id)
-    expect(result.user.emailAddress).toBe(grace.value)
+    expect(result.user.email).toBe(grace.value)
     expect(
       await selectRow(db, "users", { id: { eq: guest.id } })
     ).toMatchObject({
       type: "guest",
-      emailAddress: null,
+      email: null,
       primaryUserId: owner.id
     })
   })
@@ -124,7 +124,7 @@ describe("convertGuest", () => {
   it("does not merge a guest already upgraded elsewhere", async () => {
     const { internals, db } = await createTestInternals()
     const guest = await insertUser(db, { type: "guest" })
-    const owner = await insertUser(db, { emailAddress: grace.value })
+    const owner = await insertUser(db, { email: grace.value })
     await convertGuest(internals, guest, { identifier: ada })
 
     const result = await mergeGuestInto(internals, guest, owner)
@@ -134,7 +134,7 @@ describe("convertGuest", () => {
       await selectRow(db, "users", { id: { eq: guest.id } })
     ).toMatchObject({
       type: "user",
-      emailAddress: ada.value,
+      email: ada.value,
       primaryUserId: null
     })
   })
@@ -142,8 +142,8 @@ describe("convertGuest", () => {
   it("retains the first destination of competing merges", async () => {
     const { internals, db } = await createTestInternals()
     const guest = await insertUser(db, { type: "guest" })
-    const first = await insertUser(db, { emailAddress: ada.value })
-    const second = await insertUser(db, { emailAddress: grace.value })
+    const first = await insertUser(db, { email: ada.value })
+    const second = await insertUser(db, { email: grace.value })
 
     const results = await Promise.all([
       mergeGuestInto(internals, guest, first),
@@ -169,7 +169,7 @@ describe("convertGuest", () => {
         "type" in input.values &&
         input.values.type === "user"
       ) {
-        await insertUser(db, { emailAddress: ada.value })
+        await insertUser(db, { email: ada.value })
       }
       return (await update(input)) as never
     })
@@ -182,7 +182,7 @@ describe("convertGuest", () => {
       await selectRow(db, "users", { id: { eq: guest.id } })
     ).toMatchObject({
       type: "guest",
-      emailAddress: null,
+      email: null,
       primaryUserId: null
     })
   })
@@ -204,7 +204,7 @@ describe("convertGuest", () => {
     const result = await convertGuest(internals, guest, { identifier: ada })
 
     expect(result.user.id).not.toBe(guest.id)
-    expect(result.user.emailAddress).toBe(ada.value)
+    expect(result.user.email).toBe(ada.value)
     expect(await selectRow(db, "users", { id: { eq: guest.id } })).toEqual(
       guest
     )

@@ -48,7 +48,7 @@ describe.each(Object.entries(failures))(
       const cookies = refreshCookieFor(refreshToken, user.id)
       await server.auth.handler(
         request("POST", "/api/auth/sign-in/send-code", {
-          body: { emailAddress: user.emailAddress },
+          body: { email: user.email },
           cookies
         })
       )
@@ -77,7 +77,7 @@ describe.each(Object.entries(failures))(
       const signIn = async (token?: string) => {
         const sent = await server.auth.handler(
           request("POST", "/api/auth/sign-in/send-code", {
-            body: { emailAddress: "ada@example.com" },
+            body: { email: "ada@example.com" },
             headers: native
           })
         )
@@ -128,10 +128,10 @@ describe("a password sign-in whose final check cannot run", () => {
         request("POST", `/api/auth${path}`, { body, cookies })
       )
     const credentials = {
-      emailAddress: "ada@example.com",
+      email: "ada@example.com",
       password: "correct horse battery"
     }
-    await post("/sign-in/send-code", { emailAddress: credentials.emailAddress })
+    await post("/sign-in/send-code", { email: credentials.email })
     await post("/sign-in/code", {
       code: required(server.sentCodes.at(-1), "code").code
     })
