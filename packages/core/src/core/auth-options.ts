@@ -236,7 +236,7 @@ export interface CookieOptions {
 export interface UserOptions<
   S extends AdditionalFieldsSchema = AdditionalFieldsSchema
 > {
-  /** Extra users columns sign-up may set and `updateUser` may edit, e.g. `{ plan: "string" }`. */
+  /** Extra users columns sign-up may set and `updateUser` may edit, e.g. `{ theme: "string" }`. */
   additionalFields?: S
 }
 

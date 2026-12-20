@@ -72,7 +72,7 @@ export async function writeEnvFile(
   return written
 }
 
-// Renames into place; a failed write keeps the old file
+// A failed write keeps the old file
 export async function replaceFile(
   path: string,
   contents: string,

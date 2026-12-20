@@ -152,10 +152,14 @@ export function activeCookie(internals: AuthInternals, token?: string) {
       })
 }
 
-/** Clears the named users' cookies, or everyone's; moves the active cookie. */
+/** Clears the named users' or session's cookies, or everyone's; moves the active cookie. */
 export async function clearedRefreshCookies(
   internals: AuthInternals,
-  { headers, userIds }: { headers: Headers; userIds?: readonly string[] }
+  {
+    headers,
+    userIds,
+    sessionId
+  }: { headers: Headers; userIds?: readonly string[]; sessionId?: string }
 ) {
   const presented = await readRefreshCookies(
     internals,
@@ -163,7 +167,9 @@ export async function clearedRefreshCookies(
     Number.POSITIVE_INFINITY
   )
   const retiring = presented.filter(
-    ({ userId }) => !userIds || userIds.includes(userId)
+    (cookie) =>
+      (!userIds || userIds.includes(cookie.userId)) &&
+      (!sessionId || cookie.sessionId === sessionId)
   )
   const cookies = retiring.map((cookie) =>
     clearRefreshCookie(internals, cookie)

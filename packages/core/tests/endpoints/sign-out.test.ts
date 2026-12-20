@@ -1,13 +1,22 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { openBrowser } from "../helpers/browser"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInAgain, signInWithCode } from "../helpers/flows"
 import {
+  mintToken,
+  REFRESH_COOKIE,
+  readRefreshCookie,
   readSetCookies,
   refreshCookie,
   refreshCookieFor,
   request,
   sessionIdOf
 } from "../helpers/request"
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
 
 const TRANSPORTS = ["cookie", "bearer"] as const
 const SCOPES = ["local", "global"] as const
@@ -112,5 +121,76 @@ describe("sign-out", () => {
     expect(server.db.sessions().map(({ id }) => id)).toContain(
       sessionIdOf(second.refreshToken)
     )
+  })
+
+  it("keeps the live session's cookies when a replaced session signs out", async () => {
+    const server = await createTestServer()
+    const elsewhere = await signInWithCode(server)
+    const first = await signInWithCode(server)
+    await server.auth.handler(
+      request("POST", "/api/auth/sign-in/send-code", {
+        body: { emailAddress: "ada@example.com" }
+      })
+    )
+    const replaced = await server.auth.handler(
+      request("POST", "/api/auth/sign-in/code", {
+        body: { code: server.sentCodes.at(-1)?.code },
+        cookies: {
+          ...refreshCookieFor(first.refreshToken, first.user.id),
+          [REFRESH_COOKIE]: first.refreshToken
+        }
+      })
+    )
+    const live = readRefreshCookie(replaced)?.value ?? ""
+    const cookies = {
+      ...refreshCookieFor(live, first.user.id),
+      [REFRESH_COOKIE]: live
+    }
+    expect(
+      server.db
+        .sessions()
+        .map(({ id }) => id)
+        .sort()
+    ).toEqual([sessionIdOf(elsewhere.refreshToken), sessionIdOf(live)].sort())
+
+    const refused = await server.auth.handler(
+      request("POST", "/api/auth/sign-out", {
+        token: first.token,
+        body: { scope: "global" },
+        cookies
+      })
+    )
+
+    expect(refused.status).toBe(401)
+    const cleared = readSetCookies(refused)
+    expect(cleared.has(refreshCookie(first.user.id, live))).toBe(false)
+    expect(cleared.has(REFRESH_COOKIE)).toBe(false)
+
+    const retried = await server.auth.handler(
+      request("POST", "/api/auth/sign-out", {
+        token: await mintToken(server.auth, live, first.user.id),
+        body: { scope: "global" },
+        cookies
+      })
+    )
+
+    expect(retried.status).toBe(204)
+    expect(server.db.sessions()).toEqual([])
+  })
+
+  it("signs out everywhere from a tab holding a replaced session's token", async () => {
+    const browser = await openBrowser()
+    const elsewhere = await signInWithCode(browser.server)
+    const stale = browser.tab()
+    await browser.signIn("ada@example.com", stale)
+    await browser.signIn("ada@example.com")
+    expect(browser.server.db.sessions()).toHaveLength(2)
+    expect(browser.server.db.sessions().map(({ id }) => id)).toContain(
+      sessionIdOf(elsewhere.refreshToken)
+    )
+
+    await stale.signOut({ scope: "global" })
+
+    expect(browser.server.db.sessions()).toEqual([])
   })
 })

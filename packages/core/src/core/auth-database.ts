@@ -4,7 +4,7 @@ export type UserType = "guest" | "user" | "admin"
 /** The primitive types an additional field may hold. */
 export type AdditionalFieldType = "string" | "number" | "boolean"
 
-/** Declared additional fields, e.g. `{ plan: "string" }`. Validates requests and types {@link AuthUser}. */
+/** Declared additional fields, e.g. `{ theme: "string" }`. Validates requests and types {@link AuthUser}. */
 export type AdditionalFieldsSchema = Record<string, AdditionalFieldType>
 
 /** The TypeScript type a declared field type stands for. */

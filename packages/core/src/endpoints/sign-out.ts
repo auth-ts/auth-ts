@@ -89,7 +89,7 @@ export const signOut = defineEndpoint({
         headers: cookieHeaders(
           await clearedRefreshCookies(internals, {
             headers,
-            userIds: [caller.userId]
+            sessionId: caller.sessionId
           })
         )
       })
