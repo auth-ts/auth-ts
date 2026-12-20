@@ -100,7 +100,6 @@ export async function signInWithCode(
   input: SignInWithCodeInput
 ): Promise<SignInResult | PasswordRequiredResult> {
   await refreshActiveToken(internals)
-  const accountChange = internals.accountChange
   const result = await internals.fetchJson<
     SignInResponse | PasswordRequiredResult
   >({
@@ -120,7 +119,7 @@ export async function signInWithCode(
     return result
   }
 
-  return storeSignIn(internals, accountChange, result)
+  return storeSignIn(internals, result)
 }
 
 /** `POST /sign-in/password`; stores the token it returns. */
@@ -360,10 +359,8 @@ async function completeSignIn(
   path: string,
   body: unknown
 ): Promise<SignInResult> {
-  const accountChange = internals.accountChange
   return storeSignIn(
     internals,
-    accountChange,
     await internals.fetchJson<SignInResponse>({
       method: "POST",
       path: `${path}`,
@@ -374,30 +371,9 @@ async function completeSignIn(
 
 async function storeSignIn(
   internals: AuthClientInternals,
-  accountChange: Promise<unknown>,
   result: SignInResponse
 ): Promise<SignInResult> {
   const user = reviveUser(result.user)
-  if (internals.accountChange !== accountChange) {
-    if (internals.sessionStore) {
-      await internals.fetchJson({
-        method: "POST",
-        path: "/sign-out",
-        body: { userId: user.id },
-        bearer: result.token
-      })
-    } else {
-      let change = accountChange
-      // The change's own hint must land first
-      while (change !== internals.accountChange) {
-        change = internals.accountChange
-        await change
-      }
-      internals.superseded.push({ userId: user.id, token: result.token })
-      await internals.revokeSuperseded()
-    }
-    throw new Error("The sign-in was superseded by an account change.")
-  }
   const generation = internals.tokenStore.invalidate()
   if (internals.sessionStore) {
     if (!result.sessionToken || typeof result.multiUser !== "boolean")

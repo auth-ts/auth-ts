@@ -2,7 +2,6 @@ import type { PasskeySignInAttempt } from "../../endpoints/sign-in/passkey"
 import type { TokenResult } from "../../endpoints/token"
 import type { FlowTokens } from "../../verification-code/flow"
 import { AuthError } from "../lib/auth-error"
-import { decodeToken } from "../lib/decode-token"
 import type { FetchJson } from "../lib/fetch-json"
 import { createFetchJson } from "../lib/fetch-json"
 import type { LeveledLogger } from "../lib/logger"
@@ -25,11 +24,7 @@ export interface AuthClientInternals {
   sessionStore: SessionStore | undefined
   exchangeSession: (token: string) => Promise<TokenResult | null>
   revokeReplaced: () => Promise<Array<{ userId: string; error: unknown }>>
-  superseded: Array<{ userId: string; token: string }>
-  revokeSuperseded: () => Promise<void>
   flowTokens: FlowTokens
-  // Sign-out, switch and deletion replace it
-  accountChange: Promise<unknown>
   passkeySignIn?: PasskeySignInAttempt & { createdAt: number }
   passkeySignInStart?: Promise<PasskeySignInAttempt>
   passkeySignInCall?: AbortController
@@ -102,40 +97,7 @@ export function createAuthClientInternals(
       }
       return failures
     },
-    superseded: [],
-    revokeSuperseded: async () => {
-      if (!internals.superseded.length) return
-      for (const signIn of internals.superseded) {
-        try {
-          await fetchJson({
-            method: "POST",
-            path: "/sign-out",
-            body: { userId: signIn.userId },
-            bearer: signIn.token
-          })
-        } catch (error) {
-          if (!(error instanceof AuthError && error.code === "unauthenticated"))
-            throw error
-        }
-        internals.superseded = internals.superseded.filter(
-          (held) => held !== signIn
-        )
-      }
-      // The sign-out may have hinted another user
-      const held = tokenStore.get()
-      const userId = held && decodeToken(held.token)?.claims.sub
-      if (userId)
-        await fetchJson({
-          method: "POST",
-          path: "/users/switch",
-          body: { userId },
-          bearer: held.token
-        }).catch(() => {
-          log.warn("The active user could not be restored")
-        })
-    },
     flowTokens: {},
-    accountChange: Promise.resolve(),
     log,
     locale: config.locale
   }

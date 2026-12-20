@@ -139,10 +139,8 @@ the message is translatable and may change. Invalid native configuration,
 unsupported provider navigation and superseded account changes raise a local
 `Error` before an unsafe result can be used. A sign-in whose request is in
 flight when `signOut`, `switchUser` or `deleteUser` starts is superseded: the
-client signs its new session out and rejects the call. In a browser, it waits
-for that change to finish, then switches back to the user the change chose.
-If its sign-out fails, the client retries it before its next token refresh. A
-passkey prompt the user closes rejects with the browser's own `DOMException`.
+client signs its new session out and rejects the call. A passkey prompt the
+user closes rejects with the browser's own `DOMException`.
 
 ```ts
 import { isAuthError } from "@auth-ts/core/client"

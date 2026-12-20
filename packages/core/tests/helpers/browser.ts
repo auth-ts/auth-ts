@@ -103,8 +103,7 @@ export async function openBrowser(
       auth === APP_ORIGIN ? "same-origin" : "same-site"
     )
     headers.set("origin", APP_ORIGIN)
-    const omit = init?.credentials === "omit"
-    if (!omit) headers.set("cookie", cookieHeader(auth))
+    headers.set("cookie", cookieHeader(auth))
     const incoming = new Request(input as string, { ...init, headers })
     const path = new URL(incoming.url).pathname.replace("/api/auth", "")
     asked.push(path)
@@ -114,9 +113,8 @@ export async function openBrowser(
       hold.reached = true
       await hold.gate
     }
-    if (!omit)
-      for (const setCookie of response.headers.getSetCookie())
-        write(setCookie, auth)
+    for (const setCookie of response.headers.getSetCookie())
+      write(setCookie, auth)
 
     return response
   })
