@@ -596,7 +596,8 @@ export interface DeletePasskeyInput {
 
 const revivePasskey = (passkey: Passkey): Passkey => ({
   ...passkey,
-  createdAt: new Date(passkey.createdAt)
+  createdAt: new Date(passkey.createdAt),
+  updatedAt: new Date(passkey.updatedAt)
 })
 
 /** `GET /user/passkeys`, oldest first. */

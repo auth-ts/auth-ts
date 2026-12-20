@@ -12,7 +12,7 @@ revoke select on "identities" from authenticated;
 grant select ("id", "userId", "provider", "providerUserId", "label", "scope", "createdAt", "updatedAt") on "identities" to authenticated;
 
 revoke select on "passkeys" from authenticated;
-grant select ("id", "userId", "webauthnCredentialId", "webauthnAuthenticatorId", "name", "createdAt") on "passkeys" to authenticated;
+grant select ("id", "userId", "webauthnCredentialId", "webauthnAuthenticatorId", "name", "createdAt", "updatedAt") on "passkeys" to authenticated;
 
 revoke update on table "users" from authenticated;
 grant update ("name", "image", "updatedAt") on table "users" to authenticated;

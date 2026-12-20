@@ -172,7 +172,7 @@ export const signInWithCode = defineEndpoint({
           identityVerified: { eq: false },
           ...checkedCode
         },
-        values: { identityVerified: true }
+        values: { identityVerified: true, updatedAt: new Date() }
       })
       if (!verified) throw new AuthApiError("invalidCode")
       internals.log.info(EVENTS[kind].signupVerified, tags)

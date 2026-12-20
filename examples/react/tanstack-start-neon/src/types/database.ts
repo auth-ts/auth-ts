@@ -101,6 +101,7 @@ export type Database = {
           createdAt: string
           id: string
           name: string
+          updatedAt: string
           userId: string
           webauthnAuthenticatorId: string
           webauthnCredentialId: string
@@ -110,6 +111,7 @@ export type Database = {
           createdAt?: string
           id?: string
           name: string
+          updatedAt?: string
           userId: string
           webauthnAuthenticatorId: string
           webauthnCredentialId: string
@@ -119,6 +121,7 @@ export type Database = {
           createdAt?: string
           id?: string
           name?: string
+          updatedAt?: string
           userId?: string
           webauthnAuthenticatorId?: string
           webauthnCredentialId?: string
@@ -270,6 +273,7 @@ export type Database = {
           phoneNumber: string | null
           secretHash: string | null
           sessionId: string | null
+          updatedAt: string
           userId: string | null
           verifyingAction: string
           verifyingActionId: string | null
@@ -290,6 +294,7 @@ export type Database = {
           phoneNumber?: string | null
           secretHash?: string | null
           sessionId?: string | null
+          updatedAt?: string
           userId?: string | null
           verifyingAction: string
           verifyingActionId?: string | null
@@ -310,6 +315,7 @@ export type Database = {
           phoneNumber?: string | null
           secretHash?: string | null
           sessionId?: string | null
+          updatedAt?: string
           userId?: string | null
           verifyingAction?: string
           verifyingActionId?: string | null

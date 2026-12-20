@@ -68,6 +68,7 @@ export async function insertFlow(
       passkeyWebauthnAuthenticatorId: null,
       passkeyId: null,
       createdAt: new Date(),
+      updatedAt: new Date(),
       ...fields
     }
   })

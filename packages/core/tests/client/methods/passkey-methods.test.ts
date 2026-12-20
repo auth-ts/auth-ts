@@ -106,6 +106,7 @@ describe("passkeys against the real server, through a native adapter", () => {
       webauthnCredentialId: authenticator.webauthnCredentialId
     })
     expect(passkey.createdAt).toBeInstanceOf(Date)
+    expect(passkey.updatedAt).toBeInstanceOf(Date)
     expect(await client.listPasskeys()).toEqual([passkey])
 
     await client.signOut()
@@ -453,7 +454,8 @@ const stored = {
   webauthnCredentialId: encoded("old credential"),
   webauthnAuthenticatorId: "AAAAAAAAAAAAAAAAAAAAAA",
   name: "Laptop",
-  createdAt: "2026-01-02T03:04:05.000Z"
+  createdAt: "2026-01-02T03:04:05.000Z",
+  updatedAt: "2026-01-02T03:04:05.000Z"
 }
 
 const pending = (options: CredentialRequestOptions) =>

@@ -121,8 +121,10 @@ export interface AuthVerification {
   passkeyWebauthnAuthenticatorId: string | null
   /** The passkey being deleted. */
   passkeyId: string | null
-  /** Written by core on insert. Never updated. */
+  /** Written by core on insert. */
   createdAt: Date
+  /** Written by core on every write. */
+  updatedAt: Date
 }
 
 /** A registered passkey. Binary values are base64url. */
@@ -139,8 +141,10 @@ export interface AuthPasskey {
   cosePublicKey: string
   /** The name the user gave it. */
   name: string
-  /** Written by core on insert. Never updated. */
+  /** Written by core on insert. */
   createdAt: Date
+  /** Written by core on every write. */
+  updatedAt: Date
 }
 
 /** One rate-limit token bucket. */
@@ -480,8 +484,8 @@ type Loose = Record<string, unknown>
 const timestampColumns: Record<AuthTable, string[]> = {
   users: ["createdAt", "updatedAt"],
   sessions: ["createdAt", "updatedAt"],
-  verifications: ["createdAt"],
-  passkeys: ["createdAt"],
+  verifications: ["createdAt", "updatedAt"],
+  passkeys: ["createdAt", "updatedAt"],
   rateLimits: ["createdAt", "updatedAt", "lastRefilledAt"],
   identities: [
     "createdAt",

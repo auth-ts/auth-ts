@@ -86,7 +86,8 @@ export const verifications = sqliteTable(
     passkeyCosePublicKey: text("passkeyCosePublicKey"),
     passkeyWebauthnAuthenticatorId: text("passkeyWebauthnAuthenticatorId"),
     passkeyId: text("passkeyId"),
-    createdAt: text("createdAt").notNull().default(now)
+    createdAt: text("createdAt").notNull().default(now),
+    updatedAt: text("updatedAt").notNull().default(now)
   },
   (table) => [
     index("verificationsUserIdIndex").on(table.userId),
@@ -108,7 +109,8 @@ export const passkeys = sqliteTable(
     webauthnAuthenticatorId: text("webauthnAuthenticatorId").notNull(),
     cosePublicKey: text("cosePublicKey").notNull(),
     name: text("name").notNull(),
-    createdAt: text("createdAt").notNull().default(now)
+    createdAt: text("createdAt").notNull().default(now),
+    updatedAt: text("updatedAt").notNull().default(now)
   },
   (table) => [index("passkeysUserIdIndex").on(table.userId)]
 )

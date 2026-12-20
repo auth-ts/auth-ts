@@ -167,7 +167,7 @@ async function setNewIdentifier(
   const [set] = await internals.db.update({
     table: "verifications",
     where: { id: { eq: flow.id }, ...spec.unset },
-    values: stored
+    values: { ...stored, updatedAt: new Date() }
   })
   if (!set) throw new AuthApiError("conflict")
   await sendCode(
@@ -200,7 +200,7 @@ async function sendUpdateCode(
   const [issued] = await internals.db.update({
     table: "verifications",
     where: { id: { eq: flow.id } },
-    values: stored
+    values: { ...stored, updatedAt: new Date() }
   })
   if (!issued) throw new AuthApiError("invalidCode")
   await sendCode(
@@ -261,7 +261,7 @@ async function verifyUpdate(
       update: {
         table: "verifications",
         where: { userId: { eq: user.id }, [spec.kind]: { eq: previous } },
-        values: { codeHash: null, codeSalt: null }
+        values: { codeHash: null, codeSalt: null, updatedAt: new Date() }
       }
     })
   }
@@ -286,7 +286,7 @@ async function verifyUpdate(
   const [claimed] = await internals.db.update({
     table: "verifications",
     where: { id, identityVerified: { eq: true }, ...checkedCode },
-    values: { identityVerified: false }
+    values: { identityVerified: false, updatedAt: new Date() }
   })
   if (!claimed) throw new AuthApiError("conflict")
   const [[updated]] = await writeAll(internals, [

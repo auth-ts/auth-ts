@@ -111,6 +111,9 @@ export const verifications = pgTable.withRLS(
     passkeyId: uuid("passkeyId"),
     createdAt: timestamp("createdAt", { withTimezone: true, mode: "string" })
       .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updatedAt", { withTimezone: true, mode: "string" })
+      .notNull()
       .defaultNow()
   },
   (table) => [
@@ -134,6 +137,9 @@ export const passkeys = pgTable.withRLS(
     cosePublicKey: text("cosePublicKey").notNull(),
     name: text("name").notNull(),
     createdAt: timestamp("createdAt", { withTimezone: true, mode: "string" })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updatedAt", { withTimezone: true, mode: "string" })
       .notNull()
       .defaultNow()
   },

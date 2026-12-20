@@ -60,7 +60,8 @@ const flow = (emailAddress: string | null, createdAt = new Date()) => ({
   passkeyCosePublicKey: null,
   passkeyWebauthnAuthenticatorId: null,
   passkeyId: null,
-  createdAt
+  createdAt,
+  updatedAt: createdAt
 })
 
 const bucket = (key: string) => ({
@@ -752,7 +753,8 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
           webauthnAuthenticatorId: unique(),
           cosePublicKey: unique(),
           name: "Conformance",
-          createdAt: new Date()
+          createdAt: new Date(),
+          updatedAt: new Date()
         }
         try {
           const stored = await create(db, "passkeys", passkey)

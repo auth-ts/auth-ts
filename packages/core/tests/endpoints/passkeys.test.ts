@@ -253,13 +253,14 @@ describe("registering a passkey", () => {
       name: "Work laptop"
     })
     expect(stored?.createdAt).toBeInstanceOf(Date)
-    expect(stored).not.toHaveProperty("updatedAt")
+    expect(stored?.updatedAt).toEqual(stored?.createdAt)
     expect(await named.json()).toEqual({
       id: stored?.id,
       webauthnCredentialId: authenticator.webauthnCredentialId,
       webauthnAuthenticatorId: authenticator.webauthnAuthenticatorId,
       name: "Work laptop",
-      createdAt: stored?.createdAt.toISOString()
+      createdAt: stored?.createdAt.toISOString(),
+      updatedAt: stored?.updatedAt.toISOString()
     })
     expect(
       readSetCookies(named).has("__Host-auth-ts.passkey-registration")
@@ -299,7 +300,8 @@ describe("registering a passkey", () => {
         webauthnCredentialId: authenticator.webauthnCredentialId,
         webauthnAuthenticatorId: authenticator.webauthnAuthenticatorId,
         name: "Laptop",
-        createdAt: passkey.createdAt
+        createdAt: passkey.createdAt,
+        updatedAt: passkey.updatedAt
       }
     ])
     expect(
@@ -639,7 +641,8 @@ describe("registering a passkey", () => {
           webauthnAuthenticatorId: "AAAAAAAAAAAAAAAAAAAAAA",
           cosePublicKey: "key",
           name: `Key ${index}`,
-          createdAt: new Date()
+          createdAt: new Date(),
+          updatedAt: new Date()
         }
       })
     }
@@ -681,7 +684,8 @@ describe("registering a passkey", () => {
           webauthnAuthenticatorId: "AAAAAAAAAAAAAAAAAAAAAA",
           cosePublicKey: "key",
           name: `Key ${index}`,
-          createdAt: new Date(Date.now() - HOUR)
+          createdAt: new Date(Date.now() - HOUR),
+          updatedAt: new Date(Date.now() - HOUR)
         }
       })
     }

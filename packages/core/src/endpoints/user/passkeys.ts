@@ -82,14 +82,16 @@ const passkeySchema: ObjectSchemaFor<Passkey> = {
       description: "Base64url. The authenticator's AAGUID."
     },
     name: { type: "string" },
-    createdAt: { type: "string", format: "date-time" }
+    createdAt: { type: "string", format: "date-time" },
+    updatedAt: { type: "string", format: "date-time" }
   },
   required: [
     "id",
     "webauthnCredentialId",
     "webauthnAuthenticatorId",
     "name",
-    "createdAt"
+    "createdAt",
+    "updatedAt"
   ]
 }
 
@@ -358,7 +360,7 @@ export const setPasskeyWebauthnCredential = defineEndpoint({
         passkeyCosePublicKey: { eq: null },
         passkeyWebauthnAuthenticatorId: { eq: null }
       },
-      values: credential
+      values: { ...credential, updatedAt: new Date() }
     })
     if (!set) throw new AuthApiError("conflict")
 

@@ -142,7 +142,7 @@ async function completeIdentityVerification(
       verifyingAction: { eq: flow.verifyingAction },
       identityVerified: { eq: false }
     },
-    values: { identityVerified: true }
+    values: { identityVerified: true, updatedAt: new Date() }
   })
   if (!verified) throw new AuthApiError("conflict")
 
@@ -196,7 +196,7 @@ export const sendIdentityCode = defineEndpoint({
     const [issued] = await internals.db.update({
       table: "verifications",
       where: { id: { eq: flow.id } },
-      values: stored
+      values: { ...stored, updatedAt: new Date() }
     })
     if (!issued) throw new AuthApiError("invalidCode")
     const current = await selectOne(internals, "users", {
@@ -206,7 +206,7 @@ export const sendIdentityCode = defineEndpoint({
       await internals.db.update({
         table: "verifications",
         where: { id: { eq: flow.id } },
-        values: NO_CODE
+        values: { ...NO_CODE, updatedAt: new Date() }
       })
       throw new AuthApiError("invalidCode")
     }
@@ -258,7 +258,7 @@ export const revokeIdentityCode = defineEndpoint({
     const [revoked] = await internals.db.update({
       table: "verifications",
       where: { id: { eq: flow.id } },
-      values: NO_CODE
+      values: { ...NO_CODE, updatedAt: new Date() }
     })
     if (!revoked) throw new AuthApiError("conflict")
 

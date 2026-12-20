@@ -64,7 +64,8 @@ const PASSKEY_COLUMNS = [
   "webauthnCredentialId",
   "webauthnAuthenticatorId",
   "name",
-  "createdAt"
+  "createdAt",
+  "updatedAt"
 ]
 
 // Exact: new columns are granted by default.

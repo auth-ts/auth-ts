@@ -115,7 +115,8 @@ describe("verification code sign-in over HTTP", () => {
         "passkeyCosePublicKey",
         "passkeyWebauthnAuthenticatorId",
         "passkeyId",
-        "createdAt"
+        "createdAt",
+        "updatedAt"
       ].sort()
     )
   })
