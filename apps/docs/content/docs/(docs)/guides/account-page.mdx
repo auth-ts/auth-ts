@@ -68,10 +68,29 @@ password:
 await authClient.verifyIdentityWithPassword({ password })
 ```
 
+or, for a user with a linked [provider](/docs/sign-in/providers), signing in
+with it again:
+
+```ts
+await authClient.verifyIdentityWithProvider({
+  provider: "github",
+  redirect: "/account?verifying=account_deletion",
+  errorRedirect: "/account?verifying=account_deletion"
+})
+```
+
 Offer the passkey when the user has one. Starting an action returns the
 `passkeyVerificationChallenge` the passkey signs; the client keeps it. Offer
 the password when the account [has one](#changing-the-password); an account
 without one answers `incorrectPassword`.
+
+Offer each provider the user has linked. The browser leaves for the provider
+and returns to `redirect` verified, so put in it what your page needs to
+finish the action. The provider must sign in the linked account; any other
+returns to `errorRedirect` with `providerAccountMismatch`, and nothing is
+verified. A provider the user has not linked answers `providerNotLinked`. It
+signs no one in and links nothing. Native apps can't use it yet; see
+[Native apps](/docs/guides/native-apps#provider-sign-in).
 
 One verification covers the one action it was started for, in this session.
 The next action needs its own. An action expires an hour after it starts.

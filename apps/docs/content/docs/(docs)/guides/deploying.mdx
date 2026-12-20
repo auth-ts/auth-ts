@@ -146,6 +146,7 @@ The events, by flow:
 | Password reset | `passwordResetStarted`, `passwordResetCodeVerificationFailed`, `passwordResetCodeVerified`, `passwordResetCompleted` |
 | Identity check | `identityVerificationEmailCodeIssued`, `identityVerificationEmailCodeVerificationFailed`, `identityVerificationEmailCodeVerificationCompleted` |
 | Identity check with a passkey | `identityVerificationPasskeyWebauthnSignatureVerificationFailed`, `identityVerificationPasskeyVerificationCompleted` |
+| Identity check with a provider | `identityVerificationProviderVerificationFailed`, `identityVerificationProviderVerificationCompleted` |
 | Identity check with a password | `<action>UserPasswordVerificationFailed`, `<action>UserPasswordVerified`, where `<action>` is the action being checked: `emailAddressUpdate`, `passwordUpdate`, `passkeyRegistration`, `passkeyDeletion`, `sessionRevocation` or `accountDeletion` |
 | Email change | `emailAddressUpdateStarted`, `emailAddressUpdateNewEmailAddressVerificationFailed`, `emailAddressUpdateCompleted` |
 | Password change | `passwordUpdateStarted`, `passwordUpdateCompleted` |
