@@ -79,6 +79,8 @@ const RESERVED_USER_FIELDS = [
   "id",
   "email",
   "phoneNumber",
+  "username",
+  "displayUsername",
   "type",
   "primaryUserId",
   "name",

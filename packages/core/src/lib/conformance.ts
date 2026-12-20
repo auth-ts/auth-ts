@@ -75,6 +75,8 @@ const bucket = (key: string) => ({
 const person = (fields: Record<string, unknown> = {}) => ({
   email: null,
   phoneNumber: null,
+  username: null,
+  displayUsername: null,
   name: null,
   image: null,
   primaryUserId: null,
@@ -739,6 +741,25 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
             "a second user was inserted with the same phone number, so two sign-ins from one number can become two accounts"
           ),
         { phoneNumber }
+      )
+    }
+  },
+  {
+    name: "users.username is unique",
+    async run(db) {
+      const username = unique()
+      await withUser(
+        db,
+        () =>
+          refuses(
+            () =>
+              db.insert({
+                table: "users",
+                values: person({ username, displayUsername: username })
+              }),
+            "a second user was inserted with the same username, so one username could sign in to two accounts"
+          ),
+        { username, displayUsername: username }
       )
     }
   },

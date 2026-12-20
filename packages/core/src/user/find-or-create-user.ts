@@ -18,6 +18,8 @@ export interface FindOrCreateUserInput {
   image?: string
   /** Validated sign-up fields, applied only when creating the user. */
   additionalFields?: AdditionalFieldValues
+  /** Applied only when creating the user. */
+  username?: { username: string; displayUsername: string }
 }
 
 /** Links a provider account to the user a sign-in resolves. */
@@ -36,7 +38,7 @@ export async function findOrCreateUser(
   input: FindOrCreateUserInput,
   link?: UserLink
 ): Promise<{ user: AuthUser; created: boolean }> {
-  const { identifier, name, image, additionalFields } = input
+  const { identifier, name, image, additionalFields, username } = input
 
   const find = () =>
     selectOne(internals, "users", {
@@ -56,10 +58,13 @@ export async function findOrCreateUser(
     const values = {
       email: null,
       phoneNumber: null,
+      username: null,
+      displayUsername: null,
       name: null,
       image: null,
       primaryUserId: null,
       ...additionalFields,
+      ...username,
       [identifier.kind]: identifier.value,
       ...(name === undefined ? {} : { name }),
       ...(image === undefined ? {} : { image }),

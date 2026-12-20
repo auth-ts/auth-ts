@@ -13,6 +13,7 @@ import type {
   RevokeSessionInput,
   SetNewEmailInput,
   SetNewPhoneNumberInput,
+  SetNewUsernameInput,
   SetPasskeyNameInput,
   SetPasskeyWebauthnCredentialInput,
   SignOutInput,
@@ -32,6 +33,7 @@ import {
   cancelProviderConnection,
   cancelSessionRevocation,
   cancelUserDeletion,
+  cancelUsernameUpdate,
   deleteIdentity,
   deletePasskey,
   deleteUser,
@@ -43,6 +45,7 @@ import {
   sendPhoneUpdateCode,
   setNewEmail,
   setNewPhoneNumber,
+  setNewUsername,
   setPasskeyName,
   setPasskeyWebauthnCredential,
   setPasswordUpdateNewPassword,
@@ -56,6 +59,7 @@ import {
   startProviderConnection,
   startSessionRevocation,
   startUserDeletion,
+  startUsernameUpdate,
   updateUser,
   verifyEmailUpdate,
   verifyIdentity,
@@ -235,6 +239,12 @@ export interface AuthClient<Password extends boolean = false> {
   cancelPasswordUpdate: () => Promise<void>
   /** Sets the new password, once verified. */
   setPasswordUpdateNewPassword: (input: SetNewPasswordInput) => Promise<void>
+  /** Starts changing the username. Needs `password`. */
+  startUsernameUpdate: () => Promise<void>
+  /** Cancels a verified username update. */
+  cancelUsernameUpdate: () => Promise<void>
+  /** Sets or removes the username, once verified. */
+  setNewUsername: (input: SetNewUsernameInput) => Promise<AuthUser>
   /** Starts changing the email address. */
   startEmailUpdate: () => Promise<void>
   /** Cancels a verified email update. */
@@ -340,6 +350,9 @@ export function createAuthClient(
     cancelPasswordUpdate: () => cancelPasswordUpdate(internals),
     setPasswordUpdateNewPassword: (input) =>
       setPasswordUpdateNewPassword(internals, input),
+    startUsernameUpdate: () => startUsernameUpdate(internals),
+    cancelUsernameUpdate: () => cancelUsernameUpdate(internals),
+    setNewUsername: (input) => setNewUsername(internals, input),
     startEmailUpdate: () => startEmailUpdate(internals),
     cancelEmailUpdate: () => cancelEmailUpdate(internals),
     setNewEmail: (input) => setNewEmail(internals, input),

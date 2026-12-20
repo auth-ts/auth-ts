@@ -31,6 +31,10 @@ export interface CoreUserFields {
   email?: string | null
   /** E.164. Unique when present. Null for guests. */
   phoneNumber?: string | null
+  /** Lowercase. Unique when present. Signs in with the password. */
+  username?: string | null
+  /** The username as typed. Lowercases to `username`. */
+  displayUsername?: string | null
   /** Display name. */
   name?: string | null
   /** An avatar URL, data URI or storage key. Core never reads it. */
@@ -85,6 +89,7 @@ export type VerifyingAction =
   | "provider_connection"
   | "identity_deletion"
   | "password_update"
+  | "username_update"
   | "password_reset"
 
 /** One flow's session. The token is `id.secret`. */

@@ -139,6 +139,27 @@ rehashed the next time it is entered correctly.
 `incorrectPassword` for a wrong password. `startPasswordReset()` throws
 `userNotFound` too.
 
+### Usernames
+
+With passwords on, an account may also have a username, set at sign-up or
+changed later. It signs in with the password; it never receives a code, so the
+account still has an email address or phone number. `username` is stored
+lowercase and is unique; `displayUsername` keeps it as typed. A username is 3
+to 31 letters, digits, `_` or `-`, and spaces around it are trimmed.
+
+```ts
+await authClient.setSignupPassword({ password, username: "Ada" })
+await authClient.signInWithPassword({ username: "ada", password })
+
+// Only the capitals: no identity check.
+await authClient.updateUser({ displayUsername: "ADA" })
+
+// Another username, or `null` to remove it.
+await authClient.startUsernameUpdate()
+await authClient.verifyIdentityWithPassword({ password })
+await authClient.setNewUsername({ newUsername: "grace" })
+```
+
 A known address still signs in by emailed code, and an account with no password
 gets its first one by a reset, or by an update verified by code or passkey.
 `verifyIdentityWithPassword()` passes any identity check, as a code or a passkey

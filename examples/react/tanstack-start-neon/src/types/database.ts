@@ -215,6 +215,7 @@ export type Database = {
       users: {
         Row: {
           createdAt: string
+          displayUsername: string | null
           email: string | null
           id: string
           image: string | null
@@ -223,9 +224,11 @@ export type Database = {
           primaryUserId: string | null
           type: string
           updatedAt: string
+          username: string | null
         }
         Insert: {
           createdAt?: string
+          displayUsername?: string | null
           email?: string | null
           id?: string
           image?: string | null
@@ -234,9 +237,11 @@ export type Database = {
           primaryUserId?: string | null
           type?: string
           updatedAt?: string
+          username?: string | null
         }
         Update: {
           createdAt?: string
+          displayUsername?: string | null
           email?: string | null
           id?: string
           image?: string | null
@@ -245,6 +250,7 @@ export type Database = {
           primaryUserId?: string | null
           type?: string
           updatedAt?: string
+          username?: string | null
         }
         Relationships: [
           {

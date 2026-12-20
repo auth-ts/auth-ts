@@ -23,6 +23,14 @@ const user: ObjectSchemaFor<CoreUserFields> = {
       oneOf: [{ type: "string" }, { type: "null" }],
       description: "E.164."
     },
+    username: {
+      oneOf: [{ type: "string" }, { type: "null" }],
+      description: "Lowercase; 3 to 31 letters, digits, `_` or `-`."
+    },
+    displayUsername: {
+      oneOf: [{ type: "string" }, { type: "null" }],
+      description: "The username as typed. Lowercases to `username`."
+    },
     name: { oneOf: [{ type: "string" }, { type: "null" }] },
     image: { oneOf: [{ type: "string" }, { type: "null" }] },
     type: { type: "string", enum: ["user", "guest", "admin"] },

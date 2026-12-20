@@ -22,6 +22,8 @@ export const users = sqliteTable(
     id: id(),
     email: text("email").unique(),
     phoneNumber: text("phoneNumber").unique(),
+    username: text("username").unique(),
+    displayUsername: text("displayUsername"),
     name: text("name"),
     image: text("image"),
     type: text("type").$type<UserType>().notNull().default("user"),

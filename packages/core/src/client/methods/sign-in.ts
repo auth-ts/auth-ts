@@ -29,16 +29,17 @@ export interface SignInResult {
   token: string
 }
 
-/** An email address and its password. */
-export interface SignInWithPasswordInput {
-  email: string
-  password: string
-}
+/** An email address or a username, and its password. */
+export type SignInWithPasswordInput =
+  | { email: string; username?: never; password: string }
+  | { username: string; email?: never; password: string }
 
 /** The new account's password. */
 export interface SetSignupPasswordInput {
   /** 10 to 100 printable ASCII characters. */
   password: string
+  /** 3 to 31 letters, digits, `_` or `-`. Signs in in any case. */
+  username?: string
   /** Applied to the new account. */
   additionalFields?: Record<string, string | number | boolean>
 }

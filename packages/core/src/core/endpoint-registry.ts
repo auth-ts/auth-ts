@@ -75,6 +75,11 @@ import {
   startPasswordUpdate
 } from "../endpoints/user/update-password"
 import {
+  cancelUsernameUpdate,
+  setNewUsername,
+  startUsernameUpdate
+} from "../endpoints/user/update-username"
+import {
   cancelIdentityVerification,
   revokeIdentityCode,
   sendIdentityCode,
@@ -137,6 +142,9 @@ export const endpointRegistry = {
   startPasswordUpdate,
   cancelPasswordUpdate,
   setPasswordUpdateNewPassword,
+  startUsernameUpdate,
+  cancelUsernameUpdate,
+  setNewUsername,
   listUsers,
   switchUser,
   signInAsGuest,

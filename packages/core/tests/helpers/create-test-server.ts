@@ -27,6 +27,7 @@ const FLOW_COOKIES = [
   "auth-ts.provider-connection",
   "auth-ts.identity-deletion",
   "auth-ts.password-update",
+  "auth-ts.username-update",
   "auth-ts.password-reset"
 ]
 

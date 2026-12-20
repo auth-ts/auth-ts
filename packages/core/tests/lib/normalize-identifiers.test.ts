@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { AuthApiError } from "../../src/http/auth-api-error"
 import {
   normalizePhone,
+  normalizeUsername,
   verifyAccountIdentifierEmailPattern
 } from "../../src/lib/normalize-identifiers"
 
@@ -58,5 +59,35 @@ describe("normalizePhone", () => {
     expect(() => normalizePhone("+123")).toThrow(AuthApiError)
     expect(() => normalizePhone("+1234567890123456")).toThrow(AuthApiError)
     expect(() => normalizePhone("+1555abc4567")).toThrow(AuthApiError)
+  })
+})
+
+describe("normalizeUsername", () => {
+  it("trims, and lowercases beside the username as typed", () => {
+    expect(normalizeUsername("  Ada_Lovelace-1 ")).toEqual({
+      username: "ada_lovelace-1",
+      displayUsername: "Ada_Lovelace-1"
+    })
+    expect(normalizeUsername("abc").username).toBe("abc")
+    expect(normalizeUsername("a".repeat(31)).username).toHaveLength(31)
+  })
+
+  it("refuses a username outside the rules", () => {
+    for (const username of [
+      "ab",
+      "a".repeat(32),
+      "ada lovelace",
+      "ada.lovelace",
+      "ada@example.com",
+      "adä",
+      "   "
+    ]) {
+      expect(() => normalizeUsername(username), username).toThrow(
+        expect.objectContaining({ code: "invalidUsername" })
+      )
+    }
+    expect(() => normalizeUsername(42)).toThrow(
+      expect.objectContaining({ code: "invalidField" })
+    )
   })
 })

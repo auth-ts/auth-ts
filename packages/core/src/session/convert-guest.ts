@@ -24,7 +24,7 @@ export async function convertGuest(
   input: GuestIdentity,
   link?: UserLink
 ): Promise<GuestConversion> {
-  const { identifier, additionalFields } = input
+  const { identifier, additionalFields, username } = input
   const find = () =>
     selectOne(internals, "users", {
       [identifier.kind]: { eq: identifier.value }
@@ -55,6 +55,7 @@ export async function convertGuest(
   const values = Object.fromEntries(
     Object.entries({
       ...additionalFields,
+      ...username,
       [identifier.kind]: identifier.value,
       type: "user",
       updatedAt: new Date()

@@ -21,7 +21,7 @@ export const Route = createFileRoute("/login/password")({
 function PasswordPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [email, setEmail] = useState("")
+  const [identifier, setIdentifier] = useState("")
   const [password, setPassword] = useState("")
   const [notice, setNotice] = useState<Notice | null>(null)
   const [cooldown, startCooldown] = useCountdown()
@@ -31,7 +31,11 @@ function PasswordPage() {
     setNotice(null)
     setPending(true)
     try {
-      await authClient.signInWithPassword({ email, password })
+      await authClient.signInWithPassword(
+        identifier.includes("@")
+          ? { email: identifier, password }
+          : { username: identifier, password }
+      )
       await queryClient.invalidateQueries()
       await navigate({ to: "/todos" })
     } catch (error) {
@@ -61,15 +65,13 @@ function PasswordPage() {
             }}
           >
             <fieldset className="fieldset">
-              <legend className="fieldset-legend">
-                Email address (lowercase)
-              </legend>
+              <legend className="fieldset-legend">Email or username</legend>
               <input
-                type="email"
                 required
                 autoComplete="username"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
+                autoCapitalize="none"
+                value={identifier}
+                onChange={(event) => setIdentifier(event.target.value)}
                 maxLength={100}
                 className="input w-full"
               />

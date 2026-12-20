@@ -24,6 +24,8 @@ export const users = pgTable.withRLS(
     id: uuid("id").primaryKey().default(sql`uuidv7()`),
     email: text("email").unique(),
     phoneNumber: text("phoneNumber").unique(),
+    username: text("username").unique(),
+    displayUsername: text("displayUsername"),
     name: text("name"),
     image: text("image"),
     type: text("type").$type<UserType>().notNull().default("user"),

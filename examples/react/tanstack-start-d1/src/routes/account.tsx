@@ -2,6 +2,7 @@ import type { SignOutInput } from "@auth-ts/core/client"
 import {
   ArrowRightStartOnRectangleIcon,
   ArrowsRightLeftIcon,
+  AtSymbolIcon,
   CheckIcon,
   EnvelopeIcon,
   KeyIcon,
@@ -21,6 +22,7 @@ import { PendingSpinner } from "../components/pending-spinner"
 import { RegisterPasskeyDialog } from "../components/register-passkey-dialog"
 import { UpdateEmailDialog } from "../components/update-email-dialog"
 import { UpdatePasswordDialog } from "../components/update-password-dialog"
+import { UpdateUsernameDialog } from "../components/update-username-dialog"
 import type {
   Resume,
   VerifyIdentity
@@ -173,7 +175,7 @@ function AccountPage() {
         <div>
           <h1 className="text-2xl font-semibold">Account</h1>
           <p className="text-sm text-base-content/60">
-            {identifier ?? "Guest account"}
+            {user.displayUsername ?? identifier ?? "Guest account"}
           </p>
         </div>
       </div>
@@ -188,6 +190,16 @@ function AccountPage() {
         resume={resume}
         settleResume={settleResume}
       />
+      {emailEnabled && identifier ? (
+        <UsernameCard
+          username={user.username}
+          displayUsername={user.displayUsername}
+          setNotice={setNotice}
+          verifyIdentity={identity.verifyIdentity}
+          resume={resume}
+          settleResume={settleResume}
+        />
+      ) : null}
       {emailEnabled && user.email && hasPassword !== undefined ? (
         <PasswordCard
           userId={user.id}
@@ -357,6 +369,133 @@ function ProfileCard({
               setEmailUpdate(null)
               setNotice({ text: "Email address updated.", tone: "success" })
               await queryClient.invalidateQueries({ queryKey: ["user"] })
+            }}
+          />
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+function UsernameCard({
+  username,
+  displayUsername,
+  setNotice,
+  verifyIdentity,
+  resume,
+  settleResume
+}: {
+  username: string | null
+  displayUsername: string | null
+  setNotice: SetNotice
+  verifyIdentity: VerifyIdentity
+  resume: Resume | null
+  settleResume: SettleResume
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const [recasing, setRecasing] = useState(false)
+  const [update, setUpdate] = useState<"starting" | "verified" | null>(
+    resume?.verifying === "username_update" ? "verified" : null
+  )
+  useEffect(() => {
+    if (!update) settleResume("username_update")
+  }, [update, settleResume])
+  const queryClient = useQueryClient()
+  const refreshUser = () =>
+    queryClient.invalidateQueries({ queryKey: ["user"] })
+  const report = useReportError()
+  const typed = (draft ?? displayUsername ?? "").trim()
+
+  const save = async () => {
+    setNotice(null)
+    if (username && typed.toLowerCase() === username) {
+      setRecasing(true)
+      try {
+        await authClient.updateUser({ displayUsername: typed })
+        setDraft(null)
+        setNotice({ text: "Saved.", tone: "success" })
+        await refreshUser()
+      } catch (error) {
+        await report(error, setNotice)
+      } finally {
+        setRecasing(false)
+      }
+      return
+    }
+    setUpdate("starting")
+    try {
+      await authClient.startUsernameUpdate()
+      setUpdate(
+        (await verifyIdentity({ verifying: "username_update" }))
+          ? "verified"
+          : null
+      )
+    } catch (error) {
+      setUpdate(null)
+      await report(error, setNotice)
+    }
+  }
+
+  return (
+    <div className="card bg-base-100 shadow-sm">
+      <div className="card-body gap-4">
+        <div>
+          <h2 className="card-title">Username</h2>
+          <p className="text-sm text-base-content/60">
+            {displayUsername
+              ? "Sign in with it and your password."
+              : "No username set."}
+          </p>
+        </div>
+        <form
+          className="join w-full"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void save()
+          }}
+        >
+          <input
+            value={draft ?? displayUsername ?? ""}
+            onChange={(event) => setDraft(event.target.value)}
+            placeholder="Choose a username"
+            autoComplete="off"
+            maxLength={31}
+            className="input join-item flex-1"
+          />
+          <button
+            type="submit"
+            disabled={
+              draft === null ||
+              typed === (displayUsername ?? "") ||
+              recasing ||
+              update !== null
+            }
+            className="btn btn-primary join-item"
+          >
+            {recasing || update === "starting" ? (
+              <span className="loading loading-spinner loading-xs" />
+            ) : (
+              <AtSymbolIcon className="size-4" />
+            )}
+            Save
+          </button>
+        </form>
+        {update === "verified" ? (
+          <UpdateUsernameDialog
+            initialUsername={draft === null ? (displayUsername ?? "") : typed}
+            onClose={() => setUpdate(null)}
+            onExpired={(error) => {
+              setUpdate(null)
+              void report(error, setNotice)
+            }}
+            onUpdated={async (removed) => {
+              setUpdate(null)
+              setDraft(null)
+              setNotice({
+                text: removed ? "Username removed." : "Username updated.",
+                tone: "success"
+              })
+              await refreshUser()
             }}
           />
         ) : null}
@@ -1038,7 +1177,9 @@ function SwitchUserCard({
           {users.data.map((signedIn) => (
             <li key={signedIn.id} className="list-row items-center">
               <span className="list-col-grow text-sm">
-                {signedIn.email ?? `Guest ${signedIn.id.slice(0, 8)}`}
+                {signedIn.displayUsername ??
+                  signedIn.email ??
+                  `Guest ${signedIn.id.slice(0, 8)}`}
               </span>
               {signedIn.id === userId ? (
                 <span className="badge badge-soft badge-sm">current</span>
