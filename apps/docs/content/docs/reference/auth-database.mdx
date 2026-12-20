@@ -17,7 +17,7 @@ joins, no `OR` and no expressions. For working implementations, see
    `{ eq }`. `createdAt` and `updatedAt` also take `{ lt }` and `{ gt }`, with
    exclusive bounds. Eight columns also accept `{ eq: null }`, which MUST
    match SQL `IS NULL` semantics: `users.name`, `users.image`,
-   `users.primaryUserId`, and on `verifications`: `emailAddress`, `phoneNumber`,
+   `users.primaryUserId`, and on `verifications`: `email`, `phoneNumber`,
    `passkeyWebauthnCredentialId`, `passkeyCosePublicKey` and
    `passkeyWebauthnAuthenticatorId`. No other condition is `null`. Ids arrive
    from requests and cookies, so a value the column cannot hold, such as a
@@ -32,7 +32,7 @@ joins, no `OR` and no expressions. For working implementations, see
    direction, like `{ createdAt: "desc" }`. There is no `offset`.
 3. **`insert` returns the row as stored,** including the id your database
    generated. A unique violation must throw, never merge: on
-   `users.emailAddress`, `users.phoneNumber`, `rateLimits.key`,
+   `users.email`, `users.phoneNumber`, `rateLimits.key`,
    `passkeys.webauthnCredentialId` and an identity's provider pair.
 4. **`update` checks conditions and changes matching rows atomically.** It MUST
    return the stored rows it changed, or an empty array when nothing matched.
@@ -52,8 +52,7 @@ joins, no `OR` and no expressions. For working implementations, see
    `auth` per tenant and close over the tenant in the functions.
 
 `createdAt` and `updatedAt` are written by auth.ts, so your columns need no
-triggers for its own writes. `verifications` and `passkeys` have no
-`updatedAt`. One write leaves `updatedAt` alone: re-hashing a password after a
+triggers for its own writes. One write leaves `updatedAt` alone: re-hashing a password after a
 correct sign-in, so the password row's `updatedAt` stays the time the password
 was last set.
 
@@ -68,8 +67,8 @@ export const authDatabase = defineAuthDatabase({
   async select({ table, where, limit }) {
     switch (table) {
       case "users":
-        return run(`select * from "users" where "emailAddress" = $1 limit $2`, [
-          where.emailAddress?.eq,
+        return run(`select * from "users" where "email" = $1 limit $2`, [
+          where.email?.eq,
           limit
         ])
       // ...
@@ -120,7 +119,7 @@ createAuth({ database: authDatabase, user: { additionalFields } })
 
 Each `verifications` row is one flow: a sign-in, an identity check, or an
 action waiting on one. `verifyingAction` names the flow. A row with a code also
-holds the `emailAddress` or `phoneNumber` the code went to. Hashes and salts are
+holds the `email` or `phoneNumber` the code went to. Hashes and salts are
 hex text, never bytes.
 
 <auto-type-table path="core/auth-database.ts" name="AuthVerification" />

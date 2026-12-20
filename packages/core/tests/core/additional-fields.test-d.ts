@@ -96,21 +96,21 @@ describe("the table types the four functions take", () => {
       { eq: number } | undefined
     >()
     usersWhere({
-      emailAddress: { eq: "ada@example.com" },
+      email: { eq: "ada@example.com" },
       type: { eq: "guest" }
     })
 
     // @ts-expect-error nullable columns are never queried for null
-    usersWhere({ emailAddress: { eq: null } })
+    usersWhere({ email: { eq: null } })
 
     // @ts-expect-error plan is declared a number
     usersWhere({ plan: { eq: "pro" } })
     // @ts-expect-error nothing declares `tier`
     usersWhere({ tier: { eq: 1 } })
     // @ts-expect-error a condition names its operator
-    usersWhere({ emailAddress: "ada@example.com" })
+    usersWhere({ email: "ada@example.com" })
     // @ts-expect-error a condition with no operator is not one
-    usersWhere({ emailAddress: {} })
+    usersWhere({ email: {} })
   })
 
   it("takes a range on the timestamps, and on nothing else", () => {
@@ -140,7 +140,7 @@ describe("the table types the four functions take", () => {
     usersOrder({ id: "ascending" })
 
     // Rejecting it widens Object.entries to any.
-    usersOrder({ id: "asc", emailAddress: "desc" })
+    usersOrder({ id: "asc", email: "desc" })
   })
 })
 

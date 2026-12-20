@@ -112,7 +112,7 @@ export type { DeleteUserInput, UpdateUserInput } from "./endpoints/user"
 export type {
   EmailUpdateInput,
   PhoneUpdateInput,
-  SetNewEmailAddressInput,
+  SetNewEmailInput,
   SetNewPhoneNumberInput,
   VerifyEmailUpdateInput,
   VerifyPhoneUpdateInput

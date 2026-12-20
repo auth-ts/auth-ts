@@ -84,7 +84,7 @@ export const signInWithCodeDocs: EndpointDocs<SignInWithCodeInput> = {
     },
     409: {
       description:
-        "`emailTaken` or `phoneNumberTaken`: an account was created for the address after this attempt started. Start again. `emailAddressAlreadyVerified`: set the password. `conflict`: another request finished or cancelled this sign-in at the same moment, or the account is gone.",
+        "`emailTaken` or `phoneNumberTaken`: an account was created for the address after this attempt started. Start again. `emailAlreadyVerified`: set the password. `conflict`: another request finished or cancelled this sign-in at the same moment, or the account is gone.",
       schema: "AuthError"
     },
     429: "RateLimited"
@@ -92,9 +92,9 @@ export const signInWithCodeDocs: EndpointDocs<SignInWithCodeInput> = {
 }
 
 const EVENTS = {
-  emailAddress: {
-    signupVerified: "signupEmailAddressVerified",
-    signupFailed: "signupEmailAddressVerificationFailed",
+  email: {
+    signupVerified: "signupEmailVerified",
+    signupFailed: "signupEmailVerificationFailed",
     signInFailed: "emailCodeSigninEmailCodeVerificationFailed"
   },
   phoneNumber: {
@@ -136,9 +136,7 @@ export const signInWithCode = defineEndpoint({
       ),
       resolveCallerSession(internals, input)
     ])
-    const kind: CodeIdentifier["kind"] = flow.emailAddress
-      ? "emailAddress"
-      : "phoneNumber"
+    const kind: CodeIdentifier["kind"] = flow.email ? "email" : "phoneNumber"
     const address = flow[kind]
     const guessKey = flow.userId ?? address
     if (!guessKey) throw new AuthApiError("invalidCode")
@@ -148,7 +146,7 @@ export const signInWithCode = defineEndpoint({
       ...(flow.userId ? { userId: flow.userId } : { [kind]: address })
     }
     if (flow.identityVerified) {
-      throw new AuthApiError("emailAddressAlreadyVerified")
+      throw new AuthApiError("emailAlreadyVerified")
     }
     const checkedCode = await verifyCode(
       internals,
@@ -160,11 +158,7 @@ export const signInWithCode = defineEndpoint({
       flow.userId ? "guesses" : "addressGuesses"
     )
 
-    if (
-      internals.config.password.enabled &&
-      !flow.userId &&
-      kind === "emailAddress"
-    ) {
+    if (internals.config.password.enabled && !flow.userId && kind === "email") {
       const [verified] = await internals.db.update({
         table: "verifications",
         where: {
@@ -172,7 +166,7 @@ export const signInWithCode = defineEndpoint({
           identityVerified: { eq: false },
           ...checkedCode
         },
-        values: { identityVerified: true }
+        values: { identityVerified: true, updatedAt: new Date() }
       })
       if (!verified) throw new AuthApiError("invalidCode")
       internals.log.info(EVENTS[kind].signupVerified, tags)
@@ -198,7 +192,7 @@ export const signInWithCode = defineEndpoint({
       if (!existing) throw new AuthApiError("conflict")
       user = existing
     } else {
-      const taken = kind === "emailAddress" ? "emailTaken" : "phoneNumberTaken"
+      const taken = kind === "email" ? "emailTaken" : "phoneNumberTaken"
       if (!address) throw new AuthApiError("invalidCode")
       if (await selectOne(internals, "users", { [kind]: { eq: address } })) {
         throw new AuthApiError(taken)
@@ -217,7 +211,7 @@ export const signInWithCode = defineEndpoint({
     const issued = await issueSession(internals, {
       user,
       headers,
-      amr: [kind === "emailAddress" ? "otp" : "sms"],
+      amr: [kind === "email" ? "otp" : "sms"],
       caller: active
     })
     internals.log.info(

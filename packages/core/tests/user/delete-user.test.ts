@@ -19,7 +19,7 @@ async function seed() {
   const context = await createTestInternals()
   const { db } = context
   const user = await insertUser(db, {
-    emailAddress: "ada@example.com",
+    email: "ada@example.com",
     phoneNumber: "+15550100"
   })
 
@@ -116,7 +116,7 @@ describe("deleteUser", () => {
 
   it("leaves other people's rows alone", async () => {
     const { internals, db, user } = await seed()
-    const grace = await insertUser(db, { emailAddress: "grace@example.com" })
+    const grace = await insertUser(db, { email: "grace@example.com" })
     await db.insert({
       table: "sessions",
       values: {
@@ -137,7 +137,7 @@ describe("deleteUser", () => {
 
   it("deletes every identity, tokens with them, and nobody else's", async () => {
     const { internals, db, user } = await seed()
-    const grace = await insertUser(db, { emailAddress: "grace@example.com" })
+    const grace = await insertUser(db, { email: "grace@example.com" })
     const link = (userId: string, provider: string) =>
       db.insert({
         table: "identities",

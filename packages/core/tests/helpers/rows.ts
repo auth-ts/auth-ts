@@ -29,7 +29,7 @@ export async function insertUser(
   const user = await db.insert({
     table: "users",
     values: {
-      emailAddress: null,
+      email: null,
       phoneNumber: null,
       name: null,
       image: null,
@@ -59,15 +59,16 @@ export async function insertFlow(
       identityVerified: false,
       verifyingAction: "signup",
       verifyingActionId: null,
-      emailAddress: null,
+      email: null,
+      phoneNumber: null,
       challenge: null,
       passkeyVerificationChallenge: null,
       passkeyWebauthnCredentialId: null,
       passkeyCosePublicKey: null,
       passkeyWebauthnAuthenticatorId: null,
       passkeyId: null,
-      phoneNumber: null,
       createdAt: new Date(),
+      updatedAt: new Date(),
       ...fields
     }
   })

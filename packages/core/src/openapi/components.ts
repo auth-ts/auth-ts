@@ -14,7 +14,7 @@ const user: ObjectSchemaFor<CoreUserFields> = {
   type: "object",
   properties: {
     id: { type: "string" },
-    emailAddress: {
+    email: {
       oneOf: [{ type: "string", format: "email" }, { type: "null" }],
       description:
         "Lowercase; letters, digits and . _ + - before one @, a dotted domain after; at most 100 characters. Taken as sent, never modified."
@@ -131,7 +131,7 @@ export const componentResponses: Record<
   Unauthenticated: failure("No session, or a session that no longer resolves."),
   NotFound: failure("No such route, provider, session, or account."),
   InvalidField: failure(
-    "A field was unknown, reserved, or the wrong primitive type — or, as `invalidEmailAddress`, an email address outside the rules: lowercase, one @, a dotted domain, at most 100 characters."
+    "A field was unknown, reserved, or the wrong primitive type — or, as `invalidEmail`, an email address outside the rules: lowercase, one @, a dotted domain, at most 100 characters."
   ),
   RateLimited: {
     ...failure(

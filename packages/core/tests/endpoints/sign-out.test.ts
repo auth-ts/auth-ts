@@ -129,7 +129,7 @@ describe("sign-out", () => {
     const first = await signInWithCode(server)
     await server.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "ada@example.com" }
+        body: { email: "ada@example.com" }
       })
     )
     const replaced = await server.auth.handler(

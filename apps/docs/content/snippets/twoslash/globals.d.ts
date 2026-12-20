@@ -48,7 +48,7 @@ declare global {
   const createAuthClient: typeof createClient
   const isAuthError: typeof isError
   const sendCode: (
-    context: SendCodeContext & { emailAddress: string }
+    context: SendCodeContext & { email: string }
   ) => Promise<void>
 
   type Database = any
@@ -61,7 +61,7 @@ declare global {
   const token: string
   const code: string
   const password: string
-  const emailAddress: string
+  const email: string
   const newEmail: string
   const phoneNumber: string
   const id: string

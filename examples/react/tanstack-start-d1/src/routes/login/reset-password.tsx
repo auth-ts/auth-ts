@@ -36,7 +36,7 @@ function ResetPasswordPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const step = Route.useSearch().step ?? "email"
-  const [emailAddress, setEmailAddress] = useState("")
+  const [email, setEmail] = useState("")
   const [code, setCode] = useState("")
   const [newPassword, setNewPassword] = useState("")
   const [notice, setNotice] = useState<Notice | null>(null)
@@ -45,7 +45,7 @@ function ResetPasswordPage() {
 
   // Storage survives a reload; state doesn't
   useEffect(() => {
-    setEmailAddress(sessionStorage.getItem(PASSWORD_RESET_EMAIL_KEY) ?? "")
+    setEmail(sessionStorage.getItem(PASSWORD_RESET_EMAIL_KEY) ?? "")
   }, [])
 
   const open = async (next?: Step) => {
@@ -96,8 +96,8 @@ function ResetPasswordPage() {
 
   const start = () =>
     run("submit", async () => {
-      await authClient.startPasswordReset({ emailAddress })
-      sessionStorage.setItem(PASSWORD_RESET_EMAIL_KEY, emailAddress)
+      await authClient.startPasswordReset({ email })
+      sessionStorage.setItem(PASSWORD_RESET_EMAIL_KEY, email)
       if (import.meta.env.DEV) {
         setNotice({
           text: "Check the server console for your code.",
@@ -139,7 +139,7 @@ function ResetPasswordPage() {
               {step === "email"
                 ? "Enter your account email address and we'll email you a password reset code."
                 : step === "code"
-                  ? `We sent an 8-character code to ${emailAddress || "your email address"}. It may take up to 30 seconds to arrive. Check your spam or junk folder if you don't see it.`
+                  ? `We sent an 8-character code to ${email || "your email address"}. It may take up to 30 seconds to arrive. Check your spam or junk folder if you don't see it.`
                   : PASSWORD_RULES}
             </p>
           </div>
@@ -160,8 +160,8 @@ function ResetPasswordPage() {
                   type="email"
                   required
                   autoComplete="username"
-                  value={emailAddress}
-                  onChange={(event) => setEmailAddress(event.target.value)}
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
                   maxLength={100}
                   className="input w-full"
                 />
@@ -187,9 +187,9 @@ function ResetPasswordPage() {
             ) : (
               <>
                 <input
-                  name="emailAddress"
+                  name="email"
                   autoComplete="username"
-                  value={emailAddress}
+                  value={email}
                   readOnly
                   hidden
                 />

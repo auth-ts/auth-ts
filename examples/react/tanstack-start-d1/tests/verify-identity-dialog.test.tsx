@@ -25,7 +25,7 @@ vi.mock("../src/lib/auth", () => ({
 const user = vi.hoisted(() => ({
   current: {
     id: "user-1",
-    emailAddress: "ada@example.test" as string | null,
+    email: "ada@example.test" as string | null,
     type: "user"
   }
 }))
@@ -74,7 +74,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   user.current = {
     id: "user-1",
-    emailAddress: "ada@example.test",
+    email: "ada@example.test",
     type: "user"
   }
 })
@@ -230,7 +230,7 @@ describe("linking GitHub", () => {
   })
 
   it("signs a guest in with GitHub, which keeps the guest's data", async () => {
-    user.current = { id: "user-1", emailAddress: null, type: "guest" }
+    user.current = { id: "user-1", email: null, type: "guest" }
     const start = vi.spyOn(authClient, "startProviderConnection")
     const signIn = vi.spyOn(authClient, "signInWithProvider")
     const { page } = await render("/account")

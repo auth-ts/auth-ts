@@ -195,11 +195,7 @@ describe("authDatabaseChecks", () => {
     )
   })
 
-  it.each([
-    "emailAddress",
-    "phoneNumber",
-    "passkeyWebauthnCredentialId"
-  ] as const)(
+  it.each(["email", "phoneNumber", "passkeyWebauthnCredentialId"] as const)(
     "catches a null %s that never matches on a flow",
     async (column) => {
       const db = createMemoryDatabase()

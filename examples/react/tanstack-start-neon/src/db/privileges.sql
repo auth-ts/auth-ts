@@ -13,7 +13,7 @@ grant select ("id", "userId", "provider", "providerUserId", "label", "scope", "c
 revoke delete on "identities" from authenticated;
 
 revoke select on "passkeys" from authenticated;
-grant select ("id", "userId", "webauthnCredentialId", "webauthnAuthenticatorId", "name", "createdAt") on "passkeys" to authenticated;
+grant select ("id", "userId", "webauthnCredentialId", "webauthnAuthenticatorId", "name", "createdAt", "updatedAt") on "passkeys" to authenticated;
 
 revoke update on table "users" from authenticated;
 grant update ("name", "image", "updatedAt") on table "users" to authenticated;

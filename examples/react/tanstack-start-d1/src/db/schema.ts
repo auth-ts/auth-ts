@@ -20,7 +20,7 @@ export const users = sqliteTable(
   "users",
   {
     id: id(),
-    emailAddress: text("emailAddress").unique(),
+    email: text("email").unique(),
     phoneNumber: text("phoneNumber").unique(),
     name: text("name"),
     image: text("image"),
@@ -78,15 +78,16 @@ export const verifications = sqliteTable(
       .default(false),
     verifyingAction: text("verifyingAction").$type<VerifyingAction>().notNull(),
     verifyingActionId: text("verifyingActionId"),
-    emailAddress: text("emailAddress"),
+    email: text("email"),
+    phoneNumber: text("phoneNumber"),
     challenge: text("challenge"),
     passkeyVerificationChallenge: text("passkeyVerificationChallenge"),
     passkeyWebauthnCredentialId: text("passkeyWebauthnCredentialId"),
     passkeyCosePublicKey: text("passkeyCosePublicKey"),
     passkeyWebauthnAuthenticatorId: text("passkeyWebauthnAuthenticatorId"),
     passkeyId: text("passkeyId"),
-    phoneNumber: text("phoneNumber"),
-    createdAt: text("createdAt").notNull().default(now)
+    createdAt: text("createdAt").notNull().default(now),
+    updatedAt: text("updatedAt").notNull().default(now)
   },
   (table) => [
     index("verificationsUserIdIndex").on(table.userId),
@@ -108,7 +109,8 @@ export const passkeys = sqliteTable(
     webauthnAuthenticatorId: text("webauthnAuthenticatorId").notNull(),
     cosePublicKey: text("cosePublicKey").notNull(),
     name: text("name").notNull(),
-    createdAt: text("createdAt").notNull().default(now)
+    createdAt: text("createdAt").notNull().default(now),
+    updatedAt: text("updatedAt").notNull().default(now)
   },
   (table) => [index("passkeysUserIdIndex").on(table.userId)]
 )

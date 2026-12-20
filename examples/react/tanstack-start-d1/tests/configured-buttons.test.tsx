@@ -25,7 +25,7 @@ const auth = vi.hoisted(() => ({
 vi.mock("../src/lib/auth", () => ({ auth }))
 
 vi.mock("../src/lib/data", () => ({
-  getUser: async () => ({ id: "user-1", emailAddress: "ada@example.test" }),
+  getUser: async () => ({ id: "user-1", email: "ada@example.test" }),
   listPasskeys: async () => [],
   listIdentities: async () => [],
   listSessions: async () => [],

@@ -832,7 +832,7 @@ describe("GET /identities/:id/token", () => {
 
     await context.auth.handler(
       request("POST", "/api/auth/sign-in/send-code", {
-        body: { emailAddress: "grace@example.com" }
+        body: { email: "grace@example.com" }
       })
     )
     const verified = await context.auth.handler(

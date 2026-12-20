@@ -70,20 +70,20 @@ const errorOf = async (response: Response) =>
 const logged = (server: TestServer, message: string) =>
   server.logCalls.find((call) => call.message === message)?.data
 
-const stored = (server: TestServer, emailAddress = EMAIL) =>
+const stored = (server: TestServer, email = EMAIL) =>
   required(
-    server.db.rows("users").find((user) => user.emailAddress === emailAddress),
+    server.db.rows("users").find((user) => user.email === email),
     "stored user"
   )
 
-const storedPassword = (server: TestServer, emailAddress = EMAIL) =>
+const storedPassword = (server: TestServer, email = EMAIL) =>
   required(
     server.db
       .rows("identities")
       .find(
         (identity) =>
           identity.provider === "password" &&
-          identity.userId === stored(server, emailAddress).id
+          identity.userId === stored(server, email).id
       ),
     "stored password"
   )
@@ -105,7 +105,7 @@ async function insertUserWithPassword(
   passwordHash: string,
   passwordSalt: string | null
 ) {
-  const user = await insertUser(server.db, { emailAddress: EMAIL })
+  const user = await insertUser(server.db, { email: EMAIL })
   await server.db.insert({
     table: "identities",
     values: {
@@ -120,17 +120,13 @@ async function insertUserWithPassword(
   })
 }
 
-async function verifySignup(server: TestServer, emailAddress = EMAIL) {
-  await post(server, "/sign-in/send-code", { emailAddress })
+async function verifySignup(server: TestServer, email = EMAIL) {
+  await post(server, "/sign-in/send-code", { email })
   return post(server, "/sign-in/code", { code: lastCode(server) })
 }
 
-async function signUp(
-  server: TestServer,
-  emailAddress = EMAIL,
-  password = PASSWORD
-) {
-  await verifySignup(server, emailAddress)
+async function signUp(server: TestServer, email = EMAIL, password = PASSWORD) {
+  await verifySignup(server, email)
   const response = await post(server, "/sign-in/set-password", { password })
   expect(response.status, "set the sign-up password").toBe(200)
   const body = (await response.json()) as { user: AuthUser; token: string }
@@ -141,14 +137,11 @@ async function signUp(
   }
 }
 
-const signIn = (
-  server: TestServer,
-  password = PASSWORD,
-  emailAddress = EMAIL
-) => post(server, "/sign-in/password", { emailAddress, password })
+const signIn = (server: TestServer, password = PASSWORD, email = EMAIL) =>
+  post(server, "/sign-in/password", { email, password })
 
-async function verifyReset(server: TestServer, emailAddress = EMAIL) {
-  await post(server, "/reset-password/start", { emailAddress })
+async function verifyReset(server: TestServer, email = EMAIL) {
+  await post(server, "/reset-password/start", { email })
   return post(server, "/reset-password/verify", { code: lastCode(server) })
 }
 
@@ -190,11 +183,11 @@ function failing(table: "users" | "identities", transaction = true) {
   return { database: db, state }
 }
 
-async function startBearerSignup(server: TestServer, emailAddress = EMAIL) {
+async function startBearerSignup(server: TestServer, email = EMAIL) {
   const sent = await post(
     server,
     "/sign-in/send-code",
-    { emailAddress },
+    { email },
     { headers: BEARER }
   )
   const { signInSessionToken } = (await sent.json()) as {
@@ -229,7 +222,7 @@ describe("password sign-up", () => {
     })
     expect(response.status).toBe(200)
     const body = (await response.json()) as { user: AuthUser; token: string }
-    expect(body.user).toMatchObject({ emailAddress: EMAIL, type: "user" })
+    expect(body.user).toMatchObject({ email: EMAIL, type: "user" })
     expect(body.token).toBeTruthy()
     expect(readRefreshCookie(response)?.value).toBeTruthy()
 
@@ -258,9 +251,9 @@ describe("password sign-up", () => {
     expect(server.db.sessions()).toMatchObject([
       { userId: user.id, amr: ["otp"] }
     ])
-    expect(logged(server, "signupEmailAddressVerified")).toBeDefined()
+    expect(logged(server, "signupEmailVerified")).toBeDefined()
     expect(logged(server, "signupCompleted")).toMatchObject({
-      emailAddress: EMAIL,
+      email: EMAIL,
       userId: user.id,
       authSessionId: server.db.sessions()[0]?.id
     })
@@ -272,7 +265,7 @@ describe("password sign-up", () => {
     const sent = await post(
       server,
       "/sign-in/send-code",
-      { emailAddress: EMAIL },
+      { email: EMAIL },
       { headers: BEARER }
     )
     const { signInSessionToken } = (await sent.json()) as {
@@ -301,18 +294,18 @@ describe("password sign-up", () => {
   it("refuses a second code check and a password before the first", async () => {
     const server = await passwords()
 
-    await post(server, "/sign-in/send-code", { emailAddress: EMAIL })
+    await post(server, "/sign-in/send-code", { email: EMAIL })
     expect(
       await errorOf(
         await post(server, "/sign-in/set-password", { password: PASSWORD })
       )
-    ).toEqual([403, "emailAddressNotVerified"])
+    ).toEqual([403, "emailNotVerified"])
 
     const code = lastCode(server)
     await post(server, "/sign-in/code", { code })
     expect(
       await errorOf(await post(server, "/sign-in/code", { code }))
-    ).toEqual([409, "emailAddressAlreadyVerified"])
+    ).toEqual([409, "emailAlreadyVerified"])
     expect(server.db.users()).toHaveLength(0)
   })
 
@@ -340,7 +333,7 @@ describe("password sign-up", () => {
   it("answers emailTaken when the address was taken meanwhile", async () => {
     const server = await passwords()
     await verifySignup(server)
-    await insertUser(server.db, { emailAddress: EMAIL })
+    await insertUser(server.db, { email: EMAIL })
 
     expect(
       await errorOf(
@@ -354,7 +347,7 @@ describe("password sign-up", () => {
     const server = await passwords()
     await verifySignup(server)
     vi.mocked(hashCode).mockImplementationOnce(async () => {
-      await insertUser(server.db, { emailAddress: EMAIL })
+      await insertUser(server.db, { email: EMAIL })
       return new Uint8Array(32)
     })
 
@@ -376,13 +369,13 @@ describe("password sign-up", () => {
       required(readRefreshCookie(guest), "guest cookie").value,
       guestUser.id
     )
-    await post(server, "/sign-in/send-code", { emailAddress: EMAIL })
+    await post(server, "/sign-in/send-code", { email: EMAIL })
     await post(server, "/sign-in/code", { code: lastCode(server) }, { cookies })
     vi.mocked(hashCode).mockImplementationOnce(async () => {
       await server.db.update({
         table: "users",
         where: { id: { eq: guestUser.id } },
-        values: { type: "user", emailAddress: EMAIL }
+        values: { type: "user", email: EMAIL }
       })
       return new Uint8Array(32)
     })
@@ -446,7 +439,7 @@ describe("password sign-up", () => {
     const cookie = required(readRefreshCookie(guest), "guest cookie").value
     const cookies = refreshCookieFor(cookie, guestUser.id)
 
-    await post(server, "/sign-in/send-code", { emailAddress: EMAIL })
+    await post(server, "/sign-in/send-code", { email: EMAIL })
     await post(server, "/sign-in/code", { code: lastCode(server) }, { cookies })
     const response = await post(
       server,
@@ -473,7 +466,7 @@ describe("password sign-up", () => {
     const response = await post(
       server,
       "/sign-in/password",
-      { emailAddress: EMAIL, password: PASSWORD },
+      { email: EMAIL, password: PASSWORD },
       { cookies: refreshCookieFor(cookie, guestUser.id) }
     )
 
@@ -489,12 +482,12 @@ describe("password sign-up", () => {
   it("signs a known address in by code as before", async () => {
     const server = await passwords()
     const { user } = await signUp(server)
-    await insertUser(server.db, { emailAddress: "grace@example.com" })
+    await insertUser(server.db, { email: "grace@example.com" })
 
-    for (const emailAddress of [EMAIL, "grace@example.com"]) {
-      const response = await verifySignup(server, emailAddress)
+    for (const email of [EMAIL, "grace@example.com"]) {
+      const response = await verifySignup(server, email)
       const body = (await response.json()) as { user?: AuthUser }
-      expect(body.user?.emailAddress).toBe(emailAddress)
+      expect(body.user?.email).toBe(email)
     }
     expect(stored(server).id).toBe(user.id)
   })
@@ -504,11 +497,11 @@ describe("password sign-up", () => {
     await signUp(server)
 
     const answers = []
-    for (const emailAddress of [EMAIL, "nobody@example.com"]) {
+    for (const email of [EMAIL, "nobody@example.com"]) {
       const response = await post(
         server,
         "/sign-in/send-code",
-        { emailAddress },
+        { email },
         { headers: BEARER }
       )
       answers.push([
@@ -586,7 +579,7 @@ describe("password sign-in", () => {
   it("says the password is wrong for an account with none, under the same limit", async () => {
     const server = await passwords({ rateLimit: { storage: "database" } })
     const grace = await insertUser(server.db, {
-      emailAddress: "grace@example.com"
+      email: "grace@example.com"
     })
 
     vi.mocked(hashCode).mockClear()
@@ -629,9 +622,7 @@ describe("password sign-in", () => {
     const server = await passwords()
 
     expect(
-      await errorOf(
-        await post(server, "/sign-in/password", { emailAddress: EMAIL })
-      )
+      await errorOf(await post(server, "/sign-in/password", { email: EMAIL }))
     ).toEqual([400, "invalidField"])
     expect(
       await errorOf(
@@ -641,11 +632,11 @@ describe("password sign-in", () => {
     expect(
       await errorOf(
         await post(server, "/sign-in/password", {
-          emailAddress: "not an address",
+          email: "not an address",
           password: PASSWORD
         })
       )
-    ).toEqual([400, "invalidEmailAddress"])
+    ).toEqual([400, "invalidEmail"])
   })
 
   it("allows five attempts a minute for one account, right or wrong", async () => {
@@ -990,7 +981,7 @@ describe("argon2id with a supplied function", () => {
     })
 
     expect(
-      (await post(server, "/sign-in/send-code", { emailAddress: EMAIL })).status
+      (await post(server, "/sign-in/send-code", { email: EMAIL })).status
     ).toBe(500)
     expect(logged(server, "requestError")).toMatchObject({
       errorName: "AuthConfigError",
@@ -1291,7 +1282,7 @@ describe("a stored password hash", () => {
 
   it("logs nothing for an account with no password", async () => {
     const server = await passwords()
-    await insertUser(server.db, { emailAddress: EMAIL })
+    await insertUser(server.db, { email: EMAIL })
 
     expect(await errorOf(await signIn(server))).toEqual([
       401,
@@ -1519,7 +1510,7 @@ describe("password reset", () => {
     const before = { ...stored(server) }
 
     const started = await post(server, "/reset-password/start", {
-      emailAddress: EMAIL
+      email: EMAIL
     })
     expect(started.status).toBe(200)
     expect(server.sentCodes.at(-1)).toMatchObject({
@@ -1528,7 +1519,7 @@ describe("password reset", () => {
     })
     expect(logged(server, "passwordResetStarted")).toMatchObject({
       userId: user.id,
-      emailAddress: EMAIL
+      email: EMAIL
     })
 
     expect(
@@ -1567,13 +1558,11 @@ describe("password reset", () => {
     expect(server.db.sessions().at(-1)).toMatchObject({ amr: ["otp"] })
     expect(logged(server, "passwordResetCompleted")).toMatchObject({
       userId: user.id,
-      emailAddress: EMAIL,
+      email: EMAIL,
       authSessionId: server.db.sessions().at(-1)?.id
     })
     await vi.waitFor(() =>
-      expect(server.sentPasswordUpdates).toMatchObject([
-        { emailAddress: EMAIL }
-      ])
+      expect(server.sentPasswordUpdates).toMatchObject([{ email: EMAIL }])
     )
 
     expect((await signIn(server)).status).toBe(401)
@@ -1594,7 +1583,7 @@ describe("password reset", () => {
     const started = await post(
       server,
       "/reset-password/start",
-      { emailAddress: EMAIL },
+      { email: EMAIL },
       { headers: BEARER }
     )
     const { passwordResetSessionToken } = (await started.json()) as {
@@ -1624,7 +1613,7 @@ describe("password reset", () => {
     const limits = server.db.rows("rateLimits").length
 
     const response = await post(server, "/reset-password/start", {
-      emailAddress: "nobody@example.com"
+      email: "nobody@example.com"
     })
 
     expect(response.headers.getSetCookie()).toEqual([])
@@ -1637,14 +1626,14 @@ describe("password reset", () => {
 
   it("gives an account with no password its first one", async () => {
     const server = await passwords()
-    await insertUser(server.db, { emailAddress: EMAIL })
+    await insertUser(server.db, { email: EMAIL })
     expect(await errorOf(await signIn(server))).toEqual([
       401,
       "incorrectPassword"
     ])
 
     const started = await post(server, "/reset-password/start", {
-      emailAddress: EMAIL
+      email: EMAIL
     })
     expect(started.status).toBe(200)
     await post(server, "/reset-password/verify", { code: lastCode(server) })
@@ -1693,7 +1682,7 @@ describe("password reset", () => {
         }
       })
       const server = await passwords({ database })
-      await insertUser(server.db, { emailAddress: EMAIL })
+      await insertUser(server.db, { email: EMAIL })
       await verifyReset(server)
 
       const response = await post(server, "/reset-password/set-new-password", {
@@ -1712,7 +1701,7 @@ describe("password reset", () => {
   it("allows five wrong codes a minute", async () => {
     const server = await passwords()
     await signUp(server)
-    await post(server, "/reset-password/start", { emailAddress: EMAIL })
+    await post(server, "/reset-password/start", { email: EMAIL })
 
     for (let attempt = 0; attempt < 5; attempt++) {
       expect(
@@ -1732,7 +1721,7 @@ describe("password reset", () => {
   it("counts wrong reset codes apart from the account's other codes", async () => {
     const server = await passwords({ rateLimit: { storage: "database" } })
     const { token, user } = await signUp(server)
-    await post(server, "/reset-password/start", { emailAddress: EMAIL })
+    await post(server, "/reset-password/start", { email: EMAIL })
     const resetCode = lastCode(server)
 
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -1765,9 +1754,9 @@ describe("password reset", () => {
   it("keeps wrong sign-in and identity codes from blocking a reset", async () => {
     const server = await passwords()
     const { token } = await signUp(server)
-    await post(server, "/reset-password/start", { emailAddress: EMAIL })
+    await post(server, "/reset-password/start", { email: EMAIL })
     const resetCode = lastCode(server)
-    await post(server, "/sign-in/send-code", { emailAddress: EMAIL })
+    await post(server, "/sign-in/send-code", { email: EMAIL })
     await post(server, "/user/delete/start", {}, { token })
     await post(server, "/user/verify/send-code", {}, { token })
 
@@ -1796,7 +1785,7 @@ describe("password reset", () => {
       rateLimit: { resetGuesses: { capacity: 1, refill: "1m" } }
     })
     await signUp(server)
-    await post(server, "/reset-password/start", { emailAddress: EMAIL })
+    await post(server, "/reset-password/start", { email: EMAIL })
 
     expect(
       await errorOf(
@@ -1851,7 +1840,7 @@ describe("password reset", () => {
   it("stops working once cancelled", async () => {
     const server = await passwords()
     await signUp(server)
-    await post(server, "/reset-password/start", { emailAddress: EMAIL })
+    await post(server, "/reset-password/start", { email: EMAIL })
     const code = lastCode(server)
 
     expect((await post(server, "/reset-password/cancel")).status).toBe(204)
@@ -1870,11 +1859,11 @@ describe("password reset", () => {
     const native = await post(
       server,
       "/sign-in/password",
-      { emailAddress: EMAIL, password: PASSWORD },
+      { email: EMAIL, password: PASSWORD },
       { headers: BEARER }
     )
     const { sessionToken } = (await native.json()) as { sessionToken: string }
-    await post(server, "/sign-in/send-code", { emailAddress: EMAIL })
+    await post(server, "/sign-in/send-code", { email: EMAIL })
     expect(server.db.sessions()).toHaveLength(3)
 
     await verifyReset(server)
@@ -1932,14 +1921,14 @@ describe("password reset", () => {
   it("is dropped, before its code is verified, when the email address changes", async () => {
     const server = await passwords()
     const { token } = await signUp(server)
-    await post(server, "/reset-password/start", { emailAddress: EMAIL })
+    await post(server, "/reset-password/start", { email: EMAIL })
     const resetCode = lastCode(server)
 
     await verifyWithPassword(server, token, "/user/update-email/start")
     await post(
       server,
-      "/user/update-email/set-new-email-address",
-      { newEmailAddress: "ada@new.example.com" },
+      "/user/update-email/set-new-email",
+      { newEmail: "ada@new.example.com" },
       { token }
     )
     const changed = await post(
@@ -2009,9 +1998,7 @@ describe("password update", () => {
       authSessionId: server.db.sessions()[0]?.id
     })
     await vi.waitFor(() =>
-      expect(server.sentPasswordUpdates).toMatchObject([
-        { emailAddress: EMAIL }
-      ])
+      expect(server.sentPasswordUpdates).toMatchObject([{ email: EMAIL }])
     )
 
     expect((await signIn(server)).status).toBe(401)
@@ -2129,7 +2116,7 @@ describe("identity verification by password", () => {
       ).status
     ).toBe(200)
 
-    await insertUser(server.db, { emailAddress: "grace@example.com" })
+    await insertUser(server.db, { email: "grace@example.com" })
     const signedIn = await verifySignup(server, "grace@example.com")
     const grace = (await signedIn.json()) as { token: string }
     expect(
@@ -2168,7 +2155,7 @@ describe("identity verification by password", () => {
       "/user/update-email/start"
     )
     expect(await verified.json()).toEqual({
-      verifyingAction: "email_address_update"
+      verifyingAction: "email_update"
     })
 
     expect(
@@ -2265,7 +2252,7 @@ describe.each(["memory", "database"] as const)(
 
     it("refuses the sixth reset password in a minute, per user", async () => {
       const { server, verifyPasswordStrength } = await limited()
-      const user = await insertUser(server.db, { emailAddress: EMAIL })
+      const user = await insertUser(server.db, { email: EMAIL })
       await verifyReset(server)
       const set = () =>
         post(server, "/reset-password/set-new-password", {
@@ -2284,7 +2271,7 @@ describe.each(["memory", "database"] as const)(
 
     it("refuses the sixth updated password in a minute, per user", async () => {
       const { server, verifyPasswordStrength } = await limited()
-      await insertUser(server.db, { emailAddress: EMAIL })
+      await insertUser(server.db, { email: EMAIL })
       const { token, user } = await signInWithCode(server, EMAIL)
       await startVerifiedAction(server, token, "/user/update-password/start")
       const set = () =>
@@ -2399,7 +2386,7 @@ describe("the password columns", () => {
     }
 
     await returnsUser("/sign-in/password", {
-      emailAddress: EMAIL,
+      email: EMAIL,
       password: PASSWORD
     })
     expect((await signIn(server, "not the password")).status).toBe(401)
@@ -2411,7 +2398,7 @@ describe("the password columns", () => {
     expect(await listed.json()).toMatchObject([{ id: user.id }])
     await returnsUser("/users/switch", { userId: user.id }, { cookies, token })
     await returnsUser("/user", { name: "Ada" }, { token })
-    await ok("/sign-in/send-code", { emailAddress: EMAIL })
+    await ok("/sign-in/send-code", { email: EMAIL })
     await returnsUser("/sign-in/code", { code: lastCode(server) })
 
     await ok("/user/update-password/start", {}, { token })
@@ -2428,7 +2415,7 @@ describe("the password columns", () => {
     await ok("/user/verify", { code: lastCode(server) }, { token })
     await ok("/user/delete/cancel", {}, { token })
 
-    await ok("/reset-password/start", { emailAddress: EMAIL })
+    await ok("/reset-password/start", { email: EMAIL })
     await ok("/reset-password/verify", { code: lastCode(server) })
     const reset = (await (
       await ok("/reset-password/set-new-password", { newPassword: PASSWORD })
@@ -2440,8 +2427,8 @@ describe("the password columns", () => {
     await ok("/user/update-email/start", {}, signedIn)
     await ok("/user/verify/password", { password: PASSWORD }, signedIn)
     await ok(
-      "/user/update-email/set-new-email-address",
-      { newEmailAddress: "ada@new.example.com" },
+      "/user/update-email/set-new-email",
+      { newEmail: "ada@new.example.com" },
       signedIn
     )
     await returnsUser(
@@ -2578,7 +2565,7 @@ describe("with passwords off", () => {
       "/user/verify/password"
     ]) {
       const response = await post(server, path, {
-        emailAddress: EMAIL,
+        email: EMAIL,
         password: PASSWORD
       })
       expect(response.status, path).toBe(404)
@@ -2629,7 +2616,7 @@ describe("with passwords off", () => {
 
     expect(response.status).toBe(200)
     const body = (await response.json()) as { user: AuthUser }
-    expect(body.user.emailAddress).toBe(EMAIL)
+    expect(body.user.email).toBe(EMAIL)
     expect(Object.keys(stored(server))).not.toContain("passwordHash")
     expect(Object.keys(stored(server))).not.toContain("passwordSalt")
   })
@@ -2794,7 +2781,7 @@ describe("a database error that quotes its parameters", () => {
       user.id
     )
     await post(server, "/sign-in/send-code", {
-      emailAddress: "grace@example.com"
+      email: "grace@example.com"
     })
     await post(server, "/sign-in/code", { code: lastCode(server) }, { cookies })
 
@@ -2934,12 +2921,12 @@ describe("password flows that race, cross or go stale", () => {
     }
   }
 
-  async function changeEmailAddress(server: TestServer, token: string) {
+  async function changeEmail(server: TestServer, token: string) {
     await verifyWithPassword(server, token, "/user/update-email/start")
     await post(
       server,
-      "/user/update-email/set-new-email-address",
-      { newEmailAddress: NEW_EMAIL },
+      "/user/update-email/set-new-email",
+      { newEmail: NEW_EMAIL },
       { token }
     )
     const changed = await post(
@@ -2954,12 +2941,12 @@ describe("password flows that race, cross or go stale", () => {
   async function startBearerReset(
     server: TestServer,
     verify: boolean,
-    emailAddress = EMAIL
+    email = EMAIL
   ) {
     const started = await post(
       server,
       "/reset-password/start",
-      { emailAddress },
+      { email },
       { headers: BEARER }
     )
     const { passwordResetSessionToken } = (await started.json()) as {
@@ -3108,7 +3095,7 @@ describe("password flows that race, cross or go stale", () => {
     const startedReset = await post(
       server,
       "/reset-password/start",
-      { emailAddress: EMAIL },
+      { email: EMAIL },
       { headers: BEARER }
     )
     const { passwordResetSessionToken: reset } =
@@ -3191,7 +3178,7 @@ describe("password flows that race, cross or go stale", () => {
     const server = await passwords()
     const { token } = await signUp(server)
     await verifyReset(server)
-    await changeEmailAddress(server, token)
+    await changeEmail(server, token)
 
     expect(
       await errorOf(
@@ -3294,8 +3281,8 @@ describe("password flows that race, cross or go stale", () => {
         ) {
           await db.update({
             table: "users",
-            where: { emailAddress: { eq: EMAIL } },
-            values: { emailAddress: NEW_EMAIL }
+            where: { email: { eq: EMAIL } },
+            values: { email: NEW_EMAIL }
           })
         }
         return db.insert(input)
@@ -3306,7 +3293,7 @@ describe("password flows that race, cross or go stale", () => {
     const sent = server.sentCodes.length
 
     const response = await post(server, "/reset-password/start", {
-      emailAddress: EMAIL
+      email: EMAIL
     })
 
     expect(response.headers.getSetCookie()).toEqual([])
@@ -3343,7 +3330,7 @@ describe("password flows that race, cross or go stale", () => {
   it("answers conflict for a reset whose user row is gone", async () => {
     const server = await passwords()
     const { user } = await signUp(server)
-    await post(server, "/reset-password/start", { emailAddress: EMAIL })
+    await post(server, "/reset-password/start", { email: EMAIL })
     const code = lastCode(server)
     const gone = () =>
       server.db.delete({ table: "users", where: { id: { eq: user.id } } })
@@ -3423,7 +3410,7 @@ describe("password flows that race, cross or go stale", () => {
         }
       }
     })
-    await insertUser(server.db, { emailAddress: "grace@example.com" })
+    await insertUser(server.db, { email: "grace@example.com" })
     const { token } = await signInWithCode(server, "grace@example.com")
     await verifySignup(server)
     await verifyReset(server, "grace@example.com")

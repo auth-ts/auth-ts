@@ -117,10 +117,10 @@ export default app
 ```ts
 import { authClient } from "./lib/auth-client"
 
-declare const emailAddress: string
+declare const email: string
 declare const code: string
 // ---cut---
-await authClient.sendSignInCode({ emailAddress })
+await authClient.sendSignInCode({ email })
 
 // The code is in your server log.
 const { user } = await authClient.signInWithCode({ code })

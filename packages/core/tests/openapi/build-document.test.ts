@@ -65,7 +65,7 @@ describe("buildOpenAPIDocument", () => {
     const user = required(schemas.User, "user schema")
     expect(user.required).toEqual(["id", "type", "createdAt", "updatedAt"])
     for (const field of [
-      "emailAddress",
+      "email",
       "phoneNumber",
       "name",
       "image",
@@ -75,7 +75,7 @@ describe("buildOpenAPIDocument", () => {
         oneOf: [{ type: "string" }, { type: "null" }]
       })
     }
-    expect(user.properties?.emailAddress).toMatchObject({
+    expect(user.properties?.email).toMatchObject({
       oneOf: [{ type: "string", format: "email" }, { type: "null" }]
     })
     expect(user.properties?.type).toEqual({
@@ -336,7 +336,7 @@ describe("buildOpenAPIDocument, given a real config", () => {
       enum: ["user", "guest", "admin"]
     })
     for (const field of [
-      "emailAddress",
+      "email",
       "phoneNumber",
       "name",
       "image",

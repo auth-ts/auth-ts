@@ -66,7 +66,7 @@ async function relinkedBeforeTheDrop() {
     table: "users",
     where: { id: { eq: required(first, "user").id } }
   })
-  const other = await insertUser(db, { emailAddress: "grace@example.com" })
+  const other = await insertUser(db, { email: "grace@example.com" })
   beforeWrite(db, async (write) => {
     if ("delete" in write && write.delete.table === "identities") {
       await db.update({

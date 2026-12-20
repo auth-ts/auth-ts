@@ -73,7 +73,7 @@ async function passkeyApp() {
     await client.verifyIdentity({ code: lastCode() })
   }
 
-  await client.sendSignInCode({ emailAddress: "ada@example.com" })
+  await client.sendSignInCode({ email: "ada@example.com" })
   const { user } = await client.signInWithCode({ code: lastCode() })
 
   return {

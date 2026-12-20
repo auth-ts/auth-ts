@@ -21,7 +21,7 @@ it("logs a failed cleanup and reports the error that ended the sign-in", async (
 
   await server.auth.handler(
     request("POST", "/api/auth/sign-in/send-code", {
-      body: { emailAddress: "ada@example.com" }
+      body: { email: "ada@example.com" }
     })
   )
   const failed = await server.auth.handler(
@@ -55,7 +55,7 @@ it("reports a long session id when its cleanup also fails", async () => {
 
   await server.auth.handler(
     request("POST", "/api/auth/sign-in/send-code", {
-      body: { emailAddress: "ada@example.com" }
+      body: { email: "ada@example.com" }
     })
   )
   const failed = await server.auth.handler(

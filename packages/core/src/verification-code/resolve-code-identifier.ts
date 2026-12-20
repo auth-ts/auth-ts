@@ -3,18 +3,18 @@ import type { AuthInternals } from "../core/auth-internals"
 import { AuthApiError } from "../http/auth-api-error"
 import {
   normalizePhone,
-  verifyAccountIdentifierEmailAddressPattern
+  verifyAccountIdentifierEmailPattern
 } from "../lib/normalize-identifiers"
 
 /** A stored identifier, tagged with its channel. */
 export interface CodeIdentifier {
-  kind: "emailAddress" | "phoneNumber"
+  kind: "email" | "phoneNumber"
   value: string
 }
 
 /** Body shared by send-code and code. */
 export interface IdentifierBody {
-  emailAddress?: unknown
+  email?: unknown
   phoneNumber?: unknown
 }
 
@@ -23,8 +23,7 @@ export function resolveCodeIdentifier(
   internals: AuthInternals,
   body: IdentifierBody
 ): CodeIdentifier {
-  const hasEmail =
-    typeof body.emailAddress === "string" && body.emailAddress.length > 0
+  const hasEmail = typeof body.email === "string" && body.email.length > 0
   const hasPhone =
     typeof body.phoneNumber === "string" && body.phoneNumber.trim().length > 0
 
@@ -34,11 +33,11 @@ export function resolveCodeIdentifier(
 
   if (hasEmail) {
     if (!internals.config.email) throw new AuthApiError("channelNotConfigured")
-    const value = body.emailAddress as string
-    if (!verifyAccountIdentifierEmailAddressPattern(value)) {
-      throw new AuthApiError("invalidEmailAddress")
+    const value = body.email as string
+    if (!verifyAccountIdentifierEmailPattern(value)) {
+      throw new AuthApiError("invalidEmail")
     }
-    return { kind: "emailAddress", value }
+    return { kind: "email", value }
   }
 
   if (!internals.config.sms) throw new AuthApiError("channelNotConfigured")
@@ -51,10 +50,10 @@ export function resolveCodeIdentifier(
 
 /** The user's code channel; `null` for guests. */
 export function accountIdentifier(
-  user: Pick<AuthUser, "emailAddress" | "phoneNumber">
+  user: Pick<AuthUser, "email" | "phoneNumber">
 ): CodeIdentifier | null {
-  if (user.emailAddress) {
-    return { kind: "emailAddress", value: user.emailAddress }
+  if (user.email) {
+    return { kind: "email", value: user.email }
   }
   if (user.phoneNumber) return { kind: "phoneNumber", value: user.phoneNumber }
   return null

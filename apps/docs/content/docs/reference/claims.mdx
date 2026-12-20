@@ -53,7 +53,7 @@ reset are both `otp`: the emailed code is what proved the address.
 Make someone an admin in SQL. No endpoint can change `type`:
 
 ```sql
-update "users" set "type" = 'admin' where "emailAddress" = 'you@example.com';
+update "users" set "type" = 'admin' where "email" = 'you@example.com';
 ```
 
 Their next token carries `"type": "admin"`.

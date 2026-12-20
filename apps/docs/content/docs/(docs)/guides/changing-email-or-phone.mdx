@@ -13,17 +13,17 @@ await authClient.startEmailUpdate()
 await authClient.sendIdentityCode()
 await authClient.verifyIdentity({ code: await askForCode() })
 
-await authClient.setNewEmailAddress({ newEmailAddress: newEmail })
+await authClient.setNewEmail({ newEmail })
 const user = await authClient.verifyEmailUpdate({ code: await askForCode() })
 
-user.emailAddress // the new address
+user.email // the new address
 ```
 
 A user with a [passkey](/docs/sign-in/passkeys) can verify with
 `verifyIdentityWithPasskey()` in place of the first code. So can a user with a
 [password](/docs/sign-in/passwords), with `verifyIdentityWithPassword()`.
 
-`setNewEmailAddress` sends the second code. `sendEmailUpdateCode()` sends a new
+`setNewEmail` sends the second code. `sendEmailUpdateCode()` sends a new
 one to the same address. The new address can be set once; to change it, cancel
 and start again. The update expires an hour after it starts.
 
@@ -69,14 +69,14 @@ A verify that is still running finishes.
 | code | when |
 | --- | --- |
 | `emailTaken`, `phoneNumberTaken` | Another account already uses it. |
-| `invalidEmailAddress`, `invalidField` | The new address or number isn't valid. |
+| `invalidEmail`, `invalidField` | The new address or number isn't valid. |
 | `channelNotConfigured` | The code's channel, `email` or `sms`, isn't set on the server. |
 | `rateLimited` | Too many codes or guesses. `error.retryAfter` is in seconds. |
 | `unauthenticated` | Nobody is signed in. |
 | `guestCannotReceiveCode` | Guests have no address to verify with. |
 | `verificationRequired` | Identity isn't verified yet. |
-| `newEmailAddressAlreadySet`, `newPhoneNumberAlreadySet` | A new address or number is already set. |
-| `newEmailAddressNotSet`, `newPhoneNumberNotSet` | No new address or number is set yet. |
+| `newEmailAlreadySet`, `newPhoneNumberAlreadySet` | A new address or number is already set. |
+| `newEmailNotSet`, `newPhoneNumberNotSet` | No new address or number is set yet. |
 | `emailCodeNotIssued`, `phoneCodeNotIssued` | No identity code was sent, or it was revoked. |
 | `sessionMismatch` | The update was started from another session. |
 | `invalidCode` | The update expired, was cancelled or already used. |

@@ -18,7 +18,7 @@ import { readSetCookies } from "./request"
 const FLOW_COOKIES = [
   "auth-ts.sign-in",
   "auth-ts.identity-verification",
-  "auth-ts.email-address-update",
+  "auth-ts.email-update",
   "auth-ts.phone-number-update",
   "auth-ts.account-deletion",
   "auth-ts.session-revocation",
@@ -75,10 +75,10 @@ export async function createTestServer(
     database: db,
     secret: TEST_SECRET,
     email: {
-      sendCode: ({ emailAddress, code, locale, purpose, headers }) => {
+      sendCode: ({ email, code, locale, purpose, headers }) => {
         sentCodes.push({
           channel: "email",
-          destination: emailAddress,
+          destination: email,
           code,
           locale,
           purpose,

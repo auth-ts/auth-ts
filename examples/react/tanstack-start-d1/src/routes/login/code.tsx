@@ -27,7 +27,7 @@ const RESEND_SECONDS = 30
 function CodePage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [emailAddress, setEmailAddress] = useState<string | null>(null)
+  const [email, setEmail] = useState<string | null>(null)
   const [code, setCode] = useState("")
   const [notice, setNotice] = useState<Notice | null>(
     import.meta.env.DEV
@@ -44,7 +44,7 @@ function CodePage() {
   useEffect(() => {
     const stored = sessionStorage.getItem(SIGN_IN_EMAIL_KEY)
     if (stored) {
-      setEmailAddress(stored)
+      setEmail(stored)
       startResendIn(RESEND_SECONDS)
     } else {
       void navigate({
@@ -61,7 +61,7 @@ function CodePage() {
   }
 
   const report = async (error: unknown) => {
-    if (isAuthError(error) && error.code === "emailAddressAlreadyVerified") {
+    if (isAuthError(error) && error.code === "emailAlreadyVerified") {
       await navigate({ to: "/login/set-password" })
       return
     }
@@ -100,11 +100,11 @@ function CodePage() {
   }
 
   const sendNewCode = async () => {
-    if (!emailAddress) return
+    if (!email) return
     setNotice(null)
     setPending("resend")
     try {
-      await authClient.sendSignInCode({ emailAddress })
+      await authClient.sendSignInCode({ email })
       setPending(null)
       setCode("")
       startResendIn(RESEND_SECONDS)
@@ -136,7 +136,7 @@ function CodePage() {
             <h1 className="card-title text-2xl">Sign in with email code</h1>
             <p className="text-sm text-base-content/60">
               We sent an 8-character one-time code to{" "}
-              {emailAddress ?? "your email address"}.
+              {email ?? "your email address"}.
             </p>
           </div>
 
@@ -185,7 +185,7 @@ function CodePage() {
                 resendIn > 0 ||
                 cooldown > 0 ||
                 pending !== null ||
-                emailAddress === null
+                email === null
               }
               className="btn btn-ghost btn-sm w-full"
             >

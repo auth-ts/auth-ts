@@ -17,8 +17,8 @@ describe("cookie session ids outside ASCII", () => {
         table === "sessions" ? `${next++},€ a.b%` : crypto.randomUUID()
     })
     const client = browser.tab()
-    const signIn = async (tab: AuthClient, emailAddress: string) => {
-      await tab.sendSignInCode({ emailAddress })
+    const signIn = async (tab: AuthClient, email: string) => {
+      await tab.sendSignInCode({ email })
       const result = await tab.signInWithCode({
         code: required(browser.server.sentCodes.at(-1), "code").code
       })

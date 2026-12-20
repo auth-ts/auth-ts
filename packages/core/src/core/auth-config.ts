@@ -77,7 +77,7 @@ export interface AuthConfig {
 // `POST /user` is flat, so these collide.
 const RESERVED_USER_FIELDS = [
   "id",
-  "emailAddress",
+  "email",
   "phoneNumber",
   "type",
   "primaryUserId",

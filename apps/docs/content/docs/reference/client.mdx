@@ -40,7 +40,7 @@ transport. Each flow has a `cancel` method that ends it.
 | Reset a password | `startPasswordReset`, `verifyPasswordReset`, `setPasswordResetNewPassword` |
 | Sign in with a passkey | `signInWithPasskey` |
 | Identity check | `sendIdentityCode`, `verifyIdentity`; or `verifyIdentityWithPasskey` alone; or `verifyIdentityWithPassword` alone; or `verifyIdentityWithProvider` alone |
-| Change email | `startEmailUpdate`, identity check, `setNewEmailAddress`, `verifyEmailUpdate` |
+| Change email | `startEmailUpdate`, identity check, `setNewEmail`, `verifyEmailUpdate` |
 | Change phone | `startPhoneUpdate`, identity check, `setNewPhoneNumber`, `verifyPhoneUpdate` |
 | Change password | `startPasswordUpdate`, identity check, `setPasswordUpdateNewPassword` |
 | Sign out a device | `startSessionRevocation`, identity check, `revokeSession` |
@@ -108,7 +108,7 @@ also returns a `passkeyVerificationChallenge`, which the client keeps for
 
 <auto-type-table path="endpoints/user/verify.ts" name="IdentityVerificationResult" />
 
-<auto-type-table path="client/methods/account.ts" name="SetNewEmailAddressInput" />
+<auto-type-table path="client/methods/account.ts" name="SetNewEmailInput" />
 
 <auto-type-table path="client/methods/account.ts" name="SetNewPhoneNumberInput" />
 
@@ -146,7 +146,7 @@ user closes rejects with the browser's own `DOMException`.
 import { isAuthError } from "@auth-ts/core/client"
 
 try {
-  await authClient.sendSignInCode({ emailAddress })
+  await authClient.sendSignInCode({ email })
 } catch (error) {
   if (isAuthError(error) && error.code === "rateLimited") {
     showCountdown(error.retryAfter)

@@ -21,7 +21,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   data.getUser.mockResolvedValue({
     id: "user-1",
-    emailAddress: "user@example.test",
+    email: "user@example.test",
     phoneNumber: null
   })
   data.listTodos.mockResolvedValue([])

@@ -48,12 +48,12 @@ function applyCookies(cookies: Cookies, response: { headers: Headers }) {
 
 async function signIn(
   context: TestContext,
-  emailAddress: string,
+  email: string,
   cookies: Cookies = {}
 ) {
   await context.auth.handler(
     request("POST", "/api/auth/sign-in/send-code", {
-      body: { emailAddress },
+      body: { email },
       cookies
     })
   )

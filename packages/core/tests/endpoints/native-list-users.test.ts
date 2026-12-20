@@ -31,8 +31,8 @@ async function device() {
     }
   }
   const client = createAuthClient({ baseURL: origin, sessionStorage: storage })
-  const signIn = async (emailAddress: string, on: AuthClient = client) => {
-    await on.sendSignInCode({ emailAddress })
+  const signIn = async (email: string, on: AuthClient = client) => {
+    await on.sendSignInCode({ email })
     const result = await on.signInWithCode({
       code: required(context.sentCodes.at(-1), "code").code
     })

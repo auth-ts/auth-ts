@@ -2,7 +2,7 @@ import { AuthApiError } from "../http/auth-api-error"
 
 // The author's email_address.go, MIT
 /** Whether an address can identify an account. */
-export function verifyAccountIdentifierEmailAddressPattern(email: string) {
+export function verifyAccountIdentifierEmailPattern(email: string) {
   if (email.length > 100) {
     return false
   }
@@ -11,14 +11,14 @@ export function verifyAccountIdentifierEmailAddressPattern(email: string) {
     return false
   }
   const [localPart = "", domainPart = ""] = parts
-  const localPartAllowed = verifyEmailAddressLocalPart(localPart)
+  const localPartAllowed = verifyEmailLocalPart(localPart)
   if (!localPartAllowed) {
     return false
   }
-  return verifyEmailAddressDomainPart(domainPart)
+  return verifyEmailDomainPart(domainPart)
 }
 
-function verifyEmailAddressLocalPart(part: string) {
+function verifyEmailLocalPart(part: string) {
   if (part.length < 1) {
     return false
   }
@@ -37,7 +37,7 @@ function verifyEmailAddressLocalPart(part: string) {
   return true
 }
 
-function verifyEmailAddressDomainPart(part: string) {
+function verifyEmailDomainPart(part: string) {
   if (part.length < 1) {
     return false
   }

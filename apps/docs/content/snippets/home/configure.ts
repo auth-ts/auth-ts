@@ -1,5 +1,5 @@
 declare function sendEmail(context: {
-  emailAddress: string
+  email: string
   code: string
 }): Promise<void>
 

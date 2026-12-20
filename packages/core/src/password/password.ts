@@ -299,15 +299,15 @@ export function notifyPasswordUpdated(
   headers: Headers
 ) {
   const send = internals.config.email?.sendPasswordUpdatedNotification
-  const { emailAddress } = user
-  if (!send || !emailAddress) return
+  const { email } = user
+  if (!send || !email) return
 
   return defer(
     internals,
     "password updated notification",
     Promise.resolve().then(async () => {
       await send({
-        emailAddress,
+        email,
         user,
         locale: resolveLocale(
           headers.get("accept-language"),
@@ -316,7 +316,7 @@ export function notifyPasswordUpdated(
         headers
       })
       internals.log.info("requestEmail", {
-        emailAddress,
+        email,
         emailType: "passwordUpdatedNotification"
       })
     })

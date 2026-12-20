@@ -141,8 +141,8 @@ export interface VerifyCodeInput {
 }
 
 /** Input for setting the new email address. */
-export interface SetNewEmailAddressInput {
-  newEmailAddress: string
+export interface SetNewEmailInput {
+  newEmail: string
 }
 
 /** Input for setting the new phone number. */
@@ -369,24 +369,20 @@ export async function cancelEmailUpdate(
   await endFlow(
     internals,
     () =>
-      post(
-        internals,
-        "/user/update-email/cancel",
-        "emailAddressUpdateSessionToken"
-      ),
-    () => ["emailAddressUpdateSessionToken"]
+      post(internals, "/user/update-email/cancel", "emailUpdateSessionToken"),
+    () => ["emailUpdateSessionToken"]
   )
 }
 
-/** `POST /user/update-email/set-new-email-address`. */
-export async function setNewEmailAddress(
+/** `POST /user/update-email/set-new-email`. */
+export async function setNewEmail(
   internals: AuthClientInternals,
-  input: SetNewEmailAddressInput
+  input: SetNewEmailInput
 ): Promise<void> {
   await post(
     internals,
-    "/user/update-email/set-new-email-address",
-    "emailAddressUpdateSessionToken",
+    "/user/update-email/set-new-email",
+    "emailUpdateSessionToken",
     input
   )
 }
@@ -398,7 +394,7 @@ export async function sendEmailUpdateCode(
   await post(
     internals,
     "/user/update-email/send-code",
-    "emailAddressUpdateSessionToken"
+    "emailUpdateSessionToken"
   )
 }
 
@@ -413,10 +409,10 @@ export async function verifyEmailUpdate(
       post(
         internals,
         "/user/update-email/verify",
-        "emailAddressUpdateSessionToken",
+        "emailUpdateSessionToken",
         input
       ),
-    () => ["emailAddressUpdateSessionToken"]
+    () => ["emailUpdateSessionToken"]
   )
 
   return reviveUser(user)
@@ -602,7 +598,8 @@ export interface DeletePasskeyInput {
 
 const revivePasskey = (passkey: Passkey): Passkey => ({
   ...passkey,
-  createdAt: new Date(passkey.createdAt)
+  createdAt: new Date(passkey.createdAt),
+  updatedAt: new Date(passkey.updatedAt)
 })
 
 /** `GET /user/passkeys`, oldest first. */

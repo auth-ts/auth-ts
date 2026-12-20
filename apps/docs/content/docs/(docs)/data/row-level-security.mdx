@@ -106,19 +106,19 @@ grant select ("id", "userId", "userAgent", "ipAddress", "amr", "createdAt", "upd
 
 ### Hide the passkey public keys
 
-A signed-in user may read their own passkeys' `id`, `name`, `createdAt` and
-the two WebAuthn ids. `cosePublicKey` isn't a secret, but no page needs it and
+A signed-in user may read their own passkeys' `id`, `userId`, `name`,
+`createdAt`, `updatedAt` and the two WebAuthn ids. `cosePublicKey` isn't a secret, but no page needs it and
 the API never returns it, so the grant leaves it out the same way:
 
 ```sql
 revoke select on "passkeys" from authenticated;
-grant select ("id", "userId", "webauthnCredentialId", "webauthnAuthenticatorId", "name", "createdAt") on "passkeys" to authenticated;
+grant select ("id", "userId", "webauthnCredentialId", "webauthnAuthenticatorId", "name", "createdAt", "updatedAt") on "passkeys" to authenticated;
 ```
 
 ### Limit which user columns can change
 
 Without this, a user could set their own `type` to `admin` or change
-`emailAddress`:
+`email`:
 
 ```sql
 revoke update on table "users" from authenticated;

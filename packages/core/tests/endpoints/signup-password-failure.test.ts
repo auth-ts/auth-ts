@@ -69,7 +69,7 @@ async function setPassword(
   cookies: Record<string, string>,
   password = PASSWORD
 ) {
-  await post(server, "/sign-in/send-code", { emailAddress: EMAIL })
+  await post(server, "/sign-in/send-code", { email: EMAIL })
   await post(server, "/sign-in/code", { code: lastCode(server) }, { cookies })
 
   return post(server, "/sign-in/set-password", { password }, { cookies })
@@ -125,7 +125,7 @@ describe.each(OPTIONS)(
         expect.objectContaining({
           id: guest?.id,
           type: "guest",
-          emailAddress: null
+          email: null
         })
       ])
       expect(server.db.rows("identities")).toEqual([])
@@ -156,7 +156,7 @@ describe.each(OPTIONS)("overlapping guest sign-ups (%o)", (options) => {
     )
     const started = async () => {
       const sent = await post(server, "/sign-in/send-code", {
-        emailAddress: EMAIL
+        email: EMAIL
       })
       const [name, { value }] = required(
         [...readSetCookies(sent)].find(([name]) =>
@@ -219,7 +219,7 @@ describe.each(OPTIONS)("overlapping guest sign-ups (%o)", (options) => {
   const signsIn = async (server: TestServer, password: string) =>
     (
       await post(server, "/sign-in/password", {
-        emailAddress: EMAIL,
+        email: EMAIL,
         password
       })
     ).status
@@ -236,7 +236,7 @@ describe.each(OPTIONS)("overlapping guest sign-ups (%o)", (options) => {
       expect.objectContaining({
         id: guest.id,
         type: "user",
-        emailAddress: EMAIL
+        email: EMAIL
       })
     ])
     expect(server.db.rows("identities")).toHaveLength(1)
@@ -256,7 +256,7 @@ describe.each(OPTIONS)("overlapping guest sign-ups (%o)", (options) => {
       expect.objectContaining({
         id: guest.id,
         type: "user",
-        emailAddress: EMAIL
+        email: EMAIL
       })
     ])
     expect(server.db.rows("identities")).toHaveLength(1)
@@ -277,7 +277,7 @@ describe.each(OPTIONS)("overlapping guest sign-ups (%o)", (options) => {
       expect.objectContaining({
         id: guest.id,
         type: "user",
-        emailAddress: EMAIL
+        email: EMAIL
       })
     ])
     expect(server.db.rows("identities")).toHaveLength(1)

@@ -1,6 +1,6 @@
 create table "users" (
   "id" uuid primary key default gen_random_uuid(),
-  "emailAddress" text unique,
+  "email" text unique,
   "phoneNumber" text unique,
   "name" text,
   "image" text,
@@ -35,15 +35,16 @@ create table "verifications" (
   "identityVerified" boolean not null default false,
   "verifyingAction" text not null,
   "verifyingActionId" uuid,
-  "emailAddress" text,
+  "email" text,
+  "phoneNumber" text,
   "challenge" text,
   "passkeyVerificationChallenge" text,
   "passkeyWebauthnCredentialId" text,
   "passkeyCosePublicKey" text,
   "passkeyWebauthnAuthenticatorId" text,
   "passkeyId" uuid,
-  "phoneNumber" text,
-  "createdAt" timestamptz not null default now()
+  "createdAt" timestamptz not null default now(),
+  "updatedAt" timestamptz not null default now()
 );
 create index on "verifications" ("userId");
 create index on "verifications" ("sessionId");
@@ -58,7 +59,8 @@ create table "passkeys" (
   "webauthnAuthenticatorId" text not null,
   "cosePublicKey" text not null,
   "name" text not null,
-  "createdAt" timestamptz not null default now()
+  "createdAt" timestamptz not null default now(),
+  "updatedAt" timestamptz not null default now()
 );
 create index on "passkeys" ("userId");
 

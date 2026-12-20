@@ -43,7 +43,7 @@ export interface ChangedNotificationContext {
 export interface EmailChangedNotificationContext
   extends ChangedNotificationContext {
   /** The address that was replaced. */
-  emailAddress: string
+  email: string
 }
 
 /** What a phone-number-changed notification is told. */
@@ -56,7 +56,7 @@ export interface PhoneNumberChangedNotificationContext
 /** What a signed-in notification is told. */
 export interface SignedInNotificationContext {
   /** The account's address. */
-  emailAddress: string
+  email: string
   /** The user who signed in. */
   user: AuthUser
   /** The new session: `userAgent`, `ipAddress`, `createdAt` and `amr`. */
@@ -70,7 +70,7 @@ export interface SignedInNotificationContext {
 /** What a passkey notification is told. */
 export interface PasskeyNotificationContext {
   /** The account's address. */
-  emailAddress: string
+  email: string
   /** The passkey's owner. */
   user: AuthUser
   /** The name the user gave the passkey. */
@@ -84,7 +84,7 @@ export interface PasskeyNotificationContext {
 /** What a password-updated notification is told. */
 export interface PasswordUpdatedNotificationContext {
   /** The account's address. */
-  emailAddress: string
+  email: string
   /** The user whose password changed. */
   user: AuthUser
   /** The locale this request resolved to. */
@@ -96,9 +96,7 @@ export interface PasswordUpdatedNotificationContext {
 /** Email delivery. Setting it enables email sign-in. */
 export interface EmailOptions {
   /** Sends a verification code by email. */
-  sendCode(
-    context: SendCodeContext & { emailAddress: string }
-  ): Promise<void> | void
+  sendCode(context: SendCodeContext & { email: string }): Promise<void> | void
   /** Tells an existing account that someone signed in. A failure is logged. */
   sendSignedInNotification?(
     context: SignedInNotificationContext

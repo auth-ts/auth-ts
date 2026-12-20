@@ -69,7 +69,7 @@ function LoginPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { data: user } = useUser()
-  const [emailAddress, setEmailAddress] = useState("")
+  const [email, setEmail] = useState("")
   const { error, requestId } = Route.useSearch()
   const { emailEnabled, githubEnabled } = Route.useLoaderData()
   const [notice, setNotice] = useState<Notice | null>(
@@ -136,8 +136,8 @@ function LoginPage() {
     setNotice(null)
     setPending("send")
     try {
-      await authClient.sendSignInCode({ emailAddress })
-      sessionStorage.setItem(SIGN_IN_EMAIL_KEY, emailAddress)
+      await authClient.sendSignInCode({ email })
+      sessionStorage.setItem(SIGN_IN_EMAIL_KEY, email)
       await navigate({ to: "/login/code" })
     } catch (error) {
       report(error)
@@ -217,8 +217,8 @@ function LoginPage() {
                   type="email"
                   required
                   autoComplete="email webauthn"
-                  value={emailAddress}
-                  onChange={(event) => setEmailAddress(event.target.value)}
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
                   maxLength={100}
                   className="input w-full"
                 />

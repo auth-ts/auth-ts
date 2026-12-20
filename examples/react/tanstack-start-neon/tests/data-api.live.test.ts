@@ -69,9 +69,7 @@ describe.skipIf(!live)("Neon Data API", () => {
   it("embeds the owner and spreads its columns", async () => {
     const { data } = await postgrest
       .from("todos")
-      .select(
-        "id, title, createdAt, owner:users(id, name), ...users(emailAddress)"
-      )
+      .select("id, title, createdAt, owner:users(id, name), ...users(email)")
       .in("id", ids)
       .eq("owner.id", userId)
       .order("title", { ascending: false })
@@ -80,7 +78,7 @@ describe.skipIf(!live)("Neon Data API", () => {
     expect(data).toHaveLength(2)
     expect(data[0]?.title).toBe("live b")
     expect(data[0]?.owner).toEqual({ id: userId, name: null })
-    expect(data[0]).toHaveProperty("emailAddress", null)
+    expect(data[0]).toHaveProperty("email", null)
   })
 
   it("embeds from the other side with referencedTable ordering and limit", async () => {

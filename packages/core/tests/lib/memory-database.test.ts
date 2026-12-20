@@ -14,7 +14,7 @@ const user = async (fields: Record<string, unknown> = {}) => {
   const row = await db.insert({
     table: "users",
     values: {
-      emailAddress: null,
+      email: null,
       phoneNumber: null,
       name: null,
       image: null,
@@ -41,7 +41,7 @@ const bucket = (key: string) =>
     }
   })
 
-const code = (emailAddress: string) => insertFlow(db, { emailAddress })
+const code = (email: string) => insertFlow(db, { email })
 
 const read = <T extends "users" | "sessions" | "verifications" | "rateLimits">(
   table: T,
@@ -57,17 +57,17 @@ const read = <T extends "users" | "sessions" | "verifications" | "rateLimits">(
 
 describe("insert", () => {
   it("returns the stored row and names it when the caller did not", async () => {
-    const created = await user({ emailAddress: "ada@example.com" })
+    const created = await user({ email: "ada@example.com" })
 
     expect(created.id).toEqual(expect.any(String))
-    expect(created.emailAddress).toBe("ada@example.com")
+    expect(created.email).toBe("ada@example.com")
     expect(db.users()).toHaveLength(1)
   })
 
   it("keeps an id the caller supplied, which is what generateId produces", async () => {
     const created = await user({
       id: "user_ada",
-      emailAddress: "ada@example.com"
+      email: "ada@example.com"
     })
 
     expect(created.id).toBe("user_ada")
@@ -75,15 +75,15 @@ describe("insert", () => {
   })
 
   it("refuses a duplicate email, the constraint the contract requires", async () => {
-    await user({ emailAddress: "ada@example.com" })
+    await user({ email: "ada@example.com" })
 
-    await expect(user({ emailAddress: "ada@example.com" })).rejects.toThrow(
+    await expect(user({ email: "ada@example.com" })).rejects.toThrow(
       /unique constraint/
     )
   })
 
   it("refuses a duplicate provider identity", async () => {
-    const owner = await user({ emailAddress: "ada@example.com" })
+    const owner = await user({ email: "ada@example.com" })
     const link = {
       userId: owner.id,
       provider: "github",
@@ -100,10 +100,10 @@ describe("insert", () => {
   })
 
   it("refuses an id already in use and keeps the stored row", async () => {
-    const ada = await user({ id: "user_ada", emailAddress: "ada@example.com" })
+    const ada = await user({ id: "user_ada", email: "ada@example.com" })
 
     await expect(
-      user({ id: "user_ada", emailAddress: "grace@example.com" })
+      user({ id: "user_ada", email: "grace@example.com" })
     ).rejects.toThrow(/unique constraint on users\(id\)/)
     expect(db.users()).toEqual([ada])
   })
@@ -125,9 +125,9 @@ describe("insert", () => {
 
 describe("select", () => {
   beforeEach(async () => {
-    await user({ emailAddress: "ada@example.com", name: "Ada", type: "admin" })
-    await user({ emailAddress: "grace@example.com", name: "Grace" })
-    await user({ emailAddress: "alan@example.com", name: "Alan" })
+    await user({ email: "ada@example.com", name: "Ada", type: "admin" })
+    await user({ email: "grace@example.com", name: "Grace" })
+    await user({ email: "alan@example.com", name: "Alan" })
   })
 
   it("matches on every column given, and only on equality", async () => {
@@ -170,19 +170,19 @@ describe("select", () => {
     const older = new Date("2026-01-01T00:00:00Z")
     const newer = new Date("2026-06-01T00:00:00Z")
     await insertFlow(db, {
-      emailAddress: identifier,
+      email: identifier,
       codeHash: "old",
       createdAt: older
     })
     await insertFlow(db, {
-      emailAddress: identifier,
+      email: identifier,
       codeHash: "new",
       createdAt: newer
     })
 
     const [newest] = await db.select({
       table: "verifications",
-      where: { emailAddress: { eq: identifier } },
+      where: { email: { eq: identifier } },
       limit: 1,
       orderBy: { createdAt: "desc" }
     })
@@ -192,18 +192,18 @@ describe("select", () => {
 
   it("hands back copies, so a caller cannot edit the table by mutating a row", async () => {
     const [row] = await read("users", {
-      emailAddress: { eq: "ada@example.com" }
+      email: { eq: "ada@example.com" }
     })
     if (row) row.name = "mutated"
 
     const [stored] = await read("users", {
-      emailAddress: { eq: "ada@example.com" }
+      email: { eq: "ada@example.com" }
     })
     expect(stored?.name).toBe("Ada")
   })
 
   it("never matches a null column on a range, as SQL does not", async () => {
-    await user({ emailAddress: "nameless@example.com" })
+    await user({ email: "nameless@example.com" })
 
     expect(await read("users", { name: { lt: new Date() } })).toEqual([])
     expect(await read("users", { name: { gt: new Date(-1) } })).toEqual([])
@@ -212,7 +212,7 @@ describe("select", () => {
 
 describe("update", () => {
   it("applies the given fields to every match and leaves the rest alone", async () => {
-    const ada = await user({ emailAddress: "ada@example.com", name: "Ada" })
+    const ada = await user({ email: "ada@example.com", name: "Ada" })
 
     await db.update({
       table: "users",
@@ -222,11 +222,11 @@ describe("update", () => {
 
     const [stored] = await read("users", { id: { eq: ada.id } })
     expect(stored?.name).toBe("Ada Lovelace")
-    expect(stored?.emailAddress).toBe("ada@example.com")
+    expect(stored?.email).toBe("ada@example.com")
   })
 
   it("refuses a set with nothing defined in it, as a query builder would", async () => {
-    const ada = await user({ emailAddress: "ada@example.com" })
+    const ada = await user({ email: "ada@example.com" })
 
     await expect(
       db.update({
@@ -238,27 +238,27 @@ describe("update", () => {
   })
 
   it("refuses an update that would duplicate a unique value", async () => {
-    await user({ emailAddress: "ada@example.com" })
-    const grace = await user({ emailAddress: "grace@example.com" })
+    await user({ email: "ada@example.com" })
+    const grace = await user({ email: "grace@example.com" })
 
     await expect(
       db.update({
         table: "users",
         where: { id: { eq: grace.id } },
-        values: { emailAddress: "ada@example.com" }
+        values: { email: "ada@example.com" }
       })
     ).rejects.toThrow(/unique constraint/)
   })
 
   it("changes no row when any row it would write breaks a unique constraint", async () => {
-    const ada = await user({ emailAddress: "ada@example.com" })
-    const grace = await user({ emailAddress: "grace@example.com" })
+    const ada = await user({ email: "ada@example.com" })
+    const grace = await user({ email: "grace@example.com" })
 
     await expect(
       db.update({
         table: "users",
         where: { type: { eq: "user" } },
-        values: { emailAddress: "linus@example.com" }
+        values: { email: "linus@example.com" }
       })
     ).rejects.toThrow(/unique constraint/)
 
@@ -266,14 +266,14 @@ describe("update", () => {
   })
 
   it("refuses to give a row an id already in use", async () => {
-    const ada = await user({ emailAddress: "ada@example.com" })
-    const grace = await user({ emailAddress: "grace@example.com" })
+    const ada = await user({ email: "ada@example.com" })
+    const grace = await user({ email: "grace@example.com" })
 
     await expect(
       db.update({
         table: "users",
         where: { id: { eq: grace.id } },
-        values: { id: ada.id, emailAddress: "linus@example.com" }
+        values: { id: ada.id, email: "linus@example.com" }
       })
     ).rejects.toThrow(/unique constraint on users\(id\)/)
 
@@ -281,8 +281,8 @@ describe("update", () => {
   })
 
   it("moves a row to a new id in place", async () => {
-    const ada = await user({ emailAddress: "ada@example.com" })
-    const grace = await user({ emailAddress: "grace@example.com" })
+    const ada = await user({ email: "ada@example.com" })
+    const grace = await user({ email: "grace@example.com" })
 
     await db.update({
       table: "users",
@@ -297,7 +297,7 @@ describe("update", () => {
 
 describe("delete", () => {
   it("returns what it removed, which is how core answers 404 rather than 204", async () => {
-    const ada = await user({ emailAddress: "ada@example.com" })
+    const ada = await user({ email: "ada@example.com" })
 
     const removed = await db.delete({
       table: "users",
@@ -320,7 +320,7 @@ describe("delete", () => {
 
     const removed = await db.delete({
       table: "verifications",
-      where: { emailAddress: { eq: "ada@example.com" } }
+      where: { email: { eq: "ada@example.com" } }
     })
 
     expect(removed).toHaveLength(2)
@@ -328,8 +328,8 @@ describe("delete", () => {
   })
 
   it("matches on every column, so an id that belongs to someone else matches nothing", async () => {
-    const ada = await user({ emailAddress: "ada@example.com" })
-    const grace = await user({ emailAddress: "grace@example.com" })
+    const ada = await user({ email: "ada@example.com" })
+    const grace = await user({ email: "grace@example.com" })
     const session = await db.insert({
       table: "sessions",
       values: {
@@ -357,7 +357,7 @@ describe("delete", () => {
 
 describe("reset", () => {
   it("empties every table", async () => {
-    await user({ emailAddress: "ada@example.com" })
+    await user({ email: "ada@example.com" })
     await bucket("key")
 
     db.reset()
@@ -368,9 +368,9 @@ describe("reset", () => {
 })
 
 describe("transaction", () => {
-  const person = (emailAddress: string, id?: string) => ({
+  const person = (email: string, id?: string) => ({
     ...(id ? { id } : {}),
-    emailAddress,
+    email,
     phoneNumber: null,
     name: null,
     image: null,
@@ -382,7 +382,7 @@ describe("transaction", () => {
   const transaction = () => required(db.transaction, "transaction")
 
   it("resolves to each write's result, in order", async () => {
-    const ada = await user({ emailAddress: "ada@example.com" })
+    const ada = await user({ email: "ada@example.com" })
 
     const results = await transaction()([
       { insert: { table: "users", values: person("grace@example.com", "g") } },
@@ -404,8 +404,8 @@ describe("transaction", () => {
   })
 
   it("throws on a unique violation and applies none of its writes", async () => {
-    const ada = await user({ emailAddress: "ada@example.com" })
-    const linus = await user({ emailAddress: "linus@example.com" })
+    const ada = await user({ email: "ada@example.com" })
+    const linus = await user({ email: "linus@example.com" })
 
     await expect(
       transaction()([
@@ -426,10 +426,10 @@ describe("transaction", () => {
   })
 
   it("keeps what another request wrote meanwhile", async () => {
-    const ada = await user({ emailAddress: "ada@example.com" })
+    const ada = await user({ email: "ada@example.com" })
     const commit = transaction()
     db.transaction = async (writes) => {
-      await user({ emailAddress: "linus@example.com" })
+      await user({ email: "linus@example.com" })
       return commit(writes)
     }
 
@@ -446,15 +446,15 @@ describe("transaction", () => {
       ])
     ).rejects.toThrow(/unique/)
 
-    expect(db.users().map((row) => [row.emailAddress, row.name])).toEqual([
+    expect(db.users().map((row) => [row.email, row.name])).toEqual([
       ["ada@example.com", null],
       ["linus@example.com", null]
     ])
   })
 
   it("refuses an id already in use and keeps every stored row", async () => {
-    const ada = await user({ emailAddress: "ada@example.com" })
-    const linus = await user({ emailAddress: "linus@example.com" })
+    const ada = await user({ email: "ada@example.com" })
+    const linus = await user({ email: "linus@example.com" })
 
     await expect(
       transaction()([
@@ -472,7 +472,7 @@ describe("transaction", () => {
   })
 
   it("hides its writes until it commits, and keeps a concurrent update to the same row", async () => {
-    const ada = await user({ emailAddress: "ada@example.com" })
+    const ada = await user({ email: "ada@example.com" })
 
     const pending = transaction()([
       {
@@ -497,8 +497,8 @@ describe("transaction", () => {
   })
 
   it("keeps a concurrent delete of a row it updated", async () => {
-    const ada = await user({ emailAddress: "ada@example.com" })
-    const linus = await user({ emailAddress: "linus@example.com" })
+    const ada = await user({ email: "ada@example.com" })
+    const linus = await user({ email: "linus@example.com" })
 
     const pending = transaction()([
       {
@@ -517,8 +517,8 @@ describe("transaction", () => {
   })
 
   it("refuses an update that gives a row an id already in use", async () => {
-    const ada = await user({ emailAddress: "ada@example.com" })
-    const grace = await user({ emailAddress: "grace@example.com" })
+    const ada = await user({ email: "ada@example.com" })
+    const grace = await user({ email: "grace@example.com" })
 
     await expect(
       transaction()([
@@ -536,7 +536,7 @@ describe("transaction", () => {
   })
 
   it("keeps a concurrent update that reuses one of its inputs", async () => {
-    const ada = await user({ emailAddress: "ada@example.com" })
+    const ada = await user({ email: "ada@example.com" })
     const rename = {
       table: "users",
       where: { id: { eq: ada.id } },
@@ -566,7 +566,7 @@ describe("transaction", () => {
           write({ table, where, values } as never)
     ]
   ])("applies nothing behind wrappers forwarding %s", async (_, forward) => {
-    const ada = await user({ emailAddress: "ada@example.com" })
+    const ada = await user({ email: "ada@example.com" })
     db.insert = forward(db.insert.bind(db)) as never
     db.update = forward(db.update.bind(db)) as never
     db.delete = forward(db.delete.bind(db)) as never

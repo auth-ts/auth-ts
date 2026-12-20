@@ -74,8 +74,8 @@ async function linkGitHub(
   })
 }
 
-async function signedInWithGitHub(server: TestServer, emailAddress?: string) {
-  const signedIn = await signInWithCode(server, emailAddress)
+async function signedInWithGitHub(server: TestServer, email?: string) {
+  const signedIn = await signInWithCode(server, email)
   await linkGitHub(server, signedIn.user.id)
 
   return signedIn

@@ -114,7 +114,7 @@ function AccountPage() {
   useEffect(() => {
     if (verifying) void navigate({ to: "/account", search: {}, replace: true })
   }, [verifying, navigate])
-  const identifier = user?.emailAddress ?? user?.phoneNumber
+  const identifier = user?.email ?? user?.phoneNumber
   const passkeys = useQuery(
     client
       .from("passkeys")
@@ -141,7 +141,7 @@ function AccountPage() {
   const identity = useIdentityVerification(
     emailEnabled ? (identifier ?? "your address") : null,
     hasPasskey,
-    hasPassword ? (user?.emailAddress ?? null) : null,
+    hasPassword ? (user?.email ?? null) : null,
     providers
   )
 
@@ -184,15 +184,15 @@ function AccountPage() {
       <ProfileCard
         userId={user.id}
         name={user.name}
-        emailAddress={user.emailAddress}
+        email={user.email}
         setNotice={setNotice}
         verifyIdentity={identity.verifyIdentity}
         resume={resume}
       />
-      {emailEnabled && user.emailAddress && hasPassword !== undefined ? (
+      {emailEnabled && user.email && hasPassword !== undefined ? (
         <PasswordCard
           userId={user.id}
-          userName={user.emailAddress}
+          userName={user.email}
           hasPassword={hasPassword}
           setNotice={setNotice}
           verifyIdentity={identity.verifyIdentity}
@@ -238,14 +238,14 @@ function AccountPage() {
 function ProfileCard({
   userId,
   name,
-  emailAddress,
+  email,
   setNotice,
   verifyIdentity,
   resume
 }: {
   userId: string
   name: string | null
-  emailAddress: string | null
+  email: string | null
   setNotice: SetNotice
   verifyIdentity: VerifyIdentity
   resume: Resume | null
@@ -254,7 +254,7 @@ function ProfileCard({
   const [draftName, setDraftName] = useState<string | null>(null)
   const [emailUpdate, setEmailUpdate] = useState<
     "starting" | "verified" | null
-  >(resume?.verifying === "email_address_update" ? "verified" : null)
+  >(resume?.verifying === "email_update" ? "verified" : null)
   const revalidateUsers = useRevalidateTables([{ table: "users" }])
   const report = useReportError()
   const { emailEnabled } = Route.useLoaderData()
@@ -265,7 +265,7 @@ function ProfileCard({
     try {
       await authClient.startEmailUpdate()
       setEmailUpdate(
-        (await verifyIdentity({ verifying: "email_address_update" }))
+        (await verifyIdentity({ verifying: "email_update" }))
           ? "verified"
           : null
       )
@@ -314,9 +314,9 @@ function ProfileCard({
             Save
           </button>
         </form>
-        {emailAddress ? (
+        {email ? (
           <div className="flex items-center justify-between gap-4 text-sm">
-            <span className="text-base-content/70">{emailAddress}</span>
+            <span className="text-base-content/70">{email}</span>
             {emailEnabled ? (
               <button
                 type="button"
@@ -1005,7 +1005,7 @@ function SwitchUserCard({
           {users.data.map((signedIn) => (
             <li key={signedIn.id} className="list-row items-center">
               <span className="list-col-grow text-sm">
-                {signedIn.emailAddress ?? `Guest ${signedIn.id.slice(0, 8)}`}
+                {signedIn.email ?? `Guest ${signedIn.id.slice(0, 8)}`}
               </span>
               {signedIn.id === userId ? (
                 <span className="badge badge-soft badge-sm">current</span>

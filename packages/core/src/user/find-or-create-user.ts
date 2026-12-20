@@ -7,7 +7,7 @@ import { selectOne } from "../lib/select-one"
 
 /** Which identifier a sign-in proved, and its normalized value. */
 export interface UserIdentifier {
-  kind: "emailAddress" | "phoneNumber"
+  kind: "email" | "phoneNumber"
   value: string
 }
 
@@ -54,7 +54,7 @@ export async function findOrCreateUser(
 
   try {
     const values = {
-      emailAddress: null,
+      email: null,
       phoneNumber: null,
       name: null,
       image: null,

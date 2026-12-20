@@ -16,7 +16,7 @@ describe("invalidField message", () => {
 
     await expect(
       context.auth.sendSignInCode({
-        emailAddress: "ada@example.com",
+        email: "ada@example.com",
         phoneNumber: "+15550100199"
       })
     ).rejects.toMatchObject(invalidField)
@@ -32,8 +32,8 @@ describe("invalidField message", () => {
     const context = await createTestServer()
 
     for (const body of [
-      { emailAddress: "ada@example.com", plan: "enterprise" },
-      { emailAddress: "ada@example.com", phoneNumber: "+15550100199" },
+      { email: "ada@example.com", plan: "enterprise" },
+      { email: "ada@example.com", phoneNumber: "+15550100199" },
       []
     ]) {
       const response = await context.auth.handler(

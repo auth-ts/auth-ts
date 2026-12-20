@@ -13,14 +13,14 @@ export function notifySignedIn(
   }: { user: AuthUser; session: AuthSession; headers: Headers }
 ) {
   const send = internals.config.email?.sendSignedInNotification
-  if (!send || !user.emailAddress) return
+  if (!send || !user.email) return
 
   return defer(
     internals,
     "signed-in notification",
     Promise.resolve().then(async () => {
       await send({
-        emailAddress: user.emailAddress as string,
+        email: user.email as string,
         user,
         session,
         locale: resolveLocale(
@@ -30,7 +30,7 @@ export function notifySignedIn(
         headers
       })
       internals.log.info("requestEmail", {
-        emailAddress: user.emailAddress,
+        email: user.email,
         emailType: "signedInNotification"
       })
     })

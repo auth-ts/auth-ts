@@ -17,7 +17,7 @@ vi.mock("../src/lib/client", async () => {
     if (url.pathname.endsWith("/users")) {
       return Response.json({
         id: "user-1",
-        emailAddress: "user@example.test",
+        email: "user@example.test",
         phoneNumber: null
       })
     }

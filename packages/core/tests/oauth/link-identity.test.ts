@@ -17,9 +17,9 @@ const github = (login: string) => ({
 
 async function setup() {
   const context = await createTestInternals()
-  const ada = await insertUser(context.db, { emailAddress: "ada@example.com" })
+  const ada = await insertUser(context.db, { email: "ada@example.com" })
   const grace = await insertUser(context.db, {
-    emailAddress: "grace@example.com"
+    email: "grace@example.com"
   })
   const stored = async () =>
     required(

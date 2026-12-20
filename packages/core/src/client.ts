@@ -19,7 +19,7 @@ export type {
   DeleteIdentityInput,
   DeletePasskeyInput,
   RevokeSessionInput,
-  SetNewEmailAddressInput,
+  SetNewEmailInput,
   SetNewPhoneNumberInput,
   SetPasskeyNameInput,
   SetPasskeyWebauthnCredentialInput,

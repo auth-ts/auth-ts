@@ -19,10 +19,7 @@ export async function stampRow<T extends AuthTable>(
 ): Promise<AuthInsert<"date", AdditionalFieldsSchema, T>> {
   const id = await internals.config.generateId?.(table)
   const now = new Date()
-  const stamped =
-    table === "verifications" || table === "passkeys"
-      ? { ...values, createdAt: now }
-      : { ...values, createdAt: now, updatedAt: now }
+  const stamped = { ...values, createdAt: now, updatedAt: now }
 
   return (id === undefined ? stamped : { ...stamped, id }) as AuthInsert<
     "date",

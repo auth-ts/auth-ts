@@ -11,7 +11,7 @@ import type {
   DeleteIdentityInput,
   DeletePasskeyInput,
   RevokeSessionInput,
-  SetNewEmailAddressInput,
+  SetNewEmailInput,
   SetNewPhoneNumberInput,
   SetPasskeyNameInput,
   SetPasskeyWebauthnCredentialInput,
@@ -41,7 +41,7 @@ import {
   sendEmailUpdateCode,
   sendIdentityCode,
   sendPhoneUpdateCode,
-  setNewEmailAddress,
+  setNewEmail,
   setNewPhoneNumber,
   setPasskeyName,
   setPasskeyWebauthnCredential,
@@ -240,7 +240,7 @@ export interface AuthClient<Password extends boolean = false> {
   /** Cancels a verified email update. */
   cancelEmailUpdate: () => Promise<void>
   /** Sets the new email address, once. */
-  setNewEmailAddress: (input: SetNewEmailAddressInput) => Promise<void>
+  setNewEmail: (input: SetNewEmailInput) => Promise<void>
   /** Sends the new email address another code. */
   sendEmailUpdateCode: () => Promise<void>
   /** Verifies that code and changes the account's email. */
@@ -342,7 +342,7 @@ export function createAuthClient(
       setPasswordUpdateNewPassword(internals, input),
     startEmailUpdate: () => startEmailUpdate(internals),
     cancelEmailUpdate: () => cancelEmailUpdate(internals),
-    setNewEmailAddress: (input) => setNewEmailAddress(internals, input),
+    setNewEmail: (input) => setNewEmail(internals, input),
     sendEmailUpdateCode: () => sendEmailUpdateCode(internals),
     verifyEmailUpdate: (input) => verifyEmailUpdate(internals, input),
     startPhoneUpdate: () => startPhoneUpdate(internals),

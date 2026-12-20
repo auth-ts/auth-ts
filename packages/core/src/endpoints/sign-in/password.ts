@@ -30,7 +30,7 @@ import { resolveCodeIdentifier } from "../../verification-code/resolve-code-iden
 
 /** Body of `POST /sign-in/password`. */
 export interface SignInWithPasswordInput {
-  emailAddress: string
+  email: string
   password: string
   headers?: Headers
 }
@@ -53,10 +53,10 @@ export const signInWithPasswordDocs: EndpointDocs<SignInWithPasswordInput> = {
   body: {
     type: "object",
     properties: {
-      emailAddress: { type: "string", format: "email" },
+      email: { type: "string", format: "email" },
       password: { type: "string" }
     },
-    required: ["emailAddress", "password"]
+    required: ["email", "password"]
   },
   responses: {
     200: {
@@ -85,7 +85,7 @@ export const signInWithPassword = defineEndpoint({
   requires: "password",
   parse: async ({ request }): Promise<SignInWithPasswordInput> => {
     const body = await readBody<SignInWithPasswordInput>(request, [
-      "emailAddress",
+      "email",
       "password"
     ])
 
@@ -94,14 +94,10 @@ export const signInWithPassword = defineEndpoint({
   run: async (internals, input: SignInWithPasswordInput) => {
     const headers = input.headers ?? new Headers()
     const { value } = resolveCodeIdentifier(internals, {
-      emailAddress: input.emailAddress
+      email: input.email
     })
     const [checked, active] = await Promise.all([
-      verifyUserPassword(
-        internals,
-        { emailAddress: { eq: value } },
-        input.password
-      ),
+      verifyUserPassword(internals, { email: { eq: value } }, input.password),
       resolveCallerSession(internals, input)
     ])
     if (!checked) throw new AuthApiError("userNotFound")
@@ -190,7 +186,7 @@ export const setSignupPasswordDocs: EndpointDocs<SetSignupPasswordInput> = {
       schema: "AuthError"
     },
     403: {
-      description: "`emailAddressNotVerified`: verify the code first.",
+      description: "`emailNotVerified`: verify the code first.",
       schema: "AuthError"
     },
     409: {
@@ -230,15 +226,15 @@ export const setSignupPassword = defineEndpoint({
       ),
       resolveCallerSession(internals, input)
     ])
-    const { emailAddress } = flow
-    if (!flow.identityVerified || !emailAddress) {
-      throw new AuthApiError("emailAddressNotVerified")
+    const { email } = flow
+    if (!flow.identityVerified || !email) {
+      throw new AuthApiError("emailNotVerified")
     }
-    await checkRateLimit(internals, "passwords", `password:${emailAddress}`)
+    await checkRateLimit(internals, "passwords", `password:${email}`)
     const checked = await verifyNewUserPassword(internals, input.password)
     if (
       await selectOne(internals, "users", {
-        emailAddress: { eq: emailAddress }
+        email: { eq: email }
       })
     ) {
       throw new AuthApiError("emailTaken")
@@ -251,7 +247,7 @@ export const setSignupPassword = defineEndpoint({
     })
     if (!claimed) throw new AuthApiError("conflict")
     const identity = {
-      identifier: { kind: "emailAddress" as const, value: emailAddress },
+      identifier: { kind: "email" as const, value: email },
       additionalFields
     }
     const guest = active?.user.type === "guest" ? active.user : undefined
@@ -317,7 +313,7 @@ export const setSignupPassword = defineEndpoint({
     })
     internals.log.info("signupCompleted", {
       signupSessionId: flow.id,
-      emailAddress,
+      email,
       userId: issued.user.id,
       authSessionId: issued.session.id
     })

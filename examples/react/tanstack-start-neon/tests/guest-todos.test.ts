@@ -59,7 +59,7 @@ describe("a guest's todos", () => {
     const guest = await addTodo(browser, "made as a guest")
 
     await browser.authClient.sendSignInCode({
-      emailAddress: "ada@example.test"
+      email: "ada@example.test"
     })
     await browser.authClient.signInWithCode({ code: browser.code() })
 

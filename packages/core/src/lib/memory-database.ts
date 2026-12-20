@@ -26,7 +26,7 @@ type StoredRow = Record<string, unknown> & { id: string }
 
 // The unique constraints the contract requires.
 const UNIQUE_COLUMNS: { [T in AuthTable]?: string[][] } = {
-  users: [["emailAddress"], ["phoneNumber"]],
+  users: [["email"], ["phoneNumber"]],
   passkeys: [["webauthnCredentialId"]],
   rateLimits: [["key"]],
   identities: [["provider", "providerUserId"]]

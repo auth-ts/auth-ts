@@ -69,15 +69,15 @@ async function connect(password: boolean, multiUser = false) {
     createAuthClient({ baseURL: origin, password, sessionStorage })
   const store = createSessionStore(device.storage, origin, "/api/auth")
   const lastCode = () => required(server.sentCodes.at(-1), "code").code
-  const signInWithCode = async (client: AuthClient, emailAddress = EMAIL) => {
-    await client.sendSignInCode({ emailAddress })
+  const signInWithCode = async (client: AuthClient, email = EMAIL) => {
+    await client.sendSignInCode({ email })
     const result = await client.signInWithCode({ code: lastCode() })
     if (!("user" in result)) throw new Error("No sign-in")
     return result
   }
   const userId = () =>
     required(
-      server.db.users().find((user) => user.emailAddress === EMAIL),
+      server.db.users().find((user) => user.email === EMAIL),
       "user"
     ).id
   const sessions = () =>
@@ -129,31 +129,31 @@ const flows: Array<{
     password: true,
     prepare: async (device, client) => {
       const setup = device.start(memoryStorage().storage)
-      await setup.sendSignInCode({ emailAddress: EMAIL })
+      await setup.sendSignInCode({ email: EMAIL })
       await setup.signInWithCode({ code: device.lastCode() })
       await setup.setSignupPassword({ password: PASSWORD })
-      await client.startPasswordReset({ emailAddress: EMAIL })
+      await client.startPasswordReset({ email: EMAIL })
       await client.verifyPasswordReset({ code: device.lastCode() })
     },
     complete: (_, client) =>
       client.setPasswordResetNewPassword({ newPassword: NEW_PASSWORD }),
     signInAgain: (_, client) =>
-      client.signInWithPassword({ emailAddress: EMAIL, password: NEW_PASSWORD })
+      client.signInWithPassword({ email: EMAIL, password: NEW_PASSWORD })
   },
   {
     name: "a password reset of the signed-in user",
     password: true,
     prepare: async (device, client) => {
-      await client.sendSignInCode({ emailAddress: EMAIL })
+      await client.sendSignInCode({ email: EMAIL })
       await client.signInWithCode({ code: device.lastCode() })
       await client.setSignupPassword({ password: PASSWORD })
-      await client.startPasswordReset({ emailAddress: EMAIL })
+      await client.startPasswordReset({ email: EMAIL })
       await client.verifyPasswordReset({ code: device.lastCode() })
     },
     complete: (_, client) =>
       client.setPasswordResetNewPassword({ newPassword: NEW_PASSWORD }),
     signInAgain: (_, client) =>
-      client.signInWithPassword({ emailAddress: EMAIL, password: NEW_PASSWORD })
+      client.signInWithPassword({ email: EMAIL, password: NEW_PASSWORD })
   }
 ]
 
@@ -201,7 +201,7 @@ describe.each(flows)("native storage failing during $name", (flow) => {
     const result = await flow.complete(device, client)
 
     const session = sessionIdOf(await device.credential())
-    expect(result).toMatchObject({ user: { emailAddress: EMAIL } })
+    expect(result).toMatchObject({ user: { email: EMAIL } })
     expect(
       decodeToken(required(await client.getToken(), "token"))?.claims.sid
     ).toBe(session)

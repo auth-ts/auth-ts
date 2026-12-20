@@ -31,7 +31,7 @@ export interface ProviderIdentity {
    * A **verified** email address, or `undefined` if the provider has none.
    * Accepting an unverified one would allow account takeover.
    */
-  emailAddress?: string
+  email?: string
   name?: string
   image?: string
   /**

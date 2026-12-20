@@ -34,11 +34,11 @@ it("starts without email or passwords outside development", async () => {
   const { getEmailEnabled } = await import("../src/lib/email-enabled")
 
   const code = await auth.handler(
-    post("/sign-in/send-code", { emailAddress: "ada@example.com" })
+    post("/sign-in/send-code", { email: "ada@example.com" })
   )
   const password = await auth.handler(
     post("/sign-in/password", {
-      emailAddress: "ada@example.com",
+      email: "ada@example.com",
       password: "a long enough password"
     })
   )

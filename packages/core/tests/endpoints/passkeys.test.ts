@@ -166,9 +166,9 @@ function barrier(count: number) {
   }
 }
 
-async function userWithPasskey(emailAddress = "ada@example.com") {
+async function userWithPasskey(email = "ada@example.com") {
   const server = await createTestServer()
-  const signedIn = await signInWithCode(server, emailAddress)
+  const signedIn = await signInWithCode(server, email)
   const authenticator = await createAuthenticator()
   const passkey = await registerPasskey(server, signedIn.token, authenticator)
 
@@ -253,13 +253,14 @@ describe("registering a passkey", () => {
       name: "Work laptop"
     })
     expect(stored?.createdAt).toBeInstanceOf(Date)
-    expect(stored).not.toHaveProperty("updatedAt")
+    expect(stored?.updatedAt).toEqual(stored?.createdAt)
     expect(await named.json()).toEqual({
       id: stored?.id,
       webauthnCredentialId: authenticator.webauthnCredentialId,
       webauthnAuthenticatorId: authenticator.webauthnAuthenticatorId,
       name: "Work laptop",
-      createdAt: stored?.createdAt.toISOString()
+      createdAt: stored?.createdAt.toISOString(),
+      updatedAt: stored?.updatedAt.toISOString()
     })
     expect(
       readSetCookies(named).has("__Host-auth-ts.passkey-registration")
@@ -280,7 +281,7 @@ describe("registering a passkey", () => {
     expect(server.sentPasskeyChanges).toHaveLength(1)
     expect(server.sentPasskeyChanges[0]).toMatchObject({
       change: "registered",
-      emailAddress: "ada@example.com",
+      email: "ada@example.com",
       passkeyName: "Work laptop"
     })
   })
@@ -299,7 +300,8 @@ describe("registering a passkey", () => {
         webauthnCredentialId: authenticator.webauthnCredentialId,
         webauthnAuthenticatorId: authenticator.webauthnAuthenticatorId,
         name: "Laptop",
-        createdAt: passkey.createdAt
+        createdAt: passkey.createdAt,
+        updatedAt: passkey.updatedAt
       }
     ])
     expect(
@@ -639,7 +641,8 @@ describe("registering a passkey", () => {
           webauthnAuthenticatorId: "AAAAAAAAAAAAAAAAAAAAAA",
           cosePublicKey: "key",
           name: `Key ${index}`,
-          createdAt: new Date()
+          createdAt: new Date(),
+          updatedAt: new Date()
         }
       })
     }
@@ -681,7 +684,8 @@ describe("registering a passkey", () => {
           webauthnAuthenticatorId: "AAAAAAAAAAAAAAAAAAAAAA",
           cosePublicKey: "key",
           name: `Key ${index}`,
-          createdAt: new Date(Date.now() - HOUR)
+          createdAt: new Date(Date.now() - HOUR),
+          updatedAt: new Date(Date.now() - HOUR)
         }
       })
     }
@@ -1792,7 +1796,7 @@ describe("deleting a passkey", () => {
     })
     expect(server.sentPasskeyChanges.at(-1)).toMatchObject({
       change: "deleted",
-      emailAddress: "ada@example.com",
+      email: "ada@example.com",
       passkeyName: "Laptop"
     })
 

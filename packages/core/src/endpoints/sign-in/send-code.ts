@@ -27,7 +27,7 @@ export const sendSignInCodeDocs: EndpointDocs<SendSignInCodeInput> = {
   body: {
     type: "object",
     properties: {
-      emailAddress: {
+      email: {
         type: "string",
         format: "email",
         description:
@@ -60,7 +60,7 @@ export const sendSignInCode = defineEndpoint({
   path: "/sign-in/send-code",
   parse: async ({ request }): Promise<SendSignInCodeInput> => {
     const body = await readBody<IdentifierBody>(request, [
-      "emailAddress",
+      "email",
       "phoneNumber"
     ])
 
@@ -81,7 +81,7 @@ export const sendSignInCode = defineEndpoint({
       user
         ? {
             verifyingAction:
-              identifier.kind === "emailAddress"
+              identifier.kind === "email"
                 ? "email_code_signin"
                 : "phone_code_signin",
             userId: user.id,

@@ -28,7 +28,7 @@ vi.mock("../src/lib/client", async () => {
   const { NeonPostgrestClient } = await import("@neondatabase/postgrest-js")
   const fetch = async (input: RequestInfo | URL) =>
     new URL(String(input)).pathname.endsWith("/users")
-      ? Response.json({ id: "user-1", emailAddress: "ada@example.test" })
+      ? Response.json({ id: "user-1", email: "ada@example.test" })
       : Response.json([])
 
   return {

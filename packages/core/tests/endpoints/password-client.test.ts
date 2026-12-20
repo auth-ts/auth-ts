@@ -71,27 +71,27 @@ describe.each([
     const { server, client, lastCode } = await connect(native)
     const first = client()
 
-    await first.sendSignInCode({ emailAddress: EMAIL })
+    await first.sendSignInCode({ email: EMAIL })
     const verified = await first.signInWithCode({ code: lastCode() })
     expect(verified).toEqual({ passwordRequired: true })
     expect(await first.getToken()).toBeNull()
 
     const created = await first.setSignupPassword({ password: PASSWORD })
-    expect(created.user.emailAddress).toBe(EMAIL)
+    expect(created.user.email).toBe(EMAIL)
     expect(await first.getToken()).toBe(created.token)
 
     const second = client()
     await expect(
-      second.signInWithPassword({ emailAddress: EMAIL, password: NEW_PASSWORD })
+      second.signInWithPassword({ email: EMAIL, password: NEW_PASSWORD })
     ).rejects.toMatchObject({ code: "incorrectPassword", status: 401 })
     await expect(
       second.signInWithPassword({
-        emailAddress: "nobody@example.com",
+        email: "nobody@example.com",
         password: PASSWORD
       })
     ).rejects.toMatchObject({ code: "userNotFound", status: 404 })
     const signedIn = await second.signInWithPassword({
-      emailAddress: EMAIL,
+      email: EMAIL,
       password: PASSWORD
     })
     expect(signedIn.user.id).toBe(created.user.id)
@@ -102,21 +102,21 @@ describe.each([
   it("resets a forgotten password and signs in", async () => {
     const { client, lastCode } = await connect(native)
     const first = client()
-    await first.sendSignInCode({ emailAddress: EMAIL })
+    await first.sendSignInCode({ email: EMAIL })
     await first.signInWithCode({ code: lastCode() })
     await first.setSignupPassword({ password: PASSWORD })
 
     const second = client()
     await expect(
-      second.startPasswordReset({ emailAddress: "nobody@example.com" })
+      second.startPasswordReset({ email: "nobody@example.com" })
     ).rejects.toMatchObject({ code: "userNotFound", status: 404 })
-    await second.startPasswordReset({ emailAddress: EMAIL })
+    await second.startPasswordReset({ email: EMAIL })
     await second.cancelPasswordReset()
     await expect(
       second.verifyPasswordReset({ code: lastCode() })
     ).rejects.toMatchObject({ code: "invalidCode" })
 
-    await second.startPasswordReset({ emailAddress: EMAIL })
+    await second.startPasswordReset({ email: EMAIL })
     await second.verifyPasswordReset({ code: lastCode() })
     await expect(
       second.setPasswordResetNewPassword({ newPassword: "short" })
@@ -127,14 +127,14 @@ describe.each([
 
     expect(await second.getToken()).toBe(reset.token)
     await expect(
-      client().signInWithPassword({ emailAddress: EMAIL, password: PASSWORD })
+      client().signInWithPassword({ email: EMAIL, password: PASSWORD })
     ).rejects.toMatchObject({ code: "incorrectPassword" })
   })
 
   it("updates the password after verifying with the current one", async () => {
     const { client, lastCode } = await connect(native)
     const first = client()
-    await first.sendSignInCode({ emailAddress: EMAIL })
+    await first.sendSignInCode({ email: EMAIL })
     await first.signInWithCode({ code: lastCode() })
     await first.setSignupPassword({ password: PASSWORD })
 
@@ -155,21 +155,21 @@ describe.each([
     await first.setPasswordUpdateNewPassword({ newPassword: NEW_PASSWORD })
 
     const signedIn = await client().signInWithPassword({
-      emailAddress: EMAIL,
+      email: EMAIL,
       password: NEW_PASSWORD
     })
-    expect(signedIn.user.emailAddress).toBe(EMAIL)
+    expect(signedIn.user.email).toBe(EMAIL)
   })
 
   it("still signs a known address in by code", async () => {
     const { client, lastCode } = await connect(native)
     const first = client()
-    await first.sendSignInCode({ emailAddress: EMAIL })
+    await first.sendSignInCode({ email: EMAIL })
     await first.signInWithCode({ code: lastCode() })
     const created = await first.setSignupPassword({ password: PASSWORD })
 
     const second = client()
-    await second.sendSignInCode({ emailAddress: EMAIL })
+    await second.sendSignInCode({ email: EMAIL })
     const signedIn = await second.signInWithCode({ code: lastCode() })
 
     expect(signedIn).toMatchObject({ user: { id: created.user.id } })
@@ -179,7 +179,7 @@ describe.each([
     const { server, client, lastCode } = await connect(native, false)
     const first = client()
 
-    await first.sendSignInCode({ emailAddress: EMAIL })
+    await first.sendSignInCode({ email: EMAIL })
     await expect(first.signInWithCode({ code: lastCode() })).rejects.toThrow(
       /pass `password: true` to createAuthClient/
     )

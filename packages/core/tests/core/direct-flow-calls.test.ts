@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest"
 import { createTestServer } from "../helpers/create-test-server"
 import { required } from "../helpers/required"
 
-const emailAddress = "ada@example.com"
+const email = "ada@example.com"
 
 describe("a flow called in-process", () => {
   it("returns no flow token without bearer transport, so the next step is refused", async () => {
     const { auth, sentCodes } = await createTestServer()
 
-    const started = await auth.sendSignInCode({ emailAddress })
+    const started = await auth.sendSignInCode({ email })
     expect(started).toEqual({})
 
     await expect(
@@ -24,7 +24,7 @@ describe("a flow called in-process", () => {
     const headers = new Headers({ "X-Auth-Transport": "bearer" })
 
     const { signInSessionToken } = await auth.sendSignInCode({
-      emailAddress,
+      email,
       headers
     })
     expect(signInSessionToken).toEqual(expect.any(String))
@@ -36,7 +36,7 @@ describe("a flow called in-process", () => {
     })
 
     expect(signedIn).toMatchObject({
-      user: { emailAddress },
+      user: { email },
       token: expect.any(String),
       sessionToken: expect.any(String)
     })
@@ -48,7 +48,7 @@ describe("a flow called in-process", () => {
     const { auth, sentCodes } = await createTestServer()
 
     const { signInSessionToken } = await auth.sendSignInCode({
-      emailAddress,
+      email,
       headers: new Headers({ "X-Auth-Transport": "bearer" })
     })
     const signedIn = await auth.signInWithCode({
@@ -56,7 +56,7 @@ describe("a flow called in-process", () => {
       signInSessionToken
     })
 
-    expect(signedIn).toMatchObject({ user: { emailAddress } })
+    expect(signedIn).toMatchObject({ user: { email } })
     expect(signedIn).not.toHaveProperty("sessionToken")
   })
 })

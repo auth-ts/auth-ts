@@ -13,9 +13,9 @@ const OLD = "ada@example.com"
 describe.each([
   {
     route: "update-email",
-    set: "set-new-email-address",
-    kind: "emailAddress",
-    field: "newEmailAddress",
+    set: "set-new-email",
+    kind: "email",
+    field: "newEmail",
     value: "ada@lovelace.example",
     taken: "emailTaken"
   },
@@ -51,7 +51,7 @@ describe.each([
     await startVerifiedAction(server, token, `/user/${spec.route}/start`)
     await call(spec.set, { [spec.field]: spec.value })
     const code = required(
-      spec.kind === "emailAddress" ? server.sentCodes.at(-1) : texts.at(-1),
+      spec.kind === "email" ? server.sentCodes.at(-1) : texts.at(-1),
       "code"
     ).code
 

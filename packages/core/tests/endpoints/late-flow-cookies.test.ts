@@ -30,9 +30,9 @@ async function connect() {
     })
   const emailCode = () => required(browser.server.sentCodes.at(-1), "code").code
   const textCode = () => required(texts.at(-1), "text")
-  const signedIn = async (emailAddress: string) => {
+  const signedIn = async (email: string) => {
     const signer = tab()
-    await signer.sendSignInCode({ emailAddress })
+    await signer.sendSignInCode({ email })
     if (
       "passwordRequired" in (await signer.signInWithCode({ code: emailCode() }))
     )
@@ -72,7 +72,7 @@ const kinds = {
     probe: ({ client }: Context) => client.cancelPasswordUpdate()
   },
   "email update": {
-    cookie: "email-address-update",
+    cookie: "email-update",
     start: verified(({ client }) => client.startEmailUpdate()),
     probe: ({ client }: Context) => client.cancelEmailUpdate()
   },
@@ -113,20 +113,18 @@ const kinds = {
   },
   "sign-in": {
     cookie: "sign-in",
-    start: ({ client }: Context) =>
-      client.sendSignInCode({ emailAddress: EMAIL }),
+    start: ({ client }: Context) => client.sendSignInCode({ email: EMAIL }),
     probe: ({ client }: Context) => client.cancelSignIn()
   },
   signup: {
     cookie: "sign-in",
     start: ({ client }: Context) =>
-      client.sendSignInCode({ emailAddress: "new@example.com" }),
+      client.sendSignInCode({ email: "new@example.com" }),
     probe: ({ client }: Context) => client.cancelSignIn()
   },
   "password reset": {
     cookie: "password-reset",
-    start: ({ client }: Context) =>
-      client.startPasswordReset({ emailAddress: EMAIL }),
+    start: ({ client }: Context) => client.startPasswordReset({ email: EMAIL }),
     probe: ({ client }: Context) => client.cancelPasswordReset()
   }
 }
@@ -160,8 +158,7 @@ const cases: Array<[string, Kind, string, Step, Step?]> = [
     "email update",
     "/user/update-email/verify",
     ({ client, emailCode }) => client.verifyEmailUpdate({ code: emailCode() }),
-    ({ client }) =>
-      client.setNewEmailAddress({ newEmailAddress: "new@example.com" })
+    ({ client }) => client.setNewEmail({ newEmail: "new@example.com" })
   ],
   [
     "cancelPhoneUpdate",
