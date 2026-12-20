@@ -4,7 +4,6 @@
   "type": "module",
   "scripts": {
     "format": "oxfmt",
-    "format:check": "oxfmt --check",
     "lint": "oxlint --type-aware --no-error-on-unmatched-pattern",
     "changeset": "changeset",
     "release": "pnpm -r --if-present build && changeset publish"
