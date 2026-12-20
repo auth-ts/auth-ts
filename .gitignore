@@ -7,5 +7,4 @@ coverage
 .env.*
 !.env.example
 
-.claude/worktrees
-.claude/settings.local.json
+.claude
