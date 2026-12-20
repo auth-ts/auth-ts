@@ -153,8 +153,11 @@ export async function switchUser(
     body: input,
     authenticated: true
   })
-  if (internals.tokenStore.generation() !== generation)
+  if (internals.tokenStore.generation() !== generation) {
+    // Its cookie landed anyway; ask /token
+    internals.tokenStore.clear()
     throw new Error("The account switch was superseded.")
+  }
   delete internals.passkeyVerificationChallenge
   internals.tokenStore.set(result.token)
 

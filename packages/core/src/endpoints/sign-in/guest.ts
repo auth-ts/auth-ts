@@ -53,7 +53,7 @@ export const signInAsGuest = defineEndpoint({
     // Guests behind real accounts never convert.
     const presented = await presentedSessions(
       internals,
-      readRefreshCookies(internals, headers)
+      await readRefreshCookies(internals, headers)
     )
     if (
       presented.some(({ session }) => session) ||

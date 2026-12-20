@@ -29,7 +29,8 @@ export async function existingEnvNames(path: string, names: string[]) {
 export async function writeEnvFile(
   path: string,
   values: Record<string, string>,
-  replace: string[] = []
+  replace: string[] = [],
+  beforeWrite?: (written: string[]) => Promise<void>
 ) {
   let contents = await readExistingFile(path)
   const written: string[] = []
@@ -57,6 +58,7 @@ export async function writeEnvFile(
 
   if (written.length === 0) return written
 
+  await beforeWrite?.(written)
   await writeFile(path, contents, { mode: 0o600 })
   return written
 }

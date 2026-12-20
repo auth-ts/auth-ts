@@ -18,7 +18,8 @@ Existing assignments are recognized with indentation, `export`, or spaces
 around `=`. An empty value, such as `AUTH_SECRET=""`, counts as unset and is
 filled in place. Keeping a key also keeps its existing `jwks.json`. Approved
 replacement updates every assignment of that variable, including duplicates.
-The key set is written after the env file holds its key.
+The key set is written first, then the env file. If the key set can't be
+written, nothing is saved; if the env file then fails, run `keygen` again.
 
 `--out` moves the key set, `--env` moves the variables, and `--alg RS256` or
 `--alg EdDSA` switches from the default ES256. `--yes` skips the save question;

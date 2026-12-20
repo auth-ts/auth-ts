@@ -1,4 +1,4 @@
-import { access, constants, mkdir, stat, writeFile } from "node:fs/promises"
+import { mkdir, stat, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { createInterface } from "node:readline/promises"
 import { parseArgs } from "node:util"
@@ -171,20 +171,18 @@ async function runKeygen(args: string[]) {
         approved.push(name)
       else kept.push(name)
     }
-    if (!kept.includes("JWT_PRIVATE_KEY")) {
-      await mkdir(options.directory, { recursive: true })
-      await access(options.directory, constants.W_OK)
-    }
     written = await writeEnvFile(
       options.envPath,
       Object.fromEntries(
         Object.entries(values).filter(([name]) => !kept.includes(name))
       ),
-      approved
+      approved,
+      async (names) => {
+        if (!names.includes("JWT_PRIVATE_KEY")) return
+        await mkdir(options.directory, { recursive: true })
+        await writeFile(jwksPath, `${JSON.stringify(jwks, null, 2)}\n`)
+      }
     )
-    if (written.includes("JWT_PRIVATE_KEY")) {
-      await writeFile(jwksPath, `${JSON.stringify(jwks, null, 2)}\n`)
-    }
     if (options.yes && !process.stdin.isTTY && written.length === 0) {
       throw new Error(
         `${Object.keys(values).join(" and ")} are already set in ${options.envPath}. To replace them, run keygen in a terminal.`

@@ -12,6 +12,7 @@ import {
   splitSessionToken
 } from "../shared/session-transport"
 import { newestSessions, presentedSessions } from "./presented-sessions"
+import { findSession, parseSessionToken } from "./session-token"
 
 /** A refresh cookie; its name only selects. */
 export interface RefreshCookie {
@@ -59,7 +60,7 @@ export function readActiveCookie(internals: AuthInternals, headers: Headers) {
 }
 
 /** Up to `limit` agreeing cookies, the active one first. */
-export function readRefreshCookies(
+export async function readRefreshCookies(
   internals: AuthInternals,
   headers: Headers,
   limit = MAX_REFRESH_COOKIES
@@ -84,12 +85,22 @@ export function readRefreshCookies(
     }
   }
 
-  const active = readActiveCookie(internals, headers)?.sessionId
+  const active = readActiveCookie(internals, headers)
+  const presented = [...cookies.values()]
+  if (
+    active &&
+    !presented.some(({ sessionId }) => sessionId === active.sessionId)
+  ) {
+    const credential = await parseSessionToken(active.token)
+    const session = credential && (await findSession(internals, credential))
+    if (session) presented.push({ ...active, userId: session.userId })
+  }
   // Each costs a store read
-  return [...cookies.values()]
+  return presented
     .sort(
       (first, second) =>
-        Number(second.sessionId === active) - Number(first.sessionId === active)
+        Number(second.sessionId === active?.sessionId) -
+        Number(first.sessionId === active?.sessionId)
     )
     .slice(0, limit)
 }
@@ -140,8 +151,7 @@ export async function clearedRefreshCookies(
   internals: AuthInternals,
   { headers, userIds }: { headers: Headers; userIds?: readonly string[] }
 ) {
-  // Clearing costs no store read
-  const presented = readRefreshCookies(
+  const presented = await readRefreshCookies(
     internals,
     headers,
     Number.POSITIVE_INFINITY

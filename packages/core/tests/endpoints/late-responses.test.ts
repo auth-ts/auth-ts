@@ -318,4 +318,55 @@ describe("a response that reaches the browser late", () => {
       expect(ada.user.id).not.toBe(carol.user.id)
     }
   )
+
+  it.each(MULTI_USER)(
+    "agrees with the cookies when a switch arrives after a sign-in in the same tab %s",
+    async (_, options, auth) => {
+      const browser = await openBrowser(options, auth)
+      const ada = await browser.signIn("ada@example.com")
+      await browser.signIn("grace@example.com")
+      const page = browser.tab()
+      await page.getToken()
+      const late = browser.hold("/users/switch")
+      const switching = page.switchUser({ userId: ada.user.id })
+      await late.answered()
+
+      later()
+      await browser.signIn("carol@example.com", page)
+      late.release()
+      await expect(switching).rejects.toThrow()
+
+      const reloaded = (await browser.load())?.sub
+      expect(reloaded).toBe(browser.activeUser())
+      expect(page.decodeToken((await page.getToken()) ?? "")?.claims.sub).toBe(
+        reloaded
+      )
+    }
+  )
+
+  it.each(MULTI_USER)(
+    "agrees with the cookies when two switches arrive out of order %s",
+    async (_, options, auth) => {
+      const browser = await openBrowser(options, auth)
+      const ada = await browser.signIn("ada@example.com")
+      const grace = await browser.signIn("grace@example.com")
+      await browser.signIn("carol@example.com")
+      const page = browser.tab()
+      await page.getToken()
+      const late = browser.hold("/users/switch")
+      const first = page.switchUser({ userId: ada.user.id })
+      await late.answered()
+
+      later()
+      await page.switchUser({ userId: grace.user.id })
+      late.release()
+      await expect(first).rejects.toThrow()
+
+      const reloaded = (await browser.load())?.sub
+      expect(reloaded).toBe(browser.activeUser())
+      expect(page.decodeToken((await page.getToken()) ?? "")?.claims.sub).toBe(
+        reloaded
+      )
+    }
+  )
 })

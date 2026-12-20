@@ -54,7 +54,7 @@ export async function resolveSessionRowForUser(
   const [held] = newestSessions(
     await presentedSessions(
       internals,
-      readRefreshCookies(internals, headers).filter(
+      (await readRefreshCookies(internals, headers)).filter(
         (cookie) => cookie.userId === userId
       )
     )
@@ -71,7 +71,7 @@ export async function resolveSession(
   headers: Headers
 ): Promise<CookieSessions> {
   const active = readActiveCookie(internals, headers)
-  const cookies = readRefreshCookies(internals, headers)
+  const cookies = await readRefreshCookies(internals, headers)
   const gone: RefreshCookie[] = []
 
   const answer = async (cookie: RefreshCookie, session: AuthSession) => {

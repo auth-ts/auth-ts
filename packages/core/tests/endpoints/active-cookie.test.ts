@@ -188,4 +188,61 @@ describe("the active cookie", () => {
       expect(browser.activeToken()).toBe(active)
     }
   )
+
+  it.each(MULTI_USER)(
+    "lists its account when the session's own cookie went missing %s",
+    async (_, options, auth) => {
+      const browser = await openBrowser(options, auth)
+      const ada = await browser.signIn("ada@example.com")
+      later()
+      const page = browser.tab()
+      const grace = await browser.signIn("grace@example.com", page)
+      const sid = page.decodeToken(grace.token)?.claims.sid
+      browser.receive(
+        `__Host-auth-ts.refresh.${grace.user.id}.${sid}=; Path=/; Max-Age=0`
+      )
+
+      const users = await page.listUsers()
+
+      expect(users.map(({ id }) => id).sort()).toEqual(
+        [ada.user.id, grace.user.id].sort()
+      )
+    }
+  )
+
+  it.each(DEPLOYMENTS)(
+    "refuses a guest sign-in when only it remains %s",
+    async (_, options, auth) => {
+      const browser = await openBrowser({ ...options, guest: true }, auth)
+      const ada = await browser.signIn("ada@example.com")
+      const sid = browser.tab().decodeToken(ada.token)?.claims.sid
+      browser.receive(
+        `__Host-auth-ts.refresh.${ada.user.id}.${sid}=; Path=/; Max-Age=0`
+      )
+      expect(browser.refreshCookies()).toEqual([])
+
+      await expect(browser.tab().signInAsGuest()).rejects.toMatchObject({
+        code: "guestRequiresSignOut"
+      })
+    }
+  )
+
+  it.each(MULTI_USER)(
+    "stays on the active user when another signs out and the active session's own cookie went missing %s",
+    async (_, options, auth) => {
+      const browser = await openBrowser(options, auth)
+      const ada = await browser.signIn("ada@example.com")
+      later()
+      const page = browser.tab()
+      const grace = await browser.signIn("grace@example.com", page)
+      const sid = page.decodeToken(grace.token)?.claims.sid
+      browser.receive(
+        `__Host-auth-ts.refresh.${grace.user.id}.${sid}=; Path=/; Max-Age=0`
+      )
+
+      await page.signOut({ userId: ada.user.id })
+
+      expect((await browser.load())?.sub).toBe(grace.user.id)
+    }
+  )
 })

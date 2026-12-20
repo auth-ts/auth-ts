@@ -122,7 +122,7 @@ export function createAuth<
       )
       // Throws instead of a silent SSR `null`.
       if (name === "getToken" && !isBearerTransport(caller?.headers)) {
-        assertCookieReachable(resolved, caller?.headers, scoped)
+        await assertCookieReachable(resolved, caller?.headers, scoped)
       }
 
       const result = await endpoint.run(scoped, input as never)
@@ -235,7 +235,7 @@ function routeErrorEndpoint(request: Request): AnyEndpoint {
   } as AnyEndpoint
 }
 
-function assertCookieReachable(
+async function assertCookieReachable(
   resolved: AuthConfig,
   headers: Headers | undefined,
   internals: AuthInternals
@@ -244,7 +244,7 @@ function assertCookieReachable(
   if (
     headers &&
     (readActiveCookie(internals, headers) ||
-      readRefreshCookies(internals, headers).length > 0)
+      (await readRefreshCookies(internals, headers)).length > 0)
   )
     return
   throw new AuthConfigError(

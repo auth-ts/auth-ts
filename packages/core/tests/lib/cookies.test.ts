@@ -272,40 +272,42 @@ describe("readRefreshCookies", () => {
   const both =
     "auth-ts.refresh.ada.s1=s1.planted; __Host-auth-ts.refresh.ada.s1=s1.real; auth-ts.refresh.grace.s2=s2.planted"
 
-  it("ignores plain names where the server writes __Host- ones", () => {
-    expect(read("/", true, both)).toEqual([
+  it("ignores plain names where the server writes __Host- ones", async () => {
+    expect(await read("/", true, both)).toEqual([
       { userId: "ada", sessionId: "s1", token: "s1.real" }
     ])
   })
 
-  it("reads plain names on plain-HTTP localhost, where the server writes them", () => {
-    expect(read("/", false, both)).toEqual([
+  it("reads plain names on plain-HTTP localhost, where the server writes them", async () => {
+    expect(await read("/", false, both)).toEqual([
       { userId: "ada", sessionId: "s1", token: "s1.real" },
       { userId: "grace", sessionId: "s2", token: "s2.planted" }
     ])
   })
 
-  it("reads plain names under a narrowed path, which cannot carry __Host-", () => {
-    expect(read("/api/auth", true, both)).toContainEqual({
+  it("reads plain names under a narrowed path, which cannot carry __Host-", async () => {
+    expect(await read("/api/auth", true, both)).toContainEqual({
       userId: "grace",
       sessionId: "s2",
       token: "s2.planted"
     })
   })
 
-  it("puts the active session's cookie first", () => {
+  it("puts the active session's cookie first", async () => {
     expect(
-      read(
-        "/",
-        true,
-        "__Host-auth-ts.refresh.ada.s1=s1.one; __Host-auth-ts.refresh.grace.s2=s2.two; __Host-auth-ts.refresh=s2.two"
+      (
+        await read(
+          "/",
+          true,
+          "__Host-auth-ts.refresh.ada.s1=s1.one; __Host-auth-ts.refresh.grace.s2=s2.two; __Host-auth-ts.refresh=s2.two"
+        )
       ).map(({ userId }) => userId)
     ).toEqual(["grace", "ada"])
   })
 
-  it("keeps every session a user holds a cookie for", () => {
+  it("keeps every session a user holds a cookie for", async () => {
     expect(
-      read(
+      await read(
         "/",
         true,
         "__Host-auth-ts.refresh.ada.s1=s1.one; __Host-auth-ts.refresh.ada.s2=s2.two"
@@ -325,8 +327,10 @@ describe("readRefreshCookies", () => {
     ["names no user", ".s1=s1.secret"],
     ["has a third segment", "ada.s1.extra=s1.secret"],
     ["is empty", "ada.s1="]
-  ])("ignores a cookie that %s", (_, cookie) => {
-    expect(read("/", true, `__Host-auth-ts.refresh.${cookie}`)).toEqual([])
+  ])("ignores a cookie that %s", async (_, cookie) => {
+    expect(await read("/", true, `__Host-auth-ts.refresh.${cookie}`)).toEqual(
+      []
+    )
   })
 })
 
@@ -340,7 +344,7 @@ describe("ids inside a cookie name", () => {
     ["percent signs", "100%", "%2E%25"],
     ["cookie separators", "a;b=c d", "x=y; (z),'!*"],
     ["both at once", "a.b;c%2E", "d.e=f%"]
-  ])("round-trip with %s", (_, userId, sessionId) => {
+  ])("round-trip with %s", async (_, userId, sessionId) => {
     const token = `${encodeURIComponent(sessionId)}.secret`
     const name = refreshCookieName(config, { userId, sessionId })
     expect(name).toMatch(/^auth-ts\.refresh\.[^.;=, ()]+\.[^.;=, ()]+$/)
@@ -351,7 +355,7 @@ describe("ids inside a cookie name", () => {
       )[0] as string
     })
 
-    expect(readRefreshCookies({ config } as never, headers)).toEqual([
+    expect(await readRefreshCookies({ config } as never, headers)).toEqual([
       { userId, sessionId, token }
     ])
   })

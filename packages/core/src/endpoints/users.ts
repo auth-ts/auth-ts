@@ -76,7 +76,7 @@ export const listUsers = defineEndpoint({
     const bearer = isBearerTransport(headers)
     const credentials = bearer
       ? headerSessions(headers)
-      : readRefreshCookies(internals, headers)
+      : await readRefreshCookies(internals, headers)
     await authenticateUser(internals, input)
 
     // Read by session owner, not cookie name.

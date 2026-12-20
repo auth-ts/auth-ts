@@ -485,7 +485,7 @@ describe("auth-ts keygen", () => {
     expect(await readdir(join(directory, "public")).catch(() => [])).toEqual([])
   })
 
-  it("prints and saves nothing when the env file cannot be written", async () => {
+  it("prints nothing when the env file cannot be written, and a rerun saves a matching pair", async () => {
     const failure = spawnSync(
       "tsx",
       [
@@ -503,7 +503,18 @@ describe("auth-ts keygen", () => {
     expect(failure.status).not.toBe(0)
     expect(failure.stderr).toContain("ENOENT")
     expect(failure.stdout).toBe("")
-    expect(await readdir(join(directory, "public")).catch(() => [])).toEqual([])
+
+    const stdout = run(["keygen", "--yes"])
+    const privateKeyPem = (
+      stdout.match(/^JWT_PRIVATE_KEY="(.+)"$/m)?.[1] ?? ""
+    ).replace(/\\n/g, "\n")
+    const token = await serverFor(privateKeyPem).signToken({ userId: "user-1" })
+    const published = JSON.parse(
+      await readFile(join(directory, "public/jwks.json"), "utf8")
+    ) as Jwks
+    await expect(
+      jwtVerify(token, createLocalJWKSet(published))
+    ).resolves.toBeDefined()
   })
 
   it("prints only the message when it fails", async () => {
@@ -552,6 +563,37 @@ describe("auth-ts keygen", () => {
       parseEnv(await readFile(join(directory, "keys.fixture"), "utf8"))
     ).toHaveProperty("JWT_PRIVATE_KEY")
     expect(await readdir(join(directory, "public"))).toEqual(["jwks.json"])
+  })
+
+  it.skipIf(process.platform === "win32")(
+    "saves nothing when jwks.json is read-only, so a rerun works",
+    async () => {
+      const jwksPath = join(directory, "public/jwks.json")
+      await mkdir(join(directory, "public"))
+      await writeFile(jwksPath, '{"keys":[]}\n', { mode: 0o444 })
+
+      expect(() => run(["keygen", "--yes"])).toThrow(/EACCES/)
+      expect(await readdir(directory)).toEqual(["public"])
+
+      await chmod(jwksPath, 0o644)
+      run(["keygen", "--yes"])
+      expect(
+        parseEnv(await readFile(join(directory, "keys.fixture"), "utf8"))
+      ).toHaveProperty("JWT_PRIVATE_KEY")
+    }
+  )
+
+  it("saves nothing when jwks.json is a folder, so a rerun works", async () => {
+    await mkdir(join(directory, "public/jwks.json"), { recursive: true })
+
+    expect(() => run(["keygen", "--yes"])).toThrow(/EISDIR/)
+    expect(await readdir(directory)).toEqual(["public"])
+
+    await rm(join(directory, "public/jwks.json"), { recursive: true })
+    run(["keygen", "--yes"])
+    expect(
+      parseEnv(await readFile(join(directory, "keys.fixture"), "utf8"))
+    ).toHaveProperty("JWT_PRIVATE_KEY")
   })
 
   it("prints all three and writes nothing without an answer", async () => {

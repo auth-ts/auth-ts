@@ -65,7 +65,7 @@ export async function issueSession(
   const { config } = internals
   const bearer = isBearerTransport(headers)
   const { secret, secretHash } = await generateSessionSecret()
-  const cookies = readRefreshCookies(
+  const cookies = await readRefreshCookies(
     internals,
     headers,
     Number.POSITIVE_INFINITY

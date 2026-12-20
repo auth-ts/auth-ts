@@ -99,7 +99,10 @@ export const signOut = defineEndpoint({
 
     // Read without sliding; row's userId must match.
     const fromCookies = (
-      await presentedSessions(internals, readRefreshCookies(internals, headers))
+      await presentedSessions(
+        internals,
+        await readRefreshCookies(internals, headers)
+      )
     ).map(({ userId, session }) => ({
       userId,
       session: session?.userId === userId ? session : undefined
