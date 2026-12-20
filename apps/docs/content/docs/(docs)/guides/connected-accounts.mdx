@@ -26,11 +26,23 @@ Google only issues a refresh token with `offlineAccess`, which also shows its
 consent screen on every sign-in. Without it, access ends when the first token
 expires.
 
-A signed-in user links another account with `connectProvider`:
+A signed-in user links another account with `connectProvider`. Linking adds a
+way to sign in, so it needs an
+[identity check](/docs/guides/account-page#verifying-identity) first, like
+registering a passkey:
 
 ```ts
+await authClient.startProviderConnection()
+
+await authClient.sendIdentityCode()
+await authClient.verifyIdentity({ code: await askForCode() })
+
 await authClient.connectProvider({ provider: "google", redirect: "/account" })
 ```
+
+One check links one account. A guest can't start a connection: it answers
+`guestCannotReceiveCode`. Send a guest through `signInWithProvider` instead,
+which keeps its data.
 
 ## Call the API
 
@@ -77,14 +89,15 @@ the provider again.
 
 `providerReconnectRequired` means the user revoked access, or it expired.
 The stored tokens are cleared only then. Send them through `connectProvider`
-again:
+again, with its identity check:
 
 ```ts
 try {
   await authClient.getProviderToken({ id })
 } catch (error) {
   if (isAuthError(error) && error.code === "providerReconnectRequired") {
-    await authClient.connectProvider({ provider: "google", redirect: "/account" })
+    await authClient.startProviderConnection()
+    // then the identity check and connectProvider, as above
   }
 }
 ```
@@ -98,4 +111,6 @@ later.
 | code | when |
 | --- | --- |
 | `providerConflict` | That provider account is linked to another user. |
+| `verificationRequired` | `connectProvider` ran before the identity check passed. |
+| `invalidCode` | No connection was started, it expired, or it was used. |
 | `unauthenticated` | Nobody was signed in when the flow finished. |

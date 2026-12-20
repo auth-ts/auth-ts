@@ -147,7 +147,7 @@ The events, by flow:
 | Identity check | `identityVerificationEmailCodeIssued`, `identityVerificationEmailCodeVerificationFailed`, `identityVerificationEmailCodeVerificationCompleted` |
 | Identity check with a passkey | `identityVerificationPasskeyWebauthnSignatureVerificationFailed`, `identityVerificationPasskeyVerificationCompleted` |
 | Identity check with a provider | `identityVerificationProviderVerificationFailed`, `identityVerificationProviderVerificationCompleted` |
-| Identity check with a password | `<action>UserPasswordVerificationFailed`, `<action>UserPasswordVerified`, where `<action>` is the action being checked: `emailAddressUpdate`, `passwordUpdate`, `passkeyRegistration`, `passkeyDeletion`, `sessionRevocation` or `accountDeletion` |
+| Identity check with a password | `<action>UserPasswordVerificationFailed`, `<action>UserPasswordVerified`, where `<action>` is the action being checked: `emailAddressUpdate`, `passwordUpdate`, `passkeyRegistration`, `passkeyDeletion`, `providerConnection`, `sessionRevocation` or `accountDeletion` |
 | Email change | `emailAddressUpdateStarted`, `emailAddressUpdateNewEmailAddressVerificationFailed`, `emailAddressUpdateCompleted` |
 | Password change | `passwordUpdateStarted`, `passwordUpdateCompleted` |
 | Passkey registration | `passkeyRegistrationStarted`, `passkeyRegistrationCompleted` |
@@ -156,7 +156,8 @@ The events, by flow:
 | Account deletion | `accountDeletionStarted`, `accountDeletionCompleted`, `userDeleted` |
 | Sign out | `signedOut` |
 | Guests | `guestSigninCompleted`, `guestConverted`, `guestMerged` |
-| Providers | `providerSigninCompleted`, `providerConnected`, `providerCallbackFailed` |
+| Provider connection | `providerConnectionStarted`, `providerConnectionCompleted` |
+| Providers | `providerSigninCompleted`, `providerCallbackFailed` |
 | Messages | `requestEmail`, `requestSms` |
 
 Phone flows use the same names with `phoneCode`, `PhoneCode`, `PhoneNumber` and

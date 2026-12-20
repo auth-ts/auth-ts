@@ -45,8 +45,8 @@ const currentSessionId = authClient.decodeToken(token)?.claims.sid
 ## Verifying identity
 
 Signing out another device, changing email, phone or password, registering or
-deleting a passkey, and deleting the account each need the user to verify
-their identity first. Start the action, verify, then finish it. The middle step is the same
+deleting a passkey, connecting a provider, and deleting the account each need
+the user to verify their identity first. Start the action, verify, then finish it. The middle step is the same
 for each: a code sent to the address already on the account,
 
 ```ts
@@ -106,7 +106,7 @@ Calling `sendIdentityCode` again replaces the code. To back out:
 | --- | --- |
 | `revokeIdentityCode` | The code stops working. The check stays open for a new one. |
 | `cancelIdentityVerification` | Before identity is verified: drops the check and its action. |
-| `cancelSessionRevocation`, `cancelUserDeletion`, `cancelPasswordUpdate`, `cancelPasskeyRegistration`, `cancelPasskeyDeletion` | After identity is verified: drops the action. |
+| `cancelSessionRevocation`, `cancelUserDeletion`, `cancelPasswordUpdate`, `cancelPasskeyRegistration`, `cancelPasskeyDeletion`, `cancelProviderConnection` | After identity is verified: drops the action. |
 
 ## Signing out a device
 
@@ -177,7 +177,8 @@ const { data: connected } = await postgrest
   .select("id, provider, label")
   .neq("provider", "password")
 
-// Connect another provider
+// Connect another provider, after an identity check
+await authClient.startProviderConnection()
 await authClient.connectProvider({ provider: "google", redirect: "/account" })
 
 // Disconnect one, by row id
