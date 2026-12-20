@@ -3,8 +3,13 @@ import { resolve } from "node:path"
 import { createInterface } from "node:readline/promises"
 import { parseArgs } from "node:util"
 import type { JwtAlgorithm } from "@auth-ts/core"
-import { keygen } from "./keygen"
-import { existingEnvNames, replaceFile, writeEnvFile } from "./write"
+import { keygen, keySetFor } from "./keygen"
+import {
+  existingEnvNames,
+  existingEnvValue,
+  replaceFile,
+  writeEnvFile
+} from "./write"
 
 const USAGE = `Usage: npx @auth-ts/cli <command>
 
@@ -14,15 +19,17 @@ Commands:
 Makes a signing key, a secret that encrypts provider tokens and the public
 key set, asks whether to keep them, then prints them.
 Nothing is written unless you say so. Once written, only what was written
-is printed.
+is printed. A key it keeps, from the env file or the environment, gets its
+jwks.json written from it when that file is missing.
 
   --alg   ES256 (default), RS256 or EdDSA
   --out   where jwks.json goes, default public
   --env   which env file the variables are appended to, default .env
-  --yes   write them without asking. A variable the env file already sets is
-          still left alone — replacing a live key is only ever answered in
-          person. An empty one counts as unset. With no terminal and both
-          set, it writes nothing and fails.
+  --yes   write them without asking. A variable the env file or the
+          environment already sets is still left alone — replacing a live
+          key is only ever answered in person. An empty one counts as unset.
+          With no terminal, both set and jwks.json present, it writes
+          nothing and fails.
 
 Everything printed goes to stdout and everything said goes to stderr, so the
 values pipe cleanly on their own.
@@ -121,91 +128,165 @@ function parseKeygenArgs(args: string[]): KeygenArgs {
   }
 }
 
+function absent(error: NodeJS.ErrnoException) {
+  if (error.code === "ENOENT") return undefined
+  throw error
+}
+
 // Without a terminal, nobody can answer
-async function confirm(question: string) {
-  if (!process.stdin.isTTY) return false
+async function ask(question: string, [first, second]: [string, string]) {
+  if (!process.stdin.isTTY) return ""
 
   const prompt = createInterface({
     input: process.stdin,
     output: process.stderr
   })
   try {
-    const choices = `${say.punctuation("[")}${say.yes("y")}${say.punctuation("/")}${say.no("N")}${say.punctuation("]")}`
-    // Ctrl-D answers no instead of crashing.
+    const choices = `${say.punctuation("[")}${say.yes(first)}${say.punctuation("/")}${say.no(second)}${say.punctuation("]")}`
+    // Ctrl-D picks the default, not a crash.
     const answer = await prompt
       .question(`${question} ${choices} `)
       .catch(() => "")
-    return /^y(es)?$/i.test(answer.trim())
+    return answer.trim()
   } finally {
     prompt.close()
   }
 }
 
+const YES = /^y(es)?$/i
+const NAMES = ["JWT_PRIVATE_KEY", "AUTH_SECRET"]
+
 async function runKeygen(args: string[]) {
   const options = parseKeygenArgs(args)
-  const { privateKeyPem, secret, jwks } = await keygen(options)
+  const { envPath } = options
+  const jwksPath = resolve(options.directory, "jwks.json")
+  const generated = await keygen(options)
 
-  const values = {
-    JWT_PRIVATE_KEY: quoteForEnv(privateKeyPem),
-    AUTH_SECRET: secret
+  // Never put the key in the message.
+  const keySetFrom = async (pem: string | undefined, source: string) => {
+    const jwks =
+      pem && (await keySetFor(pem, options.algorithm).catch(() => undefined))
+    if (!jwks) {
+      throw new Error(
+        `JWT_PRIVATE_KEY in ${source} is not an ${options.algorithm} private key. Run keygen with the --alg it was made with.`
+      )
+    }
+    return jwks
   }
+
+  const environment = NAMES.filter((name) => process.env[name])
+  const inFile =
+    environment.length > 0 ? await existingEnvNames(envPath, environment) : []
+  const fromEnvironment = environment.filter((name) => !inFile.includes(name))
+  const jwksMissing =
+    fromEnvironment.includes("JWT_PRIVATE_KEY") &&
+    !(await stat(jwksPath).catch(absent))
+  const newKeys =
+    jwksMissing &&
+    !options.yes &&
+    /^n(ew)?$/i.test(
+      await ask(
+        "JWT_PRIVATE_KEY is set in the environment. Generate jwks.json from the existing private key, or make new keys?",
+        ["Existing", "new"]
+      )
+    )
+  const kept = newKeys
+    ? fromEnvironment.filter((name) => name !== "JWT_PRIVATE_KEY")
+    : fromEnvironment
+
+  let jwks = generated.jwks
+  let derivedFrom: string | undefined
+  if (jwksMissing && !newKeys) {
+    derivedFrom = "the environment"
+    jwks = await keySetFrom(process.env.JWT_PRIVATE_KEY, derivedFrom)
+  }
+  if (kept.length > 0) {
+    console.error(say.warn(`Using ${kept.join(" and ")} from the environment.`))
+  }
+
+  const values = Object.fromEntries(
+    Object.entries({
+      JWT_PRIVATE_KEY: quoteForEnv(generated.privateKeyPem),
+      AUTH_SECRET: generated.secret
+    }).filter(([name]) => !kept.includes(name))
+  )
 
   const write =
     options.yes ||
-    (await confirm(
-      `Write ${say.path(options.envPath)} and ${say.path(`${options.directory}/jwks.json`)}?`
-    ))
+    YES.test(
+      await ask(
+        `Write ${say.path(envPath)} and ${say.path(jwksPath)}${derivedFrom ? " from the key in the environment" : ""}?`,
+        ["y", "N"]
+      )
+    )
 
-  const jwksPath = resolve(options.directory, "jwks.json")
   let written = Object.keys(values)
   if (write) {
     // Replacing a live key always asks.
     const approved: string[] = []
-    const kept: string[] = []
-    for (const name of await existingEnvNames(options.envPath, written)) {
+    const left: string[] = []
+    for (const name of await existingEnvNames(envPath, written)) {
       if (
-        await confirm(
-          `${name} is already set in ${options.envPath}. Overwrite it?`
+        YES.test(
+          await ask(`${name} is already set in ${envPath}. Overwrite it?`, [
+            "y",
+            "N"
+          ])
         )
       )
         approved.push(name)
-      else kept.push(name)
+      else left.push(name)
+    }
+    if (
+      left.includes("JWT_PRIVATE_KEY") &&
+      !(await stat(jwksPath).catch(absent))
+    ) {
+      derivedFrom = envPath
+      jwks = await keySetFrom(
+        await existingEnvValue(envPath, "JWT_PRIVATE_KEY"),
+        envPath
+      )
     }
     let restore: (() => Promise<void>) | undefined
-    written = await writeEnvFile(
-      options.envPath,
-      Object.fromEntries(
-        Object.entries(values).filter(([name]) => !kept.includes(name))
-      ),
-      approved,
-      async (names) => {
-        if (!names.includes("JWT_PRIVATE_KEY")) return
-        await mkdir(options.directory, { recursive: true })
-        const previous = await readFile(jwksPath, "utf8").catch(
-          (error: NodeJS.ErrnoException) => {
-            if (error.code === "ENOENT") return undefined
-            throw error
-          }
-        )
-        await replaceFile(jwksPath, `${JSON.stringify(jwks, null, 2)}\n`, 0o666)
-        restore = () =>
-          previous === undefined
-            ? rm(jwksPath)
-            : replaceFile(jwksPath, previous, 0o666)
-      }
-    ).catch(async (error: unknown) => {
+    const publish = async () => {
+      await mkdir(options.directory, { recursive: true })
+      const previous = await readFile(jwksPath, "utf8").catch(absent)
+      await replaceFile(jwksPath, `${JSON.stringify(jwks, null, 2)}\n`, 0o666)
+      restore = () =>
+        previous === undefined
+          ? rm(jwksPath)
+          : replaceFile(jwksPath, previous, 0o666)
+    }
+    written = await (async () => {
+      if (derivedFrom) await publish()
+      return writeEnvFile(
+        envPath,
+        Object.fromEntries(
+          Object.entries(values).filter(([name]) => !left.includes(name))
+        ),
+        approved,
+        async (names) => {
+          if (names.includes("JWT_PRIVATE_KEY")) await publish()
+        }
+      )
+    })().catch(async (error: unknown) => {
       await restore?.().catch(() => {
         console.error(
           say.warn(
-            `${jwksPath} no longer matches ${options.envPath}. Run keygen again in a terminal.`
+            `${jwksPath} no longer matches ${envPath}. Run keygen again in a terminal.`
           )
         )
       })
       throw error
     })
-    if (options.yes && !process.stdin.isTTY && written.length === 0) {
+    if (
+      options.yes &&
+      !process.stdin.isTTY &&
+      written.length === 0 &&
+      !derivedFrom
+    ) {
       throw new Error(
-        `${Object.keys(values).join(" and ")} are already set in ${options.envPath}. To replace them, run keygen in a terminal.`
+        `${NAMES.join(" and ")} are already set in ${kept.length > 0 ? `${envPath} or the environment` : envPath}. To replace them, run keygen in a terminal.`
       )
     }
   }
@@ -215,7 +296,7 @@ async function runKeygen(args: string[]) {
     console.log(`${out.name(name)}${out.punctuation("=")}${out.value(value)}\n`)
   }
   const wroteKey = written.includes("JWT_PRIVATE_KEY")
-  if (wroteKey) {
+  if (wroteKey || derivedFrom) {
     console.log(
       `${out.name("jwks.json")}\n${highlightJson(JSON.stringify(jwks, null, 2), out)}`
     )
@@ -227,31 +308,39 @@ async function runKeygen(args: string[]) {
       console.error(say.warn(`Left ${name} as it was.`))
     }
   }
-  if (
-    process.platform !== "win32" &&
-    (await stat(options.envPath)).mode & 0o077
-  ) {
-    const quoted = `'${options.envPath.replaceAll("'", "'\\''")}'`
+  const envStat = await stat(envPath).catch(absent)
+  if (process.platform !== "win32" && envStat && envStat.mode & 0o077) {
+    const quoted = `'${envPath.replaceAll("'", "'\\''")}'`
     console.error(
       say.warn(
-        `Other accounts have access to ${options.envPath}. Run chmod 600 ${quoted}.`
+        `Other accounts have access to ${envPath}. Run chmod 600 ${quoted}.`
+      )
+    )
+  }
+  if (newKeys && wroteKey) {
+    console.error(
+      say.warn(
+        `JWT_PRIVATE_KEY is also set in the environment and usually overrides ${envPath}. Change it there to the new key, or remove it.`
       )
     )
   }
 
-  // The kept key needs its own jwks.json.
-  if (!wroteKey) {
+  if (wroteKey) {
+    console.error(
+      `${say.ok("Wrote")} ${say.path(envPath)} ${say.ok("and")} ${say.path(jwksPath)}`
+    )
+  } else if (derivedFrom) {
+    console.error(
+      `${say.ok("Wrote")} ${say.path(jwksPath)} ${say.ok(`from the key in ${derivedFrom}`)}`
+    )
+  } else {
+    // The kept key needs its own jwks.json.
     console.error(
       say.warn(
-        `Left ${jwksPath} alone: it belongs to the key already in ${options.envPath}.`
+        `Left ${jwksPath} alone: it belongs to the key already in ${kept.includes("JWT_PRIVATE_KEY") ? "the environment" : envPath}.`
       )
     )
-    return
   }
-
-  console.error(
-    `${say.ok("Wrote")} ${say.path(options.envPath)} ${say.ok("and")} ${say.path(jwksPath)}`
-  )
 }
 
 const [command, ...rest] = process.argv.slice(2)

@@ -16,7 +16,12 @@ never overwritten without being asked about first.
 
 Existing assignments are recognized with indentation, `export`, or spaces
 around `=`. An empty value, such as `AUTH_SECRET=""`, counts as unset and is
-filled in place. Keeping a key also keeps its existing `jwks.json`. Approved
+filled in place. Keeping a key also keeps its existing `jwks.json`, or writes
+one from that key when the file is missing. A `JWT_PRIVATE_KEY` or
+`AUTH_SECRET` set only in the process environment is kept too and never written
+to the env file. For a key in the environment with no `jwks.json`, it asks
+whether to write the key set from that key or make new keys; `--yes` and no
+terminal always use the existing key. Approved
 replacement updates every assignment of that variable, including duplicates.
 The key set is written first, then the env file. If the key set can't be
 written, nothing is saved. If the env file then fails, the key set is put back
@@ -25,7 +30,8 @@ as it was.
 `--out` moves the key set, `--env` moves the variables, and `--alg RS256` or
 `--alg EdDSA` switches from the default ES256. `--yes` skips the save question;
 replacing an existing key still requires an interactive answer. With `--yes`
-and no terminal, it exits with an error when both variables are already set. An unreadable
+and no terminal, it exits with an error when both variables are already set
+and `jwks.json` exists. An unreadable
 env file stops the command before either file is written.
 
 Full documentation: [authts.dev](https://authts.dev/docs/reference/cli)

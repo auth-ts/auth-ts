@@ -18,18 +18,27 @@ export interface KeygenResult {
   jwks: Jwks
 }
 
+// Server's own derivation, so the kid matches.
+export async function keySetFor(
+  privateKeyPem: string,
+  algorithm: JwtAlgorithm
+): Promise<Jwks> {
+  const { publicJwk } = await importSigningKey(
+    privateKeyPem.replaceAll("\\n", "\n").trim(),
+    algorithm
+  )
+  return { keys: [publicJwk] }
+}
+
 export async function keygen({
   algorithm
 }: KeygenOptions): Promise<KeygenResult> {
   const { privateKey } = await generateKeyPair(algorithm, { extractable: true })
   const privateKeyPem = await exportPKCS8(privateKey)
-  // Server's own derivation, so the kid matches.
-  const { publicJwk } = await importSigningKey(privateKeyPem, algorithm)
-  const jwks: Jwks = { keys: [publicJwk] }
 
   return {
     privateKeyPem,
     secret: randomBytes(32).toString("base64url"),
-    jwks
+    jwks: await keySetFor(privateKeyPem, algorithm)
   }
 }
