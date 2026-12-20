@@ -19,7 +19,7 @@ import type { JwtAlgorithm } from "@auth-ts/core"
 import { createAuth, importSigningKey } from "@auth-ts/core"
 import { createMemoryDatabase } from "@auth-ts/core/testing"
 import { createLocalJWKSet, decodeProtectedHeader, jwtVerify } from "jose"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Jwks } from "../src/keygen"
 import { keygen } from "../src/keygen"
 import { existingEnvNames, writeEnvFile } from "../src/write"
@@ -33,6 +33,13 @@ beforeEach(async () => {
 afterEach(async () => {
   await rm(directory, { recursive: true, force: true })
 })
+
+async function existingKey(algorithm: JwtAlgorithm = "ES256") {
+  const { privateKeyPem, jwks } = await keygen({ algorithm })
+  const escaped = privateKeyPem.trimEnd().replace(/\n/g, "\\n")
+  const body = privateKeyPem.split("\n")[1] ?? ""
+  return { privateKeyPem, escaped, body, jwks }
+}
 
 function serverFor(privateKeyPem: string, alg: JwtAlgorithm = "ES256") {
   return createAuth({
@@ -400,6 +407,15 @@ describe("keygen", () => {
 })
 
 describe("auth-ts keygen", () => {
+  beforeEach(() => {
+    vi.stubEnv("JWT_PRIVATE_KEY", undefined)
+    vi.stubEnv("AUTH_SECRET", undefined)
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
   const entry = resolve(import.meta.dirname, "../src/cli.ts")
   const tsconfig = resolve(import.meta.dirname, "../tsconfig.json")
 
@@ -721,43 +737,59 @@ describe("auth-ts keygen", () => {
   })
 
   it("will not replace a key the env file already has, even with --yes", async () => {
-    await writeFile(
-      join(directory, "keys.fixture"),
-      'JWT_PRIVATE_KEY="original"\n'
-    )
+    const { escaped } = await existingKey()
+    const original = `JWT_PRIVATE_KEY="${escaped}"\n`
+    await writeFile(join(directory, "keys.fixture"), original)
 
     run(["keygen", "--yes"])
 
     const env = await readFile(join(directory, "keys.fixture"), "utf8")
-    expect(env).toContain('JWT_PRIVATE_KEY="original"')
-    expect(env).not.toContain("BEGIN PRIVATE KEY")
+    expect(env.startsWith(original)).toBe(true)
+    expect(env.match(/BEGIN PRIVATE KEY/g)).toHaveLength(1)
   })
 
-  it("adds the secret an env file lacks, beside the key it keeps", async () => {
+  it("adds the secret an env file lacks, and the key set of the key it keeps", async () => {
     const path = join(directory, "keys.fixture")
-    await writeFile(path, 'JWT_PRIVATE_KEY="original"\n')
+    const { escaped, jwks } = await existingKey()
+    await writeFile(path, `JWT_PRIVATE_KEY="${escaped}"\n`)
 
     const stdout = run(["keygen", "--yes"])
 
     expect(await readFile(path, "utf8")).toBe(
-      `JWT_PRIVATE_KEY="original"\nAUTH_SECRET=${stdout.match(/^AUTH_SECRET=(.+)$/m)?.[1]}\n`
+      `JWT_PRIVATE_KEY="${escaped}"\nAUTH_SECRET=${stdout.match(/^AUTH_SECRET=(.+)$/m)?.[1]}\n`
     )
-    await expect(
-      readFile(join(directory, "public/jwks.json"))
-    ).rejects.toMatchObject({ code: "ENOENT" })
+    expect(
+      JSON.parse(await readFile(join(directory, "public/jwks.json"), "utf8"))
+    ).toEqual(jwks)
   })
 
   it("prints only what it writes when the env file keeps its key", async () => {
     const path = join(directory, "keys.fixture")
-    await writeFile(path, 'JWT_PRIVATE_KEY="original"\n')
+    const { escaped, body } = await existingKey()
+    await writeFile(path, `JWT_PRIVATE_KEY="${escaped}"\n`)
 
-    const stdout = run(["keygen", "--yes"])
+    const result = spawnSync(
+      "tsx",
+      ["--tsconfig", tsconfig, entry, "keygen", "--yes", "--env", path],
+      { cwd: directory, encoding: "utf8" }
+    )
 
-    expect(stdout).not.toContain("JWT_PRIVATE_KEY")
-    expect(stdout).not.toContain("jwks.json")
-    expect(stdout).toContain(
+    expect(result.status).toBe(0)
+    expect(result.stdout).not.toContain("JWT_PRIVATE_KEY")
+    expect(`${result.stdout}${result.stderr}`).not.toContain(body)
+    expect(result.stdout).toContain(
       `AUTH_SECRET=${parseEnv(await readFile(path, "utf8")).AUTH_SECRET}`
     )
+    expect(
+      JSON.parse(
+        result.stdout.slice(
+          result.stdout.indexOf("jwks.json") + "jwks.json".length
+        )
+      )
+    ).toEqual(
+      JSON.parse(await readFile(join(directory, "public/jwks.json"), "utf8"))
+    )
+    expect(result.stderr).toContain(`from the key in ${path}`)
   })
 
   it("prints only the key and its set when the env file keeps its secret", async () => {
@@ -778,10 +810,12 @@ describe("auth-ts keygen", () => {
     )
   })
 
-  it("fails with --yes when the env file sets both, saying how to replace them", async () => {
+  it("fails with --yes when the env file sets both and the key set exists, saying how to replace them", async () => {
     const path = join(directory, "keys.fixture")
     const original = 'AUTH_SECRET=original\nJWT_PRIVATE_KEY="original"\n'
     await writeFile(path, original)
+    await mkdir(join(directory, "public"))
+    await writeFile(join(directory, "public/jwks.json"), '{"keys":[]}\n')
     const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1" }
     delete env.FORCE_COLOR
 
@@ -805,7 +839,9 @@ describe("auth-ts keygen", () => {
       /^JWT_PRIVATE_KEY and AUTH_SECRET are already set in .+keys\.fixture\. To replace them, run keygen in a terminal\.\n$/
     )
     expect(await readFile(path, "utf8")).toBe(original)
-    expect(await readdir(directory)).toEqual(["keys.fixture"])
+    expect(await readFile(join(directory, "public/jwks.json"), "utf8")).toBe(
+      '{"keys":[]}\n'
+    )
   })
 
   it("fills the names a copied example leaves empty, with --yes", async () => {
@@ -902,17 +938,277 @@ describe("auth-ts keygen", () => {
     expect(verified.payload.sub).toBe("existing-user")
   })
 
-  it("does not create a JWKS when an existing formatted key is retained", async () => {
+  it.each([
+    [
+      "export and spaces, escaped in double quotes",
+      (key: string) => `export JWT_PRIVATE_KEY = "${key}"`
+    ],
+    ["escaped in single quotes", (key: string) => `JWT_PRIVATE_KEY='${key}'`],
+    [
+      "escaped without quotes",
+      (key: string) => `JWT_PRIVATE_KEY=${key} # kept`
+    ],
+    [
+      "multiline double quotes",
+      (key: string) => `JWT_PRIVATE_KEY="${key.replace(/\\n/g, "\n")}"`
+    ]
+  ])("writes the missing key set from a kept key: %s", async (_, assign) => {
     const path = join(directory, "keys.fixture")
-    const original = 'AUTH_SECRET=keep\nexport JWT_PRIVATE_KEY = "original"\n'
+    const { privateKeyPem, escaped, body } = await existingKey()
+    const original = `AUTH_SECRET=keep\nJWT_PRIVATE_KEY=\n${assign(escaped)}\n`
+    await writeFile(path, original)
+    const token = await serverFor(privateKeyPem).signToken({
+      userId: "existing-user"
+    })
+
+    const result = spawnSync(
+      "tsx",
+      ["--tsconfig", tsconfig, entry, "keygen", "--yes", "--env", path],
+      { cwd: directory, encoding: "utf8" }
+    )
+
+    expect(result.status).toBe(0)
+    expect(await readFile(path, "utf8")).toBe(original)
+    expect(`${result.stdout}${result.stderr}`).not.toContain(body)
+    expect(`${result.stdout}${result.stderr}`).not.toContain("PRIVATE KEY")
+    const published = JSON.parse(
+      await readFile(join(directory, "public/jwks.json"), "utf8")
+    ) as Jwks
+    const verified = await jwtVerify(token, createLocalJWKSet(published))
+    expect(verified.payload.sub).toBe("existing-user")
+  })
+
+  it("leaves an existing key set alone when it keeps the key", async () => {
+    const path = join(directory, "keys.fixture")
+    const { escaped } = await existingKey()
+    await writeFile(path, `JWT_PRIVATE_KEY="${escaped}"\n`)
+    await mkdir(join(directory, "public"))
+    const jwksPath = join(directory, "public/jwks.json")
+    await writeFile(jwksPath, '{"keys":[]}\n')
+
+    const stdout = run(["keygen", "--yes"])
+
+    expect(stdout).not.toContain("jwks.json")
+    expect(parseEnv(await readFile(path, "utf8")).AUTH_SECRET).toBe(
+      stdout.match(/^AUTH_SECRET=(.+)$/m)?.[1]
+    )
+    expect(await readFile(jwksPath, "utf8")).toBe('{"keys":[]}\n')
+  })
+
+  it("fails on a kept key that is not for --alg, without printing it", async () => {
+    const path = join(directory, "keys.fixture")
+    const { escaped, body } = await existingKey("ES256")
+    const original = `JWT_PRIVATE_KEY="${escaped}"\n`
     await writeFile(path, original)
 
-    expect(() => run(["keygen", "--yes"])).toThrow(/already set/)
+    const result = spawnSync(
+      "tsx",
+      [
+        "--tsconfig",
+        tsconfig,
+        entry,
+        "keygen",
+        "--yes",
+        "--alg",
+        "RS256",
+        "--env",
+        path
+      ],
+      { cwd: directory, encoding: "utf8" }
+    )
 
+    expect(result.status).toBe(1)
+    expect(result.stdout).toBe("")
+    expect(result.stderr).toBe(
+      `JWT_PRIVATE_KEY in ${path} is not an RS256 private key. Run keygen with the --alg it was made with.\n`
+    )
+    expect(result.stderr).not.toContain(body)
     expect(await readFile(path, "utf8")).toBe(original)
-    await expect(
-      readFile(join(directory, "public/jwks.json"))
-    ).rejects.toMatchObject({ code: "ENOENT" })
+    expect(await readdir(directory)).toEqual(["keys.fixture"])
+  })
+
+  describe("with the key in the environment", () => {
+    function spawnKeygen(args: string[]) {
+      return spawnSync(
+        "tsx",
+        [
+          "--tsconfig",
+          tsconfig,
+          entry,
+          "keygen",
+          ...args,
+          "--env",
+          "keys.fixture"
+        ],
+        { cwd: directory, encoding: "utf8" }
+      )
+    }
+
+    it("writes jwks.json from it with --yes and no terminal, and never the key", async () => {
+      const { privateKeyPem, escaped, body } = await existingKey()
+      vi.stubEnv("JWT_PRIVATE_KEY", escaped)
+      const path = join(directory, "keys.fixture")
+
+      const result = spawnKeygen(["--yes"])
+
+      expect(result.status).toBe(0)
+      const env = parseEnv(await readFile(path, "utf8"))
+      expect(env).not.toHaveProperty("JWT_PRIVATE_KEY")
+      expect(env.AUTH_SECRET).toBe(
+        result.stdout.match(/^AUTH_SECRET=(.+)$/m)?.[1]
+      )
+      expect(`${result.stdout}${result.stderr}`).not.toContain(body)
+      expect(`${result.stdout}${result.stderr}`).not.toContain("PRIVATE KEY")
+      expect(result.stdout).not.toContain("JWT_PRIVATE_KEY=")
+      expect(result.stderr).toContain(
+        "Using JWT_PRIVATE_KEY from the environment."
+      )
+      expect(result.stderr).toContain("from the key in the environment")
+      const token = await serverFor(privateKeyPem).signToken({
+        userId: "env-user"
+      })
+      const published = JSON.parse(
+        await readFile(join(directory, "public/jwks.json"), "utf8")
+      ) as Jwks
+      const verified = await jwtVerify(token, createLocalJWKSet(published))
+      expect(verified.payload.sub).toBe("env-user")
+    })
+
+    it("does not generate or write a secret the environment sets", async () => {
+      const { escaped } = await existingKey()
+      vi.stubEnv("JWT_PRIVATE_KEY", escaped)
+      vi.stubEnv("AUTH_SECRET", "from-environment")
+
+      const result = spawnKeygen(["--yes"])
+
+      expect(result.status).toBe(0)
+      expect(result.stdout).not.toContain("AUTH_SECRET")
+      expect(result.stderr).toContain(
+        "Using JWT_PRIVATE_KEY and AUTH_SECRET from the environment."
+      )
+      expect(await readdir(directory)).toEqual(["public"])
+      expect(
+        JSON.parse(await readFile(join(directory, "public/jwks.json"), "utf8"))
+      ).toHaveProperty("keys")
+    })
+
+    it("uses the env file's key over the environment's", async () => {
+      const fromFile = await existingKey()
+      const fromEnvironment = await existingKey()
+      vi.stubEnv("JWT_PRIVATE_KEY", fromEnvironment.escaped)
+      await writeFile(
+        join(directory, "keys.fixture"),
+        `JWT_PRIVATE_KEY="${fromFile.escaped}"\n`
+      )
+
+      expect(spawnKeygen(["--yes"]).status).toBe(0)
+
+      expect(
+        JSON.parse(await readFile(join(directory, "public/jwks.json"), "utf8"))
+      ).toEqual(fromFile.jwks)
+    })
+
+    it("leaves an existing jwks.json alone without asking", async () => {
+      const { escaped } = await existingKey()
+      vi.stubEnv("JWT_PRIVATE_KEY", escaped)
+      await mkdir(join(directory, "public"))
+      await writeFile(join(directory, "public/jwks.json"), '{"keys":[]}\n')
+
+      const { stdout, stderr, code } = await converse(
+        ["keygen"],
+        [{ prompt: "?", answer: "y" }]
+      )
+
+      expect(code).toBe(0)
+      expect(stderr).not.toContain("make new keys")
+      expect(stdout).not.toContain("jwks.json")
+      expect(await readFile(join(directory, "public/jwks.json"), "utf8")).toBe(
+        '{"keys":[]}\n'
+      )
+      expect(
+        parseEnv(await readFile(join(directory, "keys.fixture"), "utf8"))
+      ).not.toHaveProperty("JWT_PRIVATE_KEY")
+    })
+
+    it("fails on a key that is not for --alg, without printing it", async () => {
+      const { escaped, body } = await existingKey("ES256")
+      vi.stubEnv("JWT_PRIVATE_KEY", escaped)
+
+      const result = spawnKeygen(["--yes", "--alg", "EdDSA"])
+
+      expect(result.status).toBe(1)
+      expect(result.stdout).toBe("")
+      expect(result.stderr).toBe(
+        "JWT_PRIVATE_KEY in the environment is not an EdDSA private key. Run keygen with the --alg it was made with.\n"
+      )
+      expect(result.stderr).not.toContain(body)
+      expect(await readdir(directory)).toEqual([])
+    })
+
+    it("asks whether to use it, and Enter uses it", async () => {
+      const { privateKeyPem, escaped } = await existingKey()
+      vi.stubEnv("JWT_PRIVATE_KEY", escaped)
+
+      const { stdout, stderr, code } = await converse(
+        ["keygen"],
+        [
+          { prompt: "?", answer: "" },
+          { prompt: "?", answer: "y" }
+        ]
+      )
+
+      expect(code).toBe(0)
+      expect(stderr).toContain(
+        "Generate jwks.json from the existing private key, or make new keys?"
+      )
+      expect(stderr).toContain("from the key in the environment?")
+      expect(stdout).not.toContain("JWT_PRIVATE_KEY")
+      expect(
+        parseEnv(await readFile(join(directory, "keys.fixture"), "utf8"))
+      ).not.toHaveProperty("JWT_PRIVATE_KEY")
+      const token = await serverFor(privateKeyPem).signToken({
+        userId: "env-user"
+      })
+      const published = JSON.parse(
+        await readFile(join(directory, "public/jwks.json"), "utf8")
+      ) as Jwks
+      await expect(
+        jwtVerify(token, createLocalJWKSet(published))
+      ).resolves.toBeDefined()
+    })
+
+    it("makes new keys when asked, and says to update the environment", async () => {
+      const { escaped } = await existingKey()
+      vi.stubEnv("JWT_PRIVATE_KEY", escaped)
+
+      const { stdout, stderr, code } = await converse(
+        ["keygen"],
+        [
+          { prompt: "?", answer: "new" },
+          { prompt: "?", answer: "y" }
+        ]
+      )
+
+      expect(code).toBe(0)
+      const env = parseEnv(
+        await readFile(join(directory, "keys.fixture"), "utf8")
+      )
+      const printed = (
+        stdout.match(/^JWT_PRIVATE_KEY="(.+)"$/m)?.[1] ?? ""
+      ).replace(/\\n/g, "\n")
+      expect(env.JWT_PRIVATE_KEY).toBe(printed)
+      expect(printed).not.toBe(escaped.replace(/\\n/g, "\n"))
+      const token = await serverFor(printed).signToken({ userId: "user-1" })
+      const published = JSON.parse(
+        await readFile(join(directory, "public/jwks.json"), "utf8")
+      ) as Jwks
+      await expect(
+        jwtVerify(token, createLocalJWKSet(published))
+      ).resolves.toBeDefined()
+      expect(stderr).toContain(
+        "JWT_PRIVATE_KEY is also set in the environment and usually overrides"
+      )
+    })
   })
 
   it("stops on a read failure before writing the JWKS", async () => {

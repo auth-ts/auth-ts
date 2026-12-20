@@ -21,6 +21,8 @@ function generateKey(command: string) {
       stdio: ["ignore", "pipe", "pipe"],
       env: {
         ...process.env,
+        JWT_PRIVATE_KEY: undefined,
+        AUTH_SECRET: undefined,
         PATH: `${join(root, "node_modules/.bin")}:${process.env.PATH}`
       }
     }

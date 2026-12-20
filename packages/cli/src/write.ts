@@ -36,6 +36,17 @@ export async function existingEnvNames(path: string, names: string[]) {
   return names.filter((name) => assigned.has(name))
 }
 
+// Callers must never print what this returns.
+export async function existingEnvValue(path: string, name: string) {
+  const value = [...(await readExistingFile(path)).matchAll(ENV_ASSIGNMENT)]
+    .filter((match) => match[2] === name && !EMPTY_VALUE.test(match[3] ?? ""))
+    .at(-1)?.[3]
+
+  return value && /^["'`]/.test(value)
+    ? value.slice(1, -1)
+    : value?.replace(/#.*/, "").trim()
+}
+
 export async function writeEnvFile(
   path: string,
   values: Record<string, string>,
