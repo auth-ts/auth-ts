@@ -253,6 +253,28 @@ describe("env assignments", () => {
     }
   )
 
+  it.skipIf(process.platform === "win32").each([
+    ["a missing file", ["real.fixture"]],
+    ["a missing folder", ["missing", "real.fixture"]],
+    ["a chain to a missing file", ["chained.fixture"]]
+  ])("refuses a symlink to %s and keeps it", async (_, parts) => {
+    const path = join(directory, "keys.fixture")
+    const link = parts[0] === "chained.fixture"
+    if (link)
+      await symlink(
+        join(directory, "real.fixture"),
+        join(directory, "chained.fixture")
+      )
+    await symlink(join(directory, ...parts), path)
+    const before = (await readdir(directory)).sort()
+
+    await expect(writeEnvFile(path, { A: "new" })).rejects.toThrow(
+      "is a symlink to a missing file."
+    )
+    expect((await lstat(path)).isSymbolicLink()).toBe(true)
+    expect((await readdir(directory)).sort()).toEqual(before)
+  })
+
   it.skipIf(process.platform === "win32")(
     "creates a missing file readable only by its owner",
     async () => {

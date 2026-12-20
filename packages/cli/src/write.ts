@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import {
   chmod,
+  lstat,
   readFile,
   realpath,
   rename,
@@ -82,7 +83,14 @@ export async function replaceFile(
     if (error.code === "ENOENT") return undefined
     throw error
   }
-  const target = (await realpath(path).catch(missing)) ?? path
+  const target = await realpath(path).catch(
+    async (error: NodeJS.ErrnoException) => {
+      missing(error)
+      if (await lstat(path).catch(missing))
+        throw new Error(`${path} is a symlink to a missing file.`)
+      return path
+    }
+  )
   const existing = await stat(target).catch(missing)
   const temp = `${target}.${randomUUID()}.tmp`
   try {
