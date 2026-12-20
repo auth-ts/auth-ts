@@ -303,4 +303,29 @@ describe("a response that reaches the browser late", () => {
       expect((await browser.load())?.sub).toBe(carol.user.id)
     }
   )
+
+  it.each(MULTI_USER)(
+    "agrees with the cookies when a sign-in arrives after a switch %s",
+    async (_, options, auth) => {
+      const browser = await openBrowser(options, auth)
+      const ada = await browser.signIn("ada@example.com")
+      await browser.signIn("grace@example.com")
+      const page = browser.tab()
+      await page.getToken()
+      const late = browser.hold("/sign-in/code")
+      const signingIn = browser.signIn("carol@example.com", page)
+      await late.answered()
+
+      later()
+      await page.switchUser({ userId: ada.user.id })
+      late.release()
+      const carol = await signingIn
+
+      expect(page.decodeToken(carol.token)?.claims.sub).toBe(carol.user.id)
+      const active = (await browser.load())?.sub
+      expect(page.decodeToken((await page.getToken()) ?? "")?.claims.sub).toBe(
+        active
+      )
+    }
+  )
 })

@@ -539,15 +539,19 @@ describe("auth-ts keygen", () => {
     ])
   })
 
-  it("prints nothing when the key set cannot be written, and keeps the key", async () => {
+  it("saves nothing when the key set cannot be written, so a rerun works", async () => {
     await writeFile(join(directory, "blocked"), "")
 
     expect(() => run(["keygen", "--yes", "--out", "blocked/public"])).toThrow(
       expect.objectContaining({ stdout: "" })
     )
+    expect((await readdir(directory)).sort()).toEqual(["blocked"])
+
+    run(["keygen", "--yes"])
     expect(
       parseEnv(await readFile(join(directory, "keys.fixture"), "utf8"))
     ).toHaveProperty("JWT_PRIVATE_KEY")
+    expect(await readdir(join(directory, "public"))).toEqual(["jwks.json"])
   })
 
   it("prints all three and writes nothing without an answer", async () => {

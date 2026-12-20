@@ -99,6 +99,7 @@ export async function signInWithCode(
   input: SignInWithCodeInput
 ): Promise<SignInResult | PasswordRequiredResult> {
   await refreshActiveToken(internals)
+  const generation = internals.tokenStore.generation()
   const result = await internals.fetchJson<
     SignInResponse | PasswordRequiredResult
   >({
@@ -118,7 +119,7 @@ export async function signInWithCode(
     return result
   }
 
-  return storeSignIn(internals, result)
+  return storeSignIn(internals, result, generation)
 }
 
 /** `POST /sign-in/password`; stores the token it returns. */
@@ -358,23 +359,32 @@ async function completeSignIn(
   path: string,
   body: unknown
 ): Promise<SignInResult> {
+  const generation = internals.tokenStore.generation()
   return storeSignIn(
     internals,
     await internals.fetchJson<SignInResponse>({
       method: "POST",
       path: `${path}`,
       body
-    })
+    }),
+    generation
   )
 }
 
 async function storeSignIn(
   internals: AuthClientInternals,
-  result: SignInResponse
+  result: SignInResponse,
+  generation: number
 ): Promise<SignInResult> {
   const user = reviveUser(result.user)
+  const moved = internals.tokenStore.generation() !== generation
   internals.tokenStore.invalidate()
-  if (internals.sessionStore) {
+  internals.flowTokens = {}
+  delete internals.passkeyVerificationChallenge
+  if (!internals.sessionStore) {
+    if (moved) internals.tokenStore.clear()
+    else internals.tokenStore.set(result.token)
+  } else {
     if (!result.sessionToken || typeof result.multiUser !== "boolean")
       throw new Error("The server did not return a native session credential.")
     const previous = await internals.sessionStore.read()
@@ -407,8 +417,5 @@ async function storeSignIn(
       internals.log.warn("Replaced session revocation could not complete")
     })
   }
-  internals.flowTokens = {}
-  delete internals.passkeyVerificationChallenge
-  if (!internals.sessionStore) internals.tokenStore.set(result.token)
-  return { user, token: internals.tokenStore.get()?.token ?? result.token }
+  return { user, token: result.token }
 }

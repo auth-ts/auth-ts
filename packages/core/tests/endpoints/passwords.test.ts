@@ -359,8 +359,41 @@ describe("password sign-up", () => {
         await post(server, "/sign-in/set-password", { password: PASSWORD })
       )
     ).toEqual([409, "conflict"])
+    expect(passwordRows(server)).toHaveLength(0)
     expect(server.db.users()).toHaveLength(1)
     expect(server.db.sessions()).toHaveLength(0)
+  })
+
+  it("answers conflict when a guest takes the address while the password hashes", async () => {
+    const server = await passwords({ guest: true })
+    const guest = await post(server, "/sign-in/guest")
+    const { user: guestUser } = (await guest.json()) as { user: AuthUser }
+    const cookies = refreshCookieFor(
+      required(readRefreshCookie(guest), "guest cookie").value,
+      guestUser.id
+    )
+    await post(server, "/sign-in/send-code", { emailAddress: EMAIL })
+    await post(server, "/sign-in/code", { code: lastCode(server) }, { cookies })
+    vi.mocked(hashCode).mockImplementationOnce(async () => {
+      await server.db.update({
+        table: "users",
+        where: { id: { eq: guestUser.id } },
+        values: { type: "user", emailAddress: EMAIL }
+      })
+      return new Uint8Array(32)
+    })
+
+    expect(
+      await errorOf(
+        await post(
+          server,
+          "/sign-in/set-password",
+          { password: PASSWORD },
+          { cookies }
+        )
+      )
+    ).toEqual([409, "conflict"])
+    expect(passwordRows(server)).toHaveLength(0)
   })
 
   it("keeps a verified sign-up whose address was taken, without hashing", async () => {

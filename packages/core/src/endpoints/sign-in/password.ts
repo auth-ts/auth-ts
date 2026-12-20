@@ -256,15 +256,25 @@ export const setSignupPassword = defineEndpoint({
     }
     const guest = active?.user.type === "guest" ? active.user : undefined
     const link: UserLink = {
-      claim: (userId) =>
-        insertUserPassword(internals, userId, password).catch(
+      claim: async (userId) => {
+        if (
+          userId !== guest?.id ||
+          !(await selectOne(internals, "users", {
+            id: { eq: userId },
+            type: { eq: "guest" }
+          }))
+        ) {
+          throw new AuthApiError("conflict")
+        }
+        return insertUserPassword(internals, userId, password).catch(
           async (error: unknown) => {
             if (await selectUserPassword(internals, userId)) {
               throw new AuthApiError("conflict")
             }
             throw error
           }
-        ),
+        )
+      },
       create: async (values) => {
         const row = await stampRow(internals, "users", values)
         if (internals.db.transaction && row.id !== undefined) {

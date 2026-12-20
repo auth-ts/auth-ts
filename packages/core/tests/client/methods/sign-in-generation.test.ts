@@ -69,6 +69,8 @@ it("a double-submitted sign-in resolves both calls", async () => {
   const replies = [first, second]
   const answered: Array<() => void> = []
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    if (String(url).endsWith("/token"))
+      return Response.json({ token: second, user })
     if (!String(url).endsWith("/sign-in/password")) return Response.json(null)
     const token = replies.shift()
     await new Promise<void>((resolve) => answered.push(resolve))
