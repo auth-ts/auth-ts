@@ -79,9 +79,6 @@ export const verifications = sqliteTable(
     verifyingAction: text("verifyingAction").$type<VerifyingAction>().notNull(),
     verifyingActionId: text("verifyingActionId"),
     emailAddress: text("emailAddress"),
-    emailAddressVerified: integer("emailAddressVerified", { mode: "boolean" })
-      .notNull()
-      .default(false),
     challenge: text("challenge"),
     passkeyVerificationChallenge: text("passkeyVerificationChallenge"),
     passkeyWebauthnCredentialId: text("passkeyWebauthnCredentialId"),

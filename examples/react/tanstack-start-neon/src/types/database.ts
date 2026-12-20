@@ -260,7 +260,6 @@ export type Database = {
           codeSalt: string | null
           createdAt: string
           emailAddress: string | null
-          emailAddressVerified: boolean
           id: string
           identityVerified: boolean
           passkeyCosePublicKey: string | null
@@ -281,7 +280,6 @@ export type Database = {
           codeSalt?: string | null
           createdAt?: string
           emailAddress?: string | null
-          emailAddressVerified?: boolean
           id?: string
           identityVerified?: boolean
           passkeyCosePublicKey?: string | null
@@ -302,7 +300,6 @@ export type Database = {
           codeSalt?: string | null
           createdAt?: string
           emailAddress?: string | null
-          emailAddressVerified?: boolean
           id?: string
           identityVerified?: boolean
           passkeyCosePublicKey?: string | null

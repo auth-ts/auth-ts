@@ -53,7 +53,6 @@ const flow = (emailAddress: string | null, createdAt = new Date()) => ({
   verifyingAction: "signup" as const,
   verifyingActionId: null,
   emailAddress,
-  emailAddressVerified: false,
   challenge: null,
   passkeyVerificationChallenge: null,
   passkeyWebauthnCredentialId: null,

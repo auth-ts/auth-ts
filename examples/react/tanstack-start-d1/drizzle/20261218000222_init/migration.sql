@@ -83,7 +83,6 @@ CREATE TABLE `verifications` (
 	`verifyingAction` text NOT NULL,
 	`verifyingActionId` text,
 	`emailAddress` text,
-	`emailAddressVerified` integer DEFAULT false NOT NULL,
 	`challenge` text,
 	`passkeyVerificationChallenge` text,
 	`passkeyWebauthnCredentialId` text,

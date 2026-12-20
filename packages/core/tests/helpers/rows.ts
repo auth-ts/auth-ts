@@ -60,7 +60,6 @@ export async function insertFlow(
       verifyingAction: "signup",
       verifyingActionId: null,
       emailAddress: null,
-      emailAddressVerified: false,
       challenge: null,
       passkeyVerificationChallenge: null,
       passkeyWebauthnCredentialId: null,

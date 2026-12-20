@@ -147,7 +147,7 @@ export const signInWithCode = defineEndpoint({
       [`${name}SessionId`]: flow.id,
       ...(flow.userId ? { userId: flow.userId } : { [kind]: address })
     }
-    if (flow.emailAddressVerified) {
+    if (flow.identityVerified) {
       throw new AuthApiError("emailAddressAlreadyVerified")
     }
     const checkedCode = await verifyCode(
@@ -169,10 +169,10 @@ export const signInWithCode = defineEndpoint({
         table: "verifications",
         where: {
           id: { eq: flow.id },
-          emailAddressVerified: { eq: false },
+          identityVerified: { eq: false },
           ...checkedCode
         },
-        values: { emailAddressVerified: true }
+        values: { identityVerified: true }
       })
       if (!verified) throw new AuthApiError("invalidCode")
       internals.log.info(EVENTS[kind].signupVerified, tags)

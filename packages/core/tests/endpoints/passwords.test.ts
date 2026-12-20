@@ -217,7 +217,7 @@ describe("password sign-up", () => {
     expect(server.db.users()).toHaveLength(0)
     expect(server.db.sessions()).toHaveLength(0)
     expect(server.db.rows("verifications")).toMatchObject([
-      { verifyingAction: "signup", emailAddressVerified: true }
+      { verifyingAction: "signup", identityVerified: true }
     ])
 
     const response = await post(server, "/sign-in/set-password", {
