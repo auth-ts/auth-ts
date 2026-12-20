@@ -68,8 +68,8 @@ password:
 await authClient.verifyIdentityWithPassword({ password })
 ```
 
-or, for a user with a linked [provider](/docs/sign-in/providers), signing in
-with it again:
+or, for a user with a linked [provider](/docs/sign-in/providers), that
+provider account:
 
 ```ts
 await authClient.verifyIdentityWithProvider({
@@ -88,7 +88,9 @@ Offer each provider the user has linked. The browser leaves for the provider
 and returns to `redirect` verified, so put in it what your page needs to
 finish the action. The provider must sign in the linked account; any other
 returns to `errorRedirect` with `providerAccountMismatch`, and nothing is
-verified. A provider the user has not linked answers `providerNotLinked`. It
+verified. A browser already signed in at GitHub or Google passes without a
+password prompt: the check proves the same provider account, not a fresh
+sign-in. A provider the user has not linked answers `providerNotLinked`. It
 signs no one in and links nothing. Native apps can't use it yet; see
 [Native apps](/docs/guides/native-apps#provider-sign-in).
 
@@ -176,20 +178,33 @@ const { data: connected } = await postgrest
   .from("identities")
   .select("id, provider, label")
   .neq("provider", "password")
+```
 
-// Connect another provider, after an identity check
+`neq` leaves out the password's row, which isn't a connected account.
+Connecting another provider and disconnecting one each need an identity check:
+
+```ts
 await authClient.startProviderConnection()
-await authClient.connectProvider({ provider: "google", redirect: "/account" })
 
-// Disconnect one by row id, after an identity check
+await authClient.sendIdentityCode()
+await authClient.verifyIdentity({ code: await askForCode() })
+
+await authClient.connectProvider({ provider: "google", redirect: "/account" })
+```
+
+```ts
 await authClient.startIdentityDeletion()
+
+await authClient.sendIdentityCode()
+await authClient.verifyIdentity({ code: await askForCode() })
+
 await authClient.deleteIdentity({ id })
 ```
 
-`neq` leaves out the password's row, which isn't a connected account. Like
-connecting, disconnecting needs an identity check. Deleting an identity also
-deletes its stored tokens. `deleteIdentity` answers `notFound` for the
-password's row. See
+Deleting an identity also deletes its stored tokens. `deleteIdentity` answers
+`notFound` for the password's row, and `lastSignInMethod` when no other
+provider, password, passkey or address the server can send a code to remains.
+See
 [Connected accounts](/docs/guides/connected-accounts) to call the provider's API.
 
 ## Signing out
