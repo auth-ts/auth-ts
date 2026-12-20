@@ -1,6 +1,6 @@
 create table "users" (
   "id" uuid primary key default gen_random_uuid(),
-  "emailAddress" text unique,
+  "email" text unique,
   "phoneNumber" text unique,
   "name" text,
   "image" text,
@@ -35,7 +35,7 @@ create table "verifications" (
   "identityVerified" boolean not null default false,
   "verifyingAction" text not null,
   "verifyingActionId" uuid,
-  "emailAddress" text,
+  "email" text,
   "phoneNumber" text,
   "challenge" text,
   "passkeyVerificationChallenge" text,

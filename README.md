@@ -45,9 +45,9 @@ import { authDatabase } from "./auth-database"
 export const auth = createAuth({
   database: authDatabase,
   email: {
-    sendCode: async ({ emailAddress, code }) => {
+    sendCode: async ({ email, code }) => {
       await yourEmailProvider.send({
-        to: emailAddress,
+        to: email,
         text: `Your code is ${code}`
       })
     }
@@ -75,7 +75,7 @@ import { createAuthClient } from "@auth-ts/core/client"
 
 export const authClient = createAuthClient()
 
-await authClient.sendSignInCode({ emailAddress })
+await authClient.sendSignInCode({ email })
 await authClient.signInWithCode({ code })
 ```
 

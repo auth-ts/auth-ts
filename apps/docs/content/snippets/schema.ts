@@ -26,7 +26,7 @@ export const users = pgTable.withRLS(
   "users",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    emailAddress: text("emailAddress").unique(),
+    email: text("email").unique(),
     phoneNumber: text("phoneNumber").unique(),
     name: text("name"),
     image: text("image"),
@@ -77,7 +77,7 @@ export const verifications = pgTable.withRLS(
     identityVerified: boolean("identityVerified").notNull().default(false),
     verifyingAction: text("verifyingAction").$type<VerifyingAction>().notNull(),
     verifyingActionId: uuid("verifyingActionId"),
-    emailAddress: text("emailAddress"),
+    email: text("email"),
     phoneNumber: text("phoneNumber"),
     challenge: text("challenge"),
     passkeyVerificationChallenge: text("passkeyVerificationChallenge"),

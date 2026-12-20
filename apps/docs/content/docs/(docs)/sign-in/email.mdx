@@ -13,8 +13,8 @@ it back. New addresses get an account on first sign-in. With
 import { isAuthError } from "@auth-ts/core/client"
 import { authClient } from "./lib/auth-client"
 
-export async function sendCode(emailAddress: string) {
-  await authClient.sendSignInCode({ emailAddress })
+export async function sendCode(email: string) {
+  await authClient.sendSignInCode({ email })
 }
 
 export async function verifyCode(code: string) {
@@ -47,14 +47,14 @@ can read differently:
 export const auth = createAuth({
   database: authDatabase,
   email: {
-    sendCode: async ({ emailAddress, formattedCode, purpose }) => {
+    sendCode: async ({ email, formattedCode, purpose }) => {
       const subject =
         purpose === "emailChange"
           ? "Verify your new email address"
           : "Your sign-in code"
 
       await yourEmailProvider.send({
-        to: emailAddress,
+        to: email,
         subject,
         text: `Your code is ${formattedCode}. If you didn't ask for it, ignore this email.`
       })
@@ -69,8 +69,8 @@ export const auth = createAuth({
 
 | code | when |
 | --- | --- |
-| `invalidEmailAddress` | The address isn't lowercase, has no dotted domain, or is over 100 characters. |
-| `invalidField` | Both `emailAddress` and `phoneNumber` were sent, or neither. |
+| `invalidEmail` | The address isn't lowercase, has no dotted domain, or is over 100 characters. |
+| `invalidField` | Both `email` and `phoneNumber` were sent, or neither. |
 | `channelNotConfigured` | `email` isn't set on the server. |
 | `rateLimited` | Too many codes or guesses. `error.retryAfter` is in seconds. |
 | `invalidCode` | The sign-in expired, was cancelled or already used, or was started in another browser. |
