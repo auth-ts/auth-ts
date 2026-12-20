@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { AuthError } from "@auth-ts/core/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   createMemoryHistory,
@@ -27,7 +28,8 @@ const user = vi.hoisted(() => ({
     id: "user-1",
     email: "ada@example.test" as string | null,
     type: "user"
-  }
+  },
+  loaded: Promise.resolve()
 }))
 
 vi.mock("../src/lib/client", async () => {
@@ -39,6 +41,7 @@ vi.mock("../src/lib/client", async () => {
   }
   const fetch = async (input: RequestInfo | URL) => {
     const table = new URL(String(input)).pathname.split("/").at(-1) ?? ""
+    if (table === "users") await user.loaded
     return Response.json(table === "users" ? user.current : (rows[table] ?? []))
   }
 
@@ -55,6 +58,7 @@ const authClient = vi.hoisted(() => ({
   startPasskeyDeletion: async (_input: unknown) => {},
   startProviderConnection: async () => {},
   startIdentityDeletion: async () => {},
+  cancelSessionRevocation: async () => {},
   deleteIdentity: async (_input: unknown) => {},
   connectProvider: async (_input: unknown) => {},
   signInWithProvider: async (_input: unknown) => {},
@@ -80,6 +84,7 @@ let unmount = () => {}
 afterEach(() => {
   unmount()
   vi.restoreAllMocks()
+  user.loaded = Promise.resolve()
   user.current = {
     id: "user-1",
     email: "ada@example.test",
@@ -112,7 +117,7 @@ async function render(path: string) {
     queryClient.clear()
   }
 
-  return { page: container, router }
+  return { page: container, router, queryClient }
 }
 
 async function click(page: HTMLElement, label: string) {
@@ -176,6 +181,26 @@ describe("coming back from GitHub", () => {
         "Are you sure you want to sign out Firefox?"
       )
     )
+  })
+
+  it("does not reopen a cancelled dialog when the page remounts", async () => {
+    const { page, queryClient } = await render(
+      "/account?verifying=session_revocation&target=session-2&label=Firefox"
+    )
+    await vi.waitFor(() => expect(page.textContent).toContain("Firefox?"))
+
+    await click(page, "Cancel")
+    await vi.waitFor(() => expect(page.textContent).not.toContain("Firefox?"))
+    let load = () => {}
+    user.loaded = new Promise((resolve) => {
+      load = resolve
+    })
+    void queryClient.resetQueries()
+    await vi.waitFor(() => expect(page.textContent).not.toContain("Revoke"))
+    load()
+
+    await vi.waitFor(() => expect(page.textContent).toContain("Revoke"))
+    expect(page.textContent).not.toContain("Are you sure")
   })
 
   it("says why verifying failed and continues nothing", async () => {
@@ -285,6 +310,24 @@ describe("disconnecting GitHub", () => {
 
     await vi.waitFor(() =>
       expect(remove).toHaveBeenCalledWith({ id: "identity-1" })
+    )
+  })
+  it("says why it keeps the last way to sign in", async () => {
+    vi.spyOn(authClient, "deleteIdentity").mockRejectedValue(
+      new AuthError(
+        "lastSignInMethod",
+        409,
+        "That is your only way to sign in. Add another before disconnecting it."
+      )
+    )
+    const { page } = await render(
+      "/account?verifying=identity_deletion&target=identity-1&label=octocat"
+    )
+
+    await click(page, "Disconnect provider")
+
+    await vi.waitFor(() =>
+      expect(page.textContent).toContain("That is your only way to sign in.")
     )
   })
 })

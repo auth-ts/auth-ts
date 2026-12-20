@@ -20,7 +20,7 @@ import {
   useQuery as useReactQuery
 } from "@tanstack/react-query"
 import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router"
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { ConfirmDialog } from "../components/confirm-dialog"
 import { GitHubIcon } from "../components/github-icon"
 import type { Notice } from "../components/notice"
@@ -81,6 +81,7 @@ export const Route = createFileRoute("/account")({
 })
 
 type SetNotice = (notice: Notice | null) => void
+type SettleResume = (verifying: string) => void
 type SignOut = (input?: SignOutInput) => Promise<void>
 
 const MAX_PASSKEYS = 10
@@ -102,7 +103,7 @@ function AccountPage() {
         }
       : null
   )
-  const [resume] = useState<Resume | null>(
+  const [resume, setResume] = useState<Resume | null>(
     verifying && !error
       ? {
           verifying,
@@ -110,6 +111,11 @@ function AccountPage() {
           ...(label ? { label } : {})
         }
       : null
+  )
+  const settleResume = useCallback(
+    (settled: string) =>
+      setResume((current) => (current?.verifying === settled ? null : current)),
+    []
   )
   useEffect(() => {
     if (verifying) void navigate({ to: "/account", search: {}, replace: true })
@@ -188,6 +194,7 @@ function AccountPage() {
         setNotice={setNotice}
         verifyIdentity={identity.verifyIdentity}
         resume={resume}
+        settleResume={settleResume}
       />
       {emailEnabled && user.email && hasPassword !== undefined ? (
         <PasswordCard
@@ -197,6 +204,7 @@ function AccountPage() {
           setNotice={setNotice}
           verifyIdentity={identity.verifyIdentity}
           resume={resume}
+          settleResume={settleResume}
           signOut={signOut}
         />
       ) : null}
@@ -207,6 +215,7 @@ function AccountPage() {
           setNotice={setNotice}
           verifyIdentity={identity.verifyIdentity}
           resume={resume}
+          settleResume={settleResume}
         />
       ) : null}
       <ProvidersCard
@@ -218,17 +227,23 @@ function AccountPage() {
         canVerify={canVerify}
         verifyIdentity={identity.verifyIdentity}
         resume={resume}
+        settleResume={settleResume}
       />
       <SessionsCard
         canRevoke={canVerify}
         setNotice={setNotice}
         verifyIdentity={identity.verifyIdentity}
         resume={resume}
+        settleResume={settleResume}
       />
       <SwitchUserCard userId={user.id} setNotice={setNotice} />
       <SignOutButtons userId={user.id} signOut={signOut} />
       {identifier && canVerify ? (
-        <DeleteCard verifyIdentity={identity.verifyIdentity} resume={resume} />
+        <DeleteCard
+          verifyIdentity={identity.verifyIdentity}
+          resume={resume}
+          settleResume={settleResume}
+        />
       ) : null}
       {identity.dialog}
     </section>
@@ -241,7 +256,8 @@ function ProfileCard({
   email,
   setNotice,
   verifyIdentity,
-  resume
+  resume,
+  settleResume
 }: {
   userId: string
   name: string | null
@@ -249,12 +265,16 @@ function ProfileCard({
   setNotice: SetNotice
   verifyIdentity: VerifyIdentity
   resume: Resume | null
+  settleResume: SettleResume
 }) {
   // null until the user edits
   const [draftName, setDraftName] = useState<string | null>(null)
   const [emailUpdate, setEmailUpdate] = useState<
     "starting" | "verified" | null
   >(resume?.verifying === "email_update" ? "verified" : null)
+  useEffect(() => {
+    if (!emailUpdate) settleResume("email_update")
+  }, [emailUpdate, settleResume])
   const revalidateUsers = useRevalidateTables([{ table: "users" }])
   const report = useReportError()
   const { emailEnabled } = Route.useLoaderData()
@@ -360,6 +380,7 @@ function PasswordCard({
   setNotice,
   verifyIdentity,
   resume,
+  settleResume,
   signOut
 }: {
   userId: string
@@ -368,11 +389,15 @@ function PasswordCard({
   setNotice: SetNotice
   verifyIdentity: VerifyIdentity
   resume: Resume | null
+  settleResume: SettleResume
   signOut: SignOut
 }) {
   const [update, setUpdate] = useState<
     "starting" | "verified" | "updated" | null
   >(resume?.verifying === "password_update" ? "verified" : null)
+  useEffect(() => {
+    if (!update) settleResume("password_update")
+  }, [update, settleResume])
   const revalidateIdentities = useRevalidateTables([{ table: "identities" }])
   const report = useReportError()
 
@@ -456,19 +481,24 @@ function PasskeysCard({
   userName,
   setNotice,
   verifyIdentity,
-  resume
+  resume,
+  settleResume
 }: {
   passkeys: { id: string; name: string }[]
   userName: string
   setNotice: SetNotice
   verifyIdentity: VerifyIdentity
   resume: Resume | null
+  settleResume: SettleResume
 }) {
   const revalidatePasskeys = useRevalidateTables([{ table: "passkeys" }])
   const report = useReportError()
   const [registration, setRegistration] = useState<
     "starting" | "verified" | null
   >(resume?.verifying === "passkey_registration" ? "verified" : null)
+  useEffect(() => {
+    if (!registration) settleResume("passkey_registration")
+  }, [registration, settleResume])
   const [deleting, setDeleting] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<{
     id: string
@@ -478,6 +508,9 @@ function PasskeysCard({
       ? { id: resume.target, name: resume.label ?? "" }
       : null
   )
+  useEffect(() => {
+    if (!confirming) settleResume("passkey_deletion")
+  }, [confirming, settleResume])
   const busy = registration !== null || deleting !== null || confirming !== null
 
   const startRegistration = async () => {
@@ -627,7 +660,8 @@ function ProvidersCard({
   isGuest,
   canVerify,
   verifyIdentity,
-  resume
+  resume,
+  settleResume
 }: {
   identities?: { id: string; provider: string; label: string | null }[]
   setNotice: SetNotice
@@ -635,6 +669,7 @@ function ProvidersCard({
   canVerify: boolean
   verifyIdentity: VerifyIdentity
   resume: Resume | null
+  settleResume: SettleResume
 }) {
   const revalidateIdentities = useRevalidateTables([{ table: "identities" }])
 
@@ -643,6 +678,9 @@ function ProvidersCard({
   const [verified, setVerified] = useState(
     resume?.verifying === "provider_connection"
   )
+  useEffect(() => {
+    if (!verified) settleResume("provider_connection")
+  }, [verified, settleResume])
   const [disconnecting, setDisconnecting] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<{
     id: string
@@ -652,6 +690,9 @@ function ProvidersCard({
       ? { id: resume.target, name: resume.label ?? "this provider" }
       : null
   )
+  useEffect(() => {
+    if (!confirming) settleResume("identity_deletion")
+  }, [confirming, settleResume])
   const busy =
     linking || verified || disconnecting !== null || confirming !== null
   const { githubEnabled } = Route.useLoaderData()
@@ -818,12 +859,14 @@ function SessionsCard({
   canRevoke,
   setNotice,
   verifyIdentity,
-  resume
+  resume,
+  settleResume
 }: {
   canRevoke: boolean
   setNotice: SetNotice
   verifyIdentity: VerifyIdentity
   resume: Resume | null
+  settleResume: SettleResume
 }) {
   // Core's default sliding session.ttl, 10d
   const [liveSince] = useState(() =>
@@ -847,6 +890,9 @@ function SessionsCard({
       ? { id: resume.target, device: resume.label ?? "that device" }
       : null
   )
+  useEffect(() => {
+    if (!confirming) settleResume("session_revocation")
+  }, [confirming, settleResume])
   const thisDevice = useReactQuery({
     queryKey: ["sid"],
     queryFn: async () => {
@@ -1096,10 +1142,12 @@ function SignOutButtons({
 
 function DeleteCard({
   verifyIdentity,
-  resume
+  resume,
+  settleResume
 }: {
   verifyIdentity: VerifyIdentity
   resume: Resume | null
+  settleResume: SettleResume
 }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -1109,6 +1157,9 @@ function DeleteCard({
   const [confirming, setConfirming] = useState(
     resume?.verifying === "account_deletion"
   )
+  useEffect(() => {
+    if (!confirming) settleResume("account_deletion")
+  }, [confirming, settleResume])
 
   const report = useReportError()
 
