@@ -69,7 +69,12 @@ prompt.
 | `signInAsGuest` | `POST /sign-in/guest` | `guest` |
 | `signInWithProvider` | `POST /sign-in/provider/:provider` | `providers` |
 | `callbackProvider` | `GET /callback/:provider` | `providers` |
+| `startProviderConnection` | `POST /identities/connect/start` | `providers` |
+| `cancelProviderConnection` | `POST /identities/connect/cancel` | `providers` |
 | `connectProvider` | `POST /identities/connect/:provider` | `providers` |
+| `startIdentityDeletion` | `POST /identities/delete/start` | |
+| `cancelIdentityDeletion` | `POST /identities/delete/cancel` | |
+| `deleteIdentity` | `DELETE /identities/:id` | |
 | `getProviderToken` | `GET /identities/:id/token` | |
 | `signOut` | `POST /sign-out` | |
 | `updateUser` | `POST /user` | |
@@ -81,6 +86,7 @@ prompt.
 | `verifyIdentity` | `POST /user/verify` | |
 | `verifyIdentityWithPasskey` | `POST /user/verify/passkey` | |
 | `verifyIdentityWithPassword` | `POST /user/verify/password` | `password` |
+| `verifyIdentityWithProvider` | `POST /user/verify/provider/:provider` | `providers` |
 | `cancelIdentityVerification` | `POST /user/verify/cancel` | |
 | `startEmailUpdate` | `POST /user/update-email/start` | |
 | `cancelEmailUpdate` | `POST /user/update-email/cancel` | |

@@ -101,27 +101,6 @@ describe("row ownership", () => {
     ).toHaveLength(1)
   })
 
-  it("disconnects the caller's own provider, and never their password", async () => {
-    const providers = () =>
-      rows<{ provider: string; userId: string }>(
-        `select "provider", "userId" from "identities" order by "userId" = ?, "provider"`,
-        ada
-      )
-    const before = await providers()
-
-    for (const { id } of await rows<{ id: string }>(
-      `select "id" from "identities"`
-    )) {
-      await data.disconnectIdentity({ data: id })
-    }
-
-    expect(await providers()).toEqual(
-      before.filter(
-        ({ provider, userId }) => userId !== ada || provider === "password"
-      )
-    )
-  })
-
   it("renames only the caller", async () => {
     await data.updateName({ data: "Ada" })
 
@@ -134,8 +113,12 @@ describe("row ownership", () => {
   })
 
   it("refuses a token it did not sign", async () => {
+    const [header, payload, signature = ""] = (
+      (await browser.authClient.getToken()) ?? ""
+    ).split(".")
+    const forged = `${signature.startsWith("A") ? "B" : "A"}${signature.slice(1)}`
     vi.spyOn(browser.authClient, "getToken").mockResolvedValueOnce(
-      `${(await browser.authClient.getToken())?.slice(0, -2)}AA`
+      `${header}.${payload}.${forged}`
     )
 
     await expect(data.listTodos()).rejects.toThrow("Unauthorized")

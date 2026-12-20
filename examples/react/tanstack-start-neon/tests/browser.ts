@@ -95,6 +95,10 @@ export async function openBrowser(
 
       return userId()
     },
+    async verifyWithCode() {
+      await authClient.sendIdentityCode()
+      await authClient.verifyIdentity({ code: code() })
+    },
     database: db.$client,
     visit,
     assign,

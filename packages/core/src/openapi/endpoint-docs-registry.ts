@@ -1,8 +1,17 @@
 import type { EndpointRegistry } from "../core/endpoint-registry"
 import { getDiscoveryDocs } from "../endpoints/.well-known/openid-configuration"
 import { callbackProviderDocs } from "../endpoints/callback/$provider"
+import { deleteIdentityDocs } from "../endpoints/identities/$id"
 import { getProviderTokenDocs } from "../endpoints/identities/$id/token"
+import {
+  cancelProviderConnectionDocs,
+  startProviderConnectionDocs
+} from "../endpoints/identities/connect"
 import { connectProviderDocs } from "../endpoints/identities/connect/$provider"
+import {
+  cancelIdentityDeletionDocs,
+  startIdentityDeletionDocs
+} from "../endpoints/identities/delete"
 import { getJwksDocs } from "../endpoints/jwks"
 import {
   cancelPasswordResetDocs,
@@ -70,7 +79,8 @@ import {
   sendIdentityCodeDocs,
   verifyIdentityDocs,
   verifyIdentityWithPasskeyDocs,
-  verifyIdentityWithPasswordDocs
+  verifyIdentityWithPasswordDocs,
+  verifyIdentityWithProviderDocs
 } from "../endpoints/user/verify"
 import { listUsersDocs } from "../endpoints/users"
 import { switchUserDocs } from "../endpoints/users/switch"
@@ -121,6 +131,7 @@ export const endpointDocs: {
   verifyIdentity: verifyIdentityDocs,
   verifyIdentityWithPasskey: verifyIdentityWithPasskeyDocs,
   verifyIdentityWithPassword: verifyIdentityWithPasswordDocs,
+  verifyIdentityWithProvider: verifyIdentityWithProviderDocs,
   cancelIdentityVerification: cancelIdentityVerificationDocs,
   startEmailUpdate: startEmailUpdateDocs,
   cancelEmailUpdate: cancelEmailUpdateDocs,
@@ -151,7 +162,12 @@ export const endpointDocs: {
   signInAsGuest: signInAsGuestDocs,
   signInWithProvider: signInWithProviderDocs,
   callbackProvider: callbackProviderDocs,
+  startProviderConnection: startProviderConnectionDocs,
+  cancelProviderConnection: cancelProviderConnectionDocs,
   connectProvider: connectProviderDocs,
+  startIdentityDeletion: startIdentityDeletionDocs,
+  cancelIdentityDeletion: cancelIdentityDeletionDocs,
+  deleteIdentity: deleteIdentityDocs,
   getProviderToken: getProviderTokenDocs,
   getJwks: getJwksDocs,
   getDiscovery: getDiscoveryDocs,
@@ -184,6 +200,7 @@ export const summaries: { [Name in keyof EndpointRegistry]: string } = {
   verifyIdentity: "Verify identity",
   verifyIdentityWithPasskey: "Verify identity with a passkey",
   verifyIdentityWithPassword: "Verify identity with a password",
+  verifyIdentityWithProvider: "Verify identity with a provider",
   cancelIdentityVerification: "Cancel an identity verification",
   startEmailUpdate: "Start an email update",
   cancelEmailUpdate: "Cancel an email update",
@@ -214,7 +231,12 @@ export const summaries: { [Name in keyof EndpointRegistry]: string } = {
   signInAsGuest: "Sign in as a guest",
   signInWithProvider: "Sign in with a provider",
   callbackProvider: "Provider callback",
+  startProviderConnection: "Start connecting a provider",
+  cancelProviderConnection: "Cancel connecting a provider",
   connectProvider: "Connect a provider",
+  startIdentityDeletion: "Start disconnecting a provider",
+  cancelIdentityDeletion: "Cancel disconnecting a provider",
+  deleteIdentity: "Disconnect a provider",
   getProviderToken: "Get an access token for a provider",
   getJwks: "Get the public key set",
   getDiscovery: "Get the OIDC discovery document",

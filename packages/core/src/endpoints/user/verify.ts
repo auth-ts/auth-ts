@@ -1,9 +1,17 @@
+import type { AuthVerification } from "../../core/auth-database"
 import type { AuthInternals } from "../../core/auth-internals"
-import { AuthApiError } from "../../http/auth-api-error"
+import { AuthApiError, notFound } from "../../http/auth-api-error"
 import { checkRateLimit } from "../../http/check-rate-limit"
 import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
+import { errorName } from "../../lib/logger"
+import { stampAfter, unchangedSince } from "../../lib/row-stamp"
 import { selectOne } from "../../lib/select-one"
+import { encryptTokens } from "../../oauth/link-identity"
+import { getProvider } from "../../oauth/providers/get-provider"
+import type { ProviderIdentity } from "../../oauth/providers/oauth-provider"
+import type { StartProviderFlowInput } from "../../oauth/start-provider-flow"
+import { startProviderFlow } from "../../oauth/start-provider-flow"
 import type { EndpointDocs } from "../../openapi/endpoint-docs"
 import type { WebauthnAssertionInput } from "../../passkey/webauthn"
 import {
@@ -13,10 +21,11 @@ import {
   WEBAUTHN_ASSERTION_SCHEMA
 } from "../../passkey/webauthn"
 import { verifyUserPassword } from "../../password/password"
-import type { CallerInput } from "../../session/authenticate"
+import type { Caller, CallerInput } from "../../session/authenticate"
 import { authenticateUser } from "../../session/authenticate"
 import type { VerifiedAction } from "../../shared/action-token-fields"
 import { ACTION_TOKEN_FIELDS } from "../../shared/action-token-fields"
+import { isBearerTransport } from "../../shared/session-transport"
 import {
   generateCode,
   requireCode,
@@ -25,6 +34,7 @@ import {
 } from "../../verification-code/code"
 import {
   FLOW_TOKEN_SCHEMA,
+  flowExpired,
   flowName,
   LOST_CLAIM,
   readFlowToken,
@@ -53,6 +63,11 @@ export interface VerifyIdentityWithPasswordInput
   extends IdentityVerificationInput {
   password: string
 }
+
+/** Body of `POST /user/verify/provider/$provider`. */
+export interface VerifyIdentityWithProviderInput
+  extends IdentityVerificationInput,
+    StartProviderFlowInput {}
 
 /** Which action an identity check belonged to. */
 export interface IdentityVerificationResult {
@@ -127,7 +142,7 @@ async function identityCheck(
 
 async function completeIdentityVerification(
   internals: AuthInternals,
-  flow: Awaited<ReturnType<typeof identityCheck>>["flow"],
+  flow: AuthVerification & { verifyingAction: VerifiedAction },
   checkedCode?: Awaited<ReturnType<typeof verifyCode>>
 ) {
   const [claimed] = await internals.db.delete({
@@ -499,6 +514,169 @@ export const verifyIdentityWithPassword = defineEndpoint({
     return completed
   }
 })
+
+/** OpenAPI metadata for `POST /user/verify/provider/$provider`. */
+export const verifyIdentityWithProviderDocs: EndpointDocs<
+  VerifyIdentityWithProviderInput,
+  "provider"
+> = {
+  description:
+    "Verifies identity with a provider account the user has linked, instead of a code. A browser already signed in there may pass without a prompt. Navigate to the url. The callback marks the one action this check was started for as verified, ends the check and returns to `redirect`. It signs no one in.",
+  tag: "User",
+  auth: "bearer",
+  params: {
+    provider: "A provider you configured that the user has an identity at."
+  },
+  body: {
+    type: "object",
+    properties: {
+      redirect: {
+        type: "string",
+        description:
+          "Path, or URL on a trusted origin, to return to once verified; anything else falls back to `/`."
+      },
+      errorRedirect: {
+        type: "string",
+        description:
+          "Path, or URL on a trusted origin, a failed check returns to, with the code in `?error=`: `providerAccountMismatch` when the provider signed in another account. Falls back to `/`."
+      },
+      identityVerificationSessionToken: FLOW_TOKEN_SCHEMA
+    }
+  },
+  responses: {
+    200: {
+      description: "The authorize URL to navigate to.",
+      setsCookie: "state",
+      schema: "AuthorizeURL"
+    },
+    400: {
+      description:
+        "`invalidField` for a redirect that is not a string, or under bearer transport, which drops the state cookie the callback needs.",
+      schema: "AuthError"
+    },
+    401: invalidToken,
+    403: sessionMismatch,
+    404: {
+      description:
+        "`providerNotLinked`: the user has no identity at that provider; `notFound` for a provider you did not configure.",
+      schema: "AuthError"
+    }
+  }
+}
+
+/** Verify identity with a provider. */
+export const verifyIdentityWithProvider = defineEndpoint({
+  method: "POST",
+  path: "/user/verify/provider/$provider",
+  requires: "providers",
+  parse: async ({
+    request,
+    params
+  }): Promise<VerifyIdentityWithProviderInput> => {
+    const body = await readBody<
+      Omit<VerifyIdentityWithProviderInput, "provider">
+    >(request, [
+      "redirect",
+      "errorRedirect",
+      "identityVerificationSessionToken"
+    ])
+
+    return {
+      ...body,
+      provider: params.provider ?? "",
+      headers: request.headers,
+      requestURL: request.url
+    }
+  },
+  run: async (internals, input: VerifyIdentityWithProviderInput) => {
+    if (isBearerTransport(input.headers)) throw new AuthApiError("invalidField")
+    const { caller, flow } = await identityCheck(internals, input)
+    const configured = getProvider(internals.config.providers, input.provider)
+    if (!configured) throw notFound()
+    const linked = await selectOne(internals, "identities", {
+      userId: { eq: caller.userId },
+      provider: { eq: input.provider }
+    })
+    if (!linked) throw new AuthApiError("providerNotLinked")
+
+    return startProviderFlow(internals, configured, input, {
+      intent: "verifyIdentity",
+      userId: caller.userId,
+      verificationId: flow.id
+    })
+  }
+})
+
+/** Passes one identity check from a provider callback. */
+export async function completeIdentityVerificationWithProvider(
+  internals: AuthInternals,
+  caller: Caller,
+  verificationId: string | undefined,
+  provider: string,
+  { providerUserId, tokens }: ProviderIdentity
+) {
+  if (typeof verificationId !== "string") {
+    throw new AuthApiError("invalidCode")
+  }
+  const flow = await selectOne(internals, "verifications", {
+    id: { eq: verificationId }
+  })
+  if (
+    !flow?.verifyingActionId ||
+    flowExpired(flow) ||
+    !VERIFIED_ACTIONS.includes(flow.verifyingAction as VerifiedAction)
+  ) {
+    throw new AuthApiError("invalidCode")
+  }
+  if (flow.sessionId !== caller.sessionId || flow.userId !== caller.userId) {
+    throw new AuthApiError("sessionMismatch")
+  }
+  const tags = {
+    authSessionId: caller.sessionId,
+    userId: caller.userId,
+    identityVerificationSessionId: flow.id,
+    [`${flowName(flow.verifyingAction)}SessionId`]: flow.verifyingActionId,
+    provider
+  }
+
+  const linked = await selectOne(internals, "identities", {
+    userId: { eq: caller.userId },
+    provider: { eq: provider },
+    providerUserId: { eq: providerUserId }
+  })
+  if (!linked) {
+    internals.log.info("identityVerificationProviderVerificationFailed", tags)
+    throw new AuthApiError("providerAccountMismatch")
+  }
+
+  await completeIdentityVerification(
+    internals,
+    flow as AuthVerification & { verifyingAction: VerifiedAction }
+  )
+  internals.log.info("identityVerificationProviderVerificationCompleted", tags)
+
+  if (!tokens) return
+  // A refresh meanwhile wins
+  try {
+    await internals.db.update({
+      table: "identities",
+      where: {
+        id: { eq: linked.id },
+        userId: { eq: caller.userId },
+        updatedAt: unchangedSince(linked.updatedAt)
+      },
+      values: {
+        ...(await encryptTokens(internals, tokens)),
+        updatedAt: stampAfter(linked.updatedAt)
+      }
+    })
+  } catch (error) {
+    internals.log.warn("provider tokens not stored after identity check", {
+      ...tags,
+      errorName: errorName(error)
+    })
+  }
+}
 
 /** OpenAPI metadata for `POST /user/verify/cancel`. */
 export const cancelIdentityVerificationDocs: EndpointDocs<IdentityVerificationInput> =

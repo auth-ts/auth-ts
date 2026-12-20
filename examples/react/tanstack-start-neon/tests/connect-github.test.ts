@@ -28,8 +28,17 @@ async function github(url: string) {
 
 type Browser = Awaited<ReturnType<typeof openBrowser>>
 
+const githubIdentity = async (browser: Browser) =>
+  (
+    await browser.database.query<{ id: string }>(
+      `select "id" from "identities" where "provider" = 'github'`
+    )
+  ).rows[0]?.id
+
 // The page starts; GitHub answers.
 async function connect(browser: Browser, answer: string) {
+  await browser.authClient.startProviderConnection()
+  await browser.verifyWithCode()
   await browser.authClient.connectProvider(CONNECT_GITHUB)
   const state = new URL(
     browser.assign.mock.lastCall?.[0] ?? ""
@@ -56,6 +65,19 @@ function expectFailure(
 }
 
 describe("linking GitHub from the account page", () => {
+  it("needs a verified identity first", async () => {
+    const browser = await openBrowser(GITHUB, github)
+    await browser.signUp("ada@example.test")
+
+    await expect(
+      browser.authClient.connectProvider(CONNECT_GITHUB)
+    ).rejects.toMatchObject({ code: "invalidCode" })
+    await browser.authClient.startProviderConnection()
+    await expect(
+      browser.authClient.connectProvider(CONNECT_GITHUB)
+    ).rejects.toMatchObject({ code: "verificationRequired" })
+  })
+
   it("returns to the account page when the user cancels at GitHub", async () => {
     const browser = await openBrowser(GITHUB, github)
     await browser.signUp("ada@example.test")
@@ -86,5 +108,26 @@ describe("linking GitHub from the account page", () => {
     await browser.signUp("ada@example.test")
 
     expectFailure(await connect(browser, "code=abc"), "providerUnavailable")
+  })
+})
+
+describe("disconnecting GitHub from the account page", () => {
+  it("needs a verified identity first", async () => {
+    const browser = await openBrowser(GITHUB, github)
+    await browser.signUp("ada@example.test")
+    await connect(browser, "code=abc")
+    const id = String(await githubIdentity(browser))
+
+    await expect(
+      browser.authClient.deleteIdentity({ id })
+    ).rejects.toMatchObject({ code: "invalidCode" })
+    await browser.authClient.startIdentityDeletion()
+    await expect(
+      browser.authClient.deleteIdentity({ id })
+    ).rejects.toMatchObject({ code: "verificationRequired" })
+    await browser.verifyWithCode()
+    await browser.authClient.deleteIdentity({ id })
+
+    expect(await githubIdentity(browser)).toBeUndefined()
   })
 })

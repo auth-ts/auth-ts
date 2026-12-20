@@ -5,8 +5,8 @@ import { getProvider } from "../../../oauth/providers/get-provider"
 import { startProviderFlow } from "../../../oauth/start-provider-flow"
 import type { EndpointDocs } from "../../../openapi/endpoint-docs"
 import type { CallerInput } from "../../../session/authenticate"
-import { authenticate } from "../../../session/authenticate"
 import { isBearerTransport } from "../../../shared/session-transport"
+import { requireVerifiedAction } from "../../../verification-code/identity"
 import type { SignInWithProviderInput } from "../../sign-in/provider/$provider"
 
 /** Input for connecting a provider. */
@@ -20,7 +20,7 @@ export const connectProviderDocs: EndpointDocs<
   "provider"
 > = {
   description:
-    "Connects to the current user, unlike sign-in. Navigate to the url.",
+    "Connects to the current user, unlike sign-in, once /identities/connect/start's identity check passed. Navigate to the url. The callback ends the connection.",
   tag: "Identities",
   auth: "bearer",
   params: { provider: "The provider to link. Must be one you configured." },
@@ -50,9 +50,17 @@ export const connectProviderDocs: EndpointDocs<
         "`invalidField` for a redirect that is not a string, or under bearer transport, which drops the state cookie the callback needs.",
       schema: "AuthError"
     },
-    401: "Unauthenticated",
-    404: "NotFound",
-    409: "Conflict"
+    401: {
+      description:
+        "`invalidCode` with no live connection; `unauthenticated` when not signed in.",
+      schema: "AuthError"
+    },
+    403: {
+      description:
+        "`verificationRequired` before the identity check passed; `sessionMismatch` for a connection started from another session.",
+      schema: "AuthError"
+    },
+    404: "NotFound"
   }
 }
 
@@ -76,13 +84,18 @@ export const connectProvider = defineEndpoint({
   },
   run: async (internals, input: ConnectProviderInput) => {
     if (isBearerTransport(input.headers)) throw new AuthApiError("invalidField")
-    const caller = await authenticate(internals, input)
+    const { caller, flow } = await requireVerifiedAction(
+      internals,
+      input,
+      "provider_connection"
+    )
     const configured = getProvider(internals.config.providers, input.provider)
     if (!configured) throw notFound()
 
     return startProviderFlow(internals, configured, input, {
       intent: "connect",
-      userId: caller.userId
+      userId: caller.userId,
+      verificationId: flow.id
     })
   }
 })

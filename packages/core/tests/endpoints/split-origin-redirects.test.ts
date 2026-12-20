@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Deployment } from "../helpers/browser"
 import { APP_ORIGIN, DEPLOYMENTS, openBrowser } from "../helpers/browser"
+import { required } from "../helpers/required"
 import { selectRows } from "../helpers/rows"
 import { stubGitHub } from "../helpers/stub-provider-network"
 
@@ -140,6 +141,11 @@ describe.each(DEPLOYMENTS)("a provider flow %s", (label, options, auth) => {
     const { browser, returnFromGitHub } = await providerBrowser(deployment)
     const tab = browser.tab()
     await browser.signIn("grace@example.com", tab)
+    await tab.startProviderConnection()
+    await tab.sendIdentityCode()
+    await tab.verifyIdentity({
+      code: required(browser.server.sentCodes.at(-1), "code").code
+    })
 
     await tab.connectProvider({ provider: "github", redirect: "/settings" })
     const response = await returnFromGitHub()

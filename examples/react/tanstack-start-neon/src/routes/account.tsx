@@ -11,7 +11,6 @@ import {
   XMarkIcon
 } from "@heroicons/react/24/outline"
 import {
-  useDeleteMutation,
   useQuery,
   useRevalidateTables,
   useUpdateMutation
@@ -21,7 +20,7 @@ import {
   useQuery as useReactQuery
 } from "@tanstack/react-query"
 import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router"
-import { useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { ConfirmDialog } from "../components/confirm-dialog"
 import { GitHubIcon } from "../components/github-icon"
 import type { Notice } from "../components/notice"
@@ -30,8 +29,14 @@ import { PendingSpinner } from "../components/pending-spinner"
 import { RegisterPasskeyDialog } from "../components/register-passkey-dialog"
 import { UpdateEmailDialog } from "../components/update-email-dialog"
 import { UpdatePasswordDialog } from "../components/update-password-dialog"
-import type { VerifyIdentity } from "../components/verify-identity-dialog"
-import { useIdentityVerification } from "../components/verify-identity-dialog"
+import type {
+  Resume,
+  VerifyIdentity
+} from "../components/verify-identity-dialog"
+import {
+  useIdentityVerification,
+  verifyFailures
+} from "../components/verify-identity-dialog"
 import { UNEXPECTED, useReportError } from "../hooks/use-report-error"
 import { useUser } from "../hooks/use-user"
 import { authClient } from "../lib/auth-client"
@@ -61,15 +66,22 @@ export const Route = createFileRoute("/account")({
   component: AccountPage,
   validateSearch: (
     search: Record<string, unknown>
-  ): { error?: string; requestId?: string } => ({
-    ...(typeof search.error === "string" ? { error: search.error } : {}),
-    ...(typeof search.requestId === "string"
-      ? { requestId: search.requestId }
-      : {})
-  })
+  ): {
+    error?: string
+    requestId?: string
+    verifying?: string
+    target?: string
+    label?: string
+  } =>
+    Object.fromEntries(
+      ["error", "requestId", "verifying", "target", "label"].flatMap((key) =>
+        typeof search[key] === "string" ? [[key, search[key]]] : []
+      )
+    )
 })
 
 type SetNotice = (notice: Notice | null) => void
+type SettleResume = (verifying: string) => void
 type SignOut = (input?: SignOutInput) => Promise<void>
 
 const MAX_PASSKEYS = 10
@@ -78,17 +90,36 @@ function AccountPage() {
   const { data: user, isPending } = useUser()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const { error, requestId } = Route.useSearch()
-  const { emailEnabled } = Route.useLoaderData()
+  const { error, requestId, verifying, target, label } = Route.useSearch()
+  const { emailEnabled, githubEnabled } = Route.useLoaderData()
   const [notice, setNotice] = useState<Notice | null>(
     error
       ? {
-          text: connectFailures[error] ?? "GitHub could not be linked.",
+          text: verifying
+            ? (verifyFailures[error] ?? "Your identity could not be verified.")
+            : (connectFailures[error] ?? "GitHub could not be linked."),
           tone: "error",
           ...(requestId ? { requestId } : {})
         }
       : null
   )
+  const [resume, setResume] = useState<Resume | null>(
+    verifying && !error
+      ? {
+          verifying,
+          ...(target ? { target } : {}),
+          ...(label ? { label } : {})
+        }
+      : null
+  )
+  const settleResume = useCallback(
+    (settled: string) =>
+      setResume((current) => (current?.verifying === settled ? null : current)),
+    []
+  )
+  useEffect(() => {
+    if (verifying) void navigate({ to: "/account", search: {}, replace: true })
+  }, [verifying, navigate])
   const identifier = user?.email ?? user?.phoneNumber
   const passkeys = useQuery(
     client
@@ -107,11 +138,17 @@ function AccountPage() {
     ({ provider }) => provider === "password"
   )
   const hasPasskey = Boolean(passkeys.data?.length)
-  const canVerify = emailEnabled || hasPasskey
+  const providers =
+    githubEnabled &&
+    identities.data?.some(({ provider }) => provider === "github")
+      ? ["github"]
+      : []
+  const canVerify = emailEnabled || hasPasskey || providers.length > 0
   const identity = useIdentityVerification(
     emailEnabled ? (identifier ?? "your address") : null,
     hasPasskey,
-    hasPassword ? (user?.email ?? null) : null
+    hasPassword ? (user?.email ?? null) : null,
+    providers
   )
 
   const report = useReportError()
@@ -156,6 +193,8 @@ function AccountPage() {
         email={user.email}
         setNotice={setNotice}
         verifyIdentity={identity.verifyIdentity}
+        resume={resume}
+        settleResume={settleResume}
       />
       {emailEnabled && user.email && hasPassword !== undefined ? (
         <PasswordCard
@@ -164,6 +203,8 @@ function AccountPage() {
           hasPassword={hasPassword}
           setNotice={setNotice}
           verifyIdentity={identity.verifyIdentity}
+          resume={resume}
+          settleResume={settleResume}
           signOut={signOut}
         />
       ) : null}
@@ -173,6 +214,8 @@ function AccountPage() {
           userName={identifier}
           setNotice={setNotice}
           verifyIdentity={identity.verifyIdentity}
+          resume={resume}
+          settleResume={settleResume}
         />
       ) : null}
       <ProvidersCard
@@ -180,16 +223,27 @@ function AccountPage() {
           ({ provider }) => provider !== "password"
         )}
         setNotice={setNotice}
+        isGuest={user.type === "guest"}
+        canVerify={canVerify}
+        verifyIdentity={identity.verifyIdentity}
+        resume={resume}
+        settleResume={settleResume}
       />
       <SessionsCard
         canRevoke={canVerify}
         setNotice={setNotice}
         verifyIdentity={identity.verifyIdentity}
+        resume={resume}
+        settleResume={settleResume}
       />
       <SwitchUserCard userId={user.id} setNotice={setNotice} />
       <SignOutButtons userId={user.id} signOut={signOut} />
       {identifier && canVerify ? (
-        <DeleteCard verifyIdentity={identity.verifyIdentity} />
+        <DeleteCard
+          verifyIdentity={identity.verifyIdentity}
+          resume={resume}
+          settleResume={settleResume}
+        />
       ) : null}
       {identity.dialog}
     </section>
@@ -201,19 +255,26 @@ function ProfileCard({
   name,
   email,
   setNotice,
-  verifyIdentity
+  verifyIdentity,
+  resume,
+  settleResume
 }: {
   userId: string
   name: string | null
   email: string | null
   setNotice: SetNotice
   verifyIdentity: VerifyIdentity
+  resume: Resume | null
+  settleResume: SettleResume
 }) {
   // null until the user edits
   const [draftName, setDraftName] = useState<string | null>(null)
   const [emailUpdate, setEmailUpdate] = useState<
     "starting" | "verified" | null
-  >(null)
+  >(resume?.verifying === "email_update" ? "verified" : null)
+  useEffect(() => {
+    if (!emailUpdate) settleResume("email_update")
+  }, [emailUpdate, settleResume])
   const revalidateUsers = useRevalidateTables([{ table: "users" }])
   const report = useReportError()
   const { emailEnabled } = Route.useLoaderData()
@@ -223,7 +284,11 @@ function ProfileCard({
     setEmailUpdate("starting")
     try {
       await authClient.startEmailUpdate()
-      setEmailUpdate((await verifyIdentity()) ? "verified" : null)
+      setEmailUpdate(
+        (await verifyIdentity({ verifying: "email_update" }))
+          ? "verified"
+          : null
+      )
     } catch (error) {
       setEmailUpdate(null)
       await report(error, setNotice)
@@ -314,6 +379,8 @@ function PasswordCard({
   hasPassword,
   setNotice,
   verifyIdentity,
+  resume,
+  settleResume,
   signOut
 }: {
   userId: string
@@ -321,11 +388,16 @@ function PasswordCard({
   hasPassword: boolean
   setNotice: SetNotice
   verifyIdentity: VerifyIdentity
+  resume: Resume | null
+  settleResume: SettleResume
   signOut: SignOut
 }) {
   const [update, setUpdate] = useState<
     "starting" | "verified" | "updated" | null
-  >(null)
+  >(resume?.verifying === "password_update" ? "verified" : null)
+  useEffect(() => {
+    if (!update) settleResume("password_update")
+  }, [update, settleResume])
   const revalidateIdentities = useRevalidateTables([{ table: "identities" }])
   const report = useReportError()
 
@@ -334,7 +406,11 @@ function PasswordCard({
     setUpdate("starting")
     try {
       await authClient.startPasswordUpdate()
-      setUpdate((await verifyIdentity()) ? "verified" : null)
+      setUpdate(
+        (await verifyIdentity({ verifying: "password_update" }))
+          ? "verified"
+          : null
+      )
     } catch (error) {
       setUpdate(null)
       await report(error, setNotice)
@@ -404,23 +480,37 @@ function PasskeysCard({
   passkeys,
   userName,
   setNotice,
-  verifyIdentity
+  verifyIdentity,
+  resume,
+  settleResume
 }: {
   passkeys: { id: string; name: string }[]
   userName: string
   setNotice: SetNotice
   verifyIdentity: VerifyIdentity
+  resume: Resume | null
+  settleResume: SettleResume
 }) {
   const revalidatePasskeys = useRevalidateTables([{ table: "passkeys" }])
   const report = useReportError()
   const [registration, setRegistration] = useState<
     "starting" | "verified" | null
-  >(null)
+  >(resume?.verifying === "passkey_registration" ? "verified" : null)
+  useEffect(() => {
+    if (!registration) settleResume("passkey_registration")
+  }, [registration, settleResume])
   const [deleting, setDeleting] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<{
     id: string
     name: string
-  } | null>(null)
+  } | null>(
+    resume?.verifying === "passkey_deletion" && resume.target
+      ? { id: resume.target, name: resume.label ?? "" }
+      : null
+  )
+  useEffect(() => {
+    if (!confirming) settleResume("passkey_deletion")
+  }, [confirming, settleResume])
   const busy = registration !== null || deleting !== null || confirming !== null
 
   const startRegistration = async () => {
@@ -428,7 +518,11 @@ function PasskeysCard({
     setRegistration("starting")
     try {
       await authClient.startPasskeyRegistration()
-      setRegistration((await verifyIdentity()) ? "verified" : null)
+      setRegistration(
+        (await verifyIdentity({ verifying: "passkey_registration" }))
+          ? "verified"
+          : null
+      )
     } catch (error) {
       setRegistration(null)
       await report(error, setNotice)
@@ -440,7 +534,14 @@ function PasskeysCard({
     setDeleting(id)
     try {
       await authClient.startPasskeyDeletion({ passkeyId: id })
-      if (await verifyIdentity()) setConfirming({ id, name })
+      if (
+        await verifyIdentity({
+          verifying: "passkey_deletion",
+          target: id,
+          label: name
+        })
+      )
+        setConfirming({ id, name })
     } catch (error) {
       await report(error, setNotice)
     } finally {
@@ -555,34 +656,122 @@ function PasskeysCard({
 
 function ProvidersCard({
   identities,
-  setNotice
+  setNotice,
+  isGuest,
+  canVerify,
+  verifyIdentity,
+  resume,
+  settleResume
 }: {
   identities?: { id: string; provider: string; label: string | null }[]
   setNotice: SetNotice
+  isGuest: boolean
+  canVerify: boolean
+  verifyIdentity: VerifyIdentity
+  resume: Resume | null
+  settleResume: SettleResume
 }) {
-  // By id: one provider, many identities
-  const disconnect = useDeleteMutation(
-    client.from("identities"),
-    ["id"],
-    null,
-    {
-      onError: () => setNotice({ text: UNEXPECTED, tone: "error" })
-    }
-  )
+  const revalidateIdentities = useRevalidateTables([{ table: "identities" }])
 
   const report = useReportError()
   const [linking, setLinking] = useState(false)
+  const [verified, setVerified] = useState(
+    resume?.verifying === "provider_connection"
+  )
+  useEffect(() => {
+    if (!verified) settleResume("provider_connection")
+  }, [verified, settleResume])
+  const [disconnecting, setDisconnecting] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState<{
+    id: string
+    name: string
+  } | null>(
+    resume?.verifying === "identity_deletion" && resume.target
+      ? { id: resume.target, name: resume.label ?? "this provider" }
+      : null
+  )
+  useEffect(() => {
+    if (!confirming) settleResume("identity_deletion")
+  }, [confirming, settleResume])
+  const busy =
+    linking || verified || disconnecting !== null || confirming !== null
   const { githubEnabled } = Route.useLoaderData()
 
   const linkGitHub = async () => {
     setNotice(null)
     setLinking(true)
     try {
-      await authClient.connectProvider(CONNECT_GITHUB)
+      if (isGuest) {
+        await authClient.signInWithProvider(CONNECT_GITHUB)
+        return
+      }
+      await authClient.startProviderConnection()
+      setVerified(await verifyIdentity({ verifying: "provider_connection" }))
     } catch (error) {
       await report(error, setNotice)
     } finally {
       setLinking(false)
+    }
+  }
+
+  const continueToGitHub = async () => {
+    try {
+      await authClient.connectProvider(CONNECT_GITHUB)
+    } catch (error) {
+      setVerified(false)
+      await report(error, setNotice)
+    }
+  }
+
+  const cancelLink = async () => {
+    try {
+      await authClient.cancelProviderConnection()
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setVerified(false)
+    }
+  }
+
+  const startDisconnect = async (id: string, name: string) => {
+    setNotice(null)
+    setDisconnecting(id)
+    try {
+      await authClient.startIdentityDeletion()
+      if (
+        await verifyIdentity({
+          verifying: "identity_deletion",
+          target: id,
+          label: name
+        })
+      )
+        setConfirming({ id, name })
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setDisconnecting(null)
+    }
+  }
+
+  const disconnect = async ({ id, name }: { id: string; name: string }) => {
+    try {
+      await authClient.deleteIdentity({ id })
+      setNotice({ text: `Disconnected ${name}.`, tone: "success" })
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setConfirming(null)
+      await revalidateIdentities()
+    }
+  }
+
+  const cancelDisconnect = async () => {
+    try {
+      await authClient.cancelIdentityDeletion()
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setConfirming(null)
     }
   }
 
@@ -591,11 +780,11 @@ function ProvidersCard({
       <div className="card-body gap-4">
         <div className="flex items-center justify-between gap-4">
           <h2 className="card-title">Connected providers</h2>
-          {githubEnabled ? (
+          {githubEnabled && (isGuest || canVerify) ? (
             <button
               type="button"
               onClick={() => void linkGitHub()}
-              disabled={linking}
+              disabled={busy}
               className="btn btn-outline btn-sm"
             >
               {linking ? (
@@ -619,20 +808,49 @@ function ProvidersCard({
                 <span className="list-col-grow text-sm text-base-content/60">
                   {identity.label}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => disconnect.mutate({ id: identity.id })}
-                  disabled={disconnect.isPending}
-                  className="btn btn-ghost btn-sm"
-                >
-                  <LinkSlashIcon className="size-4" />
-                  Disconnect
-                </button>
+                {canVerify ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void startDisconnect(
+                        identity.id,
+                        identity.label ?? identity.provider
+                      )
+                    }
+                    disabled={busy}
+                    className="btn btn-ghost btn-sm"
+                  >
+                    {disconnecting === identity.id ? (
+                      <span className="loading loading-spinner loading-xs" />
+                    ) : (
+                      <LinkSlashIcon className="size-4" />
+                    )}
+                    Disconnect
+                  </button>
+                ) : null}
               </li>
             ))}
           </ul>
         )}
       </div>
+      {verified ? (
+        <ConfirmDialog
+          title="Link GitHub"
+          body="Your identity is verified. Continue to GitHub to link your account."
+          confirmLabel="Continue to GitHub"
+          onConfirm={continueToGitHub}
+          onCancel={cancelLink}
+        />
+      ) : null}
+      {confirming ? (
+        <ConfirmDialog
+          title="Disconnect a provider"
+          body={`Are you sure you want to disconnect ${confirming.name}?`}
+          confirmLabel="Disconnect provider"
+          onConfirm={() => disconnect(confirming)}
+          onCancel={cancelDisconnect}
+        />
+      ) : null}
     </div>
   )
 }
@@ -640,11 +858,15 @@ function ProvidersCard({
 function SessionsCard({
   canRevoke,
   setNotice,
-  verifyIdentity
+  verifyIdentity,
+  resume,
+  settleResume
 }: {
   canRevoke: boolean
   setNotice: SetNotice
   verifyIdentity: VerifyIdentity
+  resume: Resume | null
+  settleResume: SettleResume
 }) {
   // Core's default sliding session.ttl, 10d
   const [liveSince] = useState(() =>
@@ -663,7 +885,14 @@ function SessionsCard({
   const [confirming, setConfirming] = useState<{
     id: string
     device: string
-  } | null>(null)
+  } | null>(
+    resume?.verifying === "session_revocation" && resume.target
+      ? { id: resume.target, device: resume.label ?? "that device" }
+      : null
+  )
+  useEffect(() => {
+    if (!confirming) settleResume("session_revocation")
+  }, [confirming, settleResume])
   const thisDevice = useReactQuery({
     queryKey: ["sid"],
     queryFn: async () => {
@@ -677,7 +906,14 @@ function SessionsCard({
     setRevoking(id)
     try {
       await authClient.startSessionRevocation()
-      if (await verifyIdentity()) setConfirming({ id, device })
+      if (
+        await verifyIdentity({
+          verifying: "session_revocation",
+          target: id,
+          label: device
+        })
+      )
+        setConfirming({ id, device })
     } catch (error) {
       await report(error, setNotice)
     } finally {
@@ -904,13 +1140,26 @@ function SignOutButtons({
   )
 }
 
-function DeleteCard({ verifyIdentity }: { verifyIdentity: VerifyIdentity }) {
+function DeleteCard({
+  verifyIdentity,
+  resume,
+  settleResume
+}: {
+  verifyIdentity: VerifyIdentity
+  resume: Resume | null
+  settleResume: SettleResume
+}) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   // Own notice: the page alert is offscreen
   const [deletionNotice, setDeletionNotice] = useState<Notice | null>(null)
   const [starting, setStarting] = useState(false)
-  const [confirming, setConfirming] = useState(false)
+  const [confirming, setConfirming] = useState(
+    resume?.verifying === "account_deletion"
+  )
+  useEffect(() => {
+    if (!confirming) settleResume("account_deletion")
+  }, [confirming, settleResume])
 
   const report = useReportError()
 
@@ -919,7 +1168,7 @@ function DeleteCard({ verifyIdentity }: { verifyIdentity: VerifyIdentity }) {
     setStarting(true)
     try {
       await authClient.startUserDeletion()
-      setConfirming(await verifyIdentity())
+      setConfirming(await verifyIdentity({ verifying: "account_deletion" }))
     } catch (error) {
       await report(error, setDeletionNotice)
     } finally {

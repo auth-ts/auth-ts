@@ -39,7 +39,7 @@ transport. Each flow has a `cancel` method that ends it.
 | Sign in with a password | `signInWithPassword` |
 | Reset a password | `startPasswordReset`, `verifyPasswordReset`, `setPasswordResetNewPassword` |
 | Sign in with a passkey | `signInWithPasskey` |
-| Identity check | `sendIdentityCode`, `verifyIdentity`; or `verifyIdentityWithPasskey` alone; or `verifyIdentityWithPassword` alone |
+| Identity check | `sendIdentityCode`, `verifyIdentity`; or `verifyIdentityWithPasskey` alone; or `verifyIdentityWithPassword` alone; or `verifyIdentityWithProvider` alone |
 | Change email | `startEmailUpdate`, identity check, `setNewEmail`, `verifyEmailUpdate` |
 | Change phone | `startPhoneUpdate`, identity check, `setNewPhoneNumber`, `verifyPhoneUpdate` |
 | Change password | `startPasswordUpdate`, identity check, `setPasswordUpdateNewPassword` |
@@ -47,6 +47,8 @@ transport. Each flow has a `cancel` method that ends it.
 | Delete the account | `startUserDeletion`, identity check, `deleteUser` |
 | Register a passkey | `startPasskeyRegistration`, identity check, `setPasskeyWebauthnCredential`, `setPasskeyName` |
 | Delete a passkey | `startPasskeyDeletion`, identity check, `deletePasskey` |
+| Connect a provider | `startProviderConnection`, identity check, `connectProvider` |
+| Disconnect a provider | `startIdentityDeletion`, identity check, `deleteIdentity` |
 
 See [Account page](/docs/guides/account-page#verifying-identity) for the
 identity check.

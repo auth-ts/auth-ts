@@ -29,8 +29,7 @@ vi.mock("../src/lib/data", () => ({
   listPasskeys: async () => [],
   listIdentities: async () => [],
   listSessions: async () => [],
-  updateName: async () => {},
-  disconnectIdentity: async () => {}
+  updateName: async () => {}
 }))
 
 const rootRoute = createRootRoute()

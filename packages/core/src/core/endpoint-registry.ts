@@ -1,7 +1,16 @@
 import { getDiscovery } from "../endpoints/.well-known/openid-configuration"
 import { callbackProvider } from "../endpoints/callback/$provider"
+import { deleteIdentity } from "../endpoints/identities/$id"
 import { getProviderToken } from "../endpoints/identities/$id/token"
+import {
+  cancelProviderConnection,
+  startProviderConnection
+} from "../endpoints/identities/connect"
 import { connectProvider } from "../endpoints/identities/connect/$provider"
+import {
+  cancelIdentityDeletion,
+  startIdentityDeletion
+} from "../endpoints/identities/delete"
 import { getJwks } from "../endpoints/jwks"
 import { getOpenAPIDocument } from "../endpoints/openapi"
 import { getReference } from "../endpoints/reference"
@@ -71,7 +80,8 @@ import {
   sendIdentityCode,
   verifyIdentity,
   verifyIdentityWithPasskey,
-  verifyIdentityWithPassword
+  verifyIdentityWithPassword,
+  verifyIdentityWithProvider
 } from "../endpoints/user/verify"
 import { listUsers } from "../endpoints/users"
 import { switchUser } from "../endpoints/users/switch"
@@ -101,6 +111,7 @@ export const endpointRegistry = {
   verifyIdentity,
   verifyIdentityWithPasskey,
   verifyIdentityWithPassword,
+  verifyIdentityWithProvider,
   cancelIdentityVerification,
   startEmailUpdate,
   cancelEmailUpdate,
@@ -131,7 +142,12 @@ export const endpointRegistry = {
   signInAsGuest,
   signInWithProvider,
   callbackProvider,
+  startProviderConnection,
+  cancelProviderConnection,
   connectProvider,
+  startIdentityDeletion,
+  cancelIdentityDeletion,
+  deleteIdentity,
   getProviderToken,
   getJwks,
   getDiscovery,

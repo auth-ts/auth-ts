@@ -1,5 +1,6 @@
 import { isAuthError } from "@auth-ts/core/client"
 import { ShieldCheckIcon } from "@heroicons/react/24/outline"
+import { useRouter } from "@tanstack/react-router"
 import { useState } from "react"
 import { useCountdown } from "../hooks/use-countdown"
 import { useReportError } from "../hooks/use-report-error"
@@ -7,26 +8,55 @@ import { authClient } from "../lib/auth-client"
 import type { Notice } from "./notice"
 import { NoticeAlert } from "./notice"
 
-export type VerifyIdentity = () => Promise<boolean>
+export interface Resume {
+  verifying: string
+  target?: string
+  label?: string
+}
+
+export type VerifyIdentity = (resume: Resume) => Promise<boolean>
+
+const PROVIDER_NAMES: Record<string, string> = {
+  github: "GitHub",
+  google: "Google"
+}
+
+export const verifyFailures: Record<string, string> = {
+  providerAccountMismatch:
+    "That is not the account connected to you. Sign in with the connected one.",
+  providerDenied: "Verifying your identity was cancelled.",
+  providerRejected: "Your identity could not be verified. Please try again.",
+  providerUnavailable: "The provider did not respond. Please try again.",
+  invalidState: "That attempt expired. Please start again.",
+  invalidCode: "That action expired. Please start again.",
+  sessionMismatch:
+    "That action was started from another session. Please start again.",
+  unauthenticated:
+    "You were signed out before your identity was verified. Please start again."
+}
 
 export function useIdentityVerification(
   destination: string | null,
   hasPasskey: boolean,
-  passwordUserName: string | null
+  passwordUserName: string | null,
+  providers: string[]
 ) {
   const [settle, setSettle] = useState<{
+    resume: Resume
     resolve: (verified: boolean) => void
     reject: (error: unknown) => void
   } | null>(null)
 
-  const verifyIdentity: VerifyIdentity = () =>
-    new Promise((resolve, reject) => setSettle({ resolve, reject }))
+  const verifyIdentity: VerifyIdentity = (resume) =>
+    new Promise((resolve, reject) => setSettle({ resume, resolve, reject }))
 
   const dialog = settle ? (
     <VerifyIdentityDialog
       destination={destination}
       hasPasskey={hasPasskey}
       passwordUserName={passwordUserName}
+      providers={providers}
+      resume={settle.resume}
       onSettled={(verified) => {
         setSettle(null)
         settle.resolve(verified)
@@ -45,12 +75,16 @@ function VerifyIdentityDialog({
   destination,
   hasPasskey,
   passwordUserName,
+  providers,
+  resume,
   onSettled,
   onExpired
 }: {
   destination: string | null
   hasPasskey: boolean
   passwordUserName: string | null
+  providers: string[]
+  resume: Resume
   onSettled: (verified: boolean) => void
   onExpired: (error: unknown) => void
 }) {
@@ -59,10 +93,11 @@ function VerifyIdentityDialog({
   const [password, setPassword] = useState("")
   const [notice, setNotice] = useState<Notice | null>(null)
   const [busy, setBusy] = useState<
-    "send" | "passkey" | "password" | "verify" | "cancel" | null
+    "send" | "passkey" | "password" | "provider" | "verify" | "cancel" | null
   >(null)
   const [cooldown, startCooldown] = useCountdown()
   const report = useReportError()
+  const router = useRouter()
 
   const run = async (name: typeof busy, action: () => Promise<void>) => {
     setBusy(name)
@@ -98,6 +133,16 @@ function VerifyIdentityDialog({
     run("passkey", async () => {
       await authClient.verifyIdentityWithPasskey()
       onSettled(true)
+    })
+
+  const verifyWithProvider = (provider: string) =>
+    run("provider", async () => {
+      const back = router.buildLocation({ to: "/account", search: resume }).href
+      await authClient.verifyIdentityWithProvider({
+        provider,
+        redirect: back,
+        errorRedirect: back
+      })
     })
 
   const verify = () =>
@@ -162,7 +207,7 @@ function VerifyIdentityDialog({
                 type="button"
                 onClick={() => void send()}
                 disabled={cooldown > 0 || busy !== null}
-                className={`btn btn-sm ${hasPasskey || passwordUserName ? "btn-outline" : "btn-primary"}`}
+                className={`btn btn-sm ${hasPasskey || passwordUserName || providers.length ? "btn-outline" : "btn-primary"}`}
               >
                 {busy === "send" ? (
                   <span className="loading loading-spinner loading-xs" />
@@ -180,11 +225,25 @@ function VerifyIdentityDialog({
                   setStep("password")
                 }}
                 disabled={busy !== null}
-                className={`btn btn-sm ${hasPasskey ? "btn-outline" : "btn-primary"}`}
+                className={`btn btn-sm ${hasPasskey || providers.length ? "btn-outline" : "btn-primary"}`}
               >
                 Verify with password
               </button>
             ) : null}
+            {providers.map((provider) => (
+              <button
+                key={provider}
+                type="button"
+                onClick={() => void verifyWithProvider(provider)}
+                disabled={busy !== null}
+                className={`btn btn-sm ${hasPasskey ? "btn-outline" : "btn-primary"}`}
+              >
+                {busy === "provider" ? (
+                  <span className="loading loading-spinner loading-xs" />
+                ) : null}
+                Verify with {PROVIDER_NAMES[provider] ?? provider}
+              </button>
+            ))}
             {hasPasskey ? (
               <button
                 type="button"

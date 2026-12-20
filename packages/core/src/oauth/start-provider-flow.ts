@@ -22,7 +22,10 @@ export async function startProviderFlow(
   internals: AuthInternals,
   configured: NonNullable<ReturnType<typeof getProvider>>,
   input: StartProviderFlowInput,
-  payload: Pick<OAuthStatePayload, "intent" | "additionalFields" | "userId">
+  payload: Pick<
+    OAuthStatePayload,
+    "intent" | "additionalFields" | "userId" | "verificationId"
+  >
 ) {
   for (const field of ["redirect", "errorRedirect"] as const) {
     if (input[field] !== undefined && typeof input[field] !== "string") {

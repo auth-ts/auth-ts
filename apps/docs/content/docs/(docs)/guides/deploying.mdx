@@ -146,7 +146,8 @@ The events, by flow:
 | Password reset | `passwordResetStarted`, `passwordResetCodeVerificationFailed`, `passwordResetCodeVerified`, `passwordResetCompleted` |
 | Identity check | `identityVerificationEmailCodeIssued`, `identityVerificationEmailCodeVerificationFailed`, `identityVerificationEmailCodeVerificationCompleted` |
 | Identity check with a passkey | `identityVerificationPasskeyWebauthnSignatureVerificationFailed`, `identityVerificationPasskeyVerificationCompleted` |
-| Identity check with a password | `<action>UserPasswordVerificationFailed`, `<action>UserPasswordVerified`, where `<action>` is the action being checked: `emailUpdate`, `passwordUpdate`, `passkeyRegistration`, `passkeyDeletion`, `sessionRevocation` or `accountDeletion` |
+| Identity check with a provider | `identityVerificationProviderVerificationFailed`, `identityVerificationProviderVerificationCompleted` |
+| Identity check with a password | `<action>UserPasswordVerificationFailed`, `<action>UserPasswordVerified`, where `<action>` is the action being checked: `emailUpdate`, `passwordUpdate`, `passkeyRegistration`, `passkeyDeletion`, `providerConnection`, `identityDeletion`, `sessionRevocation` or `accountDeletion` |
 | Email change | `emailUpdateStarted`, `emailUpdateNewEmailVerificationFailed`, `emailUpdateCompleted` |
 | Password change | `passwordUpdateStarted`, `passwordUpdateCompleted` |
 | Passkey registration | `passkeyRegistrationStarted`, `passkeyRegistrationCompleted` |
@@ -155,7 +156,9 @@ The events, by flow:
 | Account deletion | `accountDeletionStarted`, `accountDeletionCompleted`, `userDeleted` |
 | Sign out | `signedOut` |
 | Guests | `guestSigninCompleted`, `guestConverted`, `guestMerged` |
-| Providers | `providerSigninCompleted`, `providerConnected`, `providerCallbackFailed` |
+| Provider connection | `providerConnectionStarted`, `providerConnectionCompleted` |
+| Provider disconnection | `identityDeletionStarted`, `identityDeletionCompleted` |
+| Providers | `providerSigninCompleted`, `providerCallbackFailed` |
 | Messages | `requestEmail`, `requestSms` |
 
 Phone flows use the same names with `phoneCode`, `PhoneCode`, `PhoneNumber` and

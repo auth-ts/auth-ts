@@ -23,6 +23,9 @@ import { issueSession } from "../../session/issue-session"
 import { notifySignedIn } from "../../session/notify-signed-in"
 import type { ResolvedSession } from "../../session/resolve-session"
 import { resolveCallerSession } from "../../session/resolve-session"
+import { readFlowToken, validateFlowToken } from "../../verification-code/flow"
+import { claimAction } from "../../verification-code/identity"
+import { completeIdentityVerificationWithProvider } from "../user/verify"
 
 /** Input for finishing an OAuth flow. */
 export interface CallbackProviderInput {
@@ -56,7 +59,7 @@ export const callbackProviderDocs: EndpointDocs<
   responses: {
     302: {
       description:
-        "Redirects to the `redirect` recorded at the start, with `?error=` when the flow failed.",
+        "Redirects to the `redirect` recorded at the start, with `?error=` when the flow failed. An identity check signs no one in.",
       setsCookie: "refresh",
       redirect: true
     }
@@ -139,23 +142,38 @@ export const callbackProvider = defineEndpoint({
         resolveCallerSession(internals, input)
       ])
 
-      // A guest who connects signs in instead.
+      if (payload.intent === "verifyIdentity") {
+        if (!active || active.user.id !== payload.userId) {
+          throw unauthenticated()
+        }
+        await completeIdentityVerificationWithProvider(
+          internals,
+          { userId: active.user.id, sessionId: active.session.id },
+          payload.verificationId,
+          input.provider,
+          identity
+        )
+
+        const headers = new Headers({ location: payload.redirect })
+        headers.append("set-cookie", clearState)
+
+        return { data: undefined, status: 302, headers }
+      }
+
       if (payload.intent === "connect") {
         // Bound to the session that started it
         if (!active || active.user.id !== payload.userId) {
           throw unauthenticated()
         }
-        if (active.user.type !== "guest") {
-          return await connectIdentity(
-            internals,
-            input,
-            active,
-            payload.userId,
-            identity,
-            clearState,
-            payload.redirect
-          )
-        }
+        return await connectIdentity(
+          internals,
+          input,
+          active,
+          payload.verificationId,
+          identity,
+          clearState,
+          payload.redirect
+        )
       }
 
       // Linked identities are never re-pointed at guests.
@@ -220,25 +238,33 @@ export const callbackProvider = defineEndpoint({
   }
 })
 
-// Requiring the same session prevents account takeover.
+// State is forgeable; the action is not.
 async function connectIdentity(
   internals: AuthInternals,
   input: CallbackProviderInput,
-  resolved: ResolvedSession | null,
-  expectedUserId: string | undefined,
+  resolved: ResolvedSession,
+  verificationId: string | undefined,
   identity: ProviderIdentity,
   clearState: string,
   redirect: string
 ) {
-  if (!resolved || !expectedUserId || resolved.user.id !== expectedUserId) {
-    throw unauthenticated()
+  const flow = await validateFlowToken(
+    internals,
+    readFlowToken(internals, input, "providerConnectionSessionToken"),
+    ["provider_connection"]
+  )
+  if (flow.id !== verificationId || flow.sessionId !== resolved.session.id) {
+    throw new AuthApiError("sessionMismatch")
   }
+  if (!flow.identityVerified) throw new AuthApiError("verificationRequired")
 
+  await claimAction(internals, flow.id)
   await linkIdentity(internals, resolved.user.id, input.provider, identity)
-  internals.log.info("providerConnected", {
+  internals.log.info("providerConnectionCompleted", {
     provider: input.provider,
     userId: resolved.user.id,
-    authSessionId: resolved.session.id
+    authSessionId: resolved.session.id,
+    providerConnectionSessionId: flow.id
   })
 
   const headers = new Headers({ location: redirect })

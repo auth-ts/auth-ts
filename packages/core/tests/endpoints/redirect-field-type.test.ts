@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { createTestServer } from "../helpers/create-test-server"
-import { signInWithCode } from "../helpers/flows"
+import { signInWithCode, startConnection } from "../helpers/flows"
 import { readSetCookies, request, STATE_COOKIE } from "../helpers/request"
 
 const OAUTH_OPTIONS = {
@@ -38,6 +38,7 @@ describe("redirect field type", () => {
       async (value) => {
         const server = await createTestServer(OAUTH_OPTIONS)
         const { token } = await signInWithCode(server)
+        await startConnection(server, token)
 
         const response = await server.auth.handler(
           request("POST", "/api/auth/identities/connect/github", {

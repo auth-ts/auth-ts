@@ -128,6 +128,12 @@ export interface RevokeSessionInput {
   id: string
 }
 
+/** Input for disconnecting one provider. */
+export interface DeleteIdentityInput {
+  /** The identity's id, from your `identities` table. */
+  id: string
+}
+
 /** Input for a step taking a code. */
 export interface VerifyCodeInput {
   /** The code the user entered. */
@@ -614,6 +620,71 @@ export async function startPasskeyRegistration(
   internals: AuthClientInternals
 ): Promise<void> {
   await start(internals, "/user/passkeys/register/start")
+}
+
+/** `POST /identities/connect/start`. */
+export async function startProviderConnection(
+  internals: AuthClientInternals
+): Promise<void> {
+  await start(internals, "/identities/connect/start")
+}
+
+/** `POST /identities/connect/cancel`. */
+export async function cancelProviderConnection(
+  internals: AuthClientInternals
+): Promise<void> {
+  await endFlow(
+    internals,
+    () =>
+      post(
+        internals,
+        "/identities/connect/cancel",
+        "providerConnectionSessionToken"
+      ),
+    () => ["providerConnectionSessionToken"]
+  )
+}
+
+/** `POST /identities/delete/start`. */
+export async function startIdentityDeletion(
+  internals: AuthClientInternals
+): Promise<void> {
+  await start(internals, "/identities/delete/start")
+}
+
+/** `POST /identities/delete/cancel`. */
+export async function cancelIdentityDeletion(
+  internals: AuthClientInternals
+): Promise<void> {
+  await endFlow(
+    internals,
+    () =>
+      post(
+        internals,
+        "/identities/delete/cancel",
+        "identityDeletionSessionToken"
+      ),
+    () => ["identityDeletionSessionToken"]
+  )
+}
+
+/** `DELETE /identities/:id`. */
+export async function deleteIdentity(
+  internals: AuthClientInternals,
+  { id }: DeleteIdentityInput
+): Promise<void> {
+  const { identityDeletionSessionToken } = internals.flowTokens
+  await endFlow(
+    internals,
+    () =>
+      internals.fetchJson({
+        method: "DELETE",
+        path: `/identities/${encodeURIComponent(id)}`,
+        body: { identityDeletionSessionToken },
+        authenticated: true
+      }),
+    () => ["identityDeletionSessionToken"]
+  )
 }
 
 /** `POST /user/passkeys/register/cancel`. */

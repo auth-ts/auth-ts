@@ -43,6 +43,13 @@ const ACTIONS = [
     cookie: "__Host-auth-ts.session-revocation"
   },
   {
+    verifyingAction: "identity_deletion",
+    start: "/identities/delete/start",
+    cancel: "/identities/delete/cancel",
+    field: "identityDeletionSessionToken",
+    cookie: "__Host-auth-ts.identity-deletion"
+  },
+  {
     verifyingAction: "passkey_registration",
     start: "/user/passkeys/register/start",
     cancel: "/user/passkeys/register/cancel",
@@ -749,6 +756,10 @@ describe("a verified identity is spent by exactly one action", () => {
         session_revocation: [
           ["DELETE", `/sessions/${sessionId}`],
           ["POST", "/sessions/revoke/cancel"]
+        ],
+        identity_deletion: [
+          ["DELETE", "/identities/unknown"],
+          ["POST", "/identities/delete/cancel"]
         ],
         passkey_registration: [
           [

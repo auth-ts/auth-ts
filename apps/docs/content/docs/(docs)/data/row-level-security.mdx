@@ -70,16 +70,11 @@ create policy "own passkeys" on "passkeys" for select to authenticated
 
 create policy "own identities" on "identities" for select to authenticated
   using ((select auth.user_id()::uuid) = "userId");
-create policy "disconnect identities" on "identities" for delete to authenticated
-  using ((select auth.user_id()::uuid) = "userId" and "provider" <> 'password');
 ```
 
-The delete policy leaves out the row that holds a
-[password](/docs/sign-in/passwords). Without that, a signed-in user could
-delete their password with no identity check.
-
-`sessions` and `passkeys` get no delete policy. Signing out a device and
-deleting a passkey each need a verified identity, so they go through auth.ts.
+None gets a delete policy. Signing out a device, deleting a passkey and
+disconnecting a provider each need a verified identity, so they go through
+auth.ts.
 
 Don't `force` row-level security on the auth tables. The server must still read
 every row.

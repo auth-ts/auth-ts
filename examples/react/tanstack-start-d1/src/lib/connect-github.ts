@@ -12,5 +12,9 @@ export const connectFailures: Record<string, string> = {
     "That GitHub account is already connected to a different user.",
   invalidState: "That attempt to link GitHub expired. Please start again.",
   unauthenticated:
-    "You were signed out before GitHub could be linked. Please start again."
+    "You were signed out before GitHub could be linked. Please start again.",
+  invalidCode: "That attempt to link GitHub expired. Please start again.",
+  sessionMismatch:
+    "That attempt to link GitHub was started from another session. Please start again.",
+  verificationRequired: "Verify your identity before linking GitHub."
 }

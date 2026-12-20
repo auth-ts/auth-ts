@@ -82,6 +82,8 @@ export type VerifyingAction =
   | "session_revocation"
   | "passkey_registration"
   | "passkey_deletion"
+  | "provider_connection"
+  | "identity_deletion"
   | "password_update"
   | "password_reset"
 

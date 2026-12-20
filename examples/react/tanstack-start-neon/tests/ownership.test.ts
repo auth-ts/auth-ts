@@ -147,28 +147,18 @@ describe("row ownership", () => {
     expect(renamed.rows).toHaveLength(0)
   })
 
-  it("disconnects the caller's own provider, and never their password", async () => {
-    await client.query(
-      `insert into "identities"
-         ("userId", "provider", "providerUserId", "passwordHash", "passwordSalt")
-       values ($1, 'password', $2, 'hash', 'salt')`,
-      [ada, ada]
-    )
-
-    const deleted = await asUser(ada, () =>
-      client.query<{ provider: string }>(
-        `delete from "identities" returning "provider"`
-      )
-    )
-
-    expect(deleted.rows).toEqual([{ provider: "github" }])
+  it("deletes no identity, not even the caller's own", async () => {
+    await expect(
+      asUser(ada, () => client.query(`delete from "identities"`))
+    ).rejects.toThrow(/permission denied/)
     expect(
       (
         await client.query(
-          `select "provider" from "identities" order by "provider"`
+          `select "id" from "identities" where "userId" = $1`,
+          [ada]
         )
       ).rows
-    ).toEqual([{ provider: "github" }, { provider: "password" }])
+    ).toHaveLength(1)
   })
 
   it("hides every row from a caller with no user id at all", async () => {

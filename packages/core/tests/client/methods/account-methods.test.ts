@@ -604,6 +604,23 @@ describe("flow tokens under bearer transport", () => {
     })
   })
 
+  it("sends the identity deletion token with its DELETE", async () => {
+    server.on("POST", "/api/auth/identities/delete/start", {
+      body: {
+        identityDeletionSessionToken: "unlink.one",
+        identityVerificationSessionToken: "identity.one"
+      }
+    })
+    server.on("DELETE", "/api/auth/identities/identity%2F1", { status: 204 })
+    const client = await nativeClient()
+
+    await client.startIdentityDeletion()
+    await client.deleteIdentity({ id: "identity/1" })
+    expect(server.requests.at(-1)?.body).toEqual({
+      identityDeletionSessionToken: "unlink.one"
+    })
+  })
+
   it("cancelling an identity check keeps the other actions' tokens", async () => {
     server.on("POST", "/api/auth/sign-in/send-code", {
       body: { signInSessionToken: "flow.one" }
@@ -757,6 +774,36 @@ describe("oauth navigation", () => {
     expect(server.requests.at(-1)?.authorization).toBeTruthy()
     expect(assign).toHaveBeenCalledWith(
       "https://accounts.google.com/o/oauth2/v2/auth?state=abc"
+    )
+  })
+
+  it("sends verifyIdentityWithProvider with the access token and both redirects", async () => {
+    const assign = vi.fn()
+    vi.stubGlobal("location", {
+      href: "https://app.example.com/account",
+      assign
+    })
+    server.on("POST", "/api/auth/user/verify/provider/github", {
+      body: { url: "https://github.com/login/oauth/authorize?state=abc" }
+    })
+    const client = await signedIn()
+
+    await client.verifyIdentityWithProvider({
+      provider: "github",
+      redirect: "/account?verified=account_deletion",
+      errorRedirect: "/account"
+    })
+
+    expect(server.requests.at(-1)?.path).toBe(
+      "/api/auth/user/verify/provider/github"
+    )
+    expect(server.requests.at(-1)?.authorization).toBeTruthy()
+    expect(server.requests.at(-1)?.body).toEqual({
+      redirect: "/account?verified=account_deletion",
+      errorRedirect: "/account"
+    })
+    expect(assign).toHaveBeenCalledWith(
+      "https://github.com/login/oauth/authorize?state=abc"
     )
   })
 })
