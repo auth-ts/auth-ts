@@ -27,7 +27,7 @@ export function useToken() {
 
 `data` is the token, or `null` when nobody is signed in. `getToken` serves
 from memory and refreshes ahead of expiry, so calling it often is free. A
-signed-out browser makes no request.
+signed-out browser makes one request per page load.
 
 `onRefresh` fires when a new token was fetched, with the user it was issued
 for. Seeding the cache from it means a cold load costs one request.

@@ -39,7 +39,7 @@ export async function load(request: Request) {
 }
 ```
 
-Without this the refresh cookie lapses 400 days after sign-in, or after
+Without this the cookies lapse 400 days after sign-in, or after
 `session.ttl` when that is longer, and the user is signed out.
 
 ## Endpoints

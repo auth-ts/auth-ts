@@ -24,9 +24,9 @@ await authClient.switchUser({ userId: users[1].id })
 
 `listUsers` returns every user signed in to this browser. Compare against the
 current token's `sub` to mark the active one. `switchUser` replaces the token,
-so refetch anything keyed by the user afterwards. A switch writes a new
-[hint cookie](/docs/concepts#the-hint-cookie) naming that user and renews
-their refresh cookie.
+so refetch anything keyed by the user afterwards. A switch sets the
+[active cookie](/docs/concepts#the-active-cookie) to that user's session and
+renews their refresh cookie.
 
 ## Adding an account
 
@@ -55,6 +55,8 @@ await authClient.signOut() // everyone in this browser
 Each session has its own refresh cookie. It is named
 `__Host-auth-ts.refresh.<userId>.<sessionId>` when cookies are `Secure` and
 `cookie.path` is `/`, and `auth-ts.refresh.<userId>.<sessionId>` otherwise.
+The active cookie, `__Host-auth-ts.refresh` or `auth-ts.refresh`, holds a
+copy of the active session's token. It doesn't count as a user.
 A request reads at most 64 refresh cookies, the active user's first. That
 covers 50 users plus a few overlapping sign-ins. If more than 14 sign-ins
 overlap, signing everyone out clears every cookie but may leave a session past
@@ -64,8 +66,9 @@ Only the active user's session is in use. A user who isn't active stays signed
 in for `session.ttl` after they were last active, then drops out of
 `listUsers`. Switching to a user counts as use.
 
-When the active user's session ends somewhere else, the next token refresh
-answers with another user still signed in to this browser.
+Signing out the active user makes the user here who was used most recently
+active. When the active user's session ends somewhere else, the next token
+refresh does the same.
 
 ## Native apps
 

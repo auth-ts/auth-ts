@@ -13,15 +13,16 @@ least that often never expires.
 
 A session in use stays signed in. Each token refresh also renews the session's
 cookie for 400 days, or for `session.ttl` when that is longer, so the cookie
-never lapses first. A session that isn't used for `session.ttl` ends: the next
-refresh answers `null` and clears its cookie.
+never lapses first. A refresh that writes the row renews the
+[active cookie](/docs/concepts#the-active-cookie) the same way. A session that
+isn't used for `session.ttl` ends: the next refresh clears its cookies.
 
 The renewal is the `Set-Cookie` headers on the response to `POST /token`. The
 browser client receives them on every refresh. `auth.getToken({ headers })` on
 your server returns data only and sets no cookie. An app that never refreshes
 from the browser must call `auth.handlers.getToken(request)` and
 [forward its `Set-Cookie` headers](/docs/reference/server#renewing-cookies-on-the-server).
-Otherwise the cookie lapses 400 days after sign-in, however often the session
+Otherwise the cookies lapse 400 days after sign-in, however often the session
 is used.
 
 Use means a token refresh, and the client refreshes when its access token is
