@@ -111,8 +111,8 @@ grant select ("id", "userId", "userAgent", "ipAddress", "amr", "createdAt", "upd
 
 ### Hide the passkey public keys
 
-A signed-in user may read their own passkeys' `id`, `name`, `createdAt` and
-the two WebAuthn ids. `cosePublicKey` isn't a secret, but no page needs it and
+A signed-in user may read their own passkeys' `id`, `userId`, `name`,
+`createdAt`, `updatedAt` and the two WebAuthn ids. `cosePublicKey` isn't a secret, but no page needs it and
 the API never returns it, so the grant leaves it out the same way:
 
 ```sql
