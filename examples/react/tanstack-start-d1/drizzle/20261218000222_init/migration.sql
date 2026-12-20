@@ -63,6 +63,8 @@ CREATE TABLE `users` (
 	`id` text PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
 	`email` text UNIQUE,
 	`phoneNumber` text UNIQUE,
+	`username` text UNIQUE,
+	`displayUsername` text,
 	`name` text,
 	`image` text,
 	`type` text DEFAULT 'user' NOT NULL,

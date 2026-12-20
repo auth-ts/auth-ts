@@ -108,7 +108,7 @@ Calling `sendIdentityCode` again replaces the code. To back out:
 | --- | --- |
 | `revokeIdentityCode` | The code stops working. The check stays open for a new one. |
 | `cancelIdentityVerification` | Before identity is verified: drops the check and its action. |
-| `cancelSessionRevocation`, `cancelUserDeletion`, `cancelPasswordUpdate`, `cancelPasskeyRegistration`, `cancelPasskeyDeletion`, `cancelProviderConnection`, `cancelIdentityDeletion` | After identity is verified: drops the action. |
+| `cancelSessionRevocation`, `cancelUserDeletion`, `cancelPasswordUpdate`, `cancelUsernameUpdate`, `cancelPasskeyRegistration`, `cancelPasskeyDeletion`, `cancelProviderConnection`, `cancelIdentityDeletion` | After identity is verified: drops the action. |
 
 ## Signing out a device
 
@@ -143,6 +143,24 @@ An account with no password sets its first one the same way, verified by code
 or passkey. Every session stays signed in, and the account's password resets
 stop working. See
 [Passwords](/docs/sign-in/passwords) for the rules a new password must meet.
+
+## Changing the username
+
+```ts
+await authClient.startUsernameUpdate()
+
+await authClient.verifyIdentityWithPassword({ password })
+
+await authClient.setNewUsername({ newUsername: "grace" })
+```
+
+`newUsername: null` removes it. To change only its capitals, skip the check:
+
+```ts
+await authClient.updateUser({ displayUsername: "Grace" })
+```
+
+Show `displayUsername`. See [Usernames](/docs/sign-in/passwords#usernames).
 
 The password is a row in `identities` with `provider` set to `password`. Read
 it to label the button "Change password" or "Set a password":

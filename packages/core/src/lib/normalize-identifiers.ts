@@ -75,3 +75,20 @@ export function normalizePhone(phoneNumber: string) {
   }
   return stripped
 }
+
+/** A username as stored, and as typed. */
+export function normalizeUsername(username: unknown) {
+  if (typeof username !== "string") throw new AuthApiError("invalidField")
+  const displayUsername = username.trim()
+  if (!/^[A-Za-z0-9_-]{3,31}$/.test(displayUsername)) {
+    throw new AuthApiError("invalidUsername")
+  }
+  return { username: displayUsername.toLowerCase(), displayUsername }
+}
+
+/** How a username field is documented. */
+export const USERNAME_SCHEMA = {
+  type: "string",
+  description:
+    "3 to 31 letters, digits, `_` or `-`; spaces around it are trimmed. Matched in any case."
+} as const

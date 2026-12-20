@@ -8,7 +8,8 @@ export const ACTION_TOKEN_FIELDS = {
   passkey_deletion: "passkeyDeletionSessionToken",
   provider_connection: "providerConnectionSessionToken",
   identity_deletion: "identityDeletionSessionToken",
-  password_update: "passwordUpdateSessionToken"
+  password_update: "passwordUpdateSessionToken",
+  username_update: "usernameUpdateSessionToken"
 } as const
 
 /** An action that needs an identity check. */

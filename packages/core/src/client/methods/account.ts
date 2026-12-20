@@ -18,6 +18,8 @@ import type { PasskeyPromptInput, SetNewPasswordInput } from "./sign-in"
 export type UpdateUserInput = {
   name?: string
   image?: string
+  /** The username in other capitals. */
+  displayUsername?: string
 } & Record<string, string | number | boolean | undefined>
 
 /** `POST /user`, returning the updated user. */
@@ -149,6 +151,12 @@ export interface SetNewEmailInput {
 export interface SetNewPhoneNumberInput {
   /** E.164. */
   newPhoneNumber: string
+}
+
+/** Input for setting the new username. */
+export interface SetNewUsernameInput {
+  /** As typed; `null` removes the username. */
+  newUsername: string | null
 }
 
 async function post(
@@ -334,6 +342,49 @@ export async function setPasswordUpdateNewPassword(
       ),
     () => ["passwordUpdateSessionToken"]
   )
+}
+
+/** `POST /user/update-username/start`. */
+export async function startUsernameUpdate(
+  internals: AuthClientInternals
+): Promise<void> {
+  await start(internals, "/user/update-username/start")
+}
+
+/** `POST /user/update-username/cancel`. */
+export async function cancelUsernameUpdate(
+  internals: AuthClientInternals
+): Promise<void> {
+  await endFlow(
+    internals,
+    () =>
+      post(
+        internals,
+        "/user/update-username/cancel",
+        "usernameUpdateSessionToken"
+      ),
+    () => ["usernameUpdateSessionToken"]
+  )
+}
+
+/** `POST /user/update-username/set-new-username`. */
+export async function setNewUsername(
+  internals: AuthClientInternals,
+  input: SetNewUsernameInput
+): Promise<AuthUser> {
+  const user = await endFlow<AuthUser>(
+    internals,
+    () =>
+      post(
+        internals,
+        "/user/update-username/set-new-username",
+        "usernameUpdateSessionToken",
+        input
+      ),
+    () => ["usernameUpdateSessionToken"]
+  )
+
+  return reviveUser(user)
 }
 
 /** `POST /user/verify/cancel`. */

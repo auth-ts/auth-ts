@@ -132,6 +132,10 @@ export type {
   SetPasswordUpdateNewPasswordInput
 } from "./endpoints/user/update-password"
 export type {
+  SetNewUsernameInput,
+  UsernameUpdateInput
+} from "./endpoints/user/update-username"
+export type {
   IdentityVerificationInput,
   IdentityVerificationResult,
   VerifyIdentityInput,

@@ -99,6 +99,44 @@ describe.each([
     expect(server.db.sessions()).toHaveLength(native ? 2 : 1)
   })
 
+  it("signs up with a username, signs in with it and changes it", async () => {
+    const { client, lastCode } = await connect(native)
+    const first = client()
+    await first.sendSignInCode({ email: EMAIL })
+    await first.signInWithCode({ code: lastCode() })
+    const created = await first.setSignupPassword({
+      password: PASSWORD,
+      username: "Ada"
+    })
+    expect(created.user).toMatchObject({
+      username: "ada",
+      displayUsername: "Ada"
+    })
+
+    const signedIn = await client().signInWithPassword({
+      username: "ADA",
+      password: PASSWORD
+    })
+    expect(signedIn.user.id).toBe(created.user.id)
+
+    const recased = await first.updateUser({ displayUsername: "aDa" })
+    expect(recased.displayUsername).toBe("aDa")
+
+    await first.startUsernameUpdate()
+    expect(
+      await first.verifyIdentityWithPassword({ password: PASSWORD })
+    ).toEqual({ verifyingAction: "username_update" })
+    const changed = await first.setNewUsername({ newUsername: "Grace" })
+    expect(changed).toMatchObject({
+      username: "grace",
+      displayUsername: "Grace"
+    })
+    expect(changed.updatedAt).toBeInstanceOf(Date)
+    await expect(
+      first.setNewUsername({ newUsername: null })
+    ).rejects.toMatchObject({ code: "invalidCode" })
+  })
+
   it("resets a forgotten password and signs in", async () => {
     const { client, lastCode } = await connect(native)
     const first = client()

@@ -19,15 +19,19 @@ vi.mock("@tanstack/react-start", async (importOriginal) => ({
   createServerFn: () => ({ handler: (handler: () => unknown) => handler })
 }))
 
-vi.mock("../src/lib/auth", () => ({
-  auth: { config: { providers: { github: {} } } }
-}))
+const config = vi.hoisted(
+  (): Record<string, unknown> => ({ providers: { github: {} } })
+)
+
+vi.mock("../src/lib/auth", () => ({ auth: { config } }))
 
 const user = vi.hoisted(() => ({
   current: {
     id: "user-1",
     email: "ada@example.test" as string | null,
-    type: "user"
+    type: "user",
+    username: null as string | null,
+    displayUsername: null as string | null
   },
   loaded: Promise.resolve()
 }))
@@ -63,6 +67,9 @@ const authClient = vi.hoisted(() => ({
   connectProvider: async (_input: unknown) => {},
   signInWithProvider: async (_input: unknown) => {},
   verifyIdentityWithProvider: async (_input: unknown) => {},
+  startUsernameUpdate: async () => {},
+  cancelUsernameUpdate: async () => {},
+  setNewUsername: async (_input: unknown) => {},
   getToken: async () => null,
   decodeToken: () => null,
   listUsers: async () => []
@@ -88,8 +95,11 @@ afterEach(() => {
   user.current = {
     id: "user-1",
     email: "ada@example.test",
-    type: "user"
+    type: "user",
+    username: null,
+    displayUsername: null
   }
+  delete config.email
 })
 
 async function render(path: string) {
@@ -263,7 +273,7 @@ describe("linking GitHub", () => {
   })
 
   it("signs a guest in with GitHub, which keeps the guest's data", async () => {
-    user.current = { id: "user-1", email: null, type: "guest" }
+    user.current = { ...user.current, email: null, type: "guest" }
     const start = vi.spyOn(authClient, "startProviderConnection")
     const signIn = vi.spyOn(authClient, "signInWithProvider")
     const { page } = await render("/account")
@@ -328,6 +338,114 @@ describe("disconnecting GitHub", () => {
 
     await vi.waitFor(() =>
       expect(page.textContent).toContain("That is your only way to sign in.")
+    )
+  })
+})
+
+describe("a username change verified with GitHub", () => {
+  const typeInto = async (
+    page: HTMLElement,
+    selector: string,
+    text: string
+  ) => {
+    const input = await vi.waitFor(() => {
+      const found = page.querySelector(selector)
+      if (!(found instanceof HTMLInputElement)) throw new Error("no input")
+      return found
+    })
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(input, text)
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  }
+  const saveUsername = async (page: HTMLElement) => {
+    const form = await vi.waitFor(() => {
+      const found = page
+        .querySelector('input[placeholder="Choose a username"]')
+        ?.closest("form")
+      if (!found) throw new Error("no username form")
+      return found
+    })
+    form.requestSubmit()
+  }
+  const dialogInput = (page: HTMLElement) =>
+    page.querySelector<HTMLInputElement>("dialog input")?.value
+
+  it("carries the new username through GitHub", async () => {
+    config.email = {}
+    const verify = vi.spyOn(authClient, "verifyIdentityWithProvider")
+    const { page } = await render("/account")
+
+    await typeInto(page, 'input[placeholder="Choose a username"]', "Grace")
+    await saveUsername(page)
+    await click(page, "Verify with GitHub")
+    await vi.waitFor(() => expect(verify).toHaveBeenCalled())
+    const [input] = verify.mock.lastCall ?? []
+    const { redirect } = input as { redirect: string }
+    unmount()
+    const back = await render(redirect)
+
+    await vi.waitFor(() => expect(dialogInput(back.page)).toBe("Grace"))
+  })
+
+  it("carries an empty username through GitHub, to remove it", async () => {
+    config.email = {}
+    user.current = { ...user.current, username: "ada", displayUsername: "Ada" }
+    const verify = vi.spyOn(authClient, "verifyIdentityWithProvider")
+    const { page } = await render("/account")
+
+    await typeInto(page, 'input[placeholder="Choose a username"]', "")
+    await saveUsername(page)
+    await click(page, "Verify with GitHub")
+    await vi.waitFor(() => expect(verify).toHaveBeenCalled())
+    const [input] = verify.mock.lastCall ?? []
+    const { redirect } = input as { redirect: string }
+    unmount()
+    const back = await render(redirect)
+
+    await vi.waitFor(() => expect(dialogInput(back.page)).toBe(""))
+    await click(back.page, "Remove username")
+  })
+
+  it("closes and asks to start over when the change is spent", async () => {
+    config.email = {}
+    vi.spyOn(authClient, "setNewUsername").mockRejectedValue(
+      new AuthError("conflict", 409, "That step is not available right now.")
+    )
+    const { page } = await render(
+      "/account?verifying=username_update&username=Grace"
+    )
+    await vi.waitFor(() => expect(dialogInput(page)).toBe("Grace"))
+
+    await click(page, "Save username")
+
+    await vi.waitFor(() =>
+      expect(page.textContent).toContain(
+        "Your username change was interrupted."
+      )
+    )
+    expect(page.querySelector("dialog input")).toBeNull()
+  })
+
+  it("forgets the carried username once cancelled", async () => {
+    config.email = {}
+    user.current = { ...user.current, username: "ada", displayUsername: "Ada" }
+    const cancel = vi.spyOn(authClient, "cancelUsernameUpdate")
+    const { page } = await render(
+      "/account?verifying=username_update&username=Grace"
+    )
+    await vi.waitFor(() => expect(dialogInput(page)).toBe("Grace"))
+
+    await click(page, "Cancel")
+
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalled())
+    await vi.waitFor(() =>
+      expect(
+        page.querySelector<HTMLInputElement>(
+          'input[placeholder="Choose a username"]'
+        )?.value
+      ).toBe("Ada")
     )
   })
 })

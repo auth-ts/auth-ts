@@ -36,13 +36,14 @@ transport. Each flow has a `cancel` method that ends it.
 | --- | --- |
 | Sign in | `sendSignInCode`, `signInWithCode` |
 | Sign up with a password | `sendSignInCode`, `signInWithCode`, `setSignupPassword` |
-| Sign in with a password | `signInWithPassword` |
+| Sign in with a password | `signInWithPassword`, with `email` or `username` |
 | Reset a password | `startPasswordReset`, `verifyPasswordReset`, `setPasswordResetNewPassword` |
 | Sign in with a passkey | `signInWithPasskey` |
 | Identity check | `sendIdentityCode`, `verifyIdentity`; or `verifyIdentityWithPasskey` alone; or `verifyIdentityWithPassword` alone; or `verifyIdentityWithProvider` alone |
 | Change email | `startEmailUpdate`, identity check, `setNewEmail`, `verifyEmailUpdate` |
 | Change phone | `startPhoneUpdate`, identity check, `setNewPhoneNumber`, `verifyPhoneUpdate` |
 | Change password | `startPasswordUpdate`, identity check, `setPasswordUpdateNewPassword` |
+| Change username | `startUsernameUpdate`, identity check, `setNewUsername`; only its capitals: `updateUser` with `displayUsername` |
 | Sign out a device | `startSessionRevocation`, identity check, `revokeSession` |
 | Delete the account | `startUserDeletion`, identity check, `deleteUser` |
 | Register a passkey | `startPasskeyRegistration`, identity check, `setPasskeyWebauthnCredential`, `setPasskeyName` |

@@ -488,6 +488,26 @@
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "name": "username",
+      "entityType": "columns",
+      "table": "users"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "displayUsername",
+      "entityType": "columns",
+      "table": "users"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
       "name": "name",
       "entityType": "columns",
       "table": "users"
@@ -1083,6 +1103,13 @@
       "columns": ["phoneNumber"],
       "nameExplicit": false,
       "name": "users_phoneNumber_unique",
+      "entityType": "uniques",
+      "table": "users"
+    },
+    {
+      "columns": ["username"],
+      "nameExplicit": false,
+      "name": "users_username_unique",
       "entityType": "uniques",
       "table": "users"
     },

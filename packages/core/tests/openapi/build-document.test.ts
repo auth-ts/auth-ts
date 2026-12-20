@@ -67,6 +67,8 @@ describe("buildOpenAPIDocument", () => {
     for (const field of [
       "email",
       "phoneNumber",
+      "username",
+      "displayUsername",
       "name",
       "image",
       "primaryUserId"
@@ -86,6 +88,28 @@ describe("buildOpenAPIDocument", () => {
       type: "string",
       format: "date-time"
     })
+  })
+
+  it("requires exactly one of email and username on password sign-in", () => {
+    const paths = reference.paths as Record<string, Record<string, Operation>>
+    const schema = required(
+      paths["/sign-in/password"]?.post?.requestBody,
+      "sign-in body"
+    ).content["application/json"].schema
+    const accepts = (body: object) =>
+      (schema.required ?? []).every((key) => key in body) &&
+      (schema.oneOf ?? []).filter(
+        (option) =>
+          typeof option !== "string" &&
+          (option.required ?? []).every((key) => key in body)
+      ).length === 1
+
+    expect(accepts({ email: "a@b.c", password: "p" })).toBe(true)
+    expect(accepts({ username: "ada", password: "p" })).toBe(true)
+    expect(accepts({ password: "p" })).toBe(false)
+    expect(accepts({ email: "a@b.c", username: "ada", password: "p" })).toBe(
+      false
+    )
   })
 
   it("describes every endpoint when nothing is configured away", () => {

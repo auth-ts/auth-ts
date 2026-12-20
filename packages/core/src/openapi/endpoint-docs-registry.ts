@@ -74,6 +74,11 @@ import {
   startPasswordUpdateDocs
 } from "../endpoints/user/update-password"
 import {
+  cancelUsernameUpdateDocs,
+  setNewUsernameDocs,
+  startUsernameUpdateDocs
+} from "../endpoints/user/update-username"
+import {
   cancelIdentityVerificationDocs,
   revokeIdentityCodeDocs,
   sendIdentityCodeDocs,
@@ -157,6 +162,9 @@ export const endpointDocs: {
   startPasswordUpdate: startPasswordUpdateDocs,
   cancelPasswordUpdate: cancelPasswordUpdateDocs,
   setPasswordUpdateNewPassword: setPasswordUpdateNewPasswordDocs,
+  startUsernameUpdate: startUsernameUpdateDocs,
+  cancelUsernameUpdate: cancelUsernameUpdateDocs,
+  setNewUsername: setNewUsernameDocs,
   listUsers: listUsersDocs,
   switchUser: switchUserDocs,
   signInAsGuest: signInAsGuestDocs,
@@ -226,6 +234,9 @@ export const summaries: { [Name in keyof EndpointRegistry]: string } = {
   startPasswordUpdate: "Start a password update",
   cancelPasswordUpdate: "Cancel a password update",
   setPasswordUpdateNewPassword: "Set the update's new password",
+  startUsernameUpdate: "Start a username update",
+  cancelUsernameUpdate: "Cancel a username update",
+  setNewUsername: "Set the update's new username",
   listUsers: "List the signed in users",
   switchUser: "Switch to another signed in user",
   signInAsGuest: "Sign in as a guest",

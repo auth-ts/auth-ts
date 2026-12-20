@@ -11,6 +11,7 @@ import { authClient } from "../../lib/auth-client"
 import { requireEmail } from "../../lib/email-enabled"
 import { PASSWORD_RULES } from "../../lib/password-rules"
 import { SIGN_IN_EMAIL_KEY } from "../../lib/sign-in-email"
+import { USERNAME_RULES } from "../../lib/username-rules"
 
 export const Route = createFileRoute("/login/set-password")({
   head: () => ({
@@ -25,6 +26,7 @@ function SetPasswordPage() {
   const queryClient = useQueryClient()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
+  const [username, setUsername] = useState("")
   const [notice, setNotice] = useState<Notice | null>(null)
   const [cooldown, startCooldown] = useCountdown()
   const [pending, setPending] = useState<"set" | "cancel" | null>(null)
@@ -40,7 +42,10 @@ function SetPasswordPage() {
   }
 
   const report = async (error: unknown) => {
-    if (isAuthError(error) && error.code === "invalidCode") {
+    if (
+      isAuthError(error) &&
+      (error.code === "invalidCode" || error.code === "conflict")
+    ) {
       await leave({
         error: "signInExpired",
         ...(error.requestId ? { requestId: error.requestId } : {})
@@ -65,7 +70,10 @@ function SetPasswordPage() {
     setNotice(null)
     setPending("set")
     try {
-      await authClient.setSignupPassword({ password })
+      await authClient.setSignupPassword({
+        password,
+        ...(username.trim() ? { username } : {})
+      })
       sessionStorage.removeItem(SIGN_IN_EMAIL_KEY)
       await queryClient.invalidateQueries()
       await navigate({ to: "/todos" })
@@ -111,6 +119,18 @@ function SetPasswordPage() {
               readOnly
               hidden
             />
+            <fieldset className="fieldset">
+              <legend className="fieldset-legend">Username (optional)</legend>
+              <input
+                autoComplete="off"
+                autoCapitalize="none"
+                maxLength={31}
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                className="input w-full"
+              />
+              <p className="label">{USERNAME_RULES}</p>
+            </fieldset>
             <fieldset className="fieldset">
               <legend className="fieldset-legend">Password</legend>
               <input

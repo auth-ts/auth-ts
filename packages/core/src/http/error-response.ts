@@ -28,6 +28,8 @@ export const ERROR_STATUS = {
   invalidField: 400,
   /** Not lowercase, not one `@` and a dotted domain, or over 100 characters. */
   invalidEmail: 400,
+  /** Not 3 to 31 letters, digits, `_` or `-`. */
+  invalidUsername: 400,
   /** No such route, provider, session, or account. */
   notFound: 404,
   /** The HTTP method is not allowed for this path. */
@@ -44,6 +46,8 @@ export const ERROR_STATUS = {
   emailTaken: 409,
   /** The number another account already signs in with. */
   phoneNumberTaken: 409,
+  /** The username another account already signs in with. */
+  usernameTaken: 409,
   /** Guest sign-in from a browser where someone is signed in. */
   guestRequiresSignOut: 409,
   /** The OAuth provider timed out or failed while the code was being exchanged. */
@@ -64,6 +68,8 @@ export const ERROR_STATUS = {
   userMismatch: 403,
   /** The flow was started from another session. */
   sessionMismatch: 403,
+  /** The display username does not lowercase to the username. */
+  usernameMismatch: 400,
   /** The email update already has an address. */
   newEmailAlreadySet: 409,
   /** The email update has no address yet. */
@@ -100,7 +106,7 @@ export const ERROR_STATUS = {
   weakPassword: 400,
   /** The password is not the account's. */
   incorrectPassword: 401,
-  /** No account has that email address. */
+  /** No account has that email address or username. */
   userNotFound: 404,
   /** The sign-up's address is not verified yet. */
   emailNotVerified: 403,

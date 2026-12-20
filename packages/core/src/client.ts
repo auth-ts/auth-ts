@@ -21,6 +21,7 @@ export type {
   RevokeSessionInput,
   SetNewEmailInput,
   SetNewPhoneNumberInput,
+  SetNewUsernameInput,
   SetPasskeyNameInput,
   SetPasskeyWebauthnCredentialInput,
   SignOutInput,

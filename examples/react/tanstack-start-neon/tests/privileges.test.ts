@@ -341,6 +341,23 @@ describe("privileges.sql", () => {
     }
   })
 
+  it("lets the Data API role read usernames but not change them", async () => {
+    await client.exec("set role authenticated")
+    try {
+      await expect(
+        client.exec(`select "username", "displayUsername" from "users"`)
+      ).resolves.toBeDefined()
+      for (const column of ["username", "displayUsername"]) {
+        await expect(
+          client.exec(`update "users" set "${column}" = 'ada'`),
+          column
+        ).rejects.toThrow(/permission denied/)
+      }
+    } finally {
+      await client.exec("reset role")
+    }
+  })
+
   it("enables row level security on every table", async () => {
     // Default privileges grant CRUD to new tables
     const unprotected = await client.query<{ relname: string }>(

@@ -31,6 +31,8 @@ export async function insertUser(
     values: {
       email: null,
       phoneNumber: null,
+      username: null,
+      displayUsername: null,
       name: null,
       image: null,
       primaryUserId: null,

@@ -2,6 +2,7 @@ import { AuthApiError, unauthenticated } from "../http/auth-api-error"
 import { defineEndpoint } from "../http/define-endpoint"
 import { readBody } from "../http/read-body"
 import { validateAdditionalFields } from "../http/validate-additional-fields"
+import { normalizeUsername } from "../lib/normalize-identifiers"
 import type { EndpointDocs } from "../openapi/endpoint-docs"
 import type { CallerInput } from "../session/authenticate"
 import { authenticateUser } from "../session/authenticate"
@@ -22,24 +23,41 @@ import {
 export interface UpdateUserInput extends CallerInput {
   name?: string
   image?: string
+  /** The username in other capitals. */
+  displayUsername?: string
   [field: string]: unknown
 }
 
 /** OpenAPI metadata for `POST /user`. */
 export const updateUserDocs: EndpointDocs<UpdateUserInput> = {
   description:
-    "Additional fields go at the top level. Email and phone cannot be changed here.",
+    "Additional fields go at the top level. Email, phone and username cannot be changed here; `displayUsername` changes only the username's capitals.",
   tag: "User",
   auth: "bearer",
   additionalFields: "flat",
   body: {
     type: "object",
-    properties: { name: { type: "string" }, image: { type: "string" } }
+    properties: {
+      name: { type: "string" },
+      image: { type: "string" },
+      displayUsername: {
+        type: "string",
+        description: "The username in other capitals."
+      }
+    }
   },
   responses: {
     200: { description: "The updated user.", schema: "User" },
-    400: "InvalidField",
-    401: "Unauthenticated"
+    400: {
+      description:
+        "`usernameMismatch` when `displayUsername` does not lowercase to the username; `invalidUsername` or `invalidField` for a field outside the rules.",
+      schema: "AuthError"
+    },
+    401: "Unauthenticated",
+    409: {
+      description: "`conflict`: the username changed at the same moment.",
+      schema: "AuthError"
+    }
   }
 }
 
@@ -51,6 +69,7 @@ export const updateUser = defineEndpoint({
     const body = await readBody<UpdateUserInput>(request, [
       "name",
       "image",
+      "displayUsername",
       ...Object.keys(internals.config.user.additionalFields)
     ])
 
@@ -65,6 +84,7 @@ export const updateUser = defineEndpoint({
       requestURL: _requestURL,
       name,
       image,
+      displayUsername,
       ...rest
     } = input
     for (const value of [name, image]) {
@@ -75,6 +95,7 @@ export const updateUser = defineEndpoint({
     for (const rejected of [
       "email",
       "phoneNumber",
+      "username",
       "type",
       "id",
       "primaryUserId"
@@ -92,17 +113,31 @@ export const updateUser = defineEndpoint({
     if (
       name === undefined &&
       image === undefined &&
+      displayUsername === undefined &&
       Object.keys(additionalFields).length === 0
     ) {
       throw new AuthApiError("invalidField")
     }
+    const recased =
+      displayUsername === undefined
+        ? undefined
+        : normalizeUsername(displayUsername)
+    if (recased && recased.username !== current.username) {
+      throw new AuthApiError("usernameMismatch")
+    }
 
-    const user = await updateUserFields(internals, current, {
-      name,
-      image,
-      ...additionalFields
-    })
-    if (!user) throw unauthenticated()
+    const user = await updateUserFields(
+      internals,
+      current,
+      {
+        name,
+        image,
+        displayUsername: recased?.displayUsername,
+        ...additionalFields
+      },
+      recased ? { username: { eq: recased.username } } : {}
+    )
+    if (!user) throw recased ? new AuthApiError("conflict") : unauthenticated()
 
     return { data: user }
   }

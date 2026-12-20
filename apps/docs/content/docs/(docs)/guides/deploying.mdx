@@ -147,9 +147,10 @@ The events, by flow:
 | Identity check | `identityVerificationEmailCodeIssued`, `identityVerificationEmailCodeVerificationFailed`, `identityVerificationEmailCodeVerificationCompleted` |
 | Identity check with a passkey | `identityVerificationPasskeyWebauthnSignatureVerificationFailed`, `identityVerificationPasskeyVerificationCompleted` |
 | Identity check with a provider | `identityVerificationProviderVerificationFailed`, `identityVerificationProviderVerificationCompleted` |
-| Identity check with a password | `<action>UserPasswordVerificationFailed`, `<action>UserPasswordVerified`, where `<action>` is the action being checked: `emailUpdate`, `passwordUpdate`, `passkeyRegistration`, `passkeyDeletion`, `providerConnection`, `identityDeletion`, `sessionRevocation` or `accountDeletion` |
+| Identity check with a password | `<action>UserPasswordVerificationFailed`, `<action>UserPasswordVerified`, where `<action>` is the action being checked: `emailUpdate`, `passwordUpdate`, `usernameUpdate`, `passkeyRegistration`, `passkeyDeletion`, `providerConnection`, `identityDeletion`, `sessionRevocation` or `accountDeletion` |
 | Email change | `emailUpdateStarted`, `emailUpdateNewEmailVerificationFailed`, `emailUpdateCompleted` |
 | Password change | `passwordUpdateStarted`, `passwordUpdateCompleted` |
+| Username change | `usernameUpdateStarted`, `usernameUpdateCompleted` |
 | Passkey registration | `passkeyRegistrationStarted`, `passkeyRegistrationCompleted` |
 | Passkey deletion | `passkeyDeletionStarted`, `passkeyDeletionCompleted` |
 | Session revocation | `sessionRevocationStarted`, `sessionRevocationCompleted` |

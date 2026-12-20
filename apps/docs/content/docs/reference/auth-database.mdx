@@ -32,7 +32,7 @@ joins, no `OR` and no expressions. For working implementations, see
    direction, like `{ createdAt: "desc" }`. There is no `offset`.
 3. **`insert` returns the row as stored,** including the id your database
    generated. A unique violation must throw, never merge: on
-   `users.email`, `users.phoneNumber`, `rateLimits.key`,
+   `users.email`, `users.phoneNumber`, `users.username`, `rateLimits.key`,
    `passkeys.webauthnCredentialId` and an identity's provider pair.
 4. **`update` checks conditions and changes matching rows atomically.** It MUST
    return the stored rows it changed, or an empty array when nothing matched.

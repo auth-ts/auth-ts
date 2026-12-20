@@ -75,6 +75,8 @@ const bucket = (key: string) => ({
 const person = (fields: Record<string, unknown> = {}) => ({
   email: null,
   phoneNumber: null,
+  username: null,
+  displayUsername: null,
   name: null,
   image: null,
   primaryUserId: null,
@@ -740,6 +742,31 @@ export const authDatabaseChecks: AuthDatabaseCheck[] = [
           ),
         { phoneNumber }
       )
+    }
+  },
+  {
+    name: "users.username is unique",
+    async run(db) {
+      const username = unique()
+      await create(db, "users", person({ username, displayUsername: username }))
+      try {
+        await refuses(
+          () =>
+            db.insert({
+              table: "users",
+              values: person({
+                username,
+                displayUsername: username.toUpperCase()
+              })
+            }),
+          "a second user was inserted with the same username in other capitals, so one username could sign in to two accounts. The constraint belongs on username, not displayUsername."
+        )
+      } finally {
+        await db.delete({
+          table: "users",
+          where: { username: { eq: username } }
+        })
+      }
     }
   },
   {

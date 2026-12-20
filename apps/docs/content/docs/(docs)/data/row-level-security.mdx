@@ -117,8 +117,8 @@ grant select ("id", "userId", "webauthnCredentialId", "webauthnAuthenticatorId",
 
 ### Limit which user columns can change
 
-Without this, a user could set their own `type` to `admin` or change
-`email`:
+Without this, a user could set their own `type` to `admin`, or change
+`email` or `username` and skip the identity check:
 
 ```sql
 revoke update on table "users" from authenticated;

@@ -17,6 +17,8 @@ export const builtInErrorMessages: Record<AuthErrorCode, string> = {
   channelNotConfigured: "That sign-in method is not available.",
   invalidField: "Some of the submitted fields are not accepted.",
   invalidEmail: "Enter a lowercase email address with a dot in its domain.",
+  invalidUsername:
+    "Enter a username of 3 to 31 letters, digits, underscores or hyphens.",
   notFound: "Not found.",
   methodNotAllowed: "That method is not allowed here.",
   forbiddenOrigin: "This request came from a site that is not allowed.",
@@ -27,6 +29,7 @@ export const builtInErrorMessages: Record<AuthErrorCode, string> = {
   guestRequiresSignOut: "Sign out before continuing as a guest.",
   emailTaken: "That email address already belongs to an account.",
   phoneNumberTaken: "That phone number already belongs to an account.",
+  usernameTaken: "That username already belongs to an account.",
   providerUnavailable:
     "The sign-in provider did not respond. Please try again.",
   providerReconnectRequired:
@@ -41,6 +44,7 @@ export const builtInErrorMessages: Record<AuthErrorCode, string> = {
   passkeyNotFound: "That passkey is not registered here.",
   userMismatch: "That passkey belongs to a different account.",
   sessionMismatch: "That step was started from another session. Start again.",
+  usernameMismatch: "Only the capitalization of your username can change here.",
   newEmailAlreadySet: "A new email address was already set for this step.",
   newEmailNotSet: "Set the new email address first.",
   newPhoneNumberAlreadySet: "A new phone number was already set for this step.",
@@ -62,7 +66,7 @@ export const builtInErrorMessages: Record<AuthErrorCode, string> = {
   weakPassword:
     "That password has appeared in a data breach. Choose a different one.",
   incorrectPassword: "Incorrect password.",
-  userNotFound: "No account has that email address.",
+  userNotFound: "No account has that email address or username.",
   emailNotVerified: "Verify your email address first.",
   emailAlreadyVerified: "That email address is already verified.",
   userIdentityAlreadyVerified: "That code was already verified.",
