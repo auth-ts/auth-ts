@@ -2,6 +2,8 @@ create table "users" (
   "id" uuid primary key default gen_random_uuid(),
   "email" text unique,
   "phoneNumber" text unique,
+  "username" text unique,
+  "displayUsername" text,
   "name" text,
   "image" text,
   "type" text not null default 'user' check ("type" in ('guest', 'user', 'admin')),
