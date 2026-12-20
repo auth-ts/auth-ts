@@ -147,7 +147,7 @@ The events, by flow:
 | Identity check | `identityVerificationEmailCodeIssued`, `identityVerificationEmailCodeVerificationFailed`, `identityVerificationEmailCodeVerificationCompleted` |
 | Identity check with a passkey | `identityVerificationPasskeyWebauthnSignatureVerificationFailed`, `identityVerificationPasskeyVerificationCompleted` |
 | Identity check with a provider | `identityVerificationProviderVerificationFailed`, `identityVerificationProviderVerificationCompleted` |
-| Identity check with a password | `<action>UserPasswordVerificationFailed`, `<action>UserPasswordVerified`, where `<action>` is the action being checked: `emailAddressUpdate`, `passwordUpdate`, `passkeyRegistration`, `passkeyDeletion`, `providerConnection`, `sessionRevocation` or `accountDeletion` |
+| Identity check with a password | `<action>UserPasswordVerificationFailed`, `<action>UserPasswordVerified`, where `<action>` is the action being checked: `emailAddressUpdate`, `passwordUpdate`, `passkeyRegistration`, `passkeyDeletion`, `providerConnection`, `identityDeletion`, `sessionRevocation` or `accountDeletion` |
 | Email change | `emailAddressUpdateStarted`, `emailAddressUpdateNewEmailAddressVerificationFailed`, `emailAddressUpdateCompleted` |
 | Password change | `passwordUpdateStarted`, `passwordUpdateCompleted` |
 | Passkey registration | `passkeyRegistrationStarted`, `passkeyRegistrationCompleted` |
@@ -157,6 +157,7 @@ The events, by flow:
 | Sign out | `signedOut` |
 | Guests | `guestSigninCompleted`, `guestConverted`, `guestMerged` |
 | Provider connection | `providerConnectionStarted`, `providerConnectionCompleted` |
+| Provider disconnection | `identityDeletionStarted`, `identityDeletionCompleted` |
 | Providers | `providerSigninCompleted`, `providerCallbackFailed` |
 | Messages | `requestEmail`, `requestSms` |
 

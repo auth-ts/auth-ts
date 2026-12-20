@@ -44,6 +44,9 @@ One check links one account. A guest can't start a connection: it answers
 `guestCannotReceiveCode`. Send a guest through `signInWithProvider` instead,
 which keeps its data.
 
+Disconnecting needs its own check: `startIdentityDeletion`, the check, then
+`deleteIdentity({ id })`.
+
 ## Call the API
 
 Get a live token by identity id, then call the provider from the browser:

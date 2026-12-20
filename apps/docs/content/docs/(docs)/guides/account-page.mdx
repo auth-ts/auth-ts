@@ -45,7 +45,7 @@ const currentSessionId = authClient.decodeToken(token)?.claims.sid
 ## Verifying identity
 
 Signing out another device, changing email, phone or password, registering or
-deleting a passkey, connecting a provider, and deleting the account each need
+deleting a passkey, connecting or disconnecting a provider, and deleting the account each need
 the user to verify their identity first. Start the action, verify, then finish it. The middle step is the same
 for each: a code sent to the address already on the account,
 
@@ -106,7 +106,7 @@ Calling `sendIdentityCode` again replaces the code. To back out:
 | --- | --- |
 | `revokeIdentityCode` | The code stops working. The check stays open for a new one. |
 | `cancelIdentityVerification` | Before identity is verified: drops the check and its action. |
-| `cancelSessionRevocation`, `cancelUserDeletion`, `cancelPasswordUpdate`, `cancelPasskeyRegistration`, `cancelPasskeyDeletion`, `cancelProviderConnection` | After identity is verified: drops the action. |
+| `cancelSessionRevocation`, `cancelUserDeletion`, `cancelPasswordUpdate`, `cancelPasskeyRegistration`, `cancelPasskeyDeletion`, `cancelProviderConnection`, `cancelIdentityDeletion` | After identity is verified: drops the action. |
 
 ## Signing out a device
 
@@ -181,13 +181,15 @@ const { data: connected } = await postgrest
 await authClient.startProviderConnection()
 await authClient.connectProvider({ provider: "google", redirect: "/account" })
 
-// Disconnect one, by row id
-await postgrest.from("identities").delete().eq("id", id).throwOnError()
+// Disconnect one by row id, after an identity check
+await authClient.startIdentityDeletion()
+await authClient.deleteIdentity({ id })
 ```
 
-`neq` leaves out the password's row, which isn't a connected account. Deleting
-an identity also deletes its stored tokens. The password's row can't be
-deleted this way. See
+`neq` leaves out the password's row, which isn't a connected account. Like
+connecting, disconnecting needs an identity check. Deleting an identity also
+deletes its stored tokens. `deleteIdentity` answers `notFound` for the
+password's row. See
 [Connected accounts](/docs/guides/connected-accounts) to call the provider's API.
 
 ## Signing out
