@@ -101,7 +101,7 @@ const OPTIONS = [
 describe.each(OPTIONS)(
   "a sign-up whose password insert fails (%o)",
   (options) => {
-    it("leaves no account, or one that signs in with a code", async () => {
+    it("leaves no account", async () => {
       const { server, response, failed } = await signUpFailing(
         options,
         insertsPassword
@@ -111,18 +111,7 @@ describe.each(OPTIONS)(
       expect(failed).not.toEqual([])
       expect(server.db.rows("identities")).toEqual([])
       expect(server.db.sessions()).toEqual([])
-      if (options.transaction && options.generateId) {
-        expect(server.db.users()).toEqual([])
-        return
-      }
-      expect(server.db.users()).toEqual([
-        expect.objectContaining({ type: "user", emailAddress: EMAIL })
-      ])
-      await post(server, "/sign-in/send-code", { emailAddress: EMAIL })
-      const signedIn = await post(server, "/sign-in/code", {
-        code: lastCode(server)
-      })
-      expect(signedIn.status).toBe(200)
+      expect(server.db.users()).toEqual([])
     })
 
     it("leaves a guest a guest", async () => {

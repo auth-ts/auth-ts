@@ -2620,7 +2620,7 @@ describe("a database failure after the claim", () => {
     expect((await signIn(server)).status).toBe(404)
   })
 
-  it("leaves an account with no password when a sign-up's password write fails", async () => {
+  it("leaves no account when a sign-up's password write fails", async () => {
     const { database, state } = failing("identities")
     const server = await passwords({ database })
     await verifySignup(server)
@@ -2633,7 +2633,7 @@ describe("a database failure after the claim", () => {
 
     expect(failed.status).toBe(500)
     expect(readRefreshCookie(failed)).toBeUndefined()
-    expect(server.db.users()).toHaveLength(1)
+    expect(server.db.users()).toHaveLength(0)
     expect(server.db.sessions()).toHaveLength(0)
     expect(server.db.rows("identities")).toHaveLength(0)
     expect(
@@ -2641,10 +2641,7 @@ describe("a database failure after the claim", () => {
         await post(server, "/sign-in/set-password", { password: PASSWORD })
       )
     ).toEqual([401, "invalidCode"])
-    expect(await errorOf(await signIn(server))).toEqual([
-      401,
-      "incorrectPassword"
-    ])
+    expect(await errorOf(await signIn(server))).toEqual([404, "userNotFound"])
   })
 
   it.each([

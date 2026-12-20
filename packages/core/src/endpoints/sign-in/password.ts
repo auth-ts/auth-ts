@@ -282,7 +282,15 @@ export const setSignupPassword = defineEndpoint({
           "users",
           await internals.db.insert({ table: "users", values: row })
         )
-        await insertUserPassword(internals, user.id, password)
+        // Rolls back like a transaction would
+        await insertUserPassword(internals, user.id, password).catch(
+          async (error: unknown) => {
+            await internals.db
+              .delete({ table: "users", where: { id: { eq: user.id } } })
+              .catch(() => {})
+            throw error
+          }
+        )
         return user
       }
     }
