@@ -34,6 +34,7 @@ import {
   listSessions,
   updateName
 } from "../lib/data"
+import { getEmailEnabled } from "../lib/email-enabled"
 import { getGitHubEnabled } from "../lib/github-enabled"
 
 export const Route = createFileRoute("/account")({
@@ -47,7 +48,13 @@ export const Route = createFileRoute("/account")({
       }
     ]
   }),
-  loader: () => getGitHubEnabled(),
+  loader: async () => {
+    const [emailEnabled, githubEnabled] = await Promise.all([
+      getEmailEnabled(),
+      getGitHubEnabled()
+    ])
+    return { emailEnabled, githubEnabled }
+  },
   component: AccountPage,
   validateSearch: (
     search: Record<string, unknown>
@@ -69,6 +76,7 @@ function AccountPage() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const { error, requestId } = Route.useSearch()
+  const { emailEnabled } = Route.useLoaderData()
   const [notice, setNotice] = useState<Notice | null>(
     error
       ? {
@@ -91,9 +99,11 @@ function AccountPage() {
   const hasPassword = identities.data?.some(
     ({ provider }) => provider === "password"
   )
+  const hasPasskey = Boolean(passkeys.data?.length)
+  const canVerify = emailEnabled || hasPasskey
   const identity = useIdentityVerification(
-    identifier ?? "your address",
-    Boolean(passkeys.data?.length),
+    emailEnabled ? (identifier ?? "your address") : null,
+    hasPasskey,
     hasPassword ? (user?.email ?? null) : null
   )
 
@@ -139,7 +149,7 @@ function AccountPage() {
         setNotice={setNotice}
         verifyIdentity={identity.verifyIdentity}
       />
-      {user.email && hasPassword !== undefined ? (
+      {emailEnabled && user.email && hasPassword !== undefined ? (
         <PasswordCard
           userId={user.id}
           userName={user.email}
@@ -149,7 +159,7 @@ function AccountPage() {
           signOut={signOut}
         />
       ) : null}
-      {identifier ? (
+      {identifier && canVerify ? (
         <PasskeysCard
           passkeys={passkeys.data ?? []}
           userName={identifier}
@@ -164,12 +174,13 @@ function AccountPage() {
         setNotice={setNotice}
       />
       <SessionsCard
+        canRevoke={canVerify}
         setNotice={setNotice}
         verifyIdentity={identity.verifyIdentity}
       />
       <SwitchUserCard userId={user.id} setNotice={setNotice} />
       <SignOutButtons userId={user.id} signOut={signOut} />
-      {identifier ? (
+      {identifier && canVerify ? (
         <DeleteCard verifyIdentity={identity.verifyIdentity} />
       ) : null}
       {identity.dialog}
@@ -195,6 +206,7 @@ function ProfileCard({
   >(null)
   const queryClient = useQueryClient()
   const report = useReportError()
+  const { emailEnabled } = Route.useLoaderData()
 
   const startEmailUpdate = async () => {
     setNotice(null)
@@ -252,19 +264,21 @@ function ProfileCard({
         {email ? (
           <div className="flex items-center justify-between gap-4 text-sm">
             <span className="text-base-content/70">{email}</span>
-            <button
-              type="button"
-              onClick={() => void startEmailUpdate()}
-              disabled={emailUpdate !== null}
-              className="btn btn-outline btn-sm"
-            >
-              {emailUpdate === "starting" ? (
-                <span className="loading loading-spinner loading-xs" />
-              ) : (
-                <EnvelopeIcon className="size-4" />
-              )}
-              Update email address
-            </button>
+            {emailEnabled ? (
+              <button
+                type="button"
+                onClick={() => void startEmailUpdate()}
+                disabled={emailUpdate !== null}
+                className="btn btn-outline btn-sm"
+              >
+                {emailUpdate === "starting" ? (
+                  <span className="loading loading-spinner loading-xs" />
+                ) : (
+                  <EnvelopeIcon className="size-4" />
+                )}
+                Update email address
+              </button>
+            ) : null}
           </div>
         ) : null}
         {emailUpdate === "verified" ? (
@@ -551,7 +565,7 @@ function ProvidersCard({
 
   const report = useReportError()
   const [linking, setLinking] = useState(false)
-  const githubEnabled = Route.useLoaderData()
+  const { githubEnabled } = Route.useLoaderData()
 
   const linkGitHub = async () => {
     setNotice(null)
@@ -617,9 +631,11 @@ function ProvidersCard({
 }
 
 function SessionsCard({
+  canRevoke,
   setNotice,
   verifyIdentity
 }: {
+  canRevoke: boolean
   setNotice: SetNotice
   verifyIdentity: VerifyIdentity
 }) {
@@ -702,7 +718,7 @@ function SessionsCard({
               </div>
               {session.id === thisDevice.data ? (
                 <span className="badge badge-soft badge-sm">This device</span>
-              ) : (
+              ) : canRevoke ? (
                 <button
                   type="button"
                   onClick={() =>
@@ -721,15 +737,17 @@ function SessionsCard({
                   )}
                   Revoke
                 </button>
-              )}
+              ) : null}
             </li>
           ))}
         </ul>
-        <p className="text-xs text-base-content/60">
-          Revoking asks you to verify your identity each time. A revoked device
-          keeps working until its current access token expires — an hour by
-          default.
-        </p>
+        {canRevoke ? (
+          <p className="text-xs text-base-content/60">
+            Revoking asks you to verify your identity each time. A revoked
+            device keeps working until its current access token expires — an
+            hour by default.
+          </p>
+        ) : null}
       </div>
       {confirming ? (
         <ConfirmDialog

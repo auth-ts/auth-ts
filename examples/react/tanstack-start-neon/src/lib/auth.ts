@@ -1,7 +1,44 @@
 import { waitUntil } from "cloudflare:workers"
-import { AuthConfigError, createAuth } from "@auth-ts/core"
+import type { EmailOptions } from "@auth-ts/core"
+import { createAuth } from "@auth-ts/core"
 import { authDatabase } from "./auth-database"
 import { TRUSTED_ORIGINS } from "./trusted-origins"
+
+// Development only; plug your sender in here
+const email: EmailOptions | undefined =
+  process.env.NODE_ENV === "development"
+    ? {
+        sendCode: ({ email, formattedCode, purpose }) => {
+          const [subject, intro] =
+            purpose === "emailChange"
+              ? [
+                  "Verify your new account email address",
+                  "Your email address verification code is"
+                ]
+              : purpose === "passwordReset"
+                ? ["Reset your account password", "Your password reset code is"]
+                : ["Sign in to your account", "Your sign-in code is"]
+          console.log(
+            `To ${email}: ${subject}\n${intro}: ${formattedCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
+          )
+        },
+        sendEmailChangedNotification: ({ email }) => {
+          console.log(
+            `Your account email address was recently updated (${email}): This email address is no longer tied to your account.`
+          )
+        },
+        sendPasswordUpdatedNotification: ({ email }) => {
+          console.log(
+            `Your account password was recently updated (${email}): If you did not make this change, please secure your account by resetting your password immediately.`
+          )
+        },
+        sendSignedInNotification: ({ email, session }) => {
+          console.log(
+            `New sign-in to your account (${email}): We detected a recent login to your account. If this wasn't you, please secure your account immediately. Session ${session.id}, ${session.userAgent ?? "unknown device"}`
+          )
+        }
+      }
+    : undefined
 
 export const auth = createAuth({
   database: authDatabase,
@@ -9,49 +46,8 @@ export const auth = createAuth({
   rateLimit: { storage: "database" },
   // The .env key is RSA
   jwt: { alg: "RS256" },
-  email: {
-    sendCode: ({ email, formattedCode, purpose }) => {
-      if (process.env.NODE_ENV !== "development") {
-        throw new AuthConfigError(
-          "No email sender is configured. Replace console.log in sendCode with one."
-        )
-      }
-      const [subject, intro] =
-        purpose === "emailChange"
-          ? [
-              "Verify your new account email address",
-              "Your email address verification code is"
-            ]
-          : purpose === "passwordReset"
-            ? ["Reset your account password", "Your password reset code is"]
-            : ["Sign in to your account", "Your sign-in code is"]
-      console.log(
-        `To ${email}: ${subject}\n${intro}: ${formattedCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
-      )
-    },
-    sendEmailChangedNotification: ({ email }) => {
-      if (process.env.NODE_ENV === "development") {
-        console.log(
-          `Your account email address was recently updated (${email}): This email address is no longer tied to your account.`
-        )
-      }
-    },
-    sendPasswordUpdatedNotification: ({ email }) => {
-      if (process.env.NODE_ENV === "development") {
-        console.log(
-          `Your account password was recently updated (${email}): If you did not make this change, please secure your account by resetting your password immediately.`
-        )
-      }
-    },
-    sendSignedInNotification: ({ email, session }) => {
-      if (process.env.NODE_ENV === "development") {
-        console.log(
-          `New sign-in to your account (${email}): We detected a recent login to your account. If this wasn't you, please secure your account immediately. Session ${session.id}, ${session.userAgent ?? "unknown device"}`
-        )
-      }
-    }
-  },
-  password: true,
+  // Passwords need email
+  ...(email ? { email, password: true } : {}),
   guest: true,
   multiUser: true,
   openapi: true,

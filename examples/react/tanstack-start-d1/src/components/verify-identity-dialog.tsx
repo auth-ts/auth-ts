@@ -10,7 +10,7 @@ import { NoticeAlert } from "./notice"
 export type VerifyIdentity = () => Promise<boolean>
 
 export function useIdentityVerification(
-  destination: string,
+  destination: string | null,
   hasPasskey: boolean,
   passwordUserName: string | null
 ) {
@@ -48,7 +48,7 @@ function VerifyIdentityDialog({
   onSettled,
   onExpired
 }: {
-  destination: string
+  destination: string | null
   hasPasskey: boolean
   passwordUserName: string | null
   onSettled: (verified: boolean) => void
@@ -157,19 +157,21 @@ function VerifyIdentityDialog({
               ) : null}
               Cancel
             </button>
-            <button
-              type="button"
-              onClick={() => void send()}
-              disabled={cooldown > 0 || busy !== null}
-              className={`btn btn-sm ${hasPasskey || passwordUserName ? "btn-outline" : "btn-primary"}`}
-            >
-              {busy === "send" ? (
-                <span className="loading loading-spinner loading-xs" />
-              ) : null}
-              {cooldown > 0
-                ? `Try again in ${cooldown}s`
-                : "Verify with email code"}
-            </button>
+            {destination ? (
+              <button
+                type="button"
+                onClick={() => void send()}
+                disabled={cooldown > 0 || busy !== null}
+                className={`btn btn-sm ${hasPasskey || passwordUserName ? "btn-outline" : "btn-primary"}`}
+              >
+                {busy === "send" ? (
+                  <span className="loading loading-spinner loading-xs" />
+                ) : null}
+                {cooldown > 0
+                  ? `Try again in ${cooldown}s`
+                  : "Verify with email code"}
+              </button>
+            ) : null}
             {passwordUserName ? (
               <button
                 type="button"

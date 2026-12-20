@@ -15,21 +15,29 @@ import { useCountdown } from "../../hooks/use-countdown"
 import { UNEXPECTED } from "../../hooks/use-report-error"
 import { useUser } from "../../hooks/use-user"
 import { authClient } from "../../lib/auth-client"
+import { getEmailEnabled } from "../../lib/email-enabled"
 import { getGitHubEnabled } from "../../lib/github-enabled"
 import { SIGN_IN_EMAIL_KEY } from "../../lib/sign-in-email"
 
 export const Route = createFileRoute("/login/")({
-  head: () => ({
+  head: ({ loaderData }) => ({
     meta: [
       { title: "Sign in · auth.ts Demo" },
       {
         name: "description",
-        content:
-          "Sign in with an email code, a password, a passkey, GitHub, or as a guest."
+        content: loaderData?.emailEnabled
+          ? "Sign in with an email code, a password, a passkey, GitHub, or as a guest."
+          : "Sign in with a passkey, GitHub, or as a guest."
       }
     ]
   }),
-  loader: () => getGitHubEnabled(),
+  loader: async () => {
+    const [emailEnabled, githubEnabled] = await Promise.all([
+      getEmailEnabled(),
+      getGitHubEnabled()
+    ])
+    return { emailEnabled, githubEnabled }
+  },
   component: LoginPage,
   validateSearch: (
     search: Record<string, unknown>
@@ -63,7 +71,7 @@ function LoginPage() {
   const { data: user } = useUser()
   const [email, setEmail] = useState("")
   const { error, requestId } = Route.useSearch()
-  const githubEnabled = Route.useLoaderData()
+  const { emailEnabled, githubEnabled } = Route.useLoaderData()
   const [notice, setNotice] = useState<Notice | null>(
     error
       ? {
@@ -179,10 +187,12 @@ function LoginPage() {
         <div className="card-body gap-5">
           <div>
             <h1 className="card-title text-2xl">Sign in</h1>
-            <p className="text-sm text-base-content/60">
-              We'll email you a one-time code. A new address then sets a
-              password.
-            </p>
+            {emailEnabled ? (
+              <p className="text-sm text-base-content/60">
+                We'll email you a one-time code. A new address then sets a
+                password.
+              </p>
+            ) : null}
             {user?.type === "guest" ? (
               <p className="mt-2 text-sm text-base-content/60">
                 You're signed in as a guest. Sign in to keep everything you've
@@ -191,59 +201,63 @@ function LoginPage() {
             ) : null}
           </div>
 
-          <form
-            className="flex flex-col gap-3"
-            onSubmit={(event) => {
-              event.preventDefault()
-              void requestCode()
-            }}
-          >
-            <fieldset className="fieldset">
-              <legend className="fieldset-legend">
-                Email address (lowercase)
-              </legend>
-              <input
-                type="email"
-                required
-                autoComplete="email webauthn"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                maxLength={100}
-                className="input w-full"
-              />
-            </fieldset>
-            <button
-              type="submit"
-              disabled={cooldown > 0 || pending !== null}
-              className="btn btn-primary w-full"
+          {emailEnabled ? (
+            <form
+              className="flex flex-col gap-3"
+              onSubmit={(event) => {
+                event.preventDefault()
+                void requestCode()
+              }}
             >
-              {pending === "send" ? (
-                <span className="loading loading-spinner loading-sm" />
-              ) : cooldown ? (
-                `Try again in ${cooldown}s`
-              ) : (
-                <>
-                  <EnvelopeIcon className="size-4" />
-                  Continue
-                </>
-              )}
-            </button>
-          </form>
+              <fieldset className="fieldset">
+                <legend className="fieldset-legend">
+                  Email address (lowercase)
+                </legend>
+                <input
+                  type="email"
+                  required
+                  autoComplete="email webauthn"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  maxLength={100}
+                  className="input w-full"
+                />
+              </fieldset>
+              <button
+                type="submit"
+                disabled={cooldown > 0 || pending !== null}
+                className="btn btn-primary w-full"
+              >
+                {pending === "send" ? (
+                  <span className="loading loading-spinner loading-sm" />
+                ) : cooldown ? (
+                  `Try again in ${cooldown}s`
+                ) : (
+                  <>
+                    <EnvelopeIcon className="size-4" />
+                    Continue
+                  </>
+                )}
+              </button>
+            </form>
+          ) : null}
 
           {notice ? <NoticeAlert notice={notice} /> : null}
 
-          <div className="divider my-0 text-xs">or</div>
+          {emailEnabled ? <div className="divider my-0 text-xs">or</div> : null}
 
           <div className="flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={() => void navigate({ to: "/login/password" })}
-              disabled={pending !== null}
-              className="btn btn-outline w-full"
-            >
-              <LockClosedIcon className="size-4" />
-              Sign in with password
-            </button>
+            {emailEnabled ? (
+              <button
+                type="button"
+                onClick={() => void navigate({ to: "/login/password" })}
+                disabled={pending !== null}
+                className="btn btn-outline w-full"
+              >
+                <LockClosedIcon className="size-4" />
+                Sign in with password
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => void continueWithPasskey()}
