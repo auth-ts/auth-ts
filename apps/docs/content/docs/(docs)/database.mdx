@@ -140,9 +140,8 @@ signs out the old sessions. A provider sign-in that creates a user also links
 the provider account in the same call, and a password sign-up writes the
 password with the user; both need `generateId`, since the second write needs
 the user's id. Without `transaction`, auth.ts runs the writes one by one, in an
-order where a failure part-way leaves nothing usable. Without `transaction`, a
-failure between writes can leave an account with no password; it signs in with
-a code.
+order where a failure part-way leaves nothing usable. A password sign-up
+whose password fails to save deletes the new user.
 
 Use your driver's atomic call:
 
