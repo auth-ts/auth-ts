@@ -2,8 +2,9 @@ import { bindings, defineConfig } from "cf/config"
 
 export default defineConfig(({ mode }) => ({
   worker: {
-    name: "tanstack-start-d1-example",
+    name: "demo",
     compatibilityDate: "2026-08-21",
+    domains: ["demo.authts.dev"],
     compatibilityFlags: ["nodejs_compat"],
     entrypoint: "@tanstack/react-start/server-entry",
     observability: {
@@ -14,7 +15,7 @@ export default defineConfig(({ mode }) => ({
       DB: bindings.d1(
         mode === "development"
           ? { id: "00000000-0000-4000-8000-000000000000" }
-          : { name: "tanstack-start-d1-example" }
+          : { name: "demo" }
       ),
       JWT_PRIVATE_KEY: bindings.secret(),
       AUTH_SECRET: bindings.secret(),
