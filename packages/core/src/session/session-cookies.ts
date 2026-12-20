@@ -19,6 +19,7 @@ export interface RefreshCookie {
   userId: string
   sessionId: string
   token: string
+  ownCookieMissing?: true
 }
 
 /** One session's refresh cookie name. */
@@ -93,7 +94,12 @@ export async function readRefreshCookies(
   ) {
     const credential = await parseSessionToken(active.token)
     const session = credential && (await findSession(internals, credential))
-    if (session) presented.push({ ...active, userId: session.userId })
+    if (session)
+      presented.push({
+        ...active,
+        userId: session.userId,
+        ownCookieMissing: true
+      })
   }
   // Each costs a store read
   return presented

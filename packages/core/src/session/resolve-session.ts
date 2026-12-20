@@ -49,14 +49,13 @@ export interface CookieSessions {
 export async function resolveSessionRowForUser(
   internals: AuthInternals,
   headers: Headers,
-  userId: string
+  userId: string,
+  cookies: RefreshCookie[]
 ): Promise<(RefreshCookie & { session: AuthSession }) | null> {
   const [held] = newestSessions(
     await presentedSessions(
       internals,
-      (await readRefreshCookies(internals, headers)).filter(
-        (cookie) => cookie.userId === userId
-      )
+      cookies.filter((cookie) => cookie.userId === userId)
     )
   )
 

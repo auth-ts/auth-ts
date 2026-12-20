@@ -1,4 +1,4 @@
-import { mkdir, stat, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { createInterface } from "node:readline/promises"
 import { parseArgs } from "node:util"
@@ -171,6 +171,7 @@ async function runKeygen(args: string[]) {
         approved.push(name)
       else kept.push(name)
     }
+    let restore: (() => Promise<void>) | undefined
     written = await writeEnvFile(
       options.envPath,
       Object.fromEntries(
@@ -180,9 +181,26 @@ async function runKeygen(args: string[]) {
       async (names) => {
         if (!names.includes("JWT_PRIVATE_KEY")) return
         await mkdir(options.directory, { recursive: true })
+        const previous = await readFile(jwksPath, "utf8").catch(
+          (error: NodeJS.ErrnoException) => {
+            if (error.code === "ENOENT") return undefined
+            throw error
+          }
+        )
         await writeFile(jwksPath, `${JSON.stringify(jwks, null, 2)}\n`)
+        restore = () =>
+          previous === undefined ? rm(jwksPath) : writeFile(jwksPath, previous)
       }
-    )
+    ).catch(async (error: unknown) => {
+      await restore?.().catch(() => {
+        console.error(
+          say.warn(
+            `${jwksPath} no longer matches ${options.envPath}. Run keygen again in a terminal.`
+          )
+        )
+      })
+      throw error
+    })
     if (options.yes && !process.stdin.isTTY && written.length === 0) {
       throw new Error(
         `${Object.keys(values).join(" and ")} are already set in ${options.envPath}. To replace them, run keygen in a terminal.`

@@ -7,7 +7,11 @@ import type { CallerInput } from "../../session/authenticate"
 import { authenticateUser } from "../../session/authenticate"
 import { mintAccessToken } from "../../session/issue-session"
 import { resolveSessionRowForUser } from "../../session/resolve-session"
-import { activeCookie, refreshCookie } from "../../session/session-cookies"
+import {
+  activeCookie,
+  readRefreshCookies,
+  refreshCookie
+} from "../../session/session-cookies"
 
 /** Body accepted by `POST /users/switch`. */
 export interface SwitchUserInput extends CallerInput {
@@ -53,10 +57,12 @@ export const switchUser = defineEndpoint({
     const headers = input.headers ?? new Headers()
     await authenticateUser(internals, input)
 
+    const cookies = await readRefreshCookies(internals, headers)
     const held = await resolveSessionRowForUser(
       internals,
       headers,
-      input.userId
+      input.userId,
+      cookies
     )
     if (!held) throw notFound()
     const { session } = held
@@ -73,6 +79,15 @@ export const switchUser = defineEndpoint({
     return {
       data: { user, token },
       headers: new Headers([
+        ...cookies
+          .filter(
+            ({ ownCookieMissing, sessionId }) =>
+              ownCookieMissing && sessionId !== held.sessionId
+          )
+          .map((cookie): [string, string] => [
+            "set-cookie",
+            refreshCookie(internals, cookie)
+          ]),
         ["set-cookie", refreshCookie(internals, held)],
         ["set-cookie", activeCookie(internals, held.token)]
       ])

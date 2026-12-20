@@ -230,6 +230,8 @@ export async function issueSession(
         "set-cookie",
         clearRefreshCookie(internals, cookie)
       )
+    else if (cookie.ownCookieMissing)
+      responseHeaders.append("set-cookie", refreshCookie(internals, cookie))
   }
   responseHeaders.append(
     "set-cookie",

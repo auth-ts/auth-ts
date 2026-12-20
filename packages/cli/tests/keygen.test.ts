@@ -503,6 +503,7 @@ describe("auth-ts keygen", () => {
     expect(failure.status).not.toBe(0)
     expect(failure.stderr).toContain("ENOENT")
     expect(failure.stdout).toBe("")
+    expect(await readdir(join(directory, "public"))).toEqual([])
 
     const stdout = run(["keygen", "--yes"])
     const privateKeyPem = (
@@ -514,6 +515,27 @@ describe("auth-ts keygen", () => {
     ) as Jwks
     await expect(
       jwtVerify(token, createLocalJWKSet(published))
+    ).resolves.toBeDefined()
+  })
+
+  it("restores the existing key set when the env file cannot be written", async () => {
+    const stdout = run(["keygen", "--yes"])
+    const jwksPath = join(directory, "public/jwks.json")
+    const original = await readFile(jwksPath, "utf8")
+
+    expect(() =>
+      run(["keygen", "--yes", "--env", "missing/keys.fixture"])
+    ).toThrow(/ENOENT/)
+    expect(await readFile(jwksPath, "utf8")).toBe(original)
+
+    expect(() => run(["keygen", "--yes"])).toThrow(/already set/)
+    expect(await readFile(jwksPath, "utf8")).toBe(original)
+    const privateKeyPem = (
+      stdout.match(/^JWT_PRIVATE_KEY="(.+)"$/m)?.[1] ?? ""
+    ).replace(/\\n/g, "\n")
+    const token = await serverFor(privateKeyPem).signToken({ userId: "user-1" })
+    await expect(
+      jwtVerify(token, createLocalJWKSet(JSON.parse(original) as Jwks))
     ).resolves.toBeDefined()
   })
 

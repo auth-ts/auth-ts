@@ -245,4 +245,55 @@ describe("the active cookie", () => {
       expect((await browser.load())?.sub).toBe(grace.user.id)
     }
   )
+
+  it.each(MULTI_USER)(
+    "keeps the account when switching away and its session's own cookie went missing %s",
+    async (_, options, auth) => {
+      const browser = await openBrowser(options, auth)
+      const ada = await browser.signIn("ada@example.com")
+      later()
+      const page = browser.tab()
+      const grace = await browser.signIn("grace@example.com", page)
+      const sid = page.decodeToken(grace.token)?.claims.sid
+      browser.receive(
+        `__Host-auth-ts.refresh.${grace.user.id}.${sid}=; Path=/; Max-Age=0`
+      )
+
+      await page.switchUser({ userId: ada.user.id })
+
+      expect(browser.refreshCookies().sort()).toEqual(
+        [ada.user.id, grace.user.id].sort()
+      )
+      expect((await page.listUsers()).map(({ id }) => id).sort()).toEqual(
+        [ada.user.id, grace.user.id].sort()
+      )
+      await page.switchUser({ userId: grace.user.id })
+      expect((await browser.load())?.sub).toBe(grace.user.id)
+    }
+  )
+
+  it.each(MULTI_USER)(
+    "keeps the account when adding another and its session's own cookie went missing %s",
+    async (_, options, auth) => {
+      const browser = await openBrowser(options, auth)
+      const page = browser.tab()
+      const ada = await browser.signIn("ada@example.com", page)
+      const sid = page.decodeToken(ada.token)?.claims.sid
+      browser.receive(
+        `__Host-auth-ts.refresh.${ada.user.id}.${sid}=; Path=/; Max-Age=0`
+      )
+      later()
+
+      const grace = await browser.signIn("grace@example.com", page)
+
+      expect(browser.refreshCookies().sort()).toEqual(
+        [ada.user.id, grace.user.id].sort()
+      )
+      expect((await page.listUsers()).map(({ id }) => id).sort()).toEqual(
+        [ada.user.id, grace.user.id].sort()
+      )
+      await page.switchUser({ userId: ada.user.id })
+      expect((await browser.load())?.sub).toBe(ada.user.id)
+    }
+  )
 })
