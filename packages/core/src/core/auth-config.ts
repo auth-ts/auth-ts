@@ -52,8 +52,6 @@ export interface AuthConfig {
   cookie: {
     name: string
     path: string
-    /** Set only for cross-subdomain deployments. */
-    hintDomain?: string
     stateName: string
   }
   user: {
@@ -441,9 +439,6 @@ export function resolveAuthConfig(options: AuthOptions): AuthConfig {
     cookie: {
       name: cookieName,
       path: options.cookie?.path ?? "/",
-      ...(options.cookie?.hintDomain
-        ? { hintDomain: options.cookie.hintDomain }
-        : {}),
       stateName: "auth-ts.state"
     },
     user: { additionalFields },

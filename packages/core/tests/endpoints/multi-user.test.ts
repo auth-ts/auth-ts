@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { createTestServer } from "../helpers/create-test-server"
 import {
-  hintOf,
-  isHint,
   REFRESH_COOKIE,
   readSetCookies,
   refreshCookie,
@@ -166,19 +164,13 @@ describe("multiUser enabled", () => {
     expect(body.user.id).toBe(ada.user.id)
 
     const [adas] = Object.entries(cookiesOf(grace.cookies, ada.user.id))
-    const older = required(hintOf(grace.cookies), "hint")
     const written = [...readSetCookies(response)]
     expect(written.map(([name, { value }]) => [name, value])).toEqual([
       adas,
-      [older.name, ""],
-      [written.at(-1)?.[0], `user.${ada.user.id}`]
+      [REFRESH_COOKIE, adas?.[1]]
     ])
-    expect(
-      Number(written.at(-1)?.[0].replace("auth-ts.hint.", ""))
-    ).toBeGreaterThan(older.stamp)
 
     const after = applyCookies(grace.cookies, response)
-    expect(hintOf(after)?.userId).toBe(ada.user.id)
 
     const whoami = await context.auth.handler(
       request("POST", "/api/auth/token", { cookies: after })
@@ -307,7 +299,7 @@ describe("multiUser enabled", () => {
     ).toHaveLength(1)
   })
 
-  it("hands the hint to whoever is left when the active user signs out", async () => {
+  it("moves the active cookie to whoever is left when the active user signs out", async () => {
     const context = await server()
     const ada = await signIn(context, "ada@example.com")
     const grace = await signIn(context, "grace@example.com", ada.cookies)
@@ -321,7 +313,9 @@ describe("multiUser enabled", () => {
     )
 
     const after = applyCookies(grace.cookies, response)
-    expect(hintOf(after)?.userId).toBe(ada.user.id)
+    expect(after[REFRESH_COOKIE]).toBe(
+      Object.values(cookiesOf(after, ada.user.id))[0]
+    )
     expect(usersInCookies(after)).toEqual([ada.user.id])
     expect(
       await selectRows(context.db, "sessions", { userId: { eq: ada.user.id } })
@@ -335,7 +329,40 @@ describe("multiUser enabled", () => {
     )
   })
 
-  it("keeps the hint on the active user when another survivor precedes them", async () => {
+  it("moves the active cookie to the most recently used user left", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    try {
+      const context = await server()
+      const ada = await signIn(context, "ada@example.com")
+      vi.setSystemTime(Date.now() + 1000)
+      const grace = await signIn(context, "grace@example.com", ada.cookies)
+      vi.setSystemTime(Date.now() + 1000)
+      const carol = await signIn(context, "carol@example.com", grace.cookies)
+      vi.setSystemTime(Date.now() + 1000)
+      await context.db.update({
+        table: "sessions",
+        where: { userId: { eq: ada.user.id } },
+        values: { updatedAt: new Date() }
+      })
+
+      const response = await context.auth.handler(
+        request("POST", "/api/auth/sign-out", {
+          body: { userId: carol.user.id },
+          cookies: carol.cookies,
+          token: await tokenFor(context, carol.cookies)
+        })
+      )
+
+      const after = applyCookies(carol.cookies, response)
+      expect(after[REFRESH_COOKIE]).toBe(
+        Object.values(cookiesOf(after, ada.user.id))[0]
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps the active cookie when another user signs out", async () => {
     const context = await server()
     const ada = await signIn(context, "ada@example.com")
     const grace = await signIn(context, "grace@example.com", ada.cookies)
@@ -345,7 +372,10 @@ describe("multiUser enabled", () => {
       ...cookiesOf(jar, grace.user.id),
       ...cookiesOf(jar, ada.user.id),
       ...cookiesOf(jar, carol.user.id),
-      "auth-ts.hint.5": `user.${ada.user.id}`
+      [REFRESH_COOKIE]: required(
+        Object.values(cookiesOf(jar, ada.user.id))[0],
+        "ada's token"
+      )
     }
 
     const response = await context.auth.handler(
@@ -357,7 +387,7 @@ describe("multiUser enabled", () => {
     )
 
     expect(response.status).toBe(204)
-    expect([...readSetCookies(response).keys()].filter(isHint)).toEqual([])
+    expect([...readSetCookies(response).keys()]).not.toContain(REFRESH_COOKIE)
     const after = applyCookies(cookies, response)
     expect(usersInCookies(after).sort()).toEqual(
       [ada.user.id, grace.user.id].sort()
@@ -536,7 +566,7 @@ describe("a refresh cookie carrying somebody else's name", () => {
 })
 
 describe("retiring a browser's cookies", () => {
-  it("answers for a live cookie when the hinted one is dead", async () => {
+  it("answers for a live cookie and makes it active when the active one is dead", async () => {
     const context = await createTestServer({ multiUser: true })
     const ada = await signIn(context, "ada@example.com")
     const grace = await signIn(context, "grace@example.com", ada.cookies)
@@ -555,17 +585,15 @@ describe("retiring a browser's cookies", () => {
     )
     const after = applyCookies(grace.cookies, response)
     expect(usersInCookies(after)).toEqual([ada.user.id])
-    expect(hintOf(after)).toEqual(hintOf(grace.cookies))
-    // Renewed unchanged, so it never lapses
-    expect([...readSetCookies(response).keys()].filter(isHint)).toEqual(
-      Object.keys(grace.cookies).filter(isHint)
+    expect(after[REFRESH_COOKIE]).toBe(
+      Object.values(cookiesOf(after, ada.user.id))[0]
     )
     expect(
       await selectRows(context.db, "sessions", { userId: { eq: ada.user.id } })
     ).toHaveLength(1)
   })
 
-  it("clears the dead cookies and the hint when none of them resolves", async () => {
+  it("clears the dead cookies and the active cookie when none of them resolves", async () => {
     const context = await createTestServer({ multiUser: true })
     const ada = await signIn(context, "ada@example.com")
     const grace = await signIn(context, "grace@example.com", ada.cookies)

@@ -3,11 +3,7 @@ import { createAuthClient } from "../../../src/client/core/create-auth-client"
 import { AuthError, AuthNetworkError } from "../../../src/client/lib/auth-error"
 import { encodeBase64url } from "../../../src/shared/base64url"
 import type { FakeAuthServer } from "../helpers/fake-auth-server"
-import {
-  fakeAccessToken,
-  fakeAuthServer,
-  setSessionHint
-} from "../helpers/fake-auth-server"
+import { fakeAccessToken, fakeAuthServer } from "../helpers/fake-auth-server"
 
 const user = {
   id: "user-1",
@@ -268,175 +264,51 @@ describe("getToken", () => {
   })
 })
 
-describe("the session hint", () => {
-  it("costs a signed-out browser no request at all", async () => {
-    setSessionHint(undefined)
+describe("a signed-out browser", () => {
+  it("asks the server once per page load and answers null", async () => {
+    server.on("POST", "/api/auth/token", { body: null })
     const client = createAuthClient()
 
     expect(await client.getToken()).toBeNull()
+    expect(await client.getToken()).toBeNull()
     await expect(client.refresh()).resolves.toBeNull()
-    expect(server.requests).toHaveLength(0)
+    expect(server.requests.map(({ path }) => path)).toEqual(["/api/auth/token"])
+
+    expect(await createAuthClient().getToken()).toBeNull()
+    expect(server.requests).toHaveLength(2)
+  })
+
+  it("asks again once this page signs someone in", async () => {
+    server.on("POST", "/api/auth/token", { body: null })
+    server.on("POST", "/api/auth/sign-in/code", {
+      body: { user },
+      token: fakeAccessToken({ lifetimeSeconds: 1 })
+    })
+    server.on("POST", "/api/auth/token", {
+      body: { user },
+      token: fakeAccessToken()
+    })
+    const client = createAuthClient()
+    expect(await client.getToken()).toBeNull()
+
+    await client.signInWithCode({ code: "123456" })
+    client.clearToken()
+
+    expect(await client.getToken()).toBeTruthy()
   })
 
   it("still throws from requireToken, which has nothing to do with null", async () => {
-    setSessionHint(undefined)
+    server.on("POST", "/api/auth/token", { body: null })
     const client = createAuthClient()
 
     await expect(client.listUsers()).rejects.toMatchObject({
       code: "unauthenticated",
       status: 401
     })
-    expect(server.requests).toHaveLength(0)
+    expect(server.requests.map(({ path }) => path)).toEqual(["/api/auth/token"])
   })
 
-  it("reads a user id as a live session and asks", async () => {
-    server.on("POST", "/api/auth/token", {
-      body: { user },
-      token: fakeAccessToken()
-    })
-    setSessionHint(user.id)
-    const client = createAuthClient()
-
-    expect(await client.getToken()).toBeTruthy()
-    expect(server.requests).toHaveLength(1)
-  })
-
-  it("believes an explicit out the same way", async () => {
-    setSessionHint(null)
-    const client = createAuthClient()
-
-    expect(await client.getToken()).toBeNull()
-    expect(server.requests).toHaveLength(0)
-  })
-
-  it.each([
-    [
-      "one stamp carries two values",
-      "auth-ts.hint.5=user.user-1; auth-ts.hint.5=out",
-      1
-    ],
-    [
-      "the greatest stamp names a user",
-      "auth-ts.hint.9=out; auth-ts.hint.10=user.user-1",
-      1
-    ],
-    ["a user is literally called out", "auth-ts.hint.5=user.out", 1],
-    ["a user id is empty", "auth-ts.hint.5=user.", 1],
-    [
-      "nobody is newer than a named user",
-      "auth-ts.hint.10=out; auth-ts.hint.9=user.user-1",
-      1
-    ],
-    ["only nobody is named", "auth-ts.hint.10=out; auth-ts.hint.9=out", 0],
-    [
-      "the same hint arrives twice",
-      "auth-ts.hint.5=out; auth-ts.hint.5=out",
-      0
-    ],
-    ["a stamp has a leading zero", "auth-ts.hint.07=user.user-1", 0],
-    ["a stamp is not a number", "auth-ts.hint.1e3=user.user-1", 0],
-    ["a stamp is negative", "auth-ts.hint.-1=user.user-1", 0],
-    [
-      "a stamp is missing",
-      "auth-ts.hint=user.user-1; auth-ts.hint.=user.user-1",
-      0
-    ],
-    [
-      "a stamp is too long to compare",
-      "auth-ts.hint.99999999999999999=user.user-1",
-      0
-    ],
-    [
-      "a stamp is past the largest safe integer",
-      "auth-ts.hint.9007199254740993=user.user-1",
-      0
-    ],
-    [
-      "a value is neither a user nor nobody",
-      "auth-ts.hint.5=user-1; auth-ts.hint.6=in",
-      0
-    ],
-    ["a value is not valid percent-encoding", "auth-ts.hint.5=user.%E0%A4%A", 0]
-  ])("asks the server when %s", async (_, cookie, asked) => {
-    server.on("POST", "/api/auth/token", {
-      body: { user },
-      token: fakeAccessToken()
-    })
-    Object.defineProperty(globalThis.document, "cookie", {
-      configurable: true,
-      get: () => cookie
-    })
-
-    try {
-      const client = createAuthClient()
-
-      expect((await client.getToken()) !== null).toBe(asked === 1)
-      expect(server.requests).toHaveLength(asked)
-    } finally {
-      Reflect.deleteProperty(globalThis.document, "cookie")
-    }
-  })
-
-  it("forgets a token it is still holding when the hint has gone", async () => {
-    server.on("POST", "/api/auth/token", {
-      body: { user },
-      token: fakeAccessToken()
-    })
-    const client = createAuthClient()
-    await client.getToken()
-
-    setSessionHint(null)
-    client.clearToken()
-
-    expect(await client.getToken()).toBeNull()
-    expect(server.requests).toHaveLength(1)
-  })
-
-  it("deletes the hint it asked about once the server answers null", async () => {
-    server.on("POST", "/api/auth/token", { body: null })
-    setSessionHint(user.id)
-
-    expect(await createAuthClient().getToken()).toBeNull()
-    expect(globalThis.document.cookie).not.toContain(user.id)
-    expect(await createAuthClient().getToken()).toBeNull()
-    expect(server.requests).toHaveLength(1)
-  })
-
-  it("leaves a hint another sign-in wrote while the null was on its way", async () => {
-    server.on("POST", "/api/auth/token", () => {
-      setSessionHint("user-2", 2)
-      return { body: null }
-    })
-    setSessionHint(user.id)
-
-    expect(await createAuthClient().getToken()).toBeNull()
-    expect(globalThis.document.cookie).toContain("auth-ts.hint.2=user.user-2")
-    expect(globalThis.document.cookie).not.toContain("user.user-1")
-  })
-
-  it("leaves an out the server wrote with the null", async () => {
-    server.on("POST", "/api/auth/token", () => {
-      setSessionHint(null, 2)
-      return { body: null }
-    })
-    setSessionHint(user.id)
-
-    expect(await createAuthClient().getToken()).toBeNull()
-    expect(globalThis.document.cookie).toContain("auth-ts.hint.2=out")
-    expect(globalThis.document.cookie).not.toContain("user.user-1")
-  })
-
-  it("asks anyway when the auth server is on another origin", async () => {
-    setSessionHint(undefined)
-    const client = createAuthClient({ baseURL: "https://api.example.test" })
-    server.on("POST", "/api/auth/token", { body: null })
-
-    expect(await client.getToken()).toBeNull()
-    expect(server.requests).toHaveLength(1)
-  })
-
-  it("is ignored by a client using native session storage", async () => {
-    setSessionHint(undefined)
+  it("costs a client using native session storage no request", async () => {
     const storage = new Map<string, string>()
     const client = createAuthClient({
       baseURL: "https://app.example.com",
@@ -577,7 +449,6 @@ describe("a network failure", () => {
       )
 
     try {
-      setSessionHint("user-1")
       await expect(createAuthClient().getToken()).rejects.toMatchObject({
         code: "internalError",
         status: 502,

@@ -87,7 +87,7 @@ export const signOut = defineEndpoint({
     if (!live) {
       throw new AuthApiError("unauthenticated", {
         headers: cookieHeaders(
-          clearedRefreshCookies(internals, {
+          await clearedRefreshCookies(internals, {
             headers,
             userIds: [caller.userId]
           })
@@ -149,7 +149,7 @@ export const signOut = defineEndpoint({
       data: undefined,
       status: 204,
       headers: cookieHeaders(
-        clearedRefreshCookies(internals, {
+        await clearedRefreshCookies(internals, {
           headers,
           ...(input.userId === undefined ? {} : { userIds: [input.userId] })
         })

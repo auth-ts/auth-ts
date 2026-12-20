@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { afterEach, expect, it, vi } from "vitest"
 import { createAuthClient } from "../../../src/client/core/create-auth-client"
-import { fakeAccessToken, setSessionHint } from "../helpers/fake-auth-server"
+import { fakeAccessToken } from "../helpers/fake-auth-server"
 
 const user = {
   id: "user-1",
@@ -9,11 +9,7 @@ const user = {
   updatedAt: "2026-01-01"
 }
 
-beforeEach(() => {
-  setSessionHint("user-1")
-})
 afterEach(() => {
-  setSessionHint(undefined)
   vi.restoreAllMocks()
 })
 

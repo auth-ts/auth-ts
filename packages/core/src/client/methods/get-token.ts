@@ -4,7 +4,6 @@ import type { AuthClientInternals } from "../core/auth-client-internals"
 import { AuthError } from "../lib/auth-error"
 import { decodeToken } from "../lib/decode-token"
 import { reviveUser } from "../lib/revive-user"
-import { forgetHint, mayHaveSession, readHint } from "../lib/session-hint"
 
 /** A token refresh, and the three ways of asking for its result. */
 export interface RefreshToken {
@@ -25,11 +24,12 @@ export interface GetTokenOptions {
 /** Builds the token refresh and cached reads. */
 export function createGetToken(internals: AuthClientInternals): RefreshToken {
   const accepted = new WeakMap<TokenResult, number>()
-  let refused: { hint: string; generation: number } | undefined
+  let signedOut: number | undefined
   const refresh = (): Promise<TokenResult | null> =>
     internals.tokenStore.singleFlight(
       async function exchange(): Promise<TokenResult | null> {
-        if (!internals.sessionStore && !mayHaveSession(internals.config)) {
+        // Another tab's sign-in shows after reload
+        if (signedOut === internals.tokenStore.generation()) {
           internals.tokenStore.clear()
           return null
         }
@@ -40,21 +40,6 @@ export function createGetToken(internals: AuthClientInternals): RefreshToken {
         if (internals.sessionStore && !credential) {
           if (internals.tokenStore.version() === started)
             internals.tokenStore.clear()
-          return null
-        }
-        const hinted = internals.sessionStore ? null : readHint()
-        const seen =
-          globalThis.document && hinted !== null
-            ? hinted
-              ? `${hinted.name}=${hinted.value}`
-              : ""
-            : null
-        // A Domain hint cannot be deleted here
-        if (
-          refused?.hint === seen &&
-          refused?.generation === internals.tokenStore.generation()
-        ) {
-          internals.tokenStore.clear()
           return null
         }
         try {
@@ -103,15 +88,8 @@ export function createGetToken(internals: AuthClientInternals): RefreshToken {
           } else {
             if (internals.sessionStore) internals.tokenStore.invalidate()
             internals.tokenStore.clear()
-            forgetHint(hinted)
-            // This answer covers a hint now gone
-            refused =
-              seen === null
-                ? undefined
-                : {
-                    hint: readHint() === undefined ? "" : seen,
-                    generation: internals.tokenStore.generation()
-                  }
+            if (globalThis.document && !internals.sessionStore)
+              signedOut = internals.tokenStore.generation()
             if (userId && credential)
               await internals.sessionStore?.remove(userId, credential)
           }

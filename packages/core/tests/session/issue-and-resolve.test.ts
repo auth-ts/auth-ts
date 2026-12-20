@@ -8,7 +8,7 @@ import {
 } from "../../src/session/resolve-session"
 import { createTestInternals } from "../helpers/create-test-internals"
 import {
-  isHint,
+  REFRESH_COOKIE,
   readRefreshCookie,
   readSetCookies,
   refreshCookie,
@@ -45,7 +45,7 @@ describe("issueSession", () => {
     expect(cookie?.attributes.toLowerCase()).not.toContain("domain")
   })
 
-  it("writes the readable hint beside the cookie, both for 400 days", async () => {
+  it("writes the same token to the active cookie, both for 400 days", async () => {
     const { internals, db } = await createTestInternals()
     const user = await insertUser(db, { emailAddress: "ada@example.com" })
 
@@ -55,53 +55,14 @@ describe("issueSession", () => {
       headers: new Headers()
     })
     const cookies = readSetCookies(issued)
-    const [name, hint] = required(
-      [...cookies].find(([cookie]) => isHint(cookie)),
-      "hint cookie"
-    )
+    const active = required(cookies.get(REFRESH_COOKIE), "active cookie")
 
-    expect(Number(name.replace("auth-ts.hint.", ""))).toBeCloseTo(
-      Date.now(),
-      -3
-    )
-    expect(hint.value).toBe(`user.${issued.user.id}`)
-    expect(hint.attributes).not.toContain("HttpOnly")
-    expect(hint.attributes).toContain("Path=/")
-    expect(hint.attributes.toLowerCase()).not.toContain("domain")
+    expect(active.value).toBe(refreshTokenOf(issued))
+    expect(active.attributes).toContain("HttpOnly")
+    expect(active.attributes).toContain("Path=/")
+    expect(active.attributes.toLowerCase()).not.toContain("domain")
     expect(refreshEntryOf(cookies)?.attributes).toContain("Max-Age=34560000")
-    expect(hint.attributes).toContain("Max-Age=34560000")
-  })
-
-  it("scopes the hint to the domain configured, and to none by default", async () => {
-    const cross = await createTestInternals({
-      cookie: { hintDomain: "example.com" }
-    })
-    const issuedCross = await issueSession(cross.internals, {
-      user: await insertUser(cross.db, { emailAddress: "ada@example.com" }),
-      amr: ["otp"],
-      headers: new Headers({ origin: "https://app.example.com" })
-    })
-
-    expect(
-      required(
-        [...readSetCookies(issuedCross)].find(([name]) => isHint(name)),
-        "hint"
-      )[1].attributes
-    ).toContain("Domain=example.com")
-
-    const hostOnly = await createTestInternals({})
-    const issuedHostOnly = await issueSession(hostOnly.internals, {
-      user: await insertUser(hostOnly.db, { emailAddress: "ada@example.com" }),
-      amr: ["otp"],
-      headers: new Headers({ origin: "https://app.example.com" })
-    })
-
-    expect(
-      required(
-        [...readSetCookies(issuedHostOnly)].find(([name]) => isHint(name)),
-        "hint"
-      )[1].attributes.toLowerCase()
-    ).not.toContain("domain")
+    expect(active.attributes).toContain("Max-Age=34560000")
   })
 
   it("hands out id.secret and stores only the hash of the secret", async () => {

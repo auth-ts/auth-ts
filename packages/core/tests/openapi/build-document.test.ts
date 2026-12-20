@@ -257,16 +257,16 @@ describe("buildOpenAPIDocument", () => {
     expect(setCookie("/reset-password/cancel", "post")).toBeUndefined()
     expect(setCookie("/sessions/{id}", "delete")).toBeUndefined()
     expect(setCookie("/sign-in/code", "post")).toBe(
-      "Writes `auth-ts.refresh.<userId>.<sessionId>`, HttpOnly and SameSite=Lax, and a new `auth-ts.hint.<stamp>`. Clears the cookies of the sessions it replaces and the older hints."
+      "Writes `auth-ts.refresh.<userId>.<sessionId>` and the active cookie `auth-ts.refresh`, both holding the new session, HttpOnly and SameSite=Lax. Clears the cookies of the sessions it replaces."
     )
     expect(setCookie("/sign-out", "post")).toBe(
-      "Clears every `auth-ts.refresh.<userId>.<sessionId>` cookie of the users signed out. Clears the `auth-ts.hint.<stamp>` cookies, or replaces them with a new one when the active user changes."
+      "Clears every `auth-ts.refresh.<userId>.<sessionId>` cookie of the users signed out. If the active user is one of them, sets the active cookie `auth-ts.refresh` to the most recently used user left, or clears it."
     )
     expect(setCookie("/users/switch", "post")).toBe(
-      "Writes a new `auth-ts.hint.<stamp>` naming the active user and clears the older ones. Re-sends that user's `auth-ts.refresh.<userId>.<sessionId>`, which renews its lifetime."
+      "Sets the active cookie `auth-ts.refresh` to the user's session and re-sends that session's `auth-ts.refresh.<userId>.<sessionId>`. Both lifetimes renew."
     )
     expect(setCookie("/token", "post")).toBe(
-      "Re-sends `auth-ts.refresh.<userId>.<sessionId>` for the answered session, and the winning `auth-ts.hint.<stamp>` it was sent if that names any user, which renews their lifetime. Clears the cookies of sessions that have ended, older hints, and every hint when nobody is signed in. Never writes a new hint."
+      "Reads the active cookie `auth-ts.refresh`. Re-sends the answered session's `auth-ts.refresh.<userId>.<sessionId>`, which renews its lifetime, and re-sends `auth-ts.refresh` when the session records a use. If the active session has ended, clears its cookies and makes the most recently used live session active, or clears `auth-ts.refresh` when none is left. Clears the cookies of other sessions found ended."
     )
   })
 

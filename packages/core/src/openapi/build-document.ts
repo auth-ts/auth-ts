@@ -127,13 +127,13 @@ function cookieDescription(
 ) {
   switch (kind) {
     case "refresh":
-      return `Writes \`${name}.<userId>.<sessionId>\`, HttpOnly and SameSite=Lax, and a new \`auth-ts.hint.<stamp>\`. Clears the cookies of the sessions it replaces and the older hints.`
+      return `Writes \`${name}.<userId>.<sessionId>\` and the active cookie \`${name}\`, both holding the new session, HttpOnly and SameSite=Lax. Clears the cookies of the sessions it replaces.`
     case "renewed":
-      return `Re-sends \`${name}.<userId>.<sessionId>\` for the answered session, and the winning \`auth-ts.hint.<stamp>\` it was sent if that names any user, which renews their lifetime. Clears the cookies of sessions that have ended, older hints, and every hint when nobody is signed in. Never writes a new hint.`
+      return `Reads the active cookie \`${name}\`. Re-sends the answered session's \`${name}.<userId>.<sessionId>\`, which renews its lifetime, and re-sends \`${name}\` when the session records a use. If the active session has ended, clears its cookies and makes the most recently used live session active, or clears \`${name}\` when none is left. Clears the cookies of other sessions found ended.`
     case "signedOut":
-      return `Clears every \`${name}.<userId>.<sessionId>\` cookie of the users signed out. Clears the \`auth-ts.hint.<stamp>\` cookies, or replaces them with a new one when the active user changes.`
-    case "hint":
-      return `Writes a new \`auth-ts.hint.<stamp>\` naming the active user and clears the older ones. Re-sends that user's \`${name}.<userId>.<sessionId>\`, which renews its lifetime.`
+      return `Clears every \`${name}.<userId>.<sessionId>\` cookie of the users signed out. If the active user is one of them, sets the active cookie \`${name}\` to the most recently used user left, or clears it.`
+    case "switched":
+      return `Sets the active cookie \`${name}\` to the user's session and re-sends that session's \`${name}.<userId>.<sessionId>\`. Both lifetimes renew.`
     case "accounts":
       return `Writes \`${name}\` for the added account beside the others.`
     case "state":

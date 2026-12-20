@@ -221,7 +221,7 @@ export interface SessionOptions {
 /** Refresh-cookie name and scope. `HttpOnly`, `Secure` and `SameSite=Lax` are fixed. */
 export interface CookieOptions {
   /**
-   * Stored as `__Host-<name>.<userId>.<sessionId>` where the browser allows the prefix.
+   * Names the active session's cookie. Each session also has `<name>.<userId>.<sessionId>`. Both get `__Host-` where the browser allows it.
    * @default "auth-ts.refresh"
    */
   name?: string
@@ -230,8 +230,6 @@ export interface CookieOptions {
    * @default "/"
    */
   path?: string
-  /** Domain for the readable hint cookie, e.g. `"example.com"`. Only for cross-subdomain setups. */
-  hintDomain?: string
 }
 
 /** User-record options. */

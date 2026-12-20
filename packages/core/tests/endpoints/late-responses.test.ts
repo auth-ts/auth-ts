@@ -25,20 +25,17 @@ describe("a response that reaches the browser late", () => {
 
       later()
       const again = await browser.signIn("ada@example.com")
-      const [signedIn] = browser.hints()
-      expect(browser.hints()).toHaveLength(1)
+      const active = browser.activeToken()
       refresh.release()
       await stale
 
       expect(browser.refreshCookies()).toEqual([ada.user.id, ada.user.id])
-      expect(browser.hints()).toHaveLength(2)
-      expect(browser.hints()[0]).toEqual(signedIn)
+      expect(browser.activeToken()).toBe(active)
       const page = browser.tab()
       expect(page.decodeToken((await page.getToken()) ?? "")?.claims.sid).toBe(
         page.decodeToken(again.token)?.claims.sid
       )
-      expect(browser.refreshCookies()).toEqual([ada.user.id])
-      expect(browser.hints()).toEqual([signedIn])
+      expect(browser.activeToken()).toBe(active)
       expect((await browser.load())?.sub).toBe(ada.user.id)
       expect(browser.server.db.sessions()).toHaveLength(1)
     }
@@ -55,15 +52,17 @@ describe("a response that reaches the browser late", () => {
       await refresh.answered()
 
       later()
-      await browser.signIn("ada@example.com")
-      const signedIn = browser.hints()
+      const again = await browser.signIn("ada@example.com")
+      const active = browser.activeToken()
       refresh.release()
 
       expect(await stale).toBeNull()
-      expect(browser.hints()).toEqual(signedIn)
-      expect(browser.hintedUser()).toBe(ada.user.id)
       expect(browser.refreshCookies()).toEqual([ada.user.id])
-      expect((await browser.load())?.sub).toBe(ada.user.id)
+      const page = browser.tab()
+      expect(page.decodeToken((await page.getToken()) ?? "")?.claims.sid).toBe(
+        page.decodeToken(again.token)?.claims.sid
+      )
+      expect(browser.activeToken()).toBe(active)
     }
   )
 
@@ -82,10 +81,9 @@ describe("a response that reaches the browser late", () => {
       refresh.release()
 
       expect(await stale).toBeNull()
-      expect(browser.hintedUser()).toBe(grace.user.id)
-      expect(browser.hints()).toHaveLength(1)
       expect(browser.refreshCookies()).toEqual([grace.user.id])
       expect((await browser.load())?.sub).toBe(grace.user.id)
+      expect(browser.activeUser()).toBe(grace.user.id)
     }
   )
 
@@ -103,14 +101,7 @@ describe("a response that reaches the browser late", () => {
       refresh.release()
       await stale
 
-      expect(browser.hints().map(({ userId }) => userId)).toEqual([
-        grace.user.id,
-        ada.user.id
-      ])
-      expect((await browser.load())?.sub).toBe(grace.user.id)
-      expect(browser.hints().map(({ userId }) => userId)).toEqual([
-        grace.user.id
-      ])
+      expect(browser.activeUser()).toBe(grace.user.id)
       expect((await browser.load())?.sub).toBe(grace.user.id)
       if (!options.multiUser)
         expect(
@@ -141,7 +132,7 @@ describe("a response that reaches the browser late", () => {
 
       expect(await browser.load()).toBeNull()
       expect(browser.refreshCookies()).toEqual([])
-      expect(browser.hints().filter(({ userId }) => userId)).toEqual([])
+      expect(browser.activeToken()).toBeUndefined()
       expect(browser.server.db.sessions()).toEqual([])
       expect(await browser.load()).toBeNull()
     }
@@ -169,12 +160,12 @@ describe("a response that reaches the browser late", () => {
       late.release()
       await leaving.catch(() => {})
 
-      expect(browser.hintedUser()).toBe(signedIn.user.id)
       expect(browser.refreshCookies()).toEqual([signedIn.user.id])
       const reloaded = browser.tab()
       expect(
         reloaded.decodeToken((await reloaded.getToken()) ?? "")?.claims.sid
       ).toBe(reloaded.decodeToken(signedIn.token)?.claims.sid)
+      expect(browser.activeUser()).toBe(signedIn.user.id)
     }
   )
 
@@ -195,12 +186,9 @@ describe("a response that reaches the browser late", () => {
       refresh.release()
       await stale
 
-      expect(browser.hints().map(({ userId }) => userId)).toEqual([
-        ada.user.id,
-        grace.user.id
-      ])
+      expect(browser.activeUser()).toBe(ada.user.id)
       expect((await browser.load())?.sub).toBe(ada.user.id)
-      expect(browser.hints().map(({ userId }) => userId)).toEqual([ada.user.id])
+      expect(grace.user.id).not.toBe(ada.user.id)
     }
   )
 
@@ -212,7 +200,6 @@ describe("a response that reaches the browser late", () => {
       const grace = await browser.signIn("grace@example.com")
       const page = browser.tab()
       await page.getToken()
-      const [first] = browser.hints()
       const refresh = browser.hold("/token")
       const stale = browser.tab().getToken()
       await refresh.answered()
@@ -221,13 +208,11 @@ describe("a response that reaches the browser late", () => {
       await page.switchUser({ userId: ada.user.id })
       later()
       await page.switchUser({ userId: grace.user.id })
-      const [last] = browser.hints()
       refresh.release()
       await stale
 
-      expect(browser.hints()).toEqual([last, first])
+      expect(browser.activeUser()).toBe(grace.user.id)
       expect((await browser.load())?.sub).toBe(grace.user.id)
-      expect(browser.hints()).toEqual([last])
     }
   )
 
@@ -250,7 +235,7 @@ describe("a response that reaches the browser late", () => {
       refresh.release()
       await stale
 
-      expect(browser.hintedUser()).toBe(ada.user.id)
+      expect(browser.activeUser()).toBe(ada.user.id)
       expect((await browser.load())?.sub).toBe(ada.user.id)
     }
   )
@@ -283,7 +268,7 @@ describe("a response that reaches the browser late", () => {
   )
 
   it.each(MULTI_USER)(
-    "keeps a newer sign-in active when a switch to someone else arrives after it %s",
+    "makes the switched-to user active when the switch arrives after a newer sign-in %s",
     async (_, options, auth) => {
       const browser = await openBrowser(options, auth)
       const ada = await browser.signIn("ada@example.com")
@@ -295,12 +280,15 @@ describe("a response that reaches the browser late", () => {
       await late.answered()
 
       later()
-      const carol = await browser.signIn("carol@example.com")
+      await browser.signIn("carol@example.com")
       late.release()
-      await switching.catch(() => {})
+      await switching
 
-      expect(browser.hintedUser()).toBe(carol.user.id)
-      expect((await browser.load())?.sub).toBe(carol.user.id)
+      expect(browser.activeUser()).toBe(ada.user.id)
+      expect((await browser.load())?.sub).toBe(ada.user.id)
+      expect(page.decodeToken((await page.getToken()) ?? "")?.claims.sub).toBe(
+        ada.user.id
+      )
     }
   )
 
@@ -322,10 +310,12 @@ describe("a response that reaches the browser late", () => {
       const carol = await signingIn
 
       expect(page.decodeToken(carol.token)?.claims.sub).toBe(carol.user.id)
-      const active = (await browser.load())?.sub
+      expect(browser.activeUser()).toBe(carol.user.id)
+      expect((await browser.load())?.sub).toBe(carol.user.id)
       expect(page.decodeToken((await page.getToken()) ?? "")?.claims.sub).toBe(
-        active
+        carol.user.id
       )
+      expect(ada.user.id).not.toBe(carol.user.id)
     }
   )
 })

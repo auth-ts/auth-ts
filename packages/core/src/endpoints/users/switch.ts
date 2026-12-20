@@ -7,7 +7,7 @@ import type { CallerInput } from "../../session/authenticate"
 import { authenticateUser } from "../../session/authenticate"
 import { mintAccessToken } from "../../session/issue-session"
 import { resolveSessionRowForUser } from "../../session/resolve-session"
-import { activeHint, refreshCookie } from "../../session/session-cookies"
+import { activeCookie, refreshCookie } from "../../session/session-cookies"
 
 /** Body accepted by `POST /users/switch`. */
 export interface SwitchUserInput extends CallerInput {
@@ -31,7 +31,7 @@ export const switchUserDocs: EndpointDocs<SwitchUserInput> = {
   responses: {
     200: {
       description: "Switched. The new active user and its token.",
-      setsCookie: "hint",
+      setsCookie: "switched",
       schema: "TokenResult"
     },
     401: "Unauthenticated",
@@ -69,14 +69,13 @@ export const switchUser = defineEndpoint({
 
     const token = await mintAccessToken(internals, user, session)
     if (!token) throw notFound()
-    const responseHeaders = new Headers()
-    // Renews only this session's own cookie
-    for (const cookie of [
-      refreshCookie(internals, held),
-      ...activeHint(internals, headers, user.id)
-    ])
-      responseHeaders.append("set-cookie", cookie)
 
-    return { data: { user, token }, headers: responseHeaders }
+    return {
+      data: { user, token },
+      headers: new Headers([
+        ["set-cookie", refreshCookie(internals, held)],
+        ["set-cookie", activeCookie(internals, held.token)]
+      ])
+    }
   }
 })

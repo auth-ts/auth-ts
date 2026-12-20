@@ -2,7 +2,6 @@ import type { AuthSession, AuthUser } from "../core/auth-database"
 import type { AuthInternals } from "../core/auth-internals"
 import { selectOne } from "../lib/select-one"
 import { base64ToBytes } from "../shared/base64url"
-import { readHints, winningHint } from "../shared/hint-cookie"
 import {
   isBearerTransport,
   splitSessionToken
@@ -10,11 +9,16 @@ import {
 import type { CallerInput } from "./authenticate"
 import { verifyBearer } from "./authenticate"
 import { deleteSessions } from "./delete-sessions"
-import type { PresentedSession } from "./presented-sessions"
 import { newestSessions, presentedSessions } from "./presented-sessions"
 import type { RefreshCookie } from "./session-cookies"
-import { readRefreshCookies } from "./session-cookies"
-import { sessionAge, slideSession, validateSessionToken } from "./session-token"
+import { readActiveCookie, readRefreshCookies } from "./session-cookies"
+import {
+  findSession,
+  parseSessionToken,
+  sessionAge,
+  slideSession,
+  validateSessionToken
+} from "./session-token"
 
 /**
  * Request headers to read the refresh cookie from.
@@ -37,6 +41,8 @@ export interface CookieSessions {
   resolved: (ResolvedSession & { cookie: RefreshCookie }) | null
   /** Cookies whose session has ended. */
   gone: RefreshCookie[]
+  /** The active cookie must be written, or cleared. */
+  activate: boolean
 }
 
 /** One user's newest live cookie session. */
@@ -59,51 +65,51 @@ export async function resolveSessionRowForUser(
   return held && session ? { ...held, session } : null
 }
 
-/** Hinted user's session first, else the newest. */
+/** The active cookie's session, else the most recently used. */
 export async function resolveSession(
   internals: AuthInternals,
   headers: Headers
 ): Promise<CookieSessions> {
+  const active = readActiveCookie(internals, headers)
   const cookies = readRefreshCookies(internals, headers)
-  const hinted = winningHint(readHints(headers.get("cookie")))?.userId
-  const active = cookies.filter(({ userId }) => userId === hinted)
   const gone: RefreshCookie[] = []
 
-  const answer = async (
-    presented: PresentedSession[],
-    named?: AuthUser | null
-  ) => {
-    gone.push(...presented.filter(({ session }) => !session))
-    for (const { session, ...cookie } of newestSessions(presented)) {
-      const user =
-        named ??
-        (await selectOne(internals, "users", { id: { eq: cookie.userId } }))
-      const slid = user && (await slideSession(internals, session, headers))
-      if (slid) return { session: slid, user, cookie }
-      // Orphaned session: its user row is gone
-      if (!user) await deleteSessions(internals, { id: { eq: session.id } })
-      gone.push(cookie)
-    }
-
+  const answer = async (cookie: RefreshCookie, session: AuthSession) => {
+    const user = await selectOne(internals, "users", {
+      id: { eq: session.userId }
+    })
+    const slid = user && (await slideSession(internals, session, headers))
+    if (slid) return { session: slid, user, cookie }
+    // Orphaned session: its user row is gone
+    if (!user) await deleteSessions(internals, { id: { eq: session.id } })
     return null
   }
 
-  const [first, named] = await Promise.all([
-    presentedSessions(internals, active),
-    hinted && active.length > 0
-      ? selectOne(internals, "users", { id: { eq: hinted } })
-      : null
-  ])
-  const resolved =
-    (await answer(first, named)) ??
-    (await answer(
-      await presentedSessions(
-        internals,
-        cookies.filter((cookie) => !active.includes(cookie))
-      )
-    ))
+  if (active) {
+    const credential = await parseSessionToken(active.token)
+    const session = credential && (await findSession(internals, credential))
+    const resolved =
+      session && (await answer({ ...active, userId: session.userId }, session))
+    // Only slides renew it, sparing late replies
+    if (resolved)
+      return { resolved, gone, activate: resolved.session !== session }
+    gone.push(
+      ...cookies.filter(({ sessionId }) => sessionId === active.sessionId)
+    )
+  }
 
-  return { resolved, gone }
+  const presented = await presentedSessions(
+    internals,
+    cookies.filter(({ sessionId }) => sessionId !== active?.sessionId)
+  )
+  gone.push(...presented.filter(({ session }) => !session))
+  for (const { session, ...cookie } of newestSessions(presented, "updatedAt")) {
+    const resolved = await answer(cookie, session)
+    if (resolved) return { resolved, gone, activate: true }
+    gone.push(cookie)
+  }
+
+  return { resolved: null, gone, activate: active !== undefined }
 }
 
 /** Token's session first, else the cookie's. */

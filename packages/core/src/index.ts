@@ -172,4 +172,3 @@ export type {
   HeadersInput,
   ResolvedSession
 } from "./session/resolve-session"
-export { HINT_COOKIE_NAME } from "./shared/hint-cookie"

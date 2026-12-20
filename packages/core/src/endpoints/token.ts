@@ -14,11 +14,10 @@ import {
   resolveSession
 } from "../session/resolve-session"
 import {
+  activeCookie,
   clearRefreshCookie,
-  hintCookie,
   refreshCookie
 } from "../session/session-cookies"
-import { readHints, winningHint } from "../shared/hint-cookie"
 import { isBearerTransport } from "../shared/session-transport"
 
 /** A live access token and its user. */
@@ -84,30 +83,15 @@ export const getToken = defineEndpoint({
       resolved = cookies.resolved
       for (const cookie of cookies.gone)
         headers.append("set-cookie", clearRefreshCookie(internals, cookie))
-      const hints = readHints(input.headers.get("cookie"))
-      const hint = winningHint(hints)
-      // Renews a hint naming any user
-      const kept =
-        cookies.resolved && hint?.userId !== undefined ? hint : undefined
-      const stale = new Set(
-        hints
-          .filter(({ stamp, userId }) =>
-            cookies.resolved ? kept && stamp < kept.stamp : userId !== undefined
-          )
-          .map(({ name }) => name)
-      )
-      for (const name of stale)
-        headers.append("set-cookie", hintCookie(internals, name))
-      // Presented names only; never a new stamp
       if (cookies.resolved)
         headers.append(
           "set-cookie",
           refreshCookie(internals, cookies.resolved.cookie)
         )
-      if (kept)
+      if (cookies.activate)
         headers.append(
           "set-cookie",
-          hintCookie(internals, kept.name, kept.value)
+          activeCookie(internals, cookies.resolved?.cookie.token)
         )
     }
     if (!resolved || !token) return { data: null, headers }

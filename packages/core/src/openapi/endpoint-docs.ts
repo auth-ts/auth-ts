@@ -21,7 +21,7 @@ export interface EndpointResponse {
     | "refresh"
     | "renewed"
     | "signedOut"
-    | "hint"
+    | "switched"
     | "accounts"
     | "state"
     | "flow"

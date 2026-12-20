@@ -31,14 +31,18 @@ export function presentedSessions(
   )
 }
 
-/** Owned sessions, newest first. */
-export function newestSessions(presented: PresentedSession[]) {
+/** Owned sessions, newest `key` first. */
+export function newestSessions(
+  presented: PresentedSession[],
+  key: "createdAt" | "updatedAt" = "createdAt"
+) {
   return presented
     .flatMap(({ session, ...cookie }) =>
       session?.userId === cookie.userId ? [{ ...cookie, session }] : []
     )
     .sort(
       (first, second) =>
+        second.session[key].getTime() - first.session[key].getTime() ||
         second.session.createdAt.getTime() -
           first.session.createdAt.getTime() ||
         (first.sessionId < second.sessionId ? 1 : -1)

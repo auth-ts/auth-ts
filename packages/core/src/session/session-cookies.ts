@@ -1,6 +1,6 @@
 import type { AuthConfig } from "../core/auth-config"
 import type { AuthInternals } from "../core/auth-internals"
-import { requestCookies } from "../lib/parse-cookies"
+import { readCookie, requestCookies } from "../lib/parse-cookies"
 import { parseDurationSeconds } from "../lib/parse-duration"
 import {
   acceptedCookieNames,
@@ -8,15 +8,10 @@ import {
   serializeCookie
 } from "../lib/serialize-cookie"
 import {
-  HINT_COOKIE_NAME,
-  hintValue,
-  readHints,
-  winningHint
-} from "../shared/hint-cookie"
-import {
   MAX_REFRESH_COOKIES,
   splitSessionToken
 } from "../shared/session-transport"
+import { newestSessions, presentedSessions } from "./presented-sessions"
 
 /** A refresh cookie; its name only selects. */
 export interface RefreshCookie {
@@ -49,7 +44,21 @@ function decodeSegment(segment: string) {
   }
 }
 
-/** Up to `limit` agreeing cookies, hinted user's first. */
+/** The active cookie, if it holds a session token. */
+export function readActiveCookie(internals: AuthInternals, headers: Headers) {
+  let token: string | undefined
+  for (const name of acceptedCookieNames(
+    internals.config.cookie.name,
+    internals.secureCookies,
+    internals.config.cookie.path
+  ))
+    token = readCookie(headers, name) ?? token
+  const sessionId = token && splitSessionToken(token)?.id
+
+  return token && sessionId ? { sessionId, token } : undefined
+}
+
+/** Up to `limit` agreeing cookies, the active one first. */
 export function readRefreshCookies(
   internals: AuthInternals,
   headers: Headers,
@@ -75,12 +84,12 @@ export function readRefreshCookies(
     }
   }
 
-  const hinted = winningHint(readHints(headers.get("cookie")))?.userId
+  const active = readActiveCookie(internals, headers)?.sessionId
   // Each costs a store read
   return [...cookies.values()]
     .sort(
       (first, second) =>
-        Number(second.userId === hinted) - Number(first.userId === hinted)
+        Number(second.sessionId === active) - Number(first.sessionId === active)
     )
     .slice(0, limit)
 }
@@ -112,77 +121,50 @@ export function clearRefreshCookie(
   )
 }
 
-/** Writes one hint; no value clears it. */
-export function hintCookie(
-  internals: AuthInternals,
-  name: string,
-  value?: string
-) {
-  // Every page must read it
-  const attributes = ["Path=/", "SameSite=Lax"]
-  if (internals.secureCookies) attributes.push("Secure")
-  const domain = internals.config.cookie.hintDomain
-  if (domain) attributes.push(`Domain=${domain}`)
-  attributes.push(
-    `Max-Age=${value === undefined ? 0 : cookieMaxAge(internals.config)}`
-  )
-
-  return `${name}=${value ?? ""}; ${attributes.join("; ")}`
+/** Writes the active cookie; no token clears it. */
+export function activeCookie(internals: AuthInternals, token?: string) {
+  const { name, path } = internals.config.cookie
+  return token === undefined
+    ? clearCookie(name, path, internals.secureCookies)
+    : serializeCookie({
+        name,
+        value: token,
+        path,
+        maxAge: `${cookieMaxAge(internals.config)}s`,
+        secure: internals.secureCookies
+      })
 }
 
-/** Names the active user, newly stamped. */
-export function activeHint(
+/** Clears the named users' cookies, or everyone's; moves the active cookie. */
+export async function clearedRefreshCookies(
   internals: AuthInternals,
-  headers: Headers | undefined,
-  userId?: string
+  { headers, userIds }: { headers: Headers; userIds?: readonly string[] }
 ) {
-  const hints = readHints(headers?.get("cookie"))
-  // A late response must lose to this
-  const stamp = Math.min(
-    Number.MAX_SAFE_INTEGER,
-    Math.max(Date.now(), (hints[0]?.stamp ?? -1) + 1)
+  // Clearing costs no store read
+  const presented = readRefreshCookies(
+    internals,
+    headers,
+    Number.POSITIVE_INFINITY
   )
-  const name = `${HINT_COOKIE_NAME}.${stamp}`
-  const older = new Set(hints.map((hint) => hint.name))
-  older.delete(name)
-
-  return [
-    ...[...older].map((stale) => hintCookie(internals, stale)),
-    hintCookie(internals, name, hintValue(userId))
-  ]
-}
-
-/** Clears the named users' cookies, or everyone's. */
-export function clearedRefreshCookies(
-  internals: AuthInternals,
-  { headers, userIds }: { headers?: Headers; userIds?: readonly string[] }
-) {
-  // Clearing reads no store, so no cap
-  const presented = headers
-    ? readRefreshCookies(internals, headers, Number.POSITIVE_INFINITY)
-    : []
   const retiring = presented.filter(
     ({ userId }) => !userIds || userIds.includes(userId)
   )
   const cookies = retiring.map((cookie) =>
     clearRefreshCookie(internals, cookie)
   )
+  const remaining = presented.filter((cookie) => !retiring.includes(cookie))
+  const active = readActiveCookie(internals, headers)?.sessionId
+  if (
+    active === undefined
+      ? remaining.length === 0
+      : remaining.some(({ sessionId }) => sessionId === active)
+  )
+    return cookies
 
-  const remaining = presented
-    .filter((cookie) => !retiring.includes(cookie))
-    .map(({ userId }) => userId)
-  const hints = readHints(headers?.get("cookie"))
-  const hinted = winningHint(hints)?.userId
-  // An active survivor keeps the hint
-  if (hinted !== undefined && remaining.includes(hinted)) return cookies
+  const [next] = newestSessions(
+    await presentedSessions(internals, remaining.slice(0, MAX_REFRESH_COOKIES)),
+    "updatedAt"
+  )
 
-  const [survivor] = remaining
-  // Across origins, no hint means ask
-  if (survivor !== undefined || internals.config.cookie.hintDomain)
-    return [...cookies, ...activeHint(internals, headers, survivor)]
-
-  return [
-    ...cookies,
-    ...new Set(hints.map(({ name }) => hintCookie(internals, name)))
-  ]
+  return [...cookies, activeCookie(internals, next?.token)]
 }

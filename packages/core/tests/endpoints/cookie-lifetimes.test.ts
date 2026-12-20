@@ -6,7 +6,6 @@ import {
   openBrowser,
   SAME_ORIGIN
 } from "../helpers/browser"
-import { isHint } from "../helpers/request"
 import { required } from "../helpers/required"
 
 const DAY = 24 * 60 * 60 * 1000
@@ -36,14 +35,14 @@ describe("a browser used once a day", () => {
       }
 
       expect(browser.refreshCookies()).toEqual([ada.user.id])
-      expect(browser.hints().map(({ userId }) => userId)).toEqual([ada.user.id])
+      expect(browser.activeUser()).toBe(ada.user.id)
     },
     60_000
   )
 
   it.each([
     required(SAME_ORIGIN[0], "deployment"),
-    required(OTHER_ORIGIN[1], "deployment")
+    required(OTHER_ORIGIN[0], "deployment")
   ])(
     "stays signed in where a script's cookie lasts seven days %s",
     async (_, options, auth) => {
@@ -58,10 +57,9 @@ describe("a browser used once a day", () => {
       }
       vi.setSystemTime(Date.now() + 9 * DAY)
 
-      expect(browser.hint()?.userId).toBe(ada.user.id)
       expect((await browser.load())?.sub).toBe(ada.user.id)
-      expect(browser.hint()?.userId).toBe(ada.user.id)
-      expect(browser.scriptWritten.filter(isHint)).toEqual([])
+      expect(browser.activeUser()).toBe(ada.user.id)
+      expect(browser.scriptWritten).toEqual([])
     },
     60_000
   )
@@ -176,7 +174,7 @@ describe("an app that only refreshes on its server", () => {
 
     expect(browser.asked).toEqual([])
     expect(browser.refreshCookies()).toEqual([ada.user.id])
-    expect(browser.hint()?.userId).toBe(ada.user.id)
+    expect(browser.activeUser()).toBe(ada.user.id)
   }, 60_000)
 
   it("loses the cookie after 400 days when it only calls the function", async () => {

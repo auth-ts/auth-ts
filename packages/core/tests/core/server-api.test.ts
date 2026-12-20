@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import { AuthConfigError } from "../../src/http/auth-config-error"
 import { createTestServer } from "../helpers/create-test-server"
 import {
+  REFRESH_COOKIE,
   readRefreshCookie,
   refreshCookieFor,
   request
@@ -144,7 +145,7 @@ describe("getToken as a function", () => {
     await expect(
       context.auth.getToken({
         headers: new Headers({
-          cookie: "theme=dark; auth-ts.hint.5=user.user-1"
+          cookie: "theme=dark; session=user-1"
         })
       })
     ).rejects.toThrow(/cookie.path/)
@@ -243,7 +244,9 @@ describe("getToken as a function", () => {
       const cookies = refreshCookieFor(refreshToken)
 
       const response = await context.auth.handler(
-        request("POST", "/api/auth/token", { cookies })
+        request("POST", "/api/auth/token", {
+          cookies: { ...cookies, [REFRESH_COOKIE]: refreshToken }
+        })
       )
 
       expect(await response.json()).not.toBeNull()

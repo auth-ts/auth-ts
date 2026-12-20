@@ -1,7 +1,6 @@
 import { expect, vi } from "vitest"
 import { createAuthClient } from "../../src/client/core/create-auth-client"
 import type { AuthOptions } from "../../src/core/auth-options"
-import { readHints, winningHint } from "../../src/shared/hint-cookie"
 import { createTestServer } from "./create-test-server"
 import { refreshCookieUser } from "./request"
 import { required } from "./required"
@@ -17,12 +16,7 @@ export const SAME_ORIGIN: Deployment[] = [
   ["on one origin with multiUser", { multiUser: true }, APP_ORIGIN]
 ]
 export const OTHER_ORIGIN: Deployment[] = [
-  ["on another origin", split, "https://auth.example.com"],
-  [
-    "on another origin with cookie.hintDomain",
-    { ...split, cookie: { hintDomain: "example.com" } },
-    "https://auth.example.com"
-  ]
+  ["on another origin", split, "https://auth.example.com"]
 ]
 export const DEPLOYMENTS = [...SAME_ORIGIN, ...OTHER_ORIGIN]
 export const MULTI_USER = DEPLOYMENTS.slice(1).map(
@@ -119,22 +113,28 @@ export async function openBrowser(
     return response
   })
   const tab = () => createAuthClient({ baseURL: auth })
+  const perSession = () =>
+    visible(auth).filter(({ name }) =>
+      name.replace(/^__Host-/, "").startsWith("auth-ts.refresh.")
+    )
+  const activeToken = () =>
+    visible(auth).find(
+      ({ name }) => name.replace(/^__Host-/, "") === "auth-ts.refresh"
+    )?.value
 
   return {
     server,
     asked,
     tab,
     scriptWritten,
-    hint: () => winningHint(readHints(globalThis.document.cookie)),
-    hints: () => readHints(cookieHeader(auth)),
-    hintedUser: () => winningHint(readHints(cookieHeader(auth)))?.userId,
     receive: (setCookie: string, from = auth) => write(setCookie, from),
     refreshCookies: () =>
-      visible(auth)
-        .filter(({ name }) =>
-          name.replace(/^__Host-/, "").startsWith("auth-ts.refresh.")
-        )
-        .map(({ name }) => refreshCookieUser(name)),
+      perSession().map(({ name }) => refreshCookieUser(name)),
+    activeToken,
+    activeUser: () => {
+      const copy = perSession().find(({ value }) => value === activeToken())
+      return copy && refreshCookieUser(copy.name)
+    },
     async navigate(page: (request: Request) => Promise<Response>) {
       const response = await page(
         new Request(`${APP_ORIGIN}/`, {

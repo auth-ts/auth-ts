@@ -7,6 +7,7 @@ import {
   startVerifiedAction
 } from "../helpers/flows"
 import {
+  REFRESH_COOKIE,
   readRefreshCookie,
   readSetCookies,
   refreshCookieFor,
@@ -110,7 +111,7 @@ describe("guests and multiUser never mix", () => {
     expect(response.status).toBe(200)
   })
 
-  it("refuses a guest sign-in when any presented cookie is live, not only the hinted one", async () => {
+  it("refuses a guest sign-in when any presented cookie is live, not only the active one", async () => {
     const context = await createTestServer({ guest: true, multiUser: true })
     const signedIn: Array<{ userId: string; refreshToken: string }> = []
     for (const emailAddress of ["ada@example.com", "grace@example.com"]) {
@@ -146,7 +147,7 @@ describe("guests and multiUser never mix", () => {
             [ada.userId]: ada.refreshToken,
             [grace.userId]: grace.refreshToken
           }),
-          "auth-ts.hint.5": `user.${ada.userId}`
+          [REFRESH_COOKIE]: ada.refreshToken
         }
       })
     )

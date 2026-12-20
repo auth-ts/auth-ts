@@ -3,6 +3,7 @@ import type { TestServer } from "../helpers/create-test-server"
 import { createTestServer } from "../helpers/create-test-server"
 import { signInWithCode } from "../helpers/flows"
 import {
+  REFRESH_COOKIE,
   readRefreshCookie,
   readSetCookies,
   refreshCookieFor,
@@ -1105,7 +1106,7 @@ describe("token and user endpoints", () => {
       request("POST", "/api/auth/sign-out", {
         cookies: {
           ...refreshCookieFor(refreshToken),
-          "auth-ts.hint.5": "user.signed-in"
+          [REFRESH_COOKIE]: refreshToken
         },
         token
       })
@@ -1117,7 +1118,7 @@ describe("token and user endpoints", () => {
       required(refreshEntryOf(cleared), "cleared cookie").attributes
     ).toContain("Max-Age=0")
     expect(
-      required(cleared.get("auth-ts.hint.5"), "cleared hint").attributes
+      required(cleared.get(REFRESH_COOKIE), "cleared active cookie").attributes
     ).toContain("Max-Age=0")
 
     const afterSignOut = await auth.handler(
@@ -1240,8 +1241,7 @@ describe("POST /token", () => {
 
   it("writes no cookie for a null answer when the app is on another origin", async () => {
     const { auth } = await createTestServer({
-      trustedOrigins: ["https://app.example.com"],
-      cookie: { hintDomain: "example.com" }
+      trustedOrigins: ["https://app.example.com"]
     })
 
     const response = await auth.handler(

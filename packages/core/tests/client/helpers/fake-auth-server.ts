@@ -1,9 +1,4 @@
 import { vi } from "vitest"
-import {
-  HINT_COOKIE_NAME,
-  hintValue,
-  readHints
-} from "../../../src/shared/hint-cookie"
 
 export interface RecordedRequest {
   method: string
@@ -37,21 +32,6 @@ export interface FakeAuthServer {
   restore(): void
 }
 
-export function setSessionHint(userId: string | null | undefined, stamp = 1) {
-  const cookies =
-    userId === undefined
-      ? readHints(globalThis.document.cookie).map(
-          ({ name }) => `${name}=; path=/; max-age=0`
-        )
-      : [
-          `${HINT_COOKIE_NAME}.${stamp}=${hintValue(userId ?? undefined)}; path=/`
-        ]
-  for (const cookie of cookies) {
-    // biome-ignore lint/suspicious/noDocumentCookie: stands in for the browser's Set-Cookie
-    globalThis.document.cookie = cookie
-  }
-}
-
 export function fakeAccessToken({
   issuedAt = Date.now(),
   lifetimeSeconds = 600,
@@ -75,9 +55,6 @@ export function fakeAccessToken({
 }
 
 export function fakeAuthServer(): FakeAuthServer {
-  // The client skips refresh without a hint.
-  setSessionHint("user-1")
-
   const requests: RecordedRequest[] = []
   const replies = new Map<string, Array<StubbedReply | (() => StubbedReply)>>()
   const served = new Map<string, number>()
@@ -160,9 +137,6 @@ export function fakeAuthServer(): FakeAuthServer {
       const existing = replies.get(key(method, path)) ?? []
       replies.set(key(method, path), [...existing, reply])
     },
-    restore: () => {
-      setSessionHint(undefined)
-      spy.mockRestore()
-    }
+    restore: () => spy.mockRestore()
   }
 }

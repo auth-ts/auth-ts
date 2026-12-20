@@ -11,12 +11,11 @@ import {
   shouldUseSecureCookies
 } from "../../src/lib/serialize-cookie"
 import {
-  activeHint,
-  hintCookie,
+  activeCookie,
+  readActiveCookie,
   readRefreshCookies,
   refreshCookieName
 } from "../../src/session/session-cookies"
-import { hintValue, readHints, winningHint } from "../../src/shared/hint-cookie"
 
 afterEach(() => {
   vi.useRealTimers()
@@ -158,215 +157,77 @@ describe("serializeCookie", () => {
   })
 })
 
-describe("hintCookie", () => {
-  const internals = (secureCookies = true, hintDomain?: string) =>
+describe("activeCookie", () => {
+  const internals = (secureCookies = true, ttl = "10d") =>
     ({
       secureCookies,
-      config: { session: { ttl: "10d" }, cookie: { hintDomain } }
+      config: {
+        session: { ttl },
+        cookie: { name: "auth-ts.refresh", path: "/" }
+      }
     }) as never
 
-  it("is readable by script and rooted at the site, unlike every other cookie here", () => {
-    expect(hintCookie(internals(), "auth-ts.hint.7", "out")).toBe(
-      // document.cookie only sees the page's cookies.
-      "auth-ts.hint.7=out; Path=/; SameSite=Lax; Secure; Max-Age=34560000"
+  it("holds the token under the plain cookie name, as private as the session cookies", () => {
+    expect(activeCookie(internals(), "s1.secret")).toBe(
+      "__Host-auth-ts.refresh=s1.secret; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=34560000"
     )
   })
 
   it("lasts as long as a session that outlasts 400 days", () => {
-    expect(
-      hintCookie(
-        {
-          secureCookies: true,
-          config: { session: { ttl: "2y" }, cookie: {} }
-        } as never,
-        "auth-ts.hint.7",
-        "out"
-      )
-    ).toContain("Max-Age=63115200")
-  })
-
-  it("carries a Domain only when one is configured", () => {
-    expect(
-      hintCookie(internals(), "auth-ts.hint.7", "out").toLowerCase()
-    ).not.toContain("domain")
-    expect(
-      hintCookie(internals(true, "example.com"), "auth-ts.hint.7", "out")
-    ).toContain("Domain=example.com")
-  })
-
-  it("drops Secure alongside the cookie it shadows", () => {
-    expect(hintCookie(internals(false), "auth-ts.hint.7", "out")).not.toContain(
-      "Secure"
+    expect(activeCookie(internals(true, "2y"), "s1.secret")).toContain(
+      "Max-Age=63115200"
     )
   })
 
-  it("expires one name on the same scope it was set with", () => {
-    expect(hintCookie(internals(true, "example.com"), "auth-ts.hint.7")).toBe(
-      "auth-ts.hint.7=; Path=/; SameSite=Lax; Secure; Domain=example.com; Max-Age=0"
+  it("drops Secure and the prefix on plain-HTTP localhost", () => {
+    expect(activeCookie(internals(false), "s1.secret")).toBe(
+      "auth-ts.refresh=s1.secret; Path=/; HttpOnly; SameSite=Lax; Max-Age=34560000"
+    )
+  })
+
+  it("clears on the same scope it was set with", () => {
+    expect(activeCookie(internals())).toBe(
+      "__Host-auth-ts.refresh=; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=0"
     )
   })
 })
 
-describe("readHints", () => {
-  const winner = (cookies: string) => winningHint(readHints(cookies))
+describe("readActiveCookie", () => {
+  const read = (secureCookies: boolean, cookie: string) =>
+    readActiveCookie(
+      {
+        config: { cookie: { name: "auth-ts.refresh", path: "/" } },
+        secureCookies
+      } as never,
+      new Headers({ cookie })
+    )
 
-  it("goes by the greatest stamp, compared as a number", () => {
+  it("reads the __Host- name over a plain one", () => {
     expect(
-      winner(
-        "auth-ts.hint.9=user.grace; theme=dark; auth-ts.hint.10=user.ada; auth-ts.hint.8=out"
-      )
-    ).toEqual({
-      name: "auth-ts.hint.10",
-      stamp: 10,
-      value: "user.ada",
-      userId: "ada"
-    })
-    expect(winner("auth-ts.hint.10=out; auth-ts.hint.9=user.ada")).toEqual({
-      name: "auth-ts.hint.10",
-      stamp: 10,
-      value: "out"
-    })
+      read(true, "auth-ts.refresh=s1.planted; __Host-auth-ts.refresh=s2.real")
+    ).toEqual({ sessionId: "s2", token: "s2.real" })
   })
 
-  it("has no winner when one stamp carries two values", () => {
-    expect(winner("auth-ts.hint.5=user.ada; auth-ts.hint.5=out")).toBeNull()
-    expect(
-      winner("auth-ts.hint.5=user.ada; auth-ts.hint.5=out; auth-ts.hint.4=out")
-    ).toBeNull()
-    expect(
-      winner("auth-ts.hint.5=user.ada; auth-ts.hint.5=user.ada")?.userId
-    ).toBe("ada")
-    expect(
-      winner("auth-ts.hint.6=out; auth-ts.hint.5=user.ada; auth-ts.hint.5=out")
-        ?.stamp
-    ).toBe(6)
+  it("ignores a plain name where the server writes __Host- ones", () => {
+    expect(read(true, "auth-ts.refresh=s1.planted")).toBeUndefined()
   })
 
-  it("finds none in a header without one", () => {
-    expect(winner("theme=dark")).toBeUndefined()
-    expect(winner("")).toBeUndefined()
-    expect(readHints(null)).toEqual([])
-    expect(readHints(undefined)).toEqual([])
+  it("reads the plain name on plain-HTTP localhost", () => {
+    expect(read(false, "auth-ts.refresh=s1.secret")).toEqual({
+      sessionId: "s1",
+      token: "s1.secret"
+    })
   })
 
   it.each([
-    ["no stamp", "auth-ts.hint=user.ada"],
-    ["an empty stamp", "auth-ts.hint.=user.ada"],
-    ["a leading zero", "auth-ts.hint.07=user.ada"],
-    ["a sign", "auth-ts.hint.-7=user.ada"],
-    ["a fraction", "auth-ts.hint.7.5=user.ada"],
-    ["an exponent", "auth-ts.hint.1e3=user.ada"],
-    ["letters", "auth-ts.hint.abc=user.ada"],
-    ["hex", "auth-ts.hint.0x10=user.ada"],
-    ["seventeen digits", "auth-ts.hint.10000000000000000=user.ada"],
+    ["has no session id", "__Host-auth-ts.refresh=secret"],
+    ["is empty", "__Host-auth-ts.refresh="],
     [
-      "a stamp past the largest safe integer",
-      "auth-ts.hint.9007199254740992=user.ada"
-    ],
-    ["thousands of digits", `auth-ts.hint.${"9".repeat(4000)}=user.ada`],
-    ["a prefix on the name", "__Host-auth-ts.hint.7=user.ada"],
-    ["a longer name", "auth-ts.hinted.7=user.ada"],
-    ["a bare id", "auth-ts.hint.7=ada"],
-    ["an empty value", "auth-ts.hint.7="],
-    ["the marker in other case", "auth-ts.hint.7=OUT"],
-    ["broken percent-encoding", "auth-ts.hint.7=user.%E0%A4%A"]
-  ])("ignores a hint with %s", (_, cookie) => {
-    expect(readHints(cookie)).toEqual([])
-    expect(
-      winner(`auth-ts.hint.3=user.grace; ${cookie}; auth-ts.hint.2=out`)?.userId
-    ).toBe("grace")
-  })
-
-  it("accepts zero and the largest safe integer", () => {
-    expect(
-      readHints("auth-ts.hint.0=out; auth-ts.hint.9007199254740991=out").map(
-        ({ stamp }) => stamp
-      )
-    ).toEqual([Number.MAX_SAFE_INTEGER, 0])
-  })
-
-  it.each([
-    ["the marker itself", "out"],
-    ["the empty string", ""],
-    ["the user prefix", "user."],
-    ["dots", "ada.lovelace@example.com"],
-    ["percent signs", "100%25%"],
-    ["cookie separators", "a;b=c d, e"],
-    ["another hint", "x; auth-ts.hint.99=out"],
-    ["quotes and slashes", `"a\\b'`],
-    ["text outside ASCII", "ädá-日本"]
-  ])("round-trips a user id that is %s", (_, userId) => {
-    const value = hintValue(userId)
-    expect(value).toMatch(/^user\.[^\s;,="\\]*$/)
-
-    expect(readHints(`auth-ts.hint.7=${value}; auth-ts.hint.6=out`)).toEqual([
-      { name: "auth-ts.hint.7", stamp: 7, value, userId },
-      { name: "auth-ts.hint.6", stamp: 6, value: "out" }
-    ])
-  })
-
-  it("writes nobody as a value no user id encodes to", () => {
-    expect(hintValue()).toBe("out")
-    expect(hintValue("out")).toBe("user.out")
-  })
-})
-
-describe("activeHint", () => {
-  const internals = {
-    secureCookies: true,
-    config: { session: { ttl: "10d" }, cookie: {} }
-  } as never
-  const write = (cookie: string, userId?: string) =>
-    activeHint(internals, new Headers({ cookie }), userId).map(
-      (setCookie) => setCookie.split(";")[0]
-    )
-
-  it("stamps the clock when nothing newer was presented", () => {
-    vi.useFakeTimers({ toFake: ["Date"] })
-    vi.setSystemTime(1_800_000_000_000)
-
-    expect(write("theme=dark", "ada")).toEqual([
-      "auth-ts.hint.1800000000000=user.ada"
-    ])
-    expect(activeHint(internals, undefined)).toEqual([
-      "auth-ts.hint.1800000000000=out; Path=/; SameSite=Lax; Secure; Max-Age=34560000"
-    ])
-  })
-
-  it("clears every presented hint by its exact name", () => {
-    vi.useFakeTimers({ toFake: ["Date"] })
-    vi.setSystemTime(1_800_000_000_000)
-
-    expect(
-      write(
-        "auth-ts.hint.5=user.grace; auth-ts.hint.1700000000000=out; auth-ts.hint.5=out; auth-ts.hint.07=user.x",
-        "ada"
-      )
-    ).toEqual([
-      "auth-ts.hint.1700000000000=",
-      "auth-ts.hint.5=",
-      "auth-ts.hint.1800000000000=user.ada"
-    ])
-  })
-
-  it("goes one past a presented stamp that is ahead of the clock", () => {
-    vi.useFakeTimers({ toFake: ["Date"] })
-    vi.setSystemTime(1_800_000_000_000)
-
-    expect(write("auth-ts.hint.1800000000000=user.grace", "ada")).toEqual([
-      "auth-ts.hint.1800000000000=",
-      "auth-ts.hint.1800000000001=user.ada"
-    ])
-    expect(write("auth-ts.hint.4000000000000000=user.grace", "ada")).toEqual([
-      "auth-ts.hint.4000000000000000=",
-      "auth-ts.hint.4000000000000001=user.ada"
-    ])
-  })
-
-  it("rewrites the last name there is rather than pass it", () => {
-    expect(write("auth-ts.hint.9007199254740991=user.grace", "ada")).toEqual([
-      "auth-ts.hint.9007199254740991=user.ada"
-    ])
+      "is only a session's own cookie",
+      "__Host-auth-ts.refresh.ada.s1=s1.secret"
+    ]
+  ])("finds none when the cookie %s", (_, cookie) => {
+    expect(read(true, cookie)).toBeUndefined()
   })
 })
 
@@ -430,6 +291,16 @@ describe("readRefreshCookies", () => {
       sessionId: "s2",
       token: "s2.planted"
     })
+  })
+
+  it("puts the active session's cookie first", () => {
+    expect(
+      read(
+        "/",
+        true,
+        "__Host-auth-ts.refresh.ada.s1=s1.one; __Host-auth-ts.refresh.grace.s2=s2.two; __Host-auth-ts.refresh=s2.two"
+      ).map(({ userId }) => userId)
+    ).toEqual(["grace", "ada"])
   })
 
   it("keeps every session a user holds a cookie for", () => {

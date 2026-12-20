@@ -1,5 +1,3 @@
-import { readHints, winningHint } from "../../src/shared/hint-cookie"
-
 export function request(
   method: string,
   path: string,
@@ -40,20 +38,6 @@ export function request(
       ? {}
       : { body: JSON.stringify(options.body) })
   })
-}
-
-export function isHint(name: string) {
-  return name.startsWith("auth-ts.hint.")
-}
-
-export function hintOf(cookies: Record<string, string>) {
-  return winningHint(
-    readHints(
-      Object.entries(cookies)
-        .map(([name, value]) => `${name}=${encodeURIComponent(value)}`)
-        .join("; ")
-    )
-  )
 }
 
 export const REFRESH_COOKIE = "__Host-auth-ts.refresh"

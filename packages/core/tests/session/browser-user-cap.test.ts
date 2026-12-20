@@ -16,7 +16,7 @@ async function fullBrowser(count = MAX_SESSIONS) {
   const signIn = async (index: number) => {
     vi.setSystemTime(Date.now() + 1000)
     await browser.signIn(`user-${index}@example.com`)
-    return required(browser.hintedUser(), "user")
+    return required(browser.activeUser(), "user")
   }
   const users: string[] = []
   for (let index = 0; index < count; index++) users.push(await signIn(index))

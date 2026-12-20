@@ -228,7 +228,7 @@ export const deleteUser = defineEndpoint({
       accountDeletionSessionId: flow.id
     })
 
-    const cleared = clearedRefreshCookies(internals, {
+    const cleared = await clearedRefreshCookies(internals, {
       headers,
       userIds: [user.id]
     })

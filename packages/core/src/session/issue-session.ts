@@ -9,7 +9,6 @@ import { insertedRow, stampRow } from "../lib/insert-row"
 import { errorName } from "../lib/logger"
 import { parseDuration, parseDurationSeconds } from "../lib/parse-duration"
 import { sweepExpired } from "../lib/sweep-expired"
-import { readHints, winningHint } from "../shared/hint-cookie"
 import { REFRESH_AHEAD_MS } from "../shared/refresh-ahead"
 import {
   isBearerTransport,
@@ -22,8 +21,9 @@ import { deleteSessions } from "./delete-sessions"
 import { presentedSessions } from "./presented-sessions"
 import type { ResolvedSession } from "./resolve-session"
 import {
-  activeHint,
+  activeCookie,
   clearRefreshCookie,
+  readActiveCookie,
   readRefreshCookies,
   refreshCookie
 } from "./session-cookies"
@@ -142,13 +142,21 @@ export async function issueSession(
       credential ? [[credential.id, toHex(credential.secretHash)] as const] : []
     )
   )
-  const hinted = winningHint(readHints(headers.get("cookie")))?.userId
+  const active = readActiveCookie(internals, headers)?.sessionId
+  const activeUser = cookies.find(
+    ({ sessionId }) => sessionId === active
+  )?.userId
   // Unread cookies count as least recently used
   const lastUse = new Map<string, number>(
     cookies.flatMap(({ userId }) =>
       userId === user.id
         ? []
-        : [[userId, userId === hinted ? Number.POSITIVE_INFINITY : 0] as const]
+        : [
+            [
+              userId,
+              userId === activeUser ? Number.POSITIVE_INFINITY : 0
+            ] as const
+          ]
     )
   )
   for (const { userId, session } of held)
@@ -223,16 +231,15 @@ export async function issueSession(
         clearRefreshCookie(internals, cookie)
       )
   }
-  for (const cookie of [
+  responseHeaders.append(
+    "set-cookie",
     refreshCookie(internals, {
       userId: user.id,
       sessionId: session.id,
       token: rawToken
-    }),
-    ...activeHint(internals, headers, user.id)
-  ]) {
-    responseHeaders.append("set-cookie", cookie)
-  }
+    })
+  )
+  responseHeaders.append("set-cookie", activeCookie(internals, rawToken))
 
   return { token, user, session, headers: responseHeaders }
 }
