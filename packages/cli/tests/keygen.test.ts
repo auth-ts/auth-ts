@@ -559,7 +559,7 @@ describe("auth-ts keygen", () => {
 
     expect(failure.status).toBe(1)
     expect(failure.stderr).toMatch(
-      /^ENOENT: no such file or directory, open '.+keys\.fixture'\n$/
+      /^ENOENT: no such file or directory, open '.+keys\.fixture[^']*'\n$/
     )
   })
 
@@ -588,16 +588,18 @@ describe("auth-ts keygen", () => {
   })
 
   it.skipIf(process.platform === "win32")(
-    "saves nothing when jwks.json is read-only, so a rerun works",
+    "saves nothing when jwks.json's folder is read-only, so a rerun works",
     async () => {
       const jwksPath = join(directory, "public/jwks.json")
       await mkdir(join(directory, "public"))
-      await writeFile(jwksPath, '{"keys":[]}\n', { mode: 0o444 })
+      await writeFile(jwksPath, '{"keys":[]}\n')
+      await chmod(join(directory, "public"), 0o555)
 
       expect(() => run(["keygen", "--yes"])).toThrow(/EACCES/)
       expect(await readdir(directory)).toEqual(["public"])
+      expect(await readdir(join(directory, "public"))).toEqual(["jwks.json"])
 
-      await chmod(jwksPath, 0o644)
+      await chmod(join(directory, "public"), 0o755)
       run(["keygen", "--yes"])
       expect(
         parseEnv(await readFile(join(directory, "keys.fixture"), "utf8"))

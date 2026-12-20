@@ -1,10 +1,10 @@
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rm, stat } from "node:fs/promises"
 import { resolve } from "node:path"
 import { createInterface } from "node:readline/promises"
 import { parseArgs } from "node:util"
 import type { JwtAlgorithm } from "@auth-ts/core"
 import { keygen } from "./keygen"
-import { existingEnvNames, writeEnvFile } from "./write"
+import { existingEnvNames, replaceFile, writeEnvFile } from "./write"
 
 const USAGE = `Usage: npx @auth-ts/cli <command>
 
@@ -187,9 +187,11 @@ async function runKeygen(args: string[]) {
             throw error
           }
         )
-        await writeFile(jwksPath, `${JSON.stringify(jwks, null, 2)}\n`)
+        await replaceFile(jwksPath, `${JSON.stringify(jwks, null, 2)}\n`, 0o666)
         restore = () =>
-          previous === undefined ? rm(jwksPath) : writeFile(jwksPath, previous)
+          previous === undefined
+            ? rm(jwksPath)
+            : replaceFile(jwksPath, previous, 0o666)
       }
     ).catch(async (error: unknown) => {
       await restore?.().catch(() => {

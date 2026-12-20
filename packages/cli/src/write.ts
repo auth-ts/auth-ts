@@ -1,4 +1,13 @@
-import { readFile, writeFile } from "node:fs/promises"
+import { randomUUID } from "node:crypto"
+import {
+  chmod,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile
+} from "node:fs/promises"
 
 const ENV_ASSIGNMENT =
   /^([^\S\r\n]*(?:export[^\S\r\n]+)?([\w.-]+)[^\S\r\n]*=[^\S\r\n]*)("[^"]*"|'[^']*'|`[^`]*`|[^\r\n]*)[^\r\n]*/gm
@@ -59,6 +68,29 @@ export async function writeEnvFile(
   if (written.length === 0) return written
 
   await beforeWrite?.(written)
-  await writeFile(path, contents, { mode: 0o600 })
+  await replaceFile(path, contents, 0o600)
   return written
+}
+
+// Renames into place; a failed write keeps the old file
+export async function replaceFile(
+  path: string,
+  contents: string,
+  mode: number
+) {
+  const missing = (error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined
+    throw error
+  }
+  const target = (await realpath(path).catch(missing)) ?? path
+  const existing = await stat(target).catch(missing)
+  const temp = `${target}.${randomUUID()}.tmp`
+  try {
+    await writeFile(temp, contents, { mode, flag: "wx" })
+    if (existing) await chmod(temp, existing.mode & 0o7777)
+    await rename(temp, target)
+  } catch (error) {
+    await rm(temp, { force: true })
+    throw error
+  }
 }
