@@ -4,6 +4,7 @@ import { AuthApiError, notFound } from "../../http/auth-api-error"
 import { checkRateLimit } from "../../http/check-rate-limit"
 import { defineEndpoint } from "../../http/define-endpoint"
 import { readBody } from "../../http/read-body"
+import { errorName } from "../../lib/logger"
 import { stampAfter, unchangedSince } from "../../lib/row-stamp"
 import { selectOne } from "../../lib/select-one"
 import { encryptTokens } from "../../oauth/link-identity"
@@ -520,7 +521,7 @@ export const verifyIdentityWithProviderDocs: EndpointDocs<
   "provider"
 > = {
   description:
-    "Verifies identity by signing in again with a provider the user has linked, instead of a code. Navigate to the url. The callback marks the one action this check was started for as verified, ends the check and returns to `redirect`. It signs no one in.",
+    "Verifies identity with a provider account the user has linked, instead of a code. A browser already signed in there may pass without a prompt. Navigate to the url. The callback marks the one action this check was started for as verified, ends the check and returns to `redirect`. It signs no one in.",
   tag: "User",
   auth: "bearer",
   params: {
@@ -654,8 +655,9 @@ export async function completeIdentityVerificationWithProvider(
   )
   internals.log.info("identityVerificationProviderVerificationCompleted", tags)
 
+  if (!tokens) return
   // A refresh meanwhile wins
-  if (tokens) {
+  try {
     await internals.db.update({
       table: "identities",
       where: {
@@ -667,6 +669,11 @@ export async function completeIdentityVerificationWithProvider(
         ...(await encryptTokens(internals, tokens)),
         updatedAt: stampAfter(linked.updatedAt)
       }
+    })
+  } catch (error) {
+    internals.log.warn("provider tokens not stored after identity check", {
+      ...tags,
+      errorName: errorName(error)
     })
   }
 }

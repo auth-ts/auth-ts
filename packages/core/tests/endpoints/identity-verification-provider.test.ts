@@ -265,6 +265,31 @@ describe("finishing an identity check with a provider", () => {
     })
   })
 
+  it("still passes the check when storing the tokens fails", async () => {
+    const server = await createTestServer(OAUTH_OPTIONS)
+    const { token, refreshToken } = await signedInWithGitHub(server)
+    const { stateCookie } = await startCheck(server, token)
+    beforeWrite(server.db, async (write) => {
+      if ("update" in write && write.update.table === "identities") {
+        throw new Error("database unavailable")
+      }
+    })
+
+    const response = await finish(server, refreshToken, stateCookie)
+
+    expect(response.headers.get("location")).toBe("/account?verified")
+    expect(action(server, "account_deletion")).toMatchObject({
+      identityVerified: true
+    })
+    expect(server.db.rows("identities")[0]?.accessToken).toBeNull()
+    expect(
+      server.logCalls.find(
+        (call) =>
+          call.message === "provider tokens not stored after identity check"
+      )
+    ).toMatchObject({ level: "warn", data: { errorName: "Error" } })
+  })
+
   it("verifies nothing when the provider signs in another account", async () => {
     const server = await createTestServer(OAUTH_OPTIONS)
     const { token, refreshToken } = await signedInWithGitHub(server)
