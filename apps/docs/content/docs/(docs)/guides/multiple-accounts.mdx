@@ -1,0 +1,90 @@
+---
+title: Multiple accounts
+description: Several users signed in to one browser, with switching.
+---
+
+With `multiUser`, signing in as a second user keeps the first signed in, and
+the user can switch between them without signing in again.
+
+```ts title="lib/auth.ts"
+export const auth = createAuth({
+  database: authDatabase,
+  multiUser: true
+  // ...
+})
+```
+
+## List and switch
+
+```ts
+const users = await authClient.listUsers()
+
+await authClient.switchUser({ userId: users[1].id })
+```
+
+`listUsers` returns every user signed in to this browser. Compare against the
+current token's `sub` to mark the active one. `switchUser` replaces the token,
+so refetch anything keyed by the user afterwards. A switch sets the
+[active cookie](/docs/concepts#the-active-cookie) to that user's session and
+renews their refresh cookie.
+
+## Adding an account
+
+Call any sign-in method while signed in. The new user becomes active and the
+others stay signed in. Signing in again as a user who's already here replaces
+only that user's session, and a sign-in that fails keeps it. The exception is
+`signInAsGuest`, which answers `guestRequiresSignOut` while anyone is signed in.
+
+A browser holds at most 50 users. Signing in a 51st signs out the user here
+who was used least recently, never the active one. "Used" is approximate: a
+session records its last use only now and then, so switching to a user may not
+count. Their session ends and
+their refresh cookie is cleared in the same response. Signing in again as a
+user already here signs no one out. Sign-ins that overlap can leave a few more
+than 50; the next sign-in brings the browser back to 50.
+
+Without `multiUser`, a new sign-in signs everyone else in this browser out.
+
+## Signing out
+
+```ts
+await authClient.signOut({ userId }) // one user
+await authClient.signOut() // everyone in this browser
+```
+
+Each session has its own refresh cookie. It is named
+`__Host-auth-ts.refresh.<userId>.<sessionId>` when cookies are `Secure` and
+`cookie.path` is `/`, and `auth-ts.refresh.<userId>.<sessionId>` otherwise.
+The active cookie, `__Host-auth-ts.refresh` or `auth-ts.refresh`, holds a
+copy of the active session's token. It doesn't count as a user.
+A request reads at most 64 refresh cookies, the active user's first. That
+covers 50 users plus a few overlapping sign-ins. If more than 14 sign-ins
+overlap, signing everyone out clears every cookie but may leave a session past
+the 64th running on the server until it expires.
+
+Only the active user's session is in use. A user who isn't active stays signed
+in for `session.ttl` after they were last active, then drops out of
+`listUsers`. Switching to a user counts as use.
+
+Signing out the active user makes the user here who was used most recently
+active. When the active user's session ends somewhere else, the next token
+refresh does the same.
+
+## Native apps
+
+Native clients store one opaque session credential per account in secure storage.
+Storage holds at most 50 accounts. Storing a 51st signs out the account that
+was made active least recently and removes its credential. Removing the active
+account makes the most recently active one left active.
+The server's `multiUser` setting controls whether accounts are retained.
+`listUsers` sends the stored credentials in an `X-Auth-Sessions` header,
+comma-separated as issued, with the active access token, in
+place of the refresh cookies a browser sends. The server checks them the way it
+checks those cookies, so listing doesn't count as use, and the SDK removes the
+credentials of accounts no answer lists. One header takes at most 50
+credentials and 8192 characters, so the SDK splits more across several
+requests. When the active account's session has ended, listing moves to
+another stored account once, as a token refresh does, and repeats every request
+with that account's token. `switchUser` exchanges the selected credential before committing
+the switch. `signOut` revokes each targeted session before removing it from
+storage. See [Native apps](/docs/guides/native-apps).

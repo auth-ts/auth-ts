@@ -1,0 +1,956 @@
+import type { SignOutInput } from "@auth-ts/core/client"
+import {
+  ArrowRightStartOnRectangleIcon,
+  ArrowsRightLeftIcon,
+  CheckIcon,
+  EnvelopeIcon,
+  KeyIcon,
+  LinkSlashIcon,
+  LockClosedIcon,
+  TrashIcon,
+  XMarkIcon
+} from "@heroicons/react/24/outline"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router"
+import { useState } from "react"
+import { ConfirmDialog } from "../components/confirm-dialog"
+import { GitHubIcon } from "../components/github-icon"
+import type { Notice } from "../components/notice"
+import { NoticeAlert } from "../components/notice"
+import { PendingSpinner } from "../components/pending-spinner"
+import { RegisterPasskeyDialog } from "../components/register-passkey-dialog"
+import { UpdateEmailDialog } from "../components/update-email-dialog"
+import { UpdatePasswordDialog } from "../components/update-password-dialog"
+import type { VerifyIdentity } from "../components/verify-identity-dialog"
+import { useIdentityVerification } from "../components/verify-identity-dialog"
+import { UNEXPECTED, useReportError } from "../hooks/use-report-error"
+import { useUser } from "../hooks/use-user"
+import { authClient } from "../lib/auth-client"
+import { CONNECT_GITHUB, connectFailures } from "../lib/connect-github"
+import {
+  disconnectIdentity,
+  listIdentities,
+  listPasskeys,
+  listSessions,
+  updateName
+} from "../lib/data"
+import { getGitHubEnabled } from "../lib/github-enabled"
+
+export const Route = createFileRoute("/account")({
+  head: () => ({
+    meta: [
+      { title: "Account · auth.ts Demo" },
+      {
+        name: "description",
+        content:
+          "Manage your profile, password, passkeys, connected providers, sessions and account."
+      }
+    ]
+  }),
+  loader: () => getGitHubEnabled(),
+  component: AccountPage,
+  validateSearch: (
+    search: Record<string, unknown>
+  ): { error?: string; requestId?: string } => ({
+    ...(typeof search.error === "string" ? { error: search.error } : {}),
+    ...(typeof search.requestId === "string"
+      ? { requestId: search.requestId }
+      : {})
+  })
+})
+
+type SetNotice = (notice: Notice | null) => void
+type SignOut = (input?: SignOutInput) => Promise<void>
+
+const MAX_PASSKEYS = 10
+
+function AccountPage() {
+  const { data: user, isPending } = useUser()
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const { error, requestId } = Route.useSearch()
+  const [notice, setNotice] = useState<Notice | null>(
+    error
+      ? {
+          text: connectFailures[error] ?? "GitHub could not be linked.",
+          tone: "error",
+          ...(requestId ? { requestId } : {})
+        }
+      : null
+  )
+  const identifier = user?.emailAddress ?? user?.phoneNumber
+  const passkeys = useQuery({
+    queryKey: ["passkeys"],
+    queryFn: () => listPasskeys(),
+    enabled: Boolean(identifier)
+  })
+  const identities = useQuery({
+    queryKey: ["identities"],
+    queryFn: () => listIdentities()
+  })
+  const hasPassword = identities.data?.some(
+    ({ provider }) => provider === "password"
+  )
+  const identity = useIdentityVerification(
+    identifier ?? "your address",
+    Boolean(passkeys.data?.length),
+    hasPassword ? (user?.emailAddress ?? null) : null
+  )
+
+  const report = useReportError()
+
+  const signOut: SignOut = async (input) => {
+    try {
+      await authClient.signOut(input)
+      await queryClient.resetQueries()
+      await navigate({ to: "/login" })
+    } catch (error) {
+      await report(error, setNotice)
+    }
+  }
+
+  if (isPending) return <PendingSpinner />
+
+  if (!user) return <Navigate to="/login" replace />
+
+  return (
+    <section className="flex flex-col gap-6">
+      <div className="flex items-center gap-4">
+        {user.image ? (
+          <div className="avatar">
+            <div className="w-14 rounded-full">
+              <img src={user.image} alt="" />
+            </div>
+          </div>
+        ) : null}
+        <div>
+          <h1 className="text-2xl font-semibold">Account</h1>
+          <p className="text-sm text-base-content/60">
+            {identifier ?? "Guest account"}
+          </p>
+        </div>
+      </div>
+
+      {notice ? <NoticeAlert notice={notice} /> : null}
+
+      <ProfileCard
+        name={user.name}
+        emailAddress={user.emailAddress}
+        setNotice={setNotice}
+        verifyIdentity={identity.verifyIdentity}
+      />
+      {user.emailAddress && hasPassword !== undefined ? (
+        <PasswordCard
+          userId={user.id}
+          userName={user.emailAddress}
+          hasPassword={hasPassword}
+          setNotice={setNotice}
+          verifyIdentity={identity.verifyIdentity}
+          signOut={signOut}
+        />
+      ) : null}
+      {identifier ? (
+        <PasskeysCard
+          passkeys={passkeys.data ?? []}
+          userName={identifier}
+          setNotice={setNotice}
+          verifyIdentity={identity.verifyIdentity}
+        />
+      ) : null}
+      <ProvidersCard
+        identities={identities.data?.filter(
+          ({ provider }) => provider !== "password"
+        )}
+        setNotice={setNotice}
+      />
+      <SessionsCard
+        setNotice={setNotice}
+        verifyIdentity={identity.verifyIdentity}
+      />
+      <SwitchUserCard userId={user.id} setNotice={setNotice} />
+      <SignOutButtons userId={user.id} signOut={signOut} />
+      {identifier ? (
+        <DeleteCard verifyIdentity={identity.verifyIdentity} />
+      ) : null}
+      {identity.dialog}
+    </section>
+  )
+}
+
+function ProfileCard({
+  name,
+  emailAddress,
+  setNotice,
+  verifyIdentity
+}: {
+  name: string | null
+  emailAddress: string | null
+  setNotice: SetNotice
+  verifyIdentity: VerifyIdentity
+}) {
+  // null until the user edits
+  const [draftName, setDraftName] = useState<string | null>(null)
+  const [emailUpdate, setEmailUpdate] = useState<
+    "starting" | "verified" | null
+  >(null)
+  const queryClient = useQueryClient()
+  const report = useReportError()
+
+  const startEmailUpdate = async () => {
+    setNotice(null)
+    setEmailUpdate("starting")
+    try {
+      await authClient.startEmailUpdate()
+      setEmailUpdate((await verifyIdentity()) ? "verified" : null)
+    } catch (error) {
+      setEmailUpdate(null)
+      await report(error, setNotice)
+    }
+  }
+
+  const rename = useMutation({
+    mutationFn: updateName,
+    onSuccess: async () => {
+      setDraftName(null)
+      setNotice({ text: "Saved.", tone: "success" })
+      await queryClient.invalidateQueries({ queryKey: ["user"] })
+    },
+    onError: () => setNotice({ text: UNEXPECTED, tone: "error" })
+  })
+
+  const nameUnchanged =
+    draftName === null ||
+    draftName.trim() === "" ||
+    draftName.trim() === (name ?? "")
+
+  return (
+    <div className="card bg-base-100 shadow-sm">
+      <div className="card-body gap-4">
+        <h2 className="card-title">Profile</h2>
+        <form
+          className="join w-full"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (draftName) rename.mutate({ data: draftName.trim() })
+          }}
+        >
+          <input
+            value={draftName ?? name ?? ""}
+            onChange={(event) => setDraftName(event.target.value)}
+            placeholder="Your name"
+            className="input join-item flex-1"
+          />
+          <button
+            type="submit"
+            disabled={nameUnchanged || rename.isPending}
+            className="btn btn-primary join-item"
+          >
+            <CheckIcon className="size-4" />
+            Save
+          </button>
+        </form>
+        {emailAddress ? (
+          <div className="flex items-center justify-between gap-4 text-sm">
+            <span className="text-base-content/70">{emailAddress}</span>
+            <button
+              type="button"
+              onClick={() => void startEmailUpdate()}
+              disabled={emailUpdate !== null}
+              className="btn btn-outline btn-sm"
+            >
+              {emailUpdate === "starting" ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : (
+                <EnvelopeIcon className="size-4" />
+              )}
+              Update email address
+            </button>
+          </div>
+        ) : null}
+        {emailUpdate === "verified" ? (
+          <UpdateEmailDialog
+            onClose={() => setEmailUpdate(null)}
+            onExpired={(error) => {
+              setEmailUpdate(null)
+              void report(error, setNotice)
+            }}
+            onUpdated={async () => {
+              setEmailUpdate(null)
+              setNotice({ text: "Email address updated.", tone: "success" })
+              await queryClient.invalidateQueries({ queryKey: ["user"] })
+            }}
+          />
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+function PasswordCard({
+  userId,
+  userName,
+  hasPassword,
+  setNotice,
+  verifyIdentity,
+  signOut
+}: {
+  userId: string
+  userName: string
+  hasPassword: boolean
+  setNotice: SetNotice
+  verifyIdentity: VerifyIdentity
+  signOut: SignOut
+}) {
+  const [update, setUpdate] = useState<
+    "starting" | "verified" | "updated" | null
+  >(null)
+  const queryClient = useQueryClient()
+  const report = useReportError()
+
+  const startUpdate = async () => {
+    setNotice(null)
+    setUpdate("starting")
+    try {
+      await authClient.startPasswordUpdate()
+      setUpdate((await verifyIdentity()) ? "verified" : null)
+    } catch (error) {
+      setUpdate(null)
+      await report(error, setNotice)
+    }
+  }
+
+  return (
+    <div className="card bg-base-100 shadow-sm">
+      <div className="card-body gap-4">
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="card-title">Password</h2>
+          <button
+            type="button"
+            onClick={() => void startUpdate()}
+            disabled={update !== null}
+            className="btn btn-outline btn-sm"
+          >
+            {update === "starting" ? (
+              <span className="loading loading-spinner loading-xs" />
+            ) : (
+              <LockClosedIcon className="size-4" />
+            )}
+            {hasPassword ? "Change password" : "Set a password"}
+          </button>
+        </div>
+        {hasPassword ? null : (
+          <p className="text-sm text-base-content/60">No password set.</p>
+        )}
+      </div>
+      {update === "verified" ? (
+        <UpdatePasswordDialog
+          userName={userName}
+          hasPassword={hasPassword}
+          onClose={() => setUpdate(null)}
+          onExpired={(error) => {
+            setUpdate(null)
+            void report(error, setNotice)
+          }}
+          onUpdated={async () => {
+            setUpdate(hasPassword ? "updated" : null)
+            setNotice({
+              text: hasPassword ? "Password updated." : "Password set.",
+              tone: "success"
+            })
+            await queryClient.invalidateQueries({ queryKey: ["identities"] })
+          }}
+        />
+      ) : null}
+      {update === "updated" ? (
+        <ConfirmDialog
+          title="Sign out of all devices"
+          body="Your password was updated. Do you want to sign out of all devices? This device will be signed out too."
+          confirmLabel="Sign out"
+          cancelLabel="Stay signed in"
+          onConfirm={async () => {
+            await signOut({ scope: "global", userId })
+            setUpdate(null)
+          }}
+          onCancel={() => setUpdate(null)}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function PasskeysCard({
+  passkeys,
+  userName,
+  setNotice,
+  verifyIdentity
+}: {
+  passkeys: { id: string; name: string }[]
+  userName: string
+  setNotice: SetNotice
+  verifyIdentity: VerifyIdentity
+}) {
+  const queryClient = useQueryClient()
+  const revalidatePasskeys = () =>
+    queryClient.invalidateQueries({ queryKey: ["passkeys"] })
+  const report = useReportError()
+  const [registration, setRegistration] = useState<
+    "starting" | "verified" | null
+  >(null)
+  const [deleting, setDeleting] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState<{
+    id: string
+    name: string
+  } | null>(null)
+  const busy = registration !== null || deleting !== null || confirming !== null
+
+  const startRegistration = async () => {
+    setNotice(null)
+    setRegistration("starting")
+    try {
+      await authClient.startPasskeyRegistration()
+      setRegistration((await verifyIdentity()) ? "verified" : null)
+    } catch (error) {
+      setRegistration(null)
+      await report(error, setNotice)
+    }
+  }
+
+  const startDeletion = async (id: string, name: string) => {
+    setNotice(null)
+    setDeleting(id)
+    try {
+      await authClient.startPasskeyDeletion({ passkeyId: id })
+      if (await verifyIdentity()) setConfirming({ id, name })
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setDeleting(null)
+    }
+  }
+
+  const remove = async ({ id, name }: { id: string; name: string }) => {
+    try {
+      await authClient.deletePasskey({ id })
+      setNotice({ text: `Deleted passkey "${name}".`, tone: "success" })
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setConfirming(null)
+      await revalidatePasskeys()
+    }
+  }
+
+  const cancelDeletion = async () => {
+    try {
+      await authClient.cancelPasskeyDeletion()
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setConfirming(null)
+    }
+  }
+
+  return (
+    <div className="card bg-base-100 shadow-sm">
+      <div className="card-body gap-4">
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="card-title">Passkeys</h2>
+          {passkeys.length < MAX_PASSKEYS ? (
+            <button
+              type="button"
+              onClick={() => void startRegistration()}
+              disabled={busy}
+              className="btn btn-outline btn-sm"
+            >
+              {registration === "starting" ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : (
+                <KeyIcon className="size-4" />
+              )}
+              Register passkey
+            </button>
+          ) : null}
+        </div>
+        <p className="text-sm text-base-content/60">
+          Passkeys are secure login credentials stored on your device, password
+          manager, or security key that allow you to sign in using your device
+          PIN or biometrics.
+        </p>
+        {passkeys.length === 0 ? null : (
+          <ul className="list rounded-box bg-base-200">
+            {passkeys.map((passkey) => (
+              <li key={passkey.id} className="list-row items-center">
+                <span className="list-col-grow truncate text-sm">
+                  {passkey.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void startDeletion(passkey.id, passkey.name)}
+                  disabled={busy}
+                  className="btn btn-ghost btn-sm"
+                >
+                  {deleting === passkey.id ? (
+                    <span className="loading loading-spinner loading-xs" />
+                  ) : (
+                    <TrashIcon className="size-4" />
+                  )}
+                  Delete
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {registration === "verified" ? (
+        <RegisterPasskeyDialog
+          userName={userName}
+          onClose={() => setRegistration(null)}
+          onExpired={(error) => {
+            setRegistration(null)
+            void report(error, setNotice)
+          }}
+          onRegistered={async (name) => {
+            setRegistration(null)
+            setNotice({
+              text: `Registered passkey "${name}".`,
+              tone: "success"
+            })
+            await revalidatePasskeys()
+          }}
+        />
+      ) : null}
+      {confirming ? (
+        <ConfirmDialog
+          title="Delete a passkey"
+          body={`Are you sure you want to delete passkey "${confirming.name}"? This action is permanent and cannot be undone.`}
+          confirmLabel="Delete passkey"
+          danger
+          onConfirm={() => remove(confirming)}
+          onCancel={cancelDeletion}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function ProvidersCard({
+  identities,
+  setNotice
+}: {
+  identities?: { id: string; provider: string; label: string | null }[]
+  setNotice: SetNotice
+}) {
+  const queryClient = useQueryClient()
+  // By id: one provider, many identities
+  const disconnect = useMutation({
+    mutationFn: disconnectIdentity,
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["identities"] }),
+    onError: () => setNotice({ text: UNEXPECTED, tone: "error" })
+  })
+
+  const report = useReportError()
+  const [linking, setLinking] = useState(false)
+  const githubEnabled = Route.useLoaderData()
+
+  const linkGitHub = async () => {
+    setNotice(null)
+    setLinking(true)
+    try {
+      await authClient.connectProvider(CONNECT_GITHUB)
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setLinking(false)
+    }
+  }
+
+  return (
+    <div className="card bg-base-100 shadow-sm">
+      <div className="card-body gap-4">
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="card-title">Connected providers</h2>
+          {githubEnabled ? (
+            <button
+              type="button"
+              onClick={() => void linkGitHub()}
+              disabled={linking}
+              className="btn btn-outline btn-sm"
+            >
+              {linking ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : (
+                <GitHubIcon className="size-4" />
+              )}
+              Link GitHub
+            </button>
+          ) : null}
+        </div>
+        {identities?.length === 0 ? (
+          <p className="text-sm text-base-content/60">None linked.</p>
+        ) : (
+          <ul className="list rounded-box bg-base-200">
+            {(identities ?? []).map((identity) => (
+              <li key={identity.id} className="list-row items-center">
+                <span className="badge badge-neutral capitalize">
+                  {identity.provider}
+                </span>
+                <span className="list-col-grow text-sm text-base-content/60">
+                  {identity.label}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => disconnect.mutate({ data: identity.id })}
+                  disabled={disconnect.isPending}
+                  className="btn btn-ghost btn-sm"
+                >
+                  <LinkSlashIcon className="size-4" />
+                  Disconnect
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function SessionsCard({
+  setNotice,
+  verifyIdentity
+}: {
+  setNotice: SetNotice
+  verifyIdentity: VerifyIdentity
+}) {
+  const queryClient = useQueryClient()
+  const sessions = useQuery({
+    queryKey: ["sessions"],
+    queryFn: () => listSessions()
+  })
+  const report = useReportError()
+  const [revoking, setRevoking] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState<{
+    id: string
+    device: string
+  } | null>(null)
+  const thisDevice = useQuery({
+    queryKey: ["sid"],
+    queryFn: async () => {
+      const token = await authClient.getToken()
+      return (token && authClient.decodeToken(token)?.claims.sid) || null
+    }
+  })
+
+  const startRevocation = async (id: string, device: string) => {
+    setNotice(null)
+    setRevoking(id)
+    try {
+      await authClient.startSessionRevocation()
+      if (await verifyIdentity()) setConfirming({ id, device })
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setRevoking(null)
+    }
+  }
+
+  const revoke = async ({ id, device }: { id: string; device: string }) => {
+    try {
+      await authClient.revokeSession({ id })
+      setNotice({
+        text: `Signed out ${device}. It stays signed in until its current token expires, up to an hour.`,
+        tone: "success"
+      })
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setConfirming(null)
+      await queryClient.invalidateQueries({ queryKey: ["sessions"] })
+    }
+  }
+
+  const cancelRevocation = async () => {
+    try {
+      await authClient.cancelSessionRevocation()
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setConfirming(null)
+    }
+  }
+
+  return (
+    <div className="card bg-base-100 shadow-sm">
+      <div className="card-body gap-4">
+        <h2 className="card-title">Sessions</h2>
+        <ul className="list rounded-box bg-base-200">
+          {(sessions.data ?? []).map((session) => (
+            <li key={session.id} className="list-row items-center">
+              <div className="list-col-grow min-w-0">
+                <div className="flex items-center gap-2">
+                  <span
+                    className="truncate text-sm"
+                    title={session.userAgent ?? undefined}
+                  >
+                    {session.userAgent ?? "Unknown device"}
+                  </span>
+                </div>
+                <div className="text-xs text-base-content/60">
+                  {session.ipAddress ?? "no ip"}
+                </div>
+              </div>
+              {session.id === thisDevice.data ? (
+                <span className="badge badge-soft badge-sm">This device</span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void startRevocation(
+                      session.id,
+                      session.userAgent ?? "that device"
+                    )
+                  }
+                  disabled={revoking !== null || confirming !== null}
+                  className="btn btn-ghost btn-sm"
+                >
+                  {revoking === session.id ? (
+                    <span className="loading loading-spinner loading-xs" />
+                  ) : (
+                    <XMarkIcon className="size-4" />
+                  )}
+                  Revoke
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+        <p className="text-xs text-base-content/60">
+          Revoking asks you to verify your identity each time. A revoked device
+          keeps working until its current access token expires — an hour by
+          default.
+        </p>
+      </div>
+      {confirming ? (
+        <ConfirmDialog
+          title="Sign out a device"
+          body={`Are you sure you want to sign out ${confirming.device}?`}
+          confirmLabel="Sign out device"
+          onConfirm={() => revoke(confirming)}
+          onCancel={cancelRevocation}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function SwitchUserCard({
+  userId,
+  setNotice
+}: {
+  userId: string
+  setNotice: SetNotice
+}) {
+  const queryClient = useQueryClient()
+  const report = useReportError()
+  const [switching, setSwitching] = useState<string | null>(null)
+
+  const switchTo = async (id: string) => {
+    setSwitching(id)
+    try {
+      await authClient.switchUser({ userId: id })
+      await queryClient.resetQueries()
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setSwitching(null)
+    }
+  }
+  const users = useQuery({
+    queryKey: ["users"],
+    queryFn: authClient.listUsers,
+    // 404 means multiUser is off
+    retry: false
+  })
+
+  if (!users.data || users.data.length <= 1) return null
+
+  return (
+    <div className="card bg-base-100 shadow-sm">
+      <div className="card-body gap-4">
+        <h2 className="card-title">Switch user</h2>
+        <ul className="list rounded-box bg-base-200">
+          {users.data.map((signedIn) => (
+            <li key={signedIn.id} className="list-row items-center">
+              <span className="list-col-grow text-sm">
+                {signedIn.emailAddress ?? `Guest ${signedIn.id.slice(0, 8)}`}
+              </span>
+              {signedIn.id === userId ? (
+                <span className="badge badge-soft badge-sm">current</span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void switchTo(signedIn.id)}
+                  disabled={switching !== null}
+                  className="btn btn-outline btn-sm"
+                >
+                  {switching === signedIn.id ? (
+                    <span className="loading loading-spinner loading-xs" />
+                  ) : (
+                    <ArrowsRightLeftIcon className="size-4" />
+                  )}
+                  Switch
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  )
+}
+
+function SignOutButtons({
+  userId,
+  signOut
+}: {
+  userId: string
+  signOut: SignOut
+}) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const [confirmingAll, setConfirmingAll] = useState(false)
+  const buttons: { label: string; input?: SignOutInput }[] = [
+    { label: "Sign out" },
+    { label: "Sign out this account", input: { userId } },
+    { label: "Sign out of all devices", input: { scope: "global" } }
+  ]
+
+  const run = async (label: string, input?: SignOutInput) => {
+    setBusy(label)
+    try {
+      await signOut(input)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {buttons.map(({ label, input }) => (
+        <button
+          key={label}
+          type="button"
+          onClick={() =>
+            input?.scope === "global"
+              ? setConfirmingAll(true)
+              : void run(label, input)
+          }
+          disabled={busy !== null}
+          className="btn btn-outline btn-sm"
+        >
+          {busy === label ? (
+            <span className="loading loading-spinner loading-xs" />
+          ) : (
+            <ArrowRightStartOnRectangleIcon className="size-4" />
+          )}
+          {label}
+        </button>
+      ))}
+      {confirmingAll ? (
+        <ConfirmDialog
+          title="Sign out of all devices"
+          body="Do you want to sign out of all devices?"
+          confirmLabel="Sign out"
+          onConfirm={async () => {
+            await run("Sign out of all devices", { scope: "global" })
+            setConfirmingAll(false)
+          }}
+          onCancel={() => setConfirmingAll(false)}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function DeleteCard({ verifyIdentity }: { verifyIdentity: VerifyIdentity }) {
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  // Own notice: the page alert is offscreen
+  const [deletionNotice, setDeletionNotice] = useState<Notice | null>(null)
+  const [starting, setStarting] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+
+  const report = useReportError()
+
+  const startDeletion = async () => {
+    setDeletionNotice(null)
+    setStarting(true)
+    try {
+      await authClient.startUserDeletion()
+      setConfirming(await verifyIdentity())
+    } catch (error) {
+      await report(error, setDeletionNotice)
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  const removeAccount = async () => {
+    try {
+      await authClient.deleteUser()
+      await queryClient.resetQueries()
+      await navigate({ to: "/login" })
+    } catch (error) {
+      await report(error, setDeletionNotice)
+    } finally {
+      setConfirming(false)
+    }
+  }
+
+  const cancelDeletion = async () => {
+    try {
+      await authClient.cancelUserDeletion()
+    } catch (error) {
+      await report(error, setDeletionNotice)
+    } finally {
+      setConfirming(false)
+    }
+  }
+
+  return (
+    <div className="card border border-error/30 bg-base-100 shadow-sm">
+      <div className="card-body gap-4">
+        <h2 className="card-title text-error">Delete your account</h2>
+        <p className="text-sm text-base-content/60">
+          Deleting your account will permanently remove all your data.
+        </p>
+        {deletionNotice ? <NoticeAlert notice={deletionNotice} /> : null}
+        <div className="card-actions">
+          <button
+            type="button"
+            onClick={() => void startDeletion()}
+            disabled={starting || confirming}
+            className="btn btn-error"
+          >
+            {starting ? (
+              <span className="loading loading-spinner loading-sm" />
+            ) : (
+              <TrashIcon className="size-4" />
+            )}
+            Delete account
+          </button>
+        </div>
+      </div>
+      {confirming ? (
+        <ConfirmDialog
+          title="Delete your account"
+          body="Are you sure you want to delete your account? This action is permanent and cannot be undone."
+          confirmLabel="Delete account"
+          danger
+          onConfirm={removeAccount}
+          onCancel={cancelDeletion}
+        />
+      ) : null}
+    </div>
+  )
+}

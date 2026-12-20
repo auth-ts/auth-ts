@@ -1,0 +1,98 @@
+---
+title: How it works
+description: Persistent sessions, short-lived JWTs, and where authorization happens.
+---
+
+## Two tokens
+
+**The refresh token is the session.** Browsers keep it in an `HttpOnly`, `Secure`,
+`SameSite=Lax` cookie. Native apps keep it in protected device storage. It's the session's row id and 32
+random bytes, joined as `id.secret`, with the id percent-encoded so the
+credential fits in a header or cookie. Your database stores only a SHA-256 of the
+secret, so a leaked table can't be replayed.
+
+**The access token is a JWT** your database verifies. The client keeps it in a
+variable for at most an hour and never writes it to storage.
+
+## The flow
+
+1. Signing in stores the persistent session credential and returns the first JWT.
+2. When the access token nears expiry, the client exchanges the session credential for
+   a fresh JWT at `POST /token`. Browsers send the cookie; native clients send
+   the opaque credential as a bearer.
+3. Every other request, to auth.ts or your data API, carries the access token
+   as a bearer.
+
+The browser token exchange enforces origin checks. Other authenticated routes
+require an access JWT; the native transport ignores cookies.
+
+## The active cookie
+
+Each session in a browser has its own refresh cookie. One more cookie, named
+`cookie.name` itself, holds a copy of the active session's token. A token
+refresh reads only that cookie, and so does `auth.getToken` on the server.
+
+Signing in, by any method, writes the new session's cookie and sets the
+active cookie to the same token. Switching users sets it to the target
+session's token. Signing out the active user sets it to the user here who was
+used most recently, or clears it when nobody is left. Deleting the account does
+the same.
+
+When the active session has ended, a token refresh clears its two cookies. It
+then answers for the most recently used live session here and makes that one
+active. With none left, it answers `null`.
+
+The client can't read either cookie, so it asks the server. A signed-out
+visitor costs one request per page load. After a `null`, the page answers
+`null` without asking until it signs someone in, so a sign-in made in another
+tab shows after a reload.
+
+When two responses race, the `Set-Cookie` the browser receives last wins. A
+sign-in that finishes after a switch leaves the signed-in user active. The page
+then asks the server for its token, so it shows that same user. A switch that
+finishes after a newer change in the same tab rejects, and the page then asks
+the server for its token too.
+
+## Cookie lifetimes
+
+Each session's cookie is named `<cookie.name>.<userId>.<sessionId>`. The name
+only selects a cookie. It counts when its token matches a live session with
+that ID and that user. The active cookie counts when its token matches a live
+session, for that session's user, even when the session's own cookie is
+missing. The next token refresh, switch or sign-in writes that cookie again.
+
+Both cookies last 400 days from their last write, or `session.ttl` when that
+is longer. A token refresh re-sends the session cookie it answered for. It
+re-sends the active cookie when it records a use, which is when it writes the
+[session row](/docs/concepts/sessions#lifetime). So a session in use stays
+signed in. A session that isn't used for `session.ttl` ends. The next refresh
+clears its cookies.
+
+The renewal is the `Set-Cookie` headers on the response to `POST /token`. An
+app that never refreshes from the browser must
+[forward them](/docs/reference/server#renewing-cookies-on-the-server).
+
+A refresh that answers late re-sends only its own session's cookie, so it
+can't undo a newer sign-in or switch. The exception is the refresh that
+records a use: if it answers after a switch, its user is active again. It can
+also put back the cookie of a session that has since ended. Signing that user
+in or out clears it.
+
+## Where tokens are kept
+
+The access token stays in memory and dies with the page. The refresh cookie is
+`HttpOnly`, so a script can't read it, though an injected script can still send
+requests that carry it. That is a slight advantage: cookies and `localStorage`
+give a similar overall level of security, and a client given
+[`sessionStorage`](/docs/reference/client) may keep its credential there.
+Either way, sanitize what you render and set a Content Security Policy.
+
+## Where the token is checked
+
+Wherever you decide access: in your API routes with `verifyToken`, or in your
+database with row-level security. The user object in the browser is only for
+display. If someone tampers with it, they see the wrong name and nothing else,
+because the server and database read the verified token, not the client.
+
+auth.ts follows [Lucia](https://lucia-auth.com)'s session patterns and the
+guidance in [Pilcrow's Auth Book](https://auth.pilcrowonpaper.com).

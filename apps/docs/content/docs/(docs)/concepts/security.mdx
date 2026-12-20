@@ -1,0 +1,194 @@
+---
+title: Security model
+description: What each defense stops, and the setting behind it.
+---
+
+Every defense below has a test. Most follow
+[Pilcrow's Auth Book](https://auth.pilcrowonpaper.com).
+
+| threat | defense | your part |
+| --- | --- | --- |
+| Guessing a code | Codes bound to one flow token, five guesses then one a minute, stored under a slow hash | [`rateLimit.storage`](/docs/concepts/rate-limiting#storage) on serverless |
+| Flooding an inbox | Five codes per address, then one every 30 minutes | [`rateLimit.storage`](/docs/concepts/rate-limiting#storage) on serverless |
+| Guessing a password | Five attempts per account, then one a minute; passwords found in a breach refused | [`rateLimit.storage`](/docs/concepts/rate-limiting#storage) on serverless |
+| A leaked database | Session secrets, flow tokens, codes and passwords stored only as hashes, passwords and codes under a salted slow hash; provider tokens encrypted | `AUTH_SECRET`, and Argon2id through [`hash`](/docs/sign-in/passwords#hash) off the Workers free plan |
+| Cross-site scripting | Refresh token in an `HttpOnly` cookie, which scripts can't read or export; the short-lived access token can still be taken | sanitized input and a CSP |
+| A phished or replayed passkey response | The browser binds a passkey to your origin; each challenge is random, single-use and an hour old at most | `baseURL` set in production |
+| An intercepted text message | Texted codes are lower assurance than emailed ones; SMS is off unless you configure it | leaving `sms` unset, or accepting the risk |
+| Cross-site requests | `Sec-Fetch-Site` checked on every write, `Content-Type: application/json` required, bearer tokens | `trustedOrigins` for other origins |
+| Planting a cookie from a subdomain | `__Host-` cookies with no `Domain` | none |
+| OAuth code injection | State cookie, PKCE on every exchange, a nonce for Google | none |
+| Taking over an account with an unverified email | Only verified provider emails are accepted | none |
+| Open redirects | Only paths on the site and URLs on `trustedOrigins` are followed | none |
+| A hijacked session locking the owner out | Signing out other devices, changing email, phone or password, changing passkeys and deleting the account each need a fresh code, a passkey or the password | none |
+| Users promoting themselves | No endpoint sets `admin`, and `POST /user` refuses `type`; a guest who signs in becomes `user` | the [column grant](/docs/data/row-level-security) |
+| Reading auth tables through your data API | Codes and rate limits in tables with no policy; password hashes and provider tokens in columns with no grant | the [policies and grants](/docs/data/row-level-security) |
+| A spoofed client IP | Read from the one header your host sets, and stored on a session only when it's an IP address | `ipAddressHeader` |
+
+## Details
+
+<Accordions>
+<Accordion title="Verification codes">
+
+Codes are eight symbols from 32 by default, drawn from a secure random source
+without modulo bias. Each is stored under the same
+[`hash`](/docs/sign-in/passwords#hash) as passwords, scrypt at 4 MiB by
+default, with its own salt in a separate column, so a leaked table takes far
+longer to crack than a code lives. A code lives as long as its flow, an hour
+at most. A code sent before a deploy that changes `hash` fails.
+
+Each code belongs to one flow, and each flow has a token: the row's id and a
+random secret. Only the secret's SHA-256 hash is stored, and it's compared in
+constant time. Browsers carry the token in an HttpOnly cookie; native clients
+send it explicitly. Someone requesting a code for your address gets their own
+flow and code; they can't replace or use yours.
+
+Every row names its flow, so a sign-in code can't verify an identity and a
+token is refused at any other flow's steps. Finishing or cancelling a flow
+deletes its row, so a code works once. A typed email address is validated, never
+rewritten: capitals are rejected rather than lowercased. An address from a
+provider is lowercased before it is matched.
+
+</Accordion>
+<Accordion title="Text message codes">
+
+A texted code is lower assurance than an emailed one. A phone number can be
+moved to another SIM by tricking or bribing a carrier, and text messages can
+be intercepted in transit; neither needs access to the user's phone. An
+attacker who gets the number can sign in, and can pass identity checks on an
+account whose only identifier is that number.
+
+SMS is off unless you set `sms.sendCode`. Without it, a request to text a code
+answers `channelNotConfigured`. Texted codes are stored and limited exactly
+like emailed ones.
+
+</Accordion>
+<Accordion title="Passwords">
+
+Passwords are off unless you set `password`. A password is 10 to 100 printable
+ASCII characters with no space at either end, and is never trimmed or changed.
+There are no complexity rules. A new password is refused when the Pwned
+Passwords range API lists it; only the first five characters of its SHA-1 hash
+are sent. When the API errors or doesn't answer within 5 seconds, the password
+is accepted and a warning is logged.
+
+Each password is stored under a slow hash with its own 32-byte salt, and
+compared in constant time. The default is scrypt at 4 MiB, because that runs
+on the Workers free plan. The advised setting is Argon2id with 16 MiB of
+memory, 3 passes and 1 thread; set
+[`hash`](/docs/sign-in/passwords#hash) to `{ algorithm: "argon2id" }` where
+your runtime can run it. The algorithm and its parameters are stored beside
+each hash, and a password is hashed again at the next sign-in.
+
+Each account gets five attempts, then one a minute, for sign-in, identity
+checks and setting a password together. There are no lockouts, which would let
+anyone lock a user out. The hash and salt are in the account's `identities` row
+with `provider` set to `password`. They are never returned by an endpoint, the
+[column grant](/docs/data/row-level-security#hide-the-provider-tokens-and-passwords)
+keeps them from your data API, and the delete policy leaves that row out.
+
+Password sign-in and reset say when no account has the address, so anyone can
+learn whether an address is registered. A reset or a change leaves other
+sessions signed in, and `email.sendPasswordUpdatedNotification` tells the
+account. A reset doesn't outlive a change: a finished reset, a password
+change or an email address change ends the account's other resets, verified
+or not.
+
+</Accordion>
+<Accordion title="Passkeys">
+
+A passkey signs a challenge with a private key that never leaves the user's
+device or password manager. The browser adds the page's origin to what is
+signed, so a response made for another site fails here.
+
+Each challenge is 32 random bytes. A sign-in's challenge works once and for
+an hour. An identity check's challenge belongs to that one check. The server
+verifies that the origin is its own or a trusted one, the RP ID, the
+challenge, that the user was present and verified, and the signature against the stored public key: Ed25519, ES256 or
+2048-bit RS256.
+
+Registering takes no attestation and no challenge, because the user verified
+their identity first. A credential id is unique across all users, and a user
+holds at most 10 passkeys. Only public keys are stored.
+
+</Accordion>
+<Accordion title="Cross-site request forgery">
+
+Browser requests other than GET and HEAD require a trusted origin, through
+`Sec-Fetch-Site` or the explicit Origin allowlist. Native bearer transport ignores
+incoming cookies and requires explicit credentials or a verified sign-in code.
+The transport selector grants no authority. Explicit untrusted origins are
+refused in either mode. Every such request MUST send
+`Content-Type: application/json`, even with no body, or it answers 415. Bodies
+stay under 16 KiB.
+
+`POST /token` accepts the browser session cookie or an opaque native bearer
+credential. Access JWTs cannot renew sessions. An invalid native credential
+never falls back to a browser cookie. Ordinary authenticated routes require JWTs.
+
+</Accordion>
+<Accordion title="Cookies">
+
+The refresh cookie is `HttpOnly`, `Secure`, `SameSite=Lax`, with no `Domain` and
+a `__Host-` prefix. `Secure` and the prefix are dropped only on plain-HTTP
+`localhost`, a subdomain of it, `127.0.0.1` or `::1`. `baseURL` is optional.
+When set, it decides this, never the request. When not set, each request's URL
+decides, and a browser `Origin` header that isn't plain-HTTP on one of those
+hosts keeps `Secure`, as does a `__Host-` state cookie, so an OAuth callback
+writes the names its flow started with. Set `baseURL` in production, especially
+behind a reverse proxy, where a request can look like plain-HTTP `localhost`.
+The prefix is also dropped when `cookie.path` is narrowed. Each session has its
+own cookie, named for its user and session. The name only selects the cookie: it
+counts when its token matches a live session with that id and user. The session
+id alone proves nothing, so it can appear in device lists and logs.
+
+The active cookie, named `cookie.name` itself, has the same attributes. It
+holds a copy of the active session's token and counts only when that token
+matches a live session.
+
+</Accordion>
+<Accordion title="OAuth">
+
+The state cookie ties the callback to the browser that started the flow and
+expires after ten minutes. Production callbacks require its `__Host-` name,
+which prevents sibling subdomains from planting the cookie. The plain name is
+accepted only on HTTP loopback development origins, even when `cookie.path`
+is narrowed. PKCE means an intercepted code is useless, and Google's ID token
+is verified against Google's keys.
+
+Only verified emails count, because an unverified one would let anyone claim an
+existing account. Connecting a provider must be finished by the user who started
+it, and an identity linked to one user is never moved to another.
+
+Provider tokens are stored encrypted: AES-256-GCM with a random 96-bit nonce
+for each value, under a key derived from `AUTH_SECRET` with HKDF-SHA-256. A
+value that doesn't decrypt is an error, never returned as it is.
+
+</Accordion>
+<Accordion title="Sensitive actions">
+
+Signing out another device, changing email, phone or password, registering or
+deleting a passkey, and deleting the account each start a flow that needs the
+user's identity verified: by a code sent to the current address, by one of
+their passkeys, or by their current password. Every start returns a `passkeyVerificationChallenge` for the passkey
+to sign. The verification covers that one action, in the session that started
+it, and is spent when the action finishes. There's no "signed in recently" shortcut,
+because a hijacked session is always recent.
+
+</Accordion>
+<Accordion title="In the browser">
+
+Guard against cross-site scripting by sanitizing what you render and setting
+a Content Security Policy on every page. auth.ts needs only
+`connect-src 'self'`, plus your auth origin if it's separate, and never
+`unsafe-inline` or `unsafe-eval`.
+
+The `HttpOnly` cookie is a slight advantage. An injected script or a malicious
+package can't read the refresh cookie, so it can't export the session. It can
+still send requests that carry the cookie, so it acts as the user while it
+runs. It can also ask `POST /token` for the short-lived access token and send
+that anywhere; the token works until it expires, an hour by default. Cookies
+and `localStorage` give a similar overall level of security.
+
+</Accordion>
+</Accordions>

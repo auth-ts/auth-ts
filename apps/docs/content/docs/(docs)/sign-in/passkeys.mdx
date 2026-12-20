@@ -1,0 +1,292 @@
+---
+title: Passkeys
+description: Sign in with a passkey, and verify identity with one.
+---
+
+A passkey is a key pair kept by the user's device, password manager or
+security key. The user unlocks it with a PIN or biometrics, and no code is
+sent. Users add passkeys from their account page. A new account still starts
+with an [email](/docs/sign-in/email) or [SMS](/docs/sign-in/sms) code.
+
+## Full example
+
+```ts title="sign-in.ts"
+import { isAuthError } from "@auth-ts/core/client"
+import { authClient } from "./lib/auth-client"
+
+export async function signInWithPasskey() {
+  try {
+    const { user } = await authClient.signInWithPasskey()
+    return user
+  } catch (error) {
+    if (isAuthError(error)) return error.message
+    throw error
+  }
+}
+```
+
+`signInWithPasskey` opens the browser's passkey prompt and signs in the user
+the chosen passkey belongs to. The session's `amr` is `["pop"]`. When the user
+closes the prompt, the browser's own `DOMException` is thrown, not an
+`AuthError`.
+
+## Enable it
+
+There is nothing to turn on. Create the `passkeys` table from the
+[schema](/docs/database) and the methods work.
+
+Guests can't register a passkey. They have no address to verify with first.
+
+## Autofill
+
+Browsers can offer passkeys in the email field's autofill. Add `webauthn` to
+the field:
+
+```html
+<input type="email" autocomplete="email webauthn" />
+```
+
+Then ask once when the page loads:
+
+```ts
+const controller = new AbortController()
+
+const { user } = await authClient.signInWithPasskey({
+  mediation: "conditional",
+  signal: controller.signal
+})
+```
+
+It resolves when the user picks a passkey, and waits up to an hour. Call
+`controller.abort()` when the page goes away. A button that calls
+`signInWithPasskey()` ends the waiting request itself, since browsers allow
+one at a time. The newest call wins even when the earlier one has not opened
+its prompt yet. The earlier call rejects with an `AbortError`.
+
+Where the browser has no passkey autofill, the call rejects with a
+`NotSupportedError`.
+
+## Register a passkey
+
+Registering is a sensitive action, so it starts with an
+[identity check](/docs/guides/account-page#verifying-identity):
+
+```ts title="register-passkey.ts"
+await authClient.startPasskeyRegistration()
+
+await authClient.sendIdentityCode()
+await authClient.verifyIdentity({ code: await askForCode() })
+
+const { passkeyNameSuggestion } = await authClient.setPasskeyWebauthnCredential(
+  { userName: emailAddress }
+)
+const passkey = await authClient.setPasskeyName({
+  passkeyName: await askForName(passkeyNameSuggestion)
+})
+```
+
+`setPasskeyWebauthnCredential` opens the browser's prompt and creates the
+passkey. `userName` labels it in the user's password manager; pass their email
+address. `relyingPartyName` is your app's name. It defaults to the relying party
+id: `relyingPartyId` when set, the page's hostname otherwise.
+
+`passkeyNameSuggestion` is the product that holds the passkey, like
+`1Password`, or `null` when it isn't a known one. A name is 1 to 50 printable
+ASCII characters, with no `"` and no space at either end.
+
+A user holds at most 10 passkeys. An 11th answers `passkeyLimitReached`.
+
+## List passkeys
+
+```ts
+const passkeys = await authClient.listPasskeys()
+```
+
+Oldest first. Each has an `id`, a `name` and `createdAt`. The public key is
+never returned.
+
+## Verify identity with a passkey
+
+A user with a passkey can pass any identity check with it, in place of the
+emailed code:
+
+```ts
+await authClient.startUserDeletion()
+
+await authClient.verifyIdentityWithPasskey()
+
+await authClient.deleteUser()
+```
+
+Only the user's own passkeys are offered. Show the choice when `listPasskeys`
+returns at least one, and keep the emailed code as the other choice.
+
+## Delete a passkey
+
+```ts
+await authClient.startPasskeyDeletion({ passkeyId })
+
+await authClient.verifyIdentityWithPasskey()
+
+await authClient.deletePasskey({ id: passkeyId })
+```
+
+A passkey can verify its own deletion. Deleting removes it from your database
+only. The user's device keeps its copy, which now answers `passkeyNotFound`.
+
+## Cancelling
+
+| method | when |
+| --- | --- |
+| `cancelPasskeySignIn` | A sign-in is starting or waiting. Also closes the prompt. |
+| `cancelIdentityVerification` | Before identity is verified. |
+| `cancelPasskeyRegistration`, `cancelPasskeyDeletion` | After identity is verified. |
+
+An unfinished sign-in, registration or deletion expires after an hour.
+
+## Origin and RP ID
+
+A passkey belongs to one site, named by its RP ID. By default that is the
+hostname of the page that uses it.
+
+- A page may use passkeys when its origin is the auth server's own, or is
+  listed in `trustedOrigins`. The server's own origin is `baseURL` when it's
+  set, the request's URL otherwise.
+- Set `baseURL` in production, where a reverse proxy can make a request look
+  like it came from another host.
+- A passkey made on `localhost` doesn't work on your domain, and changing the
+  RP ID leaves every passkey unusable.
+
+By default each origin has its own passkeys: one made on `app.example.com`
+doesn't work on `admin.example.com`. To share them, set the RP ID to the
+parent domain on the server:
+
+```ts title="lib/auth.ts"
+createAuth({
+  baseURL: "https://auth.example.com",
+  trustedOrigins: ["https://app.example.com"],
+  passkey: { relyingPartyId: "example.com" }
+  // ...
+})
+```
+
+And the same value on the client:
+
+```ts title="lib/auth-client.ts"
+createAuthClient({
+  baseURL: "https://auth.example.com",
+  passkey: { relyingPartyId: "example.com" }
+})
+```
+
+Every web origin that uses passkeys MUST then be that domain or a subdomain
+of it.
+
+<auto-type-table path="core/auth-options.ts" name="PasskeyOptions" />
+
+## Notifications
+
+Both are optional and go to the account's email address:
+
+```ts title="lib/auth.ts"
+createAuth({
+  email: {
+    sendCode,
+    sendPasskeyRegisteredNotification: async ({ emailAddress, passkeyName }) => {
+      await yourEmailProvider.send({
+        to: emailAddress,
+        subject: "A passkey was added to your account",
+        text: `The passkey "${passkeyName}" can now sign in to your account.`
+      })
+    },
+    sendPasskeyDeletedNotification: async ({ emailAddress, passkeyName }) => {
+      await yourEmailProvider.send({
+        to: emailAddress,
+        subject: "A passkey was removed from your account",
+        text: `The passkey "${passkeyName}" can no longer sign in.`
+      })
+    }
+  }
+  // ...
+})
+```
+
+<auto-type-table path="core/auth-options.ts" name="PasskeyNotificationContext" />
+
+## Native apps
+
+A native app has no `navigator.credentials`. Pass a `webauthn` adapter that
+calls the platform's passkey API, and the RP ID the app is associated with:
+
+```ts title="lib/auth-client.ts"
+import { createAuthClient } from "@auth-ts/core/client"
+
+export const authClient = createAuthClient({
+  baseURL: "https://your.app",
+  passkey: { relyingPartyId: "your.app" },
+  webauthn: {
+    get: ({ relyingPartyId, challenge, allowCredentialIds }) =>
+      yourPasskeyModule.get({ relyingPartyId, challenge, allowCredentialIds }),
+    create: ({ relyingPartyId, userId, userName, excludeCredentialIds }) =>
+      yourPasskeyModule.create({
+        relyingPartyId,
+        userId,
+        userName,
+        excludeCredentialIds
+      })
+  }
+  // sessionStorage
+})
+```
+
+Every value is unpadded base64url. `create` MUST require user verification and
+a discoverable credential, and accept Ed25519, ES256 or RS256.
+
+iOS signs the associated domain's own origin, `https://your.app`, which the
+server accepts as its own or from `trustedOrigins`. Android signs an origin
+made from the app's signing certificate. List it, and set the RP ID:
+
+```ts title="lib/auth.ts"
+createAuth({
+  trustedOrigins: ["android:apk-key-hash:<hash>"],
+  passkey: { relyingPartyId: "your.app" }
+  // ...
+})
+```
+
+The hash is the unpadded base64url SHA-256 of the signing certificate, 43
+characters. An Android origin may use passkeys but can't make cookie requests.
+
+<auto-type-table path="client/lib/webauthn.ts" name="WebauthnAdapter" />
+
+<auto-type-table path="client/lib/webauthn.ts" name="WebauthnGetOptions" />
+
+<auto-type-table path="client/lib/webauthn.ts" name="WebauthnCreateOptions" />
+
+<auto-type-table path="client/lib/webauthn.ts" name="WebauthnAssertion" />
+
+## Errors
+
+| code | when |
+| --- | --- |
+| `passkeySigninAttemptNotFound` | The sign-in is an hour old, cancelled or already used. Start again. |
+| `passkeyNotFound` | No such passkey: it was deleted, or it isn't this user's. |
+| `userMismatch` | The passkey verifying identity belongs to another user. |
+| `invalidWebauthnSignature` | The signature doesn't verify. |
+| `invalidWebauthnAuthenticatorData` | The response is malformed, is for another origin or challenge, or the user wasn't verified. |
+| `invalidWebauthnClientDataJSON` | The client data doesn't parse. |
+| `invalidOrUnsupportedPublicKey` | The key isn't Ed25519, ES256 or 2048-bit RS256. |
+| `webauthnCredentialIdAlreadyUsed` | That passkey is already registered. |
+| `webauthnCredentialAlreadySet` | This registration already holds a passkey. Name it. |
+| `webauthnCredentialNotSet` | The passkey was named before it was created. |
+| `passkeyLimitReached` | The user has 10 passkeys. |
+| `invalidPasskeyName` | The name isn't 1 to 50 printable ASCII characters. |
+| `guestCannotReceiveCode` | Guests can't register passkeys. |
+| `verificationRequired` | Identity isn't verified yet. |
+| `sessionMismatch` | The registration or deletion was started from another session. |
+| `invalidCode` | The registration or deletion expired, was cancelled or already used. |
+| `conflict` | Another request finished or cancelled the registration or deletion at the same moment. |
+
+The browser's own refusals are a `DOMException`: `NotAllowedError` when the
+user closes the prompt, `InvalidStateError` when the device already holds a
+passkey for the account.

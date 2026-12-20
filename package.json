@@ -1,0 +1,46 @@
+{
+  "name": "auth-ts",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.10.1",
+  "engines": {
+    "pnpm": ">=12.6.0"
+  },
+  "scripts": {
+    "test": "pnpm run test:ci",
+    "test:pr": "nx affected --targets=test:sherif,test:knip,test:lib,test:types,test:build,build",
+    "test:ci": "nx run-many --targets=test:sherif,test:knip,test:lib,test:types,test:build,build",
+    "test:sherif": "sherif -i typescript",
+    "test:knip": "knip",
+    "test:lib": "nx affected --target=test:lib --exclude=examples/**",
+    "test:types": "nx affected --target=test:types --exclude=examples/**",
+    "test:build": "nx affected --target=test:build --exclude=examples/**",
+    "build": "nx affected --target=build --exclude=examples/**",
+    "build:all": "nx run-many --target=build --exclude=examples/**",
+    "lint": "biome ci .",
+    "format": "biome check --fix .",
+    "release": "nx release",
+    "prepare": "lefthook install"
+  },
+  "nx": {
+    "includedScripts": [
+      "test:sherif",
+      "test:knip"
+    ]
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@nx/js": "24.1.1",
+    "@types/node": "26.6.12",
+    "happy-dom": "21.0.4",
+    "knip": "6.56.2",
+    "lefthook": "^2.3.3",
+    "nx": "24.1.1",
+    "publint": "0.3.25",
+    "sherif": "1.13.0",
+    "tsx": "4.23.16",
+    "typescript": "6.0.3",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
+  }
+}

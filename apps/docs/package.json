@@ -1,0 +1,61 @@
+{
+  "name": "docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build",
+    "preview": "vite preview",
+    "deploy": "cf deploy",
+    "test:types": "cf workers types && tsc -p tsconfig.json && tsc -p tsconfig.snippets.json"
+  },
+  "nx": {
+    "targets": {
+      "build": {
+        "outputs": [
+          "{projectRoot}/.cloudflare/output"
+        ]
+      },
+      "test:types": {
+        "outputs": [
+          "{projectRoot}/.cloudflare/types"
+        ]
+      }
+    }
+  },
+  "dependencies": {
+    "@auth-ts/core": "workspace:*",
+    "@tanstack/react-router": "1.171.0",
+    "@tanstack/react-start": "1.170.1",
+    "fumadocs-core": "^17.0.1",
+    "fumadocs-openapi": "^13.0.0",
+    "fumadocs-ui": "^17.0.1",
+    "lucide-react": "1.93.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.1.0",
+    "@electric-sql/pglite": "^0.6.3",
+    "@neondatabase/postgrest-js": "0.2.0-beta",
+    "@supabase/supabase-js": "2.120.1",
+    "@tailwindcss/vite": "4.3.5",
+    "@tanstack/react-query": "5.108.7",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "cf": "1.1.0",
+    "drizzle-kit": "1.0.0-rc.4",
+    "drizzle-orm": "1.0.0-rc.4",
+    "fumadocs-mdx": "16.1.4",
+    "fumadocs-twoslash": "4.0.7",
+    "fumadocs-typescript": "6.0.0",
+    "hono": "5.0.3",
+    "jose": "6.3.1",
+    "pg": "8.23.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.0.2",
+    "zod": "4.6.7"
+  }
+}

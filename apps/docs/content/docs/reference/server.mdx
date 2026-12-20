@@ -1,0 +1,166 @@
+---
+title: Server API
+description: What createAuth returns.
+---
+
+```ts
+import { auth } from "./lib/auth"
+
+const session = await auth.getToken({ headers: request.headers })
+const claims = await auth.verifyToken(token)
+```
+
+<auto-type-table path="core/create-auth.ts" type="Omit<Auth, keyof AuthCallables>" />
+
+## Renewing cookies on the server
+
+`auth.getToken({ headers })` returns the token and the user. It can't set
+cookies, so it doesn't renew them. That is fine while the browser client also
+refreshes, because `POST /token` renews them there.
+
+An app that never refreshes from the browser must renew them itself. Call the
+handler and forward its `Set-Cookie` headers on your page's response:
+
+```ts
+export async function load(request: Request) {
+  const response = await auth.handlers.getToken(
+    new Request(request.url, {
+      method: "POST",
+      headers: {
+        cookie: request.headers.get("cookie") ?? "",
+        origin: new URL(request.url).origin,
+        "content-type": "application/json"
+      }
+    })
+  )
+  const session = await response.json() // { token, user } or null
+
+  return { session, setCookie: response.headers.getSetCookie() }
+}
+```
+
+Without this the cookies lapse 400 days after sign-in, or after
+`session.ttl` when that is longer, and the user is signed out.
+
+## Endpoints
+
+Every endpoint is also a function on `auth` with the same name as the client
+method. Authenticated ones take `{ token }` or `{ headers }` carrying
+`Authorization: Bearer`. A flow step reads its flow token from the cookie in
+`headers`, or from its token field, like `signInSessionToken`. The passkey
+functions take the WebAuthn values as base64url; only the client opens a
+prompt.
+
+| function | route | needs |
+| --- | --- | --- |
+| `getToken` | `POST /token` | |
+| `sendSignInCode` | `POST /sign-in/send-code` | |
+| `signInWithCode` | `POST /sign-in/code` | |
+| `cancelSignIn` | `POST /sign-in/cancel` | |
+| `signInWithPassword` | `POST /sign-in/password` | `password` |
+| `setSignupPassword` | `POST /sign-in/set-password` | `password` |
+| `startPasswordReset` | `POST /reset-password/start` | `password` |
+| `cancelPasswordReset` | `POST /reset-password/cancel` | `password` |
+| `verifyPasswordReset` | `POST /reset-password/verify` | `password` |
+| `setPasswordResetNewPassword` | `POST /reset-password/set-new-password` | `password` |
+| `startPasskeySignIn` | `POST /sign-in/passkey/start` | |
+| `cancelPasskeySignIn` | `POST /sign-in/passkey/cancel` | |
+| `signInWithPasskey` | `POST /sign-in/passkey` | |
+| `signInAsGuest` | `POST /sign-in/guest` | `guest` |
+| `signInWithProvider` | `POST /sign-in/provider/:provider` | `providers` |
+| `callbackProvider` | `GET /callback/:provider` | `providers` |
+| `connectProvider` | `POST /identities/connect/:provider` | `providers` |
+| `getProviderToken` | `GET /identities/:id/token` | |
+| `signOut` | `POST /sign-out` | |
+| `updateUser` | `POST /user` | |
+| `startUserDeletion` | `POST /user/delete/start` | |
+| `cancelUserDeletion` | `POST /user/delete/cancel` | |
+| `deleteUser` | `DELETE /user` | |
+| `sendIdentityCode` | `POST /user/verify/send-code` | |
+| `revokeIdentityCode` | `POST /user/verify/revoke-code` | |
+| `verifyIdentity` | `POST /user/verify` | |
+| `verifyIdentityWithPasskey` | `POST /user/verify/passkey` | |
+| `verifyIdentityWithPassword` | `POST /user/verify/password` | `password` |
+| `cancelIdentityVerification` | `POST /user/verify/cancel` | |
+| `startEmailUpdate` | `POST /user/update-email/start` | |
+| `cancelEmailUpdate` | `POST /user/update-email/cancel` | |
+| `setNewEmailAddress` | `POST /user/update-email/set-new-email-address` | |
+| `sendEmailUpdateCode` | `POST /user/update-email/send-code` | |
+| `verifyEmailUpdate` | `POST /user/update-email/verify` | |
+| `startPhoneUpdate` | `POST /user/update-phone/start` | |
+| `cancelPhoneUpdate` | `POST /user/update-phone/cancel` | |
+| `setNewPhoneNumber` | `POST /user/update-phone/set-new-phone-number` | |
+| `sendPhoneUpdateCode` | `POST /user/update-phone/send-code` | |
+| `verifyPhoneUpdate` | `POST /user/update-phone/verify` | |
+| `startPasswordUpdate` | `POST /user/update-password/start` | `password` |
+| `cancelPasswordUpdate` | `POST /user/update-password/cancel` | `password` |
+| `setPasswordUpdateNewPassword` | `POST /user/update-password/set-new-password` | `password` |
+| `listPasskeys` | `GET /user/passkeys` | |
+| `startPasskeyRegistration` | `POST /user/passkeys/register/start` | |
+| `cancelPasskeyRegistration` | `POST /user/passkeys/register/cancel` | |
+| `setPasskeyWebauthnCredential` | `POST /user/passkeys/register/set-passkey-webauthn-credential` | |
+| `setPasskeyName` | `POST /user/passkeys/register/set-passkey-name` | |
+| `startPasskeyDeletion` | `POST /user/passkeys/delete/start` | |
+| `cancelPasskeyDeletion` | `POST /user/passkeys/delete/cancel` | |
+| `deletePasskey` | `DELETE /user/passkeys/:id` | |
+| `startSessionRevocation` | `POST /sessions/revoke/start` | |
+| `cancelSessionRevocation` | `POST /sessions/revoke/cancel` | |
+| `revokeSession` | `DELETE /sessions/:id` | |
+| `listUsers` | `GET /users` | `multiUser` |
+| `switchUser` | `POST /users/switch` | `multiUser` |
+| `getJwks` | `GET /jwks` | `jwks.json` |
+| `getDiscovery` | `GET /.well-known/openid-configuration` | `baseURL` |
+| `getOpenAPIDocument` | `GET /openapi.json` | `openapi` |
+| `getReference` | `GET /reference` | `openapi` |
+
+With `password` on, `signInWithCode` answers `{ passwordRequired: true }` for
+a new email address, and `setSignupPassword` creates the account. See
+[Passwords](/docs/sign-in/passwords).
+
+Routes are relative to `basePath`. Each one's request and response are in the
+[HTTP API](/docs/reference/http-api/session/post/token) reference. An endpoint whose option isn't
+set answers `notFound`. `sendSignInCode` needs no option. It, and every other
+endpoint that sends a code, answers `channelNotConfigured` (400) when the
+code's channel, `email` or `sms`, isn't set.
+
+Every function that starts an action, like `startUserDeletion` or
+`startPasskeyRegistration`, also returns a `passkeyVerificationChallenge`:
+what a passkey signs for `verifyIdentityWithPasskey`.
+
+## Flow tokens
+
+A function returns the response body, never its cookies. A flow's first step
+sets its token as a cookie, so called directly it returns no token. The next
+step then fails with `invalidCode`.
+
+`signInWithProvider` and `connectProvider` can't be called directly. Their
+state cookie must reach the browser, so start them through `auth.handler`.
+
+Send `X-Auth-Transport: bearer` on the first step. Its result then carries the
+token. Pass that to the next step:
+
+```ts
+import { auth } from "./lib/auth"
+
+const headers = new Headers({ "X-Auth-Transport": "bearer" })
+
+const { signInSessionToken } = await auth.sendSignInCode({
+  emailAddress,
+  headers
+})
+
+const signedIn = await auth.signInWithCode({
+  code: await askForCode(),
+  signInSessionToken,
+  headers
+})
+```
+
+With the header, a sign-in step also returns `sessionToken`, as it does for
+[native apps](/docs/guides/native-apps). To get the cookies instead, call the
+endpoint through `auth.handlers`, which returns the whole response.
+
+## Errors
+
+Endpoint functions throw `AuthApiError`, with the same `code` the HTTP response
+carries. See [Errors](/docs/reference/errors).
