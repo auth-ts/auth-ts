@@ -69,11 +69,11 @@ the column, not only when the value changes. A Postgres
 
 Guests can't change an email they don't have, or verify their identity, so
 starting an [account action](/docs/guides/account-page#verifying-identity) that
-needs a code returns `guestCannotReceiveCode`.
+needs a code returns `guest_cannot_receive_code`.
 
 ## Rules
 
-- `signInAsGuest` returns `guestRequiresSignOut` (409) if anyone is already
+- `signInAsGuest` returns `guest_requires_sign_out` (409) if anyone is already
   signed in on this browser.
 - A guest's session is their only way back. Once it expires, the row is
   unreachable.

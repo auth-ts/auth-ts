@@ -82,25 +82,25 @@ await authClient.verifyIdentityWithProvider({
 Offer the passkey when the user has one. Starting an action returns the
 `passkeyVerificationChallenge` the passkey signs; the client keeps it. Offer
 the password when the account [has one](#changing-the-password); an account
-without one answers `incorrectPassword`.
+without one answers `incorrect_password`.
 
 Offer each provider the user has linked. The browser leaves for the provider
 and returns to `redirect` verified, so put in it what your page needs to
 finish the action. The provider must sign in the linked account; any other
-returns to `errorRedirect` with `providerAccountMismatch`, and nothing is
+returns to `errorRedirect` with `provider_account_mismatch`, and nothing is
 verified. A browser already signed in at GitHub or Google passes without a
 password prompt: the check proves the same provider account, not a fresh
-sign-in. A provider the user has not linked answers `providerNotLinked`. It
+sign-in. A provider the user has not linked answers `provider_not_linked`. It
 signs no one in and links nothing. Native apps can't use it yet; see
 [Native apps](/docs/guides/native-apps#provider-sign-in).
 
 One verification covers the one action it was started for, in this session.
 The next action needs its own. An action expires an hour after it starts.
 Guests have no email or phone, so starting one answers
-`guestCannotReceiveCode`. A step taken before identity is verified answers
-`verificationRequired`. A step taken from another session answers
-`sessionMismatch`. Verifying or revoking a code before one is sent answers
-`emailCodeNotIssued` or `phoneCodeNotIssued`.
+`guest_cannot_receive_code`. A step taken before identity is verified answers
+`identity_not_verified`. A step taken from another session answers
+`session_mismatch`. Verifying or revoking a code before one is sent answers
+`email_code_not_issued` or `phone_code_not_issued`.
 
 Calling `sendIdentityCode` again replaces the code. To back out:
 
@@ -220,7 +220,7 @@ await authClient.deleteIdentity({ id })
 ```
 
 Deleting an identity also deletes its stored tokens. `deleteIdentity` answers
-`notFound` for the password's row, and `lastSignInMethod` when no other
+`not_found` for the password's row, and `last_sign_in_method` when no other
 provider, password, passkey or address the server can send a code to remains.
 See
 [Connected accounts](/docs/guides/connected-accounts) to call the provider's API.

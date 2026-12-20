@@ -17,10 +17,11 @@ never lapses first. A refresh that writes the row renews the
 [active cookie](/docs/concepts#the-active-cookie) the same way. A session that
 isn't used for `session.ttl` ends: the next refresh clears its cookies.
 
-The renewal is the `Set-Cookie` headers on the response to `POST /token`. The
-browser client receives them on every refresh. `auth.getToken({ headers })` on
-your server returns data only and sets no cookie. An app that never refreshes
-from the browser must call `auth.handlers.getToken(request)` and
+The renewal is the `Set-Cookie` headers on the response to the
+`get_access_token` action. The browser client receives them on every refresh.
+`auth.getToken({ headers })` on your server returns data only and sets no
+cookie. An app that never refreshes from the browser must send
+`get_access_token` through `auth.handler` and
 [forward its `Set-Cookie` headers](/docs/reference/server#renewing-cookies-on-the-server).
 Otherwise the cookies lapse 400 days after sign-in, however often the session
 is used.
@@ -67,7 +68,7 @@ reads the session row and returns `null` once it's gone. See
 
 auth.ts's own account endpoints are the exception. Listing and switching
 users, updating the user and the actions that verify identity read the session
-row, and answer `unauthenticated` as soon as it's gone. So does
+row, and answer `invalid_auth_session_token` as soon as it's gone. So does
 `getProviderToken`, because some provider tokens never expire.
 
 ## Why the refresh token isn't rotated
@@ -86,13 +87,14 @@ JWT at a data API that checks only its signature and expiry.
 ## Signing out
 
 `signOut()` ends this browser's session. `signOut({ scope: "global" })` ends
-every session of the user. There's no "every device but this one": a stolen
+every session of the user. On the server these are `auth.signOut` and
+`auth.signOutAllDevices`. There's no "every device but this one": a stolen
 session would use it to lock the owner out. Signing out one other device needs
 a [verified identity](/docs/guides/account-page#verifying-identity), by
 emailed code, passkey or password, once per device.
 
 Signing out needs a live session. A revoked or expired one can't sign any
-other session out: the request answers `unauthenticated`, and that session's
+other session out: the request answers `invalid_auth_session_token`, and that session's
 cookie is cleared.
 
 Resetting a [password](/docs/sign-in/passwords) signs out every device, then

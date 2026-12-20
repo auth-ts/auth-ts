@@ -33,7 +33,7 @@ renews their refresh cookie.
 Call any sign-in method while signed in. The new user becomes active and the
 others stay signed in. Signing in again as a user who's already here replaces
 only that user's session, and a sign-in that fails keeps it. The exception is
-`signInAsGuest`, which answers `guestRequiresSignOut` while anyone is signed in.
+`signInAsGuest`, which answers `guest_requires_sign_out` while anyone is signed in.
 
 A browser holds at most 50 users. Signing in a 51st signs out the user here
 who was used least recently, never the active one. "Used" is approximate: a

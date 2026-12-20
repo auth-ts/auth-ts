@@ -69,17 +69,17 @@ export const auth = createAuth({
 
 | code | when |
 | --- | --- |
-| `invalidEmail` | The address isn't lowercase, has no dotted domain, or is over 100 characters. |
-| `invalidField` | Both `email` and `phoneNumber` were sent, or neither. |
-| `channelNotConfigured` | `email` isn't set on the server. |
-| `rateLimited` | Too many codes or guesses. `error.retryAfter` is in seconds. |
-| `invalidCode` | The sign-in expired, was cancelled or already used, or was started in another browser. |
-| `conflict` | For an address that has an account: another request finished or cancelled the sign-in at the same moment, or the account was deleted as the sign-in completed. A new address that loses the same race answers `invalidCode`. |
-| `incorrectCode` | The code is wrong. |
-| `emailTaken` | An account was created for the address after the code was sent. Start again. |
+| `invalid_email_address` | The address isn't lowercase, has no dotted domain, or is over 100 characters. |
+| `invalid_field` | Both `email` and `phoneNumber` were sent, or neither. |
+| `channel_not_configured` | `email` isn't set on the server. |
+| `rate_limited` | Too many codes or guesses. `error.retryAfter` is in seconds. |
+| `invalid_email_code_signin_session_token` | The sign-in expired, was cancelled or already used, or was started in another browser. |
+| `conflict` | For an address that has an account: another request finished or cancelled the sign-in at the same moment, or the account was deleted as the sign-in completed. A new address that loses the same race answers `invalid_signup_session_token`. |
+| `incorrect_email_code` | The code is wrong. |
+| `email_address_already_used` | An account was created for the address after the code was sent. Start again. |
 
-Messages come in English and can be [translated](/docs/guides/emails#translating-messages).
-Branch on `error.code`, never on the message.
+The client's messages are in English. Branch on `error.errorCode`, never on
+the message.
 
 ## Code format
 

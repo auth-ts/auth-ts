@@ -16,7 +16,7 @@ one client IP makes to its own endpoints. It doesn't limit the rest of your app.
 | `requests` | the client IP, or its /64 for IPv6 | 100, then 1 a second |
 
 Each is a token bucket: it starts full, each request takes one token, and
-tokens come back at the refill rate. A refused request answers `rateLimited`
+tokens come back at the refill rate. A refused request answers `rate_limited`
 with `retryAfter` in seconds. The limits can't be switched off.
 
 ## Requests
@@ -113,7 +113,7 @@ Each bucket is one row in [`rateLimits`](/docs/database). Taking a token reads
 the row, then updates it only if it's unchanged, so two requests can't both
 take the last token. Your database needs no atomic increment. A request that
 loses the race waits a few random milliseconds and tries again. After ten lost
-tries it answers `rateLimited` and logs `rate limit contended`, so a burst never
+tries it answers `rate_limited` and logs `rate limit contended`, so a burst never
 gets past the limit.
 Full buckets are deleted by [cleanup](/docs/database#cleanup).
 

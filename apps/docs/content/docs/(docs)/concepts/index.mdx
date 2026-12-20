@@ -18,8 +18,8 @@ variable for at most an hour and never writes it to storage.
 
 1. Signing in stores the persistent session credential and returns the first JWT.
 2. When the access token nears expiry, the client exchanges the session credential for
-   a fresh JWT at `POST /token`. Browsers send the cookie; native clients send
-   the opaque credential as a bearer.
+   a fresh JWT with the `get_access_token` action. Browsers send the cookie;
+   native clients send the opaque credential as a bearer.
 3. Every other request, to auth.ts or your data API, carries the access token
    as a bearer.
 
@@ -68,7 +68,7 @@ re-sends the active cookie when it records a use, which is when it writes the
 signed in. A session that isn't used for `session.ttl` ends. The next refresh
 clears its cookies.
 
-The renewal is the `Set-Cookie` headers on the response to `POST /token`. An
+The renewal is the `Set-Cookie` headers on the response to `get_access_token`. An
 app that never refreshes from the browser must
 [forward them](/docs/reference/server#renewing-cookies-on-the-server).
 

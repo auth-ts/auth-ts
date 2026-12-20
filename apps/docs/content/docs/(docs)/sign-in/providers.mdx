@@ -85,7 +85,7 @@ Add more with `scopes`; see [Connected accounts](/docs/guides/connected-accounts
 - After that, the provider account signs in to the same user even if its email
   changes.
 - If another user links the provider account during the sign-in, it answers
-  `providerConflict`, and a guest stays a guest.
+  `provider_conflict`, and a guest stays a guest.
 
 Only verified addresses count: GitHub's primary verified address, and Google's
 when `email_verified` is true.
@@ -97,12 +97,12 @@ A failed sign-in returns to `errorRedirect` with `?error=<code>` and the
 
 | code | when |
 | --- | --- |
-| `providerDenied` | The user cancelled at the provider. |
-| `providerEmailUnverified` | The provider has no verified email for this account. |
-| `invalidState` | The sign-in took over ten minutes, or started in another browser. |
-| `providerRejected` | The provider refused the code exchange, or sent no account id. |
-| `providerUnavailable` | The provider timed out or returned an error. |
-| `providerConflict` | Another user linked that provider account at the same moment. |
+| `provider_denied` | The user cancelled at the provider. |
+| `provider_email_unverified` | The provider has no verified email for this account. |
+| `invalid_state` | The sign-in took over ten minutes, or started in another browser. |
+| `provider_rejected` | The provider refused the code exchange, or sent no account id. |
+| `provider_unavailable` | The provider timed out or returned an error. |
+| `provider_conflict` | Another user linked that provider account at the same moment. |
 
 Pass `errorRedirect` to show failures where the user started. Without it, a
 failed sign-in returns to `/` with the code in `?error=`. A callback that
@@ -119,7 +119,7 @@ comes back to your app, not the auth server. Without `redirect` or
 `errorRedirect`, it comes back to your app's `/`.
 
 Provider sign-in needs the state cookie, so it runs in browsers only for now.
-A start or connect sent with `X-Auth-Transport: bearer` answers `invalidField`;
+A start or connect sent with `X-Auth-Transport: bearer` answers `invalid_field`;
 see [Native apps](/docs/guides/native-apps#provider-sign-in).
 
 ## Options

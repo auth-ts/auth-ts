@@ -16,24 +16,27 @@ const claims = await auth.verifyToken(token)
 
 `auth.getToken({ headers })` returns the token and the user. It can't set
 cookies, so it doesn't renew them. That is fine while the browser client also
-refreshes, because `POST /token` renews them there.
+refreshes, because its `get_access_token` action renews them there.
 
-An app that never refreshes from the browser must renew them itself. Call the
-handler and forward its `Set-Cookie` headers on your page's response:
+An app that never refreshes from the browser must renew them itself. Send
+`get_access_token` through the handler and forward its `Set-Cookie` headers on
+your page's response:
 
 ```ts
 export async function load(request: Request) {
-  const response = await auth.handlers.getToken(
-    new Request(request.url, {
+  const { origin } = new URL(request.url)
+  const response = await auth.handler(
+    new Request(`${origin}/api/auth/action`, {
       method: "POST",
       headers: {
         cookie: request.headers.get("cookie") ?? "",
-        origin: new URL(request.url).origin,
+        origin,
         "content-type": "application/json"
-      }
+      },
+      body: JSON.stringify({ action: "get_access_token", values: {} })
     })
   )
-  const session = await response.json() // { token, user } or null
+  const { values: session } = await response.json() // { token, user } or null
 
   return { session, setCookie: response.headers.getSetCookie() }
 }
@@ -51,72 +54,79 @@ method. Authenticated ones take `{ token }` or `{ headers }` carrying
 functions take the WebAuthn values as base64url; only the client opens a
 prompt.
 
-| function | route | needs |
+Over HTTP, every function but the routes is an action. Post
+`{ "action": "...", "values": { ... } }` to `/action`. A success answers 200
+with `{ "requestId": "...", "values": ... }`, where `values` is what the
+function returns.
+
+| function | action or route | needs |
 | --- | --- | --- |
-| `getToken` | `POST /token` | |
-| `sendSignInCode` | `POST /sign-in/send-code` | |
-| `signInWithCode` | `POST /sign-in/code` | |
-| `cancelSignIn` | `POST /sign-in/cancel` | |
-| `signInWithPassword` | `POST /sign-in/password` | `password` |
-| `setSignupPassword` | `POST /sign-in/set-password` | `password` |
-| `startPasswordReset` | `POST /reset-password/start` | `password` |
-| `cancelPasswordReset` | `POST /reset-password/cancel` | `password` |
-| `verifyPasswordReset` | `POST /reset-password/verify` | `password` |
-| `setPasswordResetNewPassword` | `POST /reset-password/set-new-password` | `password` |
-| `startPasskeySignIn` | `POST /sign-in/passkey/start` | |
-| `cancelPasskeySignIn` | `POST /sign-in/passkey/cancel` | |
-| `signInWithPasskey` | `POST /sign-in/passkey` | |
-| `signInAsGuest` | `POST /sign-in/guest` | `guest` |
-| `signInWithProvider` | `POST /sign-in/provider/:provider` | `providers` |
-| `callbackProvider` | `GET /callback/:provider` | `providers` |
-| `startProviderConnection` | `POST /identities/connect/start` | `providers` |
-| `cancelProviderConnection` | `POST /identities/connect/cancel` | `providers` |
-| `connectProvider` | `POST /identities/connect/:provider` | `providers` |
-| `startIdentityDeletion` | `POST /identities/delete/start` | |
-| `cancelIdentityDeletion` | `POST /identities/delete/cancel` | |
-| `deleteIdentity` | `DELETE /identities/:id` | |
-| `getProviderToken` | `GET /identities/:id/token` | |
-| `signOut` | `POST /sign-out` | |
-| `updateUser` | `POST /user` | |
-| `startUserDeletion` | `POST /user/delete/start` | |
-| `cancelUserDeletion` | `POST /user/delete/cancel` | |
-| `deleteUser` | `DELETE /user` | |
-| `sendIdentityCode` | `POST /user/verify/send-code` | |
-| `revokeIdentityCode` | `POST /user/verify/revoke-code` | |
-| `verifyIdentity` | `POST /user/verify` | |
-| `verifyIdentityWithPasskey` | `POST /user/verify/passkey` | |
-| `verifyIdentityWithPassword` | `POST /user/verify/password` | `password` |
-| `verifyIdentityWithProvider` | `POST /user/verify/provider/:provider` | `providers` |
-| `cancelIdentityVerification` | `POST /user/verify/cancel` | |
-| `startEmailUpdate` | `POST /user/update-email/start` | |
-| `cancelEmailUpdate` | `POST /user/update-email/cancel` | |
-| `setNewEmail` | `POST /user/update-email/set-new-email` | |
-| `sendEmailUpdateCode` | `POST /user/update-email/send-code` | |
-| `verifyEmailUpdate` | `POST /user/update-email/verify` | |
-| `startPhoneUpdate` | `POST /user/update-phone/start` | |
-| `cancelPhoneUpdate` | `POST /user/update-phone/cancel` | |
-| `setNewPhoneNumber` | `POST /user/update-phone/set-new-phone-number` | |
-| `sendPhoneUpdateCode` | `POST /user/update-phone/send-code` | |
-| `verifyPhoneUpdate` | `POST /user/update-phone/verify` | |
-| `startPasswordUpdate` | `POST /user/update-password/start` | `password` |
-| `cancelPasswordUpdate` | `POST /user/update-password/cancel` | `password` |
-| `setPasswordUpdateNewPassword` | `POST /user/update-password/set-new-password` | `password` |
-| `startUsernameUpdate` | `POST /user/update-username/start` | `password` |
-| `cancelUsernameUpdate` | `POST /user/update-username/cancel` | `password` |
-| `setNewUsername` | `POST /user/update-username/set-new-username` | `password` |
-| `listPasskeys` | `GET /user/passkeys` | |
-| `startPasskeyRegistration` | `POST /user/passkeys/register/start` | |
-| `cancelPasskeyRegistration` | `POST /user/passkeys/register/cancel` | |
-| `setPasskeyWebauthnCredential` | `POST /user/passkeys/register/set-passkey-webauthn-credential` | |
-| `setPasskeyName` | `POST /user/passkeys/register/set-passkey-name` | |
-| `startPasskeyDeletion` | `POST /user/passkeys/delete/start` | |
-| `cancelPasskeyDeletion` | `POST /user/passkeys/delete/cancel` | |
-| `deletePasskey` | `DELETE /user/passkeys/:id` | |
-| `startSessionRevocation` | `POST /sessions/revoke/start` | |
-| `cancelSessionRevocation` | `POST /sessions/revoke/cancel` | |
-| `revokeSession` | `DELETE /sessions/:id` | |
-| `listUsers` | `GET /users` | `multiUser` |
-| `switchUser` | `POST /users/switch` | `multiUser` |
+| `getToken` | `get_access_token` | |
+| `sendSignInCode` | `start_email_code_signin`, `start_phone_code_signin` | |
+| `signInWithCode` | `verify_email_code_signin_email_code`, `verify_phone_code_signin_phone_code` | |
+| `cancelSignIn` | `cancel_email_code_signin`, `cancel_phone_code_signin` | |
+| `signInWithPassword` | `sign_in` | `password` |
+| `setSignupPassword` | `set_signup_password` | `password` |
+| `startPasswordReset` | `start_password_reset` | `password` |
+| `cancelPasswordReset` | `cancel_password_reset` | `password` |
+| `verifyPasswordReset` | `verify_password_reset_email_code` | `password` |
+| `setPasswordResetNewPassword` | `set_password_reset_new_password` | `password` |
+| `startPasskeySignIn` | `start_passkey_signin` | |
+| `cancelPasskeySignIn` | `cancel_passkey_signin` | |
+| `signInWithPasskey` | `verify_passkey_signin_webauthn_signature` | |
+| `signInAsGuest` | `sign_in_as_guest` | `guest` |
+| `signInWithProvider` | `start_provider_signin` | `providers` |
+| `callbackProvider` | `GET /callback/{provider}` | `providers` |
+| `startProviderConnection` | `start_provider_connection` | `providers` |
+| `cancelProviderConnection` | `cancel_provider_connection` | `providers` |
+| `connectProvider` | `start_provider_connection_provider_signin` | `providers` |
+| `startIdentityDeletion` | `start_identity_deletion` | |
+| `cancelIdentityDeletion` | `cancel_identity_deletion` | |
+| `deleteIdentity` | `confirm_identity_deletion` | |
+| `getProviderToken` | `get_provider_access_token` | |
+| `signOut` | `sign_out` | |
+| `signOutAllDevices` | `sign_out_all_devices` | |
+| `updateUser` | `update_user` | |
+| `startUserDeletion` | `start_account_deletion` | |
+| `cancelUserDeletion` | `cancel_account_deletion` | |
+| `deleteUser` | `confirm_account_deletion` | |
+| `sendIdentityCode` | `issue_identity_verification_email_code`, `issue_identity_verification_phone_code` | |
+| `revokeIdentityCode` | `revoke_identity_verification_email_code`, `revoke_identity_verification_phone_code` | |
+| `verifyIdentity` | `verify_identity_verification_email_code`, `verify_identity_verification_phone_code` | |
+| `verifyIdentityWithPasskey` | `verify_identity_verification_passkey_webauthn_signature` | |
+| `verifyIdentityWithPassword` | `verify_identity_verification_user_password` | `password` |
+| `verifyIdentityWithProvider` | `start_identity_verification_provider_signin` | `providers` |
+| `cancelIdentityVerification` | `cancel_identity_verification` | |
+| `startEmailUpdate` | `start_email_address_update` | |
+| `cancelEmailUpdate` | `cancel_email_address_update` | |
+| `setNewEmail` | `set_email_address_update_new_email_address` | |
+| `sendEmailUpdateCode` | `send_email_address_update_new_email_address_verification_code` | |
+| `verifyEmailUpdate` | `verify_email_address_update_new_email_address_verification_code` | |
+| `startPhoneUpdate` | `start_phone_number_update` | |
+| `cancelPhoneUpdate` | `cancel_phone_number_update` | |
+| `setNewPhoneNumber` | `set_phone_number_update_new_phone_number` | |
+| `sendPhoneUpdateCode` | `send_phone_number_update_new_phone_number_verification_code` | |
+| `verifyPhoneUpdate` | `verify_phone_number_update_new_phone_number_verification_code` | |
+| `startPasswordUpdate` | `start_password_update` | `password` |
+| `cancelPasswordUpdate` | `cancel_password_update` | `password` |
+| `setPasswordUpdateNewPassword` | `set_password_update_new_password` | `password` |
+| `startUsernameUpdate` | `start_username_update` | `password` |
+| `cancelUsernameUpdate` | `cancel_username_update` | `password` |
+| `setNewUsername` | `set_username_update_new_username` | `password` |
+| `listPasskeys` | `get_passkeys` | |
+| `getWebauthnCredentialIds` | `get_webauthn_credential_ids` | |
+| `startPasskeyRegistration` | `start_passkey_registration` | |
+| `cancelPasskeyRegistration` | `cancel_passkey_registration` | |
+| `setPasskeyWebauthnCredential` | `set_passkey_registration_passkey_webauthn_credential` | |
+| `setPasskeyName` | `set_passkey_registration_passkey_name` | |
+| `startPasskeyDeletion` | `start_passkey_deletion` | |
+| `cancelPasskeyDeletion` | `cancel_passkey_deletion` | |
+| `deletePasskey` | `confirm_passkey_deletion` | |
+| `startSessionRevocation` | `start_session_revocation` | |
+| `cancelSessionRevocation` | `cancel_session_revocation` | |
+| `revokeSession` | `confirm_session_revocation` | |
+| `listUsers` | `get_users` | `multiUser` |
+| `switchUser` | `switch_user` | `multiUser` |
 | `getJwks` | `GET /jwks` | `jwks.json` |
 | `getDiscovery` | `GET /.well-known/openid-configuration` | `baseURL` |
 | `getOpenAPIDocument` | `GET /openapi.json` | `openapi` |
@@ -126,10 +136,10 @@ With `password` on, `signInWithCode` answers `{ passwordRequired: true }` for
 a new email address, and `setSignupPassword` creates the account. See
 [Passwords](/docs/sign-in/passwords).
 
-Routes are relative to `basePath`. Each one's request and response are in the
-[HTTP API](/docs/reference/http-api/session/post/token) reference. An endpoint whose option isn't
-set answers `notFound`. `sendSignInCode` needs no option. It, and every other
-endpoint that sends a code, answers `channelNotConfigured` (400) when the
+`/action` and the routes are relative to `basePath`. Each action's values and
+result are in the [HTTP API](/docs/reference/http-api/actions/post/action)
+reference. An action whose option isn't set answers `not_found`. `sendSignInCode` needs no option. It, and every other
+endpoint that sends a code, answers `channel_not_configured` (400) when the
 code's channel, `email` or `sms`, isn't set.
 
 Every function that starts an action, like `startUserDeletion` or
@@ -138,9 +148,10 @@ what a passkey signs for `verifyIdentityWithPasskey`.
 
 ## Flow tokens
 
-A function returns the response body, never its cookies. A flow's first step
+A function returns the action's `values`, never its cookies. A flow's first step
 sets its token as a cookie, so called directly it returns no token. The next
-step then fails with `invalidCode`.
+step then fails with its flow's `invalid_<flow>_session_token`, like
+`invalid_email_code_signin_session_token`.
 
 `signInWithProvider` and `connectProvider` can't be called directly. Their
 state cookie must reach the browser, so start them through `auth.handler`.
@@ -167,9 +178,9 @@ const signedIn = await auth.signInWithCode({
 
 With the header, a sign-in step also returns `sessionToken`, as it does for
 [native apps](/docs/guides/native-apps). To get the cookies instead, call the
-endpoint through `auth.handlers`, which returns the whole response.
+action through `auth.handler`, which returns the whole response.
 
 ## Errors
 
-Endpoint functions throw `AuthApiError`, with the same `code` the HTTP response
-carries. See [Errors](/docs/reference/errors).
+Endpoint functions throw `AuthApiError`, with the same `errorCode` the HTTP
+response carries. See [Errors](/docs/reference/errors).

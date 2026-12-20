@@ -5,7 +5,7 @@ description: Persist sessions in native secure storage and use JWTs for API requ
 
 A native app stores its persistent session credential in the platform's keychain
 or keystore. The client exchanges that credential for a short-lived JWT through
-`POST /token`. Ordinary auth and data requests use the JWT.
+the `get_access_token` action. Ordinary auth and data requests use the JWT.
 
 ```ts title="lib/auth-client.ts"
 import * as SecureStore from "expo-secure-store"
@@ -89,7 +89,7 @@ tokens.
 
 With `multiUser: true` on the server, the same `listUsers`, `switchUser` and
 `signOut` methods manage locally stored accounts. Listing sends every stored
-credential to `GET /users` in `X-Auth-Sessions` headers, split across requests
+credential to the `get_users` action in `X-Auth-Sessions` headers, split across requests
 when they exceed one header's limits. It changes the active account only when
 that account's session has ended, as a token refresh does, and doesn't count
 as use; switching commits only after the target validates. With `multiUser` disabled, a new sign-in replaces the
@@ -121,9 +121,9 @@ valid until expiry where an API verifies only their signature and expiration.
 Native provider sign-in, account connection and identity checks require a
 system-browser return flow that is not implemented yet. The SDK rejects these
 methods before starting an OAuth request. The server refuses them too:
-`POST /sign-in/provider/<provider>`, `POST /identities/connect/<provider>` and
-`POST /user/verify/provider/<provider>` with `X-Auth-Transport: bearer`
-answer `invalidField`, since bearer transport drops the state cookie the
+`start_provider_signin`, `start_provider_connection_provider_signin` and
+`start_identity_verification_provider_signin` with `X-Auth-Transport: bearer`
+answer `invalid_field`, since bearer transport drops the state cookie the
 callback checks. Native runtimes may have cookie stores, but an app's networking
 store and the system browser's store are not reliably shared.
 
@@ -131,9 +131,9 @@ store and the system browser's store are not reliably shared.
 
 Replace `cookieStorage` with `sessionStorage` and sign in again. The SDK does not
 import the old `auth-ts.cookies` entry because it contains no reliable backend
-ownership information. Custom HTTP clients must change token exchange from GET
-to POST, send `Content-Type: application/json` on every request other than GET,
-and explicitly select bearer transport. Browser clients continue using
-cookies with the POST exchange.
+ownership information. Custom HTTP clients must post every operation to
+`/action` as `{ "action": "...", "values": { ... } }`, exchange tokens with
+`get_access_token`, and explicitly select bearer transport. Browser clients
+continue using cookies.
 
 <auto-type-table path="client/lib/session-storage.ts" name="SessionStorage" />

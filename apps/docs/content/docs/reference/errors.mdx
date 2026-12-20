@@ -3,21 +3,31 @@ title: Errors
 description: Every error code and the HTTP status it answers with.
 ---
 
-Every failed response has the same flat body:
+Every failed response has the same flat body, with the HTTP status that
+matches the code:
 
 ```json
-{ "name": "AuthError", "code": "rateLimited", "message": "…", "retryAfter": 30, "requestId": "k3t7…" }
+{ "requestId": "k3t7…", "errorCode": "rate_limited", "retryAfter": 30 }
 ```
 
-The client throws it as an `AuthError`. Branch on `code`: codes never change,
-while messages can be [translated](/docs/guides/emails#translating-messages).
+`retryAfter` is only on `rate_limited`, in seconds, beside a `Retry-After`
+header. The body has no message.
 
-`requestId` is on every failed response. It names the request in the
+The client throws it as an `AuthError`. Branch on `errorCode`: codes never
+change. The client's `message` is in English; to show another language,
+[map the code](/docs/guides/emails#translating-errors) to your own text.
+
+`requestId` is on every response, failed or not. It names the request in the
 [server's logs](/docs/guides/deploying#logs), so show it where users report
 problems.
 
-The password errors say which part was wrong: `userNotFound` when no account
-has the address or username, `incorrectPassword` when the password doesn't
+A flow token that is missing, expired, cancelled or already used answers its
+flow's `invalid_<flow>_session_token`, like `invalid_password_reset_session_token`.
+A wrong code answers `incorrect_email_code` or `incorrect_phone_code`, or
+`incorrect_verification_code` for the code sent to a new address or number.
+
+The password errors say which part was wrong: `user_not_found` when no account
+has the address or username, `incorrect_password` when the password doesn't
 match. See
 [Passwords](/docs/sign-in/passwords#errors).
 

@@ -94,7 +94,7 @@ id: `relyingPartyId` when set, the page's hostname otherwise.
 `1Password`, or `null` when it isn't a known one. A name is 1 to 50 printable
 ASCII characters, with no `"` and no space at either end.
 
-A user holds at most 10 passkeys. An 11th answers `passkeyLimitReached`.
+A user holds at most 10 passkeys. An 11th answers `passkey_limit_reached`.
 
 ## List passkeys
 
@@ -104,6 +104,15 @@ const passkeys = await authClient.listPasskeys()
 
 Oldest first. Each has an `id`, a `name` and `createdAt`. The public key is
 never returned.
+
+For only the credential ids, oldest first:
+
+```ts
+const { webauthnCredentialIds } = await authClient.getWebauthnCredentialIds()
+```
+
+The client sends these as `excludeCredentials` when registering and
+`allowCredentials` when verifying identity.
 
 ## Verify identity with a passkey
 
@@ -132,7 +141,7 @@ await authClient.deletePasskey({ id: passkeyId })
 ```
 
 A passkey can verify its own deletion. Deleting removes it from your database
-only. The user's device keeps its copy, which now answers `passkeyNotFound`.
+only. The user's device keeps its copy, which now answers `passkey_not_found`.
 
 ## Cancelling
 
@@ -269,22 +278,22 @@ characters. An Android origin may use passkeys but can't make cookie requests.
 
 | code | when |
 | --- | --- |
-| `passkeySigninAttemptNotFound` | The sign-in is an hour old, cancelled or already used. Start again. |
-| `passkeyNotFound` | No such passkey: it was deleted, or it isn't this user's. |
-| `userMismatch` | The passkey verifying identity belongs to another user. |
-| `invalidWebauthnSignature` | The signature doesn't verify. |
-| `invalidWebauthnAuthenticatorData` | The response is malformed, is for another origin or challenge, or the user wasn't verified. |
-| `invalidWebauthnClientDataJSON` | The client data doesn't parse. |
-| `invalidOrUnsupportedPublicKey` | The key isn't Ed25519, ES256 or 2048-bit RS256. |
-| `webauthnCredentialIdAlreadyUsed` | That passkey is already registered. |
-| `webauthnCredentialAlreadySet` | This registration already holds a passkey. Name it. |
-| `webauthnCredentialNotSet` | The passkey was named before it was created. |
-| `passkeyLimitReached` | The user has 10 passkeys. |
-| `invalidPasskeyName` | The name isn't 1 to 50 printable ASCII characters. |
-| `guestCannotReceiveCode` | Guests can't register passkeys. |
-| `verificationRequired` | Identity isn't verified yet. |
-| `sessionMismatch` | The registration or deletion was started from another session. |
-| `invalidCode` | The registration or deletion expired, was cancelled or already used. |
+| `passkey_signin_attempt_not_found` | The sign-in is an hour old, cancelled or already used. Start again. |
+| `passkey_not_found` | No such passkey: it was deleted, or it isn't this user's. |
+| `user_mismatch` | The passkey verifying identity belongs to another user. |
+| `invalid_webauthn_signature` | The signature doesn't verify. |
+| `invalid_webauthn_authenticator_data` | The response is malformed, is for another origin or challenge, or the user wasn't verified. |
+| `invalid_webauthn_client_data_json` | The client data doesn't parse. |
+| `invalid_or_unsupported_public_key` | The key isn't Ed25519, ES256 or 2048-bit RS256. |
+| `webauthn_credential_id_already_used` | That passkey is already registered. |
+| `webauthn_credential_already_set` | This registration already holds a passkey. Name it. |
+| `webauthn_credential_not_set` | The passkey was named before it was created. |
+| `passkey_limit_reached` | The user has 10 passkeys. |
+| `invalid_passkey_name` | The name isn't 1 to 50 printable ASCII characters. |
+| `guest_cannot_receive_code` | Guests can't register passkeys. |
+| `identity_not_verified` | Identity isn't verified yet. |
+| `session_mismatch` | The registration or deletion was started from another session. |
+| `invalid_passkey_registration_session_token`, `invalid_passkey_deletion_session_token` | The registration or deletion expired, was cancelled or already used. |
 | `conflict` | Another request finished or cancelled the registration or deletion at the same moment. |
 
 The browser's own refusals are a `DOMException`: `NotAllowedError` when the

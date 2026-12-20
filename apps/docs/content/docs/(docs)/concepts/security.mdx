@@ -15,13 +15,13 @@ Every defense below has a test. Most follow
 | Cross-site scripting | Refresh token in an `HttpOnly` cookie, which scripts can't read or export; the short-lived access token can still be taken | sanitized input and a CSP |
 | A phished or replayed passkey response | The browser binds a passkey to your origin; each challenge is random, single-use and an hour old at most | `baseURL` set in production |
 | An intercepted text message | Texted codes are lower assurance than emailed ones; SMS is off unless you configure it | leaving `sms` unset, or accepting the risk |
-| Cross-site requests | `Sec-Fetch-Site` checked on every write, `Content-Type: application/json` required, bearer tokens | `trustedOrigins` for other origins |
+| Cross-site requests | `Sec-Fetch-Site` checked on every write, any `Content-Type` other than JSON refused, bearer tokens | `trustedOrigins` for other origins |
 | Planting a cookie from a subdomain | `__Host-` cookies with no `Domain` | none |
 | OAuth code injection | State cookie, PKCE on every exchange, a nonce for Google | none |
 | Taking over an account with an unverified email | Only verified provider emails are accepted | none |
 | Open redirects | Only paths on the site and URLs on `trustedOrigins` are followed | none |
 | A hijacked session locking the owner out | Signing out other devices, changing email, phone or password, changing passkeys and deleting the account each need a fresh code, a passkey or the password | none |
-| Users promoting themselves | No endpoint sets `admin`, and `POST /user` refuses `type`; a guest who signs in becomes `user` | the [column grant](/docs/data/row-level-security) |
+| Users promoting themselves | No endpoint sets `admin`, and `update_user` refuses `type`; a guest who signs in becomes `user` | the [column grant](/docs/data/row-level-security) |
 | Reading auth tables through your data API | Codes and rate limits in tables with no policy; password hashes and provider tokens in columns with no grant | the [policies and grants](/docs/data/row-level-security) |
 | A spoofed client IP | Read from the one header your host sets, and stored on a session only when it's an IP address | `ipAddressHeader` |
 
@@ -59,7 +59,7 @@ attacker who gets the number can sign in, and can pass identity checks on an
 account whose only identifier is that number.
 
 SMS is off unless you set `sms.sendCode`. Without it, a request to text a code
-answers `channelNotConfigured`. Texted codes are stored and limited exactly
+answers `channel_not_configured`. Texted codes are stored and limited exactly
 like emailed ones.
 
 </Accordion>
@@ -118,11 +118,11 @@ Browser requests other than GET and HEAD require a trusted origin, through
 `Sec-Fetch-Site` or the explicit Origin allowlist. Native bearer transport ignores
 incoming cookies and requires explicit credentials or a verified sign-in code.
 The transport selector grants no authority. Explicit untrusted origins are
-refused in either mode. Every such request MUST send
-`Content-Type: application/json`, even with no body, or it answers 415. Bodies
+refused in either mode. A request that sends a `Content-Type` MUST send
+`application/json`, with no charset or a UTF-8 one, or it answers 415. Bodies
 stay under 16 KiB.
 
-`POST /token` accepts the browser session cookie or an opaque native bearer
+`get_access_token` accepts the browser session cookie or an opaque native bearer
 credential. Access JWTs cannot renew sessions. An invalid native credential
 never falls back to a browser cookie. Ordinary authenticated routes require JWTs.
 
@@ -186,7 +186,7 @@ a Content Security Policy on every page. auth.ts needs only
 The `HttpOnly` cookie is a slight advantage. An injected script or a malicious
 package can't read the refresh cookie, so it can't export the session. It can
 still send requests that carry the cookie, so it acts as the user while it
-runs. It can also ask `POST /token` for the short-lived access token and send
+runs. It can also ask `get_access_token` for the short-lived access token and send
 that anywhere; the token works until it expires, an hour by default. Cookies
 and `localStorage` give a similar overall level of security.
 

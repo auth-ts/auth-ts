@@ -84,7 +84,6 @@ import { auth } from "@/lib/auth"
 
 export const GET = auth.handler
 export const POST = auth.handler
-export const DELETE = auth.handler
 ```
 
 ```ts tab="SolidStart" title="src/routes/api/auth/[...auth].ts"
@@ -93,7 +92,7 @@ import { auth } from "~/lib/auth"
 
 const handler = ({ request }: APIEvent) => auth.handler(request)
 
-export { handler as DELETE, handler as GET, handler as POST }
+export { handler as GET, handler as POST }
 ```
 
 ```ts tab="Hono" title="src/index.ts"
@@ -102,7 +101,7 @@ import { auth } from "./lib/auth"
 
 const app = new Hono()
 
-app.on(["GET", "POST", "DELETE"], "/api/auth/*", (c) => auth.handler(c.req.raw))
+app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw))
 
 export default app
 ```

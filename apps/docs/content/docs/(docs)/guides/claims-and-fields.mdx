@@ -54,7 +54,7 @@ await authClient.updateUser({ theme: "dark" })
 - The signed-in user can change every additional field, so plans and
   permissions belong in a table your app controls.
 - Undeclared fields, wrong types and non-finite numbers are rejected with
-  `invalidField`.
+  `invalid_field`.
 - The user columns core owns, and `headers`, `token` and `requestURL`, which
   `auth.updateUser` reads in process, cannot be declared: `createAuth` throws.
 - Sign-up values apply only when the account is created. With
