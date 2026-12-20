@@ -34,10 +34,11 @@ only when `providers` is set.
 If `.env` already sets either variable, it asks before replacing it, even with
 `--yes`, and adds the one that's missing. An empty value, such as
 `AUTH_SECRET=""` copied from an example, counts as missing and is filled in
-place. With `--yes` and no terminal to ask, if both are already set, it writes
-nothing and exits with an error naming them. A new key must be deployed with its
-own `jwks.json`, so keeping the old key also keeps the old file. A value it
-keeps is not printed, and keeping the key leaves out the new key set too. A new secret
+place. With `--yes` and no terminal to ask, if both are already set and
+`jwks.json` exists, it writes nothing and exits with an error naming them. A new
+key must be deployed with its own `jwks.json`, so keeping the old key also keeps
+the old file. If that file is missing, it is written from the kept key. A value
+it keeps is never printed. A new secret
 can't decrypt tokens stored under the old one. This protection recognizes indentation,
 `export`, spaces around `=`, and quoted multiline values. Approved replacement
 updates every assignment of the variable, including duplicates, while preserving
@@ -45,7 +46,17 @@ its indentation, `export` prefix and spacing around `=`. A variable added to the
 env file after the question is left alone. An unreadable env file
 stops the command before either file is written.
 
-`jwks.json` is written first, only when the key is being written. The env file
+A variable set only in the process environment, such as a secret your host
+provides, is kept and never written to `.env`. If that is `JWT_PRIVATE_KEY` and
+`jwks.json` is missing, `keygen` asks: "Generate jwks.json from the existing
+private key, or make new keys?" Enter, `--yes`, and no
+terminal all use the existing key. New keys are written as usual, and `keygen`
+warns that the environment's value usually overrides `.env`, so change or remove
+it there. A kept key that isn't a key for `--alg` stops the command before
+anything is written.
+
+`jwks.json` is written first, only when the key is being written or the kept
+key has none. The env file
 is written after it, and is not touched when nothing in it changes. Each file
 is written beside itself under a temporary name, then renamed into place, so a
 failed write leaves the old file whole. A symlinked env file stays a symlink;
@@ -66,7 +77,7 @@ permissions; if other accounts have any access to it, `keygen` warns and prints 
 | `--alg ES256\|RS256\|EdDSA` | `ES256` | [Signing algorithm](#algorithms), in any case. Match `jwt.alg` on the server. |
 | `--out DIR` | `public` | Where `jwks.json` goes. |
 | `--env FILE` | `.env` | Which env file the variables are appended to. |
-| `--yes`, `-y` | off | Write without asking, except to replace a key. Fails when both are already set and nothing can ask. |
+| `--yes`, `-y` | off | Write without asking, except to replace a key. Fails when both are already set, `jwks.json` exists and nothing can ask. |
 
 ## Algorithms
 
