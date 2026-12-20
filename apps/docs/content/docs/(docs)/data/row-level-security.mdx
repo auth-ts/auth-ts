@@ -117,7 +117,7 @@ the API never returns it, so the grant leaves it out the same way:
 
 ```sql
 revoke select on "passkeys" from authenticated;
-grant select ("id", "userId", "webauthnCredentialId", "webauthnAuthenticatorId", "name", "createdAt") on "passkeys" to authenticated;
+grant select ("id", "userId", "webauthnCredentialId", "webauthnAuthenticatorId", "name", "createdAt", "updatedAt") on "passkeys" to authenticated;
 ```
 
 ### Limit which user columns can change

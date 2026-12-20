@@ -85,7 +85,7 @@ export const verifications = pgTable.withRLS(
     passkeyCosePublicKey: text("passkeyCosePublicKey"),
     passkeyWebauthnAuthenticatorId: text("passkeyWebauthnAuthenticatorId"),
     passkeyId: uuid("passkeyId"),
-    createdAt: timestamps.createdAt
+    ...timestamps
   },
   (table) => [
     index().on(table.userId),
@@ -107,7 +107,7 @@ export const passkeys = pgTable.withRLS(
     webauthnAuthenticatorId: text("webauthnAuthenticatorId").notNull(),
     cosePublicKey: text("cosePublicKey").notNull(),
     name: text("name").notNull(),
-    createdAt: timestamps.createdAt
+    ...timestamps
   },
   (table) => [index().on(table.userId)]
 )

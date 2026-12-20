@@ -43,7 +43,8 @@ create table "verifications" (
   "passkeyCosePublicKey" text,
   "passkeyWebauthnAuthenticatorId" text,
   "passkeyId" uuid,
-  "createdAt" timestamptz not null default now()
+  "createdAt" timestamptz not null default now(),
+  "updatedAt" timestamptz not null default now()
 );
 create index on "verifications" ("userId");
 create index on "verifications" ("sessionId");
@@ -58,7 +59,8 @@ create table "passkeys" (
   "webauthnAuthenticatorId" text not null,
   "cosePublicKey" text not null,
   "name" text not null,
-  "createdAt" timestamptz not null default now()
+  "createdAt" timestamptz not null default now(),
+  "updatedAt" timestamptz not null default now()
 );
 create index on "passkeys" ("userId");
 

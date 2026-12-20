@@ -52,8 +52,7 @@ joins, no `OR` and no expressions. For working implementations, see
    `auth` per tenant and close over the tenant in the functions.
 
 `createdAt` and `updatedAt` are written by auth.ts, so your columns need no
-triggers for its own writes. `verifications` and `passkeys` have no
-`updatedAt`. One write leaves `updatedAt` alone: re-hashing a password after a
+triggers for its own writes. One write leaves `updatedAt` alone: re-hashing a password after a
 correct sign-in, so the password row's `updatedAt` stays the time the password
 was last set.
 
