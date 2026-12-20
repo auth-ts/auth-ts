@@ -79,13 +79,13 @@ export const verifications = sqliteTable(
     verifyingAction: text("verifyingAction").$type<VerifyingAction>().notNull(),
     verifyingActionId: text("verifyingActionId"),
     emailAddress: text("emailAddress"),
+    phoneNumber: text("phoneNumber"),
     challenge: text("challenge"),
     passkeyVerificationChallenge: text("passkeyVerificationChallenge"),
     passkeyWebauthnCredentialId: text("passkeyWebauthnCredentialId"),
     passkeyCosePublicKey: text("passkeyCosePublicKey"),
     passkeyWebauthnAuthenticatorId: text("passkeyWebauthnAuthenticatorId"),
     passkeyId: text("passkeyId"),
-    phoneNumber: text("phoneNumber"),
     createdAt: text("createdAt").notNull().default(now)
   },
   (table) => [

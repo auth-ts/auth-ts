@@ -107,6 +107,8 @@ export interface AuthVerification {
   verifyingActionId: string | null
   /** The address the code went to. */
   emailAddress: string | null
+  /** The number the code went to. */
+  phoneNumber: string | null
   /** A passkey sign-in's challenge, as base64url. */
   challenge: string | null
   /** An identity check's passkey challenge, as base64url. */
@@ -119,8 +121,6 @@ export interface AuthVerification {
   passkeyWebauthnAuthenticatorId: string | null
   /** The passkey being deleted. */
   passkeyId: string | null
-  /** The number the code went to. */
-  phoneNumber: string | null
   /** Written by core on insert. Never updated. */
   createdAt: Date
 }

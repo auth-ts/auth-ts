@@ -84,13 +84,13 @@ export async function insertFlow(
     identityVerified: false,
     verifyingActionId: null,
     emailAddress: null,
+    phoneNumber: null,
     challenge: null,
     passkeyVerificationChallenge: null,
     passkeyWebauthnCredentialId: null,
     passkeyCosePublicKey: null,
     passkeyWebauthnAuthenticatorId: null,
     passkeyId: null,
-    phoneNumber: null,
     ...values
   })
   await swept

@@ -638,6 +638,16 @@
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "name": "phoneNumber",
+      "entityType": "columns",
+      "table": "verifications"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
       "name": "challenge",
       "entityType": "columns",
       "table": "verifications"
@@ -689,16 +699,6 @@
       "default": null,
       "generated": null,
       "name": "passkeyId",
-      "entityType": "columns",
-      "table": "verifications"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "phoneNumber",
       "entityType": "columns",
       "table": "verifications"
     },

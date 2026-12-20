@@ -108,13 +108,13 @@ describe("verification code sign-in over HTTP", () => {
         "verifyingAction",
         "verifyingActionId",
         "emailAddress",
+        "phoneNumber",
         "challenge",
         "passkeyVerificationChallenge",
         "passkeyWebauthnCredentialId",
         "passkeyCosePublicKey",
         "passkeyWebauthnAuthenticatorId",
         "passkeyId",
-        "phoneNumber",
         "createdAt"
       ].sort()
     )
