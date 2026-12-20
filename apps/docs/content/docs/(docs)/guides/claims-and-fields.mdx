@@ -40,17 +40,19 @@ change them:
 
 ```ts title="lib/auth.ts"
 createAuth({
-  user: { additionalFields: { plan: "string", seats: "number" } }
+  user: { additionalFields: { theme: "string" } }
   // ...
 })
 ```
 
 ```ts
-await authClient.signInWithCode({ code, additionalFields: { plan: "free" } })
-await authClient.updateUser({ plan: "pro" })
+await authClient.signInWithCode({ code, additionalFields: { theme: "light" } })
+await authClient.updateUser({ theme: "dark" })
 ```
 
 - Types are `"string"`, `"number"` or `"boolean"`.
+- The signed-in user can change every additional field, so plans and
+  permissions belong in a table your app controls.
 - Undeclared fields, wrong types and non-finite numbers are rejected with
   `invalidField`.
 - The user columns core owns, and `headers`, `token` and `requestURL`, which

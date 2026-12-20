@@ -97,7 +97,7 @@ so `users` rows carry those columns, typed:
 ```ts
 import type { AdditionalFieldsSchema } from "@auth-ts/core"
 
-export const additionalFields = { plan: "string" } satisfies AdditionalFieldsSchema
+export const additionalFields = { theme: "string" } satisfies AdditionalFieldsSchema
 
 export const authDatabase = defineAuthDatabase<"date", typeof additionalFields>({
   // ...
