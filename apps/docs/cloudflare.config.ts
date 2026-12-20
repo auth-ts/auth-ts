@@ -2,7 +2,7 @@ import { defineConfig } from "cf/config"
 
 export default defineConfig({
   worker: {
-    name: "authts-dev",
+    name: "auth-ts",
     compatibilityDate: "2026-08-21",
     assets: {
       htmlHandling: "drop-trailing-slash",
