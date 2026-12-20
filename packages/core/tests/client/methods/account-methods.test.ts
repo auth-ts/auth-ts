@@ -605,6 +605,23 @@ describe("flow tokens under bearer transport", () => {
     })
   })
 
+  it("sends the identity deletion token with its DELETE", async () => {
+    server.on("POST", "/api/auth/identities/delete/start", {
+      body: {
+        identityDeletionSessionToken: "unlink.one",
+        identityVerificationSessionToken: "identity.one"
+      }
+    })
+    server.on("DELETE", "/api/auth/identities/identity%2F1", { status: 204 })
+    const client = await nativeClient()
+
+    await client.startIdentityDeletion()
+    await client.deleteIdentity({ id: "identity/1" })
+    expect(server.requests.at(-1)?.body).toEqual({
+      identityDeletionSessionToken: "unlink.one"
+    })
+  })
+
   it("cancelling an identity check keeps the other actions' tokens", async () => {
     server.on("POST", "/api/auth/sign-in/send-code", {
       body: { signInSessionToken: "flow.one" }

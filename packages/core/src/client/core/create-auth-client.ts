@@ -8,6 +8,7 @@ import type {
 import type { IdentityVerificationResult } from "../../endpoints/user/verify"
 import { decodeToken } from "../lib/decode-token"
 import type {
+  DeleteIdentityInput,
   DeletePasskeyInput,
   RevokeSessionInput,
   SetNewEmailAddressInput,
@@ -22,6 +23,7 @@ import type {
 } from "../methods/account"
 import {
   cancelEmailUpdate,
+  cancelIdentityDeletion,
   cancelIdentityVerification,
   cancelPasskeyDeletion,
   cancelPasskeyRegistration,
@@ -30,6 +32,7 @@ import {
   cancelProviderConnection,
   cancelSessionRevocation,
   cancelUserDeletion,
+  deleteIdentity,
   deletePasskey,
   deleteUser,
   listPasskeys,
@@ -45,6 +48,7 @@ import {
   setPasswordUpdateNewPassword,
   signOut,
   startEmailUpdate,
+  startIdentityDeletion,
   startPasskeyDeletion,
   startPasskeyRegistration,
   startPasswordUpdate,
@@ -153,6 +157,12 @@ export interface AuthClient<Password extends boolean = false> {
   cancelProviderConnection: () => Promise<void>
   /** Sends the browser to a provider to link it, once verified. */
   connectProvider: (input: OAuthNavigationInput) => Promise<void>
+  /** Starts disconnecting a provider. */
+  startIdentityDeletion: () => Promise<void>
+  /** Cancels a disconnection whose identity is verified. */
+  cancelIdentityDeletion: () => Promise<void>
+  /** Disconnects a provider, once verified. */
+  deleteIdentity: (input: DeleteIdentityInput) => Promise<void>
   /**
    * A live access token for one connected account's API.
    * @throws {AuthError} `providerReconnectRequired` when the grant is gone.
@@ -294,6 +304,9 @@ export function createAuthClient(
     startProviderConnection: () => startProviderConnection(internals),
     cancelProviderConnection: () => cancelProviderConnection(internals),
     connectProvider: (input) => connectProvider(internals, input),
+    startIdentityDeletion: () => startIdentityDeletion(internals),
+    cancelIdentityDeletion: () => cancelIdentityDeletion(internals),
+    deleteIdentity: (input) => deleteIdentity(internals, input),
     getProviderToken: (input) => getProviderToken(internals, input),
     listUsers: () => listUsers(internals),
     switchUser: (input) => switchUser(internals, input),

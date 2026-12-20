@@ -39,14 +39,15 @@ vi.mock("../src/lib/data", () => ({
   listSessions: async () => [
     { id: "session-2", userAgent: "Firefox", ipAddress: null }
   ],
-  updateName: async () => {},
-  disconnectIdentity: async () => {}
+  updateName: async () => {}
 }))
 
 const authClient = vi.hoisted(() => ({
   startUserDeletion: async () => {},
   startPasskeyDeletion: async (_input: unknown) => {},
   startProviderConnection: async () => {},
+  startIdentityDeletion: async () => {},
+  deleteIdentity: async (_input: unknown) => {},
   connectProvider: async (_input: unknown) => {},
   signInWithProvider: async (_input: unknown) => {},
   verifyIdentityWithProvider: async (_input: unknown) => {},
@@ -238,5 +239,44 @@ describe("linking GitHub", () => {
 
     await vi.waitFor(() => expect(signIn).toHaveBeenCalledWith(CONNECT_GITHUB))
     expect(start).not.toHaveBeenCalled()
+  })
+})
+
+describe("disconnecting GitHub", () => {
+  it("verifies identity first, naming the identity", async () => {
+    const start = vi.spyOn(authClient, "startIdentityDeletion")
+    const verify = vi.spyOn(authClient, "verifyIdentityWithProvider")
+    const { page } = await render("/account")
+
+    await click(page, "Disconnect")
+    await click(page, "Verify with GitHub")
+
+    expect(start).toHaveBeenCalled()
+    await vi.waitFor(() =>
+      expect(verify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          redirect:
+            "/account?verifying=identity_deletion&target=identity-1&label=octocat"
+        })
+      )
+    )
+  })
+
+  it("disconnects after coming back verified", async () => {
+    const remove = vi.spyOn(authClient, "deleteIdentity")
+    const { page } = await render(
+      "/account?verifying=identity_deletion&target=identity-1&label=octocat"
+    )
+
+    await vi.waitFor(() =>
+      expect(page.textContent).toContain(
+        "Are you sure you want to disconnect octocat?"
+      )
+    )
+    await click(page, "Disconnect provider")
+
+    await vi.waitFor(() =>
+      expect(remove).toHaveBeenCalledWith({ id: "identity-1" })
+    )
   })
 })

@@ -7,6 +7,7 @@ export const ACTION_TOKEN_FIELDS = {
   passkey_registration: "passkeyRegistrationSessionToken",
   passkey_deletion: "passkeyDeletionSessionToken",
   provider_connection: "providerConnectionSessionToken",
+  identity_deletion: "identityDeletionSessionToken",
   password_update: "passwordUpdateSessionToken"
 } as const
 

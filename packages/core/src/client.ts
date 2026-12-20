@@ -16,6 +16,7 @@ export type {
   WebauthnGetOptions
 } from "./client/lib/webauthn"
 export type {
+  DeleteIdentityInput,
   DeletePasskeyInput,
   RevokeSessionInput,
   SetNewEmailAddressInput,

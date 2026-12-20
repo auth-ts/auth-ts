@@ -208,11 +208,6 @@ export const identities = pgTable.withRLS(
       for: "select",
       to: authenticatedRole,
       using: authUuid(table.userId)
-    }),
-    pgPolicy("deleteOwnIdentities", {
-      for: "delete",
-      to: authenticatedRole,
-      using: sql`${authUuid(table.userId)} and ${table.provider} <> 'password'`
     })
   ]
 )

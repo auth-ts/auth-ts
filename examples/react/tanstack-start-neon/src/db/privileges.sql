@@ -10,6 +10,7 @@ grant select ("id", "userId", "userAgent", "ipAddress", "amr", "createdAt", "upd
 
 revoke select on "identities" from authenticated;
 grant select ("id", "userId", "provider", "providerUserId", "label", "scope", "createdAt", "updatedAt") on "identities" to authenticated;
+revoke delete on "identities" from authenticated;
 
 revoke select on "passkeys" from authenticated;
 grant select ("id", "userId", "webauthnCredentialId", "webauthnAuthenticatorId", "name", "createdAt") on "passkeys" to authenticated;

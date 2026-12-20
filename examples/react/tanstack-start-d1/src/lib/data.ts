@@ -1,6 +1,6 @@
 import { createMiddleware, createServerFn } from "@tanstack/react-start"
 import { getRequestHeader } from "@tanstack/react-start/server"
-import { and, asc, desc, eq, gt, ne } from "drizzle-orm"
+import { and, asc, desc, eq, gt } from "drizzle-orm"
 import { db } from "../db/db"
 import { identities, passkeys, sessions, todos, users } from "../db/schema"
 import { auth } from "./auth"
@@ -75,21 +75,6 @@ export const listIdentities = createServerFn()
       .where(eq(identities.userId, context.userId))
       .orderBy(asc(identities.provider))
   )
-
-export const disconnectIdentity = createServerFn({ method: "POST" })
-  .middleware([authenticated])
-  .validator((id: string) => text(id))
-  .handler(async ({ context, data }) => {
-    await db
-      .delete(identities)
-      .where(
-        and(
-          eq(identities.id, data),
-          eq(identities.userId, context.userId),
-          ne(identities.provider, "password")
-        )
-      )
-  })
 
 export const listSessions = createServerFn()
   .middleware([authenticated])

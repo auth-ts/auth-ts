@@ -1,12 +1,17 @@
 import type { EndpointRegistry } from "../core/endpoint-registry"
 import { getDiscoveryDocs } from "../endpoints/.well-known/openid-configuration"
 import { callbackProviderDocs } from "../endpoints/callback/$provider"
+import { deleteIdentityDocs } from "../endpoints/identities/$id"
 import { getProviderTokenDocs } from "../endpoints/identities/$id/token"
 import {
   cancelProviderConnectionDocs,
   startProviderConnectionDocs
 } from "../endpoints/identities/connect"
 import { connectProviderDocs } from "../endpoints/identities/connect/$provider"
+import {
+  cancelIdentityDeletionDocs,
+  startIdentityDeletionDocs
+} from "../endpoints/identities/delete"
 import { getJwksDocs } from "../endpoints/jwks"
 import {
   cancelPasswordResetDocs,
@@ -160,6 +165,9 @@ export const endpointDocs: {
   startProviderConnection: startProviderConnectionDocs,
   cancelProviderConnection: cancelProviderConnectionDocs,
   connectProvider: connectProviderDocs,
+  startIdentityDeletion: startIdentityDeletionDocs,
+  cancelIdentityDeletion: cancelIdentityDeletionDocs,
+  deleteIdentity: deleteIdentityDocs,
   getProviderToken: getProviderTokenDocs,
   getJwks: getJwksDocs,
   getDiscovery: getDiscoveryDocs,
@@ -226,6 +234,9 @@ export const summaries: { [Name in keyof EndpointRegistry]: string } = {
   startProviderConnection: "Start connecting a provider",
   cancelProviderConnection: "Cancel connecting a provider",
   connectProvider: "Connect a provider",
+  startIdentityDeletion: "Start disconnecting a provider",
+  cancelIdentityDeletion: "Cancel disconnecting a provider",
+  deleteIdentity: "Disconnect a provider",
   getProviderToken: "Get an access token for a provider",
   getJwks: "Get the public key set",
   getDiscovery: "Get the OIDC discovery document",

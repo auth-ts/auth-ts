@@ -83,6 +83,7 @@ export type VerifyingAction =
   | "passkey_registration"
   | "passkey_deletion"
   | "provider_connection"
+  | "identity_deletion"
   | "password_update"
   | "password_reset"
 

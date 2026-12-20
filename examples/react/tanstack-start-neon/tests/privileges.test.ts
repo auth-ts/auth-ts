@@ -142,6 +142,16 @@ describe("privileges.sql", () => {
     }
   )
 
+  it("withholds delete on identities from the Data API role", async () => {
+    const granted = await client.query(
+      `select 1 from information_schema.table_privileges
+       where grantee = 'authenticated' and privilege_type = 'DELETE'
+         and table_name = 'identities'`
+    )
+
+    expect(granted.rows).toEqual([])
+  })
+
   it("keeps password hashes from the Data API role", async () => {
     await client.exec(`
       insert into "users" ("emailAddress") values ('password@example.test');

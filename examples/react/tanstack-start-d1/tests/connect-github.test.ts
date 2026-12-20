@@ -28,6 +28,13 @@ async function github(url: string) {
 
 type Browser = Awaited<ReturnType<typeof openBrowser>>
 
+const githubIdentity = async (browser: Browser) =>
+  (
+    await browser.database
+      .prepare(`select "id" from "identities" where "provider" = 'github'`)
+      .first<{ id: string }>()
+  )?.id
+
 // The page starts; GitHub answers.
 async function connect(browser: Browser, answer: string) {
   await browser.authClient.startProviderConnection()
@@ -101,5 +108,26 @@ describe("linking GitHub from the account page", () => {
     await browser.signUp("ada@example.test")
 
     expectFailure(await connect(browser, "code=abc"), "providerUnavailable")
+  })
+})
+
+describe("disconnecting GitHub from the account page", () => {
+  it("needs a verified identity first", async () => {
+    const browser = await openBrowser(GITHUB, github)
+    await browser.signUp("ada@example.test")
+    await connect(browser, "code=abc")
+    const id = String(await githubIdentity(browser))
+
+    await expect(
+      browser.authClient.deleteIdentity({ id })
+    ).rejects.toMatchObject({ code: "invalidCode" })
+    await browser.authClient.startIdentityDeletion()
+    await expect(
+      browser.authClient.deleteIdentity({ id })
+    ).rejects.toMatchObject({ code: "verificationRequired" })
+    await browser.verifyWithCode()
+    await browser.authClient.deleteIdentity({ id })
+
+    expect(await githubIdentity(browser)).toBeUndefined()
   })
 })

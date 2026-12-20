@@ -67,11 +67,13 @@ export type {
 } from "./core/create-auth"
 export { createAuth } from "./core/create-auth"
 export type { CallbackProviderInput } from "./endpoints/callback/$provider"
+export type { DeleteIdentityInput } from "./endpoints/identities/$id"
 export type {
   GetProviderTokenInput,
   ProviderTokenResult
 } from "./endpoints/identities/$id/token"
 export type { ConnectProviderInput } from "./endpoints/identities/connect/$provider"
+export type { CancelIdentityDeletionInput } from "./endpoints/identities/delete"
 export type {
   PasswordResetInput,
   SetPasswordResetNewPasswordInput,

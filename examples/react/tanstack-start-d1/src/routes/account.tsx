@@ -34,7 +34,6 @@ import { useUser } from "../hooks/use-user"
 import { authClient } from "../lib/auth-client"
 import { CONNECT_GITHUB, connectFailures } from "../lib/connect-github"
 import {
-  disconnectIdentity,
   listIdentities,
   listPasskeys,
   listSessions,
@@ -208,7 +207,7 @@ function AccountPage() {
         )}
         setNotice={setNotice}
         isGuest={user.type === "guest"}
-        canConnect={canVerify}
+        canVerify={canVerify}
         verifyIdentity={identity.verifyIdentity}
         resume={resume}
       />
@@ -620,31 +619,35 @@ function ProvidersCard({
   identities,
   setNotice,
   isGuest,
-  canConnect,
+  canVerify,
   verifyIdentity,
   resume
 }: {
   identities?: { id: string; provider: string; label: string | null }[]
   setNotice: SetNotice
   isGuest: boolean
-  canConnect: boolean
+  canVerify: boolean
   verifyIdentity: VerifyIdentity
   resume: Resume | null
 }) {
   const queryClient = useQueryClient()
-  // By id: one provider, many identities
-  const disconnect = useMutation({
-    mutationFn: disconnectIdentity,
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ["identities"] }),
-    onError: () => setNotice({ text: UNEXPECTED, tone: "error" })
-  })
 
   const report = useReportError()
   const [linking, setLinking] = useState(false)
   const [verified, setVerified] = useState(
     resume?.verifying === "provider_connection"
   )
+  const [disconnecting, setDisconnecting] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState<{
+    id: string
+    name: string
+  } | null>(
+    resume?.verifying === "identity_deletion" && resume.target
+      ? { id: resume.target, name: resume.label ?? "this provider" }
+      : null
+  )
+  const busy =
+    linking || verified || disconnecting !== null || confirming !== null
   const { githubEnabled } = Route.useLoaderData()
 
   const linkGitHub = async () => {
@@ -683,16 +686,58 @@ function ProvidersCard({
     }
   }
 
+  const startDisconnect = async (id: string, name: string) => {
+    setNotice(null)
+    setDisconnecting(id)
+    try {
+      await authClient.startIdentityDeletion()
+      if (
+        await verifyIdentity({
+          verifying: "identity_deletion",
+          target: id,
+          label: name
+        })
+      )
+        setConfirming({ id, name })
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setDisconnecting(null)
+    }
+  }
+
+  const disconnect = async ({ id, name }: { id: string; name: string }) => {
+    try {
+      await authClient.deleteIdentity({ id })
+      setNotice({ text: `Disconnected ${name}.`, tone: "success" })
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setConfirming(null)
+      await queryClient.invalidateQueries({ queryKey: ["identities"] })
+    }
+  }
+
+  const cancelDisconnect = async () => {
+    try {
+      await authClient.cancelIdentityDeletion()
+    } catch (error) {
+      await report(error, setNotice)
+    } finally {
+      setConfirming(null)
+    }
+  }
+
   return (
     <div className="card bg-base-100 shadow-sm">
       <div className="card-body gap-4">
         <div className="flex items-center justify-between gap-4">
           <h2 className="card-title">Connected providers</h2>
-          {githubEnabled && (isGuest || canConnect) ? (
+          {githubEnabled && (isGuest || canVerify) ? (
             <button
               type="button"
               onClick={() => void linkGitHub()}
-              disabled={linking || verified}
+              disabled={busy}
               className="btn btn-outline btn-sm"
             >
               {linking ? (
@@ -716,15 +761,26 @@ function ProvidersCard({
                 <span className="list-col-grow text-sm text-base-content/60">
                   {identity.label}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => disconnect.mutate({ data: identity.id })}
-                  disabled={disconnect.isPending}
-                  className="btn btn-ghost btn-sm"
-                >
-                  <LinkSlashIcon className="size-4" />
-                  Disconnect
-                </button>
+                {canVerify ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void startDisconnect(
+                        identity.id,
+                        identity.label ?? identity.provider
+                      )
+                    }
+                    disabled={busy}
+                    className="btn btn-ghost btn-sm"
+                  >
+                    {disconnecting === identity.id ? (
+                      <span className="loading loading-spinner loading-xs" />
+                    ) : (
+                      <LinkSlashIcon className="size-4" />
+                    )}
+                    Disconnect
+                  </button>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -737,6 +793,15 @@ function ProvidersCard({
           confirmLabel="Continue to GitHub"
           onConfirm={continueToGitHub}
           onCancel={cancelLink}
+        />
+      ) : null}
+      {confirming ? (
+        <ConfirmDialog
+          title="Disconnect a provider"
+          body={`Are you sure you want to disconnect ${confirming.name}?`}
+          confirmLabel="Disconnect provider"
+          onConfirm={() => disconnect(confirming)}
+          onCancel={cancelDisconnect}
         />
       ) : null}
     </div>
