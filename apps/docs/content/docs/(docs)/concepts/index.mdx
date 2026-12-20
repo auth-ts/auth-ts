@@ -59,7 +59,7 @@ Each session's cookie is named `<cookie.name>.<userId>.<sessionId>`. The name
 only selects a cookie. It counts when its token matches a live session with
 that ID and that user. The active cookie counts when its token matches a live
 session, for that session's user, even when the session's own cookie is
-missing. The next token refresh writes that cookie again.
+missing. The next token refresh, switch or sign-in writes that cookie again.
 
 Both cookies last 400 days from their last write, or `session.ttl` when that
 is longer. A token refresh re-sends the session cookie it answered for. It
