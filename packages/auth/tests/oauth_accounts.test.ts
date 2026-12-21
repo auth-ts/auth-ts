@@ -611,6 +611,21 @@ describe("tokens", () => {
     await expectNoRefreshLock(app)
   })
 
+  test("are all new when several requests refresh one that is about to expire", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    rotateRefreshTokens(app, 400)
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    advanceTime(hour - 10 * 1000)
+    const getAccessToken = () => app.auth.getOAuthAccessToken(oauthAccount!.id)
+
+    expect(await Promise.all([getAccessToken(), getAccessToken(), getAccessToken()])).toEqual([
+      "access-token-2",
+      "access-token-2",
+      "access-token-2"
+    ])
+  })
+
   test("are refreshed once by several requests when they last a minute", async () => {
     const { app, browser, userId } = await createSignedInApp()
     app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 60 }

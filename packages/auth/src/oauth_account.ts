@@ -151,6 +151,7 @@ export async function getOAuthAccessToken(
   server: SharedServer,
   oauthAccountId: string
 ): Promise<string> {
+  let firstAccessToken: string | null = null
   let delay = 100
   let waited = 0
 
@@ -175,8 +176,11 @@ export async function getOAuthAccessToken(
     const encryptedRefreshToken = row.stringNullable(2)
     const accessTokenExpiresAt = row.get(3) === null ? null : fromUnixSeconds(row.number(3))
 
-    // Refreshes a minute early, to leave time to use the token. After waiting for another request, any valid token will do.
-    const refreshWindow = encryptedRefreshToken === null || waited > 0 ? 0 : 60 * 1000
+    firstAccessToken ??= encryptedAccessToken
+    const replaced = encryptedAccessToken !== firstAccessToken
+
+    // Refreshes a minute early, to leave time to use the token, unless another request just stored it.
+    const refreshWindow = encryptedRefreshToken === null || replaced ? 0 : 60 * 1000
 
     const expired =
       accessTokenExpiresAt !== null && Date.now() >= accessTokenExpiresAt.getTime() - refreshWindow
