@@ -54,6 +54,7 @@ import { generateLongItemId } from "./random"
 import { handleRequest } from "./routes"
 import {
   type AuthOptions,
+  clearDataBackgroundJob,
   createServer,
   createSharedServer,
   getClientIPAddress,
@@ -117,6 +118,7 @@ export { type SignupSession, InvalidSignupSessionTokenError } from "./signup"
 
 export interface Auth {
   handleRequest(context: { request: Request }): Promise<Response>
+  cleanDatabase(): Promise<void>
 
   validateRequestAccountDeletionSessionToken(
     request: Request
@@ -201,6 +203,7 @@ export function createAuth(options: AuthOptions): Auth {
 
   return {
     handleRequest: ({ request }) => handleRequest(shared, request),
+    cleanDatabase: () => clearDataBackgroundJob(shared),
 
     validateRequestAccountDeletionSessionToken: validateRequest(
       "validateRequestAccountDeletionSessionToken",

@@ -1,4 +1,4 @@
-import { bindings, defineConfig } from "cf/config"
+import { bindings, defineConfig, triggers } from "cf/config"
 
 export default defineConfig({
   worker: {
@@ -8,6 +8,7 @@ export default defineConfig({
     compatibilityFlags: ["nodejs_compat"],
     env: {
       DATABASE_URL: bindings.secret()
-    }
+    },
+    triggers: [triggers.scheduled({ schedule: "0 0 * * *" })]
   }
 })

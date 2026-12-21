@@ -101,7 +101,6 @@ import {
 } from "./actions"
 import { logActionErrorResult, logActionInternalError, logActionSuccessResult } from "./logging"
 import {
-  clearDataBackgroundJob,
   createServer,
   getClientIPAddress,
   getRequestId,
@@ -166,7 +165,6 @@ async function route(shared: SharedServer, request: Request): Promise<Response> 
     url.pathname.endsWith("/") && url.pathname !== "/" ? url.pathname.slice(0, -1) : url.pathname
 
   if (path === `${shared.basePath}/action` && request.method === "POST") {
-    await clearDataBackgroundJob(shared)
     const server = await createServer(shared, request)
     return await actionRoute(server, request, requestId, clientIPAddress)
   }

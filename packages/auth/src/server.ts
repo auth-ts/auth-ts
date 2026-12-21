@@ -52,7 +52,6 @@ export interface SharedServer {
   userSetPasswordRateLimit: RateLimiter
   requestRateLimit: Limit
   rateLimitsInDatabase: boolean
-  clearDataLimit: Limit
 }
 
 export interface Server extends SharedServer {
@@ -146,8 +145,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     userEmailRateLimit: createLimit("userEmailRateLimit", 5, 60 * 1000),
     userSetPasswordRateLimit: createLimit("userSetPasswordRateLimit", 5, 60 * 1000),
     requestRateLimit: new Limit(10_000, 100, 1000),
-    rateLimitsInDatabase: options.rateLimit === "database",
-    clearDataLimit: new Limit(1, 1, 24 * 60 * 60 * 1000)
+    rateLimitsInDatabase: options.rateLimit === "database"
   }
 }
 
@@ -183,10 +181,6 @@ export function getClientIPAddress(shared: SharedServer, request: Request): stri
 }
 
 export async function clearDataBackgroundJob(shared: SharedServer): Promise<void> {
-  if (!shared.clearDataLimit.consume(backgroundJobClearData)) {
-    return
-  }
-
   const runId = generateLongItemId()
 
   try {

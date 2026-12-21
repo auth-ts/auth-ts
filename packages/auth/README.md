@@ -399,6 +399,10 @@ rateLimit: {
 
 The key is the name of the limit and who it is for, such as `userPasswordAuthenticationRateLimit:<user id>`.
 
+## Delete expired data
+
+Call `auth.cleanDatabase()` once a day from your host's scheduler, such as a cron job. It deletes expired sessions and unfinished sign-ups. Expired sessions are refused even if you never run it, but their rows stay in your database.
+
 ## Without Drizzle
 
 `createAuthDatabase` takes three functions that run SQL. This one uses Cloudflare D1:

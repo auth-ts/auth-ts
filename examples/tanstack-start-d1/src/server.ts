@@ -1,4 +1,5 @@
 import handler from "@tanstack/react-start/server-entry"
+import { auth } from "./lib/auth"
 
 declare module "@tanstack/react-start" {
   interface Register {
@@ -19,5 +20,8 @@ export default {
       )
     }
     return response
+  },
+  async scheduled(): Promise<void> {
+    await auth.cleanDatabase()
   }
 }
