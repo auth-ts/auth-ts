@@ -15,8 +15,7 @@ The two username paths above show the possible outcomes. Your app learns which o
 
 ```ts
 // Run in a server loader after the reset request succeeds.
-const { passwordResetSession: session } =
-  await auth.validateRequestPasswordResetToken(request)
+const { passwordResetSession: session } = await auth.validateRequestPasswordResetToken(request)
 
 if (session.identityVerified) {
   return { step: "new-password" }
