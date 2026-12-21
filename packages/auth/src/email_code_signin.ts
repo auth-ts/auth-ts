@@ -134,16 +134,15 @@ export async function validateEmailCodeSigninSessionToken(
   server: Server,
   emailCodeSigninSessionToken: string
 ): Promise<EmailCodeSigninSession> {
-  let parsed
+  let emailCodeSigninSessionId: string
+  let emailCodeSigninSessionSecret: Uint8Array
 
   try {
-    parsed = parseSessionToken(emailCodeSigninSessionToken)
+    ;({ sessionId: emailCodeSigninSessionId, sessionSecret: emailCodeSigninSessionSecret } =
+      parseSessionToken(emailCodeSigninSessionToken))
   } catch {
     throw new InvalidEmailCodeSigninSessionTokenError()
   }
-
-  const { sessionId: emailCodeSigninSessionId, sessionSecret: emailCodeSigninSessionSecret } =
-    parsed
 
   let emailCodeSigninSession: EmailCodeSigninSession
 

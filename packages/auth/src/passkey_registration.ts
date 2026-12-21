@@ -151,18 +151,15 @@ export async function validatePasskeyRegistrationSessionToken(
   server: Server,
   passkeyRegistrationSessionToken: string
 ): Promise<PasskeyRegistrationSession> {
-  let parsed
+  let passkeyRegistrationSessionId: string
+  let passkeyRegistrationSessionSecret: Uint8Array
 
   try {
-    parsed = parseSessionToken(passkeyRegistrationSessionToken)
+    ;({ sessionId: passkeyRegistrationSessionId, sessionSecret: passkeyRegistrationSessionSecret } =
+      parseSessionToken(passkeyRegistrationSessionToken))
   } catch {
     throw new InvalidPasskeyRegistrationSessionTokenError()
   }
-
-  const {
-    sessionId: passkeyRegistrationSessionId,
-    sessionSecret: passkeyRegistrationSessionSecret
-  } = parsed
 
   let passkeyRegistrationSession: PasskeyRegistrationSession
 

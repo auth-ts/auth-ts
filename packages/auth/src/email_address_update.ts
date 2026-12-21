@@ -166,16 +166,15 @@ export async function validateEmailAddressUpdateSessionToken(
   server: Server,
   emailAddressUpdateSessionToken: string
 ): Promise<EmailAddressUpdateSession> {
-  let parsed
+  let emailAddressUpdateSessionId: string
+  let emailAddressUpdateSessionSecret: Uint8Array
 
   try {
-    parsed = parseSessionToken(emailAddressUpdateSessionToken)
+    ;({ sessionId: emailAddressUpdateSessionId, sessionSecret: emailAddressUpdateSessionSecret } =
+      parseSessionToken(emailAddressUpdateSessionToken))
   } catch {
     throw new InvalidEmailAddressUpdateSessionTokenError()
   }
-
-  const { sessionId: emailAddressUpdateSessionId, sessionSecret: emailAddressUpdateSessionSecret } =
-    parsed
 
   let emailAddressUpdateSession: EmailAddressUpdateSession
 

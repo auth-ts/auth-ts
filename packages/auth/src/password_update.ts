@@ -105,15 +105,15 @@ export async function validatePasswordUpdateSessionToken(
   server: Server,
   passwordUpdateSessionToken: string
 ): Promise<PasswordUpdateSession> {
-  let parsed
+  let passwordUpdateSessionId: string
+  let passwordUpdateSessionSecret: Uint8Array
 
   try {
-    parsed = parseSessionToken(passwordUpdateSessionToken)
+    ;({ sessionId: passwordUpdateSessionId, sessionSecret: passwordUpdateSessionSecret } =
+      parseSessionToken(passwordUpdateSessionToken))
   } catch {
     throw new InvalidPasswordUpdateSessionTokenError()
   }
-
-  const { sessionId: passwordUpdateSessionId, sessionSecret: passwordUpdateSessionSecret } = parsed
 
   let passwordUpdateSession: PasswordUpdateSession
 

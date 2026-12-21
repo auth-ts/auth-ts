@@ -145,16 +145,15 @@ export async function validatePasskeyDeletionSessionToken(
   server: Server,
   passkeyDeletionSessionToken: string
 ): Promise<PasskeyDeletionSession> {
-  let parsed
+  let passkeyDeletionSessionId: string
+  let passkeyDeletionSessionSecret: Uint8Array
 
   try {
-    parsed = parseSessionToken(passkeyDeletionSessionToken)
+    ;({ sessionId: passkeyDeletionSessionId, sessionSecret: passkeyDeletionSessionSecret } =
+      parseSessionToken(passkeyDeletionSessionToken))
   } catch {
     throw new InvalidPasskeyDeletionSessionTokenError()
   }
-
-  const { sessionId: passkeyDeletionSessionId, sessionSecret: passkeyDeletionSessionSecret } =
-    parsed
 
   let passkeyDeletionSession: PasskeyDeletionSession
 

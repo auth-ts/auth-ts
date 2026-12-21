@@ -132,15 +132,15 @@ export async function validateSignupSessionToken(
   server: Server,
   signupSessionToken: string
 ): Promise<SignupSession> {
-  let parsed
+  let signupSessionId: string
+  let signupSessionSecret: Uint8Array
 
   try {
-    parsed = parseSessionToken(signupSessionToken)
+    ;({ sessionId: signupSessionId, sessionSecret: signupSessionSecret } =
+      parseSessionToken(signupSessionToken))
   } catch {
     throw new InvalidSignupSessionTokenError()
   }
-
-  const { sessionId: signupSessionId, sessionSecret: signupSessionSecret } = parsed
 
   let signupSession: SignupSession
 

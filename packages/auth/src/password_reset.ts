@@ -152,15 +152,15 @@ export async function validatePasswordResetToken(
   server: Server,
   passwordResetSessionToken: string
 ): Promise<PasswordResetSession> {
-  let parsed
+  let passwordResetSessionId: string
+  let passwordResetSessionSecret: Uint8Array
 
   try {
-    parsed = parseSessionToken(passwordResetSessionToken)
+    ;({ sessionId: passwordResetSessionId, sessionSecret: passwordResetSessionSecret } =
+      parseSessionToken(passwordResetSessionToken))
   } catch {
     throw new InvalidPasswordResetTokenError()
   }
-
-  const { sessionId: passwordResetSessionId, sessionSecret: passwordResetSessionSecret } = parsed
 
   let passwordResetSession: PasswordResetSession
 

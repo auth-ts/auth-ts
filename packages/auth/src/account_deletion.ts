@@ -144,16 +144,15 @@ export async function validateAccountDeletionSessionToken(
   server: Server,
   accountDeletionSessionToken: string
 ): Promise<AccountDeletionSession> {
-  let parsed
+  let accountDeletionSessionId: string
+  let accountDeletionSessionSecret: Uint8Array
 
   try {
-    parsed = parseSessionToken(accountDeletionSessionToken)
+    ;({ sessionId: accountDeletionSessionId, sessionSecret: accountDeletionSessionSecret } =
+      parseSessionToken(accountDeletionSessionToken))
   } catch {
     throw new InvalidAccountDeletionSessionTokenError()
   }
-
-  const { sessionId: accountDeletionSessionId, sessionSecret: accountDeletionSessionSecret } =
-    parsed
 
   let accountDeletionSession: AccountDeletionSession
 

@@ -95,18 +95,17 @@ export async function validateIdentityVerificationSessionToken(
   server: Server,
   identityVerificationSessionToken: string
 ): Promise<IdentityVerificationSession> {
-  let parsed
+  let identityVerificationSessionId: string
+  let identityVerificationSessionSecret: Uint8Array
 
   try {
-    parsed = parseSessionToken(identityVerificationSessionToken)
+    ;({
+      sessionId: identityVerificationSessionId,
+      sessionSecret: identityVerificationSessionSecret
+    } = parseSessionToken(identityVerificationSessionToken))
   } catch {
     throw new InvalidIdentityVerificationSessionTokenError()
   }
-
-  const {
-    sessionId: identityVerificationSessionId,
-    sessionSecret: identityVerificationSessionSecret
-  } = parsed
 
   let identityVerificationSession: IdentityVerificationSession
 
