@@ -23,7 +23,7 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/account", "password_update_session_token")
   }
 
-  if (passwordUpdateSession.userIdentityVerified) {
+  if (passwordUpdateSession.identityVerified) {
     redirectTo("/update-password/set-new-password")
   }
 

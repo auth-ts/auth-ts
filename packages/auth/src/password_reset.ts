@@ -18,7 +18,7 @@ export interface PasswordResetSession {
   secretHash: Uint8Array
   emailCodeHash: Uint8Array
   emailCodeSalt: Uint8Array
-  userIdentityVerified: boolean
+  identityVerified: boolean
   createdAt: Date
 }
 
@@ -89,7 +89,7 @@ RETURNING user_id`,
     secretHash,
     emailCodeHash,
     emailCodeSalt,
-    userIdentityVerified: false,
+    identityVerified: false,
     createdAt: now
   }
 
@@ -101,7 +101,7 @@ export async function getPasswordReset(
   passwordResetSessionId: string
 ): Promise<PasswordResetSession> {
   const row = await server.database.queryOne(
-    "SELECT user_id, secret_hash, email_code_hash, email_code_salt, user_identity_verified, created_at FROM password_reset_session WHERE id = ?",
+    "SELECT user_id, secret_hash, email_code_hash, email_code_salt, identity_verified, created_at FROM password_reset_session WHERE id = ?",
     [passwordResetSessionId]
   )
 
@@ -115,7 +115,7 @@ export async function getPasswordReset(
     secretHash: row.bytes(1),
     emailCodeHash: row.bytes(2),
     emailCodeSalt: row.bytes(3),
-    userIdentityVerified: Boolean(row.number(4)),
+    identityVerified: Boolean(row.number(4)),
     createdAt: fromUnixSeconds(row.number(5))
   }
 
@@ -203,7 +203,7 @@ export async function setPasswordResetSessionAsUserIdentityVerified(
   passwordResetSessionId: string
 ): Promise<void> {
   await server.database.execute(
-    "UPDATE password_reset_session SET user_identity_verified = 1 WHERE id = ? AND user_identity_verified = 0",
+    "UPDATE password_reset_session SET identity_verified = 1 WHERE id = ? AND identity_verified = 0",
     [passwordResetSessionId]
   )
 }
@@ -230,7 +230,7 @@ export async function completePasswordReset(
         statement: `UPDATE user SET password_hash = ?, password_salt = ? FROM password_reset_session
 WHERE user.id = password_reset_session.user_id
 AND password_reset_session.id = ?
-AND password_reset_session.user_identity_verified = 1
+AND password_reset_session.identity_verified = 1
 RETURNING user.id`,
         params: [newUserPasswordHash, newUserPasswordSalt, passwordResetSessionId]
       },
@@ -238,7 +238,7 @@ RETURNING user.id`,
         statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, expires_at)
 SELECT ?, user_id, ?, ?, ? FROM password_reset_session
 WHERE id = ?
-AND user_identity_verified = 1`,
+AND identity_verified = 1`,
         params: [
           authSessionId,
           authSessionSecretHash,
@@ -248,7 +248,7 @@ AND user_identity_verified = 1`,
         ]
       },
       {
-        statement: "DELETE FROM password_reset_session WHERE id = ? AND user_identity_verified = 1",
+        statement: "DELETE FROM password_reset_session WHERE id = ? AND identity_verified = 1",
         params: [passwordResetSessionId]
       }
     ])

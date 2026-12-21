@@ -123,7 +123,7 @@ const tables: Table[] = [
       { name: "created_at", type: "TIME", notNull: true }
     ],
     indexes: [
-      { name: "identity_verification_session_auth_session_id", column: "auth_session_id" },
+      { name: "identity_verification_session_auth_session_id_index", column: "auth_session_id" },
       {
         name: "identity_verification_session_verifying_action_id_index",
         column: "verifying_action_id"
@@ -193,7 +193,7 @@ const tables: Table[] = [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
       { name: "secret_hash", type: "BLOB", notNull: true },
-      { name: "user_identity_verified", type: "INTEGER", notNull: true, default: 0 },
+      { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
       { name: "created_at", type: "TIME", notNull: true }
     ],
     indexes: [{ name: "password_update_session_auth_session_id_index", column: "auth_session_id" }]
@@ -207,7 +207,7 @@ const tables: Table[] = [
       { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "email_code_hash", type: "BLOB", notNull: true },
       { name: "email_code_salt", type: "BLOB", notNull: true },
-      { name: "user_identity_verified", type: "INTEGER", notNull: true, default: 0 },
+      { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
       { name: "created_at", type: "TIME", notNull: true }
     ],
     indexes: [{ name: "password_reset_session_user_id_index", column: "user_id" }]

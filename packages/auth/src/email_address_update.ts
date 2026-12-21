@@ -321,7 +321,7 @@ WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = (${complet
       ...(server.authMethods.password
         ? [
             {
-              statement: `DELETE FROM password_reset_session WHERE user_id = (${completableEmailAddressUpdateSessionUserIdQuery}) AND user_identity_verified = 0`,
+              statement: `DELETE FROM password_reset_session WHERE user_id = (${completableEmailAddressUpdateSessionUserIdQuery}) AND identity_verified = 0`,
               params: [emailAddressUpdateSessionId]
             }
           ]

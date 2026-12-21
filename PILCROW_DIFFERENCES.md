@@ -86,6 +86,7 @@ The book doesn't give a number of days for sessions. 7 is our choice.
 - **Deleting an account also deletes its sessions, passkeys and codes directly.** His apps turn on foreign keys for each connection and rely on those. Your database might not have them on.
 - **You create the tables.** `npx @auth-ts/auth generate` writes them for the methods you use. His apps create them on startup, and delete everything when the tables change.
 - **Table and column names are his.** `plural` and `camelCase` change them.
+- **`identity_verified` is the name everywhere.** His basic app calls it `user_identity_verified` and his passwordless app `identity_verified`. We also added the missing `_index` to `identity_verification_session_auth_session_id`.
 
 These are in our tables but not in his:
 

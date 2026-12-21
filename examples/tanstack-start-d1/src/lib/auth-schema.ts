@@ -94,7 +94,7 @@ export const identityVerificationSessions = sqliteTable(
     createdAt: integer("createdAt").notNull()
   },
   (table) => [
-    index("identityVerificationSessionsAuthSessionId").on(table.authSessionId),
+    index("identityVerificationSessionsAuthSessionIdIndex").on(table.authSessionId),
     index("identityVerificationSessionsVerifyingActionIdIndex").on(table.verifyingActionId)
   ]
 )
@@ -171,7 +171,7 @@ export const passwordUpdateSessions = sqliteTable(
       .notNull()
       .references(() => authSessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
-    userIdentityVerified: integer("userIdentityVerified").notNull().default(0),
+    identityVerified: integer("identityVerified").notNull().default(0),
     createdAt: integer("createdAt").notNull()
   },
   (table) => [index("passwordUpdateSessionsAuthSessionIdIndex").on(table.authSessionId)]
@@ -187,7 +187,7 @@ export const passwordResetSessions = sqliteTable(
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     emailCodeHash: blob("emailCodeHash", { mode: "buffer" }).notNull(),
     emailCodeSalt: blob("emailCodeSalt", { mode: "buffer" }).notNull(),
-    userIdentityVerified: integer("userIdentityVerified").notNull().default(0),
+    identityVerified: integer("identityVerified").notNull().default(0),
     createdAt: integer("createdAt").notNull()
   },
   (table) => [index("passwordResetSessionsUserIdIndex").on(table.userId)]

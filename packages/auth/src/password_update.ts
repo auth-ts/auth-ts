@@ -14,7 +14,7 @@ export interface PasswordUpdateSession {
   id: string
   authSessionId: string
   secretHash: Uint8Array
-  userIdentityVerified: boolean
+  identityVerified: boolean
   createdAt: Date
 }
 
@@ -42,7 +42,7 @@ export async function createPasswordUpdateSession(
     id,
     authSessionId,
     secretHash,
-    userIdentityVerified: false,
+    identityVerified: false,
     createdAt: now
   }
 
@@ -72,7 +72,7 @@ export async function getPasswordUpdateSession(
   passwordUpdateSessionId: string
 ): Promise<PasswordUpdateSession> {
   const row = await server.database.queryOne(
-    "SELECT auth_session_id, secret_hash, user_identity_verified, created_at FROM password_update_session WHERE id = ?",
+    "SELECT auth_session_id, secret_hash, identity_verified, created_at FROM password_update_session WHERE id = ?",
     [passwordUpdateSessionId]
   )
 
@@ -84,7 +84,7 @@ export async function getPasswordUpdateSession(
     id: passwordUpdateSessionId,
     authSessionId: row.string(0),
     secretHash: row.bytes(1),
-    userIdentityVerified: Boolean(row.number(2)),
+    identityVerified: Boolean(row.number(2)),
     createdAt: fromUnixSeconds(row.number(3))
   }
 
@@ -160,7 +160,7 @@ export async function setPasswordUpdateSessionAsUserIdentityVerified(
   passwordUpdateSessionId: string
 ): Promise<void> {
   await server.database.execute(
-    "UPDATE password_update_session SET user_identity_verified = 1 WHERE id = ? AND user_identity_verified = 0",
+    "UPDATE password_update_session SET identity_verified = 1 WHERE id = ? AND identity_verified = 0",
     [passwordUpdateSessionId]
   )
 }
@@ -183,13 +183,12 @@ FROM auth_session
 JOIN password_update_session ON password_update_session.auth_session_id = auth_session.id
 WHERE user.id = auth_session.user_id
 AND password_update_session.id = ?
-AND password_update_session.user_identity_verified = 1
+AND password_update_session.identity_verified = 1
 RETURNING user.id`,
         params: [newUserPasswordHash, newUserPasswordSalt, passwordUpdateSessionId]
       },
       {
-        statement:
-          "DELETE FROM password_update_session WHERE id = ? AND user_identity_verified = 1",
+        statement: "DELETE FROM password_update_session WHERE id = ? AND identity_verified = 1",
         params: [passwordUpdateSessionId]
       }
     ])

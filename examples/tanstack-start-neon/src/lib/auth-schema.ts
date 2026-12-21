@@ -96,7 +96,7 @@ export const identityVerificationSession = pgTable(
     createdAt: bigint("created_at", { mode: "number" }).notNull()
   },
   (table) => [
-    index("identity_verification_session_auth_session_id").on(table.authSessionId),
+    index("identity_verification_session_auth_session_id_index").on(table.authSessionId),
     index("identity_verification_session_verifying_action_id_index").on(table.verifyingActionId)
   ]
 )
@@ -173,7 +173,7 @@ export const passwordUpdateSession = pgTable(
       .notNull()
       .references(() => authSession.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
-    userIdentityVerified: integer("user_identity_verified").notNull().default(0),
+    identityVerified: integer("identity_verified").notNull().default(0),
     createdAt: bigint("created_at", { mode: "number" }).notNull()
   },
   (table) => [index("password_update_session_auth_session_id_index").on(table.authSessionId)]
@@ -189,7 +189,7 @@ export const passwordResetSession = pgTable(
     secretHash: bytea("secret_hash").notNull(),
     emailCodeHash: bytea("email_code_hash").notNull(),
     emailCodeSalt: bytea("email_code_salt").notNull(),
-    userIdentityVerified: integer("user_identity_verified").notNull().default(0),
+    identityVerified: integer("identity_verified").notNull().default(0),
     createdAt: bigint("created_at", { mode: "number" }).notNull()
   },
   (table) => [index("password_reset_session_user_id_index").on(table.userId)]

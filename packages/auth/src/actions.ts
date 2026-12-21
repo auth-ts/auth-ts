@@ -4663,7 +4663,7 @@ export async function verifyPasswordUpdateSessionUserPasswordAction(
     return { errorCode: "session_mismatch" }
   }
 
-  if (passwordUpdateSession.userIdentityVerified) {
+  if (passwordUpdateSession.identityVerified) {
     return { errorCode: "user_identity_already_verified" }
   }
 
@@ -4792,7 +4792,7 @@ export async function setPasswordUpdateSessionNewPasswordAction(
     return { errorCode: "session_mismatch" }
   }
 
-  if (!passwordUpdateSession.userIdentityVerified) {
+  if (!passwordUpdateSession.identityVerified) {
     return { errorCode: "user_identity_not_verified" }
   }
 
@@ -5056,7 +5056,7 @@ export async function verifyPasswordResetEmailCodeAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (passwordResetSession.userIdentityVerified) {
+  if (passwordResetSession.identityVerified) {
     return { errorCode: "user_identity_already_verified" }
   }
 
@@ -5158,7 +5158,7 @@ export async function setPasswordResetNewPasswordAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (!passwordResetSession.userIdentityVerified) {
+  if (!passwordResetSession.identityVerified) {
     return { errorCode: "verification_code_not_verified" }
   }
 
