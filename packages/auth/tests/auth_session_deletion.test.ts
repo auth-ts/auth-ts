@@ -4,9 +4,11 @@ import {
   allMethodsWithOAuth,
   type Browser,
   createTestApp,
+  day,
   expectOk,
   getAuthSessionDeletionValues,
   hour,
+  minute,
   password,
   signIdentityVerification,
   signInWithOAuth,
@@ -174,6 +176,36 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       await app.database.close()
     }
   )
+
+  test("nothing is left of a request when the device's session expires", async () => {
+    const { app, laptop, phone, tablet } = await setup({ createDatabase })
+    const authSessionId = await getId(app, phone)
+    advanceTime(7 * day - 5 * minute)
+    // Being used extends these two.
+    await expectOk(tablet.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectOk(laptop.run("start_account_deletion"))
+    const accountDeletionIdentityToken = laptop.cookies.get(identityCookie)!
+    await expectOk(laptop.run("start_auth_session_deletion", { authSessionId }))
+
+    await app.auth.cleanDatabase()
+    expect(await app.database.count("auth_session_deletion_session")).toBe(2)
+    expect(await app.database.count("identity_verification_session")).toBe(3)
+
+    advanceTime(6 * minute)
+    await app.auth.cleanDatabase()
+    expect(await app.database.count("auth_session")).toBe(2)
+    expect(await app.database.count("auth_session_deletion_session")).toBe(1)
+    expect(await app.database.count("identity_verification_session")).toBe(2)
+
+    expect(await laptop.run("issue_identity_verification_email_code")).toBe(
+      "invalid_identity_verification_session_token"
+    )
+
+    laptop.cookies.set(identityCookie, accountDeletionIdentityToken)
+    await expectOk(laptop.run("cancel_identity_verification"))
+    await expectOk(tablet.run("cancel_identity_verification"))
+    await app.database.close()
+  })
 
   test("two devices can sign each other out at once", async () => {
     const { app, laptop, phone } = await setup({ createDatabase })
