@@ -1,1 +1,0 @@
-ALTER TABLE "oauth_account" ADD COLUMN "refresh_lock_expires_at" bigint;

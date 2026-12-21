@@ -1,1 +1,0 @@
-ALTER TABLE `oauthAccounts` ADD `refreshLockExpiresAt` integer;

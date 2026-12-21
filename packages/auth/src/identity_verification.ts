@@ -286,11 +286,15 @@ export async function completeIdentityVerification(
     return
   }
 
-  if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
+  if (
+    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection ||
+    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection
+  ) {
     try {
-      await completeIdentityVerificationForOAuthAccountConnection(
+      await completeIdentityVerificationForOAuthAccount(
         server,
-        identityVerificationSessionId
+        identityVerificationSessionId,
+        verifyingAction
       )
     } catch (error) {
       if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
@@ -298,26 +302,7 @@ export async function completeIdentityVerification(
       }
 
       throw new Error(
-        `failed to complete identity verification for oauth account connection: ${String(error)}`
-      )
-    }
-
-    return
-  }
-
-  if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection) {
-    try {
-      await completeIdentityVerificationForOAuthAccountDisconnection(
-        server,
-        identityVerificationSessionId
-      )
-    } catch (error) {
-      if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
-        throw error
-      }
-
-      throw new Error(
-        `failed to complete identity verification for oauth account disconnection: ${String(error)}`
+        `failed to complete identity verification for '${verifyingAction}': ${String(error)}`
       )
     }
 
@@ -477,27 +462,29 @@ AND EXISTS (SELECT 1 FROM account_deletion_session WHERE account_deletion_sessio
   }
 }
 
-async function completeIdentityVerificationForOAuthAccountConnection(
+async function completeIdentityVerificationForOAuthAccount(
   server: Server,
-  identityVerificationSessionId: string
+  identityVerificationSessionId: string,
+  verifyingAction: "oauth_account_connection" | "oauth_account_disconnection"
 ): Promise<void> {
+  const table = `${verifyingAction}_session`
   let results: Rows[]
 
   try {
     results = await server.database.transaction([
       {
-        statement: `UPDATE oauth_account_connection_session SET identity_verified = 1 FROM identity_verification_session
-WHERE oauth_account_connection_session.id = identity_verification_session.verifying_action_id
+        statement: `UPDATE ${table} SET identity_verified = 1 FROM identity_verification_session
+WHERE ${table}.id = identity_verification_session.verifying_action_id
 AND identity_verification_session.id = ?
-AND identity_verification_session.verifying_action = 'oauth_account_connection'
-RETURNING oauth_account_connection_session.id`,
+AND identity_verification_session.verifying_action = '${verifyingAction}'
+RETURNING ${table}.id`,
         params: [identityVerificationSessionId]
       },
       {
         statement: `DELETE FROM identity_verification_session
 WHERE id = ?
-AND verifying_action = 'oauth_account_connection'
-AND EXISTS (SELECT 1 FROM oauth_account_connection_session WHERE oauth_account_connection_session.id = identity_verification_session.verifying_action_id)`,
+AND verifying_action = '${verifyingAction}'
+AND EXISTS (SELECT 1 FROM ${table} WHERE ${table}.id = identity_verification_session.verifying_action_id)`,
         params: [identityVerificationSessionId]
       }
     ])
@@ -506,44 +493,7 @@ AND EXISTS (SELECT 1 FROM oauth_account_connection_session WHERE oauth_account_c
       throw new ItemConflictError()
     }
 
-    throw new Error(`failed to update oauth_account_connection_session table: ${String(error)}`)
-  }
-
-  if (results[0] === undefined || results[0].count() < 1) {
-    throw new ItemNotFoundError()
-  }
-}
-
-async function completeIdentityVerificationForOAuthAccountDisconnection(
-  server: Server,
-  identityVerificationSessionId: string
-): Promise<void> {
-  let results: Rows[]
-
-  try {
-    results = await server.database.transaction([
-      {
-        statement: `UPDATE oauth_account_disconnection_session SET identity_verified = 1 FROM identity_verification_session
-WHERE oauth_account_disconnection_session.id = identity_verification_session.verifying_action_id
-AND identity_verification_session.id = ?
-AND identity_verification_session.verifying_action = 'oauth_account_disconnection'
-RETURNING oauth_account_disconnection_session.id`,
-        params: [identityVerificationSessionId]
-      },
-      {
-        statement: `DELETE FROM identity_verification_session
-WHERE id = ?
-AND verifying_action = 'oauth_account_disconnection'
-AND EXISTS (SELECT 1 FROM oauth_account_disconnection_session WHERE oauth_account_disconnection_session.id = identity_verification_session.verifying_action_id)`,
-        params: [identityVerificationSessionId]
-      }
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemConflictError()
-    }
-
-    throw new Error(`failed to update oauth_account_disconnection_session table: ${String(error)}`)
+    throw new Error(`failed to update ${table} table: ${String(error)}`)
   }
 
   if (results[0] === undefined || results[0].count() < 1) {

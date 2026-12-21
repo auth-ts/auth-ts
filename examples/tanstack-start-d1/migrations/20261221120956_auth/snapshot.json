@@ -1,8 +1,8 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "44fa9fab-926c-4575-884a-e7f13738e2a7",
-  "prevIds": ["6df8ff14-912e-46c1-ae92-d2e951db7840"],
+  "id": "6b0ddefe-6226-4f04-89ef-4792271c386c",
+  "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
       "name": "accountDeletionSessions",
@@ -629,6 +629,16 @@
     {
       "table": "oauthAccounts",
       "name": "accessTokenExpiresAt",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccounts",
+      "name": "refreshLockExpiresAt",
       "type": "integer",
       "notNull": false,
       "autoincrement": false,

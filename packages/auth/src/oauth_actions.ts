@@ -1,14 +1,13 @@
-import type { ActionResult } from "./actions"
-import { InvalidAuthSessionTokenError, validateAuthSessionToken } from "./auth_session"
-import { verifyAccountIdentifierEmailAddressPattern } from "./email_address"
+import { type ActionResult, startSignupAction } from "./actions"
 import {
-  sendOAuthAccountDisconnectedNotificationEmail,
-  sendSignupEmailAddressVerificationCodeEmail
-} from "./emails"
+  type AuthSession,
+  InvalidAuthSessionTokenError,
+  validateAuthSessionToken
+} from "./auth_session"
+import { sendOAuthAccountDisconnectedNotificationEmail } from "./emails"
 import { ItemNotFoundError } from "./errors"
 import {
   emailTypeOAuthAccountDisconnectedNotification,
-  emailTypeSignupEmailAddressVerificationCode,
   logActionInternalError,
   logRequestEmail
 } from "./logging"
@@ -19,6 +18,7 @@ import {
   deleteOAuthAccountConnectionSession,
   InvalidOAuthAccountConnectionSessionTokenError,
   issueOAuthAccountConnectionSessionState,
+  type OAuthAccountConnectionSession,
   validateOAuthAccountConnectionSessionToken
 } from "./oauth_account_connection"
 import {
@@ -26,6 +26,7 @@ import {
   createOAuthAccountDisconnectionSession,
   deleteOAuthAccountDisconnectionSession,
   InvalidOAuthAccountDisconnectionSessionTokenError,
+  type OAuthAccountDisconnectionSession,
   validateOAuthAccountDisconnectionSessionToken
 } from "./oauth_account_disconnection"
 import {
@@ -38,13 +39,11 @@ import {
   logOAuthAccountConnectionStartedRequestEvent,
   logOAuthAccountDisconnectionCompletedRequestEvent,
   logOAuthAccountDisconnectionStartedRequestEvent,
-  logOAuthSigninStartedRequestEvent,
-  logSignupStartedRequestEvent
+  logOAuthSigninStartedRequestEvent
 } from "./request_events"
 import type { Server } from "./server"
 import { createSessionToken } from "./session"
-import { createSignupSession } from "./signup"
-import { checkUserEmailAddressAvailability, getUser } from "./user"
+import { getUser } from "./user"
 
 export const actionStartOAuthSignin = "start_oauth_signin"
 export const actionCancelOAuthSignin = "cancel_oauth_signin"
@@ -58,6 +57,170 @@ export const actionIssueOAuthAccountConnectionAuthorizationURL =
 export const actionStartOAuthAccountDisconnection = "start_oauth_account_disconnection"
 export const actionCancelOAuthAccountDisconnection = "cancel_oauth_account_disconnection"
 export const actionConfirmOAuthAccountDisconnection = "confirm_oauth_account_disconnection"
+
+async function validateActionAuthSession(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  authSessionToken: string
+): Promise<
+  { authSession: AuthSession } | { errorCode: "invalid_auth_session_token" | "unexpected_error" }
+> {
+  let authSession
+
+  try {
+    authSession = await validateAuthSessionToken(server, authSessionToken)
+  } catch (error) {
+    if (error instanceof InvalidAuthSessionTokenError) {
+      return { errorCode: "invalid_auth_session_token" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to validate auth session token: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  return { authSession }
+}
+
+async function validateActionOAuthAccountConnectionSession(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  authSessionToken: string,
+  oauthAccountConnectionSessionToken: string
+): Promise<
+  | { oauthAccountConnectionSession: OAuthAccountConnectionSession }
+  | {
+      errorCode:
+        | "invalid_auth_session_token"
+        | "invalid_oauth_account_connection_session_token"
+        | "unexpected_error"
+        | "session_mismatch"
+        | "identity_not_verified"
+    }
+> {
+  const validated = await validateActionAuthSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionName,
+    authSessionToken
+  )
+
+  if ("errorCode" in validated) {
+    return validated
+  }
+
+  const { authSession } = validated
+
+  let oauthAccountConnectionSession
+
+  try {
+    oauthAccountConnectionSession = await validateOAuthAccountConnectionSessionToken(
+      server,
+      oauthAccountConnectionSessionToken
+    )
+  } catch (error) {
+    if (error instanceof InvalidOAuthAccountConnectionSessionTokenError) {
+      return { errorCode: "invalid_oauth_account_connection_session_token" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to validate oauth account connection session: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (oauthAccountConnectionSession.authSessionId !== authSession.id) {
+    return { errorCode: "session_mismatch" }
+  }
+
+  if (!oauthAccountConnectionSession.identityVerified) {
+    return { errorCode: "identity_not_verified" }
+  }
+
+  return { oauthAccountConnectionSession }
+}
+
+async function validateActionOAuthAccountDisconnectionSession(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  authSessionToken: string,
+  oauthAccountDisconnectionSessionToken: string
+): Promise<
+  | { authSession: AuthSession; oauthAccountDisconnectionSession: OAuthAccountDisconnectionSession }
+  | {
+      errorCode:
+        | "invalid_auth_session_token"
+        | "invalid_oauth_account_disconnection_session_token"
+        | "unexpected_error"
+        | "session_mismatch"
+        | "identity_not_verified"
+    }
+> {
+  const validated = await validateActionAuthSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionName,
+    authSessionToken
+  )
+
+  if ("errorCode" in validated) {
+    return validated
+  }
+
+  const { authSession } = validated
+
+  let oauthAccountDisconnectionSession
+
+  try {
+    oauthAccountDisconnectionSession = await validateOAuthAccountDisconnectionSessionToken(
+      server,
+      oauthAccountDisconnectionSessionToken
+    )
+  } catch (error) {
+    if (error instanceof InvalidOAuthAccountDisconnectionSessionTokenError) {
+      return { errorCode: "invalid_oauth_account_disconnection_session_token" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to validate oauth account disconnection session: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (oauthAccountDisconnectionSession.authSessionId !== authSession.id) {
+    return { errorCode: "session_mismatch" }
+  }
+
+  if (!oauthAccountDisconnectionSession.identityVerified) {
+    return { errorCode: "identity_not_verified" }
+  }
+
+  return { authSession, oauthAccountDisconnectionSession }
+}
 
 export async function startOAuthSigninAction(
   server: Server,
@@ -201,114 +364,14 @@ export async function setOAuthSigninEmailAddressAction(
     return { errorCode: "oauth_account_not_set" }
   }
 
-  if (!verifyAccountIdentifierEmailAddressPattern(emailAddress)) {
-    return { errorCode: "invalid_email_address" }
-  }
-
-  return await startOAuthSignupAction(
+  return await startSignupAction(
     server,
     requestId,
     clientIPAddress,
+    emailAddress,
     actionSetOAuthSigninEmailAddress,
-    oauthSigninSession.id,
-    emailAddress
+    oauthSigninSession.id
   )
-}
-
-// Continues as a normal sign-up, which connects the account once the email address is verified.
-export async function startOAuthSignupAction(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
-  oauthSigninSessionId: string,
-  emailAddress: string
-): Promise<
-  | { values: { signupSessionToken: string } }
-  | { errorCode: "unexpected_error" | "email_address_already_used" | "rate_limited" }
-> {
-  let emailAddressAvailable: boolean
-
-  try {
-    emailAddressAvailable = await checkUserEmailAddressAvailability(server, emailAddress)
-  } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to check user email address availability: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (!emailAddressAvailable) {
-    return { errorCode: "email_address_already_used" }
-  }
-
-  if (!(await server.unverifiedEmailAddressEmailRateLimit.consume(emailAddress))) {
-    return { errorCode: "rate_limited" }
-  }
-
-  let signupSession
-  let signupSessionSecret: Uint8Array
-
-  try {
-    ;({ signupSession, signupSessionSecret } = await createSignupSession(
-      server,
-      emailAddress,
-      oauthSigninSessionId
-    ))
-  } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to create signup session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  logSignupStartedRequestEvent(
-    server,
-    requestId,
-    clientIPAddress,
-    signupSession.id,
-    signupSession.emailAddress
-  )
-
-  try {
-    await sendSignupEmailAddressVerificationCodeEmail(
-      server,
-      signupSession.emailAddress,
-      signupSession.emailAddressVerificationCode
-    )
-  } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to send signup email address verification code email: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  logRequestEmail(
-    server,
-    requestId,
-    clientIPAddress,
-    signupSession.emailAddress,
-    emailTypeSignupEmailAddressVerificationCode
-  )
-
-  return {
-    values: { signupSessionToken: createSessionToken(signupSession.id, signupSessionSecret) }
-  }
 }
 
 export async function startOAuthAccountConnectionAction(
@@ -320,25 +383,19 @@ export async function startOAuthAccountConnectionAction(
   redirectURL: string,
   errorURL: string
 ): Promise<ActionResult<"start_oauth_account_connection">> {
-  let authSession
+  const validated = await validateActionAuthSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionStartOAuthAccountConnection,
+    authSessionToken
+  )
 
-  try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
-  } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartOAuthAccountConnection,
-      `failed to validate auth session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
+
+  const { authSession } = validated
 
   if (getOAuthProvider(server, providerName) === null) {
     return { errorCode: "oauth_provider_not_found" }
@@ -420,56 +477,20 @@ export async function cancelOAuthAccountConnectionAction(
   authSessionToken: string,
   oauthAccountConnectionSessionToken: string
 ): Promise<ActionResult<"cancel_oauth_account_connection">> {
-  let authSession
+  const validated = await validateActionOAuthAccountConnectionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionCancelOAuthAccountConnection,
+    authSessionToken,
+    oauthAccountConnectionSessionToken
+  )
 
-  try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
-  } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelOAuthAccountConnection,
-      `failed to validate auth session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
 
-  let oauthAccountConnectionSession
-
-  try {
-    oauthAccountConnectionSession = await validateOAuthAccountConnectionSessionToken(
-      server,
-      oauthAccountConnectionSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidOAuthAccountConnectionSessionTokenError) {
-      return { errorCode: "invalid_oauth_account_connection_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelOAuthAccountConnection,
-      `failed to validate oauth account connection session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (oauthAccountConnectionSession.authSessionId !== authSession.id) {
-    return { errorCode: "session_mismatch" }
-  }
-
-  if (!oauthAccountConnectionSession.identityVerified) {
-    return { errorCode: "identity_not_verified" }
-  }
+  const { oauthAccountConnectionSession } = validated
 
   try {
     await deleteOAuthAccountConnectionSession(server, oauthAccountConnectionSession.id)
@@ -499,56 +520,20 @@ export async function issueOAuthAccountConnectionAuthorizationURLAction(
   authSessionToken: string,
   oauthAccountConnectionSessionToken: string
 ): Promise<ActionResult<"issue_oauth_account_connection_authorization_url">> {
-  let authSession
+  const validated = await validateActionOAuthAccountConnectionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionIssueOAuthAccountConnectionAuthorizationURL,
+    authSessionToken,
+    oauthAccountConnectionSessionToken
+  )
 
-  try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
-  } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionIssueOAuthAccountConnectionAuthorizationURL,
-      `failed to validate auth session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
 
-  let oauthAccountConnectionSession
-
-  try {
-    oauthAccountConnectionSession = await validateOAuthAccountConnectionSessionToken(
-      server,
-      oauthAccountConnectionSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidOAuthAccountConnectionSessionTokenError) {
-      return { errorCode: "invalid_oauth_account_connection_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionIssueOAuthAccountConnectionAuthorizationURL,
-      `failed to validate oauth account connection session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (oauthAccountConnectionSession.authSessionId !== authSession.id) {
-    return { errorCode: "session_mismatch" }
-  }
-
-  if (!oauthAccountConnectionSession.identityVerified) {
-    return { errorCode: "identity_not_verified" }
-  }
+  const { oauthAccountConnectionSession } = validated
 
   const provider = getOAuthProvider(server, oauthAccountConnectionSession.provider)
 
@@ -598,25 +583,19 @@ export async function startOAuthAccountDisconnectionAction(
   authSessionToken: string,
   oauthAccountId: string
 ): Promise<ActionResult<"start_oauth_account_disconnection">> {
-  let authSession
+  const validated = await validateActionAuthSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionStartOAuthAccountDisconnection,
+    authSessionToken
+  )
 
-  try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
-  } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartOAuthAccountDisconnection,
-      `failed to validate auth session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
+
+  const { authSession } = validated
 
   let oauthAccount
 
@@ -701,56 +680,20 @@ export async function cancelOAuthAccountDisconnectionAction(
   authSessionToken: string,
   oauthAccountDisconnectionSessionToken: string
 ): Promise<ActionResult<"cancel_oauth_account_disconnection">> {
-  let authSession
+  const validated = await validateActionOAuthAccountDisconnectionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionCancelOAuthAccountDisconnection,
+    authSessionToken,
+    oauthAccountDisconnectionSessionToken
+  )
 
-  try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
-  } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelOAuthAccountDisconnection,
-      `failed to validate auth session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
 
-  let oauthAccountDisconnectionSession
-
-  try {
-    oauthAccountDisconnectionSession = await validateOAuthAccountDisconnectionSessionToken(
-      server,
-      oauthAccountDisconnectionSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidOAuthAccountDisconnectionSessionTokenError) {
-      return { errorCode: "invalid_oauth_account_disconnection_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelOAuthAccountDisconnection,
-      `failed to validate oauth account disconnection session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (oauthAccountDisconnectionSession.authSessionId !== authSession.id) {
-    return { errorCode: "session_mismatch" }
-  }
-
-  if (!oauthAccountDisconnectionSession.identityVerified) {
-    return { errorCode: "identity_not_verified" }
-  }
+  const { oauthAccountDisconnectionSession } = validated
 
   try {
     await deleteOAuthAccountDisconnectionSession(server, oauthAccountDisconnectionSession.id)
@@ -780,56 +723,20 @@ export async function confirmOAuthAccountDisconnectionAction(
   authSessionToken: string,
   oauthAccountDisconnectionSessionToken: string
 ): Promise<ActionResult<"confirm_oauth_account_disconnection">> {
-  let authSession
+  const validated = await validateActionOAuthAccountDisconnectionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionConfirmOAuthAccountDisconnection,
+    authSessionToken,
+    oauthAccountDisconnectionSessionToken
+  )
 
-  try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
-  } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionConfirmOAuthAccountDisconnection,
-      `failed to validate auth session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
 
-  let oauthAccountDisconnectionSession
-
-  try {
-    oauthAccountDisconnectionSession = await validateOAuthAccountDisconnectionSessionToken(
-      server,
-      oauthAccountDisconnectionSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidOAuthAccountDisconnectionSessionTokenError) {
-      return { errorCode: "invalid_oauth_account_disconnection_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionConfirmOAuthAccountDisconnection,
-      `failed to validate oauth account disconnection session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (oauthAccountDisconnectionSession.authSessionId !== authSession.id) {
-    return { errorCode: "session_mismatch" }
-  }
-
-  if (!oauthAccountDisconnectionSession.identityVerified) {
-    return { errorCode: "identity_not_verified" }
-  }
+  const { authSession, oauthAccountDisconnectionSession } = validated
 
   let user
 

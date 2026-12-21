@@ -219,19 +219,19 @@ export async function setSignupSessionPasskeyWebauthnCredential(
 }
 
 // The name and image from the provider, for a sign-up that started with one.
-function getUserNameAndImageValues(server: Server): string {
-  return server.authMethods.oauth
+function getUserNameAndImageValues(oauthSigninSessionId: string | null): string {
+  return oauthSigninSessionId !== null
     ? `(SELECT oauth_signin_session.name FROM oauth_signin_session WHERE oauth_signin_session.id = signup_session.oauth_signin_session_id),
 (SELECT oauth_signin_session.image FROM oauth_signin_session WHERE oauth_signin_session.id = signup_session.oauth_signin_session_id)`
     : "NULL, NULL"
 }
 
 function getOAuthAccountStatements(
-  server: Server,
   signupSessionId: string,
+  oauthSigninSessionId: string | null,
   now: Date
 ): DatabaseStatement[] {
-  if (!server.authMethods.oauth) {
+  if (oauthSigninSessionId === null) {
     return []
   }
 
@@ -258,7 +258,8 @@ WHERE signup_session.id = ?
 export async function completeSignupWithoutPasskeyRegistration(
   server: Server,
   signupSessionId: string,
-  userPassword: string | null
+  userPassword: string | null,
+  oauthSigninSessionId: string | null
 ): Promise<{ user: User; authSession: AuthSession; authSessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
@@ -280,7 +281,7 @@ export async function completeSignupWithoutPasskeyRegistration(
     results = await server.database.transaction([
       {
         statement: `INSERT INTO user (id, email_address, name, image, created_at${server.authMethods.password ? ", password_hash, password_salt" : ""})
-SELECT target_user_id, email_address, ${getUserNameAndImageValues(server)}, ?${server.authMethods.password ? ", ?, ?" : ""} FROM signup_session
+SELECT target_user_id, email_address, ${getUserNameAndImageValues(oauthSigninSessionId)}, ?${server.authMethods.password ? ", ?, ?" : ""} FROM signup_session
 WHERE id = ?
 AND email_address_verified = 1
 ${server.authMethods.passkey ? "AND passkey_webauthn_credential_id IS NULL" : ""}
@@ -304,7 +305,7 @@ WHERE signup_session.id = ?`,
           signupSessionId
         ]
       },
-      ...getOAuthAccountStatements(server, signupSessionId, now),
+      ...getOAuthAccountStatements(signupSessionId, oauthSigninSessionId, now),
       {
         statement:
           "DELETE FROM signup_session WHERE id = ? AND EXISTS (SELECT 1 FROM user WHERE user.id = signup_session.target_user_id)",
@@ -353,7 +354,8 @@ WHERE signup_session.id = ?`,
 export async function completeSignupWithPasskeyRegistration(
   server: Server,
   signupSessionId: string,
-  passkeyName: string
+  passkeyName: string,
+  oauthSigninSessionId: string | null
 ): Promise<{
   user: User
   passkey: Passkey
@@ -374,7 +376,7 @@ export async function completeSignupWithPasskeyRegistration(
     results = await server.database.transaction([
       {
         statement: `INSERT INTO user (id, email_address, name, image, created_at)
-SELECT target_user_id, email_address, ${getUserNameAndImageValues(server)}, ? FROM signup_session
+SELECT target_user_id, email_address, ${getUserNameAndImageValues(oauthSigninSessionId)}, ? FROM signup_session
 WHERE id = ?
 AND email_address_verified = 1
 AND passkey_webauthn_credential_id IS NOT NULL
@@ -402,7 +404,7 @@ WHERE signup_session.id = ?`,
           signupSessionId
         ]
       },
-      ...getOAuthAccountStatements(server, signupSessionId, now),
+      ...getOAuthAccountStatements(signupSessionId, oauthSigninSessionId, now),
       {
         statement:
           "DELETE FROM signup_session WHERE id = ? AND EXISTS (SELECT 1 FROM user WHERE user.id = signup_session.target_user_id)",
@@ -464,9 +466,13 @@ WHERE signup_session.id = ?`,
   return { user, passkey, authSession, authSessionSecret }
 }
 
-export async function deleteSignupSession(server: Server, signupSessionId: string): Promise<void> {
+export async function deleteSignupSession(
+  server: Server,
+  signupSessionId: string,
+  oauthSigninSessionId: string | null
+): Promise<void> {
   const results = await server.database.transaction([
-    ...(server.authMethods.oauth
+    ...(oauthSigninSessionId !== null
       ? [
           {
             statement:

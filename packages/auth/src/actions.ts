@@ -230,7 +230,9 @@ export async function startSignupAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  emailAddress: string
+  emailAddress: string,
+  actionName: string = actionStartSignup,
+  oauthSigninSessionId: string | null = null
 ): Promise<ActionResult<"start_signup">> {
   if (!verifyAccountIdentifierEmailAddressPattern(emailAddress)) {
     return { errorCode: "invalid_email_address" }
@@ -245,7 +247,7 @@ export async function startSignupAction(
       server,
       requestId,
       clientIPAddress,
-      actionStartSignup,
+      actionName,
       `failed to check user email address availability: ${String(error)}`
     )
 
@@ -264,13 +266,17 @@ export async function startSignupAction(
   let signupSessionSecret: Uint8Array
 
   try {
-    ;({ signupSession, signupSessionSecret } = await createSignupSession(server, emailAddress))
+    ;({ signupSession, signupSessionSecret } = await createSignupSession(
+      server,
+      emailAddress,
+      oauthSigninSessionId
+    ))
   } catch (error) {
     logActionInternalError(
       server,
       requestId,
       clientIPAddress,
-      actionStartSignup,
+      actionName,
       `failed to create signup session: ${String(error)}`
     )
 
@@ -296,7 +302,7 @@ export async function startSignupAction(
       server,
       requestId,
       clientIPAddress,
-      actionStartSignup,
+      actionName,
       `failed to send signup email address verification code email: ${String(error)}`
     )
 
@@ -343,7 +349,7 @@ export async function cancelSignupAction(
   }
 
   try {
-    await deleteSignupSession(server, signupSession.id)
+    await deleteSignupSession(server, signupSession.id, signupSession.oauthSigninSessionId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -592,7 +598,8 @@ export async function setSignupPasswordAction(
     ;({ user, authSession, authSessionSecret } = await completeSignupWithoutPasskeyRegistration(
       server,
       signupSession.id,
-      password
+      password,
+      signupSession.oauthSigninSessionId
     ))
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
@@ -692,7 +699,8 @@ export async function completeSignupWithoutPasskeyRegistrationAction(
     ;({ user, authSession, authSessionSecret } = await completeSignupWithoutPasskeyRegistration(
       server,
       signupSession.id,
-      null
+      null,
+      signupSession.oauthSigninSessionId
     ))
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
@@ -968,7 +976,12 @@ export async function setSignupPasskeyNameAction(
 
   try {
     ;({ user, passkey, authSession, authSessionSecret } =
-      await completeSignupWithPasskeyRegistration(server, signupSession.id, passkeyName))
+      await completeSignupWithPasskeyRegistration(
+        server,
+        signupSession.id,
+        passkeyName,
+        signupSession.oauthSigninSessionId
+      ))
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
       return { errorCode: "conflict" }

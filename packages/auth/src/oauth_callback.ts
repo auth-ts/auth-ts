@@ -1,3 +1,4 @@
+import { startSignupAction } from "./actions"
 import type { OAuthCallbackErrorCode, SessionTokenKey } from "./action_definitions"
 import {
   type AuthSession,
@@ -38,7 +39,6 @@ import {
   type OAuthAccountConnectionSession,
   validateRequestOAuthAccountConnectionSessionToken
 } from "./oauth_account_connection"
-import { startOAuthSignupAction } from "./oauth_actions"
 import {
   completeOAuthSignin,
   completeOAuthSigninWithAccountConnection,
@@ -273,17 +273,19 @@ async function signIn(
   if (!emailAddressVerified) {
     await setOAuthSigninSessionOAuthAccount(server, oauthSigninSession.id, oauthUser, tokens)
 
-    const result = await startOAuthSignupAction(
+    const result = await startSignupAction(
       server,
       requestId,
       clientIPAddress,
+      emailAddress,
       routeOAuthCallback,
-      oauthSigninSession.id,
-      emailAddress
+      oauthSigninSession.id
     )
 
     if ("errorCode" in result) {
-      throw new OAuthCallbackError(result.errorCode)
+      throw new OAuthCallbackError(
+        result.errorCode === "invalid_email_address" ? "unexpected_error" : result.errorCode
+      )
     }
 
     return {
