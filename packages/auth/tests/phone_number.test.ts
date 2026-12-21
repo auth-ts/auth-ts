@@ -660,6 +660,60 @@ describe.each(["database", "memory"] as const)("limits texts (%s)", (rateLimit) 
     expect(await start(12)).toBe("rate_limited")
   })
 
+  test("30 seconds apart, even after a longer wait", async () => {
+    advanceTime(0)
+    const app = await createPhoneApp({ rateLimit })
+    const browser = app.openBrowser()
+    const resend = () => browser.run("send_signup_phone_number_verification_code")
+    await expectOk(browser.run("start_signup", { phoneNumber }))
+    advanceTime(59 * second)
+    expect(await resend()).toBe("ok")
+    advanceTime(second)
+    expect(await resend()).toBe("rate_limited")
+    advanceTime(28 * second)
+    expect(await resend()).toBe("rate_limited")
+    advanceTime(second)
+    expect(await resend()).toBe("ok")
+    expect(app.texts).toHaveLength(3)
+  })
+
+  test("without counting refused texts for the IP address", async () => {
+    advanceTime(0)
+    const app = await createPhoneApp({ rateLimit })
+    const browser = app.openBrowser({ headers: { "X-Real-IP": "203.0.113.1" } })
+
+    const start = (index: number) =>
+      browser.run("start_signup", { phoneNumber: `+141555502${String(index).padStart(2, "0")}` })
+
+    for (let index = 0; index < 10; index++) {
+      expect(await start(index)).toBe("ok")
+      expect(await start(index)).toBe("rate_limited")
+    }
+
+    expect(await start(10)).toBe("rate_limited")
+    expect(app.texts).toHaveLength(10)
+
+    // The blocked IP address didn't use up the number's own limit.
+    expect(
+      await app
+        .openBrowser({ headers: { "X-Real-IP": "203.0.113.2" } })
+        .run("start_signup", { phoneNumber: "+14155550210" })
+    ).toBe("ok")
+  })
+
+  test("without counting an identity check before there is a phone number", async () => {
+    advanceTime(0)
+    const app = await createTestApp({ phoneNumber: true, rateLimit })
+    const browser = app.openBrowser()
+    const issue = () => browser.run("issue_identity_verification_phone_code")
+    await signUp(app, browser)
+    await expectOk(browser.run("start_account_deletion"))
+    expect(await issue()).toBe("phone_number_not_set")
+    await addPhoneNumber(app, browser)
+    await expectOk(browser.run("start_account_deletion"))
+    expect(await issue()).toBe("ok")
+  })
+
   test("5 attempts at a code, even if it is sent again", async () => {
     advanceTime(0)
     const app = await createPhoneApp({ rateLimit })

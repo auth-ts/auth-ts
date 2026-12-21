@@ -1,6 +1,7 @@
 import type { AuthDatabase } from "./database"
 
 export interface RateLimiter {
+  check(key: string): boolean | Promise<boolean>
   consume(key: string): boolean | Promise<boolean>
 }
 
@@ -10,7 +11,7 @@ export type RateLimitConfig =
   | false
   | ((key: string) => boolean | Promise<boolean>)
 
-export const unlimited: RateLimiter = { consume: () => true }
+export const unlimited: RateLimiter = { check: () => true, consume: () => true }
 
 interface BucketNode {
   newerNode: BucketNode | null
@@ -44,6 +45,16 @@ export class Limit {
     this.maxItemCount = maxItemCount
     this.maxTokenCount = maxTokenCount
     this.refillIntervalMilliseconds = refillIntervalMilliseconds
+  }
+
+  check(key: string): boolean {
+    const node = this.nodes.get(key)
+
+    return (
+      node === undefined ||
+      node.tokenCount > 0 ||
+      Date.now() - node.lastRefilledAt >= this.refillIntervalMilliseconds
+    )
   }
 
   consume(key: string): boolean {
@@ -122,6 +133,11 @@ export class Limit {
       return false
     }
 
+    // With a single token, the interval starts when it is used.
+    if (this.maxTokenCount === 1) {
+      node.lastRefilledAt = now
+    }
+
     node.tokenCount--
     return true
   }
@@ -151,16 +167,31 @@ export class DatabaseLimit {
     this.refillIntervalMilliseconds = refillIntervalMilliseconds
   }
 
+  async check(key: string): Promise<boolean> {
+    const row = await this.database.queryOne(
+      "SELECT key FROM rate_limit WHERE key = ? AND token_count < 1 AND last_refilled_at > ?",
+      [`${this.name}:${key}`, Date.now() - this.refillIntervalMilliseconds]
+    )
+
+    return row === null
+  }
+
   async consume(key: string): Promise<boolean> {
     const now = Date.now()
     const refillCount = `CAST((? - rate_limit.last_refilled_at) / ${this.refillIntervalMilliseconds} AS BIGINT)`
     const tokenCount = `rate_limit.token_count + ${refillCount}`
 
+    // With a single token, the interval starts when it is used.
+    const lastRefilledAt =
+      this.maxTokenCount === 1
+        ? "?"
+        : `rate_limit.last_refilled_at + ${refillCount} * ${this.refillIntervalMilliseconds}`
+
     const row = await this.database.queryOne(
       `INSERT INTO rate_limit (key, token_count, last_refilled_at) VALUES (?, ?, ?)
 ON CONFLICT (key) DO UPDATE SET
 token_count = CASE WHEN ${tokenCount} > ${this.maxTokenCount} THEN ${this.maxTokenCount} ELSE ${tokenCount} END - 1,
-last_refilled_at = rate_limit.last_refilled_at + ${refillCount} * ${this.refillIntervalMilliseconds}
+last_refilled_at = ${lastRefilledAt}
 WHERE ${tokenCount} >= 1
 RETURNING token_count`,
       [`${this.name}:${key}`, this.maxTokenCount - 1, now, now, now, now, now]

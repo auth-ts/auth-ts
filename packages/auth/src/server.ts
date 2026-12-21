@@ -245,6 +245,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     }
 
     return {
+      check: () => true,
       consume: (key) => rateLimit(`${name}:${key}`)
     }
   }

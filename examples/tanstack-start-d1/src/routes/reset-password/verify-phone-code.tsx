@@ -103,7 +103,8 @@ function ResetPasswordVerifyPhoneCodePage() {
         <input
           id="verify-phone-code-form-code-input"
           name="phone_code"
-          autoComplete="none"
+          inputMode="numeric"
+          autoComplete="one-time-code"
           required
         />
         <button id="verify-phone-code-form-submit-button" disabled={pending !== null}>

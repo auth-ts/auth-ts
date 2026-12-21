@@ -128,6 +128,7 @@ function UpdatePhoneNumberVerifyNewPhoneNumberPage() {
         <input
           id="verify-verification-code-form-verification-code-input"
           name="verification_code"
+          inputMode="numeric"
           autoComplete="one-time-code"
           required
         />

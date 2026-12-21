@@ -163,13 +163,23 @@ export async function getUserByPhoneNumber(
   server: Server,
   phoneNumber: string
 ): Promise<User & { phoneNumber: string }> {
-  const row = await server.database.queryOne("SELECT id FROM user WHERE phone_number = ?", [
-    phoneNumber
-  ])
+  const row = await server.database.queryOne(
+    `SELECT id, created_at, name, image, email_address, ${getOptionalUserColumns(server)} FROM user WHERE phone_number = ?`,
+    [phoneNumber]
+  )
 
   if (row === null) {
     throw new ItemNotFoundError()
   }
 
-  return { ...(await getUser(server, row.string(0))), phoneNumber }
+  return {
+    id: row.string(0),
+    emailAddress: row.stringNullable(4),
+    phoneNumber,
+    name: row.stringNullable(2),
+    image: row.stringNullable(3),
+    passwordHash: row.bytesNullable(6),
+    passwordSalt: row.bytesNullable(7),
+    createdAt: fromUnixSeconds(row.number(1))
+  }
 }

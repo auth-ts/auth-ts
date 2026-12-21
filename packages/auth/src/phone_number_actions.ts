@@ -137,11 +137,17 @@ async function consumePhoneMessageRateLimit(
   rateLimit: RateLimiter,
   key: string
 ): Promise<boolean> {
+  const clientIPAddressRateLimit = server.phoneMessageClientIPAddressRateLimit
+
+  // A refused text doesn't count for the IP address, and a blocked IP address can't hold up a number.
+  if (clientIPAddress !== "" && !(await clientIPAddressRateLimit.check(clientIPAddress))) {
+    return false
+  }
+
   return (
-    (clientIPAddress === "" ||
-      (await server.phoneMessageClientIPAddressRateLimit.consume(clientIPAddress))) &&
     (await intervalRateLimit.consume(key)) &&
-    (await rateLimit.consume(key))
+    (await rateLimit.consume(key)) &&
+    (clientIPAddress === "" || (await clientIPAddressRateLimit.consume(clientIPAddress)))
   )
 }
 
@@ -868,6 +874,30 @@ export async function issueIdentityVerificationPhoneCodeAction(
 
   if (identityVerificationSession.authSessionId !== authSession.id) {
     return { errorCode: "session_mismatch" }
+  }
+
+  let user
+
+  try {
+    user = await getUser(server, authSession.userId)
+  } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionIssueIdentityVerificationPhoneCode,
+      `failed to get user: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (user.phoneNumber === null) {
+    return { errorCode: "phone_number_not_set" }
   }
 
   if (

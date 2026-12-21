@@ -423,6 +423,8 @@ signinCode: {
 
 If you leave one out, codes aren't sent that way. For example, without `sendPasswordResetPhoneCode`, people can sign in with their phone number and password but can't reset the password by text.
 
+The two identity check functions are different. With `signinCode`, `passkey` or `oauth`, you need both `sendIdentityVerificationEmailCode` and `sendIdentityVerificationPhoneCode`, because some people only have an email address and others only have a phone number.
+
 An account can start with either one and add the other later. A phone number or email address can only be on one account, and two accounts are never merged. So someone who signs up with their email address and later with their phone number has two accounts.
 
 ### Sign up
@@ -505,7 +507,7 @@ await authClient.sendAction("verify_phone_number_update_new_phone_number_verific
 
 Texted codes are six digits and last 10 minutes. Sending one again during a sign-up or a number change sends the same code, and it doesn't last longer. After 10 minutes, people get a new one.
 
-Texts cost money, so there are extra limits. A number gets one text every 30 seconds. An IP address can ask for 10 texts, then one every 10 minutes. This one only works if your app gets the visitor's IP address, so check `clientIPAddressHeader` in the [options](#options).
+Texts cost money, so there are extra limits. A number gets one text every 30 seconds. Codes to [confirm it's them](#confirm-its-them) have their own 30 seconds, so a stranger who asks for sign-in codes can't hold them up. An IP address can ask for 10 texts, then one every 10 minutes. The limit for IP addresses only works if your app gets the visitor's IP address, so check `clientIPAddressHeader` in the [options](#options).
 
 ### Before you go live
 

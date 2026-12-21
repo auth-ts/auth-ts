@@ -119,6 +119,7 @@ function VerifyIdentityVerifyPhoneCodePage() {
         <input
           id="verify-phone-code-form-phone-code-input"
           name="phone_code"
+          inputMode="numeric"
           autoComplete="one-time-code"
           required
         />
