@@ -69,7 +69,12 @@ import {
 import { getUser, type User } from "./user"
 
 export type { AuthOptions } from "./server"
-export { type AuthDatabase, createAuthDatabase, type DatabaseStatement } from "./database"
+export {
+  type AuthDatabase,
+  type AuthDatabaseOptions,
+  createAuthDatabase,
+  type DatabaseStatement
+} from "./database"
 export type { SendEmail } from "./email"
 export type { LoggingOptions } from "./logging"
 export type { Passkey } from "./passkey"

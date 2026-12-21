@@ -66,7 +66,7 @@ export async function createSignupSession(
 
   try {
     await server.database.execute(
-      "INSERT INTO signup_session (id, secretHash, targetUserId, emailAddress, emailAddressVerificationCode, createdAt) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO signup_session (id, secret_hash, target_user_id, email_address, email_address_verification_code, created_at) VALUES (?, ?, ?, ?, ?, ?)",
       [
         signupSession.id,
         signupSession.secretHash,
@@ -91,7 +91,7 @@ export async function getSignupSession(
   signupSessionId: string
 ): Promise<SignupSession> {
   const row = await server.database.queryOne(
-    "SELECT secretHash, targetUserId, emailAddress, emailAddressVerificationCode, emailAddressVerified, passkeyWebauthnCredentialId, passkeyCosePublicKey, passkeyWebauthnAuthenticatorId, createdAt FROM signup_session WHERE id = ?",
+    "SELECT secret_hash, target_user_id, email_address, email_address_verification_code, email_address_verified, passkey_webauthn_credential_id, passkey_cose_public_key, passkey_webauthn_authenticator_id, created_at FROM signup_session WHERE id = ?",
     [signupSessionId]
   )
   if (row === null) {
@@ -171,7 +171,7 @@ export async function setSignupSessionAsEmailAddressVerified(
   signupSessionId: string
 ): Promise<void> {
   const result = await server.database.query(
-    "UPDATE signup_session SET emailAddressVerified = 1 WHERE id = ? AND emailAddressVerified = 0 RETURNING id",
+    "UPDATE signup_session SET email_address_verified = 1 WHERE id = ? AND email_address_verified = 0 RETURNING id",
     [signupSessionId]
   )
   if (result.count() < 1) {
@@ -187,7 +187,7 @@ export async function setSignupSessionPasskeyWebauthnCredential(
   passkeyWebauthnAuthenticatorId: Uint8Array
 ): Promise<void> {
   const result = await server.database.query(
-    "UPDATE signup_session SET passkeyWebauthnCredentialId = ?, passkeyCosePublicKey = ?, passkeyWebauthnAuthenticatorId = ? WHERE id = ? AND passkeyWebauthnCredentialId IS NULL RETURNING id",
+    "UPDATE signup_session SET passkey_webauthn_credential_id = ?, passkey_cose_public_key = ?, passkey_webauthn_authenticator_id = ? WHERE id = ? AND passkey_webauthn_credential_id IS NULL RETURNING id",
     [
       passkeyWebauthnCredentialId,
       passkeyCOSEPublicKey,
@@ -222,18 +222,18 @@ export async function completeSignupWithoutPasskeyRegistration(
   try {
     results = await server.database.transaction([
       {
-        statement: `INSERT INTO user (id, emailAddress, passwordHash, passwordSalt, createdAt)
-SELECT targetUserId, emailAddress, ?, ?, ? FROM signup_session
+        statement: `INSERT INTO user (id, email_address, password_hash, password_salt, created_at)
+SELECT target_user_id, email_address, ?, ?, ? FROM signup_session
 WHERE id = ?
-AND emailAddressVerified = 1
-AND passkeyWebauthnCredentialId IS NULL
-RETURNING id, emailAddress`,
+AND email_address_verified = 1
+AND passkey_webauthn_credential_id IS NULL
+RETURNING id, email_address`,
         params: [userPasswordHash, userPasswordSalt, toUnixSeconds(now), signupSessionId]
       },
       {
-        statement: `INSERT INTO auth_session (id, userId, secretHash, createdAt, expiresAt)
+        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, expires_at)
 SELECT ?, user.id, ?, ?, ? FROM user
-INNER JOIN signup_session ON signup_session.targetUserId = user.id
+INNER JOIN signup_session ON signup_session.target_user_id = user.id
 WHERE signup_session.id = ?`,
         params: [
           authSessionId,
@@ -245,7 +245,7 @@ WHERE signup_session.id = ?`,
       },
       {
         statement:
-          "DELETE FROM signup_session WHERE id = ? AND EXISTS (SELECT 1 FROM user WHERE user.id = signup_session.targetUserId)",
+          "DELETE FROM signup_session WHERE id = ? AND EXISTS (SELECT 1 FROM user WHERE user.id = signup_session.target_user_id)",
         params: [signupSessionId]
       }
     ])
@@ -299,26 +299,26 @@ export async function completeSignupWithPasskeyRegistration(
   try {
     results = await server.database.transaction([
       {
-        statement: `INSERT INTO user (id, emailAddress, createdAt)
-SELECT targetUserId, emailAddress, ? FROM signup_session
+        statement: `INSERT INTO user (id, email_address, created_at)
+SELECT target_user_id, email_address, ? FROM signup_session
 WHERE id = ?
-AND emailAddressVerified = 1
-AND passkeyWebauthnCredentialId IS NOT NULL
-RETURNING id, emailAddress`,
+AND email_address_verified = 1
+AND passkey_webauthn_credential_id IS NOT NULL
+RETURNING id, email_address`,
         params: [toUnixSeconds(now), signupSessionId]
       },
       {
-        statement: `INSERT INTO passkey (id, userId, webauthnCredentialId, cosePublicKey, webauthnAuthenticatorId, name, createdAt)
-SELECT ?, user.id, signup_session.passkeyWebauthnCredentialId, signup_session.passkeyCosePublicKey, signup_session.passkeyWebauthnAuthenticatorId, ?, ? FROM signup_session
-INNER JOIN user ON user.id = signup_session.targetUserId
+        statement: `INSERT INTO passkey (id, user_id, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name, created_at)
+SELECT ?, user.id, signup_session.passkey_webauthn_credential_id, signup_session.passkey_cose_public_key, signup_session.passkey_webauthn_authenticator_id, ?, ? FROM signup_session
+INNER JOIN user ON user.id = signup_session.target_user_id
 WHERE signup_session.id = ?
-RETURNING webauthnCredentialId, cosePublicKey, webauthnAuthenticatorId, name`,
+RETURNING webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name`,
         params: [passkeyId, passkeyName, toUnixSeconds(now), signupSessionId]
       },
       {
-        statement: `INSERT INTO auth_session (id, userId, secretHash, createdAt, expiresAt)
+        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, expires_at)
 SELECT ?, user.id, ?, ?, ? FROM user
-INNER JOIN signup_session ON signup_session.targetUserId = user.id
+INNER JOIN signup_session ON signup_session.target_user_id = user.id
 WHERE signup_session.id = ?`,
         params: [
           authSessionId,
@@ -330,7 +330,7 @@ WHERE signup_session.id = ?`,
       },
       {
         statement:
-          "DELETE FROM signup_session WHERE id = ? AND EXISTS (SELECT 1 FROM user WHERE user.id = signup_session.targetUserId)",
+          "DELETE FROM signup_session WHERE id = ? AND EXISTS (SELECT 1 FROM user WHERE user.id = signup_session.target_user_id)",
         params: [signupSessionId]
       }
     ])

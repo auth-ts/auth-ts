@@ -367,6 +367,27 @@ export const auth = createAuth({
 
 `createAuthClient` takes `basePath` and `baseURL`. `baseURL` is the auth server's URL and defaults to the current site.
 
+## Table and column names
+
+Names are singular and in snake_case by default, such as `auth_session` and `email_address`. `createAuthDatabase` takes two options to change that:
+
+```ts
+export const authDatabase = createAuthDatabase({
+  // query, execute and transaction
+  plural: true,
+  camelCase: true
+})
+```
+
+| Options     | Table           | Column          |
+| ----------- | --------------- | --------------- |
+| Neither     | `auth_session`  | `email_address` |
+| `plural`    | `auth_sessions` | `email_address` |
+| `camelCase` | `authSession`   | `emailAddress`  |
+| Both        | `authSessions`  | `emailAddress`  |
+
+`0001_auth.sql` uses the default names, so change them there too.
+
 ## Rate limits
 
 auth.ts limits password attempts, code attempts and emails. By default it counts them in memory, so each running copy of your app has its own count. On hosts that run many copies, such as Cloudflare Workers, count them in your database instead:
@@ -383,8 +404,8 @@ This needs one more table:
 ```sql
 CREATE TABLE rate_limit (
     key TEXT NOT NULL PRIMARY KEY,
-    tokenCount INTEGER NOT NULL,
-    lastRefilledAt INTEGER NOT NULL
+    token_count INTEGER NOT NULL,
+    last_refilled_at INTEGER NOT NULL
 ) STRICT;
 ```
 

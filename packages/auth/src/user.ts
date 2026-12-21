@@ -69,7 +69,7 @@ export async function checkUserEmailAddressAvailability(
   server: Server,
   emailAddress: string
 ): Promise<boolean> {
-  const row = await server.database.queryOne("SELECT id FROM user WHERE emailAddress = ?", [
+  const row = await server.database.queryOne("SELECT id FROM user WHERE email_address = ?", [
     emailAddress
   ])
   return row === null
@@ -77,7 +77,7 @@ export async function checkUserEmailAddressAvailability(
 
 export async function getUser(server: SharedServer, userId: string): Promise<User> {
   const row = await server.database.queryOne(
-    "SELECT emailAddress, passwordHash, passwordSalt, createdAt FROM user WHERE id = ?",
+    "SELECT email_address, password_hash, password_salt, created_at FROM user WHERE id = ?",
     [userId]
   )
   if (row === null) {
@@ -94,7 +94,7 @@ export async function getUser(server: SharedServer, userId: string): Promise<Use
 
 export async function getUserByEmailAddress(server: Server, emailAddress: string): Promise<User> {
   const row = await server.database.queryOne(
-    "SELECT id, passwordHash, passwordSalt, createdAt FROM user WHERE emailAddress = ?",
+    "SELECT id, password_hash, password_salt, created_at FROM user WHERE email_address = ?",
     [emailAddress]
   )
   if (row === null) {

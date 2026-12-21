@@ -76,7 +76,7 @@ export async function createEmailAddressUpdateSession(
     await server.database.transaction([
       {
         statement:
-          "INSERT INTO email_address_update_session (id, authSessionId, secretHash, createdAt) VALUES (?, ?, ?, ?)",
+          "INSERT INTO email_address_update_session (id, auth_session_id, secret_hash, created_at) VALUES (?, ?, ?, ?)",
         params: [
           emailAddressUpdateSession.id,
           emailAddressUpdateSession.authSessionId,
@@ -86,7 +86,7 @@ export async function createEmailAddressUpdateSession(
       },
       {
         statement:
-          "INSERT INTO identity_verification_session (id, authSessionId, secretHash, verifyingAction, verifyingActionId, passkeyVerificationChallenge, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO identity_verification_session (id, auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
         params: [
           identityVerificationSession.id,
           identityVerificationSession.authSessionId,
@@ -118,7 +118,7 @@ export async function getEmailAddressUpdateSession(
   emailAddressUpdateSessionId: string
 ): Promise<EmailAddressUpdateSession> {
   const row = await server.database.queryOne(
-    "SELECT authSessionId, secretHash, identityVerified, newEmailAddress, newEmailAddressVerificationCode, createdAt FROM email_address_update_session WHERE id = ?",
+    "SELECT auth_session_id, secret_hash, identity_verified, new_email_address, new_email_address_verification_code, created_at FROM email_address_update_session WHERE id = ?",
     [emailAddressUpdateSessionId]
   )
   if (row === null) {
@@ -209,12 +209,12 @@ export async function setEmailAddressUpdateAsUserIdentityVerified(
   const results = await server.database.transaction([
     {
       statement:
-        "UPDATE email_address_update_session SET identityVerified = 1 WHERE id = ? AND identityVerified = 0 RETURNING id",
+        "UPDATE email_address_update_session SET identity_verified = 1 WHERE id = ? AND identity_verified = 0 RETURNING id",
       params: [emailAddressUpdateSessionId]
     },
     {
       statement:
-        "DELETE FROM identity_verification_session WHERE verifyingAction = 'email_address_update' AND verifyingActionId = ? AND EXISTS (SELECT 1 FROM email_address_update_session WHERE email_address_update_session.id = ? AND email_address_update_session.identityVerified = 1)",
+        "DELETE FROM identity_verification_session WHERE verifying_action = 'email_address_update' AND verifying_action_id = ? AND EXISTS (SELECT 1 FROM email_address_update_session WHERE email_address_update_session.id = ? AND email_address_update_session.identity_verified = 1)",
       params: [emailAddressUpdateSessionId, emailAddressUpdateSessionId]
     }
   ])
@@ -230,7 +230,7 @@ export async function setEmailAddressUpdateSessionNewEmailAddress(
 ): Promise<string> {
   const newEmailAddressVerificationCode = generateEmailAddressVerificationCode()
   const result = await server.database.query(
-    "UPDATE email_address_update_session SET newEmailAddress = ?, newEmailAddressVerificationCode = ? WHERE id = ? AND newEmailAddress IS NULL RETURNING id",
+    "UPDATE email_address_update_session SET new_email_address = ?, new_email_address_verification_code = ? WHERE id = ? AND new_email_address IS NULL RETURNING id",
     [newEmailAddress, newEmailAddressVerificationCode, emailAddressUpdateSessionId]
   )
   if (result.count() < 1) {
@@ -239,11 +239,11 @@ export async function setEmailAddressUpdateSessionNewEmailAddress(
   return newEmailAddressVerificationCode
 }
 
-const completableEmailAddressUpdateSessionUserIdQuery = `SELECT auth_session.userId FROM email_address_update_session
-INNER JOIN auth_session ON auth_session.id = email_address_update_session.authSessionId
+const completableEmailAddressUpdateSessionUserIdQuery = `SELECT auth_session.user_id FROM email_address_update_session
+INNER JOIN auth_session ON auth_session.id = email_address_update_session.auth_session_id
 WHERE email_address_update_session.id = ?
-AND email_address_update_session.newEmailAddress IS NOT NULL
-AND email_address_update_session.identityVerified = 1`
+AND email_address_update_session.new_email_address IS NOT NULL
+AND email_address_update_session.identity_verified = 1`
 
 export async function completeEmailAddressUpdate(
   server: Server,
@@ -253,38 +253,38 @@ export async function completeEmailAddressUpdate(
   try {
     results = await server.database.transaction([
       {
-        statement: `SELECT user.emailAddress FROM email_address_update_session
-INNER JOIN auth_session ON email_address_update_session.authSessionId = auth_session.id
-INNER JOIN user ON auth_session.userId = user.id
+        statement: `SELECT user.email_address FROM email_address_update_session
+INNER JOIN auth_session ON email_address_update_session.auth_session_id = auth_session.id
+INNER JOIN user ON auth_session.user_id = user.id
 WHERE email_address_update_session.id = ?`,
         params: [emailAddressUpdateSessionId]
       },
       {
-        statement: `UPDATE user SET emailAddress = email_address_update_session.newEmailAddress FROM auth_session
-INNER JOIN email_address_update_session ON auth_session.id = email_address_update_session.authSessionId
-WHERE user.id = auth_session.userId
+        statement: `UPDATE user SET email_address = email_address_update_session.new_email_address FROM auth_session
+INNER JOIN email_address_update_session ON auth_session.id = email_address_update_session.auth_session_id
+WHERE user.id = auth_session.user_id
 AND email_address_update_session.id = ?
-AND email_address_update_session.newEmailAddress IS NOT NULL
-AND email_address_update_session.identityVerified = 1
+AND email_address_update_session.new_email_address IS NOT NULL
+AND email_address_update_session.identity_verified = 1
 RETURNING user.id`,
         params: [emailAddressUpdateSessionId]
       },
       {
-        statement: `UPDATE identity_verification_session SET emailCodeHash = NULL, emailCodeSalt = NULL
-WHERE authSessionId IN (SELECT id FROM auth_session WHERE userId = (${completableEmailAddressUpdateSessionUserIdQuery}))`,
+        statement: `UPDATE identity_verification_session SET email_code_hash = NULL, email_code_salt = NULL
+WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = (${completableEmailAddressUpdateSessionUserIdQuery}))`,
         params: [emailAddressUpdateSessionId]
       },
       {
-        statement: `DELETE FROM email_code_signin_session WHERE userId = (${completableEmailAddressUpdateSessionUserIdQuery})`,
+        statement: `DELETE FROM email_code_signin_session WHERE user_id = (${completableEmailAddressUpdateSessionUserIdQuery})`,
         params: [emailAddressUpdateSessionId]
       },
       {
-        statement: `DELETE FROM password_reset_session WHERE userId = (${completableEmailAddressUpdateSessionUserIdQuery}) AND userIdentityVerified = 0`,
+        statement: `DELETE FROM password_reset_session WHERE user_id = (${completableEmailAddressUpdateSessionUserIdQuery}) AND user_identity_verified = 0`,
         params: [emailAddressUpdateSessionId]
       },
       {
         statement:
-          "DELETE FROM email_address_update_session WHERE id = ? AND newEmailAddress IS NOT NULL AND identityVerified = 1",
+          "DELETE FROM email_address_update_session WHERE id = ? AND new_email_address IS NOT NULL AND identity_verified = 1",
         params: [emailAddressUpdateSessionId]
       }
     ])
@@ -317,7 +317,7 @@ export async function deleteEmailAddressUpdateSession(
     },
     {
       statement:
-        "DELETE FROM identity_verification_session WHERE verifyingAction = 'email_address_update' AND verifyingActionId = ?",
+        "DELETE FROM identity_verification_session WHERE verifying_action = 'email_address_update' AND verifying_action_id = ?",
       params: [emailAddressUpdateSessionId]
     }
   ])

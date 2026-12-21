@@ -45,7 +45,7 @@ export async function createAuthSession(
 
   try {
     await server.database.execute(
-      "INSERT INTO auth_session (id, userId, secretHash, createdAt, expiresAt) VALUES (?, ?, ?, ?, ?)",
+      "INSERT INTO auth_session (id, user_id, secret_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
       [
         authSession.id,
         authSession.userId,
@@ -66,7 +66,7 @@ export async function createAuthSession(
 
 export async function getAuthSession(server: Server, authSessionId: string): Promise<AuthSession> {
   const row = await server.database.queryOne(
-    "SELECT userId, secretHash, createdAt, expiresAt FROM auth_session WHERE id = ?",
+    "SELECT user_id, secret_hash, created_at, expires_at FROM auth_session WHERE id = ?",
     [authSessionId]
   )
   if (row === null) {
@@ -123,7 +123,7 @@ export async function validateAuthSessionToken(
   const refreshedAt = authSession.expiresAt.getTime() - authSessionDurationSeconds * 1000
   if (now.getTime() >= refreshedAt + authSessionRefreshIntervalSeconds * 1000) {
     authSession.expiresAt = createAuthSessionExpiration(now)
-    await server.database.execute("UPDATE auth_session SET expiresAt = ? WHERE id = ?", [
+    await server.database.execute("UPDATE auth_session SET expires_at = ? WHERE id = ?", [
       toUnixSeconds(authSession.expiresAt),
       authSession.id
     ])
@@ -154,5 +154,5 @@ export async function deleteAuthSession(server: Server, authSessionId: string): 
 }
 
 export async function deleteUserAuthSessions(server: Server, userId: string): Promise<void> {
-  await server.database.execute("DELETE FROM auth_session WHERE userId = ?", [userId])
+  await server.database.execute("DELETE FROM auth_session WHERE user_id = ?", [userId])
 }

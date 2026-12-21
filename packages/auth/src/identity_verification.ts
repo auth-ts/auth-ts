@@ -38,7 +38,7 @@ export async function getIdentityVerificationSession(
   identityVerificationSessionId: string
 ): Promise<IdentityVerificationSession> {
   const row = await server.database.queryOne(
-    "SELECT authSessionId, secretHash, verifyingAction, verifyingActionId, passkeyVerificationChallenge, emailCodeHash, emailCodeSalt, createdAt FROM identity_verification_session WHERE id = ?",
+    "SELECT auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, email_code_hash, email_code_salt, created_at FROM identity_verification_session WHERE id = ?",
     [identityVerificationSessionId]
   )
   if (row === null) {
@@ -63,9 +63,9 @@ export async function getIdentityVerificationSession(
   return identityVerificationSession
 }
 
-const identityVerificationSessionUserEmailAddressQuery = `SELECT user.emailAddress FROM identity_verification_session
-INNER JOIN auth_session ON identity_verification_session.authSessionId = auth_session.id
-INNER JOIN user ON auth_session.userId = user.id
+const identityVerificationSessionUserEmailAddressQuery = `SELECT user.email_address FROM identity_verification_session
+INNER JOIN auth_session ON identity_verification_session.auth_session_id = auth_session.id
+INNER JOIN user ON auth_session.user_id = user.id
 WHERE identity_verification_session.id = ?`
 
 export async function getIdentityVerificationSessionUserEmailAddress(
@@ -158,9 +158,9 @@ export async function issueIdentityVerificationSessionEmailCode(
         params: [identityVerificationSessionId]
       },
       {
-        statement: `UPDATE identity_verification_session SET emailCodeHash = ?, emailCodeSalt = ?
+        statement: `UPDATE identity_verification_session SET email_code_hash = ?, email_code_salt = ?
 WHERE id = ?
-AND EXISTS (SELECT 1 FROM auth_session INNER JOIN user ON auth_session.userId = user.id WHERE auth_session.id = identity_verification_session.authSessionId)`,
+AND EXISTS (SELECT 1 FROM auth_session INNER JOIN user ON auth_session.user_id = user.id WHERE auth_session.id = identity_verification_session.auth_session_id)`,
         params: [emailCodeHash, emailCodeSalt, identityVerificationSessionId]
       }
     ])
@@ -184,7 +184,7 @@ export async function revokeIdentityVerificationSessionEmailCode(
   identityVerificationSessionId: string
 ): Promise<void> {
   const result = await server.database.query(
-    "UPDATE identity_verification_session SET emailCodeHash = NULL, emailCodeSalt = NULL WHERE id = ? RETURNING id",
+    "UPDATE identity_verification_session SET email_code_hash = NULL, email_code_salt = NULL WHERE id = ? RETURNING id",
     [identityVerificationSessionId]
   )
   if (result.count() < 1) {
@@ -265,18 +265,18 @@ async function completeIdentityVerificationForEmailAddressUpdate(
   try {
     results = await server.database.transaction([
       {
-        statement: `UPDATE email_address_update_session SET identityVerified = 1 FROM identity_verification_session
-WHERE email_address_update_session.id = identity_verification_session.verifyingActionId
+        statement: `UPDATE email_address_update_session SET identity_verified = 1 FROM identity_verification_session
+WHERE email_address_update_session.id = identity_verification_session.verifying_action_id
 AND identity_verification_session.id = ?
-AND identity_verification_session.verifyingAction = 'email_address_update'
+AND identity_verification_session.verifying_action = 'email_address_update'
 RETURNING email_address_update_session.id`,
         params: [identityVerificationSessionId]
       },
       {
         statement: `DELETE FROM identity_verification_session
 WHERE id = ?
-AND verifyingAction = 'email_address_update'
-AND EXISTS (SELECT 1 FROM email_address_update_session WHERE email_address_update_session.id = identity_verification_session.verifyingActionId)`,
+AND verifying_action = 'email_address_update'
+AND EXISTS (SELECT 1 FROM email_address_update_session WHERE email_address_update_session.id = identity_verification_session.verifying_action_id)`,
         params: [identityVerificationSessionId]
       }
     ])
@@ -300,18 +300,18 @@ async function completeIdentityVerificationForPasskeyRegistration(
   try {
     results = await server.database.transaction([
       {
-        statement: `UPDATE passkey_registration_session SET identityVerified = 1 FROM identity_verification_session
-WHERE passkey_registration_session.id = identity_verification_session.verifyingActionId
+        statement: `UPDATE passkey_registration_session SET identity_verified = 1 FROM identity_verification_session
+WHERE passkey_registration_session.id = identity_verification_session.verifying_action_id
 AND identity_verification_session.id = ?
-AND identity_verification_session.verifyingAction = 'passkey_registration'
+AND identity_verification_session.verifying_action = 'passkey_registration'
 RETURNING passkey_registration_session.id`,
         params: [identityVerificationSessionId]
       },
       {
         statement: `DELETE FROM identity_verification_session
 WHERE id = ?
-AND verifyingAction = 'passkey_registration'
-AND EXISTS (SELECT 1 FROM passkey_registration_session WHERE passkey_registration_session.id = identity_verification_session.verifyingActionId)`,
+AND verifying_action = 'passkey_registration'
+AND EXISTS (SELECT 1 FROM passkey_registration_session WHERE passkey_registration_session.id = identity_verification_session.verifying_action_id)`,
         params: [identityVerificationSessionId]
       }
     ])
@@ -335,18 +335,18 @@ async function completeIdentityVerificationForPasskeyDeletion(
   try {
     results = await server.database.transaction([
       {
-        statement: `UPDATE passkey_deletion_session SET identityVerified = 1 FROM identity_verification_session
-WHERE passkey_deletion_session.id = identity_verification_session.verifyingActionId
+        statement: `UPDATE passkey_deletion_session SET identity_verified = 1 FROM identity_verification_session
+WHERE passkey_deletion_session.id = identity_verification_session.verifying_action_id
 AND identity_verification_session.id = ?
-AND identity_verification_session.verifyingAction = 'passkey_deletion'
+AND identity_verification_session.verifying_action = 'passkey_deletion'
 RETURNING passkey_deletion_session.id`,
         params: [identityVerificationSessionId]
       },
       {
         statement: `DELETE FROM identity_verification_session
 WHERE id = ?
-AND verifyingAction = 'passkey_deletion'
-AND EXISTS (SELECT 1 FROM passkey_deletion_session WHERE passkey_deletion_session.id = identity_verification_session.verifyingActionId)`,
+AND verifying_action = 'passkey_deletion'
+AND EXISTS (SELECT 1 FROM passkey_deletion_session WHERE passkey_deletion_session.id = identity_verification_session.verifying_action_id)`,
         params: [identityVerificationSessionId]
       }
     ])
@@ -370,18 +370,18 @@ async function completeIdentityVerificationForAccountDeletion(
   try {
     results = await server.database.transaction([
       {
-        statement: `UPDATE account_deletion_session SET identityVerified = 1 FROM identity_verification_session
-WHERE account_deletion_session.id = identity_verification_session.verifyingActionId
+        statement: `UPDATE account_deletion_session SET identity_verified = 1 FROM identity_verification_session
+WHERE account_deletion_session.id = identity_verification_session.verifying_action_id
 AND identity_verification_session.id = ?
-AND identity_verification_session.verifyingAction = 'account_deletion'
+AND identity_verification_session.verifying_action = 'account_deletion'
 RETURNING account_deletion_session.id`,
         params: [identityVerificationSessionId]
       },
       {
         statement: `DELETE FROM identity_verification_session
 WHERE id = ?
-AND verifyingAction = 'account_deletion'
-AND EXISTS (SELECT 1 FROM account_deletion_session WHERE account_deletion_session.id = identity_verification_session.verifyingActionId)`,
+AND verifying_action = 'account_deletion'
+AND EXISTS (SELECT 1 FROM account_deletion_session WHERE account_deletion_session.id = identity_verification_session.verifying_action_id)`,
         params: [identityVerificationSessionId]
       }
     ])

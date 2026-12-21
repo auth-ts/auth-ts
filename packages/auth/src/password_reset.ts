@@ -59,10 +59,10 @@ export async function createPasswordResetFromUserEmailAddress(
   let row: Row | null
   try {
     row = await server.database.queryOne(
-      `INSERT INTO password_reset_session (id, userId, secretHash, emailCodeHash, emailCodeSalt, createdAt)
+      `INSERT INTO password_reset_session (id, user_id, secret_hash, email_code_hash, email_code_salt, created_at)
 SELECT ?, user.id, ?, ?, ?, ? FROM user
-WHERE user.emailAddress = ?
-RETURNING userId`,
+WHERE user.email_address = ?
+RETURNING user_id`,
       [id, secretHash, emailCodeHash, emailCodeSalt, toUnixSeconds(now), userEmailAddress]
     )
   } catch (error) {
@@ -93,7 +93,7 @@ export async function getPasswordReset(
   passwordResetSessionId: string
 ): Promise<PasswordResetSession> {
   const row = await server.database.queryOne(
-    "SELECT userId, secretHash, emailCodeHash, emailCodeSalt, userIdentityVerified, createdAt FROM password_reset_session WHERE id = ?",
+    "SELECT user_id, secret_hash, email_code_hash, email_code_salt, user_identity_verified, created_at FROM password_reset_session WHERE id = ?",
     [passwordResetSessionId]
   )
   if (row === null) {
@@ -121,7 +121,7 @@ export async function getPasswordResetUserEmailAddress(
   passwordResetSessionId: string
 ): Promise<string> {
   const row = await server.database.queryOne(
-    "SELECT user.emailAddress FROM password_reset_session INNER JOIN user ON password_reset_session.userId = user.id WHERE password_reset_session.id = ?",
+    "SELECT user.email_address FROM password_reset_session INNER JOIN user ON password_reset_session.user_id = user.id WHERE password_reset_session.id = ?",
     [passwordResetSessionId]
   )
   if (row === null) {
@@ -186,7 +186,7 @@ export async function setPasswordResetSessionAsUserIdentityVerified(
   passwordResetSessionId: string
 ): Promise<void> {
   await server.database.execute(
-    "UPDATE password_reset_session SET userIdentityVerified = 1 WHERE id = ? AND userIdentityVerified = 0",
+    "UPDATE password_reset_session SET user_identity_verified = 1 WHERE id = ? AND user_identity_verified = 0",
     [passwordResetSessionId]
   )
 }
@@ -209,18 +209,18 @@ export async function completePasswordReset(
   try {
     results = await server.database.transaction([
       {
-        statement: `UPDATE user SET passwordHash = ?, passwordSalt = ? FROM password_reset_session
-WHERE user.id = password_reset_session.userId
+        statement: `UPDATE user SET password_hash = ?, password_salt = ? FROM password_reset_session
+WHERE user.id = password_reset_session.user_id
 AND password_reset_session.id = ?
-AND password_reset_session.userIdentityVerified = 1
+AND password_reset_session.user_identity_verified = 1
 RETURNING id`,
         params: [newUserPasswordHash, newUserPasswordSalt, passwordResetSessionId]
       },
       {
-        statement: `INSERT INTO auth_session (id, userId, secretHash, createdAt, expiresAt)
-SELECT ?, userId, ?, ?, ? FROM password_reset_session
+        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, expires_at)
+SELECT ?, user_id, ?, ?, ? FROM password_reset_session
 WHERE id = ?
-AND userIdentityVerified = 1`,
+AND user_identity_verified = 1`,
         params: [
           authSessionId,
           authSessionSecretHash,
@@ -230,7 +230,7 @@ AND userIdentityVerified = 1`,
         ]
       },
       {
-        statement: "DELETE FROM password_reset_session WHERE id = ? AND userIdentityVerified = 1",
+        statement: "DELETE FROM password_reset_session WHERE id = ? AND user_identity_verified = 1",
         params: [passwordResetSessionId]
       }
     ])

@@ -57,7 +57,7 @@ export async function createAccountDeletionSession(
     await server.database.transaction([
       {
         statement:
-          "INSERT INTO account_deletion_session (id, authSessionId, secretHash, createdAt) VALUES (?, ?, ?, ?)",
+          "INSERT INTO account_deletion_session (id, auth_session_id, secret_hash, created_at) VALUES (?, ?, ?, ?)",
         params: [
           accountDeletionSession.id,
           accountDeletionSession.authSessionId,
@@ -67,7 +67,7 @@ export async function createAccountDeletionSession(
       },
       {
         statement:
-          "INSERT INTO identity_verification_session (id, authSessionId, secretHash, verifyingAction, verifyingActionId, passkeyVerificationChallenge, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO identity_verification_session (id, auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
         params: [
           identityVerificationSession.id,
           identityVerificationSession.authSessionId,
@@ -99,7 +99,7 @@ export async function getAccountDeletionSession(
   accountDeletionSessionId: string
 ): Promise<AccountDeletionSession> {
   const row = await server.database.queryOne(
-    "SELECT authSessionId, secretHash, identityVerified, createdAt FROM account_deletion_session WHERE id = ?",
+    "SELECT auth_session_id, secret_hash, identity_verified, created_at FROM account_deletion_session WHERE id = ?",
     [accountDeletionSessionId]
   )
   if (row === null) {
@@ -180,7 +180,7 @@ export async function setAccountDeletionSessionAsUserIdentityVerified(
   accountDeletionSessionId: string
 ): Promise<void> {
   const result = await server.database.query(
-    "UPDATE account_deletion_session SET identityVerified = 1 WHERE id = ? AND identityVerified = 0 RETURNING id",
+    "UPDATE account_deletion_session SET identity_verified = 1 WHERE id = ? AND identity_verified = 0 RETURNING id",
     [accountDeletionSessionId]
   )
   if (result.count() < 1) {
@@ -194,10 +194,10 @@ export async function completeAccountDeletion(
 ): Promise<void> {
   const result = await server.database.query(
     `DELETE FROM user WHERE id IN (
-SELECT auth_session.userId FROM account_deletion_session
-INNER JOIN auth_session ON account_deletion_session.authSessionId = auth_session.id
+SELECT auth_session.user_id FROM account_deletion_session
+INNER JOIN auth_session ON account_deletion_session.auth_session_id = auth_session.id
 WHERE account_deletion_session.id = ?
-AND account_deletion_session.identityVerified = 1
+AND account_deletion_session.identity_verified = 1
 ) RETURNING id`,
     [accountDeletionSessionId]
   )
@@ -213,7 +213,7 @@ export async function deleteAccountDeletionSession(
   const results = await server.database.transaction([
     {
       statement:
-        "DELETE FROM identity_verification_session WHERE verifyingAction = 'account_deletion' AND verifyingActionId = ? AND EXISTS (SELECT 1 FROM account_deletion_session WHERE id = ?)",
+        "DELETE FROM identity_verification_session WHERE verifying_action = 'account_deletion' AND verifying_action_id = ? AND EXISTS (SELECT 1 FROM account_deletion_session WHERE id = ?)",
       params: [accountDeletionSessionId, accountDeletionSessionId]
     },
     {

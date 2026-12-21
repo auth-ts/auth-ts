@@ -44,10 +44,10 @@ export async function createEmailCodeSigninSessionFromUserEmailAddress(
   let row: Row | null
   try {
     row = await server.database.queryOne(
-      `INSERT INTO email_code_signin_session (id, userId, secretHash, emailCodeHash, emailCodeSalt, createdAt)
+      `INSERT INTO email_code_signin_session (id, user_id, secret_hash, email_code_hash, email_code_salt, created_at)
 SELECT ?, user.id, ?, ?, ?, ? FROM user
-WHERE user.emailAddress = ?
-RETURNING userId`,
+WHERE user.email_address = ?
+RETURNING user_id`,
       [id, secretHash, emailCodeHash, emailCodeSalt, toUnixSeconds(now), userEmailAddress]
     )
   } catch (error) {
@@ -77,7 +77,7 @@ export async function getEmailCodeSigninSession(
   emailCodeSigninSessionId: string
 ): Promise<EmailCodeSigninSession> {
   const row = await server.database.queryOne(
-    "SELECT userId, secretHash, emailCodeHash, emailCodeSalt, createdAt FROM email_code_signin_session WHERE id = ?",
+    "SELECT user_id, secret_hash, email_code_hash, email_code_salt, created_at FROM email_code_signin_session WHERE id = ?",
     [emailCodeSigninSessionId]
   )
   if (row === null) {
@@ -104,7 +104,7 @@ export async function getEmailCodeSigninSessionUserEmailAddress(
   emailCodeSigninSessionId: string
 ): Promise<string> {
   const row = await server.database.queryOne(
-    "SELECT user.emailAddress FROM email_code_signin_session INNER JOIN user ON email_code_signin_session.userId = user.id WHERE email_code_signin_session.id = ?",
+    "SELECT user.email_address FROM email_code_signin_session INNER JOIN user ON email_code_signin_session.user_id = user.id WHERE email_code_signin_session.id = ?",
     [emailCodeSigninSessionId]
   )
   if (row === null) {
@@ -182,9 +182,9 @@ export async function completeEmailCodeSigninSession(
   try {
     results = await server.database.transaction([
       {
-        statement: `INSERT INTO auth_session (id, userId, secretHash, createdAt, expiresAt)
-SELECT ?, userId, ?, ?, ? FROM email_code_signin_session WHERE id = ?
-RETURNING userId`,
+        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, expires_at)
+SELECT ?, user_id, ?, ?, ? FROM email_code_signin_session WHERE id = ?
+RETURNING user_id`,
         params: [
           authSessionId,
           authSessionSecretHash,

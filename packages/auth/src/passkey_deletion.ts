@@ -60,7 +60,7 @@ export async function createPasskeyDeletionSession(
     await server.database.transaction([
       {
         statement:
-          "INSERT INTO passkey_deletion_session (id, authSessionId, secretHash, passkeyId, createdAt) VALUES (?, ?, ?, ?, ?)",
+          "INSERT INTO passkey_deletion_session (id, auth_session_id, secret_hash, passkey_id, created_at) VALUES (?, ?, ?, ?, ?)",
         params: [
           passkeyDeletionSession.id,
           passkeyDeletionSession.authSessionId,
@@ -71,7 +71,7 @@ export async function createPasskeyDeletionSession(
       },
       {
         statement:
-          "INSERT INTO identity_verification_session (id, authSessionId, secretHash, verifyingAction, verifyingActionId, passkeyVerificationChallenge, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO identity_verification_session (id, auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
         params: [
           identityVerificationSession.id,
           identityVerificationSession.authSessionId,
@@ -103,7 +103,7 @@ export async function getPasskeyDeletionSession(
   passkeyDeletionSessionId: string
 ): Promise<PasskeyDeletionSession> {
   const row = await server.database.queryOne(
-    "SELECT authSessionId, secretHash, passkeyId, identityVerified, createdAt FROM passkey_deletion_session WHERE id = ?",
+    "SELECT auth_session_id, secret_hash, passkey_id, identity_verified, created_at FROM passkey_deletion_session WHERE id = ?",
     [passkeyDeletionSessionId]
   )
   if (row === null) {
@@ -187,7 +187,7 @@ export async function completePasskeyDeletion(
   const results = await server.database.transaction([
     {
       statement:
-        "DELETE FROM passkey WHERE id = (SELECT passkeyId FROM passkey_deletion_session WHERE id = ?) RETURNING name",
+        "DELETE FROM passkey WHERE id = (SELECT passkey_id FROM passkey_deletion_session WHERE id = ?) RETURNING name",
       params: [passkeyDeletionSessionId]
     },
     {
@@ -209,7 +209,7 @@ export async function deletePasskeyDeletionSession(
   const results = await server.database.transaction([
     {
       statement:
-        "DELETE FROM identity_verification_session WHERE verifyingAction = 'passkey_deletion' AND verifyingActionId = ? AND EXISTS (SELECT 1 FROM passkey_deletion_session WHERE id = ?)",
+        "DELETE FROM identity_verification_session WHERE verifying_action = 'passkey_deletion' AND verifying_action_id = ? AND EXISTS (SELECT 1 FROM passkey_deletion_session WHERE id = ?)",
       params: [passkeyDeletionSessionId, passkeyDeletionSessionId]
     },
     {

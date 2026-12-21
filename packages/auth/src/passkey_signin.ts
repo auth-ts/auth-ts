@@ -27,7 +27,7 @@ export async function createPasskeySigninAttempt(
 
   try {
     await server.database.execute(
-      "INSERT INTO passkey_signin_attempt (id, challenge, createdAt) VALUES (?, ?, ?)",
+      "INSERT INTO passkey_signin_attempt (id, challenge, created_at) VALUES (?, ?, ?)",
       [
         passkeySigninAttempt.id,
         passkeySigninAttempt.challenge,
@@ -49,7 +49,7 @@ export async function getPasskeySigninAttempt(
   passkeySigninAttemptId: string
 ): Promise<PasskeySigninAttempt> {
   const row = await server.database.queryOne(
-    "SELECT challenge, createdAt FROM passkey_signin_attempt WHERE id = ?",
+    "SELECT challenge, created_at FROM passkey_signin_attempt WHERE id = ?",
     [passkeySigninAttemptId]
   )
   if (row === null) {
@@ -96,7 +96,7 @@ export async function completePasskeySignin(
   try {
     results = await server.database.transaction([
       {
-        statement: `INSERT INTO auth_session (id, userId, secretHash, createdAt, expiresAt)
+        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, expires_at)
 SELECT ?, ?, ?, ?, ? FROM passkey_signin_attempt WHERE id = ?
 RETURNING id`,
         params: [

@@ -32,7 +32,7 @@ export function verifyPasskeyNamePattern(passkeyName: string): boolean {
 
 export async function getPasskey(server: SharedServer, passkeyId: string): Promise<Passkey> {
   const row = await server.database.queryOne(
-    "SELECT userId, webauthnCredentialId, cosePublicKey, webauthnAuthenticatorId, name, createdAt FROM passkey WHERE id = ?",
+    "SELECT user_id, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name, created_at FROM passkey WHERE id = ?",
     [passkeyId]
   )
   if (row === null) {
@@ -54,7 +54,7 @@ export async function getPasskeyByWebauthnCredentialId(
   webauthnCredentialId: Uint8Array
 ): Promise<Passkey> {
   const row = await server.database.queryOne(
-    "SELECT id, userId, cosePublicKey, webauthnAuthenticatorId, name, createdAt FROM passkey WHERE webauthnCredentialId = ?",
+    "SELECT id, user_id, cose_public_key, webauthn_authenticator_id, name, created_at FROM passkey WHERE webauthn_credential_id = ?",
     [webauthnCredentialId]
   )
   if (row === null) {
@@ -73,7 +73,7 @@ export async function getPasskeyByWebauthnCredentialId(
 
 export async function getUserPasskeys(server: SharedServer, userId: string): Promise<Passkey[]> {
   const rows = await server.database.query(
-    "SELECT id, webauthnCredentialId, cosePublicKey, webauthnAuthenticatorId, name, createdAt FROM passkey WHERE userId = ?",
+    "SELECT id, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name, created_at FROM passkey WHERE user_id = ?",
     [userId]
   )
   const passkeys: Passkey[] = []
@@ -96,7 +96,7 @@ export async function getUserPasskeyWebauthnCredentialIds(
   userId: string
 ): Promise<Uint8Array[]> {
   const rows = await server.database.query(
-    "SELECT webauthnCredentialId FROM passkey WHERE userId = ?",
+    "SELECT webauthn_credential_id FROM passkey WHERE user_id = ?",
     [userId]
   )
   const webauthnCredentialIds: Uint8Array[] = []
@@ -111,7 +111,7 @@ export async function checkPasskeyWebauthnCredentialIdAvailability(
   webauthnCredentialId: Uint8Array
 ): Promise<boolean> {
   const row = await server.database.queryOneOrThrow(
-    "SELECT count(*) FROM passkey WHERE webauthnCredentialId = ?",
+    "SELECT count(*) FROM passkey WHERE webauthn_credential_id = ?",
     [webauthnCredentialId]
   )
   return row.number(0) < 1
@@ -119,7 +119,7 @@ export async function checkPasskeyWebauthnCredentialIdAvailability(
 
 export async function getUserPasskeyCount(server: SharedServer, userId: string): Promise<number> {
   const row = await server.database.queryOneOrThrow(
-    "SELECT count(*) FROM passkey WHERE userId = ?",
+    "SELECT count(*) FROM passkey WHERE user_id = ?",
     [userId]
   )
   return row.number(0)

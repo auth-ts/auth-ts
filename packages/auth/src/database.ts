@@ -23,17 +23,56 @@ export class AuthDatabase extends AsyncDatabase<unknown> {
   }
 }
 
-export function createAuthDatabase(adapter: AuthDatabaseAdapter): AuthDatabase {
+const hourlySessionTables = [
+  "signup_session",
+  "passkey_signin_attempt",
+  "email_code_signin_session",
+  "identity_verification_session",
+  "email_address_update_session",
+  "passkey_registration_session",
+  "passkey_deletion_session",
+  "account_deletion_session",
+  "password_update_session",
+  "password_reset_session"
+]
+
+export interface AuthDatabaseOptions extends AuthDatabaseAdapter {
+  plural?: boolean
+  camelCase?: boolean
+}
+
+const tables = new Set(["user", "passkey", "auth_session", "rate_limit", ...hourlySessionTables])
+
+export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
+  const { plural = false, camelCase = false } = options
+
+  function rename(statement: string): string {
+    if (!plural && !camelCase) {
+      return statement
+    }
+    return statement.replace(/'[^']*'|\b[a-z][a-z_]*\b/g, (name) => {
+      if (name.startsWith("'")) {
+        return name
+      }
+      const renamed = plural && tables.has(name) ? `${name}s` : name
+      return camelCase
+        ? renamed.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase())
+        : renamed
+    })
+  }
+
   return new AuthDatabase({
     async query(statement, params) {
-      const rows = await adapter.query(statement, params)
+      const rows = await options.query(rename(statement), params)
       return rows.map((row) => row.map(toValue))
     },
     async execute(statement, params) {
-      return await adapter.execute(statement, params)
+      return await options.execute(rename(statement), params)
     },
     async transaction(statements) {
-      const results = await adapter.transaction(statements)
+      const results = await options.transaction(
+        statements.map(({ statement, params }) => ({ statement: rename(statement), params }))
+      )
       return results.map((rows) => rows.map((row) => row.map(toValue)))
     }
   })
@@ -56,33 +95,20 @@ export function isConstraintError(error: unknown): boolean {
   )
 }
 
-const hourlySessionTables = [
-  "signup_session",
-  "passkey_signin_attempt",
-  "email_code_signin_session",
-  "identity_verification_session",
-  "email_address_update_session",
-  "passkey_registration_session",
-  "passkey_deletion_session",
-  "account_deletion_session",
-  "password_update_session",
-  "password_reset_session"
-]
-
 export async function cleanDatabase(database: AuthDatabase): Promise<void> {
   const now = Math.floor(Date.now() / 1000)
 
   await database.transaction([
     ...hourlySessionTables.map((table) => ({
-      statement: `DELETE FROM ${table} WHERE createdAt <= ?`,
+      statement: `DELETE FROM ${table} WHERE created_at <= ?`,
       params: [now - 60 * 60]
     })),
-    { statement: "DELETE FROM auth_session WHERE expiresAt <= ?", params: [now] }
+    { statement: "DELETE FROM auth_session WHERE expires_at <= ?", params: [now] }
   ])
 }
 
 export async function cleanRateLimits(database: AuthDatabase): Promise<void> {
-  await database.execute("DELETE FROM rate_limit WHERE lastRefilledAt <= ?", [
+  await database.execute("DELETE FROM rate_limit WHERE last_refilled_at <= ?", [
     Date.now() - 24 * 60 * 60 * 1000
   ])
 }
