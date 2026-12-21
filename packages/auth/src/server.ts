@@ -21,7 +21,7 @@ export interface AuthOptions {
   password?: boolean
   passkey?: boolean
   emailCode?: boolean
-  origin?: string
+  trustedOrigins?: string[]
   basePath?: string
   sendEmail?: SendEmail
   rateLimit?: RateLimitConfig
@@ -33,7 +33,7 @@ export interface SharedServer {
   database: AuthDatabase
   authMethods: Record<AuthMethod, boolean>
   identityVerification: boolean
-  configuredOrigin: string | null
+  trustedOrigins: string[]
   basePath: string
   sendEmail: SendEmail
   logging: LoggingOptions
@@ -99,7 +99,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     database,
     authMethods: { password, passkey, emailCode },
     identityVerification: passkey || emailCode,
-    configuredOrigin: options.origin === undefined ? null : new URL(options.origin).origin,
+    trustedOrigins: (options.trustedOrigins ?? []).map((origin) => new URL(origin).origin),
     basePath: options.basePath ?? "/auth",
     sendEmail: options.sendEmail ?? stdoutSendEmail,
     logging: {
@@ -158,7 +158,7 @@ export function getWebauthnAuthenticatorName(
 }
 
 export async function createServer(shared: SharedServer, request: Request): Promise<Server> {
-  const origin = shared.configuredOrigin ?? new URL(request.url).origin
+  const origin = getTrustedOrigin(shared, request) ?? new URL(request.url).origin
   return Object.assign(Object.create(shared) as SharedServer, {
     origin,
     webauthnRelyingPartyId: new URL(origin).hostname,
@@ -166,6 +166,11 @@ export async function createServer(shared: SharedServer, request: Request): Prom
       return origin.startsWith("https://")
     }
   }) as Server
+}
+
+export function getTrustedOrigin(shared: SharedServer, request: Request): string | null {
+  const origin = request.headers.get("Origin")
+  return origin !== null && shared.trustedOrigins.includes(origin) ? origin : null
 }
 
 export function getClientIPAddress(shared: SharedServer, request: Request): string {

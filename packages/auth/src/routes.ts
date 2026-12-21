@@ -101,7 +101,13 @@ import {
 } from "./actions"
 import { logActionErrorResult, logActionInternalError, logActionSuccessResult } from "./logging"
 import { generateLongItemId } from "./random"
-import { createServer, getClientIPAddress, type Server, type SharedServer } from "./server"
+import {
+  createServer,
+  getClientIPAddress,
+  getTrustedOrigin,
+  type Server,
+  type SharedServer
+} from "./server"
 
 class InvalidActionValuesError extends Error {
   constructor() {
@@ -141,9 +147,13 @@ const maxBodySize = 1024 * 16
 
 export async function handleRequest(shared: SharedServer, request: Request): Promise<Response> {
   const response = await route(shared, request)
-  if (shared.configuredOrigin !== null) {
-    response.headers.set("Access-Control-Allow-Origin", shared.configuredOrigin)
+  const trustedOrigin = getTrustedOrigin(shared, request)
+  if (trustedOrigin !== null) {
+    response.headers.set("Access-Control-Allow-Origin", trustedOrigin)
     response.headers.set("Access-Control-Allow-Headers", "Content-Type")
+  }
+  if (shared.trustedOrigins.length > 0) {
+    response.headers.set("Vary", "Origin")
   }
   return response
 }
@@ -175,9 +185,10 @@ async function actionRoute(
   requestId: string,
   clientIPAddress: string
 ): Promise<Response> {
-  const trustedOrigin =
-    server.configuredOrigin !== null && request.headers.get("Origin") === server.configuredOrigin
-  if (request.headers.get("Sec-Fetch-Site") !== "same-origin" && !trustedOrigin) {
+  if (
+    request.headers.get("Sec-Fetch-Site") !== "same-origin" &&
+    getTrustedOrigin(server, request) === null
+  ) {
     return new Response(null, { status: 403 })
   }
 

@@ -389,7 +389,7 @@ export const auth = createAuth({
 | `database`              | Required                | Your Drizzle database, as `{ db }`.                                                 |
 | `basePath`              | `/auth`                 | Where the auth route lives. Set the same value in `createAuthClient`.               |
 | `sendEmail`             | Prints to the terminal  | Sends an email.                                                                     |
-| `origin`                | The request's origin    | Your app's URL. Passkeys are tied to its domain.                                    |
+| `trustedOrigins`        | `[]`                    | The URLs of apps on other domains that can use this auth server.                    |
 | `rateLimit`             | `"memory"`              | Where attempts are counted. See [Rate limits](#rate-limits).                        |
 | `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare. |
 | `logs`                  | Errors and cleanup runs | Which events are logged.                                                            |
@@ -478,17 +478,17 @@ It writes every table each time, so add new ones to a later migration yourself.
 
 ## Auth server on a different domain
 
-On the auth server, set `origin` to your app's URL. Only that site can then call it from another domain:
+One auth server can serve any number of apps on other domains. On the auth server, list their URLs in `trustedOrigins`. Every other site is refused:
 
 ```ts
 export const auth = createAuth({
   database: { db },
   emailCode: true,
-  origin: "https://app.example.com"
+  trustedOrigins: ["https://app.example.com", "https://admin.example.com"]
 })
 ```
 
-In your app, set `baseURL` to the auth server's URL:
+In each app, set `baseURL` to the auth server's URL:
 
 ```ts
 export const authClient = createAuthClient({ baseURL: "https://auth.example.com" })
@@ -496,7 +496,7 @@ export const authClient = createAuthClient({ baseURL: "https://auth.example.com"
 
 Add the same URL to the policy in `src/start.ts`: `connect-src 'self' https://auth.example.com`.
 
-The session cookie is saved on your app's domain. To read the signed-in user there, call `createAuth` in your app with the same database.
+The session cookie is saved on each app's own domain, so people sign in to each app separately. A passkey only works on the domain it was created on. To read the signed-in user in an app, call `createAuth` there with the same database.
 
 ## License
 
