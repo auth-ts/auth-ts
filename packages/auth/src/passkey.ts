@@ -91,21 +91,6 @@ export async function getUserPasskeys(server: SharedServer, userId: string): Pro
   return passkeys
 }
 
-export async function getUserPasskeyWebauthnCredentialIds(
-  server: Server,
-  userId: string
-): Promise<Uint8Array[]> {
-  const rows = await server.database.query(
-    "SELECT webauthn_credential_id FROM passkey WHERE user_id = ?",
-    [userId]
-  )
-  const webauthnCredentialIds: Uint8Array[] = []
-  for (const row of rows) {
-    webauthnCredentialIds.push(row.bytes(0))
-  }
-  return webauthnCredentialIds
-}
-
 export async function checkPasskeyWebauthnCredentialIdAvailability(
   server: Server,
   webauthnCredentialId: Uint8Array

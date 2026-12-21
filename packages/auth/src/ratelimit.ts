@@ -116,31 +116,6 @@ export class Limit {
     return true
   }
 
-  delete(key: string): boolean {
-    const node = this.nodes.get(key)
-    if (node === undefined) {
-      return false
-    }
-
-    if (node.newerNode !== null) {
-      node.newerNode.olderNode = node.olderNode
-    }
-    if (node.olderNode !== null) {
-      node.olderNode.newerNode = node.newerNode
-    }
-
-    this.nodes.delete(node.key)
-
-    if (node === this.newestNode) {
-      this.newestNode = node.olderNode
-    }
-    if (node === this.oldestNode) {
-      this.oldestNode = node.newerNode
-    }
-
-    return true
-  }
-
   clear(): void {
     this.nodes = new Map()
     this.newestNode = null

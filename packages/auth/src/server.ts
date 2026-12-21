@@ -55,6 +55,7 @@ export interface SharedServer {
   userEmailRateLimit: RateLimiter
   userSetPasswordRateLimit: RateLimiter
   requestRateLimit: RateLimiter
+  memoryRateLimits: Limit[]
   rateLimitsInDatabase: boolean
 }
 
@@ -84,6 +85,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     webauthnAuthenticatorNames.set(authenticatorIdKey(authenticatorId), authenticatorName)
   }
 
+  const memoryRateLimits: Limit[] = []
+
   function createLimit(
     name: string,
     maxTokenCount: number,
@@ -97,7 +100,9 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       return new DatabaseLimit(database, name, maxTokenCount, refillIntervalMilliseconds)
     }
     if (rateLimit === "memory") {
-      return new Limit(1_000, maxTokenCount, refillIntervalMilliseconds)
+      const limit = new Limit(1_000, maxTokenCount, refillIntervalMilliseconds)
+      memoryRateLimits.push(limit)
+      return limit
     }
     return {
       consume: (key) => rateLimit(`${name}:${key}`)
@@ -151,6 +156,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     userEmailRateLimit: createLimit("userEmailRateLimit", 5, 60 * 1000),
     userSetPasswordRateLimit: createLimit("userSetPasswordRateLimit", 5, 60 * 1000),
     requestRateLimit: options.rateLimit === false ? unlimited : new Limit(10_000, 100, 1000),
+    memoryRateLimits,
     rateLimitsInDatabase: options.rateLimit === "database"
   }
 }
@@ -208,6 +214,10 @@ export async function clearDataBackgroundJob(shared: SharedServer): Promise<void
       backgroundJobClearData,
       `failed to clean database: ${String(error)}`
     )
+  }
+
+  for (const rateLimit of shared.memoryRateLimits) {
+    rateLimit.clear()
   }
 
   logBackgroundJobRunCompletion(shared, runId, backgroundJobClearData)
