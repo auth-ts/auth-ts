@@ -1,0 +1,46 @@
+---
+title: "Verify identity"
+description: "Confirm who is making a sensitive change."
+---
+
+Start the account change first. Its session tells the server which operation to verify. Show a method the user has already set up. After verification, use `verifiedAction` to return them to the pending change. A provider redirect completes outside the client.
+
+<Walkthrough id="account/verify" />
+
+Before a sensitive change, people confirm it's them. They can use a passkey, a code sent to their email address or phone number, or an account they've connected. This deletes an account after confirming with Google:
+
+```ts
+await authClient.sendAction("start_account_deletion")
+
+const result = await authClient.sendAction("issue_identity_verification_oauth_authorization_url", {
+  provider: "google",
+  redirectURL: "/delete-account",
+  errorURL: "/account"
+})
+
+if (result.ok) {
+  window.location.href = result.values.authorizationURL
+}
+```
+
+They come back to `/delete-account`, where a button does this:
+
+```ts
+await authClient.sendAction("confirm_account_deletion")
+```
+
+The other changes work the same way. Start with the first action, and call the second when they're back:
+
+| Change                          | Start with                          | When they're back                                      |
+| ------------------------------- | ----------------------------------- | ------------------------------------------------------ |
+| Delete the account              | `start_account_deletion`            | `confirm_account_deletion`                             |
+| Add or change the email address | `start_email_address_update`        | `set_email_address_update_new_email_address`           |
+| Add or change the phone number  | `start_phone_number_update`         | `set_phone_number_update_new_phone_number`             |
+| Add a passkey                   | `start_passkey_registration`        | `set_passkey_registration_passkey_webauthn_credential` |
+| Delete a passkey                | `start_passkey_deletion`            | `confirm_passkey_deletion`                             |
+| Connect an account              | `start_oauth_account_connection`    | `issue_oauth_account_connection_authorization_url`     |
+| Disconnect an account           | `start_oauth_account_disconnection` | `confirm_oauth_account_disconnection`                  |
+
+Any account they've connected from that provider works. If they pick one that isn't connected, they come back to `errorURL` with `oauth_account_not_connected` and can try again.
+
+Google may not ask for a password if they're already signed in there. So this shows that they can use the account, not that they just typed its password.

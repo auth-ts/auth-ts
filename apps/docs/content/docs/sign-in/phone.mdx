@@ -1,0 +1,16 @@
+---
+title: "Text message"
+description: "Sign in with a six-digit SMS code."
+---
+
+Set `signinCode.sendSigninPhoneCode` and format the phone number as in [phone sign-up](/docs/sign-up/phone). Use a text input with `inputMode="numeric"` and `autoComplete="one-time-code"`.
+
+<Walkthrough id="sign-in/phone" />
+
+## Codes and limits
+
+Texted codes are six digits and last 10 minutes. Sending one again during a sign-up or a number change sends the same code, and it doesn't last longer. After 10 minutes, people get a new one.
+
+Texts cost money, so there are extra limits. A number gets one text every 30 seconds. Codes to [confirm it's them](/docs/account/verify) have their own 30 seconds, so a stranger who asks for sign-in codes can't hold them up. An IP address can ask for 10 texts, then one every 10 minutes. The limit for IP addresses only works if your app gets the visitor's IP address, so check `clientIPAddressHeader` in the [options](/docs/options).
+
+See [delivery](/docs/delivery#before-you-go-live) for provider limits and recovery tradeoffs.

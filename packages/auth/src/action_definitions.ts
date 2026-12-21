@@ -885,7 +885,7 @@ export const verifyingActionSessionTokenKeys: Record<VerifyingAction, SessionTok
 
 export type AuthMethod = "password" | "passkey" | "signinCode" | "oauth"
 
-export const actionAuthMethods: Record<ActionName, readonly AuthMethod[] | null> = {
+const actionAuthMethodsByName = {
   start_signup: ["password", "passkey", "signinCode"],
   cancel_signup: ["password", "passkey", "signinCode"],
   send_signup_email_address_verification_code: ["password", "passkey", "signinCode"],
@@ -958,7 +958,10 @@ export const actionAuthMethods: Record<ActionName, readonly AuthMethod[] | null>
   start_oauth_account_disconnection: ["oauth"],
   cancel_oauth_account_disconnection: ["oauth"],
   confirm_oauth_account_disconnection: ["oauth"]
-}
+} as const
+
+export const actionAuthMethods: Record<ActionName, readonly AuthMethod[] | null> =
+  actionAuthMethodsByName
 
 export type ActionOption =
   | "emailAddress"
@@ -971,7 +974,7 @@ export type ActionOption =
   | "passwordResetPhoneCode"
 
 // An action needs one of these to be on.
-export const actionOptions: Partial<Record<ActionName, readonly ActionOption[]>> = {
+const actionOptionsByName = {
   start_signup: ["signupEmailAddress", "signupPhoneNumber"],
   cancel_signup: ["emailAddress", "phoneNumber"],
   send_signup_email_address_verification_code: ["emailAddress"],
@@ -1012,7 +1015,10 @@ export const actionOptions: Partial<Record<ActionName, readonly ActionOption[]>>
   verify_password_reset_email_code: ["passwordResetEmailCode"],
   verify_password_reset_phone_code: ["passwordResetPhoneCode"],
   set_password_reset_new_password: ["passwordResetEmailCode", "passwordResetPhoneCode"]
-}
+} as const
+
+export const actionOptions: Partial<Record<ActionName, readonly ActionOption[]>> =
+  actionOptionsByName
 
 export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey[]> = {
   start_signup: [],
@@ -1110,3 +1116,22 @@ export const sessionsEndedByError: {
     last_signin_method: ["oauthAccountDisconnectionSessionToken"]
   }
 }
+
+// Keep autocomplete in sync with the endpoint's two gates.
+type Methods = typeof actionAuthMethodsByName
+type Options = typeof actionOptionsByName
+type Matches<List, Available> = List extends readonly string[]
+  ? Extract<List[number], Available> extends never
+    ? false
+    : true
+  : true
+
+export type AvailableActions<Available extends AuthMethod | ActionOption> = {
+  [A in ActionName]: Matches<Methods[A], Available> extends true
+    ? A extends keyof Options
+      ? Matches<Options[A], Available> extends true
+        ? A
+        : never
+      : A
+    : never
+}[ActionName]

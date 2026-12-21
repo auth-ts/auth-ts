@@ -1,0 +1,69 @@
+---
+title: "Phone number"
+description: "Create an account using a verified phone number."
+---
+
+Convert local input to international form such as `+14155550123` before sending it. Ask for the six digits as a string so leading zeros survive. Only offer the code-only path when phone code sign-in is enabled.
+
+<Walkthrough id="sign-up/phone" />
+
+## Only phone numbers
+
+This is a complete `src/lib/auth.ts` for an app where people sign up with a phone number, and sign in with a code or a password:
+
+```ts
+import { createAuth } from "@auth-ts/auth"
+import { setCookie } from "@tanstack/react-start/server"
+import { db } from "./database"
+
+export const auth = createAuth({
+  database: { db },
+  phoneNumber: {
+    sendSignupPhoneNumberVerificationCode: async (phoneNumber, verificationCode) => {
+      console.log(`Your phone number verification code is: ${verificationCode}`)
+    },
+    sendPhoneNumberUpdateNewPhoneNumberVerificationCode: async (phoneNumber, verificationCode) => {
+      console.log(`Your phone number verification code is: ${verificationCode}`)
+    },
+    sendIdentityVerificationPhoneCode: async (phoneNumber, phoneCode) => {
+      console.log(`Your sign-in code is: ${phoneCode}`)
+    }
+  },
+  signinCode: {
+    sendSigninPhoneCode: async (phoneNumber, phoneCode) => {
+      console.log(`Your sign-in code is: ${phoneCode}`)
+    }
+  },
+  password: {
+    sendPasswordResetPhoneCode: async (phoneNumber, phoneCode) => {
+      console.log(`Your password reset code is: ${phoneCode}`)
+    }
+  },
+  setCookie
+})
+```
+
+Leave out `signinCode` or `password` if you don't want both. Then [create the tables](/docs/database).
+
+## Phone numbers and email addresses
+
+Set both `emailAddress` and `phoneNumber`. `signinCode` and `password` then take the function for email, the one for text, or both:
+
+```ts
+signinCode: {
+  sendSigninEmailCode: async (emailAddress, emailCode) => {
+    console.log(`Your sign-in code is: ${emailCode}`)
+  },
+  sendSigninPhoneCode: async (phoneNumber, phoneCode) => {
+    console.log(`Your sign-in code is: ${phoneCode}`)
+  }
+}
+```
+
+If you leave one out, codes aren't sent that way. For example, without `sendPasswordResetPhoneCode`, people can sign in with their phone number and password but can't reset the password by text.
+
+The two identity check functions are different. With `signinCode`, `passkey` or `oauth`, you need both `sendIdentityVerificationEmailCode` and `sendIdentityVerificationPhoneCode`, because some people only have an email address and others only have a phone number.
+
+An account can start with either one and add the other later. A phone number or email address can only be on one account, and two accounts are never merged. So someone who signs up with their email address and later with their phone number has two accounts.
+
+Review [SMS limits and delivery](/docs/delivery#codes-and-limits) before sending real messages.

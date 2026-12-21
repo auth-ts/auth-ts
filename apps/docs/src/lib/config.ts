@@ -1,0 +1,193 @@
+import providers from "../generated/providers.json"
+import type { FlowKey } from "./flows"
+
+export const methods = {
+  email: "Email code",
+  phone: "Text message",
+  password: "Password",
+  passkey: "Passkeys",
+  google: "Google",
+  github: "GitHub"
+}
+export const databases = ["SQLite", "Postgres", "Cloudflare D1", "Custom adapter"] as const
+export type Config = Record<keyof typeof methods, boolean> & {
+  database: (typeof databases)[number]
+  login: "email" | "phone" | "both"
+}
+export const initial: Config = {
+  email: true,
+  phone: false,
+  password: false,
+  passkey: false,
+  google: false,
+  github: false,
+  database: "SQLite",
+  login: "email"
+}
+
+function block(key: string, lines: string[]) {
+  return key + ": {\n" + lines.map((l) => "    " + l).join(",\n") + "\n  }"
+}
+
+const sender = (name: string) =>
+  name + ": async (to, code) => {\n      console.log(to, code)\n    }"
+
+export function configure(c: Config) {
+  const sqlite = c.database === "SQLite"
+  const pg = c.database === "Postgres"
+  const d1 = c.database === "Cloudflare D1"
+  const custom = c.database === "Custom adapter"
+  const oauth = c.google || c.github
+  const email = c.email || (c.password && c.login !== "phone")
+  const phone = c.phone || (c.password && c.login !== "email")
+  const parts = [custom ? "database: authDatabase" : "database: { db }"]
+  const guides: FlowKey[] = []
+
+  if (email) {
+    parts.push(
+      block(
+        "emailAddress",
+        [
+          "sendSignupEmailAddressVerificationCodeEmail",
+          "sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail",
+          "sendIdentityVerificationEmailCode"
+        ].map(sender)
+      )
+    )
+
+    guides.push("sign-up/email")
+  }
+
+  if (phone) {
+    parts.push(
+      block(
+        "phoneNumber",
+        [
+          "sendSignupPhoneNumberVerificationCode",
+          "sendPhoneNumberUpdateNewPhoneNumberVerificationCode",
+          "sendIdentityVerificationPhoneCode"
+        ].map(sender)
+      )
+    )
+
+    guides.push("sign-up/phone")
+  }
+
+  if (c.email || c.phone)
+    parts.push(
+      block("signinCode", [
+        ...(c.email ? [sender("sendSigninEmailCode")] : []),
+        ...(c.phone ? [sender("sendSigninPhoneCode")] : [])
+      ])
+    )
+  if (c.email) guides.push("sign-in/email")
+  if (c.phone) guides.push("sign-in/phone")
+
+  if (c.password) {
+    parts.push(
+      block("password", [
+        ...(c.login !== "phone" ? [sender("sendPasswordResetEmailCodeEmail")] : []),
+        ...(c.login !== "email" ? [sender("sendPasswordResetPhoneCode")] : [])
+      ])
+    )
+
+    guides.push("sign-up/password", "sign-in/password", "account/reset")
+  }
+
+  if (c.passkey) {
+    parts.push("passkey: {}")
+    if (email || phone) guides.push("sign-up/passkey")
+    guides.push("sign-in/passkey", "account/add-passkey")
+  }
+
+  if (oauth) {
+    parts.push(
+      "oauth: {\n" +
+        [c.google ? providers.google : "", c.github ? providers.github : ""]
+          .filter(Boolean)
+          .join(",\n") +
+        "\n  }"
+    )
+
+    guides.push("sign-in/oauth", "account/connect")
+  }
+
+  if (d1) parts.push('clientIPAddressHeader: "CF-Connecting-IP"')
+  parts.push("setCookie")
+
+  const db = sqlite
+    ? `import { drizzle } from "drizzle-orm/node-sqlite"
+
+export const db = drizzle("auth.sqlite")`
+    : pg
+      ? `import { drizzle } from "drizzle-orm/neon-http"
+
+export const db = drizzle(process.env.DATABASE_URL!)`
+      : d1
+        ? `import { env } from "cloudflare:workers"
+import { drizzle } from "drizzle-orm/d1"
+
+export const db = drizzle(env.DB)`
+        : `import { createAuthDatabase } from "@auth-ts/auth"
+import { query, execute, transaction } from "./adapter"
+
+export const authDatabase = createAuthDatabase({
+  dialect: "sqlite",
+  query,
+  execute,
+  transaction
+})`
+
+  const install =
+    "pnpm add @auth-ts/auth" +
+    (custom
+      ? ""
+      : " drizzle-orm@1.0.0-rc.6" +
+        (pg ? " @neondatabase/serverless" : "") +
+        "\npnpm add -D drizzle-kit@1.0.0-rc.6")
+
+  const migrate = custom
+    ? "pnpm exec auth-ts generate --sql --output migrations/0001_auth.sql"
+    : "pnpm exec auth-ts generate\npnpm exec drizzle-kit generate\n" +
+      (d1
+        ? "pnpm exec cf d1 migrations apply <DATABASE_ID> --local --dir migrations --pattern 'migrations/*/migration.sql'"
+        : "pnpm exec drizzle-kit migrate")
+
+  const files: Record<string, string> = {
+    "src/lib/auth.ts": `import { createAuth } from "@auth-ts/auth"
+import { setCookie } from "@tanstack/react-start/server"
+import { ${custom ? "authDatabase" : "db"} } from "./database"
+
+export const auth = createAuth({
+  ${parts.join(",\n  ")}
+})`,
+    "src/lib/auth-client.ts": `import { createAuthClient } from "@auth-ts/auth/client"
+import type { auth } from "./auth"
+
+export const authClient = createAuthClient<typeof auth>()`,
+    "src/routes/auth/$.ts": `import { createFileRoute } from "@tanstack/react-router"
+import { auth } from "../../lib/auth"
+
+export const Route = createFileRoute("/auth/$")({
+  server: { handlers: { ANY: auth.handleRequest } }
+})`,
+    "src/lib/database.ts": db
+  }
+
+  if (!custom)
+    files["drizzle.config.ts"] = `import { defineConfig } from "drizzle-kit"
+
+export default defineConfig({
+  dialect: "${pg ? "postgresql" : "sqlite"}",
+  schema: "./src/lib/auth-schema.ts",
+  out: "./migrations"${d1 ? "" : ",\n  dbCredentials: { url: " + (pg ? "process.env.DATABASE_URL!" : '"auth.sqlite"') + " }"}
+})`
+  return {
+    files,
+    guides,
+    install,
+    migrate,
+    valid: email || phone || oauth,
+    delivery: email || phone
+  }
+}

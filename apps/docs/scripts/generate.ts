@@ -1,0 +1,358 @@
+import { mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from "node:fs"
+import { resolve } from "node:path"
+import { API, isUnionType, type Type, type StringLiteralType } from "typescript/sync"
+import {
+  isInterfaceDeclaration,
+  isMethodSignatureDeclaration,
+  isPropertySignatureDeclaration
+} from "typescript/ast"
+import {
+  actionAuthMethods,
+  actionOptions,
+  sessionTokenCookieNames,
+  type ActionOption,
+  type ActionName
+} from "../../../packages/auth/src/action_definitions"
+import { generateSQL } from "../../../packages/auth/src/schema"
+import { flows, type Flow } from "../src/lib/flows"
+import { messages } from "../src/lib/messages"
+
+const base = "../../packages/auth/src/"
+const example = "../../examples/tanstack-start-d1/src/"
+const reference = "content/docs/reference"
+for (const dir of [reference + "/action", "src/generated", "public/examples"])
+  mkdirSync(dir, { recursive: true })
+for (const name of readdirSync(reference + "/action"))
+  if (name.endsWith(".mdx")) unlinkSync(reference + "/action/" + name)
+
+const read = (file: string) => readFileSync(file, "utf8")
+
+const json = (name: string, data: unknown) =>
+  writeFileSync("src/generated/" + name + ".json", JSON.stringify(data))
+
+const api = new API()
+
+const program = api.createProgram(
+  ["index", "action_hints"].map((name) => resolve(base + name + ".ts")),
+  { strict: true, skipLibCheck: true, types: [] }
+)
+
+const checker = program.getProject().checker
+
+function members(file: string, name: string) {
+  const source = program.getSourceFile(resolve(base + file + ".ts"))!
+
+  const declaration = source.statements.find(
+    (node) => isInterfaceDeclaration(node) && node.name.text === name
+  )
+
+  if (!declaration || !isInterfaceDeclaration(declaration)) throw Error("Missing " + name)
+  return declaration.members.filter(
+    (member) => isMethodSignatureDeclaration(member) || isPropertySignatureDeclaration(member)
+  )
+}
+
+const actionRoot = "/docs/reference/action/"
+
+const mdx = (slug: string, title: string, description: string, body: string) => {
+  const front =
+    "---\ntitle: " +
+    JSON.stringify(title) +
+    "\ndescription: " +
+    JSON.stringify(description) +
+    "\n---\n\n"
+
+  writeFileSync(reference + "/" + slug + ".mdx", front + body + "\n")
+}
+
+const fence = (s: string, lang = "ts") => "\n\n```" + lang + "\n" + s.trim() + "\n```\n\n"
+const inline = (code: string) => "`" + code + "`"
+
+const hints = new Map(
+  members("action_hints", "ActionHints").map((m) => [
+    m.name!.getText(),
+    m.getFullText().match(/\/\*\* (.+) \*\//)?.[1]
+  ])
+)
+
+const actionLink = (a: string) => "[" + inline(a) + "](" + actionRoot + a + ")"
+const guideEntries: [string, Flow][] = Object.entries(flows)
+
+const optionNames: Record<ActionOption, string> = {
+  emailAddress: "emailAddress",
+  phoneNumber: "phoneNumber",
+  signupEmailAddress: "[email sign-up](/docs/sign-up/email)",
+  signupPhoneNumber: "[phone sign-up](/docs/sign-up/phone)",
+  signinEmailCode: inline("signinCode.sendSigninEmailCode"),
+  signinPhoneCode: inline("signinCode.sendSigninPhoneCode"),
+  passwordResetEmailCode: inline("password.sendPasswordResetEmailCodeEmail"),
+  passwordResetPhoneCode: inline("password.sendPasswordResetPhoneCode")
+}
+
+const actions = Object.fromEntries(
+  members("action_definitions", "Actions").map((member) => {
+    const name = member.name!.getText() as ActionName
+    const description = hints.get(name)
+    if (!description) throw Error("Missing signature help for " + name)
+    const type = checker.getTypeAtLocation(member)
+
+    const prop = (key: string) =>
+      checker.getTypeOfSymbolAtLocation(checker.getPropertyOfType(type, key)!, member)
+
+    const fields = (shape: Type) => checker.getPropertiesOfType(shape).map((p) => p.name)
+    const tokens = new Set<string>(Object.keys(sessionTokenCookieNames))
+    const inputs = fields(prop("values")).filter((x) => !tokens.has(x))
+    const output = prop("result")
+
+    const outputs = checker
+      .getPropertiesOfType(output)
+      .filter((p) => !tokens.has(p.name))
+      .map(
+        (p) => p.name + ": " + checker.typeToString(checker.getTypeOfSymbolAtLocation(p, member))
+      )
+
+    const error = prop("errorCode")
+
+    const errors = (isUnionType(error) ? error.getTypes() : [error]).map(
+      (t) => (t as StringLiteralType).value
+    )
+
+    const reads = fields(prop("values")).filter((k) => tokens.has(k))
+    const writes = fields(output).filter((k) => tokens.has(k))
+
+    const guides = guideEntries.filter(
+      ([, f]) =>
+        Object.values(f.paths).some((path) => path.includes(name)) || f.related?.includes(name)
+    )
+
+    if (!guides.length) throw Error("Missing walkthrough for " + name)
+
+    const next = new Set(
+      guides.flatMap(([, f]) =>
+        Object.values(f.paths).flatMap((path) => {
+          const i = path.indexOf(name)
+          return i >= 0 && path[i + 1] ? [path[i + 1]] : []
+        })
+      )
+    )
+
+    const methods = actionAuthMethods[name] ?? []
+    const options = actionOptions[name] ?? []
+    const either = inputs.includes("phoneNumber") && inputs.includes("emailAddress")
+
+    const calls = (either ? ["emailAddress", "phoneNumber"] : [""]).map((id) => {
+      const args = inputs.filter(
+        (k) => !id || !["emailAddress", "phoneNumber"].includes(k) || k === id
+      )
+
+      const call =
+        'await authClient.sendAction("' +
+        name +
+        '"' +
+        (args.length ? ", {\n  " + args.join(",\n  ") + "\n}" : "") +
+        ")"
+
+      return { id, call }
+    })
+
+    const list = (items: string[]) => items.map(inline).join(" or ")
+    const linked = guides.map(([slug, f]) => "[" + f.title + "](/docs/" + slug + ")")
+
+    const prerequisites = [
+      methods.length ? "Method · " + list([...methods]) : "",
+      options.length
+        ? "Configuration · " + options.map((option) => optionNames[option]).join(" or ")
+        : "",
+      reads.length
+        ? "The browser sends " +
+          reads
+            .map((k) => inline(sessionTokenCookieNames[k as keyof typeof sessionTokenCookieNames]))
+            .join(", ") +
+          "."
+        : ""
+    ].filter(Boolean)
+
+    const errorList = errors.map((e) => {
+      const label = messages[e as keyof typeof messages]
+      if (!label) throw Error("Missing message for " + e)
+      return "| " + inline(e) + " | " + label + " |"
+    })
+
+    mdx(
+      "action/" + name,
+      name,
+      description,
+      "Part of " +
+        linked.join(", ") +
+        ".\n\n## Request\n\n" +
+        prerequisites.join("\n\n") +
+        "\n\n" +
+        (either ? "Supply exactly one identifier.\n\n" : "") +
+        calls
+          .map(
+            ({ id, call }) =>
+              (id ? "### " + (id === "phoneNumber" ? "Phone" : "Email") : "") +
+              fence("const result = " + call)
+          )
+          .join("") +
+        "## Success\n\n" +
+        (outputs.length
+          ? "Read " +
+            inline("result.values") +
+            " after checking " +
+            inline("result.ok") +
+            "." +
+            fence("type Values = { " + outputs.join("; ") + " }")
+          : "The action returns " +
+            inline("{ ok: true, values: {} }") +
+            ". No extra fields are needed.") +
+        (writes.length
+          ? "\n\nThe server manages " +
+            writes
+              .map((k) =>
+                inline(sessionTokenCookieNames[k as keyof typeof sessionTokenCookieNames])
+              )
+              .join(", ") +
+            " when applicable."
+          : "") +
+        (next.size
+          ? "\n\nContinue with " +
+            Array.from(next, actionLink).join(" or ") +
+            ", depending on the flow."
+          : "") +
+        "\n\n## Errors\n\n| " +
+        inline("result.errorCode") +
+        " | Suggested message |\n|---|---|\n" +
+        errorList.join("\n") +
+        "\n\n[Handling errors and HTTP failures](/docs/reference/errors)"
+    )
+
+    return [name, { description, inputs, outputs, errors, methods, options, calls }]
+  })
+)
+
+json("actions", actions)
+json("count", Object.keys(actions).length)
+
+const server = members("index", "Auth").map((m) => {
+  const name = m.name!.getText()
+  const signature = m.getText()
+
+  const note = name.startsWith("validateRequest")
+    ? "Read and validate the matching cookie on the server. Catch " +
+      inline("Invalid" + name.slice("validateRequest".length) + "Error") +
+      " and restart the corresponding flow. Keep the returned token on the server."
+    : (name.startsWith("get") && name.endsWith("Address")) || name.endsWith("PhoneNumber")
+      ? "Look up the destination for the current step using the ID from its validated session. Handle " +
+        inline("ItemNotFoundError") +
+        " if the record is gone."
+      : (
+          {
+            handleRequest:
+              "Mount this handler on the auth route for actions and OAuth callbacks. [Installation](/docs/installation)",
+            cleanDatabase:
+              "Run from a daily scheduler to delete expired rows. A failed run rejects so the host can report it.",
+            getUser:
+              "Read a user by ID. Email, phone, name and image can be null. Only return the fields the UI needs.",
+            getUserPasskeys:
+              "List registered passkeys for an authenticated user. Return only the IDs and names to the UI.",
+            getUserPasskeyCount:
+              "Check the number of registered passkeys before displaying the add button.",
+            getPasskey:
+              "Read a passkey by ID. Check its user ID against the current user before displaying it.",
+            getUserOAuthAccounts: "List the current user’s provider accounts and stored labels.",
+            getOAuthAccount:
+              "Return one connection’s metadata. Check ownership before displaying it.",
+            getOAuthAccessToken:
+              "Read the provider token on the server, refreshing if needed. Handle InvalidOAuthAccessTokenError by offering provider sign-in again.",
+            getOAuthUser:
+              "Fetch current provider data, refresh the stored label and fill empty profile fields. Custom fields are returned but never stored.",
+            getWebauthnAuthenticatorName:
+              "Suggest a label from an authenticator ID. Returns null if unrecognized.",
+            createPasskeySigninAttempt:
+              "Prepare a challenge for passkey sign-in on page load. [Passkey sign-in](/docs/sign-in/passkey)"
+          } as Record<string, string>
+        )[name]
+
+  if (!note) throw Error("Missing server docs " + name)
+  return "## " + name + "\n\n" + note + fence("interface Auth {\n  " + signature + "\n}")
+})
+
+api.close()
+
+mdx(
+  "server",
+  "Server functions",
+  "Methods on the auth object returned by createAuth.",
+  "Call these functions in server code. Signatures below show parameters and return types. [Read the current user](/docs/sessions/current) for a complete loader.\n\n" +
+    server.join("")
+)
+
+mdx(
+  "errors",
+  "Error codes",
+  "Show actionable messages, handle expired steps and distinguish transport failures.",
+  "Check " +
+    inline("result.ok") +
+    " before reading " +
+    inline("result.values") +
+    ". A normal rejection gives you a typed " +
+    inline("errorCode") +
+    ". Network failures and non-2xx responses throw, including a disabled action (400) and the HTTP request limit (429). OAuth callbacks return redirect errors instead.\n\n## Handle both cases" +
+    fence(
+      'import { getErrorMessage } from "./messages"\n\ntry {\n  const result = await authClient.sendAction("start_email_code_signin", { emailAddress })\n  if (!result.ok) return getErrorMessage(result.errorCode)\n  window.location.assign("/sign-in/verify-email-code")\n} catch {\n  return "Could not reach the sign-in service. Try again later."\n}'
+    ) +
+    "## Message dictionary\n\nCopy this into " +
+    inline("messages.ts") +
+    ". Adapt the messages for your UI. An expired sign-in should return to sign-in. An expired account change should restart just that change." +
+    fence(read("src/lib/messages.ts")) +
+    "## Lookup\n\n| Code | Suggested message |\n|---|---|\n" +
+    Object.entries(messages)
+      .map(([key, value]) => "| " + inline(key) + " | " + value + " |")
+      .join("\n")
+)
+
+const sql = generateSQL({
+  dialect: "sqlite",
+  emailAddress: true,
+  phoneNumber: true,
+  authMethods: { password: true, passkey: true, signinCode: true, oauth: true },
+  rateLimitsInDatabase: true
+})
+
+mdx(
+  "database",
+  "Database tables",
+  "The full SQLite schema with every method enabled and database rate limits.",
+  "Generate your own [database schema](/docs/database) for your selected methods, dialect and naming options. This reference uses the defaults. Times are stored as Unix seconds except for the millisecond rate-limit refill clock.\n\n" +
+    sql
+      .split(/(?=CREATE TABLE )/)
+      .map((part) => "## " + part.split(" ")[2] + fence(part, "sql"))
+      .join("")
+)
+
+const authSource = read(example + "lib/auth.ts")
+
+const providers = Object.fromEntries(
+  ["google", "github"].map((k) => {
+    const start = authSource.indexOf("    " + k + ": {")
+    const end = authSource.indexOf("\n    }", start)
+    if (start < 0 || end < 0) throw Error("Cannot find provider " + k)
+    return [
+      k,
+      authSource
+        .slice(start, end + 6)
+        .replace(/ +enabled: Boolean\(.+\),\n/, "")
+        .replaceAll(' ?? ""', "!")
+    ]
+  })
+)
+
+json("providers", providers)
+
+for (const name of new Set(guideEntries.flatMap(([, f]) => f.files))) {
+  writeFileSync(
+    "public/examples/" + name.replaceAll("/", "-") + ".txt",
+    read(example + "routes/" + name + ".tsx")
+  )
+}

@@ -1,0 +1,84 @@
+---
+title: "Installation"
+description: "Start with email codes in a TanStack Start app."
+---
+
+```bash
+pnpm add @auth-ts/auth
+```
+
+On Node.js, you need version 22 or newer.
+
+This guide adds sign-up and sign-in with email codes to a [TanStack Start](https://tanstack.com/start) app. It uses the [Drizzle](https://orm.drizzle.team) database you already have.
+
+## Create the auth server
+
+`src/lib/auth.ts`
+
+```ts
+import { createAuth } from "@auth-ts/auth"
+import { setCookie } from "@tanstack/react-start/server"
+import { db } from "./database"
+
+export const auth = createAuth({
+  database: { db },
+  emailAddress: {
+    sendSignupEmailAddressVerificationCodeEmail: async (emailAddress, verificationCode) => {
+      console.log(`Your email address verification code is: ${verificationCode}`)
+    },
+    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: async (
+      emailAddress,
+      verificationCode
+    ) => {
+      console.log(`Your email address verification code is: ${verificationCode}`)
+    },
+    sendIdentityVerificationEmailCode: async (emailAddress, emailCode) => {
+      console.log(`Your sign-in code is: ${emailCode}`)
+    }
+  },
+  signinCode: {
+    sendSigninEmailCode: async (emailAddress, emailCode) => {
+      console.log(`Your sign-in code is: ${emailCode}`)
+    }
+  },
+  setCookie
+})
+```
+
+This prints the codes in the terminal. [Send emails](/docs/delivery) shows how to send them.
+
+`db` is your Drizzle database, on SQLite or Postgres. Drizzle 0.45 and 1.0 both work. `setCookie` lets auth.ts renew the session cookie, so people who keep using your app stay signed in. Drizzle's SQLite proxy needs its `batch` function, and its Postgres proxy doesn't work.
+
+## Mount the handler
+
+`src/routes/auth/$.ts`
+
+```ts
+import { createFileRoute } from "@tanstack/react-router"
+import { auth } from "../../lib/auth"
+
+export const Route = createFileRoute("/auth/$")({
+  server: {
+    handlers: {
+      ANY: auth.handleRequest
+    }
+  }
+})
+```
+
+## Create a typed client
+
+`src/lib/auth-client.ts`
+
+```ts
+import { createAuthClient } from "@auth-ts/auth/client"
+import type { auth } from "./auth"
+
+export const authClient = createAuthClient<typeof auth>()
+```
+
+`authClient.sendAction()` calls the server. Action names, values and error codes are all typed. The server sets and clears the session cookies. They are `HttpOnly`, so scripts on your pages can't read them.
+
+A type-only import lets your editor suggest actions for the methods you configured. Use `createAuthClient()` for the full action list. Both call the same endpoint.
+
+Next, [create the database tables](/docs/database). To start from a different set of methods, use the [configurator](/docs/configurator).

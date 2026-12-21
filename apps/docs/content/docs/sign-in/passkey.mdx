@@ -1,0 +1,12 @@
+---
+title: "Passkey"
+description: "Let the user pick a saved credential on their device."
+---
+
+Start the attempt to get a challenge. Pass it to the browser with `navigator.credentials.get()` from a user gesture, then send the signed response. Open the complete example for the byte conversions.
+
+<Walkthrough id="sign-in/passkey" />
+
+## Prepare the prompt
+
+For a challenge ready at page load, call `auth.createPasskeySigninAttempt` on the server. See [server functions](/docs/reference/server#createpasskeysigninattempt). If the user dismisses the prompt, keep the other methods available. A signed-in user can [add a passkey](/docs/account/add-passkey).

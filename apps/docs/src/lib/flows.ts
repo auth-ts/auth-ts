@@ -1,0 +1,257 @@
+import type { ActionName } from "@auth-ts/auth/client"
+
+export interface Flow {
+  title: string
+  // Each path is one possible journey, in order.
+  paths: Record<string, ActionName[]>
+  related?: ActionName[]
+  files: string[]
+}
+
+const signup = (channel: "email" | "phone"): Flow => {
+  const email = channel === "email"
+
+  const first: ActionName[] = [
+    "start_signup",
+    email
+      ? "verify_signup_email_address_verification_code"
+      : "verify_signup_phone_number_verification_code"
+  ]
+
+  return {
+    title: email ? "Sign up by email" : "Sign up by phone",
+    paths: {
+      "Code only": [...first, "complete_signup_without_passkey_registration"],
+      Password: [...first, "set_signup_password"],
+      Passkey: [...first, "set_signup_passkey_webauthn_credential", "set_signup_passkey_name"]
+    },
+    related: [
+      email
+        ? "send_signup_email_address_verification_code"
+        : "send_signup_phone_number_verification_code",
+      "cancel_signup"
+    ],
+    files: [
+      "sign-up/index",
+      email ? "sign-up/verify-email-address" : "sign-up/verify-phone-number",
+      "sign-up/set-password",
+      "sign-up/register-passkey/index",
+      "sign-up/register-passkey/set-passkey-name"
+    ]
+  }
+}
+
+const checks: Record<string, ActionName[]> = {
+  "Email code": [
+    "issue_identity_verification_email_code",
+    "verify_identity_verification_email_code"
+  ],
+  "Text message": [
+    "issue_identity_verification_phone_code",
+    "verify_identity_verification_phone_code"
+  ],
+  Passkey: [
+    "get_webauthn_credential_ids",
+    "verify_identity_verification_passkey_webauthn_signature"
+  ],
+  OAuth: ["issue_identity_verification_oauth_authorization_url"]
+}
+
+function change(
+  title: string,
+  start: ActionName,
+  finish: ActionName[],
+  related: ActionName[],
+  files: string[],
+  password?: ActionName
+): Flow {
+  const paths: Flow["paths"] = {}
+  for (const [key, steps] of Object.entries(checks)) paths[key] = [start, ...steps, ...finish]
+  if (password) paths.Password = [start, password, ...finish]
+  return {
+    title,
+    paths,
+    related: ["cancel_identity_verification", ...related],
+    files: ["account", "verify-identity/index", ...files]
+  }
+}
+
+export const flows = {
+  "sign-up/email": signup("email"),
+  "sign-up/phone": signup("phone"),
+  "sign-up/password": {
+    title: "Set a password at signup",
+    paths: {
+      Email: [
+        "start_signup",
+        "verify_signup_email_address_verification_code",
+        "set_signup_password"
+      ],
+      Phone: ["start_signup", "verify_signup_phone_number_verification_code", "set_signup_password"]
+    },
+    related: ["cancel_signup"],
+    files: ["sign-up/set-password"]
+  },
+  "sign-up/passkey": {
+    title: "Register at signup",
+    paths: { Email: signup("email").paths.Passkey, Phone: signup("phone").paths.Passkey },
+    related: ["cancel_signup"],
+    files: ["sign-up/register-passkey/index", "sign-up/register-passkey/set-passkey-name"]
+  },
+  "sign-in/email": {
+    title: "Email sign-in",
+    paths: { Email: ["start_email_code_signin", "verify_email_code_signin_email_code"] },
+    related: ["cancel_email_code_signin"],
+    files: ["sign-in/index", "sign-in/verify-email-code"]
+  },
+  "sign-in/phone": {
+    title: "Text message sign-in",
+    paths: { Phone: ["start_phone_code_signin", "verify_phone_code_signin_phone_code"] },
+    related: ["cancel_phone_code_signin"],
+    files: ["sign-in/index", "sign-in/verify-phone-code"]
+  },
+  "sign-in/password": {
+    title: "Password sign-in",
+    paths: { Email: ["sign_in"], Phone: ["sign_in"] },
+    files: ["sign-in/index"]
+  },
+  "sign-in/passkey": {
+    title: "Passkey sign-in",
+    paths: { Passkey: ["start_passkey_signin", "verify_passkey_signin_webauthn_signature"] },
+    related: ["cancel_passkey_signin"],
+    files: ["sign-in/index"]
+  },
+  "sign-in/oauth": {
+    title: "OAuth sign-in",
+    paths: { OAuth: ["start_oauth_signin"] },
+    related: ["cancel_oauth_signin"],
+    files: ["sign-in/index"]
+  },
+  "account/verify": {
+    title: "Verify identity",
+    paths: checks,
+    related: [
+      "cancel_identity_verification",
+      "revoke_identity_verification_email_code",
+      "revoke_identity_verification_phone_code"
+    ],
+    files: [
+      "verify-identity/index",
+      "verify-identity/verify-email-code",
+      "verify-identity/verify-phone-code"
+    ]
+  },
+  "account/email": change(
+    "Change an email address",
+    "start_email_address_update",
+    [
+      "set_email_address_update_new_email_address",
+      "verify_email_address_update_new_email_address_verification_code"
+    ],
+    [
+      "send_email_address_update_new_email_address_verification_code",
+      "cancel_email_address_update"
+    ],
+    [
+      "update-email-address/verify-password",
+      "update-email-address/set-new-email-address",
+      "update-email-address/verify-new-email-address"
+    ],
+    "verify_email_address_update_user_password"
+  ),
+  "account/phone": change(
+    "Change a phone number",
+    "start_phone_number_update",
+    [
+      "set_phone_number_update_new_phone_number",
+      "verify_phone_number_update_new_phone_number_verification_code"
+    ],
+    ["send_phone_number_update_new_phone_number_verification_code", "cancel_phone_number_update"],
+    [
+      "update-phone-number/verify-password",
+      "update-phone-number/set-new-phone-number",
+      "update-phone-number/verify-new-phone-number"
+    ],
+    "verify_phone_number_update_user_password"
+  ),
+  "account/password": {
+    title: "Change a password",
+    paths: {
+      Password: [
+        "start_password_update",
+        "verify_password_update_user_password",
+        "set_password_update_new_password"
+      ]
+    },
+    related: ["cancel_password_update", "sign_out_all_devices"],
+    files: ["update-password/verify-password", "update-password/set-new-password"]
+  },
+  "account/reset": {
+    title: "Reset a password",
+    paths: {
+      Email: [
+        "start_password_reset",
+        "verify_password_reset_email_code",
+        "set_password_reset_new_password"
+      ],
+      Phone: [
+        "start_password_reset",
+        "verify_password_reset_phone_code",
+        "set_password_reset_new_password"
+      ]
+    },
+    related: ["cancel_password_reset"],
+    files: [
+      "reset-password/index",
+      "reset-password/verify-email-code",
+      "reset-password/verify-phone-code",
+      "reset-password/set-new-password"
+    ]
+  },
+  "account/add-passkey": change(
+    "Register a passkey",
+    "start_passkey_registration",
+    [
+      "set_passkey_registration_passkey_webauthn_credential",
+      "set_passkey_registration_passkey_name"
+    ],
+    ["cancel_passkey_registration", "get_webauthn_credential_ids"],
+    ["register-passkey/create-passkey", "register-passkey/set-passkey-name"]
+  ),
+  "account/delete-passkey": change(
+    "Delete a passkey",
+    "start_passkey_deletion",
+    ["confirm_passkey_deletion"],
+    ["cancel_passkey_deletion"],
+    ["delete-passkey/confirm"]
+  ),
+  "account/connect": change(
+    "Connect an account",
+    "start_oauth_account_connection",
+    ["issue_oauth_account_connection_authorization_url"],
+    ["cancel_oauth_account_connection"],
+    ["connect-account/confirm"]
+  ),
+  "account/disconnect": change(
+    "Disconnect an account",
+    "start_oauth_account_disconnection",
+    ["confirm_oauth_account_disconnection"],
+    ["cancel_oauth_account_disconnection"],
+    ["disconnect-account/confirm"]
+  ),
+  "account/delete": change(
+    "Delete an account",
+    "start_account_deletion",
+    ["confirm_account_deletion"],
+    ["cancel_account_deletion"],
+    ["delete-account/verify-password", "delete-account/confirm"],
+    "verify_account_deletion_user_password"
+  ),
+  "sessions/sign-out": {
+    title: "Sign out",
+    paths: { "This device": ["sign_out"], "All devices": ["sign_out_all_devices"] },
+    files: ["account"]
+  }
+} satisfies Record<string, Flow>
+
+export type FlowKey = keyof typeof flows

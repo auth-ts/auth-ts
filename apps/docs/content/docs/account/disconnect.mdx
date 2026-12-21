@@ -1,0 +1,19 @@
+---
+title: "Disconnect an account"
+description: "Remove a provider connection from your app."
+---
+
+List accounts with `auth.getUserOAuthAccounts(user.id)` and use the selected account ID. Display the label on the confirmation screen and offer Cancel alongside Disconnect.
+
+<Walkthrough id="account/disconnect" />
+
+## Losing access
+
+People can't remove their last way to sign in. Disconnecting an account or deleting a passkey then returns `last_signin_method`. These count as another way:
+
+- A connected account, if its provider is turned on.
+- A passkey, if `passkey` is on.
+- Their email address or phone number, if they can get a sign-in code or a password reset there.
+- Their password, together with their email address or phone number.
+
+If someone loses access to their Google account, Google has to help them get it back. There are no recovery codes. Suggest that people connect a second account, add a passkey, or add an email address or phone number.

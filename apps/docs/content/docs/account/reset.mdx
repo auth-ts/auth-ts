@@ -1,0 +1,10 @@
+---
+title: "Reset password"
+description: "Recover an account using a code sent by email or text."
+---
+
+Ask for one identifier with a configured password reset callback. Verify the code in the reset session before displaying a new password field.
+
+<Walkthrough id="account/reset" />
+
+Keep the reset session separate from [sign-in](/docs/sign-in/password). If it expires, request a fresh code. See [reset channels](/docs/sign-in/password#limit-reset-channels) for choosing which destinations to offer.

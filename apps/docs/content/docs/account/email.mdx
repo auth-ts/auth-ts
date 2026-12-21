@@ -1,0 +1,26 @@
+---
+title: "Change email address"
+description: "Add a first address or replace an existing one."
+---
+
+Confirm identity before asking for the new address. Keep the current address on screen until the user has verified the new one. Choose the verification method below.
+
+<Walkthrough id="account/email" />
+
+## Add an email address later
+
+Someone without an email address can add one if you've set `emailAddress`. You don't need `password` or `signinCode` for this. Signing up by email stays off until you add one of those or `passkey`. It's the same flow as changing it. First [confirm it's them](/docs/account/verify), starting with `start_email_address_update`. Then ask for the address, which gets a code:
+
+```ts
+await authClient.sendAction("set_email_address_update_new_email_address", { newEmailAddress })
+```
+
+The address is added once they enter the code:
+
+```ts
+await authClient.sendAction("verify_email_address_update_new_email_address_verification_code", {
+  verificationCode
+})
+```
+
+If the address belongs to another account, the first action returns `email_address_already_used`. The two accounts are never merged.

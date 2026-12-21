@@ -1,0 +1,58 @@
+---
+title: "Connect an account"
+description: "Link another provider to the signed-in user."
+---
+
+Choose the provider to add. Confirm identity with an existing method before redirecting to the new provider. On return, refresh the list with `auth.getUserOAuthAccounts(user.id)`.
+
+<Walkthrough id="account/connect" />
+
+`auth.getUserOAuthAccounts(userId)` returns the accounts someone has connected. They can connect several from one provider, and `label` tells them apart. Their email address in your app never changes, even if the provider's is different.
+
+First [confirm it's them](/docs/account/verify). This connects a Google account, and confirms with GitHub:
+
+```ts
+await authClient.sendAction("start_oauth_account_connection", {
+  provider: "google",
+  redirectURL: "/account",
+  errorURL: "/account"
+})
+
+const result = await authClient.sendAction("issue_identity_verification_oauth_authorization_url", {
+  provider: "github",
+  redirectURL: "/connect-account",
+  errorURL: "/account"
+})
+
+if (result.ok) {
+  window.location.href = result.values.authorizationURL
+}
+```
+
+On `/connect-account`, a button sends them to Google:
+
+```ts
+const result = await authClient.sendAction("issue_oauth_account_connection_authorization_url")
+
+if (result.ok) {
+  window.location.href = result.values.authorizationURL
+}
+```
+
+They have an hour to finish. If the account belongs to someone else, they come back with `oauth_account_already_used`.
+
+This disconnects one, and confirms with an email code:
+
+```ts
+await authClient.sendAction("start_oauth_account_disconnection", { oauthAccountId })
+
+await authClient.sendAction("issue_identity_verification_email_code")
+```
+
+```ts
+await authClient.sendAction("verify_identity_verification_email_code", { emailCode })
+
+await authClient.sendAction("confirm_oauth_account_disconnection")
+```
+
+Check `result.ok` after each one, as on the other pages. If they sign in with the provider again and it has the same verified email address, the account is connected again.

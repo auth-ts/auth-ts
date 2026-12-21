@@ -1,0 +1,4 @@
+{
+  "title": "Sign up",
+  "pages": ["email", "phone", "password", "passkey"]
+}

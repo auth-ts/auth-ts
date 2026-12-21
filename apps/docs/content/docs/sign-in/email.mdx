@@ -1,0 +1,12 @@
+---
+title: "Email code"
+description: "Sign in an existing user with a code from their inbox."
+---
+
+Configure `signinCode.sendSigninEmailCode`. Submit the address first, then show a code field with `autoComplete="one-time-code"`. Wait for success before advancing.
+
+<Walkthrough id="sign-in/email" />
+
+Allow another attempt for a mistyped code. Restart the flow for an expired session. Use the cancel action before switching addresses. After verification, load the [current user](/docs/sessions/current).
+
+See [text message sign-in](/docs/sign-in/phone) for the same screens with a phone number.

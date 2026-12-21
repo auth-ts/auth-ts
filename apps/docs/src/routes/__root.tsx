@@ -1,0 +1,36 @@
+import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router"
+import { RootProvider } from "fumadocs-ui/provider/tanstack"
+import { lazy } from "react"
+import styles from "../styles.css?url"
+
+const SearchDialog = lazy(() => import("~/components/search"))
+
+export const Route = createRootRoute({
+  head: () => ({
+    meta: [
+      { charSet: "utf-8" },
+      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { title: "auth.ts | Authentication for TypeScript" }
+    ],
+    links: [
+      { rel: "stylesheet", href: styles },
+      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" }
+    ]
+  }),
+  component: () => (
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <HeadContent />
+      </head>
+      <body className="flex min-h-screen flex-col">
+        <RootProvider
+          search={{ SearchDialog }}
+          theme={{ defaultTheme: "system", enableSystem: true }}
+        >
+          <Outlet />
+        </RootProvider>
+        <Scripts />
+      </body>
+    </html>
+  )
+})

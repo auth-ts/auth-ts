@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "module": "esnext",
+    "target": "es2024",
+    "moduleResolution": "bundler",
+    "types": ["node", "vite/client"],
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "strict": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "paths": { "~/*": ["./src/*"] }
+  },
+  "include": [
+    "src",
+    "vite.config.ts",
+    "source.config.ts",
+    "scripts",
+    "cloudflare.config.ts",
+    "tests"
+  ]
+}

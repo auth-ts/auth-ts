@@ -10,6 +10,8 @@ Sign-up, sign-in and account management for TypeScript apps, running on your own
 - Identity checks with a passkey, a code or a connected account before sensitive changes
 - Works with [Drizzle](https://orm.drizzle.team) on SQLite and Postgres
 
+Explore the [guides](https://authts.dev/docs), [configurator](https://authts.dev/docs/configurator) and [action reference](https://authts.dev/docs/reference/actions).
+
 ## Install
 
 ```bash
@@ -136,6 +138,15 @@ export const authClient = createAuthClient()
 ```
 
 `authClient.sendAction()` calls the server. Action names, values and error codes are all typed. The server sets and clears the session cookies. They are `HttpOnly`, so scripts on your pages can't read them.
+
+To limit editor suggestions to configured actions, import the server type. This keeps the server out of the browser bundle.
+
+```ts
+import { createAuthClient } from "@auth-ts/auth/client"
+import type { auth } from "./auth"
+
+export const authClient = createAuthClient<typeof auth>()
+```
 
 ### 4. Add sign-up
 

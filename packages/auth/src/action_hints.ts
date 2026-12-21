@@ -1,0 +1,353 @@
+import type { ArgumentsFor, ResultFor } from "./client_types"
+
+export interface ActionHints {
+  /** Start signup with one email address or phone number. Enter the verification code before choosing a credential. */
+  start_signup(...args: ArgumentsFor<"start_signup">): ResultFor<"start_signup">
+
+  /** End this signup. Start again with start_signup. */
+  cancel_signup(...args: ArgumentsFor<"cancel_signup">): ResultFor<"cancel_signup">
+
+  /** Resend the signup code by email. Next, call verify_signup_email_address_verification_code. */
+  send_signup_email_address_verification_code(
+    ...args: ArgumentsFor<"send_signup_email_address_verification_code">
+  ): ResultFor<"send_signup_email_address_verification_code">
+
+  /** Verify the signup email address. Next, set a password, register a passkey or finish with code sign-in. */
+  verify_signup_email_address_verification_code(
+    ...args: ArgumentsFor<"verify_signup_email_address_verification_code">
+  ): ResultFor<"verify_signup_email_address_verification_code">
+
+  /** Resend the signup code by text. Next, call verify_signup_phone_number_verification_code. */
+  send_signup_phone_number_verification_code(
+    ...args: ArgumentsFor<"send_signup_phone_number_verification_code">
+  ): ResultFor<"send_signup_phone_number_verification_code">
+
+  /** Verify the signup phone number. Next, set a password, register a passkey or finish with code sign-in. */
+  verify_signup_phone_number_verification_code(
+    ...args: ArgumentsFor<"verify_signup_phone_number_verification_code">
+  ): ResultFor<"verify_signup_phone_number_verification_code">
+
+  /** Create the account and sign in with a password after verifying the address or number. */
+  set_signup_password(
+    ...args: ArgumentsFor<"set_signup_password">
+  ): ResultFor<"set_signup_password">
+
+  /** Finish a verified signup and sign in. Requires code sign-in for this identifier. */
+  complete_signup_without_passkey_registration(
+    ...args: ArgumentsFor<"complete_signup_without_passkey_registration">
+  ): ResultFor<"complete_signup_without_passkey_registration">
+
+  /** Save the registration response for this signup. Next, call set_signup_passkey_name. */
+  set_signup_passkey_webauthn_credential(
+    ...args: ArgumentsFor<"set_signup_passkey_webauthn_credential">
+  ): ResultFor<"set_signup_passkey_webauthn_credential">
+
+  /** Name the new passkey, create the user and sign in. */
+  set_signup_passkey_name(
+    ...args: ArgumentsFor<"set_signup_passkey_name">
+  ): ResultFor<"set_signup_passkey_name">
+
+  /** Sign in with a password and exactly one email address or phone number. The server sets the session cookie. */
+  sign_in(...args: ArgumentsFor<"sign_in">): ResultFor<"sign_in">
+
+  /** End the current session and its unfinished account changes. */
+  sign_out(...args: ArgumentsFor<"sign_out">): ResultFor<"sign_out">
+
+  /** End all sessions for the signed-in user, including this one. */
+  sign_out_all_devices(
+    ...args: ArgumentsFor<"sign_out_all_devices">
+  ): ResultFor<"sign_out_all_devices">
+
+  /** Send a sign-in code by email. It lasts one hour. Next, call verify_email_code_signin_email_code. */
+  start_email_code_signin(
+    ...args: ArgumentsFor<"start_email_code_signin">
+  ): ResultFor<"start_email_code_signin">
+
+  /** End the current email sign-in attempt. Start again with start_email_code_signin. */
+  cancel_email_code_signin(
+    ...args: ArgumentsFor<"cancel_email_code_signin">
+  ): ResultFor<"cancel_email_code_signin">
+
+  /** Check the code sent by email and sign in. The server sets the session cookie. */
+  verify_email_code_signin_email_code(
+    ...args: ArgumentsFor<"verify_email_code_signin_email_code">
+  ): ResultFor<"verify_email_code_signin_email_code">
+
+  /** Send a sign-in code by text. It lasts 10 minutes. Next, call verify_phone_code_signin_phone_code. */
+  start_phone_code_signin(
+    ...args: ArgumentsFor<"start_phone_code_signin">
+  ): ResultFor<"start_phone_code_signin">
+
+  /** End the current text sign-in attempt. Start again with start_phone_code_signin. */
+  cancel_phone_code_signin(
+    ...args: ArgumentsFor<"cancel_phone_code_signin">
+  ): ResultFor<"cancel_phone_code_signin">
+
+  /** Check the code sent by text and sign in. The server sets the session cookie. */
+  verify_phone_code_signin_phone_code(
+    ...args: ArgumentsFor<"verify_phone_code_signin_phone_code">
+  ): ResultFor<"verify_phone_code_signin_phone_code">
+
+  /** Request a challenge and attempt ID. Call navigator.credentials.get, then verify_passkey_signin_webauthn_signature. */
+  start_passkey_signin(
+    ...args: ArgumentsFor<"start_passkey_signin">
+  ): ResultFor<"start_passkey_signin">
+
+  /** Discard the unused passkey attempt by ID. */
+  cancel_passkey_signin(
+    ...args: ArgumentsFor<"cancel_passkey_signin">
+  ): ResultFor<"cancel_passkey_signin">
+
+  /** Finish sign-in using the attempt ID and the authenticator’s assertion. */
+  verify_passkey_signin_webauthn_signature(
+    ...args: ArgumentsFor<"verify_passkey_signin_webauthn_signature">
+  ): ResultFor<"verify_passkey_signin_webauthn_signature">
+
+  /** List the signed-in user’s credential IDs for WebAuthn allowCredentials or excludeCredentials. */
+  get_webauthn_credential_ids(
+    ...args: ArgumentsFor<"get_webauthn_credential_ids">
+  ): ResultFor<"get_webauthn_credential_ids">
+
+  /** Cancel the identity check and its pending change. cancelledAction identifies that change. */
+  cancel_identity_verification(
+    ...args: ArgumentsFor<"cancel_identity_verification">
+  ): ResultFor<"cancel_identity_verification">
+
+  /** Confirm the pending change with an existing passkey. Continue according to verifiedAction. */
+  verify_identity_verification_passkey_webauthn_signature(
+    ...args: ArgumentsFor<"verify_identity_verification_passkey_webauthn_signature">
+  ): ResultFor<"verify_identity_verification_passkey_webauthn_signature">
+
+  /** Send a code by email for the pending change. Next, call verify_identity_verification_email_code. */
+  issue_identity_verification_email_code(
+    ...args: ArgumentsFor<"issue_identity_verification_email_code">
+  ): ResultFor<"issue_identity_verification_email_code">
+
+  /** Withdraw the email code and keep the pending change so the user can choose another method. */
+  revoke_identity_verification_email_code(
+    ...args: ArgumentsFor<"revoke_identity_verification_email_code">
+  ): ResultFor<"revoke_identity_verification_email_code">
+
+  /** Confirm the pending change with the email code. Continue according to verifiedAction. */
+  verify_identity_verification_email_code(
+    ...args: ArgumentsFor<"verify_identity_verification_email_code">
+  ): ResultFor<"verify_identity_verification_email_code">
+
+  /** Send a code by text for the pending change. Next, call verify_identity_verification_phone_code. */
+  issue_identity_verification_phone_code(
+    ...args: ArgumentsFor<"issue_identity_verification_phone_code">
+  ): ResultFor<"issue_identity_verification_phone_code">
+
+  /** Withdraw the text code and keep the pending change so the user can choose another method. */
+  revoke_identity_verification_phone_code(
+    ...args: ArgumentsFor<"revoke_identity_verification_phone_code">
+  ): ResultFor<"revoke_identity_verification_phone_code">
+
+  /** Confirm the pending change with the text code. Continue according to verifiedAction. */
+  verify_identity_verification_phone_code(
+    ...args: ArgumentsFor<"verify_identity_verification_phone_code">
+  ): ResultFor<"verify_identity_verification_phone_code">
+
+  /** Confirm with a connected account. Navigate to authorizationURL and resume the pending change after the callback. */
+  issue_identity_verification_oauth_authorization_url(
+    ...args: ArgumentsFor<"issue_identity_verification_oauth_authorization_url">
+  ): ResultFor<"issue_identity_verification_oauth_authorization_url">
+
+  /** Begin adding or changing the email address. Confirm identity before entering the new value. */
+  start_email_address_update(
+    ...args: ArgumentsFor<"start_email_address_update">
+  ): ResultFor<"start_email_address_update">
+
+  /** Cancel the email address change. While still confirming identity, use cancel_identity_verification. */
+  cancel_email_address_update(
+    ...args: ArgumentsFor<"cancel_email_address_update">
+  ): ResultFor<"cancel_email_address_update">
+
+  /** Confirm the email address change with the current password. Next, call set_email_address_update_new_email_address. */
+  verify_email_address_update_user_password(
+    ...args: ArgumentsFor<"verify_email_address_update_user_password">
+  ): ResultFor<"verify_email_address_update_user_password">
+
+  /** Send a verification code to the new email address. Next, call verify_email_address_update_new_email_address_verification_code. */
+  set_email_address_update_new_email_address(
+    ...args: ArgumentsFor<"set_email_address_update_new_email_address">
+  ): ResultFor<"set_email_address_update_new_email_address">
+
+  /** Resend the code to the proposed email address. The existing identifier is unchanged. */
+  send_email_address_update_new_email_address_verification_code(
+    ...args: ArgumentsFor<"send_email_address_update_new_email_address_verification_code">
+  ): ResultFor<"send_email_address_update_new_email_address_verification_code">
+
+  /** Check the code and save the new email address. */
+  verify_email_address_update_new_email_address_verification_code(
+    ...args: ArgumentsFor<"verify_email_address_update_new_email_address_verification_code">
+  ): ResultFor<"verify_email_address_update_new_email_address_verification_code">
+
+  /** Begin adding or changing the phone number. Confirm identity before entering the new value. */
+  start_phone_number_update(
+    ...args: ArgumentsFor<"start_phone_number_update">
+  ): ResultFor<"start_phone_number_update">
+
+  /** Cancel the phone number change. While still confirming identity, use cancel_identity_verification. */
+  cancel_phone_number_update(
+    ...args: ArgumentsFor<"cancel_phone_number_update">
+  ): ResultFor<"cancel_phone_number_update">
+
+  /** Confirm the phone number change with the current password. Next, call set_phone_number_update_new_phone_number. */
+  verify_phone_number_update_user_password(
+    ...args: ArgumentsFor<"verify_phone_number_update_user_password">
+  ): ResultFor<"verify_phone_number_update_user_password">
+
+  /** Send a verification code to the new phone number. Next, call verify_phone_number_update_new_phone_number_verification_code. */
+  set_phone_number_update_new_phone_number(
+    ...args: ArgumentsFor<"set_phone_number_update_new_phone_number">
+  ): ResultFor<"set_phone_number_update_new_phone_number">
+
+  /** Resend the code to the proposed phone number. The existing identifier is unchanged. */
+  send_phone_number_update_new_phone_number_verification_code(
+    ...args: ArgumentsFor<"send_phone_number_update_new_phone_number_verification_code">
+  ): ResultFor<"send_phone_number_update_new_phone_number_verification_code">
+
+  /** Check the code and save the new phone number. */
+  verify_phone_number_update_new_phone_number_verification_code(
+    ...args: ArgumentsFor<"verify_phone_number_update_new_phone_number_verification_code">
+  ): ResultFor<"verify_phone_number_update_new_phone_number_verification_code">
+
+  /** Begin adding a passkey. Confirm identity before continuing. */
+  start_passkey_registration(
+    ...args: ArgumentsFor<"start_passkey_registration">
+  ): ResultFor<"start_passkey_registration">
+
+  /** Stop adding a passkey. While still confirming identity, use cancel_identity_verification. */
+  cancel_passkey_registration(
+    ...args: ArgumentsFor<"cancel_passkey_registration">
+  ): ResultFor<"cancel_passkey_registration">
+
+  /** Store the new credential after identity verification. Next, call set_passkey_registration_passkey_name. */
+  set_passkey_registration_passkey_webauthn_credential(
+    ...args: ArgumentsFor<"set_passkey_registration_passkey_webauthn_credential">
+  ): ResultFor<"set_passkey_registration_passkey_webauthn_credential">
+
+  /** Finish registering a passkey by giving it a name. */
+  set_passkey_registration_passkey_name(
+    ...args: ArgumentsFor<"set_passkey_registration_passkey_name">
+  ): ResultFor<"set_passkey_registration_passkey_name">
+
+  /** Begin removing a passkey. Confirm identity before continuing. */
+  start_passkey_deletion(
+    ...args: ArgumentsFor<"start_passkey_deletion">
+  ): ResultFor<"start_passkey_deletion">
+
+  /** Stop removing a passkey. While still confirming identity, use cancel_identity_verification. */
+  cancel_passkey_deletion(
+    ...args: ArgumentsFor<"cancel_passkey_deletion">
+  ): ResultFor<"cancel_passkey_deletion">
+
+  /** Remove the selected passkey. Another sign-in method must remain available. */
+  confirm_passkey_deletion(
+    ...args: ArgumentsFor<"confirm_passkey_deletion">
+  ): ResultFor<"confirm_passkey_deletion">
+
+  /** Begin deleting the account. Confirm identity before continuing. */
+  start_account_deletion(
+    ...args: ArgumentsFor<"start_account_deletion">
+  ): ResultFor<"start_account_deletion">
+
+  /** Stop deleting the account. While still confirming identity, use cancel_identity_verification. */
+  cancel_account_deletion(
+    ...args: ArgumentsFor<"cancel_account_deletion">
+  ): ResultFor<"cancel_account_deletion">
+
+  /** Confirm identity with the current password. Ask for confirmation before confirm_account_deletion. */
+  verify_account_deletion_user_password(
+    ...args: ArgumentsFor<"verify_account_deletion_user_password">
+  ): ResultFor<"verify_account_deletion_user_password">
+
+  /** Permanently delete the verified account and end its sessions. Require an explicit confirmation. */
+  confirm_account_deletion(
+    ...args: ArgumentsFor<"confirm_account_deletion">
+  ): ResultFor<"confirm_account_deletion">
+
+  /** Start a signed-in password change. Next, call verify_password_update_user_password. */
+  start_password_update(
+    ...args: ArgumentsFor<"start_password_update">
+  ): ResultFor<"start_password_update">
+
+  /** End the password change without updating the password. */
+  cancel_password_update(
+    ...args: ArgumentsFor<"cancel_password_update">
+  ): ResultFor<"cancel_password_update">
+
+  /** Check the current password. Next, call set_password_update_new_password. */
+  verify_password_update_user_password(
+    ...args: ArgumentsFor<"verify_password_update_user_password">
+  ): ResultFor<"verify_password_update_user_password">
+
+  /** Save the new password. Offer to sign out of all devices. */
+  set_password_update_new_password(
+    ...args: ArgumentsFor<"set_password_update_new_password">
+  ): ResultFor<"set_password_update_new_password">
+
+  /** Send a password reset code to one email address or phone number. Verify it with the matching reset action. */
+  start_password_reset(
+    ...args: ArgumentsFor<"start_password_reset">
+  ): ResultFor<"start_password_reset">
+
+  /** Discard the current password reset attempt. */
+  cancel_password_reset(
+    ...args: ArgumentsFor<"cancel_password_reset">
+  ): ResultFor<"cancel_password_reset">
+
+  /** Check the reset code sent by email. Next, call set_password_reset_new_password. */
+  verify_password_reset_email_code(
+    ...args: ArgumentsFor<"verify_password_reset_email_code">
+  ): ResultFor<"verify_password_reset_email_code">
+
+  /** Check the reset code sent by text. Next, call set_password_reset_new_password. */
+  verify_password_reset_phone_code(
+    ...args: ArgumentsFor<"verify_password_reset_phone_code">
+  ): ResultFor<"verify_password_reset_phone_code">
+
+  /** Set a password after verifying a reset code and sign in. Offer to sign out of all devices. */
+  set_password_reset_new_password(
+    ...args: ArgumentsFor<"set_password_reset_new_password">
+  ): ResultFor<"set_password_reset_new_password">
+
+  /** Get authorizationURL for a provider. Navigate there to sign in or create an account. */
+  start_oauth_signin(...args: ArgumentsFor<"start_oauth_signin">): ResultFor<"start_oauth_signin">
+
+  /** End the current OAuth sign-in attempt. */
+  cancel_oauth_signin(
+    ...args: ArgumentsFor<"cancel_oauth_signin">
+  ): ResultFor<"cancel_oauth_signin">
+
+  /** Begin connecting a provider account. Confirm identity before continuing. */
+  start_oauth_account_connection(
+    ...args: ArgumentsFor<"start_oauth_account_connection">
+  ): ResultFor<"start_oauth_account_connection">
+
+  /** Stop connecting a provider account. While still confirming identity, use cancel_identity_verification. */
+  cancel_oauth_account_connection(
+    ...args: ArgumentsFor<"cancel_oauth_account_connection">
+  ): ResultFor<"cancel_oauth_account_connection">
+
+  /** After identity verification, open authorizationURL to connect the chosen provider. */
+  issue_oauth_account_connection_authorization_url(
+    ...args: ArgumentsFor<"issue_oauth_account_connection_authorization_url">
+  ): ResultFor<"issue_oauth_account_connection_authorization_url">
+
+  /** Begin disconnecting a provider account. Confirm identity before continuing. */
+  start_oauth_account_disconnection(
+    ...args: ArgumentsFor<"start_oauth_account_disconnection">
+  ): ResultFor<"start_oauth_account_disconnection">
+
+  /** Stop disconnecting a provider account. While still confirming identity, use cancel_identity_verification. */
+  cancel_oauth_account_disconnection(
+    ...args: ArgumentsFor<"cancel_oauth_account_disconnection">
+  ): ResultFor<"cancel_oauth_account_disconnection">
+
+  /** Disconnect the selected account after verification. Another sign-in method must remain available. */
+  confirm_oauth_account_disconnection(
+    ...args: ArgumentsFor<"confirm_oauth_account_disconnection">
+  ): ResultFor<"confirm_oauth_account_disconnection">
+}

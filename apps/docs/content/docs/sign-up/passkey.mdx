@@ -1,0 +1,12 @@
+---
+title: "Passkey"
+description: "Create and name a passkey during sign-up."
+---
+
+Enable `passkey: {}` alongside a method for creating the account. After verification, offer a button that opens the device prompt. Use the browser credential call in the complete example below.
+
+<Walkthrough id="sign-up/passkey" />
+
+## Resume registration
+
+If the user closes the prompt, offer another try. Once a credential is accepted, take them to the naming step. On refresh, check `signupSession.passkeyWebauthnCredentialId` so you can resume there. For a signed-in user, use [passkey registration](/docs/account/add-passkey).

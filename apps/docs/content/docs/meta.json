@@ -1,0 +1,20 @@
+{
+  "title": "Documentation",
+  "pages": [
+    "---Getting started---",
+    "index",
+    "installation",
+    "database",
+    "first-sign-in",
+    "configurator",
+    "delivery",
+    "options",
+    "---Guides---",
+    "sign-up",
+    "sign-in",
+    "account",
+    "sessions",
+    "---API---",
+    "reference"
+  ]
+}

@@ -1,0 +1,322 @@
+import { useState } from "react"
+import { ChevronRight, ArrowUpRight, FileCode2 } from "lucide-react"
+import type { ActionName } from "@auth-ts/auth/client"
+import actions from "../generated/actions.json"
+import { flows, type Flow, type FlowKey } from "../lib/flows"
+import { Code } from "./code"
+import { messages } from "../lib/messages"
+
+const actionUrl = (name: string) => "/docs/reference/action/" + name
+
+const labels: Partial<Record<ActionName, string>> = {
+  start_email_code_signin: "Send an email code",
+  verify_email_code_signin_email_code: "Check the code and sign in",
+  start_phone_code_signin: "Send a text message",
+  verify_phone_code_signin_phone_code: "Check the code and sign in",
+  start_password_reset: "Request a reset code",
+  verify_password_reset_email_code: "Verify email code",
+  verify_password_reset_phone_code: "Verify text code",
+  set_password_reset_new_password: "Save new password",
+  start_passkey_signin: "Request a challenge",
+  verify_passkey_signin_webauthn_signature: "Verify the signed challenge",
+  start_oauth_signin: "Redirect to the provider",
+  sign_in: "Check password",
+  sign_out: "End this session",
+  sign_out_all_devices: "End all sessions",
+  start_signup: "Send a code",
+  verify_signup_email_address_verification_code: "Verify email",
+  verify_signup_phone_number_verification_code: "Verify phone",
+  complete_signup_without_passkey_registration: "Create account",
+  set_signup_password: "Set password",
+  set_signup_passkey_webauthn_credential: "Create passkey",
+  set_signup_passkey_name: "Name passkey",
+  issue_identity_verification_email_code: "Send email",
+  verify_identity_verification_email_code: "Confirm code",
+  issue_identity_verification_phone_code: "Send text",
+  verify_identity_verification_phone_code: "Confirm code",
+  get_webauthn_credential_ids: "List credentials",
+  verify_identity_verification_passkey_webauthn_signature: "Verify passkey",
+  issue_identity_verification_oauth_authorization_url: "Confirm with provider"
+}
+
+function SourceFiles({ files }: { files: string[] }) {
+  const [file, select] = useState(files[0])
+  const [sources, set] = useState<Record<string, string>>({})
+
+  async function open(path: string) {
+    select(path)
+    if (sources[path]) return
+
+    try {
+      const response = await fetch("/examples/" + path.replaceAll("/", "-") + ".txt")
+      if (!response.ok) throw Error()
+      const source = await response.text()
+      set((old) => ({ ...old, [path]: source }))
+    } catch {
+      set((old) => ({
+        ...old,
+        [path]: "Could not load this file. Open the example on GitHub below."
+      }))
+    }
+  }
+
+  return (
+    <details
+      className="examples not-prose"
+      onToggle={(e) => {
+        if (e.currentTarget.open) void open(file)
+      }}
+    >
+      <summary>
+        <FileCode2 size={18} />
+        Complete example pages <ChevronRight size={16} />
+      </summary>
+      <div>
+        <p>
+          From the TanStack Start example. Copy the route with its imports and styles from the
+          linked project.
+        </p>
+        <select
+          aria-label="Example source file"
+          value={file}
+          onChange={(e) => void open(e.target.value)}
+        >
+          {files.map((f) => (
+            <option key={f} value={f}>
+              {f}.tsx
+            </option>
+          ))}
+        </select>
+        <Code code={sources[file] ?? "Loading…"} title={"src/routes/" + file + ".tsx"} />
+        <a
+          href={
+            "https://github.com/auth-ts/auth-ts/blob/main/examples/tanstack-start-d1/src/routes/" +
+            file +
+            ".tsx"
+          }
+        >
+          Open on GitHub <ArrowUpRight size={14} />
+        </a>
+      </div>
+    </details>
+  )
+}
+
+const samples: Record<string, string> = {
+  emailAddress: "ada@example.com",
+  newEmailAddress: "ada@example.org",
+  phoneNumber: "+14155550123",
+  newPhoneNumber: "+14155550124",
+  emailCode: "NK4T82VW",
+  phoneCode: "426193",
+  verificationCode: "426193",
+  password: "••••••••",
+  newPassword: "••••••••",
+  passkeyName: "Laptop",
+  provider: "google",
+  redirectURL: "/account",
+  errorURL: "/sign-in"
+}
+
+function Simulation({
+  name,
+  identifier,
+  pending,
+  phone
+}: {
+  name: ActionName
+  identifier: string
+  pending: string
+  phone: boolean
+}) {
+  const [error, select] = useState("")
+  const { inputs, outputs, errors } = actions[name]
+
+  const values = Object.fromEntries(
+    inputs
+      .filter(
+        (k) => !identifier || !["emailAddress", "phoneNumber"].includes(k) || k === identifier
+      )
+      .map((k) => [
+        k,
+        k === "verificationCode" && !phone ? samples.emailCode : (samples[k] ?? "example")
+      ])
+  )
+
+  const returned: Record<string, unknown> = {
+    verifiedAction: pending,
+    authorizationURL: "https://provider.example/authorize",
+    webauthnCredentialIds: ["example"]
+  }
+
+  const response = error
+    ? { ok: false, errorCode: error }
+    : {
+        ok: true,
+        values: Object.fromEntries(
+          outputs.map((output) => {
+            const key = output.split(":")[0]
+            return [key, returned[key] ?? "example"]
+          })
+        )
+      }
+
+  return (
+    <div className="simulation trace">
+      <label>
+        Simulated response
+        <select value={error} onChange={(e) => select(e.target.value)}>
+          <option value="">Success</option>
+          {errors.map((code) => (
+            <option key={code}>{code}</option>
+          ))}
+        </select>
+      </label>
+      {error && <p role="status">{messages[error as keyof typeof messages]}</p>}
+      <Code
+        title="Example exchange · no request sent"
+        code={JSON.stringify({ request: { action: name, values }, response }, null, 2)}
+      />
+    </div>
+  )
+}
+
+export function Walkthrough({ id }: { id: FlowKey }) {
+  const flow: Flow = flows[id]
+  const choices = Object.keys(flow.paths)
+  const [branch, choose] = useState(choices[0])
+  const [step, go] = useState(0)
+  const path = flow.paths[branch]
+  const name = path[step]
+  const data = actions[name]
+  const phone = branch === "Phone" || id === "sign-up/phone"
+  const { call, id: identifier } = data.calls[phone && data.calls.length > 1 ? 1 : 0]
+  const [seen, mark] = useState(false)
+
+  const jump = (i: number) => {
+    go(i)
+    mark(false)
+  }
+
+  return (
+    <>
+      <section className="walk not-prose" aria-label={flow.title}>
+        {choices.length > 1 && (
+          <div className="choices">
+            {choices.map((b) => (
+              <button
+                key={b}
+                aria-pressed={b === branch}
+                onClick={() => {
+                  choose(b)
+                  jump(0)
+                }}
+              >
+                {b}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="steps">
+          {path.map((a, i) => (
+            <button
+              key={a}
+              aria-current={step === i ? "step" : undefined}
+              title={a}
+              onClick={() => jump(i)}
+            >
+              <b>{i + 1}</b>
+              <span>{labels[a] ?? a.replaceAll("_", " ")}</span>
+            </button>
+          ))}
+        </div>
+        <div className="detail" aria-live="polite">
+          <a className="act-link" href={actionUrl(name)}>
+            {name}
+            <ArrowUpRight size={16} />
+          </a>
+          <p>{data.description}</p>
+          <Code code={"const result = " + call} />
+          <p>
+            <strong>Returns </strong>
+            <code>
+              {data.outputs.length ? data.outputs.join(", ") : "{ ok: true, values: {} }"}
+            </code>
+          </p>
+          <details key={name}>
+            <summary>Possible errors ({data.errors.length})</summary>
+            {data.errors.map((e) => (
+              <p key={e}>
+                <code>{e}</code> {messages[e as keyof typeof messages]}
+              </p>
+            ))}
+          </details>
+          {seen && (
+            <Simulation
+              phone={phone || id === "account/phone"}
+              name={name}
+              identifier={identifier}
+              pending={id === "account/verify" ? "account_deletion" : path[0].replace("start_", "")}
+            />
+          )}
+          <div className="walk-actions">
+            <button className="quiet" onClick={() => mark(!seen)}>
+              {seen ? "Hide simulation" : "Simulate success"}
+            </button>
+            {path.length > 1 && (
+              <button className="primary" onClick={() => jump((step + 1) % path.length)}>
+                {step === path.length - 1
+                  ? "Start over"
+                  : "Next · " + (labels[path[step + 1]] ?? "Step " + (step + 2))}
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+      {flow.related && (
+        <p>
+          Related actions{" "}
+          {flow.related.map((a, i) => (
+            <span key={a}>
+              {i > 0 ? ", " : ""}
+              <a href={actionUrl(a)}>
+                <code>{a}</code>
+              </a>
+            </span>
+          ))}
+        </p>
+      )}
+      <SourceFiles files={flow.files} />
+    </>
+  )
+}
+
+export function ActionList() {
+  const [query, search] = useState("")
+
+  const selected = Object.entries(actions).filter(([key, a]) =>
+    [key.replaceAll("_", " "), a.description]
+      .join(" ")
+      .toLowerCase()
+      .includes(query.trim().replaceAll("_", " ").toLowerCase())
+  )
+
+  return (
+    <div className="directory not-prose">
+      <input
+        type="search"
+        aria-label="Filter actions"
+        placeholder="Filter by action or purpose…"
+        value={query}
+        onChange={(e) => search(e.target.value)}
+      />
+      <p aria-live="polite">{selected.length} matching actions</p>
+      {selected.map(([key, data]) => (
+        <a key={key} href={actionUrl(key)}>
+          <strong>{key}</strong>
+          <span>{data.description}</span>
+        </a>
+      ))}
+    </div>
+  )
+}
