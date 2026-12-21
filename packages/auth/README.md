@@ -5,7 +5,7 @@ Sign-up, sign-in and account management for TypeScript apps, running on your own
 - Sign in with a password, an emailed code or a passkey
 - Email verification and password reset
 - Identity checks before changing an email address, managing passkeys or deleting an account
-- Works with SQLite databases, such as Cloudflare D1
+- Works with [Drizzle](https://orm.drizzle.team) on SQLite and Postgres
 
 ## Install
 
@@ -15,49 +15,23 @@ pnpm add @auth-ts/auth
 
 ## Get started with TanStack Start
 
-This guide adds sign-up and sign-in with email codes to a [TanStack Start](https://tanstack.com/start) app. It uses a Cloudflare D1 database.
+This guide adds sign-up and sign-in with email codes to a [TanStack Start](https://tanstack.com/start) app. It uses the [Drizzle](https://orm.drizzle.team) database you already have.
 
-### 1. Connect the database
-
-`src/lib/auth-database.ts`
-
-```ts
-import { createAuthDatabase } from "@auth-ts/auth"
-import { env } from "cloudflare:workers"
-
-export const authDatabase = createAuthDatabase({
-  query: (statement, params) =>
-    env.DB.prepare(statement)
-      .bind(...params)
-      .raw(),
-  execute: (statement, params) =>
-    env.DB.prepare(statement)
-      .bind(...params)
-      .run(),
-  async transaction(statements) {
-    const results = await env.DB.batch(
-      statements.map(({ statement, params }) => env.DB.prepare(statement).bind(...params))
-    )
-    return results.map(({ results }) => results.map((row) => Object.values(row as object)))
-  }
-})
-```
-
-`DB` is your D1 binding.
-
-### 2. Create the auth server
+### 1. Create the auth server
 
 `src/lib/auth.ts`
 
 ```ts
 import { createAuth } from "@auth-ts/auth"
-import { authDatabase } from "./auth-database"
+import { db } from "./database"
 
 export const auth = createAuth({
-  database: authDatabase,
+  database: { db },
   emailCode: true
 })
 ```
+
+`db` is your Drizzle database. SQLite and Postgres both work.
 
 Every sign-in method is off until you turn it on:
 
@@ -84,23 +58,27 @@ export const Route = createFileRoute("/auth/action")({
 })
 ```
 
-### 3. Create the tables
+### 2. Create the tables
 
-This finds your `auth.ts` and writes the tables it needs as a migration:
-
-```bash
-npx @auth-ts/auth generate --sql --output migrations/0001_auth.sql
-```
-
-If you already have migrations, use the next number. Then apply it to your local database. Use the database ID from your Cloudflare config, and leave out `--local` for the deployed one.
+This finds your `auth.ts` and writes the tables it needs to `auth-schema.ts`, next to it:
 
 ```bash
-pnpm cf d1 migrations apply <DATABASE_ID> --local
+npx @auth-ts/auth generate
 ```
 
-If you use Drizzle, see [Drizzle](#drizzle) instead.
+Add that file to `schema` in your Drizzle config. Then create and apply a migration as usual:
 
-### 4. Call it from the browser
+```bash
+npx drizzle-kit generate
+```
+
+```bash
+npx drizzle-kit migrate
+```
+
+Run all three again when you turn a sign-in method on or off. The first one replaces `auth-schema.ts`, so keep your own tables in another file. If your config isn't in a file named `auth.ts`, pass it with `--config`.
+
+### 3. Call it from the browser
 
 `src/lib/auth-client.ts`
 
@@ -112,7 +90,7 @@ export const authClient = createAuthClient()
 
 `authClient.sendAction()` calls the server. Action names, values and error codes are all typed. The client also looks after the session cookie: it saves it at sign-in, renews it on each visit and deletes it at sign-out.
 
-### 5. Add sign-up
+### 4. Add sign-up
 
 `src/routes/sign-up.tsx`
 
@@ -179,7 +157,7 @@ function SignUpPage() {
 }
 ```
 
-### 6. Add sign-in
+### 5. Add sign-in
 
 `src/routes/sign-in.tsx`
 
@@ -237,7 +215,7 @@ function SignInPage() {
 }
 ```
 
-### 7. Show the signed-in user
+### 6. Show the signed-in user
 
 `src/routes/account.tsx`
 
@@ -284,7 +262,7 @@ function AccountPage() {
 }
 ```
 
-### 8. Block injected scripts
+### 7. Block injected scripts
 
 A script injected into your pages could act as the signed-in user or steal their session token, so only allow your own scripts to run. These headers do that, and stop browsers from storing pages that contain the token.
 
@@ -340,11 +318,11 @@ declare module "@tanstack/react-router" {
 
 The policy only applies to production builds, and it blocks everything that isn't listed. If your app loads fonts, or images and styles from other sites, add them to it.
 
-### 9. Try it
+### 8. Try it
 
 Start your app and open `/sign-up`. The code is printed in the terminal until you add an email provider.
 
-The [example app](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1) also has passwords, passkeys, password reset and account settings.
+The [example app](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-neon) also has passwords, passkeys, password reset and account settings. It uses Neon.
 
 ## Send emails
 
@@ -352,7 +330,7 @@ Pass `sendEmail` to send real emails with any provider:
 
 ```ts
 export const auth = createAuth({
-  database: authDatabase,
+  database: { db },
   emailCode: true,
   sendEmail: async (toEmailAddress, subject, body) => {
     // Call your email provider here.
@@ -364,7 +342,7 @@ export const auth = createAuth({
 
 | Option                  | Default                 | What it does                                                                        |
 | ----------------------- | ----------------------- | ----------------------------------------------------------------------------------- |
-| `database`              | Required                | Runs the SQL. See step 1.                                                           |
+| `database`              | Required                | Your Drizzle database.                                                              |
 | `basePath`              | `/auth`                 | Where the auth route lives. Set the same value in `createAuthClient`.               |
 | `sendEmail`             | Prints to the terminal  | Sends an email.                                                                     |
 | `origin`                | The request's origin    | Your app's URL. Passkeys are tied to its domain.                                    |
@@ -375,57 +353,14 @@ export const auth = createAuth({
 
 `createAuthClient` takes `basePath` and `baseURL`. `baseURL` is the auth server's URL and defaults to the current site.
 
-## Drizzle
-
-This writes your tables to `auth-schema.ts`, next to your `auth.ts`:
-
-```bash
-npx @auth-ts/auth generate
-```
-
-Add that file to `schema` in your Drizzle config, then create and apply a migration as usual.
-
-Run it again whenever you turn a sign-in method on or off or change the options below. It replaces the file, so keep your own tables in another one. With `--sql` you get every table again, so add the new ones to a migration yourself.
-
-If your config isn't in a file named `auth.ts`, pass it with `--config`.
-
-## Postgres
-
-Set `dialect` to `"postgresql"`. The default is `"sqlite"`. This connects a Drizzle database on [Neon](https://neon.com), made with `drizzle(neon(DATABASE_URL))`:
-
-`src/lib/auth-database.ts`
-
-```ts
-import { createAuthDatabase } from "@auth-ts/auth"
-import { db } from "./database"
-
-const client = db.$client
-
-export const authDatabase = createAuthDatabase({
-  dialect: "postgresql",
-  query: (statement, params) => client.query(statement, params, { arrayMode: true }),
-  execute: (statement, params) => client.query(statement, params),
-  transaction: (statements) =>
-    client.transaction(
-      statements.map(({ statement, params }) => client.query(statement, params)),
-      { arrayMode: true, isolationLevel: "RepeatableRead" }
-    )
-})
-```
-
-Keep `RepeatableRead`. It stops a one-time code from being used twice at the same moment.
-
-The [Neon example](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-neon) is a full app that uses this.
-
 ## Table and column names
 
-Names are singular and in snake_case by default, such as `auth_session` and `email_address`. `createAuthDatabase` takes two options to change that:
+Names are singular and in snake_case by default, such as `auth_session` and `email_address`. Two options change that:
 
 ```ts
-export const authDatabase = createAuthDatabase({
-  // query, execute and transaction
-  plural: true,
-  camelCase: true
+export const auth = createAuth({
+  database: { db, plural: true, camelCase: true },
+  emailCode: true
 })
 ```
 
@@ -442,13 +377,13 @@ auth.ts limits password attempts, code attempts and emails. By default it counts
 
 ```ts
 export const auth = createAuth({
-  database: authDatabase,
+  database: { db },
   emailCode: true,
   rateLimit: "database"
 })
 ```
 
-This needs one more table, so [create the tables](#3-create-the-tables) again.
+This needs one more table, so [create the tables](#2-create-the-tables) again.
 
 To use your own rate limiter, pass an object with a `consume` function. Return `true` to allow the attempt or `false` to block it:
 
@@ -460,13 +395,51 @@ rateLimit: {
 
 The key is the name of the limit and who it is for, such as `userPasswordAuthenticationRateLimit:<user id>`.
 
+## Without Drizzle
+
+`createAuthDatabase` takes three functions that run SQL. This one uses Cloudflare D1:
+
+```ts
+import { createAuthDatabase } from "@auth-ts/auth"
+import { env } from "cloudflare:workers"
+
+export const authDatabase = createAuthDatabase({
+  query: (statement, params) =>
+    env.DB.prepare(statement)
+      .bind(...params)
+      .raw(),
+  execute: (statement, params) =>
+    env.DB.prepare(statement)
+      .bind(...params)
+      .run(),
+  async transaction(statements) {
+    const results = await env.DB.batch(
+      statements.map(({ statement, params }) => env.DB.prepare(statement).bind(...params))
+    )
+    return results.map(({ results }) => results.map((row) => Object.values(row as object)))
+  }
+})
+```
+
+Pass it to `createAuth` as `database: authDatabase`. It also takes `plural`, `camelCase` and `dialect`, which is `"sqlite"` unless you set it to `"postgresql"`. On Postgres, run `transaction` with repeatable read isolation, so a one-time code can't be used twice at the same moment.
+
+To get the tables as SQL:
+
+```bash
+npx @auth-ts/auth generate --sql --output migrations/0001_auth.sql
+```
+
+It writes every table each time, so add new ones to a later migration yourself.
+
+The [D1 example](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1) is a full app that works this way.
+
 ## Auth server on a different domain
 
 On the auth server, set `origin` to your app's URL. Only that site can then call it from another domain:
 
 ```ts
 export const auth = createAuth({
-  database: authDatabase,
+  database: { db },
   emailCode: true,
   origin: "https://app.example.com"
 })
@@ -484,4 +457,4 @@ The session cookie is saved on your app's domain. To read the signed-in user the
 
 ## License
 
-`@auth-ts/auth` and the example are based on Pilcrow's MIT-licensed code. See [`packages/auth/LICENSE`](https://github.com/auth-ts/auth-ts/blob/main/packages/auth/LICENSE) and [`examples/tanstack-start-d1/LICENSE`](https://github.com/auth-ts/auth-ts/blob/main/examples/tanstack-start-d1/LICENSE). Everything else is under the [Apache License 2.0](https://github.com/auth-ts/auth-ts/blob/main/LICENSE).
+`@auth-ts/auth` and the examples are based on Pilcrow's MIT-licensed code. See [`packages/auth/LICENSE`](https://github.com/auth-ts/auth-ts/blob/main/packages/auth/LICENSE) and the `LICENSE` file in each example. Everything else is under the [Apache License 2.0](https://github.com/auth-ts/auth-ts/blob/main/LICENSE).

@@ -4,6 +4,7 @@ import { dirname, join, relative, resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { createJiti } from "jiti"
 import * as library from "./index"
+import { getAuthDatabase } from "./server"
 import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "./schema"
 
 const usage = `Usage: npx @auth-ts/auth generate [options]
@@ -70,7 +71,6 @@ async function readConfig(file: string): Promise<SchemaOptions> {
     process.loadEnvFile()
   }
 
-  const databaseOptions = new WeakMap<library.AuthDatabase, library.AuthDatabaseOptions>()
   const configs: library.AuthOptions[] = []
 
   const jiti = createJiti(file, {
@@ -79,11 +79,6 @@ async function readConfig(file: string): Promise<SchemaOptions> {
     virtualModules: {
       "@auth-ts/auth": {
         ...library,
-        createAuthDatabase(options: library.AuthDatabaseOptions) {
-          const database = library.createAuthDatabase(options)
-          databaseOptions.set(database, options)
-          return database
-        },
         createAuth(options: library.AuthOptions) {
           const auth = library.createAuth(options)
           configs.push(options)
@@ -114,11 +109,7 @@ async function readConfig(file: string): Promise<SchemaOptions> {
     throw new CLIError(`${relative(process.cwd(), file)} calls createAuth more than once.`)
   }
 
-  const {
-    dialect = "sqlite",
-    plural,
-    camelCase
-  }: Partial<library.AuthDatabaseOptions> = databaseOptions.get(config.database) ?? {}
+  const { dialect, names } = getAuthDatabase(config)
   return {
     authMethods: {
       password: config.password ?? false,
@@ -127,8 +118,7 @@ async function readConfig(file: string): Promise<SchemaOptions> {
     },
     dialect,
     rateLimitsInDatabase: config.rateLimit === "database",
-    plural,
-    camelCase
+    ...names
   }
 }
 

@@ -1,6 +1,7 @@
 import { decodeBase64 } from "@oslojs/encoding"
 import type { AuthMethod } from "./action_definitions"
 import { type AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
+import { createDrizzleAuthDatabase, type DrizzleDatabaseOptions } from "./drizzle"
 import type { SendEmail } from "./email"
 import { stdoutSendEmail } from "./email"
 import type { LoggingOptions } from "./logging"
@@ -16,7 +17,7 @@ import { Semaphore } from "./semaphore"
 import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
 export interface AuthOptions {
-  database: AuthDatabase
+  database: DrizzleDatabaseOptions | AuthDatabase
   password?: boolean
   passkey?: boolean
   emailCode?: boolean
@@ -60,11 +61,17 @@ export interface Server extends SharedServer {
   https(): boolean
 }
 
+export function getAuthDatabase({ database }: AuthOptions): AuthDatabase {
+  return "db" in database ? createDrizzleAuthDatabase(database) : database
+}
+
 export function createSharedServer(options: AuthOptions): SharedServer {
   const { password = false, passkey = false, emailCode = false } = options
   if (!password && !emailCode) {
     throw new Error("password or emailCode must be turned on")
   }
+
+  const database = getAuthDatabase(options)
 
   const webauthnAuthenticatorNames = new Map<string, string>()
   for (const [encodedAuthenticatorId, authenticatorName] of Object.entries(
@@ -79,7 +86,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     maxTokenCount: number,
     refillIntervalMilliseconds: number
   ): RateLimiter {
-    const { database, rateLimit = "memory" } = options
+    const { rateLimit = "memory" } = options
     if (rateLimit === "database") {
       return new DatabaseLimit(database, name, maxTokenCount, refillIntervalMilliseconds)
     }
@@ -92,7 +99,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
   }
 
   return {
-    database: options.database,
+    database,
     authMethods: { password, passkey, emailCode },
     identityVerification: passkey || emailCode,
     configuredOrigin: options.origin === undefined ? null : new URL(options.origin).origin,

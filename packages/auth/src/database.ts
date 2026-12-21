@@ -7,7 +7,7 @@ export interface DatabaseStatement {
   params: unknown[]
 }
 
-interface AuthDatabaseAdapter extends AsyncAdapter<unknown> {
+export interface AuthDatabaseAdapter extends AsyncAdapter<unknown> {
   transaction(statements: DatabaseStatement[]): Promise<unknown[][][]>
 }
 
@@ -35,11 +35,15 @@ class AuthRows extends Rows {
 }
 
 export class AuthDatabase extends AsyncDatabase<unknown> {
+  public readonly dialect: Dialect
+  public readonly names: AuthDatabaseNames
   private authAdapter: AuthDatabaseAdapter
 
-  constructor(adapter: AuthDatabaseAdapter) {
+  constructor(adapter: AuthDatabaseAdapter, dialect: Dialect, names: AuthDatabaseNames) {
     super(adapter)
     this.authAdapter = adapter
+    this.dialect = dialect
+    this.names = names
   }
 
   public override async query(statement: string, params: unknown[]): Promise<Rows> {
@@ -76,26 +80,28 @@ export interface AuthDatabaseOptions extends AuthDatabaseAdapter, AuthDatabaseNa
 }
 
 export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
-  const { dialect = "sqlite" } = options
+  const { dialect = "sqlite", plural = false, camelCase = false } = options
+  const names = { plural, camelCase }
 
-  return new AuthDatabase({
+  const adapter: AuthDatabaseAdapter = {
     async query(statement, params) {
-      const rows = await options.query(toDialectStatement(statement, dialect, options), params)
+      const rows = await options.query(toDialectStatement(statement, dialect, names), params)
       return rows.map((row) => row.map(toValue))
     },
     async execute(statement, params) {
-      return await options.execute(toDialectStatement(statement, dialect, options), params)
+      return await options.execute(toDialectStatement(statement, dialect, names), params)
     },
     async transaction(statements) {
       const results = await options.transaction(
         statements.map(({ statement, params }) => ({
-          statement: toDialectStatement(statement, dialect, options),
+          statement: toDialectStatement(statement, dialect, names),
           params
         }))
       )
       return results.map((rows) => rows.map((row) => row.map(toValue)))
     }
-  })
+  }
+  return new AuthDatabase(adapter, dialect, names)
 }
 
 function toValue(value: unknown): unknown {

@@ -1,8 +1,8 @@
 import { createAuth } from "@auth-ts/auth"
-import { authDatabase } from "./auth-database"
+import { db } from "./database"
 
 export const auth = createAuth({
-  database: authDatabase,
+  database: { db },
   password: true,
   passkey: true,
   emailCode: true,

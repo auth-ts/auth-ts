@@ -75,6 +75,7 @@ export {
   createAuthDatabase,
   type DatabaseStatement
 } from "./database"
+export type { DrizzleDatabaseOptions } from "./drizzle"
 export type { SendEmail } from "./email"
 export type { LoggingOptions } from "./logging"
 export type { Passkey } from "./passkey"

@@ -1,0 +1,2266 @@
+{
+  "type": "base",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "b38ad83c-b82d-48cf-8fe4-693f7eac1146",
+  "prevIds": ["00000000-0000-0000-0000-000000000000"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "account_deletion_session"],
+      "writes": [
+        "s|tbl|public.account_deletion_session",
+        "n|tbl|public.account_deletion_session",
+        "e|tbl|public.account_deletion_session",
+        "n|rel|public.account_deletion_session",
+        "n|type|public.account_deletion_session",
+        "n|rel|public.account_deletion_session_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "auth_session"],
+      "writes": [
+        "s|tbl|public.auth_session",
+        "n|tbl|public.auth_session",
+        "e|tbl|public.auth_session",
+        "n|rel|public.auth_session",
+        "n|type|public.auth_session",
+        "n|rel|public.auth_session_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "email_address_update_session"],
+      "writes": [
+        "s|tbl|public.email_address_update_session",
+        "n|tbl|public.email_address_update_session",
+        "e|tbl|public.email_address_update_session",
+        "n|rel|public.email_address_update_session",
+        "n|type|public.email_address_update_session",
+        "n|rel|public.email_address_update_session_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "email_code_signin_session"],
+      "writes": [
+        "s|tbl|public.email_code_signin_session",
+        "n|tbl|public.email_code_signin_session",
+        "e|tbl|public.email_code_signin_session",
+        "n|rel|public.email_code_signin_session",
+        "n|type|public.email_code_signin_session",
+        "n|rel|public.email_code_signin_session_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "identity_verification_session"],
+      "writes": [
+        "s|tbl|public.identity_verification_session",
+        "n|tbl|public.identity_verification_session",
+        "e|tbl|public.identity_verification_session",
+        "n|rel|public.identity_verification_session",
+        "n|type|public.identity_verification_session",
+        "n|rel|public.identity_verification_session_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "passkey"],
+      "writes": [
+        "s|tbl|public.passkey",
+        "n|tbl|public.passkey",
+        "e|tbl|public.passkey",
+        "n|rel|public.passkey",
+        "n|type|public.passkey",
+        "n|rel|public.passkey_pkey",
+        "n|rel|public.passkey_webauthn_credential_id_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "passkey_deletion_session"],
+      "writes": [
+        "s|tbl|public.passkey_deletion_session",
+        "n|tbl|public.passkey_deletion_session",
+        "e|tbl|public.passkey_deletion_session",
+        "n|rel|public.passkey_deletion_session",
+        "n|type|public.passkey_deletion_session",
+        "n|rel|public.passkey_deletion_session_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "passkey_registration_session"],
+      "writes": [
+        "s|tbl|public.passkey_registration_session",
+        "n|tbl|public.passkey_registration_session",
+        "e|tbl|public.passkey_registration_session",
+        "n|rel|public.passkey_registration_session",
+        "n|type|public.passkey_registration_session",
+        "n|rel|public.passkey_registration_session_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "passkey_signin_attempt"],
+      "writes": [
+        "s|tbl|public.passkey_signin_attempt",
+        "n|tbl|public.passkey_signin_attempt",
+        "e|tbl|public.passkey_signin_attempt",
+        "n|rel|public.passkey_signin_attempt",
+        "n|type|public.passkey_signin_attempt",
+        "n|rel|public.passkey_signin_attempt_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "password_reset_session"],
+      "writes": [
+        "s|tbl|public.password_reset_session",
+        "n|tbl|public.password_reset_session",
+        "e|tbl|public.password_reset_session",
+        "n|rel|public.password_reset_session",
+        "n|type|public.password_reset_session",
+        "n|rel|public.password_reset_session_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "password_update_session"],
+      "writes": [
+        "s|tbl|public.password_update_session",
+        "n|tbl|public.password_update_session",
+        "e|tbl|public.password_update_session",
+        "n|rel|public.password_update_session",
+        "n|type|public.password_update_session",
+        "n|rel|public.password_update_session_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "signup_session"],
+      "writes": [
+        "s|tbl|public.signup_session",
+        "n|tbl|public.signup_session",
+        "e|tbl|public.signup_session",
+        "n|rel|public.signup_session",
+        "n|type|public.signup_session",
+        "n|rel|public.signup_session_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "user"],
+      "writes": [
+        "s|tbl|public.user",
+        "n|tbl|public.user",
+        "e|tbl|public.user",
+        "n|rel|public.user",
+        "n|type|public.user",
+        "n|rel|public.user_pkey",
+        "n|rel|public.user_email_address_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "account_deletion_session",
+        "account_deletion_session_auth_session_id_index"
+      ],
+      "writes": [
+        "s|idx|public.account_deletion_session_auth_session_id_index",
+        "n|idx|public.account_deletion_session_auth_session_id_index",
+        "e|idx|public.account_deletion_session_auth_session_id_index",
+        "n|rel|public.account_deletion_session_auth_session_id_index"
+      ],
+      "reads": [
+        "n|tbl|public.account_deletion_session",
+        "n|sch|public",
+        "n|col|public.account_deletion_session.auth_session_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "auth_session", "auth_session_user_id_index"],
+      "writes": [
+        "s|idx|public.auth_session_user_id_index",
+        "n|idx|public.auth_session_user_id_index",
+        "e|idx|public.auth_session_user_id_index",
+        "n|rel|public.auth_session_user_id_index"
+      ],
+      "reads": ["n|tbl|public.auth_session", "n|sch|public", "n|col|public.auth_session.user_id"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "auth_session", "auth_session_expires_at_index"],
+      "writes": [
+        "s|idx|public.auth_session_expires_at_index",
+        "n|idx|public.auth_session_expires_at_index",
+        "e|idx|public.auth_session_expires_at_index",
+        "n|rel|public.auth_session_expires_at_index"
+      ],
+      "reads": ["n|tbl|public.auth_session", "n|sch|public", "n|col|public.auth_session.expires_at"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "email_address_update_session",
+        "email_address_update_session_auth_session_id_index"
+      ],
+      "writes": [
+        "s|idx|public.email_address_update_session_auth_session_id_index",
+        "n|idx|public.email_address_update_session_auth_session_id_index",
+        "e|idx|public.email_address_update_session_auth_session_id_index",
+        "n|rel|public.email_address_update_session_auth_session_id_index"
+      ],
+      "reads": [
+        "n|tbl|public.email_address_update_session",
+        "n|sch|public",
+        "n|col|public.email_address_update_session.auth_session_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "email_code_signin_session",
+        "email_code_signin_session_user_id_index"
+      ],
+      "writes": [
+        "s|idx|public.email_code_signin_session_user_id_index",
+        "n|idx|public.email_code_signin_session_user_id_index",
+        "e|idx|public.email_code_signin_session_user_id_index",
+        "n|rel|public.email_code_signin_session_user_id_index"
+      ],
+      "reads": [
+        "n|tbl|public.email_code_signin_session",
+        "n|sch|public",
+        "n|col|public.email_code_signin_session.user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "identity_verification_session",
+        "identity_verification_session_auth_session_id"
+      ],
+      "writes": [
+        "s|idx|public.identity_verification_session_auth_session_id",
+        "n|idx|public.identity_verification_session_auth_session_id",
+        "e|idx|public.identity_verification_session_auth_session_id",
+        "n|rel|public.identity_verification_session_auth_session_id"
+      ],
+      "reads": [
+        "n|tbl|public.identity_verification_session",
+        "n|sch|public",
+        "n|col|public.identity_verification_session.auth_session_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "identity_verification_session",
+        "identity_verification_session_verifying_action_id_index"
+      ],
+      "writes": [
+        "s|idx|public.identity_verification_session_verifying_action_id_index",
+        "n|idx|public.identity_verification_session_verifying_action_id_index",
+        "e|idx|public.identity_verification_session_verifying_action_id_index",
+        "n|rel|public.identity_verification_session_verifying_action_id_index"
+      ],
+      "reads": [
+        "n|tbl|public.identity_verification_session",
+        "n|sch|public",
+        "n|col|public.identity_verification_session.verifying_action_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "passkey", "passkey_user_id_index"],
+      "writes": [
+        "s|idx|public.passkey_user_id_index",
+        "n|idx|public.passkey_user_id_index",
+        "e|idx|public.passkey_user_id_index",
+        "n|rel|public.passkey_user_id_index"
+      ],
+      "reads": ["n|tbl|public.passkey", "n|sch|public", "n|col|public.passkey.user_id"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "passkey_deletion_session",
+        "passkey_deletion_session_auth_session_id_index"
+      ],
+      "writes": [
+        "s|idx|public.passkey_deletion_session_auth_session_id_index",
+        "n|idx|public.passkey_deletion_session_auth_session_id_index",
+        "e|idx|public.passkey_deletion_session_auth_session_id_index",
+        "n|rel|public.passkey_deletion_session_auth_session_id_index"
+      ],
+      "reads": [
+        "n|tbl|public.passkey_deletion_session",
+        "n|sch|public",
+        "n|col|public.passkey_deletion_session.auth_session_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "passkey_registration_session",
+        "passkey_registration_session_auth_session_id_index"
+      ],
+      "writes": [
+        "s|idx|public.passkey_registration_session_auth_session_id_index",
+        "n|idx|public.passkey_registration_session_auth_session_id_index",
+        "e|idx|public.passkey_registration_session_auth_session_id_index",
+        "n|rel|public.passkey_registration_session_auth_session_id_index"
+      ],
+      "reads": [
+        "n|tbl|public.passkey_registration_session",
+        "n|sch|public",
+        "n|col|public.passkey_registration_session.auth_session_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "password_reset_session",
+        "password_reset_session_user_id_index"
+      ],
+      "writes": [
+        "s|idx|public.password_reset_session_user_id_index",
+        "n|idx|public.password_reset_session_user_id_index",
+        "e|idx|public.password_reset_session_user_id_index",
+        "n|rel|public.password_reset_session_user_id_index"
+      ],
+      "reads": [
+        "n|tbl|public.password_reset_session",
+        "n|sch|public",
+        "n|col|public.password_reset_session.user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "password_update_session",
+        "password_update_session_auth_session_id_index"
+      ],
+      "writes": [
+        "s|idx|public.password_update_session_auth_session_id_index",
+        "n|idx|public.password_update_session_auth_session_id_index",
+        "e|idx|public.password_update_session_auth_session_id_index",
+        "n|rel|public.password_update_session_auth_session_id_index"
+      ],
+      "reads": [
+        "n|tbl|public.password_update_session",
+        "n|sch|public",
+        "n|col|public.password_update_session.auth_session_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "account_deletion_session"],
+      "writes": [
+        "s|fk|public.account_deletion_session.account_deletion_session_auth_session_id_auth_session_id_fkey",
+        "n|fk|public.account_deletion_session.account_deletion_session_auth_session_id_auth_session_id_fkey",
+        "e|fk|public.account_deletion_session.account_deletion_session_auth_session_id_auth_session_id_fkey",
+        "n|con|public.account_deletion_session.account_deletion_session_auth_session_id_auth_session_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.account_deletion_session",
+        "n|sch|public",
+        "n|tbl|public.auth_session",
+        "n|sch|public",
+        "n|col|public.account_deletion_session.auth_session_id",
+        "n|col|public.auth_session.id",
+        "e|uniqueness|public.auth_session.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "auth_session"],
+      "writes": [
+        "s|fk|public.auth_session.auth_session_user_id_user_id_fkey",
+        "n|fk|public.auth_session.auth_session_user_id_user_id_fkey",
+        "e|fk|public.auth_session.auth_session_user_id_user_id_fkey",
+        "n|con|public.auth_session.auth_session_user_id_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.auth_session",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.auth_session.user_id",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "email_address_update_session"],
+      "writes": [
+        "s|fk|public.email_address_update_session.email_address_update_session_Lm6KAHkRSE3y_fkey",
+        "n|fk|public.email_address_update_session.email_address_update_session_Lm6KAHkRSE3y_fkey",
+        "e|fk|public.email_address_update_session.email_address_update_session_Lm6KAHkRSE3y_fkey",
+        "n|con|public.email_address_update_session.email_address_update_session_Lm6KAHkRSE3y_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.email_address_update_session",
+        "n|sch|public",
+        "n|tbl|public.auth_session",
+        "n|sch|public",
+        "n|col|public.email_address_update_session.auth_session_id",
+        "n|col|public.auth_session.id",
+        "e|uniqueness|public.auth_session.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "email_code_signin_session"],
+      "writes": [
+        "s|fk|public.email_code_signin_session.email_code_signin_session_user_id_user_id_fkey",
+        "n|fk|public.email_code_signin_session.email_code_signin_session_user_id_user_id_fkey",
+        "e|fk|public.email_code_signin_session.email_code_signin_session_user_id_user_id_fkey",
+        "n|con|public.email_code_signin_session.email_code_signin_session_user_id_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.email_code_signin_session",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.email_code_signin_session.user_id",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "identity_verification_session"],
+      "writes": [
+        "s|fk|public.identity_verification_session.identity_verification_session_vTctomOLYFBT_fkey",
+        "n|fk|public.identity_verification_session.identity_verification_session_vTctomOLYFBT_fkey",
+        "e|fk|public.identity_verification_session.identity_verification_session_vTctomOLYFBT_fkey",
+        "n|con|public.identity_verification_session.identity_verification_session_vTctomOLYFBT_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.identity_verification_session",
+        "n|sch|public",
+        "n|tbl|public.auth_session",
+        "n|sch|public",
+        "n|col|public.identity_verification_session.auth_session_id",
+        "n|col|public.auth_session.id",
+        "e|uniqueness|public.auth_session.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "passkey"],
+      "writes": [
+        "s|fk|public.passkey.passkey_user_id_user_id_fkey",
+        "n|fk|public.passkey.passkey_user_id_user_id_fkey",
+        "e|fk|public.passkey.passkey_user_id_user_id_fkey",
+        "n|con|public.passkey.passkey_user_id_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.passkey",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.passkey.user_id",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "passkey_deletion_session"],
+      "writes": [
+        "s|fk|public.passkey_deletion_session.passkey_deletion_session_auth_session_id_auth_session_id_fkey",
+        "n|fk|public.passkey_deletion_session.passkey_deletion_session_auth_session_id_auth_session_id_fkey",
+        "e|fk|public.passkey_deletion_session.passkey_deletion_session_auth_session_id_auth_session_id_fkey",
+        "n|con|public.passkey_deletion_session.passkey_deletion_session_auth_session_id_auth_session_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.passkey_deletion_session",
+        "n|sch|public",
+        "n|tbl|public.auth_session",
+        "n|sch|public",
+        "n|col|public.passkey_deletion_session.auth_session_id",
+        "n|col|public.auth_session.id",
+        "e|uniqueness|public.auth_session.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "passkey_deletion_session"],
+      "writes": [
+        "s|fk|public.passkey_deletion_session.passkey_deletion_session_passkey_id_passkey_id_fkey",
+        "n|fk|public.passkey_deletion_session.passkey_deletion_session_passkey_id_passkey_id_fkey",
+        "e|fk|public.passkey_deletion_session.passkey_deletion_session_passkey_id_passkey_id_fkey",
+        "n|con|public.passkey_deletion_session.passkey_deletion_session_passkey_id_passkey_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.passkey_deletion_session",
+        "n|sch|public",
+        "n|tbl|public.passkey",
+        "n|sch|public",
+        "n|col|public.passkey_deletion_session.passkey_id",
+        "n|col|public.passkey.id",
+        "e|uniqueness|public.passkey.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "passkey_registration_session"],
+      "writes": [
+        "s|fk|public.passkey_registration_session.passkey_registration_session_1QeJeVy6B9kD_fkey",
+        "n|fk|public.passkey_registration_session.passkey_registration_session_1QeJeVy6B9kD_fkey",
+        "e|fk|public.passkey_registration_session.passkey_registration_session_1QeJeVy6B9kD_fkey",
+        "n|con|public.passkey_registration_session.passkey_registration_session_1QeJeVy6B9kD_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.passkey_registration_session",
+        "n|sch|public",
+        "n|tbl|public.auth_session",
+        "n|sch|public",
+        "n|col|public.passkey_registration_session.auth_session_id",
+        "n|col|public.auth_session.id",
+        "e|uniqueness|public.auth_session.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "password_reset_session"],
+      "writes": [
+        "s|fk|public.password_reset_session.password_reset_session_user_id_user_id_fkey",
+        "n|fk|public.password_reset_session.password_reset_session_user_id_user_id_fkey",
+        "e|fk|public.password_reset_session.password_reset_session_user_id_user_id_fkey",
+        "n|con|public.password_reset_session.password_reset_session_user_id_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.password_reset_session",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.password_reset_session.user_id",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "password_update_session"],
+      "writes": [
+        "s|fk|public.password_update_session.password_update_session_auth_session_id_auth_session_id_fkey",
+        "n|fk|public.password_update_session.password_update_session_auth_session_id_auth_session_id_fkey",
+        "e|fk|public.password_update_session.password_update_session_auth_session_id_auth_session_id_fkey",
+        "n|con|public.password_update_session.password_update_session_auth_session_id_auth_session_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.password_update_session",
+        "n|sch|public",
+        "n|tbl|public.auth_session",
+        "n|sch|public",
+        "n|col|public.password_update_session.auth_session_id",
+        "n|col|public.auth_session.id",
+        "e|uniqueness|public.auth_session.id"
+      ]
+    }
+  ],
+  "ddl": [
+    {
+      "schema": "public",
+      "name": "account_deletion_session",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "auth_session",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "email_address_update_session",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "email_code_signin_session",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "identity_verification_session",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "passkey",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "passkey_deletion_session",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "passkey_registration_session",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "passkey_signin_attempt",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "password_reset_session",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "password_update_session",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "signup_session",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "user",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "table": "account_deletion_session",
+      "name": "id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "account_deletion_session",
+      "name": "auth_session_id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "account_deletion_session",
+      "name": "secret_hash",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "account_deletion_session",
+      "name": "identity_verified",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "0",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "account_deletion_session",
+      "name": "created_at",
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "auth_session",
+      "name": "id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "auth_session",
+      "name": "user_id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "auth_session",
+      "name": "secret_hash",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "auth_session",
+      "name": "created_at",
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "auth_session",
+      "name": "expires_at",
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "email_address_update_session",
+      "name": "id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "email_address_update_session",
+      "name": "auth_session_id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "email_address_update_session",
+      "name": "secret_hash",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "email_address_update_session",
+      "name": "identity_verified",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "0",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "email_address_update_session",
+      "name": "new_email_address",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "email_address_update_session",
+      "name": "new_email_address_verification_code",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "email_address_update_session",
+      "name": "created_at",
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "email_code_signin_session",
+      "name": "id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "email_code_signin_session",
+      "name": "user_id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "email_code_signin_session",
+      "name": "secret_hash",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "email_code_signin_session",
+      "name": "email_code_hash",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "email_code_signin_session",
+      "name": "email_code_salt",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "email_code_signin_session",
+      "name": "created_at",
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "identity_verification_session",
+      "name": "id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "identity_verification_session",
+      "name": "auth_session_id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "identity_verification_session",
+      "name": "secret_hash",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "identity_verification_session",
+      "name": "verifying_action",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "identity_verification_session",
+      "name": "verifying_action_id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "identity_verification_session",
+      "name": "passkey_verification_challenge",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "identity_verification_session",
+      "name": "email_code_hash",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "identity_verification_session",
+      "name": "email_code_salt",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "identity_verification_session",
+      "name": "created_at",
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey",
+      "name": "id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey",
+      "name": "user_id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey",
+      "name": "webauthn_credential_id",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey",
+      "name": "webauthn_authenticator_id",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey",
+      "name": "cose_public_key",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey",
+      "name": "name",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey",
+      "name": "created_at",
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_deletion_session",
+      "name": "id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_deletion_session",
+      "name": "auth_session_id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_deletion_session",
+      "name": "secret_hash",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_deletion_session",
+      "name": "passkey_id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_deletion_session",
+      "name": "identity_verified",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "0",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_deletion_session",
+      "name": "created_at",
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_registration_session",
+      "name": "id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_registration_session",
+      "name": "auth_session_id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_registration_session",
+      "name": "secret_hash",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_registration_session",
+      "name": "identity_verified",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "0",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_registration_session",
+      "name": "passkey_webauthn_credential_id",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_registration_session",
+      "name": "passkey_cose_public_key",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_registration_session",
+      "name": "passkey_webauthn_authenticator_id",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_registration_session",
+      "name": "created_at",
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_signin_attempt",
+      "name": "id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_signin_attempt",
+      "name": "challenge",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_signin_attempt",
+      "name": "created_at",
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "password_reset_session",
+      "name": "id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "password_reset_session",
+      "name": "user_id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "password_reset_session",
+      "name": "secret_hash",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "password_reset_session",
+      "name": "email_code_hash",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "password_reset_session",
+      "name": "email_code_salt",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "password_reset_session",
+      "name": "user_identity_verified",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "0",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "password_reset_session",
+      "name": "created_at",
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "password_update_session",
+      "name": "id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "password_update_session",
+      "name": "auth_session_id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "password_update_session",
+      "name": "secret_hash",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "password_update_session",
+      "name": "user_identity_verified",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "0",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "password_update_session",
+      "name": "created_at",
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "signup_session",
+      "name": "id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "signup_session",
+      "name": "secret_hash",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "signup_session",
+      "name": "target_user_id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "signup_session",
+      "name": "email_address",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "signup_session",
+      "name": "email_address_verification_code",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "signup_session",
+      "name": "email_address_verified",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "0",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "signup_session",
+      "name": "passkey_webauthn_credential_id",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "signup_session",
+      "name": "passkey_cose_public_key",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "signup_session",
+      "name": "passkey_webauthn_authenticator_id",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "signup_session",
+      "name": "created_at",
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "user",
+      "name": "id",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "user",
+      "name": "email_address",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "user",
+      "name": "password_hash",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "user",
+      "name": "password_salt",
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "user",
+      "name": "created_at",
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "account_deletion_session",
+      "name": "account_deletion_session_auth_session_id_index",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "auth_session_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "auth_session",
+      "name": "auth_session_user_id_index",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "auth_session",
+      "name": "auth_session_expires_at_index",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "expires_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "email_address_update_session",
+      "name": "email_address_update_session_auth_session_id_index",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "auth_session_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "email_code_signin_session",
+      "name": "email_code_signin_session_user_id_index",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "identity_verification_session",
+      "name": "identity_verification_session_auth_session_id",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "auth_session_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "identity_verification_session",
+      "name": "identity_verification_session_verifying_action_id_index",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "verifying_action_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "passkey",
+      "name": "passkey_user_id_index",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_deletion_session",
+      "name": "passkey_deletion_session_auth_session_id_index",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "auth_session_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_registration_session",
+      "name": "passkey_registration_session_auth_session_id_index",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "auth_session_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "password_reset_session",
+      "name": "password_reset_session_user_id_index",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "password_update_session",
+      "name": "password_update_session_auth_session_id_index",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "auth_session_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "account_deletion_session",
+      "name": "account_deletion_session_auth_session_id_auth_session_id_fkey",
+      "nameExplicit": false,
+      "columns": ["auth_session_id"],
+      "schemaTo": "public",
+      "tableTo": "auth_session",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "entityType": "fks"
+    },
+    {
+      "schema": "public",
+      "table": "auth_session",
+      "name": "auth_session_user_id_user_id_fkey",
+      "nameExplicit": false,
+      "columns": ["user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "entityType": "fks"
+    },
+    {
+      "schema": "public",
+      "table": "email_address_update_session",
+      "name": "email_address_update_session_Lm6KAHkRSE3y_fkey",
+      "nameExplicit": false,
+      "columns": ["auth_session_id"],
+      "schemaTo": "public",
+      "tableTo": "auth_session",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "entityType": "fks"
+    },
+    {
+      "schema": "public",
+      "table": "email_code_signin_session",
+      "name": "email_code_signin_session_user_id_user_id_fkey",
+      "nameExplicit": false,
+      "columns": ["user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "entityType": "fks"
+    },
+    {
+      "schema": "public",
+      "table": "identity_verification_session",
+      "name": "identity_verification_session_vTctomOLYFBT_fkey",
+      "nameExplicit": false,
+      "columns": ["auth_session_id"],
+      "schemaTo": "public",
+      "tableTo": "auth_session",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "entityType": "fks"
+    },
+    {
+      "schema": "public",
+      "table": "passkey",
+      "name": "passkey_user_id_user_id_fkey",
+      "nameExplicit": false,
+      "columns": ["user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "entityType": "fks"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_deletion_session",
+      "name": "passkey_deletion_session_auth_session_id_auth_session_id_fkey",
+      "nameExplicit": false,
+      "columns": ["auth_session_id"],
+      "schemaTo": "public",
+      "tableTo": "auth_session",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "entityType": "fks"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_deletion_session",
+      "name": "passkey_deletion_session_passkey_id_passkey_id_fkey",
+      "nameExplicit": false,
+      "columns": ["passkey_id"],
+      "schemaTo": "public",
+      "tableTo": "passkey",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "entityType": "fks"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_registration_session",
+      "name": "passkey_registration_session_1QeJeVy6B9kD_fkey",
+      "nameExplicit": false,
+      "columns": ["auth_session_id"],
+      "schemaTo": "public",
+      "tableTo": "auth_session",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "entityType": "fks"
+    },
+    {
+      "schema": "public",
+      "table": "password_reset_session",
+      "name": "password_reset_session_user_id_user_id_fkey",
+      "nameExplicit": false,
+      "columns": ["user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "entityType": "fks"
+    },
+    {
+      "schema": "public",
+      "table": "password_update_session",
+      "name": "password_update_session_auth_session_id_auth_session_id_fkey",
+      "nameExplicit": false,
+      "columns": ["auth_session_id"],
+      "schemaTo": "public",
+      "tableTo": "auth_session",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "entityType": "fks"
+    },
+    {
+      "schema": "public",
+      "table": "account_deletion_session",
+      "name": "account_deletion_session_pkey",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "auth_session",
+      "name": "auth_session_pkey",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "email_address_update_session",
+      "name": "email_address_update_session_pkey",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "email_code_signin_session",
+      "name": "email_code_signin_session_pkey",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "identity_verification_session",
+      "name": "identity_verification_session_pkey",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "passkey",
+      "name": "passkey_pkey",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_deletion_session",
+      "name": "passkey_deletion_session_pkey",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_registration_session",
+      "name": "passkey_registration_session_pkey",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "passkey_signin_attempt",
+      "name": "passkey_signin_attempt_pkey",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "password_reset_session",
+      "name": "password_reset_session_pkey",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "password_update_session",
+      "name": "password_update_session_pkey",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "signup_session",
+      "name": "signup_session_pkey",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "user",
+      "name": "user_pkey",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "passkey",
+      "name": "passkey_webauthn_credential_id_key",
+      "nameExplicit": false,
+      "columns": ["webauthn_credential_id"],
+      "nullsNotDistinct": false,
+      "entityType": "uniques"
+    },
+    {
+      "schema": "public",
+      "table": "user",
+      "name": "user_email_address_key",
+      "nameExplicit": false,
+      "columns": ["email_address"],
+      "nullsNotDistinct": false,
+      "entityType": "uniques"
+    }
+  ]
+}
