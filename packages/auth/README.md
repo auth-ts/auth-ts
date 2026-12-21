@@ -262,7 +262,7 @@ function AccountPage() {
 
 ### 7. Block injected scripts
 
-The session token can be read by scripts on your pages, so only allow your own scripts to run. These headers do that, and stop browsers from storing pages that contain the token.
+A script injected into your pages could act as the signed-in user or steal their session token, so only allow your own scripts to run. These headers do that, and stop browsers from storing pages that contain the token.
 
 `src/start.ts`
 
