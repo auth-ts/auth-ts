@@ -6,12 +6,7 @@ import { drizzle as drizzleSQLiteProxy } from "drizzle-orm/sqlite-proxy"
 import { drizzle as drizzleStablePGlite } from "drizzle-orm-stable/pglite"
 import { drizzle as drizzleStableSQLiteProxy } from "drizzle-orm-stable/sqlite-proxy"
 import { type AuthOptions, createAuthDatabase } from "../../src/index"
-import {
-  type Dialect,
-  renameColumn,
-  renameTable,
-  toDialectStatement
-} from "../../src/database_names"
+import { type Dialect, toDialectStatement } from "../../src/database_names"
 import { generateSQL, type SchemaOptions } from "../../src/schema"
 
 export type SchemaConfig = Omit<SchemaOptions, "dialect">
@@ -211,11 +206,3 @@ export const createDrizzlePostgresDatabase: CreateTestDatabase = (config) =>
 
 export const createDrizzleStablePostgresDatabase: CreateTestDatabase = (config) =>
   createPostgres(config, (client) => ({ db: drizzleStablePGlite({ client }), ...getNames(config) }))
-
-export function getTableNames(names: string[], config: SchemaConfig): string[] {
-  return names.map((name) => renameTable(name, config)).sort()
-}
-
-export function getColumnName(name: string, config: SchemaConfig): string {
-  return renameColumn(name, config)
-}

@@ -11,7 +11,7 @@ import {
   validateAuthSessionToken
 } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
-import { sendSignedInNotificationEmail } from "./emails"
+import { notifySignedIn } from "./emails"
 import { ItemConflictError, ItemNotFoundError, PhoneNumberNotSetError } from "./errors"
 import {
   type IdentityVerificationSession,
@@ -25,9 +25,7 @@ import {
   revokeIdentityVerificationSessionPhoneCode
 } from "./identity_verification_phone"
 import {
-  emailTypeSignedInNotification,
   logActionInternalError,
-  logRequestEmail,
   logRequestPhoneMessage,
   phoneMessageTypeIdentityVerificationPhoneCode,
   phoneMessageTypePasswordResetPhoneCode,
@@ -523,29 +521,7 @@ export async function signInUserAction(
 
   logSignedInRequestEvent(server, requestId, clientIPAddress, user.id, authSession.id)
 
-  if (user.emailAddress !== null) {
-    try {
-      await sendSignedInNotificationEmail(server, user.emailAddress)
-
-      if (server.emails.sendSignedInNotificationEmail) {
-        logRequestEmail(
-          server,
-          requestId,
-          clientIPAddress,
-          user.emailAddress,
-          emailTypeSignedInNotification
-        )
-      }
-    } catch (error) {
-      logActionInternalError(
-        server,
-        requestId,
-        clientIPAddress,
-        actionSignIn,
-        `failed to send signed in email: ${String(error)}`
-      )
-    }
-  }
+  await notifySignedIn(server, requestId, clientIPAddress, actionSignIn, user)
 
   return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
 }
@@ -818,29 +794,13 @@ export async function verifyPhoneCodeSigninPhoneCodeAction(
     authSession.id
   )
 
-  if (user.emailAddress !== null) {
-    try {
-      await sendSignedInNotificationEmail(server, user.emailAddress)
-
-      if (server.emails.sendSignedInNotificationEmail) {
-        logRequestEmail(
-          server,
-          requestId,
-          clientIPAddress,
-          user.emailAddress,
-          emailTypeSignedInNotification
-        )
-      }
-    } catch (error) {
-      logActionInternalError(
-        server,
-        requestId,
-        clientIPAddress,
-        actionVerifyPhoneCodeSigninPhoneCode,
-        `failed to send signed in email: ${String(error)}`
-      )
-    }
-  }
+  await notifySignedIn(
+    server,
+    requestId,
+    clientIPAddress,
+    actionVerifyPhoneCodeSigninPhoneCode,
+    user
+  )
 
   return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
 }

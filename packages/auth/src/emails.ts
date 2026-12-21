@@ -1,4 +1,6 @@
+import { emailTypeSignedInNotification, logActionInternalError, logRequestEmail } from "./logging"
 import type { Server } from "./server"
+import type { User } from "./user"
 
 export interface SigninCodeOptions {
   enabled?: boolean
@@ -152,4 +154,38 @@ export async function sendOAuthAccountDisconnectedNotificationEmail(
   label: string
 ): Promise<void> {
   await server.emails.sendOAuthAccountDisconnectedNotificationEmail?.(emailAddress, provider, label)
+}
+
+export async function notifySignedIn(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  user: User
+): Promise<void> {
+  if (user.emailAddress === null) {
+    return
+  }
+
+  try {
+    await sendSignedInNotificationEmail(server, user.emailAddress)
+
+    if (server.emails.sendSignedInNotificationEmail) {
+      logRequestEmail(
+        server,
+        requestId,
+        clientIPAddress,
+        user.emailAddress,
+        emailTypeSignedInNotification
+      )
+    }
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to send signed in email: ${String(error)}`
+    )
+  }
 }

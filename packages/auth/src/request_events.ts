@@ -980,6 +980,30 @@ export function logOAuthSigninCompletedWithSignupRequestEvent(
   )
 }
 
+function setVerifyingActionTag(
+  tags: RequestEventTags,
+  verifyingAction: string,
+  verifyingActionId: string
+): void {
+  if (verifyingAction === identityVerificationSessionVerifyingActionEmailAddressUpdate) {
+    tags.emailAddressUpdateSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionPhoneNumberUpdate) {
+    tags.phoneNumberUpdateSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyRegistration) {
+    tags.passkeyRegistrationSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyDeletion) {
+    tags.passkeyDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
+    tags.accountDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
+    tags.oauthAccountConnectionSessionId = verifyingActionId
+  } else if (
+    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection
+  ) {
+    tags.oauthAccountDisconnectionSessionId = verifyingActionId
+  }
+}
+
 export function logIdentityVerificationOAuthVerificationCompletedRequestEvent(
   server: Logger,
   requestId: string,
@@ -998,23 +1022,7 @@ export function logIdentityVerificationOAuthVerificationCompletedRequestEvent(
     oauthAccountId
   }
 
-  if (verifyingAction === identityVerificationSessionVerifyingActionEmailAddressUpdate) {
-    tags.emailAddressUpdateSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionPhoneNumberUpdate) {
-    tags.phoneNumberUpdateSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyRegistration) {
-    tags.passkeyRegistrationSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyDeletion) {
-    tags.passkeyDeletionSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
-    tags.accountDeletionSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
-    tags.oauthAccountConnectionSessionId = verifyingActionId
-  } else if (
-    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection
-  ) {
-    tags.oauthAccountDisconnectionSessionId = verifyingActionId
-  }
+  setVerifyingActionTag(tags, verifyingAction, verifyingActionId)
 
   logRequestEvent(
     server,
@@ -1037,23 +1045,7 @@ export function logIdentityVerificationOAuthVerificationFailedRequestEvent(
 ): void {
   const tags: RequestEventTags = { authSessionId, userId, identityVerificationSessionId }
 
-  if (verifyingAction === identityVerificationSessionVerifyingActionEmailAddressUpdate) {
-    tags.emailAddressUpdateSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionPhoneNumberUpdate) {
-    tags.phoneNumberUpdateSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyRegistration) {
-    tags.passkeyRegistrationSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyDeletion) {
-    tags.passkeyDeletionSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
-    tags.accountDeletionSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
-    tags.oauthAccountConnectionSessionId = verifyingActionId
-  } else if (
-    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection
-  ) {
-    tags.oauthAccountDisconnectionSessionId = verifyingActionId
-  }
+  setVerifyingActionTag(tags, verifyingAction, verifyingActionId)
 
   logRequestEvent(
     server,
@@ -1268,23 +1260,7 @@ export function logIdentityVerificationPhoneCodeIssuedRequestEvent(
     phoneNumber
   }
 
-  if (verifyingAction === identityVerificationSessionVerifyingActionEmailAddressUpdate) {
-    tags.emailAddressUpdateSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionPhoneNumberUpdate) {
-    tags.phoneNumberUpdateSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyRegistration) {
-    tags.passkeyRegistrationSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyDeletion) {
-    tags.passkeyDeletionSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
-    tags.accountDeletionSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
-    tags.oauthAccountConnectionSessionId = verifyingActionId
-  } else if (
-    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection
-  ) {
-    tags.oauthAccountDisconnectionSessionId = verifyingActionId
-  }
+  setVerifyingActionTag(tags, verifyingAction, verifyingActionId)
 
   logRequestEvent(
     server,
@@ -1313,23 +1289,7 @@ export function logIdentityVerificationPhoneCodeVerificationCompletedRequestEven
     phoneNumber
   }
 
-  if (verifyingAction === identityVerificationSessionVerifyingActionEmailAddressUpdate) {
-    tags.emailAddressUpdateSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionPhoneNumberUpdate) {
-    tags.phoneNumberUpdateSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyRegistration) {
-    tags.passkeyRegistrationSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyDeletion) {
-    tags.passkeyDeletionSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
-    tags.accountDeletionSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
-    tags.oauthAccountConnectionSessionId = verifyingActionId
-  } else if (
-    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection
-  ) {
-    tags.oauthAccountDisconnectionSessionId = verifyingActionId
-  }
+  setVerifyingActionTag(tags, verifyingAction, verifyingActionId)
 
   logRequestEvent(
     server,
@@ -1358,23 +1318,7 @@ export function logIdentityVerificationPhoneCodeVerificationFailedRequestEvent(
     phoneNumber
   }
 
-  if (verifyingAction === identityVerificationSessionVerifyingActionEmailAddressUpdate) {
-    tags.emailAddressUpdateSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionPhoneNumberUpdate) {
-    tags.phoneNumberUpdateSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyRegistration) {
-    tags.passkeyRegistrationSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyDeletion) {
-    tags.passkeyDeletionSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
-    tags.accountDeletionSessionId = verifyingActionId
-  } else if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
-    tags.oauthAccountConnectionSessionId = verifyingActionId
-  } else if (
-    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection
-  ) {
-    tags.oauthAccountDisconnectionSessionId = verifyingActionId
-  }
+  setVerifyingActionTag(tags, verifyingAction, verifyingActionId)
 
   logRequestEvent(
     server,
