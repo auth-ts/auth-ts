@@ -213,7 +213,7 @@ export async function completePasswordReset(
 WHERE user.id = password_reset_session.user_id
 AND password_reset_session.id = ?
 AND password_reset_session.user_identity_verified = 1
-RETURNING id`,
+RETURNING user.id`,
         params: [newUserPasswordHash, newUserPasswordSalt, passwordResetSessionId]
       },
       {

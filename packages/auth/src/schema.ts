@@ -1,9 +1,16 @@
 import type { AuthMethod } from "./action_definitions"
-import { type AuthDatabaseNames, renameColumn, renameTable, toCamelCase } from "./database_names"
+import {
+  type AuthDatabaseNames,
+  type Dialect,
+  quoteName,
+  renameColumn,
+  renameTable,
+  toCamelCase
+} from "./database_names"
 
 interface Column {
   name: string
-  type: "TEXT" | "BLOB" | "INTEGER"
+  type: "TEXT" | "BLOB" | "INTEGER" | "TIME"
   notNull?: boolean
   primaryKey?: boolean
   unique?: boolean
@@ -20,6 +27,7 @@ interface Table {
 }
 
 export interface SchemaOptions extends AuthDatabaseNames {
+  dialect: Dialect
   authMethods: Record<AuthMethod, boolean>
   rateLimitsInDatabase: boolean
 }
@@ -32,7 +40,7 @@ const tables: Table[] = [
       { name: "email_address", type: "TEXT", notNull: true, unique: true },
       { name: "password_hash", type: "BLOB", authMethod: "password" },
       { name: "password_salt", type: "BLOB", authMethod: "password" },
-      { name: "created_at", type: "INTEGER", notNull: true }
+      { name: "created_at", type: "TIME", notNull: true }
     ]
   },
   {
@@ -45,7 +53,7 @@ const tables: Table[] = [
       { name: "webauthn_authenticator_id", type: "BLOB", notNull: true },
       { name: "cose_public_key", type: "BLOB", notNull: true },
       { name: "name", type: "TEXT", notNull: true },
-      { name: "created_at", type: "INTEGER", notNull: true }
+      { name: "created_at", type: "TIME", notNull: true }
     ],
     indexes: [{ name: "passkey_user_id_index", column: "user_id" }]
   },
@@ -55,8 +63,8 @@ const tables: Table[] = [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "user_id", type: "TEXT", notNull: true, references: "user" },
       { name: "secret_hash", type: "BLOB", notNull: true },
-      { name: "created_at", type: "INTEGER", notNull: true },
-      { name: "expires_at", type: "INTEGER", notNull: true }
+      { name: "created_at", type: "TIME", notNull: true },
+      { name: "expires_at", type: "TIME", notNull: true }
     ],
     indexes: [
       { name: "auth_session_user_id_index", column: "user_id" },
@@ -75,7 +83,7 @@ const tables: Table[] = [
       { name: "passkey_webauthn_credential_id", type: "BLOB", authMethod: "passkey" },
       { name: "passkey_cose_public_key", type: "BLOB", authMethod: "passkey" },
       { name: "passkey_webauthn_authenticator_id", type: "BLOB", authMethod: "passkey" },
-      { name: "created_at", type: "INTEGER", notNull: true }
+      { name: "created_at", type: "TIME", notNull: true }
     ]
   },
   {
@@ -84,7 +92,7 @@ const tables: Table[] = [
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "challenge", type: "BLOB", notNull: true },
-      { name: "created_at", type: "INTEGER", notNull: true }
+      { name: "created_at", type: "TIME", notNull: true }
     ]
   },
   {
@@ -96,7 +104,7 @@ const tables: Table[] = [
       { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "email_code_hash", type: "BLOB", notNull: true },
       { name: "email_code_salt", type: "BLOB", notNull: true },
-      { name: "created_at", type: "INTEGER", notNull: true }
+      { name: "created_at", type: "TIME", notNull: true }
     ],
     indexes: [{ name: "email_code_signin_session_user_id_index", column: "user_id" }]
   },
@@ -112,7 +120,7 @@ const tables: Table[] = [
       { name: "passkey_verification_challenge", type: "BLOB", notNull: true },
       { name: "email_code_hash", type: "BLOB" },
       { name: "email_code_salt", type: "BLOB" },
-      { name: "created_at", type: "INTEGER", notNull: true }
+      { name: "created_at", type: "TIME", notNull: true }
     ],
     indexes: [
       { name: "identity_verification_session_auth_session_id", column: "auth_session_id" },
@@ -131,7 +139,7 @@ const tables: Table[] = [
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
       { name: "new_email_address", type: "TEXT" },
       { name: "new_email_address_verification_code", type: "TEXT" },
-      { name: "created_at", type: "INTEGER", notNull: true }
+      { name: "created_at", type: "TIME", notNull: true }
     ],
     indexes: [
       { name: "email_address_update_session_auth_session_id_index", column: "auth_session_id" }
@@ -148,7 +156,7 @@ const tables: Table[] = [
       { name: "passkey_webauthn_credential_id", type: "BLOB" },
       { name: "passkey_cose_public_key", type: "BLOB" },
       { name: "passkey_webauthn_authenticator_id", type: "BLOB" },
-      { name: "created_at", type: "INTEGER", notNull: true }
+      { name: "created_at", type: "TIME", notNull: true }
     ],
     indexes: [
       { name: "passkey_registration_session_auth_session_id_index", column: "auth_session_id" }
@@ -163,7 +171,7 @@ const tables: Table[] = [
       { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "passkey_id", type: "TEXT", notNull: true, references: "passkey" },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
-      { name: "created_at", type: "INTEGER", notNull: true }
+      { name: "created_at", type: "TIME", notNull: true }
     ],
     indexes: [{ name: "passkey_deletion_session_auth_session_id_index", column: "auth_session_id" }]
   },
@@ -174,7 +182,7 @@ const tables: Table[] = [
       { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
       { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
-      { name: "created_at", type: "INTEGER", notNull: true }
+      { name: "created_at", type: "TIME", notNull: true }
     ],
     indexes: [{ name: "account_deletion_session_auth_session_id_index", column: "auth_session_id" }]
   },
@@ -186,7 +194,7 @@ const tables: Table[] = [
       { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
       { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "user_identity_verified", type: "INTEGER", notNull: true, default: 0 },
-      { name: "created_at", type: "INTEGER", notNull: true }
+      { name: "created_at", type: "TIME", notNull: true }
     ],
     indexes: [{ name: "password_update_session_auth_session_id_index", column: "auth_session_id" }]
   },
@@ -200,7 +208,7 @@ const tables: Table[] = [
       { name: "email_code_hash", type: "BLOB", notNull: true },
       { name: "email_code_salt", type: "BLOB", notNull: true },
       { name: "user_identity_verified", type: "INTEGER", notNull: true, default: 0 },
-      { name: "created_at", type: "INTEGER", notNull: true }
+      { name: "created_at", type: "TIME", notNull: true }
     ],
     indexes: [{ name: "password_reset_session_user_id_index", column: "user_id" }]
   },
@@ -209,7 +217,7 @@ const tables: Table[] = [
     columns: [
       { name: "key", type: "TEXT", notNull: true, primaryKey: true },
       { name: "token_count", type: "INTEGER", notNull: true },
-      { name: "last_refilled_at", type: "INTEGER", notNull: true }
+      { name: "last_refilled_at", type: "TIME", notNull: true }
     ]
   }
 ]
@@ -243,39 +251,75 @@ function getTables(options: SchemaOptions): Table[] {
     }))
 }
 
+const sqlColumnTypes: Record<Dialect, Record<Column["type"], string>> = {
+  sqlite: { TEXT: "TEXT", BLOB: "BLOB", INTEGER: "INTEGER", TIME: "INTEGER" },
+  postgresql: { TEXT: "TEXT", BLOB: "BYTEA", INTEGER: "INTEGER", TIME: "BIGINT" }
+}
+
 export function generateSQL(options: SchemaOptions): string {
+  const { dialect } = options
+  const quote = (name: string): string => quoteName(name, dialect)
+
   return getTables(options)
     .flatMap(({ name, columns, indexes = [] }) => [
-      `CREATE TABLE ${name} (\n${columns
+      `CREATE TABLE ${quote(name)} (\n${columns
         .map((column) =>
           [
-            `    ${column.name} ${column.type}`,
+            `    ${quote(column.name)} ${sqlColumnTypes[dialect][column.type]}`,
             column.notNull && "NOT NULL",
             column.primaryKey && "PRIMARY KEY",
             column.unique && "UNIQUE",
-            column.references && `REFERENCES ${column.references}(id) ON DELETE CASCADE`,
+            column.references && `REFERENCES ${quote(column.references)}(id) ON DELETE CASCADE`,
             column.default !== undefined && `DEFAULT ${column.default}`
           ]
             .filter(Boolean)
             .join(" ")
         )
-        .join(",\n")}\n) STRICT;\n`,
-      ...indexes.map((index) => `CREATE INDEX ${index.name} ON ${name}(${index.column});\n`)
+        .join(",\n")}\n)${dialect === "sqlite" ? " STRICT" : ""};\n`,
+      ...indexes.map(
+        (index) => `CREATE INDEX ${quote(index.name)} ON ${quote(name)}(${quote(index.column)});\n`
+      )
     ])
     .join("\n")
 }
 
-const drizzleColumns = {
-  TEXT: (name: string) => `text("${name}")`,
-  BLOB: (name: string) => `blob("${name}", { mode: "buffer" })`,
-  INTEGER: (name: string) => `integer("${name}")`
+const drizzleDialects: Record<
+  Dialect,
+  { header: string; table: string; columns: Record<Column["type"], (name: string) => string> }
+> = {
+  sqlite: {
+    header: `import { blob, index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"\n`,
+    table: "sqliteTable",
+    columns: {
+      TEXT: (name) => `text("${name}")`,
+      BLOB: (name) => `blob("${name}", { mode: "buffer" })`,
+      INTEGER: (name) => `integer("${name}")`,
+      TIME: (name) => `integer("${name}")`
+    }
+  },
+  postgresql: {
+    header: `import { bigint, customType, index, integer, pgTable, text } from "drizzle-orm/pg-core"
+
+const bytea = customType<{ data: Uint8Array }>({
+  dataType: () => "bytea"
+})
+`,
+    table: "pgTable",
+    columns: {
+      TEXT: (name) => `text("${name}")`,
+      BLOB: (name) => `bytea("${name}")`,
+      INTEGER: (name) => `integer("${name}")`,
+      TIME: (name) => `bigint("${name}", { mode: "number" })`
+    }
+  }
 }
 
 export function generateDrizzleSchema(options: SchemaOptions): string {
+  const drizzle = drizzleDialects[options.dialect]
   const statements = getTables(options).map(({ name, columns, indexes = [] }) => {
     const columnLines = columns.map((column) =>
       [
-        `  ${toCamelCase(column.name)}: ${drizzleColumns[column.type](column.name)}`,
+        `  ${toCamelCase(column.name)}: ${drizzle.columns[column.type](column.name)}`,
         column.notNull && ".notNull()",
         column.primaryKey && ".primaryKey()",
         column.unique && ".unique()",
@@ -290,7 +334,7 @@ export function generateDrizzleSchema(options: SchemaOptions): string {
       (index) => `  index("${index.name}").on(table.${toCamelCase(index.column)})`
     )
     const extra = indexLines.length === 0 ? "" : `, (table) => [\n${indexLines.join(",\n")}\n]`
-    return `export const ${toCamelCase(name)} = sqliteTable("${name}", {\n${columnLines.join(",\n")}\n}${extra})\n`
+    return `export const ${toCamelCase(name)} = ${drizzle.table}("${name}", {\n${columnLines.join(",\n")}\n}${extra})\n`
   })
-  return `import { blob, index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"\n\n${statements.join("\n")}`
+  return `${drizzle.header}\n${statements.join("\n")}`
 }

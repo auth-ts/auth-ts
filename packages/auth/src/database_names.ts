@@ -1,3 +1,5 @@
+export type Dialect = "sqlite" | "postgresql"
+
 export interface AuthDatabaseNames {
   plural?: boolean
   camelCase?: boolean
@@ -32,14 +34,27 @@ export function renameTable(name: string, names: AuthDatabaseNames): string {
   return renameColumn(names.plural === true ? `${name}s` : name, names)
 }
 
-export function renameStatement(statement: string, names: AuthDatabaseNames): string {
-  if (names.plural !== true && names.camelCase !== true) {
-    return statement
-  }
-  return statement.replace(/'[^']*'|\b[a-z][a-z_]*\b/g, (name) => {
-    if (name.startsWith("'")) {
-      return name
+export function quoteName(name: string, dialect: Dialect): string {
+  return dialect === "postgresql" ? `"${name}"` : name
+}
+
+export function toDialectStatement(
+  statement: string,
+  dialect: Dialect,
+  names: AuthDatabaseNames
+): string {
+  let paramCount = 0
+  return statement.replace(/'[^']*'|\?|\b[a-z][a-z_]*\b/g, (match) => {
+    if (match.startsWith("'")) {
+      return match
     }
-    return tableNames.has(name) ? renameTable(name, names) : renameColumn(name, names)
+    if (match === "?") {
+      paramCount++
+      return dialect === "postgresql" ? `$${paramCount}` : match
+    }
+    return quoteName(
+      tableNames.has(match) ? renameTable(match, names) : renameColumn(match, names),
+      dialect
+    )
   })
 }

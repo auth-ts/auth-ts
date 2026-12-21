@@ -2,6 +2,7 @@ packages:
   - packages/*
   - examples/*
 allowBuilds:
+  esbuild: true
   lightningcss: true
   sharp: true
   workerd: true

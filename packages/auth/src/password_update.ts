@@ -172,7 +172,7 @@ JOIN password_update_session ON password_update_session.auth_session_id = auth_s
 WHERE user.id = auth_session.user_id
 AND password_update_session.id = ?
 AND password_update_session.user_identity_verified = 1
-RETURNING id`,
+RETURNING user.id`,
         params: [newUserPasswordHash, newUserPasswordSalt, passwordUpdateSessionId]
       },
       {

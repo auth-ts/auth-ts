@@ -162,15 +162,16 @@ export class DatabaseLimit {
 
   async consume(key: string): Promise<boolean> {
     const now = Date.now()
-    const refillCount = `CAST((? - last_refilled_at) / ${this.refillIntervalMilliseconds} AS INTEGER)`
+    const refillCount = `CAST((? - rate_limit.last_refilled_at) / ${this.refillIntervalMilliseconds} AS BIGINT)`
+    const tokenCount = `rate_limit.token_count + ${refillCount}`
     const row = await this.database.queryOne(
       `INSERT INTO rate_limit (key, token_count, last_refilled_at) VALUES (?, ?, ?)
 ON CONFLICT (key) DO UPDATE SET
-token_count = MIN(${this.maxTokenCount}, token_count + ${refillCount}) - 1,
-last_refilled_at = last_refilled_at + ${refillCount} * ${this.refillIntervalMilliseconds}
-WHERE token_count + ${refillCount} >= 1
+token_count = CASE WHEN ${tokenCount} > ${this.maxTokenCount} THEN ${this.maxTokenCount} ELSE ${tokenCount} END - 1,
+last_refilled_at = rate_limit.last_refilled_at + ${refillCount} * ${this.refillIntervalMilliseconds}
+WHERE ${tokenCount} >= 1
 RETURNING token_count`,
-      [`${this.name}:${key}`, this.maxTokenCount - 1, now, now, now, now]
+      [`${this.name}:${key}`, this.maxTokenCount - 1, now, now, now, now, now]
     )
     return row !== null
   }

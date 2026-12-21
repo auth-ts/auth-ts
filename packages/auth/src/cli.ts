@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join, relative, resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { createJiti } from "jiti"
-import type { AuthDatabaseNames } from "./database_names"
 import * as library from "./index"
 import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "./schema"
 
@@ -62,8 +61,16 @@ const placeholder: unknown = new Proxy(class {}, {
   construct: () => placeholder as object
 })
 
+const env: unknown = new Proxy(process.env, {
+  get: (variables, key) => (typeof key === "string" && variables[key]) || placeholder
+})
+
 async function readConfig(file: string): Promise<SchemaOptions> {
-  const databaseNames = new WeakMap<library.AuthDatabase, AuthDatabaseNames>()
+  if (existsSync(".env")) {
+    process.loadEnvFile()
+  }
+
+  const databaseOptions = new WeakMap<library.AuthDatabase, library.AuthDatabaseOptions>()
   const configs: library.AuthOptions[] = []
 
   const jiti = createJiti(file, {
@@ -74,7 +81,7 @@ async function readConfig(file: string): Promise<SchemaOptions> {
         ...library,
         createAuthDatabase(options: library.AuthDatabaseOptions) {
           const database = library.createAuthDatabase(options)
-          databaseNames.set(database, options)
+          databaseOptions.set(database, options)
           return database
         },
         createAuth(options: library.AuthOptions) {
@@ -84,7 +91,7 @@ async function readConfig(file: string): Promise<SchemaOptions> {
         }
       },
       "cloudflare:workers": {
-        env: placeholder,
+        env,
         DurableObject: class {},
         RpcTarget: class {},
         WorkerEntrypoint: class {},
@@ -107,13 +114,18 @@ async function readConfig(file: string): Promise<SchemaOptions> {
     throw new CLIError(`${relative(process.cwd(), file)} calls createAuth more than once.`)
   }
 
-  const { plural, camelCase } = databaseNames.get(config.database) ?? {}
+  const {
+    dialect = "sqlite",
+    plural,
+    camelCase
+  }: Partial<library.AuthDatabaseOptions> = databaseOptions.get(config.database) ?? {}
   return {
     authMethods: {
       password: config.password ?? false,
       passkey: config.passkey ?? false,
       emailCode: config.emailCode ?? false
     },
+    dialect,
     rateLimitsInDatabase: config.rateLimit === "database",
     plural,
     camelCase

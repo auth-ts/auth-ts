@@ -1,5 +1,5 @@
-import { type AsyncAdapter, AsyncDatabase, Rows } from "@pilcrowjs/db-query"
-import { type AuthDatabaseNames, renameStatement } from "./database_names"
+import { type AsyncAdapter, AsyncDatabase, Row, Rows } from "@pilcrowjs/db-query"
+import { type AuthDatabaseNames, type Dialect, toDialectStatement } from "./database_names"
 import type { SharedServer } from "./server"
 
 export interface DatabaseStatement {
@@ -11,17 +11,49 @@ interface AuthDatabaseAdapter extends AsyncAdapter<unknown> {
   transaction(statements: DatabaseStatement[]): Promise<unknown[][][]>
 }
 
+class AuthRow extends Row {
+  // Postgres drivers return bigint columns as strings.
+  public override number(index: number): number {
+    const value = this.get(index)
+    return typeof value === "string" ? Number(value) : super.number(index)
+  }
+}
+
+class AuthRows extends Rows {
+  private rows: unknown[][]
+
+  constructor(rows: unknown[][]) {
+    super(rows)
+    this.rows = rows
+  }
+
+  public override *[Symbol.iterator](): Iterator<Row> {
+    for (const row of this.rows) {
+      yield new AuthRow(row)
+    }
+  }
+}
+
 export class AuthDatabase extends AsyncDatabase<unknown> {
-  private transactionAdapter: AuthDatabaseAdapter
+  private authAdapter: AuthDatabaseAdapter
 
   constructor(adapter: AuthDatabaseAdapter) {
     super(adapter)
-    this.transactionAdapter = adapter
+    this.authAdapter = adapter
+  }
+
+  public override async query(statement: string, params: unknown[]): Promise<Rows> {
+    return new AuthRows(await this.authAdapter.query(statement, params))
+  }
+
+  public override async queryOne(statement: string, params: unknown[]): Promise<Row | null> {
+    const [row] = await this.authAdapter.query(statement, params)
+    return row === undefined ? null : new AuthRow(row)
   }
 
   public async transaction(statements: DatabaseStatement[]): Promise<Rows[]> {
-    const results = await this.transactionAdapter.transaction(statements)
-    return results.map((result) => new Rows(result))
+    const results = await this.authAdapter.transaction(statements)
+    return results.map((result) => new AuthRows(result))
   }
 }
 
@@ -39,21 +71,25 @@ const passkeySessionTables = [
 const emailCodeSessionTables = ["email_code_signin_session"]
 const identityVerificationSessionTables = ["identity_verification_session"]
 
-export interface AuthDatabaseOptions extends AuthDatabaseAdapter, AuthDatabaseNames {}
+export interface AuthDatabaseOptions extends AuthDatabaseAdapter, AuthDatabaseNames {
+  dialect?: Dialect
+}
 
 export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
+  const { dialect = "sqlite" } = options
+
   return new AuthDatabase({
     async query(statement, params) {
-      const rows = await options.query(renameStatement(statement, options), params)
+      const rows = await options.query(toDialectStatement(statement, dialect, options), params)
       return rows.map((row) => row.map(toValue))
     },
     async execute(statement, params) {
-      return await options.execute(renameStatement(statement, options), params)
+      return await options.execute(toDialectStatement(statement, dialect, options), params)
     },
     async transaction(statements) {
       const results = await options.transaction(
         statements.map(({ statement, params }) => ({
-          statement: renameStatement(statement, options),
+          statement: toDialectStatement(statement, dialect, options),
           params
         }))
       )
@@ -75,7 +111,9 @@ function toValue(value: unknown): unknown {
 export function isConstraintError(error: unknown): boolean {
   return (
     error instanceof Error &&
-    /UNIQUE constraint failed|FOREIGN KEY constraint failed/.test(error.message)
+    /UNIQUE constraint failed|FOREIGN KEY constraint failed|violates unique constraint|violates foreign key constraint/.test(
+      error.message
+    )
   )
 }
 

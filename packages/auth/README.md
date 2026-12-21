@@ -389,6 +389,34 @@ Run it again whenever you turn a sign-in method on or off or change the options 
 
 If your config isn't in a file named `auth.ts`, pass it with `--config`.
 
+## Postgres
+
+Set `dialect` to `"postgresql"`. The default is `"sqlite"`. This connects a Drizzle database on [Neon](https://neon.com):
+
+`src/lib/auth-database.ts`
+
+```ts
+import { createAuthDatabase } from "@auth-ts/auth"
+import { drizzle } from "drizzle-orm/neon-http"
+
+const client = drizzle(process.env.DATABASE_URL!).$client
+
+export const authDatabase = createAuthDatabase({
+  dialect: "postgresql",
+  query: (statement, params) => client.query(statement, params, { arrayMode: true }),
+  execute: (statement, params) => client.query(statement, params),
+  transaction: (statements) =>
+    client.transaction(
+      statements.map(({ statement, params }) => client.query(statement, params)),
+      { arrayMode: true, isolationLevel: "RepeatableRead" }
+    )
+})
+```
+
+Keep `RepeatableRead`. It stops a one-time code from being used twice at the same moment.
+
+The [Neon example](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-neon) is a full app that uses this.
+
 ## Table and column names
 
 Names are singular and in snake_case by default, such as `auth_session` and `email_address`. `createAuthDatabase` takes two options to change that:
