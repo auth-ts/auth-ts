@@ -555,6 +555,14 @@ export async function connectOAuthAccount(
   return await openCallback(browser, app.provider.authorize(authorizationURL, user))
 }
 
+// Pages get this from validateRequestAuthSessionDeletionSessionToken.
+export function getAuthSessionDeletionValues(browser: Browser): {
+  authSessionDeletionSessionId: string
+} {
+  const token = browser.cookies.get("auth_session_deletion_session_token") ?? ""
+  return { authSessionDeletionSessionId: token.split(".")[0]! }
+}
+
 export async function expectOk(result: Promise<string>): Promise<void> {
   const value = await result
 

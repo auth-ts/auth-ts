@@ -5,6 +5,7 @@ import {
   type Browser,
   createTestApp,
   expectOk,
+  getAuthSessionDeletionValues,
   hour,
   signIdentityVerification,
   signUp,
@@ -47,7 +48,8 @@ const flows: Flow[] = [
     action: "auth_session_deletion",
     cookie: "auth_session_deletion_session_token",
     start: (_, browser) => browser.run("start_auth_session_deletion", { allOtherDevices: true }),
-    cancel: (browser) => browser.run("cancel_auth_session_deletion")
+    cancel: (browser) =>
+      browser.run("cancel_auth_session_deletion", getAuthSessionDeletionValues(browser))
   },
   {
     action: "account_deletion",

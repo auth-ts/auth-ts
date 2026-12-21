@@ -11,4 +11,6 @@ Without that check, someone who gets hold of one signed-in browser could sign th
 
 On the confirmation page, `auth.validateRequestAuthSessionDeletionSessionToken(request)` returns the choice. Its `targetAuthSessionId` is the session to end. Find that one in `auth.getUserAuthSessions(userId)` to show it.
 
+Pass the choice's `id` as `authSessionDeletionSessionId` when the user confirms or cancels. If they chose something else in another tab since, the action returns `conflict` and nothing is signed out. Load the page again to show the new choice.
+
 If the device is already signed out, the start action returns `auth_session_not_found`. It returns the same for this device, which uses [sign out](/docs/sessions/sign-out). The user has an hour to finish, and each confirmation works once.

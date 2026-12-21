@@ -87,6 +87,7 @@ const samples: Record<string, string | boolean> = {
   passkeyName: "Laptop",
   authSessionId: "k3v9x2m7q4w8",
   allOtherDevices: true,
+  authSessionDeletionSessionId: "p6t2n8c5z1r7",
   provider: "google",
   redirectURL: "/account",
   errorURL: "/sign-in"

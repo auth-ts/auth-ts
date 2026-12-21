@@ -2,7 +2,14 @@ import { describe, expect, expectTypeOf, test } from "vitest"
 import type { AuthMethod } from "../src/action_definitions"
 import { type AuthOptions, createAuth } from "../src/index"
 import { actions } from "./helpers/actions"
-import { createTestApp, expectOk, password, signUp, verifySignupEmailAddress } from "./helpers/app"
+import {
+  createTestApp,
+  expectOk,
+  getAuthSessionDeletionValues,
+  password,
+  signUp,
+  verifySignupEmailAddress
+} from "./helpers/app"
 import { createProviderServer } from "./helpers/provider"
 
 const emailAddress = "user@example.com"
@@ -135,7 +142,16 @@ test.each(["email_address_update", "account_deletion", "auth_session_deletion"] 
 
     const laterBrowser = laterApp.openBrowser()
     browser.cookies.forEach((value, name) => laterBrowser.cookies.set(name, value))
-    await expectOk(laterBrowser.run(`cancel_${flow}`))
+
+    await expectOk(
+      flow === "auth_session_deletion"
+        ? laterBrowser.run(
+            "cancel_auth_session_deletion",
+            getAuthSessionDeletionValues(laterBrowser)
+          )
+        : laterBrowser.run(`cancel_${flow}`)
+    )
+
     expect(await app.database.count("identity_verification_session")).toBe(0)
     expect([...laterBrowser.cookies.keys()]).toEqual(["auth_session_token"])
   }

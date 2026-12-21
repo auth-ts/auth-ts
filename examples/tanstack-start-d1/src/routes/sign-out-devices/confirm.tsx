@@ -1,5 +1,5 @@
 import { InvalidAuthSessionDeletionSessionTokenError } from "@auth-ts/auth"
-import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
@@ -29,7 +29,10 @@ const loadPage = createServerFn().handler(async () => {
   }
 
   if (authSessionDeletionSession.allOtherDevices) {
-    return { targetAuthSession: null }
+    return {
+      authSessionDeletionSessionId: authSessionDeletionSession.id,
+      targetAuthSession: null
+    }
   }
 
   const authSessions = await auth.getUserAuthSessions(authSession.userId)
@@ -42,7 +45,10 @@ const loadPage = createServerFn().handler(async () => {
     return redirectTo("/account", "auth_session_deletion_session_token")
   }
 
-  return { targetAuthSession: describeAuthSession(targetAuthSession) }
+  return {
+    authSessionDeletionSessionId: authSessionDeletionSession.id,
+    targetAuthSession: describeAuthSession(targetAuthSession)
+  }
 })
 
 export const Route = createFileRoute("/sign-out-devices/confirm")({
@@ -55,13 +61,14 @@ export const Route = createFileRoute("/sign-out-devices/confirm")({
 })
 
 function SignOutDevicesConfirmPage() {
-  const { targetAuthSession } = Route.useLoaderData()
+  const { authSessionDeletionSessionId, targetAuthSession } = Route.useLoaderData()
   const navigate = useNavigate()
+  const router = useRouter()
   const { pending, run } = useAction()
 
   function send(action: "confirm_auth_session_deletion" | "cancel_auth_session_deletion") {
     void run(action, async () => {
-      const result = await authClient.sendAction(action)
+      const result = await authClient.sendAction(action, { authSessionDeletionSessionId })
 
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
@@ -76,6 +83,13 @@ function SignOutDevicesConfirmPage() {
         ) {
           alert("Your session has expired.")
           await navigate({ to: "/account" })
+          return
+        }
+
+        // Another tab may have chosen something else.
+        if (result.errorCode === "conflict") {
+          alert("This request has changed. Please check it again.")
+          await router.invalidate()
           return
         }
 

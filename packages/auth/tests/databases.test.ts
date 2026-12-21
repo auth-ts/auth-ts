@@ -5,6 +5,7 @@ import {
   connectOAuthAccount,
   createTestApp,
   expectOk,
+  getAuthSessionDeletionValues,
   getUserId,
   hour,
   newPassword,
@@ -245,11 +246,19 @@ describe.each(cases)("$name, with $sessions", ({ createDatabase, options, sessio
     await expectOk(browser.run("start_auth_session_deletion", { authSessionId: authSession!.id }))
 
     await expectOk(browser.run("verify_auth_session_deletion_user_password", { password }))
-    await expectOk(browser.run("confirm_auth_session_deletion"))
+
+    await expectOk(
+      browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser))
+    )
+
     expect(await signinBrowser.run("sign_out")).toBe("invalid_auth_session_token")
     await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
     await verifyIdentityWithEmailCode(app, browser)
-    await expectOk(browser.run("confirm_auth_session_deletion"))
+
+    await expectOk(
+      browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser))
+    )
+
     expect(await app.auth.getUserAuthSessions(userId)).toHaveLength(1)
 
     await expectOk(browser.run("start_account_deletion"))

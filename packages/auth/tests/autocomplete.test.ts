@@ -36,6 +36,8 @@ test("a typed client suggests only configured actions", () => {
     await client.sendAction("sign_out")
     await client.sendAction("start_auth_session_deletion", { authSessionId: "a" })
     await client.sendAction("start_auth_session_deletion", { allOtherDevices: true })
+    await client.sendAction("confirm_auth_session_deletion", { authSessionDeletionSessionId: "a" })
+    // @ts-expect-error say which one the user was shown
     await client.sendAction("confirm_auth_session_deletion")
 
     await client.sendAction("start_auth_session_deletion", {

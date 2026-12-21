@@ -1188,13 +1188,22 @@ Then [confirm it's them](#confirm-its-them), so someone with a stolen session ca
 await authClient.sendAction("verify_auth_session_deletion_user_password", { password })
 ```
 
-Last, ask if they're sure:
+Last, ask if they're sure. Load what they chose on the server:
 
 ```ts
-await authClient.sendAction("confirm_auth_session_deletion")
+const { authSessionDeletionSession } =
+  await auth.validateRequestAuthSessionDeletionSessionToken(getRequest())
 ```
 
-`cancel_auth_session_deletion` stops it. For the current device use `sign_out`, and for every device `sign_out_all_devices`. Neither needs a confirmation.
+It has an `id`, and `targetAuthSessionId` or `allOtherDevices`. Send its `id` when they confirm:
+
+```ts
+await authClient.sendAction("confirm_auth_session_deletion", {
+  authSessionDeletionSessionId
+})
+```
+
+If they chose something else in another tab since, this returns `conflict` and signs nothing out. Load the page again to show the new choice. `cancel_auth_session_deletion` takes the same `id` and stops it. For the current device use `sign_out`, and for every device `sign_out_all_devices`. Neither needs a confirmation.
 
 ## Send emails
 

@@ -261,7 +261,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"start_auth_session_deletion">
   ): ResultFor<"start_auth_session_deletion">
 
-  /** Stop signing out the chosen sessions. While still confirming identity, use cancel_identity_verification. */
+  /** Stop signing out the chosen sessions. Pass the ID from validateRequestAuthSessionDeletionSessionToken. While still confirming identity, use cancel_identity_verification. */
   cancel_auth_session_deletion(
     ...args: ArgumentsFor<"cancel_auth_session_deletion">
   ): ResultFor<"cancel_auth_session_deletion">
@@ -271,7 +271,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"verify_auth_session_deletion_user_password">
   ): ResultFor<"verify_auth_session_deletion_user_password">
 
-  /** Sign out the sessions chosen at the start. The current session stays signed in. */
+  /** Sign out the sessions chosen at the start. Pass the ID from validateRequestAuthSessionDeletionSessionToken, so it is what the user was shown. The current session stays signed in. */
   confirm_auth_session_deletion(
     ...args: ArgumentsFor<"confirm_auth_session_deletion">
   ): ResultFor<"confirm_auth_session_deletion">

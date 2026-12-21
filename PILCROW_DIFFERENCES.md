@@ -160,10 +160,11 @@ From his book:
 Ours:
 
 - **`auth_session` records `updated_at`, `ip_address`, `ip_country` and `user_agent`** when it's created and when it's extended, in the same write. The names follow Lucia v3. `updated_at` decides when to extend it next.
-- **`updated_at` is only roughly the last activity,** because it changes at most once an hour. There is no write for each request.
+- **`updated_at` is only roughly the last activity,** because it changes at most once an hour. There is no write for each request. When several requests arrive at once, only one of them writes.
 - **The country comes from a header your host sets.** Values that aren't two letters are stored as empty, and so is Cloudflare's `XX`.
 - **Headers are cut or dropped if they're too long:** 512 characters for the user agent and 45 for the IP address.
 - **Signing out all other devices** uses the same flow, started with `allOtherDevices`. What to sign out is stored at the start and can't be changed when confirming. If one device was chosen and it's gone, nothing else is signed out.
+- **Confirming and cancelling take the ID of the choice the page shows.** If another tab has started a new one, they return `conflict`. His flows act on whichever one is in the cookie.
 - **`auth_session_not_found`** is returned for an expired session, another user's and the current one.
 - **`auth_session_deletion_session`** is a copy of `account_deletion_session` with `target_auth_session_id` and `all_other_devices`.
 

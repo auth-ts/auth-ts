@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest"
-import type { AuthDatabase } from "../src/index"
+import { type AuthDatabase, InvalidAuthSessionTokenError, type SetCookie } from "../src/index"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -16,6 +16,7 @@ import {
   type TestApp,
   verifySignupPhoneNumber
 } from "./helpers/app"
+import { createDrizzlePostgresDatabase, createSQLiteDatabase } from "./helpers/databases"
 import { createPasskey } from "./helpers/passkey"
 
 const emailAddress = "user@example.com"
@@ -49,6 +50,26 @@ async function createApp() {
 async function getCurrentAuthSession(app: TestApp, browser: Browser) {
   const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
   return authSession
+}
+
+async function countUpdates(app: TestApp, sqlite: boolean) {
+  const statements = sqlite
+    ? [
+        "CREATE TABLE updates (id TEXT)",
+        "CREATE TRIGGER count_updates AFTER UPDATE ON auth_session BEGIN INSERT INTO updates VALUES (new.id); END"
+      ]
+    : [
+        "CREATE TABLE updates (id TEXT)",
+        `CREATE FUNCTION count_updates() RETURNS trigger AS $$ BEGIN
+          INSERT INTO updates VALUES (NEW.id);
+          RETURN NEW;
+        END $$ LANGUAGE plpgsql`,
+        "CREATE TRIGGER count_updates AFTER UPDATE ON auth_session FOR EACH ROW EXECUTE FUNCTION count_updates()"
+      ]
+
+  for (const statement of statements) {
+    await app.database.query(statement)
+  }
 }
 
 describe("a new session records its time, IP address, country and browser", () => {
@@ -180,24 +201,69 @@ describe("extending a session", () => {
     const browser = app.openBrowser({ headers: laptop })
     await signUp(app, browser)
     const before = await getCurrentAuthSession(app, browser)
-    const execute = vi.spyOn(app.database.database as AuthDatabase, "execute")
+    await countUpdates(app, true)
 
     const travellingBrowser = app.openBrowser({ headers: phone })
     browser.cookies.forEach((value, name) => travellingBrowser.cookies.set(name, value))
     advanceTime(hour - minute)
     expect(await getCurrentAuthSession(app, travellingBrowser)).toEqual(before)
-    expect(execute).not.toHaveBeenCalled()
+    expect(await app.database.count("updates")).toBe(0)
 
     advanceTime(minute)
     const after = await getCurrentAuthSession(app, travellingBrowser)
-    expect(execute).toHaveBeenCalledOnce()
+    expect(await app.database.count("updates")).toBe(1)
     expect(after).toMatchObject({ id: before.id, createdAt: before.createdAt, ...phoneDetails })
     expect(after.updatedAt.getTime()).toBeGreaterThanOrEqual(before.updatedAt.getTime() + hour)
     expect(after.expiresAt.getTime()).toBe(after.updatedAt.getTime() + 7 * day)
 
     advanceTime(minute)
     expect(await getCurrentAuthSession(app, browser)).toEqual(after)
-    expect(execute).toHaveBeenCalledOnce()
+    expect(await app.database.count("updates")).toBe(1)
+  })
+
+  test.each([
+    ["SQLite", createSQLiteDatabase],
+    ["Postgres", createDrizzlePostgresDatabase]
+  ])("happens once when four requests arrive at once, on %s", async (_, createDatabase) => {
+    const setCookie = vi.fn<SetCookie>()
+    const app = await createTestApp({ createDatabase, setCookie })
+    const browser = app.openBrowser()
+    await signUp(app, browser)
+    await countUpdates(app, createDatabase === createSQLiteDatabase)
+    advanceTime(hour)
+    setCookie.mockClear()
+
+    const pages = ["203.0.113.1", "203.0.113.2", "203.0.113.3", "203.0.113.4"].map((ipAddress) => {
+      const tab = app.openBrowser({ headers: { "X-Real-IP": ipAddress } })
+      browser.cookies.forEach((value, name) => tab.cookies.set(name, value))
+      return app.auth.validateRequestAuthSessionToken(tab.openPage())
+    })
+
+    const results = await Promise.all(pages)
+    expect(await app.database.count("updates")).toBe(1)
+    expect(setCookie).toHaveBeenCalledOnce()
+    const stored = await getCurrentAuthSession(app, browser)
+    expect(results.map(({ authSession }) => authSession)).toEqual([stored, stored, stored, stored])
+    await app.database.close()
+  })
+
+  test("doesn't bring back a session that is signed out at the same time", async () => {
+    const app = await createApp()
+    const browser = app.openBrowser()
+    await signUp(app, browser)
+    advanceTime(hour)
+    const database = app.database.database as AuthDatabase
+    const query = database.query.bind(database)
+
+    vi.spyOn(database, "query").mockImplementation(async (statement, params) => {
+      if (statement.startsWith("UPDATE auth_session")) {
+        await app.database.query("DELETE FROM auth_session")
+      }
+
+      return await query(statement, params)
+    })
+
+    await expect(getCurrentAuthSession(app, browser)).rejects.toThrow(InvalidAuthSessionTokenError)
   })
 
   test("clears details that are gone", async () => {

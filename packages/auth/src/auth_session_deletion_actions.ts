@@ -150,7 +150,8 @@ export async function cancelAuthSessionDeletionAction(
   requestId: string,
   clientIPAddress: string,
   authSessionToken: string,
-  authSessionDeletionSessionToken: string
+  authSessionDeletionSessionToken: string,
+  authSessionDeletionSessionId: string
 ): Promise<ActionResult<"cancel_auth_session_deletion">> {
   let authSession
 
@@ -197,6 +198,11 @@ export async function cancelAuthSessionDeletionAction(
 
   if (authSessionDeletionSession.authSessionId !== authSession.id) {
     return { errorCode: "session_mismatch" }
+  }
+
+  // Another tab started a new one, so this isn't what the user was asked about.
+  if (authSessionDeletionSession.id !== authSessionDeletionSessionId) {
+    return { errorCode: "conflict" }
   }
 
   if (!authSessionDeletionSession.identityVerified && server.identityVerification) {
@@ -370,7 +376,8 @@ export async function confirmAuthSessionDeletionAction(
   requestId: string,
   clientIPAddress: string,
   authSessionToken: string,
-  authSessionDeletionSessionToken: string
+  authSessionDeletionSessionToken: string,
+  authSessionDeletionSessionId: string
 ): Promise<ActionResult<"confirm_auth_session_deletion">> {
   let authSession
 
@@ -417,6 +424,11 @@ export async function confirmAuthSessionDeletionAction(
 
   if (authSessionDeletionSession.authSessionId !== authSession.id) {
     return { errorCode: "session_mismatch" }
+  }
+
+  // Another tab started a new one, so this isn't what the user was asked about.
+  if (authSessionDeletionSession.id !== authSessionDeletionSessionId) {
+    return { errorCode: "conflict" }
   }
 
   if (!authSessionDeletionSession.identityVerified) {

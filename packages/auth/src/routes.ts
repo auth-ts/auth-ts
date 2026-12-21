@@ -1087,12 +1087,15 @@ async function actionRoute(
         "authSessionDeletionSessionToken"
       )
 
+      const authSessionDeletionSessionId = actionValues.getString("authSessionDeletionSessionId")
+
       result = await cancelAuthSessionDeletionAction(
         server,
         requestId,
         clientIPAddress,
         authSessionToken,
-        authSessionDeletionSessionToken
+        authSessionDeletionSessionToken,
+        authSessionDeletionSessionId
       )
     } else if (actionName === actionVerifyAuthSessionDeletionUserPassword) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
@@ -1118,12 +1121,15 @@ async function actionRoute(
         "authSessionDeletionSessionToken"
       )
 
+      const authSessionDeletionSessionId = actionValues.getString("authSessionDeletionSessionId")
+
       result = await confirmAuthSessionDeletionAction(
         server,
         requestId,
         clientIPAddress,
         authSessionToken,
-        authSessionDeletionSessionToken
+        authSessionDeletionSessionToken,
+        authSessionDeletionSessionId
       )
     } else if (actionName === actionStartAccountDeletion) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")

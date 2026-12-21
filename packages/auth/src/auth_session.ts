@@ -184,23 +184,38 @@ export async function validateAuthSessionToken(
   const now = getCurrentTimeSecondPrecision()
 
   if (now.getTime() >= authSession.updatedAt.getTime() + authSessionRefreshIntervalSeconds * 1000) {
+    const previouslyUpdatedAt = authSession.updatedAt
     authSession.updatedAt = now
     authSession.expiresAt = createAuthSessionExpiration(now)
     authSession.ipAddress = server.ipAddress
     authSession.ipCountry = server.ipCountry
     authSession.userAgent = server.userAgent
 
-    await server.database.execute(
-      "UPDATE auth_session SET updated_at = ?, expires_at = ?, ip_address = ?, ip_country = ?, user_agent = ? WHERE id = ?",
+    const result = await server.database.query(
+      "UPDATE auth_session SET updated_at = ?, expires_at = ?, ip_address = ?, ip_country = ?, user_agent = ? WHERE id = ? AND updated_at = ? RETURNING id",
       [
         toUnixSeconds(authSession.updatedAt),
         toUnixSeconds(authSession.expiresAt),
         authSession.ipAddress,
         authSession.ipCountry,
         authSession.userAgent,
-        authSession.id
+        authSession.id,
+        toUnixSeconds(previouslyUpdatedAt)
       ]
     )
+
+    // Another request extended or deleted it first.
+    if (result.count() < 1) {
+      try {
+        return await getAuthSession(server, authSessionId)
+      } catch (error) {
+        if (error instanceof ItemNotFoundError) {
+          throw new InvalidAuthSessionTokenError()
+        }
+
+        throw new Error(`failed to get auth session: ${String(error)}`)
+      }
+    }
 
     server.extendedAuthSessionToken = authSessionToken
   }
@@ -244,6 +259,15 @@ export function getAuthSessionTables(server: Server): string[] {
 
 export async function deleteAuthSession(server: Server, authSessionId: string): Promise<void> {
   const results = await server.database.transaction([
+    ...(server.identityVerificationTable
+      ? [
+          {
+            statement:
+              "DELETE FROM identity_verification_session WHERE verifying_action = 'auth_session_deletion' AND verifying_action_id IN (SELECT id FROM auth_session_deletion_session WHERE target_auth_session_id = ?)",
+            params: [authSessionId]
+          }
+        ]
+      : []),
     ...[...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
       statement: `DELETE FROM ${table} WHERE auth_session_id = ?`,
       params: [authSessionId]

@@ -645,7 +645,11 @@ export interface Actions {
       | "conflict"
   }
   cancel_auth_session_deletion: {
-    values: { authSessionToken: string; authSessionDeletionSessionToken: string }
+    values: {
+      authSessionToken: string
+      authSessionDeletionSessionToken: string
+      authSessionDeletionSessionId: string
+    }
     result: {}
     errorCode:
       | "invalid_auth_session_token"
@@ -669,7 +673,11 @@ export interface Actions {
       | "incorrect_password"
   }
   confirm_auth_session_deletion: {
-    values: { authSessionToken: string; authSessionDeletionSessionToken: string }
+    values: {
+      authSessionToken: string
+      authSessionDeletionSessionToken: string
+      authSessionDeletionSessionId: string
+    }
     result: {}
     errorCode:
       | "invalid_auth_session_token"

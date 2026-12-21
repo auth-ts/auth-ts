@@ -256,6 +256,14 @@ AND auth_session.id <> auth_session_deletion_session.auth_session_id
 AND (auth_session_deletion_session.all_other_devices = 1 OR auth_session.id = auth_session_deletion_session.target_auth_session_id)`
 
   const results = await server.database.transaction([
+    ...(server.identityVerificationTable
+      ? [
+          {
+            statement: `DELETE FROM identity_verification_session WHERE verifying_action = 'auth_session_deletion' AND verifying_action_id IN (SELECT id FROM auth_session_deletion_session WHERE target_auth_session_id IN (${authSessionIdsQuery}))`,
+            params: [userId, authSessionDeletionSessionId]
+          }
+        ]
+      : []),
     ...[...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
       statement: `DELETE FROM ${table} WHERE auth_session_id IN (${authSessionIdsQuery})`,
       params: [userId, authSessionDeletionSessionId]
