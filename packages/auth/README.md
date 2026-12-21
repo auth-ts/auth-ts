@@ -320,7 +320,43 @@ declare module "@tanstack/react-router" {
 
 The policy only applies to production builds, and it blocks everything that isn't listed. If your app loads fonts, or images and styles from other sites, add them to it.
 
-### 8. Try it
+### 8. Delete expired data
+
+Run `auth.cleanDatabase()` every night to delete expired sessions and unfinished sign-ups.
+
+`src/server.ts`
+
+```ts
+import handler from "@tanstack/react-start/server-entry"
+import { auth } from "./lib/auth"
+
+export default {
+  fetch: (request: Request) => handler.fetch(request),
+  async scheduled() {
+    await auth.cleanDatabase()
+  }
+}
+```
+
+On Cloudflare, set that file as the entrypoint and run it at midnight UTC:
+
+`cloudflare.config.ts`
+
+```ts
+import { defineConfig, triggers } from "cf/config"
+
+export default defineConfig({
+  worker: {
+    // your other settings
+    entrypoint: "./src/server.ts",
+    triggers: [triggers.scheduled({ schedule: "0 0 * * *" })]
+  }
+})
+```
+
+On any other host, call `auth.cleanDatabase()` from its daily scheduler.
+
+### 9. Try it
 
 Start your app and open `/sign-up`. The code is printed in the terminal until you add an email provider.
 
@@ -398,16 +434,6 @@ rateLimit: {
 ```
 
 The key is the name of the limit and who it is for, such as `userPasswordAuthenticationRateLimit:<user id>`.
-
-## Delete expired data
-
-Run `auth.cleanDatabase()` once a day. On a server that's always running, a timer is enough:
-
-```ts
-setInterval(() => auth.cleanDatabase(), 24 * 60 * 60 * 1000)
-```
-
-On Cloudflare Workers, use a cron trigger. The D1 example shows it in [`cloudflare.config.ts`](https://github.com/auth-ts/auth-ts/blob/main/examples/tanstack-start-d1/cloudflare.config.ts) and [`src/server.ts`](https://github.com/auth-ts/auth-ts/blob/main/examples/tanstack-start-d1/src/server.ts).
 
 ## Without Drizzle
 
