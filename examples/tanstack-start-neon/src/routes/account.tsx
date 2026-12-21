@@ -4,6 +4,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { auth } from "../lib/auth"
 import { authClient } from "../lib/auth-client"
+import { canSendCodes } from "../lib/codes"
 import { getErrorMessage } from "../lib/messages"
 import {
   getEnabledOAuthProviders,
@@ -143,23 +144,27 @@ function AccountPage() {
         <h2>Account information</h2>
         <p id="account-info-user-id">User ID: {userId}</p>
         <p id="account-info-email-address">Email address: {userEmailAddress ?? "None"}</p>
-        <button
-          id="update-email-address-button"
-          className="block-button"
-          disabled={pending !== null}
-          onClick={() => startFlow("update-email-address", "start_email_address_update", {})}
-        >
-          {userEmailAddress === null ? "Add email address" : "Update email address"}
-        </button>
-        <p id="account-info-phone-number">Phone number: {userPhoneNumber ?? "None"}</p>
-        <button
-          id="update-phone-number-button"
-          className="block-button"
-          disabled={pending !== null}
-          onClick={() => startFlow("update-phone-number", "start_phone_number_update", {})}
-        >
-          {userPhoneNumber === null ? "Add phone number" : "Update phone number"}
-        </button>
+        {canSendCodes ? (
+          <>
+            <button
+              id="update-email-address-button"
+              className="block-button"
+              disabled={pending !== null}
+              onClick={() => startFlow("update-email-address", "start_email_address_update", {})}
+            >
+              {userEmailAddress === null ? "Add email address" : "Update email address"}
+            </button>
+            <p id="account-info-phone-number">Phone number: {userPhoneNumber ?? "None"}</p>
+            <button
+              id="update-phone-number-button"
+              className="block-button"
+              disabled={pending !== null}
+              onClick={() => startFlow("update-phone-number", "start_phone_number_update", {})}
+            >
+              {userPhoneNumber === null ? "Add phone number" : "Update phone number"}
+            </button>
+          </>
+        ) : null}
         <p id="account-info-username">Username: {userDisplayUsername ?? "None"}</p>
         <button
           id="set-username-button"
