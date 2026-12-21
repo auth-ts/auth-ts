@@ -1,24 +1,33 @@
+import { InvalidPasswordResetTokenError, ItemNotFoundError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { deleteCookie, normalizeEmailCode, sendActionRequest } from "../../lib/client"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectTo } from "../../lib/session"
+import { redirectOnError, redirectTo } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/reset_password_verify_email_code.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const passwordResetSession = await auth.getPasswordResetSession(getRequest())
-  if (passwordResetSession === null) {
-    return redirectTo("/reset-password", "password_reset_session_token")
-  }
+  const [passwordResetSession, passwordResetSessionToken] = await redirectOnError(
+    auth.validateRequestPasswordResetToken(getRequest()),
+    InvalidPasswordResetTokenError,
+    "/reset-password",
+    "password_reset_session_token"
+  )
   if (passwordResetSession.userIdentityVerified) {
-    return redirectTo("/reset-password/set-new-password")
+    redirectTo("/reset-password/set-new-password")
   }
+  const userEmailAddress = await redirectOnError(
+    auth.getPasswordResetUserEmailAddress(passwordResetSession.id),
+    ItemNotFoundError,
+    "/reset-password",
+    "password_reset_session_token"
+  )
   return {
-    passwordResetSessionToken: passwordResetSession.passwordResetSessionToken,
-    userEmailAddress: passwordResetSession.userEmailAddress
+    passwordResetSessionToken,
+    userEmailAddress
   }
 })
 

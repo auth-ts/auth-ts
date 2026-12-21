@@ -209,25 +209,36 @@ function SignInPage() {
 
 ### 6. Show the signed-in user
 
-`auth.getAuthSession` returns the signed-in user, or `null` if nobody is signed in.
-
 `src/routes/account.tsx`
 
 ```tsx
+import { InvalidAuthSessionTokenError } from "@auth-ts/auth"
 import { createFileRoute, redirect } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
-import { appendResponseHeader, getRequest } from "@tanstack/react-start/server"
+import { getRequest, setCookie } from "@tanstack/react-start/server"
 import { auth } from "../lib/auth"
 import { sendAction } from "../lib/auth-client"
 
 const loadAccount = createServerFn().handler(async () => {
-  const session = await auth.getAuthSession(getRequest())
-  if (session === null) {
-    throw redirect({ href: "/sign-in" })
+  const request = getRequest()
+  try {
+    const [authSession, authSessionToken] = await auth.validateRequestAuthSessionToken(request)
+    const user = await auth.getUser(authSession.userId)
+
+    // Keeps people who use your app signed in.
+    setCookie("auth_session_token", authSessionToken, {
+      maxAge: 60 * 60 * 24 * 30,
+      path: "/",
+      sameSite: "lax",
+      secure: request.url.startsWith("https://")
+    })
+    return { authSessionToken, userEmailAddress: user.emailAddress }
+  } catch (error) {
+    if (error instanceof InvalidAuthSessionTokenError) {
+      throw redirect({ href: "/sign-in" })
+    }
+    throw error
   }
-  // Keeps people who use your app signed in.
-  appendResponseHeader("Set-Cookie", session.authSessionTokenCookie)
-  return { authSessionToken: session.authSessionToken, user: session.user }
 })
 
 export const Route = createFileRoute("/account")({
@@ -236,7 +247,7 @@ export const Route = createFileRoute("/account")({
 })
 
 function AccountPage() {
-  const { authSessionToken, user } = Route.useLoaderData()
+  const { authSessionToken, userEmailAddress } = Route.useLoaderData()
 
   async function signOut() {
     await sendAction("sign_out", { authSessionToken })
@@ -245,7 +256,7 @@ function AccountPage() {
 
   return (
     <>
-      <h1>Signed in as {user.emailAddress}</h1>
+      <h1>Signed in as {userEmailAddress}</h1>
       <button onClick={signOut}>Sign out</button>
     </>
   )

@@ -1,6 +1,6 @@
 import type { Row } from "@pilcrowjs/db-query"
 import { ItemNotFoundError } from "./errors"
-import type { Server } from "./server"
+import type { Server, SharedServer } from "./server"
 import { fromUnixSeconds } from "./time"
 
 export interface Passkey {
@@ -46,7 +46,7 @@ function mapPasskey(row: Row): Passkey {
 const passkeyColumns =
   "id, userId, webauthnCredentialId, cosePublicKey, webauthnAuthenticatorId, name, createdAt"
 
-export async function getPasskey(server: Server, passkeyId: string): Promise<Passkey> {
+export async function getPasskey(server: SharedServer, passkeyId: string): Promise<Passkey> {
   const row = await server.database.queryOne(`SELECT ${passkeyColumns} FROM passkey WHERE id = ?`, [
     passkeyId
   ])
@@ -70,7 +70,7 @@ export async function getPasskeyByWebauthnCredentialId(
   return mapPasskey(row)
 }
 
-export async function getUserPasskeys(server: Server, userId: string): Promise<Passkey[]> {
+export async function getUserPasskeys(server: SharedServer, userId: string): Promise<Passkey[]> {
   const rows = await server.database.query(
     `SELECT ${passkeyColumns} FROM passkey WHERE userId = ?`,
     [userId]
@@ -108,7 +108,7 @@ export async function checkPasskeyWebauthnCredentialIdAvailability(
   return row.number(0) < 1
 }
 
-export async function getUserPasskeyCount(server: Server, userId: string): Promise<number> {
+export async function getUserPasskeyCount(server: SharedServer, userId: string): Promise<number> {
   const row = await server.database.queryOneOrThrow(
     "SELECT count(*) FROM passkey WHERE userId = ?",
     [userId]

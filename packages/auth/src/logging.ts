@@ -78,7 +78,7 @@ export function logActionInternalError(
   })
 }
 
-export function logStateInternalError(
+export function logInternalError(
   server: Logger,
   context: RequestContext,
   name: string,

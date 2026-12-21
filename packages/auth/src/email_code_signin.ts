@@ -6,7 +6,7 @@ import { generateEmailCode } from "./email_code"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt, hashWithSalt } from "./hashing"
 import { generateItemId } from "./random"
-import type { Server } from "./server"
+import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 
@@ -19,7 +19,7 @@ export interface EmailCodeSigninSession {
   createdAt: Date
 }
 
-export function compareEmailCodeSigninSessionSecretAgainstHash(
+function compareSecretAgainstHash(
   emailCodeSigninSession: EmailCodeSigninSession,
   secret: Uint8Array
 ): boolean {
@@ -99,7 +99,7 @@ export async function getEmailCodeSigninSession(
 }
 
 export async function getEmailCodeSigninSessionUserEmailAddress(
-  server: Server,
+  server: SharedServer,
   emailCodeSigninSessionId: string
 ): Promise<string> {
   const row = await server.database.queryOne(
@@ -142,12 +142,7 @@ export async function validateEmailCodeSigninSessionToken(
     throw new Error(`failed to get email code signin session: ${String(error)}`)
   }
 
-  if (
-    !compareEmailCodeSigninSessionSecretAgainstHash(
-      emailCodeSigninSession,
-      emailCodeSigninSessionSecret
-    )
-  ) {
+  if (!compareSecretAgainstHash(emailCodeSigninSession, emailCodeSigninSessionSecret)) {
     throw new InvalidEmailCodeSigninSessionTokenError()
   }
 

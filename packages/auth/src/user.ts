@@ -4,7 +4,7 @@ import type { Row } from "@pilcrowjs/db-query"
 import { ItemNotFoundError } from "./errors"
 import { hashWithSalt } from "./hashing"
 import { fromUnixSeconds } from "./time"
-import type { Server } from "./server"
+import type { Server, SharedServer } from "./server"
 
 export interface User {
   id: string
@@ -81,7 +81,7 @@ function mapUser(row: Row): User {
   }
 }
 
-export async function getUser(server: Server, userId: string): Promise<User> {
+export async function getUser(server: SharedServer, userId: string): Promise<User> {
   const row = await server.database.queryOne(
     "SELECT id, emailAddress, passwordHash, passwordSalt, createdAt FROM user WHERE id = ?",
     [userId]

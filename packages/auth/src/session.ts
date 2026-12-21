@@ -42,7 +42,11 @@ export function getCookie(request: Request, name: string): string | null {
       continue
     }
     if (item.slice(0, separatorIndex).trim() === name) {
-      return item.slice(separatorIndex + 1).trim()
+      try {
+        return decodeURIComponent(item.slice(separatorIndex + 1).trim())
+      } catch {
+        return null
+      }
     }
   }
   return null

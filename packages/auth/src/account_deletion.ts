@@ -17,7 +17,7 @@ export interface AccountDeletionSession {
   createdAt: Date
 }
 
-export function compareAccountDeletionSessionSecretAgainstHash(
+function compareSecretAgainstHash(
   accountDeletionSession: AccountDeletionSession,
   secret: Uint8Array
 ): boolean {
@@ -149,12 +149,7 @@ export async function validateAccountDeletionSessionToken(
     throw new Error(`failed to get account deletion session: ${String(error)}`)
   }
 
-  if (
-    !compareAccountDeletionSessionSecretAgainstHash(
-      accountDeletionSession,
-      accountDeletionSessionSecret
-    )
-  ) {
+  if (!compareSecretAgainstHash(accountDeletionSession, accountDeletionSessionSecret)) {
     throw new InvalidAccountDeletionSessionTokenError()
   }
 
@@ -178,7 +173,7 @@ export async function validateRequestAccountDeletionSessionToken(
   return [accountDeletionSession, accountDeletionSessionToken]
 }
 
-export async function setAccountDeletionSessionAsIdentityVerified(
+export async function setAccountDeletionSessionAsUserIdentityVerified(
   server: Server,
   accountDeletionSessionId: string
 ): Promise<void> {

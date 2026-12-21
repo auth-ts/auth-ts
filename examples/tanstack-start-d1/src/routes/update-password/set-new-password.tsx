@@ -1,25 +1,31 @@
+import { InvalidPasswordUpdateSessionTokenError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { deleteCookie, sendActionRequest } from "../../lib/client"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/update_password_set_new_password.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSessionToken } = await requireAuthSession()
-  const passwordUpdateSession = await auth.getPasswordUpdateSession(getRequest())
-  if (passwordUpdateSession === null) {
-    return redirectTo("/account", "password_update_session_token")
+  const [authSession, authSessionToken] = await requireAuthSession()
+  const [passwordUpdateSession, passwordUpdateSessionToken] = await redirectOnError(
+    auth.validateRequestPasswordUpdateSessionToken(getRequest()),
+    InvalidPasswordUpdateSessionTokenError,
+    "/account",
+    "password_update_session_token"
+  )
+  if (passwordUpdateSession.authSessionId !== authSession.id) {
+    redirectTo("/account", "password_update_session_token")
   }
   if (!passwordUpdateSession.userIdentityVerified) {
-    return redirectTo("/update-password/verify-password")
+    redirectTo("/update-password/verify-password")
   }
   return {
     authSessionToken,
-    passwordUpdateSessionToken: passwordUpdateSession.passwordUpdateSessionToken
+    passwordUpdateSessionToken
   }
 })
 

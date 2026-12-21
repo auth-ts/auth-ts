@@ -23,14 +23,14 @@ export interface EmailAddressUpdateSession {
   createdAt: Date
 }
 
-export function compareEmailAddressUpdateSessionSecretAgainstHash(
+function compareSecretAgainstHash(
   emailAddressUpdateSession: EmailAddressUpdateSession,
   secret: Uint8Array
 ): boolean {
   return constantTimeCompare(hashSessionSecret(secret), emailAddressUpdateSession.secretHash)
 }
 
-export function compareEmailAddressUpdateSessionNewEmailAddressVerificationCode(
+export function compareNewEmailAddressVerificationCode(
   emailAddressUpdateSession: EmailAddressUpdateSession,
   newEmailAddressVerificationCode: string
 ): boolean {
@@ -161,12 +161,7 @@ export async function validateEmailAddressUpdateSessionToken(
     throw new Error(`failed to get email address update session: ${String(error)}`)
   }
 
-  if (
-    !compareEmailAddressUpdateSessionSecretAgainstHash(
-      emailAddressUpdateSession,
-      emailAddressUpdateSessionSecret
-    )
-  ) {
+  if (!compareSecretAgainstHash(emailAddressUpdateSession, emailAddressUpdateSessionSecret)) {
     throw new InvalidEmailAddressUpdateSessionTokenError()
   }
 
@@ -193,7 +188,7 @@ export async function validateRequestEmailAddressUpdateSessionToken(
   return [emailAddressUpdateSession, emailAddressUpdateSessionToken]
 }
 
-export async function setEmailAddressUpdateSessionAsIdentityVerified(
+export async function setEmailAddressUpdateAsUserIdentityVerified(
   server: Server,
   emailAddressUpdateSessionId: string
 ): Promise<void> {

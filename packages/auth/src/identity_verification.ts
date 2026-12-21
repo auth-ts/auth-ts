@@ -6,7 +6,7 @@ import { generateEmailCode } from "./email_code"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt, hashWithSalt } from "./hashing"
 import { generateItemId } from "./random"
-import type { Server } from "./server"
+import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { generateChallenge } from "./webauthn"
@@ -35,7 +35,7 @@ const verifyingActionTableNames: Record<string, string> = {
   [identityVerificationSessionVerifyingActionAccountDeletion]: "account_deletion_session"
 }
 
-export function compareIdentityVerificationSessionSecretAgainstHash(
+function compareSecretAgainstHash(
   identityVerificationSession: IdentityVerificationSession,
   secret: Uint8Array
 ): boolean {
@@ -113,7 +113,7 @@ INNER JOIN user ON auth_session.userId = user.id
 WHERE identity_verification_session.id = ?`
 
 export async function getIdentityVerificationSessionUserEmailAddress(
-  server: Server,
+  server: SharedServer,
   identityVerificationSessionId: string
 ): Promise<string> {
   const row = await server.database.queryOne(identityVerificationSessionUserEmailAddressQuery, [
@@ -158,12 +158,7 @@ export async function validateIdentityVerificationSessionToken(
     throw new Error(`failed to get identity verification session: ${String(error)}`)
   }
 
-  if (
-    !compareIdentityVerificationSessionSecretAgainstHash(
-      identityVerificationSession,
-      identityVerificationSessionSecret
-    )
-  ) {
+  if (!compareSecretAgainstHash(identityVerificationSession, identityVerificationSessionSecret)) {
     throw new InvalidIdentityVerificationSessionTokenError()
   }
 

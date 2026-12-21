@@ -1,25 +1,38 @@
+import { InvalidAccountDeletionSessionTokenError, ItemNotFoundError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { deleteCookie, sendActionRequest } from "../../lib/client"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/delete_account_verify_password.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSessionToken, user } = await requireAuthSession()
-  const accountDeletionSession = await auth.getAccountDeletionSession(getRequest())
-  if (accountDeletionSession === null) {
-    return redirectTo("/account", "account_deletion_session_token")
+  const [authSession, authSessionToken] = await requireAuthSession()
+  const [accountDeletionSession, accountDeletionSessionToken] = await redirectOnError(
+    auth.validateRequestAccountDeletionSessionToken(getRequest()),
+    InvalidAccountDeletionSessionTokenError,
+    "/account",
+    "account_deletion_session_token"
+  )
+  if (accountDeletionSession.authSessionId !== authSession.id) {
+    redirectTo("/account", "account_deletion_session_token")
   }
   if (accountDeletionSession.identityVerified) {
-    return redirectTo("/delete-account/confirm")
+    redirectTo("/delete-account/confirm")
   }
+  const user = await redirectOnError(
+    auth.getUser(authSession.userId),
+    ItemNotFoundError,
+    "/sign-in",
+    "auth_session_token",
+    "account_deletion_session_token"
+  )
   return {
     authSessionToken,
-    accountDeletionSessionToken: accountDeletionSession.accountDeletionSessionToken,
+    accountDeletionSessionToken,
     userEmailAddress: user.emailAddress
   }
 })

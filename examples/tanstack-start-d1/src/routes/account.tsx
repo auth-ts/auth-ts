@@ -1,22 +1,28 @@
+import { ItemNotFoundError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
-import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../lib/auth"
 import { deleteCookie, sendActionRequest, setCookie } from "../lib/client"
 import { getErrorMessage } from "../lib/messages"
-import { requireAuthSession } from "../lib/session"
+import { redirectOnError, requireAuthSession } from "../lib/session"
 import { useAction } from "../lib/use-action"
 import stylesheet from "../styles/account.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSessionToken, user } = await requireAuthSession()
-  const passkeys = await auth.getPasskeys(getRequest())
+  const [authSession, authSessionToken] = await requireAuthSession()
+  const user = await redirectOnError(
+    auth.getUser(authSession.userId),
+    ItemNotFoundError,
+    "/sign-in",
+    "auth_session_token"
+  )
+  const passkeys = await auth.getUserPasskeys(user.id)
   return {
     authSessionToken,
     userId: user.id,
     userEmailAddress: user.emailAddress,
-    userPasswordSet: user.passwordSet,
-    passkeys,
+    userPasswordSet: user.passwordHash !== null,
+    passkeys: passkeys.map((passkey) => ({ id: passkey.id, name: passkey.name })),
     passkeyRegistrationAvailable: passkeys.length < 10
   }
 })

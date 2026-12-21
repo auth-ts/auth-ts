@@ -1,25 +1,31 @@
+import { InvalidAccountDeletionSessionTokenError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { deleteCookie, sendActionRequest } from "../../lib/client"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/delete_account_confirm.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSessionToken } = await requireAuthSession()
-  const accountDeletionSession = await auth.getAccountDeletionSession(getRequest())
-  if (accountDeletionSession === null) {
-    return redirectTo("/account", "account_deletion_session_token")
+  const [authSession, authSessionToken] = await requireAuthSession()
+  const [accountDeletionSession, accountDeletionSessionToken] = await redirectOnError(
+    auth.validateRequestAccountDeletionSessionToken(getRequest()),
+    InvalidAccountDeletionSessionTokenError,
+    "/account",
+    "account_deletion_session_token"
+  )
+  if (accountDeletionSession.authSessionId !== authSession.id) {
+    redirectTo("/account", "account_deletion_session_token")
   }
   if (!accountDeletionSession.identityVerified) {
-    return redirectTo("/verify-identity")
+    redirectTo("/verify-identity")
   }
   return {
     authSessionToken,
-    accountDeletionSessionToken: accountDeletionSession.accountDeletionSessionToken
+    accountDeletionSessionToken
   }
 })
 

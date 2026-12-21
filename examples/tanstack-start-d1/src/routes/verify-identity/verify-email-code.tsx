@@ -1,3 +1,4 @@
+import { InvalidIdentityVerificationSessionTokenError, ItemNotFoundError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
@@ -5,23 +6,34 @@ import { auth } from "../../lib/auth"
 import { deleteCookie, normalizeEmailCode, sendActionRequest } from "../../lib/client"
 import { getIdentityErrorRedirect, verifiedActionPaths } from "../../lib/identity"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/verify_identity_verify_email_code.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSessionToken, user } = await requireAuthSession()
-  const identityVerificationSession = await auth.getIdentityVerificationSession(getRequest())
-  if (identityVerificationSession === null) {
-    return redirectTo("/account", "identity_verification_session_token")
+  const [authSession, authSessionToken] = await requireAuthSession()
+  const [identityVerificationSession, identityVerificationSessionToken] = await redirectOnError(
+    auth.validateRequestIdentityVerificationSessionToken(getRequest()),
+    InvalidIdentityVerificationSessionTokenError,
+    "/sign-in",
+    "identity_verification_session_token"
+  )
+  if (identityVerificationSession.authSessionId !== authSession.id) {
+    redirectTo("/account", "identity_verification_session_token")
   }
-  if (!identityVerificationSession.emailCodeIssued) {
-    return redirectTo("/verify-identity")
+  if (identityVerificationSession.emailCodeHash === null) {
+    redirectTo("/verify-identity")
   }
+  const userEmailAddress = await redirectOnError(
+    auth.getIdentityVerificationSessionUserEmailAddress(identityVerificationSession.id),
+    ItemNotFoundError,
+    "/sign-in",
+    "identity_verification_session_token"
+  )
   return {
     authSessionToken,
-    identityVerificationSessionToken: identityVerificationSession.identityVerificationSessionToken,
-    userEmailAddress: user.emailAddress
+    identityVerificationSessionToken,
+    userEmailAddress
   }
 })
 

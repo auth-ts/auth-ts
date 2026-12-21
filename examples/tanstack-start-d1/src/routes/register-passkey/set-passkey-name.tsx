@@ -1,28 +1,37 @@
+import { InvalidPasskeyRegistrationSessionTokenError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { deleteCookie, sendActionRequest } from "../../lib/client"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSessionToken } = await requireAuthSession()
-  const passkeyRegistrationSession = await auth.getPasskeyRegistrationSession(getRequest())
-  if (passkeyRegistrationSession === null) {
-    return redirectTo("/account", "passkey_registration_session_token")
+  const [authSession, authSessionToken] = await requireAuthSession()
+  const [passkeyRegistrationSession, passkeyRegistrationSessionToken] = await redirectOnError(
+    auth.validateRequestPasskeyRegistrationSessionToken(getRequest()),
+    InvalidPasskeyRegistrationSessionTokenError,
+    "/account",
+    "passkey_registration_session_token"
+  )
+  if (passkeyRegistrationSession.authSessionId !== authSession.id) {
+    redirectTo("/account", "passkey_registration_session_token")
   }
   if (!passkeyRegistrationSession.identityVerified) {
-    return redirectTo("/verify-identity")
+    redirectTo("/verify-identity")
   }
-  if (!passkeyRegistrationSession.passkeyWebauthnCredentialSet) {
+  if (passkeyRegistrationSession.passkeyWebauthnAuthenticatorId === null) {
     return redirectTo("/register-passkey/create-passkey")
   }
+  const passkeyNameSuggestion =
+    auth.getWebauthnAuthenticatorName(passkeyRegistrationSession.passkeyWebauthnAuthenticatorId) ??
+    ""
   return {
     authSessionToken,
-    passkeyRegistrationSessionToken: passkeyRegistrationSession.passkeyRegistrationSessionToken,
-    passkeyNameSuggestion: passkeyRegistrationSession.passkeyAuthenticatorName ?? ""
+    passkeyRegistrationSessionToken,
+    passkeyNameSuggestion
   }
 })
 

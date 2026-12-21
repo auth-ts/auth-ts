@@ -3,7 +3,7 @@ import {
   createAccountDeletionSession,
   deleteAccountDeletionSession,
   InvalidAccountDeletionSessionTokenError,
-  setAccountDeletionSessionAsIdentityVerified,
+  setAccountDeletionSessionAsUserIdentityVerified,
   validateAccountDeletionSessionToken
 } from "./account_deletion"
 import {
@@ -17,13 +17,13 @@ import {
 import { constantTimeCompare } from "./crypto"
 import { verifyAccountIdentifierEmailAddressPattern } from "./email_address"
 import {
-  compareEmailAddressUpdateSessionNewEmailAddressVerificationCode,
+  compareNewEmailAddressVerificationCode,
   completeEmailAddressUpdate,
   createEmailAddressUpdateSession,
   deleteEmailAddressUpdateSession,
   type EmailAddressUpdateSession,
   InvalidEmailAddressUpdateSessionTokenError,
-  setEmailAddressUpdateSessionAsIdentityVerified,
+  setEmailAddressUpdateAsUserIdentityVerified,
   setEmailAddressUpdateSessionNewEmailAddress,
   validateEmailAddressUpdateSessionToken
 } from "./email_address_update"
@@ -173,7 +173,7 @@ import {
 import type { Server } from "./server"
 import { createSessionToken } from "./session"
 import {
-  compareSignupSessionEmailAddressVerificationCode,
+  compareEmailAddressVerificationCode,
   completeSignupWithoutPasskeyRegistration,
   completeSignupWithPasskeyRegistration,
   createSignupSession,
@@ -465,7 +465,7 @@ export async function verifySignupEmailAddressVerificationCodeAction(
     return { errorCode: "rate_limited" }
   }
 
-  if (!compareSignupSessionEmailAddressVerificationCode(signupSession, verificationCode)) {
+  if (!compareEmailAddressVerificationCode(signupSession, verificationCode)) {
     logRequestEvent(server, context, requestEventSignupEmailAddressVerificationFailed, {
       signupSessionId: signupSession.id,
       emailAddress: signupSession.emailAddress
@@ -2304,7 +2304,7 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
   logRequestEvent(server, context, requestEventEmailAddressUpdateUserPasswordVerified, failedTags)
 
   try {
-    await setEmailAddressUpdateSessionAsIdentityVerified(server, emailAddressUpdateSession.id)
+    await setEmailAddressUpdateAsUserIdentityVerified(server, emailAddressUpdateSession.id)
   } catch (error) {
     logActionInternalError(
       server,
@@ -2521,12 +2521,7 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
     return { errorCode: "rate_limited" }
   }
 
-  if (
-    !compareEmailAddressUpdateSessionNewEmailAddressVerificationCode(
-      emailAddressUpdateSession,
-      verificationCode
-    )
-  ) {
+  if (!compareNewEmailAddressVerificationCode(emailAddressUpdateSession, verificationCode)) {
     logRequestEvent(
       server,
       context,
@@ -3532,7 +3527,7 @@ export async function verifyAccountDeletionUserPasswordAction(
   }
 
   try {
-    await setAccountDeletionSessionAsIdentityVerified(server, accountDeletionSession.id)
+    await setAccountDeletionSessionAsUserIdentityVerified(server, accountDeletionSession.id)
   } catch (error) {
     logActionInternalError(
       server,
@@ -3636,7 +3631,7 @@ export const actionCancelPasswordReset = "cancel_password_reset"
 export const actionVerifyPasswordResetEmailCode = "verify_password_reset_email_code"
 export const actionSetPasswordResetNewPassword = "set_password_reset_new_password"
 
-export async function startPasswordUpdateAction(
+export async function startPasswordUpdateSessionAction(
   server: Server,
   context: RequestContext,
   values: ActionValues
@@ -3690,7 +3685,7 @@ export async function startPasswordUpdateAction(
   return { values: { passwordUpdateSessionToken } }
 }
 
-export async function cancelPasswordUpdateAction(
+export async function cancelPasswordUpdateSessionAction(
   server: Server,
   context: RequestContext,
   values: ActionValues
@@ -3752,7 +3747,7 @@ export async function cancelPasswordUpdateAction(
   return { values: {} }
 }
 
-export async function verifyPasswordUpdateUserPasswordAction(
+export async function verifyPasswordUpdateSessionUserPasswordAction(
   server: Server,
   context: RequestContext,
   values: ActionValues
@@ -3859,7 +3854,7 @@ export async function verifyPasswordUpdateUserPasswordAction(
   return { values: {} }
 }
 
-export async function setPasswordUpdateNewPasswordAction(
+export async function setPasswordUpdateSessionNewPasswordAction(
   server: Server,
   context: RequestContext,
   values: ActionValues

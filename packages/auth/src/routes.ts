@@ -71,10 +71,11 @@ const actionMap: Record<string, Action> = {
   [actions.actionVerifyAccountDeletionUserPassword]:
     actions.verifyAccountDeletionUserPasswordAction,
   [actions.actionConfirmAccountDeletion]: actions.confirmAccountDeletionAction,
-  [actions.actionStartPasswordUpdate]: actions.startPasswordUpdateAction,
-  [actions.actionCancelPasswordUpdate]: actions.cancelPasswordUpdateAction,
-  [actions.actionVerifyPasswordUpdateUserPassword]: actions.verifyPasswordUpdateUserPasswordAction,
-  [actions.actionSetPasswordUpdateNewPassword]: actions.setPasswordUpdateNewPasswordAction,
+  [actions.actionStartPasswordUpdate]: actions.startPasswordUpdateSessionAction,
+  [actions.actionCancelPasswordUpdate]: actions.cancelPasswordUpdateSessionAction,
+  [actions.actionVerifyPasswordUpdateUserPassword]:
+    actions.verifyPasswordUpdateSessionUserPasswordAction,
+  [actions.actionSetPasswordUpdateNewPassword]: actions.setPasswordUpdateSessionNewPasswordAction,
   [actions.actionStartPasswordReset]: actions.startPasswordResetAction,
   [actions.actionCancelPasswordReset]: actions.cancelPasswordResetAction,
   [actions.actionVerifyPasswordResetEmailCode]: actions.verifyPasswordResetEmailCodeAction,

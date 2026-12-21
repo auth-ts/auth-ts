@@ -17,7 +17,7 @@ export interface PasswordUpdateSession {
   createdAt: Date
 }
 
-export function comparePasswordUpdateSessionSecretAgainstHash(
+function compareSecretAgainstHash(
   passwordUpdateSession: PasswordUpdateSession,
   secret: Uint8Array
 ): boolean {
@@ -118,12 +118,7 @@ export async function validatePasswordUpdateSessionToken(
     throw new Error(`failed to get password update session: ${String(error)}`)
   }
 
-  if (
-    !comparePasswordUpdateSessionSecretAgainstHash(
-      passwordUpdateSession,
-      passwordUpdateSessionSecret
-    )
-  ) {
+  if (!compareSecretAgainstHash(passwordUpdateSession, passwordUpdateSessionSecret)) {
     throw new InvalidPasswordUpdateSessionTokenError()
   }
 

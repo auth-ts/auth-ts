@@ -1,27 +1,32 @@
+import { InvalidSignupSessionTokenError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../../lib/auth"
 import { deleteCookie, sendActionRequest, setAuthSessionTokenCookie } from "../../../lib/client"
 import { getErrorMessage } from "../../../lib/messages"
-import { redirectTo, requireSignedOut } from "../../../lib/session"
+import { redirectOnError, redirectTo, requireSignedOut } from "../../../lib/session"
 import { useAction } from "../../../lib/use-action"
 
 const loadPage = createServerFn().handler(async () => {
   await requireSignedOut()
-  const signupSession = await auth.getSignupSession(getRequest())
-  if (signupSession === null) {
-    return redirectTo("/sign-up", "signup_session_token")
-  }
+  const [signupSession, signupSessionToken] = await redirectOnError(
+    auth.validateRequestSignupSessionToken(getRequest()),
+    InvalidSignupSessionTokenError,
+    "/sign-up",
+    "signup_session_token"
+  )
   if (!signupSession.emailAddressVerified) {
-    return redirectTo("/sign-up/verify-email-address")
+    redirectTo("/sign-up/verify-email-address")
   }
-  if (!signupSession.passkeyWebauthnCredentialSet) {
+  if (signupSession.passkeyWebauthnAuthenticatorId === null) {
     return redirectTo("/sign-up/register-passkey")
   }
+  const passkeyNameSuggestion =
+    auth.getWebauthnAuthenticatorName(signupSession.passkeyWebauthnAuthenticatorId) ?? ""
   return {
-    signupSessionToken: signupSession.signupSessionToken,
-    passkeyNameSuggestion: signupSession.passkeyAuthenticatorName ?? ""
+    signupSessionToken,
+    passkeyNameSuggestion
   }
 })
 

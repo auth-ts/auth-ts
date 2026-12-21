@@ -22,7 +22,7 @@ export interface PasskeyRegistrationSession {
   createdAt: Date
 }
 
-export function comparePasskeyRegistrationSessionSecretAgainstHash(
+function compareSecretAgainstHash(
   passkeyRegistrationSession: PasskeyRegistrationSession,
   secret: Uint8Array
 ): boolean {
@@ -163,12 +163,7 @@ export async function validatePasskeyRegistrationSessionToken(
     throw new Error(`failed to get passkey registration session: ${String(error)}`)
   }
 
-  if (
-    !comparePasskeyRegistrationSessionSecretAgainstHash(
-      passkeyRegistrationSession,
-      passkeyRegistrationSessionSecret
-    )
-  ) {
+  if (!compareSecretAgainstHash(passkeyRegistrationSession, passkeyRegistrationSessionSecret)) {
     throw new InvalidPasskeyRegistrationSessionTokenError()
   }
 

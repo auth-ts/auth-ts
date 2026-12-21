@@ -1,3 +1,4 @@
+import { InvalidEmailAddressUpdateSessionTokenError, ItemNotFoundError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
@@ -5,22 +6,33 @@ import { auth } from "../../lib/auth"
 import { deleteCookie, sendActionRequest } from "../../lib/client"
 import { getEmailAddressUpdateErrorRedirect } from "../../lib/email-address-update"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/update_email_address_verify_password.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSessionToken, user } = await requireAuthSession()
-  const emailAddressUpdateSession = await auth.getEmailAddressUpdateSession(getRequest())
-  if (emailAddressUpdateSession === null) {
-    return redirectTo("/account", "email_address_update_session_token")
+  const [authSession, authSessionToken] = await requireAuthSession()
+  const [emailAddressUpdateSession, emailAddressUpdateSessionToken] = await redirectOnError(
+    auth.validateRequestEmailAddressUpdateSessionToken(getRequest()),
+    InvalidEmailAddressUpdateSessionTokenError,
+    "/account",
+    "email_address_update_session_token"
+  )
+  if (emailAddressUpdateSession.authSessionId !== authSession.id) {
+    redirectTo("/account", "email_address_update_session_token")
   }
   if (emailAddressUpdateSession.identityVerified) {
-    return redirectTo("/update-email-address/set-new-email-address")
+    redirectTo("/update-email-address/set-new-email-address")
   }
+  const user = await redirectOnError(
+    auth.getUser(authSession.userId),
+    ItemNotFoundError,
+    "/sign-in",
+    "auth_session_token"
+  )
   return {
     authSessionToken,
-    emailAddressUpdateSessionToken: emailAddressUpdateSession.emailAddressUpdateSessionToken,
+    emailAddressUpdateSessionToken,
     userEmailAddress: user.emailAddress
   }
 })

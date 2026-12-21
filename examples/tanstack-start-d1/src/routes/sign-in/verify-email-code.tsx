@@ -1,3 +1,4 @@
+import { InvalidEmailCodeSigninSessionTokenError, ItemNotFoundError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
@@ -9,17 +10,28 @@ import {
   setAuthSessionTokenCookie
 } from "../../lib/client"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectTo, requireSignedOut } from "../../lib/session"
+import { redirectOnError, requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/sign_in_verify_email_code.css?url"
 
 const loadPage = createServerFn().handler(async () => {
   await requireSignedOut()
-  const emailCodeSigninSession = await auth.getEmailCodeSigninSession(getRequest())
-  if (emailCodeSigninSession === null) {
-    return redirectTo("/sign-in", "email_code_signin_session_token")
+  const [emailCodeSigninSession, emailCodeSigninSessionToken] = await redirectOnError(
+    auth.validateRequestEmailCodeSigninSessionToken(getRequest()),
+    InvalidEmailCodeSigninSessionTokenError,
+    "/sign-in",
+    "email_code_signin_session_token"
+  )
+  const userEmailAddress = await redirectOnError(
+    auth.getEmailCodeSigninSessionUserEmailAddress(emailCodeSigninSession.id),
+    ItemNotFoundError,
+    "/sign-in",
+    "email_code_signin_session_token"
+  )
+  return {
+    emailCodeSigninSessionToken,
+    userEmailAddress
   }
-  return emailCodeSigninSession
 })
 
 export const Route = createFileRoute("/sign-in/verify-email-code")({

@@ -26,14 +26,11 @@ export interface SignupSession {
   createdAt: Date
 }
 
-export function compareSignupSessionSecretAgainstHash(
-  signupSession: SignupSession,
-  secret: Uint8Array
-): boolean {
+function compareSecretAgainstHash(signupSession: SignupSession, secret: Uint8Array): boolean {
   return constantTimeCompare(hashSessionSecret(secret), signupSession.secretHash)
 }
 
-export function compareSignupSessionEmailAddressVerificationCode(
+export function compareEmailAddressVerificationCode(
   signupSession: SignupSession,
   emailAddressVerificationCode: string
 ): boolean {
@@ -147,7 +144,7 @@ export async function validateSignupSessionToken(
     throw new Error(`failed to get signup session: ${String(error)}`)
   }
 
-  if (!compareSignupSessionSecretAgainstHash(signupSession, signupSessionSecret)) {
+  if (!compareSecretAgainstHash(signupSession, signupSessionSecret)) {
     throw new InvalidSignupSessionTokenError()
   }
 

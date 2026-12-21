@@ -1,3 +1,4 @@
+import { InvalidIdentityVerificationSessionTokenError } from "@auth-ts/auth"
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
@@ -10,26 +11,33 @@ import {
   verifyingActionCookieNames
 } from "../../lib/identity"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/verify_identity.css?url"
-import { getAssertionValues, getPasskeyCredential } from "../../lib/webauthn"
+import { getAssertionValues, getPasskeyCredential, encodeBase64 } from "../../lib/webauthn"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSessionToken, user } = await requireAuthSession()
-  const identityVerificationSession = await auth.getIdentityVerificationSession(getRequest())
-  if (identityVerificationSession === null) {
-    return redirectTo("/account", "identity_verification_session_token")
+  const [authSession, authSessionToken] = await requireAuthSession()
+  const [identityVerificationSession, identityVerificationSessionToken] = await redirectOnError(
+    auth.validateRequestIdentityVerificationSessionToken(getRequest()),
+    InvalidIdentityVerificationSessionTokenError,
+    "/sign-in",
+    "identity_verification_session_token"
+  )
+  if (identityVerificationSession.authSessionId !== authSession.id) {
+    redirectTo("/account", "identity_verification_session_token")
   }
-  const passkeys = await auth.getPasskeys(getRequest())
+  const user = await auth.getUser(authSession.userId)
+  const passkeyCount = await auth.getUserPasskeyCount(authSession.userId)
   return {
     authSessionToken,
-    identityVerificationSessionToken: identityVerificationSession.identityVerificationSessionToken,
-    identityVerificationPasskeyVerificationChallenge:
-      identityVerificationSession.passkeyVerificationChallenge,
+    identityVerificationSessionToken,
+    identityVerificationPasskeyVerificationChallenge: encodeBase64(
+      identityVerificationSession.passkeyVerificationChallenge
+    ),
     verifyingAction: identityVerificationSession.verifyingAction,
-    hasPasskeys: passkeys.length > 0,
-    userPasswordSet: user.passwordSet
+    hasPasskeys: passkeyCount > 0,
+    userPasswordSet: user.passwordHash !== null
   }
 })
 

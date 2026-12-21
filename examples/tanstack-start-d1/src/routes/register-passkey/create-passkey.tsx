@@ -1,10 +1,11 @@
+import { InvalidPasskeyRegistrationSessionTokenError, ItemNotFoundError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { deleteCookie, sendActionRequest } from "../../lib/client"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/register_passkey_create_passkey.css?url"
 import {
@@ -14,20 +15,32 @@ import {
 } from "../../lib/webauthn"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSessionToken, user } = await requireAuthSession()
-  const passkeyRegistrationSession = await auth.getPasskeyRegistrationSession(getRequest())
-  if (passkeyRegistrationSession === null) {
-    return redirectTo("/account", "passkey_registration_session_token")
+  const [authSession, authSessionToken] = await requireAuthSession()
+  const [passkeyRegistrationSession, passkeyRegistrationSessionToken] = await redirectOnError(
+    auth.validateRequestPasskeyRegistrationSessionToken(getRequest()),
+    InvalidPasskeyRegistrationSessionTokenError,
+    "/account",
+    "passkey_registration_session_token"
+  )
+  if (passkeyRegistrationSession.authSessionId !== authSession.id) {
+    redirectTo("/account", "passkey_registration_session_token")
   }
   if (!passkeyRegistrationSession.identityVerified) {
-    return redirectTo("/verify-identity")
+    redirectTo("/verify-identity")
   }
-  if (passkeyRegistrationSession.passkeyWebauthnCredentialSet) {
-    return redirectTo("/register-passkey/set-passkey-name")
+  if (passkeyRegistrationSession.passkeyWebauthnCredentialId !== null) {
+    redirectTo("/register-passkey/set-passkey-name")
   }
+  const user = await redirectOnError(
+    auth.getUser(authSession.userId),
+    ItemNotFoundError,
+    "/sign-in",
+    "auth_session_token",
+    "passkey_registration_session_token"
+  )
   return {
     authSessionToken,
-    passkeyRegistrationSessionToken: passkeyRegistrationSession.passkeyRegistrationSessionToken,
+    passkeyRegistrationSessionToken,
     userId: user.id,
     userEmailAddress: user.emailAddress
   }

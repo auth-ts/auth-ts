@@ -18,7 +18,7 @@ export interface PasskeyDeletionSession {
   createdAt: Date
 }
 
-export function comparePasskeyDeletionSessionSecretAgainstHash(
+function compareSecretAgainstHash(
   passkeyDeletionSession: PasskeyDeletionSession,
   secret: Uint8Array
 ): boolean {
@@ -154,12 +154,7 @@ export async function validatePasskeyDeletionSessionToken(
     throw new Error(`failed to get passkey deletion session: ${String(error)}`)
   }
 
-  if (
-    !comparePasskeyDeletionSessionSecretAgainstHash(
-      passkeyDeletionSession,
-      passkeyDeletionSessionSecret
-    )
-  ) {
+  if (!compareSecretAgainstHash(passkeyDeletionSession, passkeyDeletionSessionSecret)) {
     throw new InvalidPasskeyDeletionSessionTokenError()
   }
 

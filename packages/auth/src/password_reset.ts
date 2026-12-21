@@ -6,7 +6,7 @@ import { generateEmailCode } from "./email_code"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt, hashWithSalt } from "./hashing"
 import { generateItemId } from "./random"
-import type { Server } from "./server"
+import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { hashUserPassword } from "./user"
@@ -21,7 +21,7 @@ export interface PasswordResetSession {
   createdAt: Date
 }
 
-export function comparePasswordResetSessionSecretAgainstHash(
+function compareSecretAgainstHash(
   passwordResetSession: PasswordResetSession,
   secret: Uint8Array
 ): boolean {
@@ -111,7 +111,7 @@ export async function getPasswordReset(
 }
 
 export async function getPasswordResetUserEmailAddress(
-  server: Server,
+  server: SharedServer,
   passwordResetSessionId: string
 ): Promise<string> {
   const row = await server.database.queryOne(
@@ -153,9 +153,7 @@ export async function validatePasswordResetToken(
     throw new Error(`failed to get password reset session: ${String(error)}`)
   }
 
-  if (
-    !comparePasswordResetSessionSecretAgainstHash(passwordResetSession, passwordResetSessionSecret)
-  ) {
+  if (!compareSecretAgainstHash(passwordResetSession, passwordResetSessionSecret)) {
     throw new InvalidPasswordResetTokenError()
   }
 

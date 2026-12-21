@@ -3,7 +3,7 @@ import type { Rows } from "@pilcrowjs/db-query"
 import { isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateItemId } from "./random"
-import type { Server } from "./server"
+import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, hashSessionSecret } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { generateChallenge } from "./webauthn"
@@ -14,7 +14,9 @@ export interface PasskeySigninAttempt {
   createdAt: Date
 }
 
-export async function createPasskeySigninAttempt(server: Server): Promise<PasskeySigninAttempt> {
+export async function createPasskeySigninAttempt(
+  server: SharedServer
+): Promise<PasskeySigninAttempt> {
   const now = getCurrentTimeSecondPrecision()
 
   const passkeySigninAttempt: PasskeySigninAttempt = {

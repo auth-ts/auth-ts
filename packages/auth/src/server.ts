@@ -122,7 +122,7 @@ export function authenticatorIdKey(authenticatorId: Uint8Array): string {
 }
 
 export function getWebauthnAuthenticatorName(
-  server: Server,
+  server: SharedServer,
   authenticatorId: Uint8Array
 ): string | null {
   return server.webauthnAuthenticatorNames.get(authenticatorIdKey(authenticatorId)) ?? null

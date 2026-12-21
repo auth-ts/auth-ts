@@ -148,14 +148,6 @@ export async function validateRequestAuthSessionToken(
   return [authSession, authSessionToken]
 }
 
-export function createAuthSessionTokenCookie(server: Server, authSessionToken: string): string {
-  let cookie = `${authSessionTokenCookieName}=${authSessionToken}; Max-Age=${authSessionDurationSeconds}; Path=/; SameSite=Lax`
-  if (server.https()) {
-    cookie += "; Secure"
-  }
-  return cookie
-}
-
 export async function deleteAuthSession(server: Server, authSessionId: string): Promise<void> {
   const result = await server.database.query("DELETE FROM auth_session WHERE id = ? RETURNING id", [
     authSessionId

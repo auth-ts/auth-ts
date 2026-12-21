@@ -1,26 +1,38 @@
+import { InvalidPasskeyDeletionSessionTokenError, ItemNotFoundError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { deleteCookie, sendActionRequest } from "../../lib/client"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/delete_passkey_confirm.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSessionToken } = await requireAuthSession()
-  const passkeyDeletionSession = await auth.getPasskeyDeletionSession(getRequest())
-  if (passkeyDeletionSession === null) {
-    return redirectTo("/account", "passkey_deletion_session_token")
+  const [authSession, authSessionToken] = await requireAuthSession()
+  const [passkeyDeletionSession, passkeyDeletionSessionToken] = await redirectOnError(
+    auth.validateRequestPasskeyDeletionSessionToken(getRequest()),
+    InvalidPasskeyDeletionSessionTokenError,
+    "/account",
+    "passkey_deletion_session_token"
+  )
+  if (passkeyDeletionSession.authSessionId !== authSession.id) {
+    redirectTo("/account", "passkey_deletion_session_token")
   }
   if (!passkeyDeletionSession.identityVerified) {
-    return redirectTo("/verify-identity")
+    redirectTo("/verify-identity")
   }
+  const passkey = await redirectOnError(
+    auth.getPasskey(passkeyDeletionSession.passkeyId),
+    ItemNotFoundError,
+    "/account",
+    "passkey_deletion_session_token"
+  )
   return {
     authSessionToken,
-    passkeyDeletionSessionToken: passkeyDeletionSession.passkeyDeletionSessionToken,
-    passkeyName: passkeyDeletionSession.passkey.name
+    passkeyDeletionSessionToken,
+    passkeyName: passkey.name
   }
 })
 
