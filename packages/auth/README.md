@@ -478,7 +478,7 @@ It writes every table each time, so add new ones to a later migration yourself.
 
 ## Auth server on a different domain
 
-One auth server can serve any number of apps on other domains. On the auth server, list their URLs in `trustedOrigins`. Every other site is refused:
+One auth server can serve any number of apps on other domains. On the auth server, list their URLs in `trustedOrigins`. Every other website is refused:
 
 ```ts
 export const auth = createAuth({
@@ -488,7 +488,7 @@ export const auth = createAuth({
 })
 ```
 
-Capacitor, Tauri and Electron apps go in the same list, such as `capacitor://localhost` or `tauri://localhost`.
+Capacitor, Tauri and Electron apps go in the same list, such as `capacitor://localhost` or `tauri://localhost`. Games and native fetch don't send an address, so they work without being listed.
 
 In each app, set `baseURL` to the auth server's URL:
 
