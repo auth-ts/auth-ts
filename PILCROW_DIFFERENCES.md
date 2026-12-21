@@ -89,7 +89,7 @@ The book doesn't give a number of days for sessions. 7 is our choice.
 
 - **You choose the database.** His apps use SQLite. Ours takes Drizzle on SQLite or Postgres, or your own functions through `createAuthDatabase`.
 - **Fixed lists of statements** replace his open transactions, because some databases, such as Cloudflare D1, don't have open ones.
-- **Deleting an account also deletes everything tied to it directly.** His apps turn on foreign keys for each connection and rely on those. Your database might not have them on.
+- **Deleting an account or signing out also deletes everything tied to it directly.** His apps turn on foreign keys for each connection and rely on those. Your database might not have them on.
 - **You create the tables.** `npx @auth-ts/auth generate` writes them for the methods you use. His apps create them on startup, and delete everything when the tables change.
 - **Table and column names are his.** `plural` and `camelCase` change them.
 - **`identity_verified` is the name everywhere.** His basic app calls it `user_identity_verified` and his passwordless app `identity_verified`. We also added the missing `_index` to `identity_verification_session_auth_session_id`.

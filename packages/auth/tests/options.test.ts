@@ -99,6 +99,28 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
   }
 )
 
+test.each(["email_address_update", "account_deletion"] as const)(
+  "cancelling %s deletes its identity check after the other methods are turned off",
+  async (flow) => {
+    const app = await createTestApp()
+    const browser = app.openBrowser()
+    await signUp(app, browser)
+    await expectOk(browser.run(`start_${flow}`))
+    expect(await app.database.count("identity_verification_session")).toBe(1)
+
+    const laterApp = await createTestApp({
+      methods: ["password"],
+      disabledMethods: ["passkey", "signinCode"],
+      createDatabase: async () => app.database
+    })
+
+    const laterBrowser = laterApp.openBrowser()
+    browser.cookies.forEach((value, name) => laterBrowser.cookies.set(name, value))
+    await expectOk(laterBrowser.run(`cancel_${flow}`))
+    expect(await app.database.count("identity_verification_session")).toBe(0)
+  }
+)
+
 test("needs password or signinCode", async () => {
   const message = "password or signinCode must be turned on"
   await expect(createTestApp({ methods: [] })).rejects.toThrow(message)

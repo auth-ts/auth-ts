@@ -235,7 +235,7 @@ export async function setEmailAddressUpdateAsUserIdentityVerified(
         "UPDATE email_address_update_session SET identity_verified = 1 WHERE id = ? AND identity_verified = 0 RETURNING id",
       params: [emailAddressUpdateSessionId]
     },
-    ...(server.identityVerification
+    ...(server.identityVerificationTable
       ? [
           {
             statement:
@@ -301,7 +301,7 @@ AND email_address_update_session.identity_verified = 1
 RETURNING user.id`,
         params: [emailAddressUpdateSessionId]
       },
-      ...(server.identityVerification
+      ...(server.identityVerificationTable
         ? [
             {
               statement: `UPDATE identity_verification_session SET email_code_hash = NULL, email_code_salt = NULL
@@ -362,7 +362,7 @@ export async function deleteEmailAddressUpdateSession(
       statement: "DELETE FROM email_address_update_session WHERE id = ? RETURNING id",
       params: [emailAddressUpdateSessionId]
     },
-    ...(server.identityVerification
+    ...(server.identityVerificationTable
       ? [
           {
             statement:

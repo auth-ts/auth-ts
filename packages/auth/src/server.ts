@@ -60,6 +60,7 @@ export interface SharedServer {
   authMethods: Record<AuthMethod, boolean>
   enabledAuthMethods: Record<AuthMethod, boolean>
   identityVerification: boolean
+  identityVerificationTable: boolean
   trustedOrigins: string[]
   cookieDomain: string | null
   setCookie: SetCookie | null
@@ -153,6 +154,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     authMethods: { password, passkey, signinCode },
     enabledAuthMethods,
     identityVerification: enabledAuthMethods.passkey || enabledAuthMethods.signinCode,
+    identityVerificationTable: passkey || signinCode,
     trustedOrigins: (options.trustedOrigins ?? []).map(parseOrigin),
     cookieDomain: options.cookieDomain ?? null,
     setCookie: options.setCookie ?? null,

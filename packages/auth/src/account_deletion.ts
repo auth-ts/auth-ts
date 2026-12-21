@@ -1,4 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
+import { getAuthSessionTables } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
 import { ItemNotFoundError } from "./errors"
@@ -229,13 +230,6 @@ AND account_deletion_session.identity_verified = 1`
     ...(signinCode ? ["email_code_signin_session"] : [])
   ]
 
-  const authSessionTables = [
-    "email_address_update_session",
-    ...(password ? ["password_update_session"] : []),
-    ...(passkey ? ["passkey_registration_session", "passkey_deletion_session"] : []),
-    ...(passkey || signinCode ? ["identity_verification_session"] : [])
-  ]
-
   const authSessionIdsQuery = `SELECT id FROM auth_session WHERE user_id IN (${userIdQuery})`
 
   const [userRows] = await server.database.transaction([
@@ -247,7 +241,7 @@ AND account_deletion_session.identity_verified = 1`
       statement: `DELETE FROM ${table} WHERE user_id IN (${userIdQuery})`,
       params: [accountDeletionSessionId]
     })),
-    ...authSessionTables.map((table) => ({
+    ...getAuthSessionTables(server).map((table) => ({
       statement: `DELETE FROM ${table} WHERE auth_session_id IN (${authSessionIdsQuery})`,
       params: [accountDeletionSessionId]
     })),
@@ -276,7 +270,7 @@ export async function deleteAccountDeletionSession(
   accountDeletionSessionId: string
 ): Promise<void> {
   const results = await server.database.transaction([
-    ...(server.identityVerification
+    ...(server.identityVerificationTable
       ? [
           {
             statement:

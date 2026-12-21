@@ -164,16 +164,43 @@ export async function validateRequestAuthSessionToken(
   return { authSession, authSessionToken }
 }
 
+// Some databases don't enforce foreign keys, so these rows are deleted with their auth session.
+export function getAuthSessionTables(server: Server): string[] {
+  const { password, passkey } = server.authMethods
+
+  return [
+    "email_address_update_session",
+    ...(password ? ["password_update_session"] : []),
+    ...(passkey ? ["passkey_registration_session", "passkey_deletion_session"] : []),
+    ...(server.identityVerificationTable ? ["identity_verification_session"] : [])
+  ]
+}
+
 export async function deleteAuthSession(server: Server, authSessionId: string): Promise<void> {
-  const result = await server.database.query("DELETE FROM auth_session WHERE id = ? RETURNING id", [
-    authSessionId
+  const results = await server.database.transaction([
+    ...[...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
+      statement: `DELETE FROM ${table} WHERE auth_session_id = ?`,
+      params: [authSessionId]
+    })),
+    {
+      statement: "DELETE FROM auth_session WHERE id = ? RETURNING id",
+      params: [authSessionId]
+    }
   ])
 
-  if (result.count() < 1) {
+  const authSessionRows = results.at(-1)
+
+  if (authSessionRows === undefined || authSessionRows.count() < 1) {
     throw new ItemNotFoundError()
   }
 }
 
 export async function deleteUserAuthSessions(server: Server, userId: string): Promise<void> {
-  await server.database.execute("DELETE FROM auth_session WHERE user_id = ?", [userId])
+  await server.database.transaction([
+    ...[...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
+      statement: `DELETE FROM ${table} WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = ?)`,
+      params: [userId]
+    })),
+    { statement: "DELETE FROM auth_session WHERE user_id = ?", params: [userId] }
+  ])
 }

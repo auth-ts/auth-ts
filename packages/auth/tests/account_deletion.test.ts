@@ -77,3 +77,31 @@ test.each([
   expect(await browser.run("confirm_account_deletion")).toBe("ok")
   expect(Object.values(await countRows()).every((count) => count === 0)).toBe(true)
 })
+
+test.each(["sign_out", "sign_out_all_devices"] as const)(
+  "%s deletes what the session started, without foreign keys",
+  async (action) => {
+    const app = await createTestApp({ createDatabase: createSQLiteDatabaseWithoutForeignKeys })
+    const browser = app.openBrowser()
+    await signUp(app, browser)
+    const passkeyId = await registerPasskey(app, browser)
+    const phone = app.openBrowser()
+    await expectOk(phone.run("sign_in", { emailAddress, password }))
+    await expectOk(phone.run("start_account_deletion"))
+    await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
+    await expectOk(browser.run("start_passkey_registration"))
+    await expectOk(browser.run("start_email_address_update"))
+    await expectOk(browser.run("start_password_update"))
+    await expectOk(browser.run("start_account_deletion"))
+    await expectOk(browser.run(action))
+
+    const left = action === "sign_out" ? 1 : 0
+    expect(await app.database.count("auth_session")).toBe(left)
+    expect(await app.database.count("account_deletion_session")).toBe(left)
+    expect(await app.database.count("identity_verification_session")).toBe(left)
+    expect(await app.database.count("email_address_update_session")).toBe(0)
+    expect(await app.database.count("password_update_session")).toBe(0)
+    expect(await app.database.count("passkey_registration_session")).toBe(0)
+    expect(await app.database.count("passkey_deletion_session")).toBe(0)
+  }
+)
