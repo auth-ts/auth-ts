@@ -1,7 +1,13 @@
 import { readFile } from "node:fs/promises"
 import { createJiti } from "jiti"
 import { beforeEach, describe, expect, expectTypeOf, test, vi } from "vitest"
-import { type AuthDatabase, createAuth, type OAuthProvider } from "../src/index"
+import {
+  type Auth,
+  type AuthDatabase,
+  createAuth,
+  type OAuthProvider,
+  type OAuthUser
+} from "../src/index"
 import {
   allMethodsWithOAuth,
   openCallback,
@@ -180,13 +186,17 @@ test("the examples run without credentials", async () => {
   }
 })
 
-test("getUser needs no type annotations", () => {
-  const options = {
-    database: {} as AuthDatabase,
-    emailAddress: { sendIdentityVerificationEmailCode() {} },
-    signinCode: { sendSigninEmailCode() {} }
-  }
+const options = {
+  database: {} as AuthDatabase,
+  emailAddress: {
+    async sendSignupEmailAddressVerificationCodeEmail() {},
+    async sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail() {},
+    async sendIdentityVerificationEmailCode() {}
+  },
+  signinCode: { async sendSigninEmailCode() {} }
+}
 
+test("getUser needs no type annotations", () => {
   createAuth({
     ...options,
     oauth: {
@@ -214,4 +224,35 @@ test("getUser needs no type annotations", () => {
       }
     }
   })
+})
+
+test("getOAuthUser has the types of what getUser returns", () => {
+  const provider = {
+    clientId: "client-id",
+    clientSecret: "client-secret",
+    authorizationURL: "https://acme.test/authorize",
+    tokenURL: "https://acme.test/token",
+    scopes: []
+  }
+
+  const user = { id: "1", label: "user", emailAddress: null, emailAddressVerified: false }
+
+  const auth = createAuth({
+    ...options,
+    oauth: {
+      acme: {
+        ...provider,
+        getUser: async (accessToken) => ({ ...user, avatarURL: accessToken, plan: "free" })
+      },
+      other: { ...provider, getUser: async () => ({ ...user, avatarURL: null }) }
+    }
+  })
+
+  type User = Awaited<ReturnType<typeof auth.getOAuthUser>>
+  expectTypeOf<User["avatarURL"]>().toEqualTypeOf<string | null>()
+  expectTypeOf<User["label"]>().toEqualTypeOf<string>()
+
+  const plainAuth = createAuth(options)
+  expectTypeOf<ReturnType<typeof plainAuth.getOAuthUser>>().resolves.toEqualTypeOf<OAuthUser>()
+  expectTypeOf(auth).toExtend<Auth>()
 })

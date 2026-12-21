@@ -21,7 +21,7 @@ import {
 import {
   exchangeAuthorizationCode,
   getOAuthProvider,
-  getOAuthUser,
+  getProviderUser,
   type OAuthProvider,
   type OAuthUser
 } from "./oauth"
@@ -483,7 +483,7 @@ async function getProviderAccount(
   )
 
   return {
-    oauthUser: await getOAuthUser(provider, tokens.accessToken),
+    oauthUser: await getProviderUser(provider, tokens.accessToken),
     tokens: await encryptOAuthTokens(provider, tokens)
   }
 }

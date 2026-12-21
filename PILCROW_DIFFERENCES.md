@@ -89,6 +89,7 @@ These are ours, in the style of his apps:
 - **An address the provider hasn't verified is verified with his sign-up code** before the account is created. If the provider gives none, the user enters one.
 - **Several accounts from one provider** can be connected to one user. `label` tells them apart.
 - **Provider tokens are stored,** encrypted with AES-256-GCM. The key is made from the provider's client secret. `getOAuthAccessToken` returns one and refreshes it when needed.
+- **`getOAuthUser` asks the provider for the user's current info** with your `getUser`, and updates the stored label.
 - **`complete_signup_without_passkey_registration` returns `password_not_set`** when `signinCode` is off and the sign-up didn't start with a provider. Otherwise it would create an account with no way to sign in.
 
 | Added table                           | What it's for                                                                   |

@@ -1,5 +1,11 @@
 import { ItemNotFoundError } from "./errors"
-import { getConfiguredOAuthProvider, OAuthErrorResponseError, refreshOAuthTokens } from "./oauth"
+import {
+  getConfiguredOAuthProvider,
+  getProviderUser,
+  OAuthErrorResponseError,
+  type OAuthUser,
+  refreshOAuthTokens
+} from "./oauth"
 import {
   decryptOAuthToken,
   type EncryptedOAuthTokens,
@@ -180,4 +186,21 @@ export async function getOAuthAccessToken(
   )
 
   return tokens.accessToken
+}
+
+export async function getOAuthUser(
+  server: SharedServer,
+  oauthAccountId: string
+): Promise<OAuthUser> {
+  const { provider: providerName } = await getOAuthAccount(server, oauthAccountId)
+  const accessToken = await getOAuthAccessToken(server, oauthAccountId)
+  const provider = getConfiguredOAuthProvider(server, providerName)!
+  const oauthUser = await getProviderUser(provider, accessToken)
+
+  await server.database.execute("UPDATE oauth_account SET label = ? WHERE id = ?", [
+    oauthUser.label,
+    oauthAccountId
+  ])
+
+  return oauthUser
 }

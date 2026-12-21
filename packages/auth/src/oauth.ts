@@ -169,12 +169,12 @@ async function requestTokens(provider: OAuthProvider, body: URLSearchParams): Pr
   }
 }
 
-export async function getOAuthUser(
+export async function getProviderUser(
   provider: OAuthProvider,
   accessToken: string
 ): Promise<OAuthUser> {
-  const user: Partial<Record<keyof OAuthUser, unknown>> = await provider.getUser(accessToken)
-  const { id, label, emailAddress, emailAddressVerified } = user
+  const user = await provider.getUser(accessToken)
+  const { id, label, emailAddress, emailAddressVerified }: Record<keyof OAuthUser, unknown> = user
 
   if (typeof id !== "string" || id === "") {
     throw new Error("getUser must return an id")
@@ -192,7 +192,7 @@ export async function getOAuthUser(
     throw new Error("getUser must return whether the email address is verified")
   }
 
-  return { id, label, emailAddress, emailAddressVerified }
+  return user
 }
 
 // Returns null for a URL on any site that isn't ours.

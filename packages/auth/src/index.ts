@@ -42,6 +42,7 @@ import { createPasskeySigninAttempt, type PasskeySigninAttempt } from "./passkey
 import {
   getOAuthAccessToken,
   getOAuthAccount,
+  getOAuthUser,
   getUserOAuthAccounts,
   InvalidOAuthAccessTokenError,
   type OAuthAccount
@@ -72,6 +73,7 @@ import {
   InvalidPasswordUpdateSessionTokenError,
   validateRequestPasswordUpdateSessionToken
 } from "./password_update"
+import type { OAuthProvider, OAuthUser } from "./oauth"
 import { generateLongItemId } from "./random"
 import { handleRequest } from "./routes"
 import {
@@ -156,7 +158,7 @@ export {
 } from "./password_update"
 export { type SignupSession, InvalidSignupSessionTokenError } from "./signup"
 
-export interface Auth {
+export interface Auth<TOAuthUser extends OAuthUser = OAuthUser> {
   handleRequest(context: { request: Request }): Promise<Response>
   cleanDatabase(): Promise<void>
 
@@ -215,6 +217,7 @@ export interface Auth {
   getUserOAuthAccounts(userId: string): Promise<OAuthAccount[]>
   getOAuthAccount(oauthAccountId: string): Promise<OAuthAccount>
   getOAuthAccessToken(oauthAccountId: string): Promise<string>
+  getOAuthUser(oauthAccountId: string): Promise<TOAuthUser>
   getEmailCodeSigninSessionUserEmailAddress(emailCodeSigninSessionId: string): Promise<string>
   getIdentityVerificationSessionUserEmailAddress(
     identityVerificationSessionId: string
@@ -241,6 +244,12 @@ const expectedErrors = [
   InvalidPasswordUpdateSessionTokenError,
   InvalidSignupSessionTokenError
 ]
+
+export function createAuth<
+  TOAuthProviders extends Record<string, OAuthProvider> = Record<string, OAuthProvider>
+>(
+  options: AuthOptions & { oauth?: TOAuthProviders }
+): Auth<Awaited<ReturnType<TOAuthProviders[keyof TOAuthProviders]["getUser"]>>>
 
 export function createAuth(options: AuthOptions): Auth {
   const shared = createSharedServer(options)
@@ -338,6 +347,7 @@ export function createAuth(options: AuthOptions): Auth {
       run("getOAuthAccount", getOAuthAccount(shared, oauthAccountId)),
     getOAuthAccessToken: (oauthAccountId) =>
       run("getOAuthAccessToken", getOAuthAccessToken(shared, oauthAccountId)),
+    getOAuthUser: (oauthAccountId) => run("getOAuthUser", getOAuthUser(shared, oauthAccountId)),
     getEmailCodeSigninSessionUserEmailAddress: (emailCodeSigninSessionId) =>
       run(
         "getEmailCodeSigninSessionUserEmailAddress",

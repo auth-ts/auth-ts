@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest"
+import { describe, expect, test, vi } from "vitest"
 import { InvalidOAuthAccessTokenError, ItemNotFoundError } from "../src/index"
 import {
   advanceTime,
@@ -19,7 +19,7 @@ import {
   type TestAppOptions,
   verifyIdentityWithEmailCode
 } from "./helpers/app"
-import { createProviderServer } from "./helpers/provider"
+import { createProviderServer, providerUser } from "./helpers/provider"
 
 const emailAddress = "user@example.com"
 
@@ -390,5 +390,45 @@ describe("tokens", () => {
     const [oauthAccount] = await app.auth.getUserOAuthAccounts(authSession.userId)
     expect(await app.auth.getOAuthAccessToken(oauthAccount!.id)).toBe("access-token-1")
     expect((await getStoredTokens(app)).refresh_token).toEqual(expect.any(String))
+  })
+})
+
+describe("getOAuthUser", () => {
+  const extraFields = { avatarURL: "https://acme.test/octocat.png" }
+
+  test("returns everything from getUser and updates the label", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
+
+    expect(await connectOAuthAccount(app, browser, { label: "old-name", ...extraFields })).toBe(
+      "ok"
+    )
+
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    expect(oauthAccount).not.toHaveProperty("avatarURL")
+
+    expect(await app.auth.getOAuthUser(oauthAccount!.id)).toEqual({
+      ...providerUser,
+      ...extraFields,
+      label: "old-name"
+    })
+
+    // The fake provider gives the default user after a refresh.
+    advanceTime(hour)
+    expect(await app.auth.getOAuthUser(oauthAccount!.id)).toEqual(providerUser)
+
+    expect(await app.auth.getUserOAuthAccounts(userId)).toEqual([
+      { ...oauthAccount, label: providerUser.label }
+    ])
+  })
+
+  test("throws when the provider doesn't answer, and keeps the label", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 401 }))
+    await expect(app.auth.getOAuthUser(oauthAccount!.id)).rejects.toThrow("unexpected error")
+    expect(await app.auth.getUserOAuthAccounts(userId)).toEqual([oauthAccount])
+    await expect(app.auth.getOAuthUser("unknown")).rejects.toThrow(ItemNotFoundError)
   })
 })

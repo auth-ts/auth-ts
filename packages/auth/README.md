@@ -653,6 +653,18 @@ await authClient.sendAction("confirm_oauth_account_disconnection")
 
 Check `result.ok` after each one, as on the other pages. Disconnecting the last account is fine, because they can still sign in with a code or reset their password.
 
+### Get up-to-date info
+
+`label` is updated each time someone signs in with the provider. To get their current info at any time, call this on the server:
+
+```ts
+const oauthUser = await auth.getOAuthUser(oauthAccount.id)
+```
+
+It asks the provider by calling your `getUser`, updates the stored `label`, and returns everything `getUser` returned. So you can add your own fields to `getUser`, such as `avatarURL: user.picture`, and get them back here with their types. Only the label is stored.
+
+It throws an error if the provider doesn't answer or they removed your app's access. It's a request to the provider, so to show a list of accounts, use `label`.
+
 ### Call the provider's API
 
 The provider's tokens are stored encrypted. This returns a working access token on the server, and refreshes it first if it has expired:
@@ -712,6 +724,7 @@ acme: {
 
 - `id` is the provider's ID for them. Use one that never changes, not a username or an email address.
 - `label` is what you show in their list of accounts.
+- `emailAddress` is `null` if the provider doesn't give one.
 - `emailAddressVerified` must only be `true` if the provider has checked that the address is theirs. It signs them in to the account with that address, so a wrong `true` lets people into other accounts.
 
 These settings are optional:
