@@ -27,7 +27,7 @@ export async function argon2idKey(value: string, salt: Uint8Array): Promise<Uint
   if (argon2Module !== null) {
     return wasmArgon2idKey(argon2Module, value, salt)
   }
-  return await argon2idAsync(value, salt, { t: 1, m: 16 * 1024, p: 3, dkLen: 32 })
+  return await argon2idAsync(value, salt, { t: 3, m: 16 * 1024, p: 1, dkLen: 32 })
 }
 
 function wasmArgon2idKey(module: WebAssembly.Module, value: string, salt: Uint8Array): Uint8Array {
@@ -36,9 +36,9 @@ function wasmArgon2idKey(module: WebAssembly.Module, value: string, salt: Uint8A
   idleArgon2 = null
   const { hash } = argon2.hash(value, {
     salt,
-    timeCost: 1,
+    timeCost: 3,
     memoryCost: 16 * 1024,
-    parallelism: 3,
+    parallelism: 1,
     hashLength: 32
   })
   idleArgon2 = argon2
@@ -49,7 +49,7 @@ function nativeArgon2idKey(value: string, salt: Uint8Array): Promise<Uint8Array>
   return new Promise((resolve, reject) => {
     nodeCrypto.argon2(
       "argon2id",
-      { message: value, nonce: salt, passes: 1, memory: 16 * 1024, parallelism: 3, tagLength: 32 },
+      { message: value, nonce: salt, passes: 3, memory: 16 * 1024, parallelism: 1, tagLength: 32 },
       (error, derivedKey) => {
         if (error !== null) {
           reject(error)
