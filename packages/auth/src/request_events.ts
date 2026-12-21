@@ -1,0 +1,58 @@
+export const requestEventSignupStarted = "signup_started";
+export const requestEventSignupEmailAddressVerified = "signup_email_address_verified";
+export const requestEventSignupEmailAddressVerificationFailed =
+  "signup_email_address_verification_failed";
+export const requestEventSignupCompletedWithoutPasskeyRegistration =
+  "signup_completed_without_passkey_registration";
+export const requestEventSignupCompletedWithPasskeyRegistration =
+  "signup_completed_with_passkey_registration";
+export const requestEventEmailCodeSigninStarted = "email_code_signin_started";
+export const requestEventEmailCodeSigninCompleted = "email_code_signin_completed";
+export const requestEventEmailCodeSigninEmailCodeVerificationFailed =
+  "email_code_signin_email_code_verification_failed";
+export const requestEventPasskeySigninStarted = "passkey_signin_started";
+export const requestEventPasskeySigninCompleted = "passkey_signin_completed";
+export const requestEventPasskeySigninSignatureVerificationFailed =
+  "passkey_signin_signature_verification_failed";
+export const requestEventIdentityVerificationPasskeyVerificationCompleted =
+  "identity_verification_passkey_verification_completed";
+export const requestEventIdentityVerificationPasskeyWebauthnSignatureVerificationFailed =
+  "identity_verification_passkey_verification_webauthn_signature_verification_failed";
+export const requestEventIdentityVerificationEmailCodeIssued =
+  "identity_verification_email_code_issued";
+export const requestEventIdentityVerificationEmailCodeVerificationCompleted =
+  "identity_verification_email_code_verification_completed";
+export const requestEventIdentityVerificationEmailCodeVerificationFailed =
+  "identity_verification_email_code_verification_failed";
+export const requestEventEmailAddressUpdateStarted = "email_address_update_started";
+export const requestEventEmailAddressUpdateCompleted = "email_address_update_completed";
+export const requestEventEmailAddressUpdateNewEmailAddressVerificationFailed =
+  "email_address_update_new_email_address_verification_failed";
+export const requestEventPasskeyRegistrationStarted = "passkey_registration_started";
+export const requestEventPasskeyRegistrationCompleted = "passkey_registration_completed";
+export const requestEventPasskeyDeletionStarted = "passkey_deletion_started";
+export const requestEventPasskeyDeletionCompleted = "passkey_deletion_completed";
+export const requestEventAccountDeletionStarted = "account_deletion_started";
+export const requestEventAccountDeletionCompleted = "account_deletion_completed";
+export const requestEventSignupCompleted = "signup_completed";
+export const requestEventSignedIn = "signed_in";
+export const requestEventSigninPasswordVerificationFailed = "signin_password_verification_failed";
+export const requestEventEmailAddressUpdateUserPasswordVerified =
+  "email_address_update_user_password_verified";
+export const requestEventEmailAddressUpdateUserPasswordVerificationFailed =
+  "email_address_update_user_password_verification_failed";
+export const requestEventPasswordUpdateStarted = "password_update_started";
+export const requestEventPasswordUpdateUserPasswordVerified =
+  "password_update_user_password_verified";
+export const requestEventPasswordUpdateUserPasswordVerificationFailed =
+  "password_update_user_password_verification_failed";
+export const requestEventPasswordUpdateCompleted = "password_update_completed";
+export const requestEventAccountDeletionUserPasswordVerified =
+  "account_deletion_user_password_verified";
+export const requestEventAccountDeletionUserPasswordVerificationFailed =
+  "account_deletion_user_password_verification_failed";
+export const requestEventPasswordResetStarted = "password_reset_started";
+export const requestEventPasswordResetCodeVerified = "password_reset_code_verified";
+export const requestEventPasswordResetCodeVerificationFailed =
+  "password_reset_code_verification_failed";
+export const requestEventPasswordResetCompleted = "password_reset_completed";

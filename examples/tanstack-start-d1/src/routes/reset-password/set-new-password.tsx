@@ -1,0 +1,106 @@
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createServerFn } from "@tanstack/react-start";
+import { getRequest } from "@tanstack/react-start/server";
+import { auth } from "../../lib/auth";
+import { deleteCookie, sendActionRequest } from "../../lib/client";
+import { getErrorMessage } from "../../lib/messages";
+import { resolvePage } from "../../lib/page";
+import { useAction } from "../../lib/use-action";
+import stylesheet from "../../styles/reset_password_set_new_password.css?url";
+
+const loadPage = createServerFn().handler(async () =>
+  resolvePage(await auth.pages.resetPasswordSetNewPassword(getRequest())),
+);
+
+export const Route = createFileRoute("/reset-password/set-new-password")({
+  head: () => ({
+    meta: [{ title: "Set your new password | auth.ts example" }],
+    links: [{ rel: "stylesheet", href: stylesheet }],
+  }),
+  loader: () => loadPage(),
+  component: ResetPasswordSetNewPasswordPage,
+});
+
+function ResetPasswordSetNewPasswordPage() {
+  const { passwordResetSessionToken, userEmailAddress } = Route.useLoaderData();
+  const navigate = useNavigate();
+  const { pending, run } = useAction();
+
+  async function handleErrorCode(errorCode: string): Promise<string | void> {
+    if (errorCode === "invalid_password_reset_session_token") {
+      deleteCookie("password_reset_session_token");
+      alert("Your session has expired.");
+      await navigate({ to: "/reset-password" });
+      return;
+    }
+    return getErrorMessage(errorCode);
+  }
+
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const newPassword = new FormData(event.currentTarget).get("new_password") as string;
+    void run("submit", async () => {
+      const result = await sendActionRequest("set_password_reset_new_password", {
+        passwordResetSessionToken,
+        newPassword,
+      });
+      if (!result.ok) {
+        return await handleErrorCode(result.errorCode);
+      }
+      deleteCookie("password_reset_session_token");
+      await navigate({ to: "/account" });
+    });
+  }
+
+  function handleCancel() {
+    void run("cancel", async () => {
+      const result = await sendActionRequest("cancel_password_reset", {
+        passwordResetSessionToken,
+      });
+      if (!result.ok) {
+        return await handleErrorCode(result.errorCode);
+      }
+      deleteCookie("password_reset_session_token");
+      await navigate({ to: "/reset-password" });
+    });
+  }
+
+  return (
+    <>
+      <h1>Set your new password</h1>
+      <p>
+        Use a strong password between 10 and 100 characters long. It must only include standard
+        characters and cannot begin or end with a space.
+      </p>
+      <form id="set-new-password-form" onSubmit={handleSubmit}>
+        <input
+          name="email_address"
+          autoComplete="username"
+          value={userEmailAddress}
+          hidden
+          readOnly
+        />
+        <label htmlFor="set-new-password-form-new-password-input">New password</label>
+        <input
+          id="set-new-password-form-new-password-input"
+          name="new_password"
+          type="password"
+          autoComplete="new-password"
+          required
+          minLength={10}
+        />
+        <button id="set-new-password-form-submit-button" disabled={pending !== null}>
+          Reset password
+        </button>
+      </form>
+      <button
+        id="cancel-button"
+        className="link-button"
+        disabled={pending !== null}
+        onClick={handleCancel}
+      >
+        Cancel
+      </button>
+    </>
+  );
+}

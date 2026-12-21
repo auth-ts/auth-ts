@@ -1,0 +1,23 @@
+const messages: Record<string, string> = {
+  email_address_already_used: "This email address is already linked to an existing account.",
+  incorrect_email_code: "Incorrect email code.",
+  incorrect_password: "Incorrect password.",
+  incorrect_verification_code: "Incorrect verification code.",
+  invalid_email_address: "Please enter a valid email address.",
+  invalid_or_unsupported_public_key: "This device is not supported.",
+  invalid_passkey_name: "Please enter a valid passkey name.",
+  invalid_password: "Invalid password.",
+  invalid_webauthn_signature: "Please try again.",
+  passkey_limit_reached: "Passkey limit reached.",
+  passkey_not_found: "This passkey is not registered.",
+  passkey_signin_attempt_not_found: "Please try again.",
+  rate_limited: "Too many attempts. Please try again later.",
+  user_not_found: "No account found with this email address.",
+  weak_password: "This password is too weak. Please choose a stronger password.",
+};
+
+export const unexpectedErrorMessage = "An unexpected error occurred. Please try again.";
+
+export function getErrorMessage(errorCode: string): string {
+  return messages[errorCode] ?? unexpectedErrorMessage;
+}
