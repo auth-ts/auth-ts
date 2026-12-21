@@ -7,6 +7,7 @@ export interface LoggingOptions {
   backgroundJob: boolean
   actionResult: boolean
   requestEmail: boolean
+  requestPhoneMessage: boolean
   requestEvent: boolean
 }
 
@@ -106,9 +107,11 @@ export interface RequestEventTags {
   authSessionId?: string
   signupSessionId?: string
   emailCodeSigninSessionId?: string
+  phoneCodeSigninSessionId?: string
   passkeySigninAttemptId?: string
   identityVerificationSessionId?: string
   emailAddressUpdateSessionId?: string
+  phoneNumberUpdateSessionId?: string
   passkeyRegistrationSessionId?: string
   passkeyDeletionSessionId?: string
   accountDeletionSessionId?: string
@@ -119,6 +122,7 @@ export interface RequestEventTags {
   oauthAccountConnectionSessionId?: string
   oauthAccountDisconnectionSessionId?: string
   emailAddress?: string
+  phoneNumber?: string
 }
 
 export function logRequestEvent(
@@ -230,5 +234,34 @@ export function logRequestEmail(
     timestamp: timestamp(),
     emailAddress,
     emailType
+  })
+}
+
+export const phoneMessageTypeSignupPhoneNumberVerificationCode =
+  "signup_phone_number_verification_code"
+export const phoneMessageTypeSigninPhoneCode = "signin_phone_code"
+export const phoneMessageTypePhoneNumberUpdateNewPhoneNumberVerificationCode =
+  "phone_number_update_new_phone_number_verification_code"
+export const phoneMessageTypeIdentityVerificationPhoneCode = "identity_verification_phone_code"
+export const phoneMessageTypePasswordResetPhoneCode = "password_reset_phone_code"
+
+export function logRequestPhoneMessage(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  phoneNumber: string,
+  phoneMessageType: string
+): void {
+  if (!server.logging.requestPhoneMessage) {
+    return
+  }
+
+  log({
+    type: "request_phone_message",
+    requestId,
+    clientIPAddress,
+    timestamp: timestamp(),
+    phoneNumber,
+    phoneMessageType
   })
 }

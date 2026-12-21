@@ -4,9 +4,10 @@ Pilcrow's authentication architecture, packaged for TypeScript, with your own da
 
 Sign-up, sign-in and account management for TypeScript apps, running on your own server and database. `@auth-ts/auth` is a port of [Pilcrow's](https://auth.pilcrowonpaper.com) basic and passwordless auth examples.
 
-- Sign in with a password, an emailed code, a passkey, or an account from Google, GitHub or another OAuth provider
-- Email verification and password reset
-- Identity checks with a passkey, an emailed code or a connected account before sensitive changes
+- Sign in with a password, a code sent by email or text, a passkey, or an account from Google, GitHub or another OAuth provider
+- Accounts with an email address, a phone number or both
+- Email and phone verification, and password reset
+- Identity checks with a passkey, a code or a connected account before sensitive changes
 - Works with [Drizzle](https://orm.drizzle.team) on SQLite and Postgres
 
 ## Install
@@ -63,8 +64,8 @@ Every sign-in method is off until you add it:
 
 | Option       | What it adds                                                                                                                                   |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `password`   | Sign in with a password, change it and reset it. Needs `emailAddress`.                                                                         |
-| `signinCode` | Sign in with a code sent by email. Needs `emailAddress`.                                                                                       |
+| `password`   | Sign in with a password, change it and reset it. Needs `emailAddress` or [`phoneNumber`](#phone-numbers).                                      |
+| `signinCode` | Sign in with a code sent by email or text. Needs `emailAddress` or [`phoneNumber`](#phone-numbers).                                            |
 | `oauth`      | [Sign in with Google, GitHub and others](#sign-in-with-google-github-and-others). It can be the [only method](#only-google-github-and-others). |
 | `passkey`    | Sign in with a passkey. Needs one of the others too, because people add a passkey to an account they already have.                             |
 
@@ -362,6 +363,155 @@ On any other host, call `auth.cleanDatabase()` from its daily scheduler.
 Start your app and open `/sign-up`. The code is printed in the terminal.
 
 The [example app](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1) also has passwords, passkeys, Google and GitHub, password reset and account settings. There's a [Neon version](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-neon) too.
+
+## Phone numbers
+
+People can use a phone number next to their email address, or in place of it. auth.ts makes the codes, and you send the texts with a provider such as Twilio.
+
+### Only phone numbers
+
+This is a complete `src/lib/auth.ts` for an app where people sign up with a phone number, and sign in with a code or a password:
+
+```ts
+import { createAuth } from "@auth-ts/auth"
+import { setCookie } from "@tanstack/react-start/server"
+import { db } from "./database"
+
+export const auth = createAuth({
+  database: { db },
+  phoneNumber: {
+    sendSignupPhoneNumberVerificationCode: async (phoneNumber, verificationCode) => {
+      console.log(`Your phone number verification code is: ${verificationCode}`)
+    },
+    sendPhoneNumberUpdateNewPhoneNumberVerificationCode: async (phoneNumber, verificationCode) => {
+      console.log(`Your phone number verification code is: ${verificationCode}`)
+    },
+    sendIdentityVerificationPhoneCode: async (phoneNumber, phoneCode) => {
+      console.log(`Your sign-in code is: ${phoneCode}`)
+    }
+  },
+  signinCode: {
+    sendSigninPhoneCode: async (phoneNumber, phoneCode) => {
+      console.log(`Your sign-in code is: ${phoneCode}`)
+    }
+  },
+  password: {
+    sendPasswordResetPhoneCode: async (phoneNumber, phoneCode) => {
+      console.log(`Your password reset code is: ${phoneCode}`)
+    }
+  },
+  setCookie
+})
+```
+
+Leave out `signinCode` or `password` if you don't want both. Then [create the tables](#2-create-the-tables).
+
+### Phone numbers and email addresses
+
+Set both `emailAddress` and `phoneNumber`. `signinCode` and `password` then take the function for email, the one for text, or both:
+
+```ts
+signinCode: {
+  sendSigninEmailCode: async (emailAddress, emailCode) => {
+    console.log(`Your sign-in code is: ${emailCode}`)
+  },
+  sendSigninPhoneCode: async (phoneNumber, phoneCode) => {
+    console.log(`Your sign-in code is: ${phoneCode}`)
+  }
+}
+```
+
+If you leave one out, codes aren't sent that way. For example, without `sendPasswordResetPhoneCode`, people can sign in with their phone number and password but can't reset the password by text.
+
+An account can start with either one and add the other later. A phone number or email address can only be on one account, and two accounts are never merged. So someone who signs up with their email address and later with their phone number has two accounts.
+
+### Sign up
+
+Phone numbers have to look like `+14155550123`: a plus sign, the country code and the number, with nothing in between. Clean up what people type before you send it:
+
+```ts
+const phoneNumber = value.replace(/[\s().-]/g, "")
+
+const result = await authClient.sendAction("start_signup", { phoneNumber })
+```
+
+Then ask for the code:
+
+```ts
+const verifyResult = await authClient.sendAction("verify_signup_phone_number_verification_code", {
+  verificationCode
+})
+```
+
+After that, `set_signup_password` or `complete_signup_without_passkey_registration` creates the account, as with an email address. To send the code again, call `send_signup_phone_number_verification_code`.
+
+### Sign in
+
+With a code:
+
+```ts
+const result = await authClient.sendAction("start_phone_code_signin", { phoneNumber })
+```
+
+```ts
+const result = await authClient.sendAction("verify_phone_code_signin_phone_code", { phoneCode })
+```
+
+With a password:
+
+```ts
+const result = await authClient.sendAction("sign_in", { phoneNumber, password })
+```
+
+### Reset a password
+
+```ts
+const result = await authClient.sendAction("start_password_reset", { phoneNumber })
+```
+
+```ts
+const result = await authClient.sendAction("verify_password_reset_phone_code", { phoneCode })
+```
+
+Then call `set_password_reset_new_password` with a `newPassword`.
+
+### Add or change a phone number
+
+First [confirm it's them](#confirm-its-them), starting with `start_phone_number_update`. They can use a text for that too:
+
+```ts
+await authClient.sendAction("issue_identity_verification_phone_code")
+```
+
+```ts
+await authClient.sendAction("verify_identity_verification_phone_code", { phoneCode })
+```
+
+Then ask for the new number, which gets a code. The number changes once they enter it:
+
+```ts
+await authClient.sendAction("set_phone_number_update_new_phone_number", { newPhoneNumber })
+```
+
+```ts
+await authClient.sendAction("verify_phone_number_update_new_phone_number_verification_code", {
+  verificationCode
+})
+```
+
+`auth.getUser(userId)` returns the number as `phoneNumber`. It's `null` if they don't have one, and it's always verified.
+
+### Codes and limits
+
+Texted codes are six digits and last 10 minutes. Sending one again during a sign-up or a number change sends the same code, and it doesn't last longer. After 10 minutes, people get a new one.
+
+Texts cost money, so there are extra limits. A number gets one text every 30 seconds. An IP address can ask for 10 texts, then one every 10 minutes. This one only works if your app gets the visitor's IP address, so check `clientIPAddressHeader` in the [options](#options).
+
+### Before you go live
+
+- **Set a spending limit** at your text message provider, and only allow the countries your users are in. Scammers make apps text expensive numbers and take a share of the cost.
+- **A text is weaker than a passkey.** Someone can take over a phone number by tricking the phone company into moving it to their SIM card. Phone companies also give old numbers to new people. Whoever has the number can sign in to the account and reset its password. Suggest a passkey, and leave out `sendPasswordResetPhoneCode` if that's too risky for your app.
+- **Notices are only sent by email,** such as "new sign-in". Someone without an email address doesn't get them.
 
 ## Sign in with Google, GitHub and others
 
@@ -664,7 +814,7 @@ export const auth = createAuth({
 
 ### Confirm it's them
 
-Before a sensitive change, people confirm it's them. They can use a passkey, a code sent to their email address, or an account they've connected. This deletes an account after confirming with Google:
+Before a sensitive change, people confirm it's them. They can use a passkey, a code sent to their email address or phone number, or an account they've connected. This deletes an account after confirming with Google:
 
 ```ts
 await authClient.sendAction("start_account_deletion")
@@ -692,6 +842,7 @@ The other changes work the same way. Start with the first action, and call the s
 | ------------------------------- | ----------------------------------- | ------------------------------------------------------ |
 | Delete the account              | `start_account_deletion`            | `confirm_account_deletion`                             |
 | Add or change the email address | `start_email_address_update`        | `set_email_address_update_new_email_address`           |
+| Add or change the phone number  | `start_phone_number_update`         | `set_phone_number_update_new_phone_number`             |
 | Add a passkey                   | `start_passkey_registration`        | `set_passkey_registration_passkey_webauthn_credential` |
 | Delete a passkey                | `start_passkey_deletion`            | `confirm_passkey_deletion`                             |
 | Connect an account              | `start_oauth_account_connection`    | `issue_oauth_account_connection_authorization_url`     |
@@ -777,9 +928,10 @@ People can't remove their last way to sign in. Disconnecting an account or delet
 
 - A connected account, if its provider is turned on.
 - A passkey, if `passkey` is on.
-- Their email address, if `signinCode` or `password` is on. A password reset lets them back in.
+- Their email address or phone number, if they can get a sign-in code or a password reset there.
+- Their password, together with their email address or phone number.
 
-If someone loses access to their Google account, Google has to help them get it back. There are no recovery codes. Suggest that people connect a second account, add a passkey or add an email address.
+If someone loses access to their Google account, Google has to help them get it back. There are no recovery codes. Suggest that people connect a second account, add a passkey, or add an email address or phone number.
 
 ### Get up-to-date info
 
@@ -889,7 +1041,7 @@ Import it in `src/lib/auth.ts`, then add the emails below to `createAuth`. The o
 
 ### Email addresses
 
-You need these with `password` or `signinCode`. People who have no email address get no emails.
+You need these with `password` or `signinCode`, unless you only use [phone numbers](#only-phone-numbers). People who have no email address get no emails.
 
 ```ts
 emailAddress: {
@@ -1004,7 +1156,7 @@ passkey: {
 }
 ```
 
-Your page creates the passkey in the browser. The server expects these settings. If the user has no email address, use their name instead:
+Your page creates the passkey in the browser. The server expects these settings. If the user has no email address, use their phone number or name instead:
 
 ```ts
 const credential = await navigator.credentials.create({
@@ -1086,7 +1238,7 @@ If you change these, [create the tables](#2-create-the-tables) again.
 
 ## Rate limits
 
-auth.ts limits password attempts, code attempts and emails. It counts them in your database, so every running copy of your app shares the same count.
+auth.ts limits password attempts, code attempts, emails and texts. It counts them in your database, so every running copy of your app shares the same count.
 
 If your app runs as a single server, you can count them in memory instead. That saves a table and a database call per attempt, but the counts are lost on restart:
 
@@ -1105,7 +1257,15 @@ rateLimit: async (key) => {
 }
 ```
 
-The key is the name of the limit and who it is for, such as `userPasswordAuthenticationRateLimit:<user id>`. Allow 5 attempts, then 1 more each minute. For keys that start with `unverifiedEmailAddressEmailRateLimit`, allow 1 more every 30 minutes.
+The key is the name of the limit and who it is for, such as `userPasswordAuthenticationRateLimit:<user id>`. Allow 5 attempts, then 1 more each minute. These keys are different:
+
+| Key starts with                         | Allow                            |
+| --------------------------------------- | -------------------------------- |
+| `unverifiedEmailAddressEmailRateLimit`  | 5, then 1 more every 30 minutes  |
+| `unverifiedPhoneNumberMessageRateLimit` | 5, then 1 more every 30 minutes  |
+| `phoneMessageIntervalRateLimit`         | 1 every 30 seconds               |
+| `userPhoneMessageIntervalRateLimit`     | 1 every 30 seconds               |
+| `phoneMessageClientIPAddressRateLimit`  | 10, then 1 more every 10 minutes |
 
 To turn off every limit, such as in automated tests, set `rateLimit: false`. Don't do this on a live site: the limits stop people from guessing passwords and codes.
 

@@ -431,7 +431,7 @@ describe("the last way to sign in can't be removed", () => {
     }
 
     await expectOk(browser.run("confirm_oauth_account_disconnection"))
-    expect(await app.database.query("SELECT last_value FROM tries")).toEqual([{ last_value: 3 }])
+    expect(await app.database.query("SELECT last_value FROM tries")).toEqual([{ last_value: "3" }])
     expect(app.logs).toEqual([])
     await app.database.close()
   })

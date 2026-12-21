@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
+import { getUserIdentifier } from "../../lib/phone-number"
 import { useAction } from "../../lib/use-action"
 
 export const Route = createFileRoute("/reset-password/")({
@@ -16,31 +17,40 @@ function ResetPasswordPage() {
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const emailAddress = new FormData(event.currentTarget).get("email_address") as string
+
+    const userIdentifier = getUserIdentifier(
+      new FormData(event.currentTarget).get("identifier") as string
+    )
 
     void run("submit", async () => {
-      const result = await authClient.sendAction("start_password_reset", {
-        emailAddress
-      })
+      const result = await authClient.sendAction("start_password_reset", userIdentifier)
 
       if (!result.ok) {
         return getErrorMessage(result.errorCode)
       }
 
-      await navigate({ to: "/reset-password/verify-email-code" })
+      await navigate({
+        to:
+          "phoneNumber" in userIdentifier
+            ? "/reset-password/verify-phone-code"
+            : "/reset-password/verify-email-code"
+      })
     })
   }
 
   return (
     <>
       <h1>Reset your password</h1>
-      <p>Enter your account email address and we'll email you a password reset code.</p>
+      <p>
+        Enter your account email address or phone number and we'll send you a password reset code.
+      </p>
       <form id="reset-password-form" onSubmit={handleSubmit}>
-        <label htmlFor="reset-password-form-email-address-input">Email address (lowercase)</label>
+        <label htmlFor="reset-password-form-identifier-input">
+          Email address (lowercase) or phone number (with country code)
+        </label>
         <input
-          id="reset-password-form-email-address-input"
-          name="email_address"
-          type="email"
+          id="reset-password-form-identifier-input"
+          name="identifier"
           autoComplete="username"
           required
           maxLength={100}

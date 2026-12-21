@@ -26,6 +26,7 @@ import {
   validateRequestIdentityVerificationSessionToken,
   getIdentityVerificationSessionUserEmailAddress
 } from "./identity_verification"
+import { getIdentityVerificationSessionUserPhoneNumber } from "./identity_verification_phone"
 import { logRouteInternalError } from "./logging"
 import { getPasskey, getUserPasskeyCount, getUserPasskeys, type Passkey } from "./passkey"
 import {
@@ -66,7 +67,8 @@ import {
   type PasswordResetSession,
   InvalidPasswordResetTokenError,
   validateRequestPasswordResetToken,
-  getPasswordResetUserEmailAddress
+  getPasswordResetUserEmailAddress,
+  getPasswordResetUserPhoneNumber
 } from "./password_reset"
 import {
   type PasswordUpdateSession,
@@ -74,6 +76,17 @@ import {
   validateRequestPasswordUpdateSessionToken
 } from "./password_update"
 import type { OAuthProvider, OAuthUser } from "./oauth"
+import {
+  type PhoneCodeSigninSession,
+  InvalidPhoneCodeSigninSessionTokenError,
+  validateRequestPhoneCodeSigninSessionToken,
+  getPhoneCodeSigninSessionUserPhoneNumber
+} from "./phone_code_signin"
+import {
+  type PhoneNumberUpdateSession,
+  InvalidPhoneNumberUpdateSessionTokenError,
+  validateRequestPhoneNumberUpdateSessionToken
+} from "./phone_number_update"
 import { generateLongItemId } from "./random"
 import { handleRequest } from "./routes"
 import {
@@ -109,6 +122,12 @@ export type {
   PasswordOptions,
   SigninCodeOptions
 } from "./emails"
+export type {
+  IdentityVerificationPhoneOptions,
+  PasswordPhoneOptions,
+  PhoneNumberOptions,
+  SigninPhoneCodeOptions
+} from "./phone_messages"
 export type { LoggingOptions } from "./logging"
 export type { OAuthProvider, OAuthUser } from "./oauth"
 export { InvalidOAuthAccessTokenError, type OAuthAccount } from "./oauth_account"
@@ -156,6 +175,14 @@ export {
   type PasswordUpdateSession,
   InvalidPasswordUpdateSessionTokenError
 } from "./password_update"
+export {
+  type PhoneCodeSigninSession,
+  InvalidPhoneCodeSigninSessionTokenError
+} from "./phone_code_signin"
+export {
+  type PhoneNumberUpdateSession,
+  InvalidPhoneNumberUpdateSessionTokenError
+} from "./phone_number_update"
 export { type SignupSession, InvalidSignupSessionTokenError } from "./signup"
 
 export interface Auth<TOAuthUser extends OAuthUser = OAuthUser> {
@@ -176,6 +203,14 @@ export interface Auth<TOAuthUser extends OAuthUser = OAuthUser> {
   validateRequestEmailCodeSigninSessionToken(request: Request): Promise<{
     emailCodeSigninSession: EmailCodeSigninSession
     emailCodeSigninSessionToken: string
+  }>
+  validateRequestPhoneNumberUpdateSessionToken(request: Request): Promise<{
+    phoneNumberUpdateSession: PhoneNumberUpdateSession
+    phoneNumberUpdateSessionToken: string
+  }>
+  validateRequestPhoneCodeSigninSessionToken(request: Request): Promise<{
+    phoneCodeSigninSession: PhoneCodeSigninSession
+    phoneCodeSigninSessionToken: string
   }>
   validateRequestIdentityVerificationSessionToken(request: Request): Promise<{
     identityVerificationSession: IdentityVerificationSession
@@ -223,6 +258,11 @@ export interface Auth<TOAuthUser extends OAuthUser = OAuthUser> {
     identityVerificationSessionId: string
   ): Promise<string>
   getPasswordResetUserEmailAddress(passwordResetSessionId: string): Promise<string>
+  getPhoneCodeSigninSessionUserPhoneNumber(phoneCodeSigninSessionId: string): Promise<string>
+  getIdentityVerificationSessionUserPhoneNumber(
+    identityVerificationSessionId: string
+  ): Promise<string>
+  getPasswordResetUserPhoneNumber(passwordResetSessionId: string): Promise<string>
   getWebauthnAuthenticatorName(authenticatorId: Uint8Array): string | null
   createPasskeySigninAttempt(): Promise<PasskeySigninAttempt>
 }
@@ -242,6 +282,8 @@ const expectedErrors = [
   InvalidPasskeyRegistrationSessionTokenError,
   InvalidPasswordResetTokenError,
   InvalidPasswordUpdateSessionTokenError,
+  InvalidPhoneCodeSigninSessionTokenError,
+  InvalidPhoneNumberUpdateSessionTokenError,
   InvalidSignupSessionTokenError
 ]
 
@@ -299,6 +341,14 @@ export function createAuth(options: AuthOptions): Auth {
     validateRequestEmailCodeSigninSessionToken: validateRequest(
       "validateRequestEmailCodeSigninSessionToken",
       validateRequestEmailCodeSigninSessionToken
+    ),
+    validateRequestPhoneNumberUpdateSessionToken: validateRequest(
+      "validateRequestPhoneNumberUpdateSessionToken",
+      validateRequestPhoneNumberUpdateSessionToken
+    ),
+    validateRequestPhoneCodeSigninSessionToken: validateRequest(
+      "validateRequestPhoneCodeSigninSessionToken",
+      validateRequestPhoneCodeSigninSessionToken
     ),
     validateRequestIdentityVerificationSessionToken: validateRequest(
       "validateRequestIdentityVerificationSessionToken",
@@ -362,6 +412,21 @@ export function createAuth(options: AuthOptions): Auth {
       run(
         "getPasswordResetUserEmailAddress",
         getPasswordResetUserEmailAddress(shared, passwordResetSessionId)
+      ),
+    getPhoneCodeSigninSessionUserPhoneNumber: (phoneCodeSigninSessionId) =>
+      run(
+        "getPhoneCodeSigninSessionUserPhoneNumber",
+        getPhoneCodeSigninSessionUserPhoneNumber(shared, phoneCodeSigninSessionId)
+      ),
+    getIdentityVerificationSessionUserPhoneNumber: (identityVerificationSessionId) =>
+      run(
+        "getIdentityVerificationSessionUserPhoneNumber",
+        getIdentityVerificationSessionUserPhoneNumber(shared, identityVerificationSessionId)
+      ),
+    getPasswordResetUserPhoneNumber: (passwordResetSessionId) =>
+      run(
+        "getPasswordResetUserPhoneNumber",
+        getPasswordResetUserPhoneNumber(shared, passwordResetSessionId)
       ),
     getWebauthnAuthenticatorName: (authenticatorId) =>
       getWebauthnAuthenticatorName(shared, authenticatorId),

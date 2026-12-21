@@ -6,6 +6,7 @@ import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
 import { getEnabledOAuthProviders, useErrorAlert, validateErrorSearch } from "../../lib/oauth"
 import { OAuthButtons } from "../../lib/oauth-buttons"
+import { getUserIdentifier } from "../../lib/phone-number"
 import { requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/sign_in.css?url"
@@ -37,7 +38,7 @@ function SignInPage() {
   useErrorAlert(error)
   const navigate = useNavigate()
   const { pending, run } = useAction()
-  const [emailAddress, setEmailAddress] = useState("")
+  const [identifier, setIdentifier] = useState("")
   const [password, setPassword] = useState("")
 
   const attempt = useRef({
@@ -133,12 +134,25 @@ function SignInPage() {
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const userIdentifier = getUserIdentifier(identifier)
 
-    if (password === "") {
+    if (password === "" && "phoneNumber" in userIdentifier) {
+      void run("phone-code", async () => {
+        const result = await authClient.sendAction("start_phone_code_signin", userIdentifier)
+
+        if (!result.ok) {
+          return getErrorMessage(result.errorCode)
+        }
+
+        await navigate({ to: "/sign-in/verify-phone-code" })
+      })
+
+      return
+    }
+
+    if (password === "" && "emailAddress" in userIdentifier) {
       void run("email-code", async () => {
-        const result = await authClient.sendAction("start_email_code_signin", {
-          emailAddress
-        })
+        const result = await authClient.sendAction("start_email_code_signin", userIdentifier)
 
         if (!result.ok) {
           return getErrorMessage(result.errorCode)
@@ -152,7 +166,7 @@ function SignInPage() {
 
     void run("password", async () => {
       const result = await authClient.sendAction("sign_in", {
-        emailAddress,
+        ...userIdentifier,
         password
       })
 
@@ -168,16 +182,17 @@ function SignInPage() {
     <>
       <h1>Sign in</h1>
       <form id="sign-in-form" onSubmit={handleSubmit}>
-        <label htmlFor="sign-in-form-email-address-input">Email address (lowercase)</label>
+        <label htmlFor="sign-in-form-identifier-input">
+          Email address (lowercase) or phone number (with country code)
+        </label>
         <input
-          id="sign-in-form-email-address-input"
-          name="email_address"
-          type="email"
+          id="sign-in-form-identifier-input"
+          name="identifier"
           autoComplete="username webauthn"
           required
           maxLength={100}
-          value={emailAddress}
-          onChange={(event) => setEmailAddress(event.target.value)}
+          value={identifier}
+          onChange={(event) => setIdentifier(event.target.value)}
         />
         <label htmlFor="sign-in-form-password-input">Password</label>
         <input

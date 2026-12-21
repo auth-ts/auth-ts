@@ -22,6 +22,10 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/reset-password/set-new-password")
   }
 
+  if (passwordResetSession.emailCodeHash === null) {
+    redirectTo("/reset-password/verify-phone-code")
+  }
+
   const userEmailAddress = await redirectOnError(
     auth.getPasswordResetUserEmailAddress(passwordResetSession.id),
     ItemNotFoundError,

@@ -18,7 +18,7 @@ const loadPage = createServerFn().handler(async () => {
     "signup_session_token"
   )
 
-  if (!signupSession.emailAddressVerified) {
+  if (!signupSession.emailAddressVerified && !signupSession.phoneNumberVerified) {
     redirectTo("/sign-up/verify-email-address")
   }
 
@@ -59,12 +59,13 @@ function SignUpSetPasskeyNamePage() {
       if (!result.ok) {
         if (
           result.errorCode === "invalid_signup_session_token" ||
-          result.errorCode === "email_address_already_used"
+          result.errorCode === "email_address_already_used" ||
+          result.errorCode === "phone_number_already_used"
         ) {
           alert(
             result.errorCode === "invalid_signup_session_token"
               ? "Your session has expired."
-              : "This email address is already linked to an existing account."
+              : getErrorMessage(result.errorCode)
           )
 
           await navigate({ to: "/sign-up" })

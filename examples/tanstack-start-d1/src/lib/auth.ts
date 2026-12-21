@@ -15,6 +15,13 @@ import {
   sendSigninEmailCode,
   sendSignupEmailAddressVerificationCodeEmail
 } from "./emails"
+import {
+  sendIdentityVerificationPhoneCode,
+  sendPasswordResetPhoneCode,
+  sendPhoneNumberUpdateNewPhoneNumberVerificationCode,
+  sendSigninPhoneCode,
+  sendSignupPhoneNumberVerificationCode
+} from "./text-messages"
 
 export const auth = createAuth({
   database: { db, plural: true, camelCase: true },
@@ -27,8 +34,14 @@ export const auth = createAuth({
     sendOAuthAccountConnectedNotificationEmail,
     sendOAuthAccountDisconnectedNotificationEmail
   },
+  phoneNumber: {
+    sendSignupPhoneNumberVerificationCode,
+    sendPhoneNumberUpdateNewPhoneNumberVerificationCode,
+    sendIdentityVerificationPhoneCode
+  },
   password: {
     sendPasswordResetEmailCodeEmail,
+    sendPasswordResetPhoneCode,
     sendPasswordUpdatedEmail
   },
   passkey: {
@@ -36,7 +49,8 @@ export const auth = createAuth({
     sendPasskeyDeletedNotificationEmail
   },
   signinCode: {
-    sendSigninEmailCode
+    sendSigninEmailCode,
+    sendSigninPhoneCode
   },
   oauth: {
     google: {

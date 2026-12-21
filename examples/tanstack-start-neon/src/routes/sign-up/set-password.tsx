@@ -19,7 +19,7 @@ const loadPage = createServerFn().handler(async () => {
     "signup_session_token"
   )
 
-  if (!signupSession.emailAddressVerified) {
+  if (!signupSession.emailAddressVerified && !signupSession.phoneNumberVerified) {
     redirectTo("/sign-up/verify-email-address")
   }
 
@@ -28,7 +28,7 @@ const loadPage = createServerFn().handler(async () => {
   }
 
   return {
-    signupEmailAddress: signupSession.emailAddress
+    username: signupSession.emailAddress ?? signupSession.phoneNumber ?? ""
   }
 })
 
@@ -42,7 +42,7 @@ export const Route = createFileRoute("/sign-up/set-password")({
 })
 
 function SignUpSetPasswordPage() {
-  const { signupEmailAddress } = Route.useLoaderData()
+  const { username } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -96,13 +96,7 @@ function SignUpSetPasswordPage() {
         characters and cannot begin or end with a space.
       </p>
       <form id="set-password-form" onSubmit={handleSubmit}>
-        <input
-          name="email_address"
-          autoComplete="username"
-          value={signupEmailAddress}
-          readOnly
-          hidden
-        />
+        <input name="username" autoComplete="username" value={username} readOnly hidden />
         <label htmlFor="set-password-form-password-input">Password</label>
         <input
           id="set-password-form-password-input"

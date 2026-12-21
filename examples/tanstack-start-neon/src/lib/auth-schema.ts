@@ -8,6 +8,7 @@ const bytea = customType<{ data: Uint8Array }>({
 export const user = pgTable("user", {
   id: text("id").notNull().primaryKey(),
   emailAddress: text("email_address").unique(),
+  phoneNumber: text("phone_number").unique(),
   name: text("name"),
   image: text("image"),
   passwordHash: bytea("password_hash"),
@@ -52,9 +53,15 @@ export const signupSession = pgTable("signup_session", {
   id: text("id").notNull().primaryKey(),
   secretHash: bytea("secret_hash").notNull(),
   targetUserId: text("target_user_id").notNull(),
-  emailAddress: text("email_address").notNull(),
-  emailAddressVerificationCode: text("email_address_verification_code").notNull(),
+  emailAddress: text("email_address"),
+  emailAddressVerificationCode: text("email_address_verification_code"),
   emailAddressVerified: integer("email_address_verified").notNull().default(0),
+  phoneNumber: text("phone_number"),
+  phoneNumberVerificationCode: text("phone_number_verification_code"),
+  phoneNumberVerificationCodeCreatedAt: bigint("phone_number_verification_code_created_at", {
+    mode: "number"
+  }),
+  phoneNumberVerified: integer("phone_number_verified").notNull().default(0),
   passkeyWebauthnCredentialId: bytea("passkey_webauthn_credential_id"),
   passkeyCosePublicKey: bytea("passkey_cose_public_key"),
   passkeyWebauthnAuthenticatorId: bytea("passkey_webauthn_authenticator_id"),
@@ -82,6 +89,21 @@ export const emailCodeSigninSession = pgTable(
   (table) => [index("email_code_signin_session_user_id_index").on(table.userId)]
 )
 
+export const phoneCodeSigninSession = pgTable(
+  "phone_code_signin_session",
+  {
+    id: text("id").notNull().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    secretHash: bytea("secret_hash").notNull(),
+    phoneCodeHash: bytea("phone_code_hash").notNull(),
+    phoneCodeSalt: bytea("phone_code_salt").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull()
+  },
+  (table) => [index("phone_code_signin_session_user_id_index").on(table.userId)]
+)
+
 export const identityVerificationSession = pgTable(
   "identity_verification_session",
   {
@@ -95,6 +117,9 @@ export const identityVerificationSession = pgTable(
     passkeyVerificationChallenge: bytea("passkey_verification_challenge").notNull(),
     emailCodeHash: bytea("email_code_hash"),
     emailCodeSalt: bytea("email_code_salt"),
+    phoneCodeHash: bytea("phone_code_hash"),
+    phoneCodeSalt: bytea("phone_code_salt"),
+    phoneCodeCreatedAt: bigint("phone_code_created_at", { mode: "number" }),
     oauthProvider: text("oauth_provider"),
     oauthState: text("oauth_state"),
     oauthCodeVerifier: text("oauth_code_verifier"),
@@ -123,6 +148,26 @@ export const emailAddressUpdateSession = pgTable(
     createdAt: bigint("created_at", { mode: "number" }).notNull()
   },
   (table) => [index("email_address_update_session_auth_session_id_index").on(table.authSessionId)]
+)
+
+export const phoneNumberUpdateSession = pgTable(
+  "phone_number_update_session",
+  {
+    id: text("id").notNull().primaryKey(),
+    authSessionId: text("auth_session_id")
+      .notNull()
+      .references(() => authSession.id, { onDelete: "cascade" }),
+    secretHash: bytea("secret_hash").notNull(),
+    identityVerified: integer("identity_verified").notNull().default(0),
+    newPhoneNumber: text("new_phone_number"),
+    newPhoneNumberVerificationCode: text("new_phone_number_verification_code"),
+    newPhoneNumberVerificationCodeCreatedAt: bigint(
+      "new_phone_number_verification_code_created_at",
+      { mode: "number" }
+    ),
+    createdAt: bigint("created_at", { mode: "number" }).notNull()
+  },
+  (table) => [index("phone_number_update_session_auth_session_id_index").on(table.authSessionId)]
 )
 
 export const passkeyRegistrationSession = pgTable(
@@ -195,8 +240,10 @@ export const passwordResetSession = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
-    emailCodeHash: bytea("email_code_hash").notNull(),
-    emailCodeSalt: bytea("email_code_salt").notNull(),
+    emailCodeHash: bytea("email_code_hash"),
+    emailCodeSalt: bytea("email_code_salt"),
+    phoneCodeHash: bytea("phone_code_hash"),
+    phoneCodeSalt: bytea("phone_code_salt"),
     identityVerified: integer("identity_verified").notNull().default(0),
     createdAt: bigint("created_at", { mode: "number" }).notNull()
   },

@@ -46,6 +46,9 @@ CREATE TABLE `identityVerificationSessions` (
 	`passkeyVerificationChallenge` blob NOT NULL,
 	`emailCodeHash` blob,
 	`emailCodeSalt` blob,
+	`phoneCodeHash` blob,
+	`phoneCodeSalt` blob,
+	`phoneCodeCreatedAt` integer,
 	`oauthProvider` text,
 	`oauthState` text,
 	`oauthCodeVerifier` text,
@@ -150,8 +153,10 @@ CREATE TABLE `passwordResetSessions` (
 	`id` text PRIMARY KEY,
 	`userId` text NOT NULL,
 	`secretHash` blob NOT NULL,
-	`emailCodeHash` blob NOT NULL,
-	`emailCodeSalt` blob NOT NULL,
+	`emailCodeHash` blob,
+	`emailCodeSalt` blob,
+	`phoneCodeHash` blob,
+	`phoneCodeSalt` blob,
 	`identityVerified` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL,
 	CONSTRAINT `fk_passwordResetSessions_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
@@ -166,6 +171,28 @@ CREATE TABLE `passwordUpdateSessions` (
 	CONSTRAINT `fk_passwordUpdateSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
+CREATE TABLE `phoneCodeSigninSessions` (
+	`id` text PRIMARY KEY,
+	`userId` text NOT NULL,
+	`secretHash` blob NOT NULL,
+	`phoneCodeHash` blob NOT NULL,
+	`phoneCodeSalt` blob NOT NULL,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_phoneCodeSigninSessions_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `phoneNumberUpdateSessions` (
+	`id` text PRIMARY KEY,
+	`authSessionId` text NOT NULL,
+	`secretHash` blob NOT NULL,
+	`identityVerified` integer DEFAULT 0 NOT NULL,
+	`newPhoneNumber` text,
+	`newPhoneNumberVerificationCode` text,
+	`newPhoneNumberVerificationCodeCreatedAt` integer,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_phoneNumberUpdateSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
 CREATE TABLE `rateLimits` (
 	`key` text PRIMARY KEY,
 	`tokenCount` integer NOT NULL,
@@ -176,9 +203,13 @@ CREATE TABLE `signupSessions` (
 	`id` text PRIMARY KEY,
 	`secretHash` blob NOT NULL,
 	`targetUserId` text NOT NULL,
-	`emailAddress` text NOT NULL,
-	`emailAddressVerificationCode` text NOT NULL,
+	`emailAddress` text,
+	`emailAddressVerificationCode` text,
 	`emailAddressVerified` integer DEFAULT 0 NOT NULL,
+	`phoneNumber` text,
+	`phoneNumberVerificationCode` text,
+	`phoneNumberVerificationCodeCreatedAt` integer,
+	`phoneNumberVerified` integer DEFAULT 0 NOT NULL,
 	`passkeyWebauthnCredentialId` blob,
 	`passkeyCosePublicKey` blob,
 	`passkeyWebauthnAuthenticatorId` blob,
@@ -188,6 +219,7 @@ CREATE TABLE `signupSessions` (
 CREATE TABLE `users` (
 	`id` text PRIMARY KEY,
 	`emailAddress` text UNIQUE,
+	`phoneNumber` text UNIQUE,
 	`name` text,
 	`image` text,
 	`passwordHash` blob,
@@ -210,4 +242,6 @@ CREATE INDEX `passkeyDeletionSessionsAuthSessionIdIndex` ON `passkeyDeletionSess
 CREATE INDEX `passkeyRegistrationSessionsAuthSessionIdIndex` ON `passkeyRegistrationSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `passkeysUserIdIndex` ON `passkeys` (`userId`);--> statement-breakpoint
 CREATE INDEX `passwordResetSessionsUserIdIndex` ON `passwordResetSessions` (`userId`);--> statement-breakpoint
-CREATE INDEX `passwordUpdateSessionsAuthSessionIdIndex` ON `passwordUpdateSessions` (`authSessionId`);
+CREATE INDEX `passwordUpdateSessionsAuthSessionIdIndex` ON `passwordUpdateSessions` (`authSessionId`);--> statement-breakpoint
+CREATE INDEX `phoneCodeSigninSessionsUserIdIndex` ON `phoneCodeSigninSessions` (`userId`);--> statement-breakpoint
+CREATE INDEX `phoneNumberUpdateSessionsAuthSessionIdIndex` ON `phoneNumberUpdateSessions` (`authSessionId`);

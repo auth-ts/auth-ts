@@ -36,7 +36,7 @@ const loadPage = createServerFn().handler(async () => {
   )
 
   return {
-    userEmailAddress: user.emailAddress ?? ""
+    username: user.emailAddress ?? user.phoneNumber ?? ""
   }
 })
 
@@ -50,7 +50,7 @@ export const Route = createFileRoute("/delete-account/verify-password")({
 })
 
 function DeleteAccountVerifyPasswordPage() {
-  const { userEmailAddress } = Route.useLoaderData()
+  const { username } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -94,13 +94,7 @@ function DeleteAccountVerifyPasswordPage() {
     <>
       <h1>Verify your password</h1>
       <form id="verify-password-form" onSubmit={handleSubmit}>
-        <input
-          name="email_address"
-          autoComplete="username"
-          value={userEmailAddress}
-          hidden
-          readOnly
-        />
+        <input name="username" autoComplete="username" value={username} hidden readOnly />
         <label htmlFor="verify-password-form-password-input">Password</label>
         <input
           id="verify-password-form-password-input"

@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "c68628e8-d3e2-49d2-a5ca-5b6d3417c91d",
+  "id": "293a41c2-f134-4ce2-8830-f07c6d4ab72e",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -62,6 +62,14 @@
     },
     {
       "name": "passwordUpdateSessions",
+      "entityType": "tables"
+    },
+    {
+      "name": "phoneCodeSigninSessions",
+      "entityType": "tables"
+    },
+    {
+      "name": "phoneNumberUpdateSessions",
       "entityType": "tables"
     },
     {
@@ -380,6 +388,36 @@
       "table": "identityVerificationSessions",
       "name": "emailCodeSalt",
       "type": "blob",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "identityVerificationSessions",
+      "name": "phoneCodeHash",
+      "type": "blob",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "identityVerificationSessions",
+      "name": "phoneCodeSalt",
+      "type": "blob",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "identityVerificationSessions",
+      "name": "phoneCodeCreatedAt",
+      "type": "integer",
       "notNull": false,
       "autoincrement": false,
       "default": null,
@@ -1070,7 +1108,7 @@
       "table": "passwordResetSessions",
       "name": "emailCodeHash",
       "type": "blob",
-      "notNull": true,
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -1080,7 +1118,27 @@
       "table": "passwordResetSessions",
       "name": "emailCodeSalt",
       "type": "blob",
-      "notNull": true,
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "passwordResetSessions",
+      "name": "phoneCodeHash",
+      "type": "blob",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "passwordResetSessions",
+      "name": "phoneCodeSalt",
+      "type": "blob",
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -1157,6 +1215,146 @@
       "entityType": "columns"
     },
     {
+      "table": "phoneCodeSigninSessions",
+      "name": "id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "phoneCodeSigninSessions",
+      "name": "userId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "phoneCodeSigninSessions",
+      "name": "secretHash",
+      "type": "blob",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "phoneCodeSigninSessions",
+      "name": "phoneCodeHash",
+      "type": "blob",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "phoneCodeSigninSessions",
+      "name": "phoneCodeSalt",
+      "type": "blob",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "phoneCodeSigninSessions",
+      "name": "createdAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "phoneNumberUpdateSessions",
+      "name": "id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "phoneNumberUpdateSessions",
+      "name": "authSessionId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "phoneNumberUpdateSessions",
+      "name": "secretHash",
+      "type": "blob",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "phoneNumberUpdateSessions",
+      "name": "identityVerified",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "phoneNumberUpdateSessions",
+      "name": "newPhoneNumber",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "phoneNumberUpdateSessions",
+      "name": "newPhoneNumberVerificationCode",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "phoneNumberUpdateSessions",
+      "name": "newPhoneNumberVerificationCodeCreatedAt",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "phoneNumberUpdateSessions",
+      "name": "createdAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
       "table": "rateLimits",
       "name": "key",
       "type": "text",
@@ -1220,7 +1418,7 @@
       "table": "signupSessions",
       "name": "emailAddress",
       "type": "text",
-      "notNull": true,
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -1230,7 +1428,7 @@
       "table": "signupSessions",
       "name": "emailAddressVerificationCode",
       "type": "text",
-      "notNull": true,
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -1239,6 +1437,46 @@
     {
       "table": "signupSessions",
       "name": "emailAddressVerified",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "signupSessions",
+      "name": "phoneNumber",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "signupSessions",
+      "name": "phoneNumberVerificationCode",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "signupSessions",
+      "name": "phoneNumberVerificationCodeCreatedAt",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "signupSessions",
+      "name": "phoneNumberVerified",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
@@ -1299,6 +1537,16 @@
     {
       "table": "users",
       "name": "emailAddress",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "users",
+      "name": "phoneNumber",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -1585,6 +1833,34 @@
       "entityType": "indexes"
     },
     {
+      "table": "phoneCodeSigninSessions",
+      "name": "phoneCodeSigninSessionsUserIdIndex",
+      "columns": [
+        {
+          "value": "userId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "phoneNumberUpdateSessions",
+      "name": "phoneNumberUpdateSessionsAuthSessionIdIndex",
+      "columns": [
+        {
+          "value": "authSessionId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
       "table": "accountDeletionSessions",
       "name": "fk_accountDeletionSessions_authSessionId_authSessions_id_fk",
       "columns": ["authSessionId"],
@@ -1750,6 +2026,28 @@
       "entityType": "fks"
     },
     {
+      "table": "phoneCodeSigninSessions",
+      "name": "fk_phoneCodeSigninSessions_userId_users_id_fk",
+      "columns": ["userId"],
+      "tableTo": "users",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "phoneNumberUpdateSessions",
+      "name": "fk_phoneNumberUpdateSessions_authSessionId_authSessions_id_fk",
+      "columns": ["authSessionId"],
+      "tableTo": "authSessions",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
       "table": "accountDeletionSessions",
       "name": "accountDeletionSessions_pk",
       "columns": ["id"],
@@ -1855,6 +2153,20 @@
       "entityType": "pks"
     },
     {
+      "table": "phoneCodeSigninSessions",
+      "name": "phoneCodeSigninSessions_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "phoneNumberUpdateSessions",
+      "name": "phoneNumberUpdateSessions_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
       "table": "rateLimits",
       "name": "rateLimits_pk",
       "columns": ["key"],
@@ -1886,6 +2198,13 @@
       "table": "users",
       "name": "users_emailAddress_unique",
       "columns": ["emailAddress"],
+      "nameExplicit": false,
+      "entityType": "uniques"
+    },
+    {
+      "table": "users",
+      "name": "users_phoneNumber_unique",
+      "columns": ["phoneNumber"],
       "nameExplicit": false,
       "entityType": "uniques"
     }

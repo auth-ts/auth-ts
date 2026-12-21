@@ -5,8 +5,9 @@ import {
   type ActionValues as ActionValuesOf,
   type SessionTokenKey,
   actionAuthMethods,
-  emailAddressActions,
-  sessionTokenCookieNames
+  actionOptions,
+  sessionTokenCookieNames,
+  type UserIdentifier
 } from "./action_definitions"
 import {
   type ActionResult,
@@ -129,6 +130,42 @@ import {
   cancelOAuthAccountDisconnectionAction,
   confirmOAuthAccountDisconnectionAction
 } from "./oauth_actions"
+import {
+  actionSendSignupPhoneNumberVerificationCode,
+  actionVerifySignupPhoneNumberVerificationCode,
+  actionStartPhoneCodeSignin,
+  actionCancelPhoneCodeSignin,
+  actionVerifyPhoneCodeSigninPhoneCode,
+  actionIssueIdentityVerificationPhoneCode,
+  actionRevokeIdentityVerificationPhoneCode,
+  actionVerifyIdentityVerificationPhoneCode,
+  actionStartPhoneNumberUpdate,
+  actionCancelPhoneNumberUpdate,
+  actionVerifyPhoneNumberUpdateUserPassword,
+  actionSetPhoneNumberUpdateNewPhoneNumber,
+  actionSendPhoneNumberUpdateNewPhoneNumberVerificationCode,
+  actionVerifyPhoneNumberUpdateNewPhoneNumberVerificationCode,
+  actionVerifyPasswordResetPhoneCode,
+  startPhoneNumberSignupAction,
+  sendSignupPhoneNumberVerificationCodeAction,
+  verifySignupPhoneNumberVerificationCodeAction,
+  signInWithPhoneNumberAction,
+  startPhoneCodeSigninAction,
+  cancelPhoneCodeSigninAction,
+  verifyPhoneCodeSigninPhoneCodeAction,
+  issueIdentityVerificationPhoneCodeAction,
+  revokeIdentityVerificationPhoneCodeAction,
+  verifyIdentityVerificationPhoneCodeAction,
+  startPhoneNumberUpdateAction,
+  cancelPhoneNumberUpdateAction,
+  verifyPhoneNumberUpdateUserPasswordAction,
+  setPhoneNumberUpdateNewPhoneNumberAction,
+  sendPhoneNumberUpdateNewPhoneNumberVerificationCodeAction,
+  verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeAction,
+  startPhoneNumberPasswordResetAction,
+  verifyPasswordResetPhoneCodeAction
+} from "./phone_number_actions"
+import { InvalidActionValuesError } from "./errors"
 import { handleOAuthCallback } from "./oauth_callback"
 import { generateLongItemId } from "./random"
 import { getCookie } from "./session"
@@ -139,12 +176,6 @@ import {
   type Server,
   type SharedServer
 } from "./server"
-
-class InvalidActionValuesError extends Error {
-  constructor() {
-    super("invalid action values")
-  }
-}
 
 class ActionValues<A extends ActionName> {
   readonly sessionTokenKeys: SessionTokenKey[] = []
@@ -169,6 +200,20 @@ class ActionValues<A extends ActionName> {
     }
 
     return value
+  }
+
+  getUserIdentifier(options: { emailAddress: boolean; phoneNumber: boolean }): UserIdentifier {
+    const { emailAddress, phoneNumber } = this.object
+
+    if (options.emailAddress && typeof emailAddress === "string" && phoneNumber === undefined) {
+      return { emailAddress }
+    }
+
+    if (options.phoneNumber && typeof phoneNumber === "string" && emailAddress === undefined) {
+      return { phoneNumber }
+    }
+
+    throw new InvalidActionValuesError()
   }
 
   getBase64(key: keyof ActionInput<A> & string): Uint8Array {
@@ -325,15 +370,15 @@ async function actionRoute(
     actionValues: new ActionValues(values as Record<string, unknown>, request)
   } as ActionRequest
 
-  const authMethods = Object.hasOwn(actionAuthMethods, actionName)
-    ? actionAuthMethods[actionName]
-    : null
-
-  if (authMethods?.some((authMethod) => server.enabledAuthMethods[authMethod]) === false) {
+  if (!Object.hasOwn(actionAuthMethods, actionName)) {
     return new Response(null, { status: 400 })
   }
 
-  if (!server.emailAddress && emailAddressActions.has(actionName)) {
+  if (
+    actionAuthMethods[actionName]?.some((authMethod) => server.enabledAuthMethods[authMethod]) ===
+      false ||
+    actionOptions[actionName]?.some((option) => server[option]) === false
+  ) {
     return new Response(null, { status: 400 })
   }
 
@@ -341,8 +386,15 @@ async function actionRoute(
 
   try {
     if (actionName === actionStartSignup) {
-      const emailAddress = actionValues.getString("emailAddress")
-      result = await startSignupAction(server, requestId, clientIPAddress, emailAddress)
+      const { emailAddress, phoneNumber } = actionValues.getUserIdentifier({
+        emailAddress: server.signupEmailAddress,
+        phoneNumber: server.signupPhoneNumber
+      })
+
+      result =
+        phoneNumber === undefined
+          ? await startSignupAction(server, requestId, clientIPAddress, emailAddress)
+          : await startPhoneNumberSignupAction(server, requestId, clientIPAddress, phoneNumber)
     } else if (actionName === actionCancelSignup) {
       const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
       result = await cancelSignupAction(server, requestId, clientIPAddress, signupSessionToken)
@@ -360,6 +412,26 @@ async function actionRoute(
       const verificationCode = actionValues.getString("verificationCode")
 
       result = await verifySignupEmailAddressVerificationCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        signupSessionToken,
+        verificationCode
+      )
+    } else if (actionName === actionSendSignupPhoneNumberVerificationCode) {
+      const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
+
+      result = await sendSignupPhoneNumberVerificationCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        signupSessionToken
+      )
+    } else if (actionName === actionVerifySignupPhoneNumberVerificationCode) {
+      const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
+      const verificationCode = actionValues.getString("verificationCode")
+
+      result = await verifySignupPhoneNumberVerificationCodeAction(
         server,
         requestId,
         clientIPAddress,
@@ -409,9 +481,19 @@ async function actionRoute(
         passkeyName
       )
     } else if (actionName === actionSignIn) {
-      const emailAddress = actionValues.getString("emailAddress")
+      const { emailAddress, phoneNumber } = actionValues.getUserIdentifier(server)
       const password = actionValues.getString("password")
-      result = await signInAction(server, requestId, clientIPAddress, emailAddress, password)
+
+      result =
+        phoneNumber === undefined
+          ? await signInAction(server, requestId, clientIPAddress, emailAddress, password)
+          : await signInWithPhoneNumberAction(
+              server,
+              requestId,
+              clientIPAddress,
+              phoneNumber,
+              password
+            )
     } else if (actionName === actionSignOut) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
       result = await signOutAction(server, requestId, clientIPAddress, authSessionToken)
@@ -445,6 +527,34 @@ async function actionRoute(
         clientIPAddress,
         emailCodeSigninSessionToken,
         emailCode
+      )
+    } else if (actionName === actionStartPhoneCodeSignin) {
+      const phoneNumber = actionValues.getString("phoneNumber")
+      result = await startPhoneCodeSigninAction(server, requestId, clientIPAddress, phoneNumber)
+    } else if (actionName === actionCancelPhoneCodeSignin) {
+      const phoneCodeSigninSessionToken = actionValues.getSessionToken(
+        "phoneCodeSigninSessionToken"
+      )
+
+      result = await cancelPhoneCodeSigninAction(
+        server,
+        requestId,
+        clientIPAddress,
+        phoneCodeSigninSessionToken
+      )
+    } else if (actionName === actionVerifyPhoneCodeSigninPhoneCode) {
+      const phoneCodeSigninSessionToken = actionValues.getSessionToken(
+        "phoneCodeSigninSessionToken"
+      )
+
+      const phoneCode = actionValues.getString("phoneCode")
+
+      result = await verifyPhoneCodeSigninPhoneCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        phoneCodeSigninSessionToken,
+        phoneCode
       )
     } else if (actionName === actionStartPasskeySignin) {
       result = await startPasskeySigninAction(server, requestId, clientIPAddress)
@@ -563,6 +673,50 @@ async function actionRoute(
         identityVerificationSessionToken,
         emailCode
       )
+    } else if (actionName === actionIssueIdentityVerificationPhoneCode) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const identityVerificationSessionToken = actionValues.getSessionToken(
+        "identityVerificationSessionToken"
+      )
+
+      result = await issueIdentityVerificationPhoneCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        identityVerificationSessionToken
+      )
+    } else if (actionName === actionRevokeIdentityVerificationPhoneCode) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const identityVerificationSessionToken = actionValues.getSessionToken(
+        "identityVerificationSessionToken"
+      )
+
+      result = await revokeIdentityVerificationPhoneCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        identityVerificationSessionToken
+      )
+    } else if (actionName === actionVerifyIdentityVerificationPhoneCode) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const phoneCode = actionValues.getString("phoneCode")
+
+      const identityVerificationSessionToken = actionValues.getSessionToken(
+        "identityVerificationSessionToken"
+      )
+
+      result = await verifyIdentityVerificationPhoneCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        identityVerificationSessionToken,
+        phoneCode
+      )
     } else if (actionName === actionStartEmailAddressUpdate) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
 
@@ -646,6 +800,91 @@ async function actionRoute(
         clientIPAddress,
         authSessionToken,
         emailAddressUpdateSessionToken,
+        verificationCode
+      )
+    } else if (actionName === actionStartPhoneNumberUpdate) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      result = await startPhoneNumberUpdateAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken
+      )
+    } else if (actionName === actionCancelPhoneNumberUpdate) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const phoneNumberUpdateSessionToken = actionValues.getSessionToken(
+        "phoneNumberUpdateSessionToken"
+      )
+
+      result = await cancelPhoneNumberUpdateAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        phoneNumberUpdateSessionToken
+      )
+    } else if (actionName === actionVerifyPhoneNumberUpdateUserPassword) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const password = actionValues.getString("password")
+
+      const phoneNumberUpdateSessionToken = actionValues.getSessionToken(
+        "phoneNumberUpdateSessionToken"
+      )
+
+      result = await verifyPhoneNumberUpdateUserPasswordAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        phoneNumberUpdateSessionToken,
+        password
+      )
+    } else if (actionName === actionSetPhoneNumberUpdateNewPhoneNumber) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const newPhoneNumber = actionValues.getString("newPhoneNumber")
+
+      const phoneNumberUpdateSessionToken = actionValues.getSessionToken(
+        "phoneNumberUpdateSessionToken"
+      )
+
+      result = await setPhoneNumberUpdateNewPhoneNumberAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        phoneNumberUpdateSessionToken,
+        newPhoneNumber
+      )
+    } else if (actionName === actionSendPhoneNumberUpdateNewPhoneNumberVerificationCode) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const phoneNumberUpdateSessionToken = actionValues.getSessionToken(
+        "phoneNumberUpdateSessionToken"
+      )
+
+      result = await sendPhoneNumberUpdateNewPhoneNumberVerificationCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        phoneNumberUpdateSessionToken
+      )
+    } else if (actionName === actionVerifyPhoneNumberUpdateNewPhoneNumberVerificationCode) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const verificationCode = actionValues.getString("verificationCode")
+
+      const phoneNumberUpdateSessionToken = actionValues.getSessionToken(
+        "phoneNumberUpdateSessionToken"
+      )
+
+      result = await verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        phoneNumberUpdateSessionToken,
         verificationCode
       )
     } else if (actionName === actionStartPasskeyRegistration) {
@@ -845,8 +1084,20 @@ async function actionRoute(
         newPassword
       )
     } else if (actionName === actionStartPasswordReset) {
-      const emailAddress = actionValues.getString("emailAddress")
-      result = await startPasswordResetAction(server, requestId, clientIPAddress, emailAddress)
+      const { emailAddress, phoneNumber } = actionValues.getUserIdentifier({
+        emailAddress: server.passwordResetEmailCode,
+        phoneNumber: server.passwordResetPhoneCode
+      })
+
+      result =
+        phoneNumber === undefined
+          ? await startPasswordResetAction(server, requestId, clientIPAddress, emailAddress)
+          : await startPhoneNumberPasswordResetAction(
+              server,
+              requestId,
+              clientIPAddress,
+              phoneNumber
+            )
     } else if (actionName === actionCancelPasswordReset) {
       const passwordResetSessionToken = actionValues.getSessionToken("passwordResetSessionToken")
 
@@ -866,6 +1117,17 @@ async function actionRoute(
         clientIPAddress,
         passwordResetSessionToken,
         emailCode
+      )
+    } else if (actionName === actionVerifyPasswordResetPhoneCode) {
+      const passwordResetSessionToken = actionValues.getSessionToken("passwordResetSessionToken")
+      const phoneCode = actionValues.getString("phoneCode")
+
+      result = await verifyPasswordResetPhoneCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        passwordResetSessionToken,
+        phoneCode
       )
     } else if (actionName === actionSetPasswordResetNewPassword) {
       const passwordResetSessionToken = actionValues.getSessionToken("passwordResetSessionToken")

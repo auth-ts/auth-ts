@@ -84,8 +84,28 @@ const oauthActions = [
   "confirm_oauth_account_disconnection"
 ]
 
+// Phone numbers are ours too. Each action is a copy of one of his for email addresses.
+const phoneNumberActions = [
+  "send_signup_phone_number_verification_code",
+  "verify_signup_phone_number_verification_code",
+  "start_phone_code_signin",
+  "cancel_phone_code_signin",
+  "verify_phone_code_signin_phone_code",
+  "issue_identity_verification_phone_code",
+  "revoke_identity_verification_phone_code",
+  "verify_identity_verification_phone_code",
+  "start_phone_number_update",
+  "cancel_phone_number_update",
+  "verify_phone_number_update_user_password",
+  "set_phone_number_update_new_phone_number",
+  "send_phone_number_update_new_phone_number_verification_code",
+  "verify_phone_number_update_new_phone_number_verification_code",
+  "verify_password_reset_phone_code"
+]
+
 function getActions(methods: AuthMethod[]): string[] {
   return Object.entries(actionAuthMethods)
+    .filter(([action]) => !phoneNumberActions.includes(action))
     .filter(([, authMethods]) => authMethods?.some((method) => methods.includes(method)) ?? true)
     .map(([action]) => action)
     .sort()
@@ -103,6 +123,8 @@ test("there are no other actions", () => {
   const actions = new Set([...basicExampleActions, ...passwordlessExampleActions])
   expect(actions.size).toBe(48)
   expect(getActions(["password", "passkey", "signinCode"])).toEqual([...actions].sort())
+
+  expect(Object.keys(actionAuthMethods)).toHaveLength(72)
 
   expect(getActions(["password", "passkey", "signinCode", "oauth"])).toEqual(
     [...actions, ...oauthActions].sort()

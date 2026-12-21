@@ -31,6 +31,7 @@ const loadPage = createServerFn().handler(async () => {
   return {
     userId: user.id,
     userEmailAddress: user.emailAddress,
+    userPhoneNumber: user.phoneNumber,
     userPasswordSet: user.passwordHash !== null,
     passkeys: passkeys.map((passkey) => ({ id: passkey.id, name: passkey.name })),
     passkeyRegistrationAvailable: passkeys.length < 10,
@@ -53,6 +54,7 @@ function AccountPage() {
   const {
     userId,
     userEmailAddress,
+    userPhoneNumber,
     userPasswordSet,
     passkeys,
     passkeyRegistrationAvailable,
@@ -74,6 +76,7 @@ function AccountPage() {
   function startFlow<
     A extends
       | "start_email_address_update"
+      | "start_phone_number_update"
       | "start_passkey_registration"
       | "start_passkey_deletion"
       | "start_oauth_account_connection"
@@ -145,6 +148,15 @@ function AccountPage() {
           onClick={() => startFlow("update-email-address", "start_email_address_update", {})}
         >
           {userEmailAddress === null ? "Add email address" : "Update email address"}
+        </button>
+        <p id="account-info-phone-number">Phone number: {userPhoneNumber ?? "None"}</p>
+        <button
+          id="update-phone-number-button"
+          className="block-button"
+          disabled={pending !== null}
+          onClick={() => startFlow("update-phone-number", "start_phone_number_update", {})}
+        >
+          {userPhoneNumber === null ? "Add phone number" : "Update phone number"}
         </button>
       </section>
       {userPasswordSet ? (
@@ -270,7 +282,7 @@ function AccountPage() {
         <h2>Delete your account</h2>
         <p id="delete-account-description">
           Deleting your account will permanently remove all your data. Some logs (including your IP
-          address and email address) may be retained for up to 90 days.
+          address, email address and phone number) may be retained for up to 90 days.
         </p>
         <button
           id="delete-account-button"

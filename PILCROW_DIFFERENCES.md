@@ -104,6 +104,28 @@ These are ours, in the style of his apps:
 
 `identity_verification_session` gets six `oauth_` columns for confirming it's you with a provider. They hold the provider, the state, the code verifier, the two URLs and the start time.
 
+## Phone numbers
+
+His two apps only have email addresses, so everything here is an addition. Without the `phoneNumber` option, no phone actions, tables or columns exist.
+
+- **Fifteen actions,** each a copy of one of his for email addresses, such as `start_phone_code_signin` and `start_phone_number_update`. The error codes, log events, order of checks and page functions are copies too. The new verifying action is `phone_number_update`.
+- **`start_signup`, `sign_in` and `start_password_reset` take a `phoneNumber`** in place of the `emailAddress`. Sending both or neither is refused.
+- **You can set `emailAddress`, `phoneNumber` or both.** An account can have either one or both. Neither can be shared between accounts, and accounts are never merged.
+- **`signinCode` and `password` work by email, text or both,** depending on which functions you pass in. An action without its function is refused. You can't sign up with a phone number or email address that you couldn't sign in with later.
+- **Texted codes are six digits and last 10 minutes.** The sign-up, password reset or change they belong to still lasts an hour. An expired code returns the same error code as a wrong one. Email codes are unchanged.
+- **Sending a verification code again** sends the same one, as his does, until it expires. Then a new one is made. It doesn't reset the attempts.
+- **Phone numbers are a plus sign and 7 to 15 digits,** such as `+14155550123`. Anything else returns `invalid_phone_number`.
+- **A phone number counts as a way to sign in,** as an email address does, if it can get a sign-in code or password reset, or if the user already has a password.
+- **Changing a phone number ends the codes sent to the old one,** as his email address update does. Neither one ends the other's codes.
+- **No notices by text.** His notices are still only sent by email.
+
+| Added table                   | What it's a copy of            |
+| ----------------------------- | ------------------------------ |
+| `phone_code_signin_session`   | `email_code_signin_session`    |
+| `phone_number_update_session` | `email_address_update_session` |
+
+`user`, `signup_session`, `identity_verification_session` and `password_reset_session` get phone columns next to the email ones. If both options are on, the email columns of `signup_session` and `password_reset_session` can be empty.
+
 ## Go to TypeScript
 
 - **Errors are thrown** instead of returned.
@@ -147,6 +169,8 @@ His `_database` table is left out. It only tracked when to delete and recreate t
 The limits use his numbers, except for the emails below, but he counts attempts in memory. We count them in the database by default, because each running copy of a serverless app would keep its own count. `rateLimit` can also be `"memory"`, your own function or `false`. The limit per IP address is counted in memory, unless `rateLimit` is `false`. It covers the auth endpoint, where his covers every page too.
 
 Sign-in and password reset codes have their own limit: 5 emails, then 1 a minute per user. Both kinds of code share it. His apps allow 5, then 1 every 30 minutes, so a stranger could use up the limit and keep you from signing in for a long time. For that reason, his book says not to limit how many codes or attempts an account can have at once. It says nothing about limiting emails, and without a limit anyone could flood your inbox. Codes to confirm it's you have a separate limit with the same numbers. Sign-up and new email address codes keep his 5, then 1 every 30 minutes.
+
+Texts have the same limits as emails, counted separately. They cost money, so there are two more: one text every 30 seconds to a number, and 10 for each IP address, then 1 every 10 minutes. Codes to confirm it's you have their own 30 seconds, so a stranger can't hold them up.
 
 ## Cleanup
 
