@@ -15,6 +15,7 @@ import {
   signInWithOAuth,
   signUp,
   startOAuthAccountConnection,
+  startOAuthSignin,
   type TestApp,
   type TestAppOptions,
   verifyIdentityWithEmailCode
@@ -204,6 +205,70 @@ describe("connecting", () => {
   })
 })
 
+// Holds back the next response with the provider's user.
+function holdProfileResponse(app: TestApp) {
+  const fetch = app.provider.fetch.bind(app.provider)
+  const { promise: started, resolve: start } = Promise.withResolvers<void>()
+  const { promise: finished, resolve: finish } = Promise.withResolvers<void>()
+  let held = false
+
+  app.provider.fetch = async (url, init) => {
+    const response = await fetch(url, init)
+
+    if (url.endsWith("/user") && !held) {
+      held = true
+      start()
+      await finished
+    }
+
+    return response
+  }
+
+  return { started, finish }
+}
+
+describe("cancelling while the provider answers", () => {
+  const profile = { name: "Ada", image: "https://acme.test/1.png" }
+
+  test.each([false, true])("a connection, already connected: %s", async (connected) => {
+    const { app, browser, userId } = await createSignedInApp()
+
+    if (connected) {
+      expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    }
+
+    const oauthAccounts = await app.auth.getUserOAuthAccounts(userId)
+    const authorizationURL = await startOAuthAccountConnection(app, browser)
+    const held = holdProfileResponse(app)
+
+    const callback = openCallback(
+      browser,
+      app.provider.authorize(authorizationURL, { ...profile, label: "hubot" })
+    )
+
+    await held.started
+    await expectOk(browser.run("cancel_oauth_account_connection"))
+    held.finish()
+    expect(await callback).toBe("conflict")
+    expect(await app.auth.getUserOAuthAccounts(userId)).toEqual(oauthAccounts)
+    expect(await app.auth.getUser(userId)).toMatchObject({ name: null, image: null })
+  })
+
+  test("a sign-in that would connect an account", async () => {
+    const { app, userId } = await createSignedInApp()
+    const browser = app.openBrowser()
+    const authorizationURL = await startOAuthSignin(browser)
+    const held = holdProfileResponse(app)
+    const callback = openCallback(browser, app.provider.authorize(authorizationURL, profile))
+    await held.started
+    await expectOk(browser.run("cancel_oauth_signin"))
+    held.finish()
+    expect(await callback).not.toBe("ok")
+    expect(await app.auth.getUserOAuthAccounts(userId)).toEqual([])
+    expect(await app.auth.getUser(userId)).toMatchObject({ name: null, image: null })
+  })
+})
+
 describe("disconnecting", () => {
   test("works while every provider is turned off", async () => {
     const { app, browser, userId } = await createSignedInApp()
@@ -372,10 +437,10 @@ describe("tokens", () => {
     expect(app.provider.tokenRequests.at(-1)!.body.refresh_token).toBe("new-refresh-token")
 
     advanceTime(hour)
-    app.provider.nextTokenResponse = () => Response.json({ error: "invalid_grant" })
-    await expect(getAccessToken()).rejects.toThrow(InvalidOAuthAccessTokenError)
     app.provider.nextTokenResponse = () => new Response("down", { status: 502 })
     await expect(getAccessToken()).rejects.toThrow("unexpected error")
+    app.provider.nextTokenResponse = () => Response.json({ error: "invalid_grant" })
+    await expect(getAccessToken()).rejects.toThrow(InvalidOAuthAccessTokenError)
   })
 
   test("can be used until they expire without a refresh token", async () => {
@@ -405,13 +470,18 @@ describe("tokens", () => {
     await expect(getAccessToken()).rejects.toThrow("unexpected error")
     respond("invalid_client", 401)
     await expect(getAccessToken()).rejects.toThrow("unexpected error")
+    expect(await getAccessToken()).toBe("access-token-2")
+
+    advanceTime(hour)
     respond("bad_refresh_token", 200)
     await expect(getAccessToken()).rejects.toThrow(InvalidOAuthAccessTokenError)
-    expect(await getAccessToken()).toBe("access-token-2")
+    const requestCount = app.provider.tokenRequests.length
+    await expect(getAccessToken()).rejects.toThrow(InvalidOAuthAccessTokenError)
+    expect(app.provider.tokenRequests).toHaveLength(requestCount)
   })
 
   // Like a provider whose refresh tokens work once.
-  function rotateRefreshTokens(app: TestApp): void {
+  function rotateRefreshTokens(app: TestApp, delay: number): void {
     const usedRefreshTokens = new Set<string>()
     let count = 0
     const fetch = app.provider.fetch.bind(app.provider)
@@ -428,25 +498,32 @@ describe("tokens", () => {
       }
 
       app.provider.tokenResponse = { refresh_token: `refresh-token-${++count}`, expires_in: 3600 }
-      return await fetch(url, init)
+      const response = await fetch(url, init)
+      await new Promise((resolve) => setTimeout(resolve, refreshToken ? delay : 0))
+      return response
     }
   }
 
-  test("can be refreshed by several requests at once, on different servers", async () => {
+  test.each([0, 850])("can be refreshed by two servers at once in %d ms", async (delay) => {
     const { app, browser, userId } = await createSignedInApp()
-    rotateRefreshTokens(app)
+    rotateRefreshTokens(app, delay)
     expect(await connectOAuthAccount(app, browser)).toBe("ok")
     const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
-    const getAccessToken = () => app.auth.getOAuthAccessToken(oauthAccount!.id)
+
+    const otherApp = await createTestApp({
+      methods: allMethodsWithOAuth,
+      createDatabase: async () => app.database
+    })
+
+    otherApp.provider.fetch = app.provider.fetch.bind(app.provider)
+    const getAccessToken = ({ auth }: TestApp) => auth.getOAuthAccessToken(oauthAccount!.id)
 
     for (const accessToken of ["access-token-2", "access-token-3"]) {
       advanceTime(hour)
 
-      expect(await Promise.all([getAccessToken(), getAccessToken(), getAccessToken()])).toEqual([
-        accessToken,
-        accessToken,
-        accessToken
-      ])
+      expect(
+        await Promise.all([getAccessToken(app), getAccessToken(app), getAccessToken(otherApp)])
+      ).toEqual([accessToken, accessToken, accessToken])
     }
   })
 
@@ -566,6 +643,19 @@ describe("getOAuthUser", () => {
     expect(await app.auth.getUserOAuthAccounts(userId)).toEqual([
       { ...oauthAccount, label: providerUser.label }
     ])
+  })
+
+  test("doesn't replace the label of a newer sign-in", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    const held = holdProfileResponse(app)
+    const oauthUser = app.auth.getOAuthUser(oauthAccount!.id)
+    await held.started
+    expect(await signInWithOAuth(app, app.openBrowser(), { label: "hubot" })).toBe("ok")
+    held.finish()
+    expect((await oauthUser).label).toBe("octocat")
+    expect(await app.auth.getUserOAuthAccounts(userId)).toMatchObject([{ label: "hubot" }])
   })
 
   test("throws when the provider doesn't answer, and keeps the label", async () => {

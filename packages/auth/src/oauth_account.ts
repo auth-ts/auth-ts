@@ -97,7 +97,9 @@ export async function getUserOAuthAccounts(
 }
 
 export const insertOAuthAccountStatement = `INSERT INTO oauth_account (id, user_id, provider, provider_user_id, label, access_token, refresh_token, access_token_expires_at, created_at)
-SELECT ?, user.id, ?, ?, ?, ?, ?, ?, ? FROM user WHERE user.id = ?`
+SELECT ?, user.id, ?, ?, ?, ?, ?, ?, ? FROM user
+INNER JOIN oauth_signin_session ON oauth_signin_session.id = ?
+WHERE user.id = ?`
 
 // Providers can leave the refresh token out when it hasn't changed.
 export const updateOAuthAccountStatement =
@@ -120,18 +122,18 @@ export async function updateOAuthAccount(
         oauthAccount.id
       ]
     },
-    createUserNameAndImageStatement(oauthAccount.userId, oauthUser)
+    createUserNameAndImageStatement(oauthAccount.id, oauthUser)
   ])
 }
 
 export function createUserNameAndImageStatement(
-  userId: string,
-  { name = null, image = null }: OAuthUser
+  oauthAccountId: string,
+  { name, image }: OAuthUser
 ): DatabaseStatement {
   return {
     statement:
-      "UPDATE user SET name = COALESCE(name, ?), image = COALESCE(image, ?) WHERE id = ? AND (name IS NULL OR image IS NULL)",
-    params: [name, image, userId]
+      "UPDATE user SET name = COALESCE(name, ?), image = COALESCE(image, ?) WHERE id IN (SELECT user_id FROM oauth_account WHERE id = ?)",
+    params: [name || null, image || null, oauthAccountId]
   }
 }
 
@@ -204,6 +206,12 @@ export async function getOAuthAccessToken(
         return await getOAuthAccessToken(server, oauthAccountId)
       }
 
+      // The next call fails right away.
+      await server.database.execute(
+        "UPDATE oauth_account SET refresh_token = NULL WHERE id = ? AND access_token = ?",
+        [oauthAccountId, encryptedAccessToken]
+      )
+
       throw new InvalidOAuthAccessTokenError(error.message)
     }
 
@@ -233,7 +241,7 @@ async function waitForOtherRefresh(
   oauthAccountId: string,
   encryptedAccessToken: string
 ): Promise<boolean> {
-  for (const delay of [0, 100, 400]) {
+  for (const delay of [0, 100, 400, 1000, 1500]) {
     await new Promise((resolve) => setTimeout(resolve, delay))
 
     const row = await server.database.queryOne(
@@ -253,17 +261,18 @@ export async function getOAuthUser(
   server: SharedServer,
   oauthAccountId: string
 ): Promise<OAuthUser> {
-  const { userId, provider: providerName } = await getOAuthAccount(server, oauthAccountId)
+  const { provider: providerName, label } = await getOAuthAccount(server, oauthAccountId)
   const accessToken = await getOAuthAccessToken(server, oauthAccountId)
   const provider = getConfiguredOAuthProvider(server, providerName)!
   const oauthUser = await getProviderUser(provider, accessToken)
 
   await server.database.transaction([
     {
-      statement: "UPDATE oauth_account SET label = ? WHERE id = ?",
-      params: [oauthUser.label, oauthAccountId]
+      // Keeps the label of a sign-in that finished first.
+      statement: "UPDATE oauth_account SET label = ? WHERE id = ? AND label = ?",
+      params: [oauthUser.label, oauthAccountId, label]
     },
-    createUserNameAndImageStatement(userId, oauthUser)
+    createUserNameAndImageStatement(oauthAccountId, oauthUser)
   ])
 
   return oauthUser

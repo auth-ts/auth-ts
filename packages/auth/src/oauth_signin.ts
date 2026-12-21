@@ -212,8 +212,8 @@ WHERE id = ? AND provider_user_id IS NULL RETURNING id`,
     [
       oauthUser.id,
       oauthUser.label,
-      oauthUser.name ?? null,
-      oauthUser.image ?? null,
+      oauthUser.name || null,
+      oauthUser.image || null,
       tokens.accessToken,
       tokens.refreshToken,
       tokens.accessTokenExpiresAt,
@@ -245,7 +245,7 @@ export async function completeOAuthSignin(
         oauthAccountId
       ]
     },
-    createUserNameAndImageStatement(userId, oauthUser)
+    createUserNameAndImageStatement(oauthAccountId, oauthUser)
   ])
 }
 
@@ -274,10 +274,11 @@ export async function completeOAuthSigninWithAccountConnection(
           tokens.refreshToken,
           tokens.accessTokenExpiresAt,
           toUnixSeconds(getCurrentTimeSecondPrecision()),
+          oauthSigninSession.id,
           userId
         ]
       },
-      createUserNameAndImageStatement(userId, oauthUser)
+      createUserNameAndImageStatement(oauthAccountId, oauthUser)
     ]
   )
 
@@ -307,8 +308,8 @@ export async function completeOAuthSigninWithSignup(
         params: [
           userId,
           emailAddress,
-          oauthUser.name ?? null,
-          oauthUser.image ?? null,
+          oauthUser.name || null,
+          oauthUser.image || null,
           toUnixSeconds(now),
           oauthSigninSession.id
         ]
@@ -324,6 +325,7 @@ export async function completeOAuthSigninWithSignup(
           tokens.refreshToken,
           tokens.accessTokenExpiresAt,
           toUnixSeconds(now),
+          oauthSigninSession.id,
           userId
         ]
       }

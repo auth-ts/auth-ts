@@ -265,7 +265,6 @@ export async function consumeOAuthAccountConnectionSessionState(
 export async function completeOAuthAccountConnection(
   server: Server,
   oauthAccountConnectionSessionId: string,
-  userId: string,
   oauthUser: OAuthUser,
   tokens: EncryptedOAuthTokens
 ): Promise<OAuthAccount> {
@@ -300,7 +299,7 @@ RETURNING user_id, provider`,
           "DELETE FROM oauth_account_connection_session WHERE id = ? AND EXISTS (SELECT 1 FROM oauth_account WHERE id = ?)",
         params: [oauthAccountConnectionSessionId, oauthAccountId]
       },
-      createUserNameAndImageStatement(userId, oauthUser)
+      createUserNameAndImageStatement(oauthAccountId, oauthUser)
     ])
   } catch (error) {
     if (isConstraintError(error)) {

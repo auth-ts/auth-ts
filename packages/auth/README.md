@@ -122,7 +122,7 @@ npx cf d1 migrations apply <DATABASE_ID> --local --dir migrations --pattern 'mig
 
 Leave out `--local` for the deployed database. On Drizzle 0.45, leave out `--dir` and `--pattern`.
 
-Run all three again when you turn a sign-in method on or off. The first one replaces `auth-schema.ts`, so keep your own tables in another file. If your config isn't in a file named `auth.ts`, pass it with `--config`.
+Run all three again when you turn a sign-in method on or off, or update `@auth-ts/auth`. The first one replaces `auth-schema.ts`, so keep your own tables in another file. If your config isn't in a file named `auth.ts`, pass it with `--config`.
 
 ### 3. Call it from the browser
 

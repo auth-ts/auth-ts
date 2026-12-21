@@ -392,8 +392,8 @@ async function completeAccountConnection(
         throw new OAuthCallbackError("oauth_account_already_used")
       }
 
-      await updateOAuthAccount(server, existingOAuthAccount, oauthUser, tokens)
       await deleteOAuthAccountConnectionSession(server, oauthAccountConnectionSession.id)
+      await updateOAuthAccount(server, existingOAuthAccount, oauthUser, tokens)
       return { sessionTokens }
     }
 
@@ -402,7 +402,6 @@ async function completeAccountConnection(
     const oauthAccount = await completeOAuthAccountConnection(
       server,
       oauthAccountConnectionSession.id,
-      user.id,
       oauthUser,
       tokens
     )
