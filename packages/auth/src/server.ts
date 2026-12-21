@@ -71,6 +71,7 @@ export interface SharedServer {
   emailAddressVerificationRateLimit: RateLimiter
   unverifiedEmailAddressEmailRateLimit: RateLimiter
   userEmailRateLimit: RateLimiter
+  userEmailCodeRateLimit: RateLimiter
   userSetPasswordRateLimit: RateLimiter
   requestRateLimit: RateLimiter
   memoryRateLimits: Limit[]
@@ -194,6 +195,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       30 * 60 * 1000
     ),
     userEmailRateLimit: createLimit("userEmailRateLimit", 5, 60 * 1000),
+    userEmailCodeRateLimit: createLimit("userEmailCodeRateLimit", 5, 60 * 1000),
     userSetPasswordRateLimit: createLimit("userSetPasswordRateLimit", 5, 60 * 1000),
     requestRateLimit: options.rateLimit === false ? unlimited : new Limit(10_000, 100, 1000),
     memoryRateLimits,

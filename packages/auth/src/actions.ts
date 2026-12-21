@@ -1485,7 +1485,7 @@ export async function startEmailCodeSigninAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (!(await server.unverifiedEmailAddressEmailRateLimit.consume(user.emailAddress))) {
+  if (!(await server.userEmailCodeRateLimit.consume(user.id))) {
     return { errorCode: "rate_limited" }
   }
 
@@ -4924,7 +4924,7 @@ export async function startPasswordResetAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (!(await server.unverifiedEmailAddressEmailRateLimit.consume(user.emailAddress))) {
+  if (!(await server.userEmailCodeRateLimit.consume(user.id))) {
     return { errorCode: "rate_limited" }
   }
 

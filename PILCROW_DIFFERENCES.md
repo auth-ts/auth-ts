@@ -100,9 +100,9 @@ His `_database` table is left out. It only tracked when to delete and recreate t
 
 ## Rate limits
 
-The limits use his numbers, but he counts attempts in memory. We count them in the database by default, because each running copy of a serverless app would keep its own count. `rateLimit` can also be `"memory"`, your own function or `false`. The limit per IP address is counted in memory, unless `rateLimit` is `false`. It covers the auth endpoint, where his covers every page too.
+The limits use his numbers, except for the emails below, but he counts attempts in memory. We count them in the database by default, because each running copy of a serverless app would keep its own count. `rateLimit` can also be `"memory"`, your own function or `false`. The limit per IP address is counted in memory, unless `rateLimit` is `false`. It covers the auth endpoint, where his covers every page too.
 
-His book advises against limiting email codes per account, because a stranger can use up the limit and block you from signing in. His passwordless app has that limit anyway, and we keep it, because it also stops people from flooding your inbox. Sign-in codes and password resets share it.
+Sign-in and password reset codes have their own limit: 5 emails, then 1 a minute per user. His apps allow 1 every 30 minutes, so a stranger could use up the limit and keep you from signing in. His book says not to limit them at all for that reason, but then anyone could flood your inbox. Sign-up and new email address codes keep his 30 minutes.
 
 ## Cleanup
 
