@@ -6,6 +6,7 @@ export const auth = createAuth({
   password: true,
   passkey: true,
   emailCode: true,
+  rateLimit: "database",
   sendEmail: async (toEmailAddress, subject, body) => {
     console.log(`[Email] To: ${toEmailAddress}
 Subject: ${subject}

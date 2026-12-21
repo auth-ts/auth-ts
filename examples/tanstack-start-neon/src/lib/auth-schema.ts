@@ -194,3 +194,9 @@ export const passwordResetSession = pgTable(
   },
   (table) => [index("password_reset_session_user_id_index").on(table.userId)]
 )
+
+export const rateLimit = pgTable("rate_limit", {
+  key: text("key").notNull().primaryKey(),
+  tokenCount: integer("token_count").notNull(),
+  lastRefilledAt: bigint("last_refilled_at", { mode: "number" }).notNull()
+})

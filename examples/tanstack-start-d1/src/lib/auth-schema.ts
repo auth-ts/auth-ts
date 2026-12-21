@@ -192,3 +192,9 @@ export const passwordResetSessions = sqliteTable(
   },
   (table) => [index("passwordResetSessionsUserIdIndex").on(table.userId)]
 )
+
+export const rateLimits = sqliteTable("rateLimits", {
+  key: text("key").notNull().primaryKey(),
+  tokenCount: integer("tokenCount").notNull(),
+  lastRefilledAt: integer("lastRefilledAt").notNull()
+})
