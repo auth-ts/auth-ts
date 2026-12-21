@@ -99,7 +99,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     database,
     authMethods: { password, passkey, emailCode },
     identityVerification: passkey || emailCode,
-    trustedOrigins: (options.trustedOrigins ?? []).map((origin) => new URL(origin).origin),
+    trustedOrigins: (options.trustedOrigins ?? []).map(parseOrigin),
     basePath: options.basePath ?? "/auth",
     sendEmail: options.sendEmail ?? stdoutSendEmail,
     logging: {
@@ -166,6 +166,12 @@ export async function createServer(shared: SharedServer, request: Request): Prom
       return origin.startsWith("https://")
     }
   }) as Server
+}
+
+function parseOrigin(value: string): string {
+  const { protocol, host, origin } = new URL(value)
+  // App addresses such as capacitor://localhost have the origin "null".
+  return origin === "null" ? `${protocol}//${host}` : origin
 }
 
 export function getTrustedOrigin(shared: SharedServer, request: Request): string | null {

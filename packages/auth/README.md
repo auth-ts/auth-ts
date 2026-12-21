@@ -488,6 +488,8 @@ export const auth = createAuth({
 })
 ```
 
+Capacitor, Tauri and Electron apps go in the same list, such as `capacitor://localhost` or `tauri://localhost`.
+
 In each app, set `baseURL` to the auth server's URL:
 
 ```ts
