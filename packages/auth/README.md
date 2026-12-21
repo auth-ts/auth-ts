@@ -488,7 +488,7 @@ export const auth = createAuth({
 })
 ```
 
-Capacitor, Tauri and Electron apps go in the same list, such as `capacitor://localhost` or `tauri://localhost`. Games and native fetch don't send an address, so they work without being listed.
+Capacitor, Tauri and Electron apps go in the same list, such as `capacitor://localhost` or `tauri://localhost`. Tauri's native fetch sends the app's address too, so always list Tauri apps: `tauri://localhost` on Mac and `http://tauri.localhost` on Windows. Requests that don't send an address, such as those from games, work without being listed.
 
 In each app, set `baseURL` to the auth server's URL:
 
