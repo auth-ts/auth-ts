@@ -7,6 +7,7 @@ import {
 import {
   type AuthSession,
   InvalidAuthSessionTokenError,
+  createAuthSession,
   validateAuthSessionToken
 } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
@@ -86,6 +87,8 @@ import {
   logPhoneNumberUpdateStartedRequestEvent,
   logPhoneNumberUpdateUserPasswordVerificationFailedRequestEvent,
   logPhoneNumberUpdateUserPasswordVerifiedRequestEvent,
+  logSignedInRequestEvent,
+  logSigninPasswordVerificationFailedRequestEvent,
   logSignupPhoneNumberVerificationFailedRequestEvent,
   logSignupPhoneNumberVerifiedRequestEvent
 } from "./request_events"
@@ -103,9 +106,9 @@ import {
   checkUserPhoneNumberAvailability,
   getUser,
   getUserByPhoneNumber,
-  hashUserPassword
+  hashUserPassword,
+  type User
 } from "./user"
-import { signInUserAction } from "./username_actions"
 
 export const actionSendSignupPhoneNumberVerificationCode =
   "send_signup_phone_number_verification_code"
@@ -475,6 +478,76 @@ export async function signInWithPhoneNumberAction(
   }
 
   return await signInUserAction(server, requestId, clientIPAddress, user, password)
+}
+
+// The part of sign_in that is the same for phone numbers and usernames.
+export async function signInUserAction(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  user: User,
+  password: string
+): Promise<ActionResult<"sign_in">> {
+  if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
+    return { errorCode: "rate_limited" }
+  }
+
+  if (user.passwordHash === null || user.passwordSalt === null) {
+    logSigninPasswordVerificationFailedRequestEvent(server, requestId, clientIPAddress, user.id)
+    return { errorCode: "incorrect_password" }
+  }
+
+  const passwordHash = await hashUserPassword(server, password, user.passwordSalt)
+
+  if (!constantTimeCompare(user.passwordHash, passwordHash)) {
+    logSigninPasswordVerificationFailedRequestEvent(server, requestId, clientIPAddress, user.id)
+    return { errorCode: "incorrect_password" }
+  }
+
+  let authSession
+  let authSessionSecret: Uint8Array
+
+  try {
+    ;({ authSession, authSessionSecret } = await createAuthSession(server, user.id))
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionSignIn,
+      `failed to create session: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  logSignedInRequestEvent(server, requestId, clientIPAddress, user.id, authSession.id)
+
+  if (user.emailAddress !== null) {
+    try {
+      await sendSignedInNotificationEmail(server, user.emailAddress)
+
+      if (server.emails.sendSignedInNotificationEmail) {
+        logRequestEmail(
+          server,
+          requestId,
+          clientIPAddress,
+          user.emailAddress,
+          emailTypeSignedInNotification
+        )
+      }
+    } catch (error) {
+      logActionInternalError(
+        server,
+        requestId,
+        clientIPAddress,
+        actionSignIn,
+        `failed to send signed in email: ${String(error)}`
+      )
+    }
+  }
+
+  return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
 }
 
 export async function startPhoneCodeSigninAction(

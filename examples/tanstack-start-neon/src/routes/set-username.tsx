@@ -36,12 +36,18 @@ function SetUsernamePage() {
   const navigate = useNavigate()
   const { pending, run } = useAction()
   const [username, setUsername] = useState(currentDisplayUsername ?? "")
+  const [takenUsername, setTakenUsername] = useState("")
   const [message, setMessage] = useState("")
 
   useEffect(() => {
     setMessage("")
 
     if (username === "" || username.toLowerCase() === currentUsername) {
+      return
+    }
+
+    if (username === takenUsername) {
+      setMessage(getErrorMessage("username_already_used"))
       return
     }
 
@@ -69,7 +75,7 @@ function SetUsernamePage() {
       outdated = true
       clearTimeout(timeout)
     }
-  }, [username, currentUsername])
+  }, [username, currentUsername, takenUsername])
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -82,6 +88,10 @@ function SetUsernamePage() {
           alert("Your session has expired.")
           await navigate({ to: "/sign-in" })
           return
+        }
+
+        if (result.errorCode === "username_already_used") {
+          setTakenUsername(username)
         }
 
         return getErrorMessage(result.errorCode)

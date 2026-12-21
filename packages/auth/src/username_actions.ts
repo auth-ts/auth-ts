@@ -7,27 +7,17 @@ import {
 import {
   type AuthSession,
   InvalidAuthSessionTokenError,
-  createAuthSession,
   validateAuthSessionToken
 } from "./auth_session"
-import { constantTimeCompare } from "./crypto"
-import { sendSignedInNotificationEmail } from "./emails"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
-import { emailTypeSignedInNotification, logActionInternalError, logRequestEmail } from "./logging"
-import { startPhoneNumberPasswordResetAction } from "./phone_number_actions"
-import {
-  logSignedInRequestEvent,
-  logSigninPasswordVerificationFailedRequestEvent,
-  logUsernameUpdatedRequestEvent
-} from "./request_events"
+import { logActionInternalError } from "./logging"
+import { signInUserAction, startPhoneNumberPasswordResetAction } from "./phone_number_actions"
+import { logUsernameUpdatedRequestEvent } from "./request_events"
 import type { Server } from "./server"
-import { createSessionToken } from "./session"
 import {
   checkUserUsernameAvailability,
   getUserByUsername,
-  hashUserPassword,
   setUserUsername,
-  type User,
   verifyUsernamePattern
 } from "./user"
 
@@ -214,74 +204,4 @@ export async function startUsernamePasswordResetAction(
   }
 
   return { errorCode: "user_not_found" }
-}
-
-// The part of sign_in that is the same for phone numbers and usernames.
-export async function signInUserAction(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  user: User,
-  password: string
-): Promise<ActionResult<"sign_in">> {
-  if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
-    return { errorCode: "rate_limited" }
-  }
-
-  if (user.passwordHash === null || user.passwordSalt === null) {
-    logSigninPasswordVerificationFailedRequestEvent(server, requestId, clientIPAddress, user.id)
-    return { errorCode: "incorrect_password" }
-  }
-
-  const passwordHash = await hashUserPassword(server, password, user.passwordSalt)
-
-  if (!constantTimeCompare(user.passwordHash, passwordHash)) {
-    logSigninPasswordVerificationFailedRequestEvent(server, requestId, clientIPAddress, user.id)
-    return { errorCode: "incorrect_password" }
-  }
-
-  let authSession
-  let authSessionSecret: Uint8Array
-
-  try {
-    ;({ authSession, authSessionSecret } = await createAuthSession(server, user.id))
-  } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSignIn,
-      `failed to create session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  logSignedInRequestEvent(server, requestId, clientIPAddress, user.id, authSession.id)
-
-  if (user.emailAddress !== null) {
-    try {
-      await sendSignedInNotificationEmail(server, user.emailAddress)
-
-      if (server.emails.sendSignedInNotificationEmail) {
-        logRequestEmail(
-          server,
-          requestId,
-          clientIPAddress,
-          user.emailAddress,
-          emailTypeSignedInNotification
-        )
-      }
-    } catch (error) {
-      logActionInternalError(
-        server,
-        requestId,
-        clientIPAddress,
-        actionSignIn,
-        `failed to send signed in email: ${String(error)}`
-      )
-    }
-  }
-
-  return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
 }

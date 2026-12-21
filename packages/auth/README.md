@@ -565,10 +565,14 @@ useEffect(() => {
   let outdated = false
 
   const timeout = setTimeout(async () => {
-    const result = await authClient.sendAction("check_username_availability", { username })
+    try {
+      const result = await authClient.sendAction("check_username_availability", { username })
 
-    if (!outdated && result.ok) {
-      setAvailable(result.values.available)
+      if (!outdated && result.ok) {
+        setAvailable(result.values.available)
+      }
+    } catch (error) {
+      console.error(error)
     }
   }, 300)
 
@@ -579,7 +583,7 @@ useEffect(() => {
 }, [username])
 ```
 
-`outdated` ignores an answer that arrives after they've typed something else. A username that isn't allowed returns the error code `invalid_username`. The person's own username counts as taken.
+`outdated` ignores an answer that arrives after they've typed something else. If the request fails, `available` stays `null`. A username that isn't allowed returns the error code `invalid_username`. The person's own username counts as taken.
 
 This works without signing in, so you can also use it on your sign-up page. It means anyone can find out whether a username exists.
 
