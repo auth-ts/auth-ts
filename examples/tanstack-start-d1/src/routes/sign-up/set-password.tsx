@@ -4,7 +4,6 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
-import { deleteCookie, setSessionTokenCookie } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo, requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -45,7 +44,6 @@ function SignUpSetPasswordPage() {
   const { pending, run } = useAction()
 
   async function expire() {
-    deleteCookie("signup_session_token")
     alert("Your session has expired.")
     await navigate({ to: "/sign-up" })
   }
@@ -54,21 +52,16 @@ function SignUpSetPasswordPage() {
     event.preventDefault()
     const password = new FormData(event.currentTarget).get("password") as string
     void run("submit", async () => {
-      const result = await authClient.sendAction<{ authSessionToken: string }>(
-        "set_signup_password",
-        {
-          signupSessionToken,
-          password
-        }
-      )
+      const result = await authClient.sendAction("set_signup_password", {
+        signupSessionToken,
+        password
+      })
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
           return await expire()
         }
         return getErrorMessage(result.errorCode)
       }
-      setSessionTokenCookie(result.values.authSessionToken)
-      deleteCookie("signup_session_token")
       await navigate({ to: "/account" })
     })
   }
@@ -82,7 +75,6 @@ function SignUpSetPasswordPage() {
         }
         return getErrorMessage(result.errorCode)
       }
-      deleteCookie("signup_session_token")
       await navigate({ to: "/sign-up" })
     })
   }

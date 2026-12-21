@@ -67,8 +67,7 @@ import { auth } from "../../lib/auth"
 export const Route = createFileRoute("/auth/action")({
   server: {
     handlers: {
-      POST: async ({ request }) =>
-        (await auth.handleRequest(request)) ?? new Response(null, { status: 404 })
+      POST: ({ request }) => auth.handleRequest(request)
     }
   }
 })
@@ -82,14 +81,9 @@ export const Route = createFileRoute("/auth/action")({
 import { createAuthClient } from "@auth-ts/auth/client"
 
 export const authClient = createAuthClient()
-
-export function setSessionTokenCookie(authSessionToken: string): void {
-  const secure = window.location.protocol === "https:" ? "; Secure" : ""
-  document.cookie = `auth_session_token=${authSessionToken}; Max-Age=2592000; SameSite=Lax; Path=/${secure}`
-}
 ```
 
-Signing in returns a session token. `setSessionTokenCookie` saves it in a cookie for 30 days, which keeps the user signed in.
+`authClient.sendAction()` calls the server. It also saves the session cookie when someone signs in, and deletes it when they sign out.
 
 ### 4. Add sign-up
 
@@ -98,7 +92,7 @@ Signing in returns a session token. `setSessionTokenCookie` saves it in a cookie
 ```tsx
 import { createFileRoute } from "@tanstack/react-router"
 import { type FormEvent, useState } from "react"
-import { authClient, setSessionTokenCookie } from "../lib/auth-client"
+import { authClient } from "../lib/auth-client"
 
 export const Route = createFileRoute("/sign-up")({ component: SignUpPage })
 
@@ -129,15 +123,13 @@ function SignUpPage() {
       alert(verifyResult.errorCode)
       return
     }
-    const result = await authClient.sendAction<{ authSessionToken: string }>(
-      "complete_signup_without_passkey_registration",
-      { signupSessionToken }
-    )
+    const result = await authClient.sendAction("complete_signup_without_passkey_registration", {
+      signupSessionToken
+    })
     if (!result.ok) {
       alert(result.errorCode)
       return
     }
-    setSessionTokenCookie(result.values.authSessionToken)
     window.location.href = "/account"
   }
 
@@ -167,7 +159,7 @@ function SignUpPage() {
 ```tsx
 import { createFileRoute } from "@tanstack/react-router"
 import { type FormEvent, useState } from "react"
-import { authClient, setSessionTokenCookie } from "../lib/auth-client"
+import { authClient } from "../lib/auth-client"
 
 export const Route = createFileRoute("/sign-in")({ component: SignInPage })
 
@@ -191,15 +183,14 @@ function SignInPage() {
   async function verifyCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const code = String(new FormData(event.currentTarget).get("code"))
-    const result = await authClient.sendAction<{ authSessionToken: string }>(
-      "verify_email_code_signin_email_code",
-      { emailCodeSigninSessionToken, emailCode: code.replace("-", "").toUpperCase() }
-    )
+    const result = await authClient.sendAction("verify_email_code_signin_email_code", {
+      emailCodeSigninSessionToken,
+      emailCode: code.replace("-", "").toUpperCase()
+    })
     if (!result.ok) {
       alert(result.errorCode)
       return
     }
-    setSessionTokenCookie(result.values.authSessionToken)
     window.location.href = "/account"
   }
 

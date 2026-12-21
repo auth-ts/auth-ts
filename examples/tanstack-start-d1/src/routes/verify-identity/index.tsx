@@ -4,12 +4,10 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
-import { deleteCookie } from "../../lib/base"
 import {
   getIdentityErrorRedirect,
   passwordVerificationPaths,
-  verifiedActionPaths,
-  verifyingActionCookieNames
+  verifiedActionPaths
 } from "../../lib/identity"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
@@ -107,7 +105,6 @@ function VerifyIdentityPage() {
       if (!result.ok) {
         return await handleError(result.errorCode)
       }
-      deleteCookie("identity_verification_session_token")
       const path = verifiedActionPaths[result.values.verifiedAction]
       if (path === undefined) {
         return getErrorMessage("unexpected_error")
@@ -131,17 +128,12 @@ function VerifyIdentityPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction<{ cancelledAction: string }>(
-        "cancel_identity_verification",
-        { authSessionToken, identityVerificationSessionToken }
-      )
+      const result = await authClient.sendAction("cancel_identity_verification", {
+        authSessionToken,
+        identityVerificationSessionToken
+      })
       if (!result.ok) {
         return await handleError(result.errorCode)
-      }
-      deleteCookie("identity_verification_session_token")
-      const cookieName = verifyingActionCookieNames[result.values.cancelledAction]
-      if (cookieName !== undefined) {
-        deleteCookie(cookieName)
       }
       await navigate({ to: "/account" })
     })

@@ -4,7 +4,7 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
-import { deleteCookie, normalizeVerificationCode } from "../../lib/base"
+import { normalizeVerificationCode } from "../../lib/base"
 import { getEmailAddressUpdateErrorRedirect } from "../../lib/email-address-update"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
@@ -72,7 +72,6 @@ function UpdateEmailAddressVerifyNewEmailAddressPage() {
       if (!result.ok) {
         return await handleError(result.errorCode)
       }
-      deleteCookie("email_address_update_session_token")
       await navigate({ to: "/account" })
     })
   }
@@ -99,7 +98,6 @@ function UpdateEmailAddressVerifyNewEmailAddressPage() {
       if (!result.ok) {
         return await handleError(result.errorCode)
       }
-      deleteCookie("email_address_update_session_token")
       await navigate({ to: "/account" })
     })
   }

@@ -4,7 +4,7 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
-import { deleteCookie, normalizeEmailCode } from "../../lib/base"
+import { normalizeEmailCode } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -48,7 +48,6 @@ function ResetPasswordVerifyEmailCodePage() {
 
   async function handleErrorCode(errorCode: string): Promise<string | void> {
     if (errorCode === "invalid_password_reset_session_token") {
-      deleteCookie("password_reset_session_token")
       alert("Your session has expired.")
       await navigate({ to: "/reset-password" })
       return
@@ -81,7 +80,6 @@ function ResetPasswordVerifyEmailCodePage() {
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }
-      deleteCookie("password_reset_session_token")
       await navigate({ to: "/reset-password" })
     })
   }

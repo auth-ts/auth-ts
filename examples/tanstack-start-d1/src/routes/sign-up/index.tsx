@@ -1,7 +1,6 @@
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { authClient } from "../../lib/auth-client"
-import { setCookie } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -28,13 +27,12 @@ function SignUpPage() {
     event.preventDefault()
     const emailAddress = new FormData(event.currentTarget).get("email_address") as string
     void run("submit", async () => {
-      const result = await authClient.sendAction<{ signupSessionToken: string }>("start_signup", {
+      const result = await authClient.sendAction("start_signup", {
         emailAddress
       })
       if (!result.ok) {
         return getErrorMessage(result.errorCode)
       }
-      setCookie("signup_session_token", result.values.signupSessionToken)
       await navigate({ to: "/sign-up/verify-email-address" })
     })
   }

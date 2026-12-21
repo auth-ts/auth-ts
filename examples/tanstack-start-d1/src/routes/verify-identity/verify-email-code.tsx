@@ -4,7 +4,7 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
-import { deleteCookie, normalizeEmailCode } from "../../lib/base"
+import { normalizeEmailCode } from "../../lib/base"
 import { getIdentityErrorRedirect, verifiedActionPaths } from "../../lib/identity"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
@@ -80,7 +80,6 @@ function VerifyIdentityVerifyEmailCodePage() {
       if (!result.ok) {
         return await handleError(result.errorCode)
       }
-      deleteCookie("identity_verification_session_token")
       const path = verifiedActionPaths[result.values.verifiedAction]
       if (path === undefined) {
         return getErrorMessage("unexpected_error")

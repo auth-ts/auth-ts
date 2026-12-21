@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountRouteImport } from './routes/account'
+import { Route as AuthActionRouteImport } from './routes/auth/action'
 import { Route as DeleteAccountConfirmRouteImport } from './routes/delete-account/confirm'
 import { Route as DeleteAccountVerifyPasswordRouteImport } from './routes/delete-account/verify-password'
 import { Route as DeletePasskeyConfirmRouteImport } from './routes/delete-passkey/confirm'
@@ -42,6 +43,11 @@ const IndexRoute = IndexRouteImport.update({
 const AccountRoute = AccountRouteImport.update({
   id: '/account',
   path: '/account',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthActionRoute = AuthActionRouteImport.update({
+  id: '/auth/action',
+  path: '/auth/action',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DeleteAccountConfirmRoute = DeleteAccountConfirmRouteImport.update({
@@ -172,6 +178,7 @@ const SignUpRegisterPasskeySetPasskeyNameRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
+  '/auth/action': typeof AuthActionRoute
   '/delete-account/confirm': typeof DeleteAccountConfirmRoute
   '/delete-account/verify-password': typeof DeleteAccountVerifyPasswordRoute
   '/delete-passkey/confirm': typeof DeletePasskeyConfirmRoute
@@ -198,6 +205,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
+  '/auth/action': typeof AuthActionRoute
   '/delete-account/confirm': typeof DeleteAccountConfirmRoute
   '/delete-account/verify-password': typeof DeleteAccountVerifyPasswordRoute
   '/delete-passkey/confirm': typeof DeletePasskeyConfirmRoute
@@ -225,6 +233,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
+  '/auth/action': typeof AuthActionRoute
   '/delete-account/confirm': typeof DeleteAccountConfirmRoute
   '/delete-account/verify-password': typeof DeleteAccountVerifyPasswordRoute
   '/delete-passkey/confirm': typeof DeletePasskeyConfirmRoute
@@ -253,6 +262,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/account'
+    | '/auth/action'
     | '/delete-account/confirm'
     | '/delete-account/verify-password'
     | '/delete-passkey/confirm'
@@ -279,6 +289,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/account'
+    | '/auth/action'
     | '/delete-account/confirm'
     | '/delete-account/verify-password'
     | '/delete-passkey/confirm'
@@ -305,6 +316,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/account'
+    | '/auth/action'
     | '/delete-account/confirm'
     | '/delete-account/verify-password'
     | '/delete-passkey/confirm'
@@ -332,6 +344,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccountRoute: typeof AccountRoute
+  AuthActionRoute: typeof AuthActionRoute
   DeleteAccountConfirmRoute: typeof DeleteAccountConfirmRoute
   DeleteAccountVerifyPasswordRoute: typeof DeleteAccountVerifyPasswordRoute
   DeletePasskeyConfirmRoute: typeof DeletePasskeyConfirmRoute
@@ -370,6 +383,13 @@ declare module '@tanstack/react-router' {
       path: '/account'
       fullPath: '/account'
       preLoaderRoute: typeof AccountRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth/action': {
+      id: '/auth/action'
+      path: '/auth/action'
+      fullPath: '/auth/action'
+      preLoaderRoute: typeof AuthActionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/delete-account/confirm': {
@@ -532,6 +552,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccountRoute: AccountRoute,
+  AuthActionRoute: AuthActionRoute,
   DeleteAccountConfirmRoute: DeleteAccountConfirmRoute,
   DeleteAccountVerifyPasswordRoute: DeleteAccountVerifyPasswordRoute,
   DeletePasskeyConfirmRoute: DeletePasskeyConfirmRoute,

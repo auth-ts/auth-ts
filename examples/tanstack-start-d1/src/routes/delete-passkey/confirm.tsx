@@ -4,7 +4,6 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
-import { deleteCookie } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -59,8 +58,6 @@ function DeletePasskeyConfirmPage() {
       })
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
-          deleteCookie("auth_session_token")
-          deleteCookie("passkey_deletion_session_token")
           alert("Your session has expired.")
           await navigate({ to: "/sign-in" })
           return
@@ -69,14 +66,12 @@ function DeletePasskeyConfirmPage() {
           result.errorCode === "invalid_passkey_deletion_session_token" ||
           result.errorCode === "session_mismatch"
         ) {
-          deleteCookie("passkey_deletion_session_token")
           alert("Your session has expired.")
           await navigate({ to: "/account" })
           return
         }
         return getErrorMessage(result.errorCode)
       }
-      deleteCookie("passkey_deletion_session_token")
       await navigate({ to: "/account" })
     })
   }

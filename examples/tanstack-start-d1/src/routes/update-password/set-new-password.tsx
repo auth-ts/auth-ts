@@ -4,7 +4,6 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
-import { deleteCookie } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -46,14 +45,11 @@ function UpdatePasswordSetNewPasswordPage() {
 
   async function handleErrorCode(errorCode: string): Promise<string | void> {
     if (errorCode === "invalid_auth_session_token") {
-      deleteCookie("auth_session_token")
-      deleteCookie("password_update_session_token")
       alert("Your session has expired.")
       await navigate({ to: "/sign-in" })
       return
     }
     if (errorCode === "invalid_password_update_session_token") {
-      deleteCookie("password_update_session_token")
       alert("Your session has expired.")
       await navigate({ to: "/account" })
       return
@@ -73,7 +69,6 @@ function UpdatePasswordSetNewPasswordPage() {
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }
-      deleteCookie("password_update_session_token")
       if (confirm("Do you want to sign out of all devices?")) {
         const signOutResult = await authClient.sendAction("sign_out_all_devices", {
           authSessionToken
@@ -81,7 +76,6 @@ function UpdatePasswordSetNewPasswordPage() {
         if (!signOutResult.ok) {
           return getErrorMessage(signOutResult.errorCode)
         }
-        deleteCookie("auth_session_token")
         await navigate({ to: "/sign-in" })
         return
       }
@@ -98,7 +92,6 @@ function UpdatePasswordSetNewPasswordPage() {
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }
-      deleteCookie("password_update_session_token")
       await navigate({ to: "/account" })
     })
   }

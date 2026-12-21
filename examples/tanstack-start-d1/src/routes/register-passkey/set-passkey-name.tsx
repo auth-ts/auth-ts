@@ -4,7 +4,6 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
-import { deleteCookie } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -61,8 +60,6 @@ function RegisterPasskeySetPasskeyNamePage() {
       })
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
-          deleteCookie("auth_session_token")
-          deleteCookie("passkey_registration_session_token")
           alert("Your session has expired.")
           await navigate({ to: "/sign-in" })
           return
@@ -72,7 +69,6 @@ function RegisterPasskeySetPasskeyNamePage() {
           result.errorCode === "session_mismatch" ||
           result.errorCode === "passkey_limit_reached"
         ) {
-          deleteCookie("passkey_registration_session_token")
           alert(
             result.errorCode === "passkey_limit_reached"
               ? "Passkey limit reached."
@@ -83,7 +79,6 @@ function RegisterPasskeySetPasskeyNamePage() {
         }
         return getErrorMessage(result.errorCode)
       }
-      deleteCookie("passkey_registration_session_token")
       await navigate({ to: "/account" })
     })
   }

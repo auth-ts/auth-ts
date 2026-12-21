@@ -1,5 +1,4 @@
 import handler from "@tanstack/react-start/server-entry"
-import { auth } from "./lib/auth"
 
 declare module "@tanstack/react-start" {
   interface Register {
@@ -9,11 +8,6 @@ declare module "@tanstack/react-start" {
 
 export default {
   async fetch(request: Request): Promise<Response> {
-    const authResponse = await auth.handleRequest(request)
-    if (authResponse !== null) {
-      return authResponse
-    }
-
     const nonce = crypto.randomUUID()
     const page = await handler.fetch(request, { context: { nonce } })
     const response = new Response(page.body, page)

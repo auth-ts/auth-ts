@@ -3,7 +3,6 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { auth } from "../lib/auth"
 import { authClient } from "../lib/auth-client"
-import { deleteCookie, setCookie } from "../lib/base"
 import { getErrorMessage } from "../lib/messages"
 import { redirectOnError, requireAuthSession } from "../lib/session"
 import { useAction } from "../lib/use-action"
@@ -37,8 +36,6 @@ export const Route = createFileRoute("/account")({
   component: AccountPage
 })
 
-type FlowTokens = { identityVerificationSessionToken: string } & Record<string, string>
-
 function AccountPage() {
   const {
     authSessionToken,
@@ -52,20 +49,13 @@ function AccountPage() {
   const { pending, run } = useAction()
 
   async function expire() {
-    deleteCookie("auth_session_token")
     alert("Your session has expired.")
     await navigate({ to: "/sign-in" })
   }
 
-  function startFlow(
-    name: string,
-    action: string,
-    values: object,
-    cookieName: string,
-    tokenKey: string
-  ) {
+  function startFlow(name: string, action: string, values: object) {
     void run(name, async () => {
-      const result = await authClient.sendAction<FlowTokens>(action, {
+      const result = await authClient.sendAction(action, {
         authSessionToken,
         ...values
       })
@@ -75,28 +65,19 @@ function AccountPage() {
         }
         return getErrorMessage(result.errorCode)
       }
-      setCookie(cookieName, result.values[tokenKey]!)
-      setCookie(
-        "identity_verification_session_token",
-        result.values.identityVerificationSessionToken
-      )
       await navigate({ to: "/verify-identity" })
     })
   }
 
   function handleUpdatePassword() {
     void run("update-password", async () => {
-      const result = await authClient.sendAction<{ passwordUpdateSessionToken: string }>(
-        "start_password_update",
-        { authSessionToken }
-      )
+      const result = await authClient.sendAction("start_password_update", { authSessionToken })
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
           return await expire()
         }
         return getErrorMessage(result.errorCode)
       }
-      setCookie("password_update_session_token", result.values.passwordUpdateSessionToken)
       await navigate({ to: "/update-password/verify-password" })
     })
   }
@@ -113,7 +94,6 @@ function AccountPage() {
         }
         return getErrorMessage(result.errorCode)
       }
-      deleteCookie("auth_session_token")
       await navigate({ to: "/sign-in" })
     })
   }
@@ -129,15 +109,7 @@ function AccountPage() {
           id="update-email-address-button"
           className="block-button"
           disabled={pending !== null}
-          onClick={() =>
-            startFlow(
-              "update-email-address",
-              "start_email_address_update",
-              {},
-              "email_address_update_session_token",
-              "emailAddressUpdateSessionToken"
-            )
-          }
+          onClick={() => startFlow("update-email-address", "start_email_address_update", {})}
         >
           Update email address
         </button>
@@ -170,13 +142,7 @@ function AccountPage() {
                   className="delete-passkey-button link-button"
                   disabled={pending !== null}
                   onClick={() =>
-                    startFlow(
-                      passkey.id,
-                      "start_passkey_deletion",
-                      { passkeyId: passkey.id },
-                      "passkey_deletion_session_token",
-                      "passkeyDeletionSessionToken"
-                    )
+                    startFlow(passkey.id, "start_passkey_deletion", { passkeyId: passkey.id })
                   }
                 >
                   Delete
@@ -190,15 +156,7 @@ function AccountPage() {
             id="register-passkey-button"
             className="block-button"
             disabled={pending !== null}
-            onClick={() =>
-              startFlow(
-                "register-passkey",
-                "start_passkey_registration",
-                {},
-                "passkey_registration_session_token",
-                "passkeyRegistrationSessionToken"
-              )
-            }
+            onClick={() => startFlow("register-passkey", "start_passkey_registration", {})}
           >
             Register passkey
           </button>
@@ -235,15 +193,7 @@ function AccountPage() {
           id="delete-account-button"
           className="block-button"
           disabled={pending !== null}
-          onClick={() =>
-            startFlow(
-              "delete-account",
-              "start_account_deletion",
-              {},
-              "account_deletion_session_token",
-              "accountDeletionSessionToken"
-            )
-          }
+          onClick={() => startFlow("delete-account", "start_account_deletion", {})}
         >
           Delete account
         </button>

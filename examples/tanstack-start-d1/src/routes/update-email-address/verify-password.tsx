@@ -4,7 +4,6 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
-import { deleteCookie } from "../../lib/base"
 import { getEmailAddressUpdateErrorRedirect } from "../../lib/email-address-update"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
@@ -70,7 +69,6 @@ function UpdateEmailAddressVerifyPasswordPage() {
         }
         return getErrorMessage(result.errorCode)
       }
-      deleteCookie("identity_verification_session_token")
       await navigate({ to: "/update-email-address/set-new-email-address" })
     })
   }

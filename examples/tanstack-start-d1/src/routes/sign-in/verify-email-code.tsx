@@ -4,7 +4,7 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
-import { deleteCookie, normalizeEmailCode, setSessionTokenCookie } from "../../lib/base"
+import { normalizeEmailCode } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -45,7 +45,6 @@ function SignInVerifyEmailCodePage() {
   const { pending, run } = useAction()
 
   async function expire() {
-    deleteCookie("email_code_signin_session_token")
     alert("Your session has expired.")
     await navigate({ to: "/sign-in" })
   }
@@ -56,21 +55,16 @@ function SignInVerifyEmailCodePage() {
       new FormData(event.currentTarget).get("email_code") as string
     )
     void run("verify", async () => {
-      const result = await authClient.sendAction<{ authSessionToken: string }>(
-        "verify_email_code_signin_email_code",
-        {
-          emailCodeSigninSessionToken,
-          emailCode
-        }
-      )
+      const result = await authClient.sendAction("verify_email_code_signin_email_code", {
+        emailCodeSigninSessionToken,
+        emailCode
+      })
       if (!result.ok) {
         if (result.errorCode === "invalid_email_code_signin_session_token") {
           return await expire()
         }
         return getErrorMessage(result.errorCode)
       }
-      setSessionTokenCookie(result.values.authSessionToken)
-      deleteCookie("email_code_signin_session_token")
       await navigate({ to: "/account" })
     })
   }
@@ -86,7 +80,6 @@ function SignInVerifyEmailCodePage() {
         }
         return getErrorMessage(result.errorCode)
       }
-      deleteCookie("email_code_signin_session_token")
       await navigate({ to: "/sign-in" })
     })
   }

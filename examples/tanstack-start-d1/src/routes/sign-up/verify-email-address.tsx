@@ -4,7 +4,7 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
-import { deleteCookie, normalizeVerificationCode } from "../../lib/base"
+import { normalizeVerificationCode } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo, requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -42,7 +42,6 @@ function SignUpVerifyEmailAddressPage() {
   const { pending, run } = useAction()
 
   async function expire() {
-    deleteCookie("signup_session_token")
     alert("Your session has expired.")
     await navigate({ to: "/sign-up" })
   }
@@ -91,7 +90,6 @@ function SignUpVerifyEmailAddressPage() {
         }
         return getErrorMessage(result.errorCode)
       }
-      deleteCookie("signup_session_token")
       await navigate({ to: "/sign-up" })
     })
   }

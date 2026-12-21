@@ -4,7 +4,6 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
-import { deleteCookie } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -52,15 +51,8 @@ function DeleteAccountVerifyPasswordPage() {
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
-  function deleteFlowCookies() {
-    deleteCookie("account_deletion_session_token")
-    deleteCookie("identity_verification_session_token")
-  }
-
   async function handleErrorCode(errorCode: string): Promise<string | void> {
     if (errorCode === "invalid_auth_session_token") {
-      deleteCookie("auth_session_token")
-      deleteFlowCookies()
       alert("Your session has expired.")
       await navigate({ to: "/sign-in" })
       return
@@ -69,7 +61,6 @@ function DeleteAccountVerifyPasswordPage() {
       errorCode === "invalid_account_deletion_session_token" ||
       errorCode === "session_mismatch"
     ) {
-      deleteFlowCookies()
       alert("Your session has expired.")
       await navigate({ to: "/account" })
       return
@@ -89,7 +80,6 @@ function DeleteAccountVerifyPasswordPage() {
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }
-      deleteCookie("identity_verification_session_token")
       await navigate({ to: "/delete-account/confirm" })
     })
   }

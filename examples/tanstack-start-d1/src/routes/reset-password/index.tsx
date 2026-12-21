@@ -1,6 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { authClient } from "../../lib/auth-client"
-import { setCookie } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { useAction } from "../../lib/use-action"
 
@@ -19,16 +18,12 @@ function ResetPasswordPage() {
     event.preventDefault()
     const emailAddress = new FormData(event.currentTarget).get("email_address") as string
     void run("submit", async () => {
-      const result = await authClient.sendAction<{ passwordResetSessionToken: string }>(
-        "start_password_reset",
-        {
-          emailAddress
-        }
-      )
+      const result = await authClient.sendAction("start_password_reset", {
+        emailAddress
+      })
       if (!result.ok) {
         return getErrorMessage(result.errorCode)
       }
-      setCookie("password_reset_session_token", result.values.passwordResetSessionToken)
       await navigate({ to: "/reset-password/verify-email-code" })
     })
   }

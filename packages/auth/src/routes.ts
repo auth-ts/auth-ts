@@ -140,10 +140,7 @@ class ActionValues {
 
 const maxBodySize = 1024 * 16
 
-export async function handleRequest(
-  shared: SharedServer,
-  request: Request
-): Promise<Response | null> {
+export async function handleRequest(shared: SharedServer, request: Request): Promise<Response> {
   const requestId = getRequestId(shared, request)
   const clientIPAddress = getClientIPAddress(shared, request)
   if (clientIPAddress !== "" && !shared.requestRateLimit.consume(clientIPAddress)) {
@@ -159,7 +156,7 @@ export async function handleRequest(
     const server = await createServer(shared, request)
     return await actionRoute(server, request, requestId, clientIPAddress)
   }
-  return null
+  return new Response(null, { status: 404 })
 }
 
 async function actionRoute(
