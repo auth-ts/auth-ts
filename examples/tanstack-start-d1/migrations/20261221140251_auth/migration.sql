@@ -220,6 +220,8 @@ CREATE TABLE `users` (
 	`id` text PRIMARY KEY,
 	`emailAddress` text UNIQUE,
 	`phoneNumber` text UNIQUE,
+	`username` text UNIQUE,
+	`displayUsername` text,
 	`name` text,
 	`image` text,
 	`passwordHash` blob,

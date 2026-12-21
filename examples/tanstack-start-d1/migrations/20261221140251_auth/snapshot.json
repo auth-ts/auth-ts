@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "293a41c2-f134-4ce2-8830-f07c6d4ab72e",
+  "id": "797fd344-6178-42a3-8e81-9ce27286f1a0",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -1556,6 +1556,26 @@
     },
     {
       "table": "users",
+      "name": "username",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "users",
+      "name": "displayUsername",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "users",
       "name": "name",
       "type": "text",
       "notNull": false,
@@ -2205,6 +2225,13 @@
       "table": "users",
       "name": "users_phoneNumber_unique",
       "columns": ["phoneNumber"],
+      "nameExplicit": false,
+      "entityType": "uniques"
+    },
+    {
+      "table": "users",
+      "name": "users_username_unique",
+      "columns": ["username"],
       "nameExplicit": false,
       "entityType": "uniques"
     }

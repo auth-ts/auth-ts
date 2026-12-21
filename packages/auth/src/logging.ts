@@ -123,6 +123,7 @@ export interface RequestEventTags {
   oauthAccountDisconnectionSessionId?: string
   emailAddress?: string
   phoneNumber?: string
+  username?: string
 }
 
 export function logRequestEvent(

@@ -53,6 +53,8 @@ const cases: Case = {
   sign_in: { sessions: [], values: { emailAddress, password } },
   sign_out: { sessions: [auth], values: {} },
   sign_out_all_devices: { sessions: [auth], values: {} },
+  check_username_availability: { sessions: [], values: { username: "New_Name" } },
+  set_username: { sessions: [auth], values: { username: "New_Name" } },
   start_email_code_signin: { sessions: [], values: { emailAddress } },
   cancel_email_code_signin: { sessions: ["emailCodeSigninSessionToken"], values: {} },
   verify_email_code_signin_email_code: {

@@ -126,6 +126,17 @@ His two apps only have email addresses, so everything here is an addition. Witho
 
 `user`, `signup_session`, `identity_verification_session` and `password_reset_session` get phone columns next to the email ones. If both options are on, the email columns of `signup_session` and `password_reset_session` can be empty.
 
+## Usernames
+
+His two apps don't have usernames, and his book has no rules for them. Without the `username` option, none of this exists.
+
+- **Two actions,** `set_username` and `check_username_availability`. Choosing a username isn't part of signing up, so his sign-up is unchanged.
+- **`sign_in` takes a `username`** in place of the `emailAddress`. The error codes, limit and log events are the same as his.
+- **Usernames have 3 to 31 letters, numbers, hyphens and underscores,** as in his Lucia v3 tutorial, which only allows lowercase letters. Anything else returns `invalid_username`.
+- **`user` gets two columns:** `username`, which is lowercase and unique, and `display_username`, which is what the user typed.
+- **No codes or password resets by username.** Those pages show the email address or phone number, so anyone could look it up.
+- **Changing it** needs no identity check. It's limited to 5 times, then once a minute, like setting a password.
+
 ## Go to TypeScript
 
 - **Errors are thrown** instead of returned.

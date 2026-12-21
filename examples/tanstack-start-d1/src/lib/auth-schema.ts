@@ -5,6 +5,8 @@ export const users = sqliteTable("users", {
   id: text("id").notNull().primaryKey(),
   emailAddress: text("emailAddress").unique(),
   phoneNumber: text("phoneNumber").unique(),
+  username: text("username").unique(),
+  displayUsername: text("displayUsername"),
   name: text("name"),
   image: text("image"),
   passwordHash: blob("passwordHash", { mode: "buffer" }),

@@ -1,0 +1,228 @@
+import { describe, expect, test } from "vitest"
+import {
+  advanceTime,
+  type Browser,
+  createTestApp,
+  expectOk,
+  getUserId,
+  minute,
+  password,
+  signInWithOAuth,
+  signUp,
+  type TestApp,
+  verifySignupPhoneNumber
+} from "./helpers/app"
+import { createDrizzlePostgresDatabase, createSQLiteDatabase } from "./helpers/databases"
+
+const username = "Davey_Codez-1"
+const lowercaseUsername = "davey_codez-1"
+
+async function isAvailable(browser: Browser, value: string): Promise<boolean> {
+  const result = await browser.sendAction("check_username_availability", { username: value })
+
+  if (!result.ok) {
+    throw new Error(result.errorCode)
+  }
+
+  return result.values.available
+}
+
+async function getUsernames(app: TestApp, userId: string): Promise<(string | null)[]> {
+  const user = await app.auth.getUser(userId)
+  return [user.username, user.displayUsername]
+}
+
+describe.each([
+  ["SQLite", createSQLiteDatabase],
+  ["Postgres", createDrizzlePostgresDatabase]
+])("usernames (%s)", (_, createDatabase) => {
+  test("can be chosen, used to sign in and changed", async () => {
+    const app = await createTestApp({ username: true, createDatabase })
+    const browser = app.openBrowser()
+    const userId = await signUp(app, browser)
+    expect(await getUsernames(app, userId)).toEqual([null, null])
+
+    await expectOk(browser.run("set_username", { username }))
+    expect(await getUsernames(app, userId)).toEqual([lowercaseUsername, username])
+
+    for (const value of [username, lowercaseUsername, username.toUpperCase()]) {
+      const otherBrowser = app.openBrowser()
+      await expectOk(otherBrowser.run("sign_in", { username: value, password }))
+      expect(await getUserId(app, otherBrowser)).toBe(userId)
+    }
+
+    await expectOk(browser.run("set_username", { username: "new-name" }))
+    expect(await getUsernames(app, userId)).toEqual(["new-name", "new-name"])
+
+    expect(await app.openBrowser().run("sign_in", { username, password })).toBe("user_not_found")
+    expect(await isAvailable(browser, username)).toBe(true)
+    await app.database.close()
+  })
+
+  test("can't be shared, whatever the capitals", async () => {
+    const app = await createTestApp({ username: true, createDatabase })
+    const browser = app.openBrowser()
+    const otherBrowser = app.openBrowser()
+    await signUp(app, browser)
+    const otherUserId = await signUp(app, otherBrowser, { emailAddress: "other@example.com" })
+    await expectOk(browser.run("set_username", { username }))
+
+    for (const value of [username, lowercaseUsername, username.toUpperCase()]) {
+      expect(await isAvailable(app.openBrowser(), value)).toBe(false)
+
+      expect(await otherBrowser.run("set_username", { username: value })).toBe(
+        "username_already_used"
+      )
+    }
+
+    expect(await getUsernames(app, otherUserId)).toEqual([null, null])
+
+    // Changing only the capitals of your own username is fine.
+    await expectOk(browser.run("set_username", { username: username.toUpperCase() }))
+    await app.database.close()
+  })
+})
+
+test("only one of two people gets a username", async () => {
+  const app = await createTestApp({ username: true })
+  const browsers = [app.openBrowser(), app.openBrowser()]
+  await signUp(app, browsers[0]!)
+  await signUp(app, browsers[1]!, { emailAddress: "other@example.com" })
+
+  const results = await Promise.all(
+    browsers.map((browser) => browser.run("set_username", { username }))
+  )
+
+  expect(results.sort()).toEqual(["ok", "username_already_used"])
+})
+
+test.each([
+  "ab",
+  "a".repeat(32),
+  "davey codez",
+  "davey.codez",
+  "davey@example",
+  "+davey",
+  "davéy",
+  ""
+])("refuses %j", async (value) => {
+  const app = await createTestApp({ username: true })
+  const browser = app.openBrowser()
+  await signUp(app, browser)
+
+  expect(await browser.run("check_username_availability", { username: value })).toBe(
+    "invalid_username"
+  )
+
+  expect(await browser.run("set_username", { username: value })).toBe("invalid_username")
+  expect(await browser.run("sign_in", { username: value, password })).toBe("invalid_username")
+})
+
+test.each(["abc", "a".repeat(31), "123"])("accepts %j", async (value) => {
+  const app = await createTestApp({ username: true })
+  const browser = app.openBrowser()
+  await signUp(app, browser)
+  expect(await isAvailable(browser, value)).toBe(true)
+  await expectOk(browser.run("set_username", { username: value }))
+})
+
+test("work with a phone number and with a connected account", async () => {
+  const app = await createTestApp({
+    methods: ["password", "oauth"],
+    phoneNumber: true,
+    username: true
+  })
+
+  const phoneBrowser = app.openBrowser()
+  await verifySignupPhoneNumber(app, phoneBrowser, "+14155550123")
+  await expectOk(phoneBrowser.run("set_signup_password", { password }))
+  await expectOk(phoneBrowser.run("set_username", { username }))
+  await expectOk(app.openBrowser().run("sign_in", { username, password }))
+
+  const oauthBrowser = app.openBrowser()
+  expect(await signInWithOAuth(app, oauthBrowser)).toBe("ok")
+  await expectOk(oauthBrowser.run("set_username", { username: "no-password" }))
+
+  expect(await app.openBrowser().run("sign_in", { username: "no-password", password })).toBe(
+    "incorrect_password"
+  )
+})
+
+test("signing in with one shares the password limit and sends the notice", async () => {
+  const app = await createTestApp({ username: true })
+  const browser = app.openBrowser()
+  await signUp(app, browser)
+  await expectOk(browser.run("set_username", { username }))
+  await expectOk(app.openBrowser().run("sign_in", { username, password }))
+  expect(app.emails.at(-1)!.type).toBe("sendSignedInNotificationEmail")
+  const wrong = { password: "wrong password" }
+
+  for (let index = 0; index < 2; index++) {
+    expect(await browser.run("sign_in", { username, ...wrong })).toBe("incorrect_password")
+
+    expect(await browser.run("sign_in", { emailAddress: "user@example.com", ...wrong })).toBe(
+      "incorrect_password"
+    )
+  }
+
+  expect(await browser.run("sign_in", { username, password })).toBe("rate_limited")
+})
+
+test("can be changed 5 times, then once a minute", async () => {
+  advanceTime(0)
+  const app = await createTestApp({ username: true })
+  const browser = app.openBrowser()
+  await signUp(app, browser)
+
+  for (let index = 0; index < 5; index++) {
+    await expectOk(browser.run("set_username", { username: `name-${index}` }))
+  }
+
+  expect(await browser.run("set_username", { username })).toBe("rate_limited")
+  advanceTime(minute)
+  await expectOk(browser.run("set_username", { username }))
+})
+
+test("sign_in takes one identifier", async () => {
+  const app = await createTestApp({ username: true, phoneNumber: true })
+  const refused = "Unexpected response status code 400"
+
+  for (const values of [
+    { username, emailAddress: "user@example.com" },
+    { username, phoneNumber: "+14155550123" },
+    { username: 1 },
+    {}
+  ]) {
+    await expect(
+      app.openBrowser().run("sign_in", { ...values, password } as never)
+    ).rejects.toThrow(refused)
+  }
+
+  // Codes would show where they were sent.
+  for (const action of [
+    "start_signup",
+    "start_password_reset",
+    "start_email_code_signin"
+  ] as const) {
+    await expect(app.openBrowser().run(action, { username } as never)).rejects.toThrow(refused)
+  }
+
+  const appWithoutUsernames = await createTestApp()
+
+  await expect(
+    appWithoutUsernames.openBrowser().run("sign_in", { username, password })
+  ).rejects.toThrow(refused)
+})
+
+test("logs a change", async () => {
+  const app = await createTestApp({ username: true, logs: { requestEvent: true } })
+  const browser = app.openBrowser()
+  const userId = await signUp(app, browser)
+  await expectOk(browser.run("set_username", { username }))
+
+  expect(JSON.stringify(app.logs.at(-1))).toMatch(
+    new RegExp(`username_updated.*${username}|${username}.*username_updated`)
+  )
+
+  expect(JSON.stringify(app.logs.at(-1))).toContain(userId)
+})

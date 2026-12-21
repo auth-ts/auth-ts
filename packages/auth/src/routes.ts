@@ -7,6 +7,7 @@ import {
   actionAuthMethods,
   actionOptions,
   sessionTokenCookieNames,
+  type SigninIdentifier,
   type UserIdentifier
 } from "./action_definitions"
 import {
@@ -165,6 +166,13 @@ import {
   startPhoneNumberPasswordResetAction,
   verifyPasswordResetPhoneCodeAction
 } from "./phone_number_actions"
+import {
+  actionCheckUsernameAvailability,
+  actionSetUsername,
+  checkUsernameAvailabilityAction,
+  setUsernameAction,
+  signInWithUsernameAction
+} from "./username_actions"
 import { InvalidActionValuesError } from "./errors"
 import { handleOAuthCallback } from "./oauth_callback"
 import { generateLongItemId } from "./random"
@@ -211,6 +219,25 @@ class ActionValues<A extends ActionName> {
 
     if (options.phoneNumber && typeof phoneNumber === "string" && emailAddress === undefined) {
       return { phoneNumber }
+    }
+
+    throw new InvalidActionValuesError()
+  }
+
+  getSigninIdentifier(server: Server): SigninIdentifier {
+    const { emailAddress, phoneNumber, username } = this.object
+
+    if (username === undefined) {
+      return this.getUserIdentifier(server)
+    }
+
+    if (
+      server.username &&
+      typeof username === "string" &&
+      emailAddress === undefined &&
+      phoneNumber === undefined
+    ) {
+      return { username }
     }
 
     throw new InvalidActionValuesError()
@@ -481,19 +508,49 @@ async function actionRoute(
         passkeyName
       )
     } else if (actionName === actionSignIn) {
-      const { emailAddress, phoneNumber } = actionValues.getUserIdentifier(server)
+      const identifier = actionValues.getSigninIdentifier(server)
       const password = actionValues.getString("password")
 
-      result =
-        phoneNumber === undefined
-          ? await signInAction(server, requestId, clientIPAddress, emailAddress, password)
-          : await signInWithPhoneNumberAction(
-              server,
-              requestId,
-              clientIPAddress,
-              phoneNumber,
-              password
-            )
+      if (identifier.username !== undefined) {
+        result = await signInWithUsernameAction(
+          server,
+          requestId,
+          clientIPAddress,
+          identifier.username,
+          password
+        )
+      } else if (identifier.phoneNumber !== undefined) {
+        result = await signInWithPhoneNumberAction(
+          server,
+          requestId,
+          clientIPAddress,
+          identifier.phoneNumber,
+          password
+        )
+      } else {
+        result = await signInAction(
+          server,
+          requestId,
+          clientIPAddress,
+          identifier.emailAddress,
+          password
+        )
+      }
+    } else if (actionName === actionCheckUsernameAvailability) {
+      const username = actionValues.getString("username")
+
+      result = await checkUsernameAvailabilityAction(server, requestId, clientIPAddress, username)
+    } else if (actionName === actionSetUsername) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const username = actionValues.getString("username")
+
+      result = await setUsernameAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        username
+      )
     } else if (actionName === actionSignOut) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
       result = await signOutAction(server, requestId, clientIPAddress, authSessionToken)

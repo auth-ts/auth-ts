@@ -9,6 +9,8 @@ export const user = pgTable("user", {
   id: text("id").notNull().primaryKey(),
   emailAddress: text("email_address").unique(),
   phoneNumber: text("phone_number").unique(),
+  username: text("username").unique(),
+  displayUsername: text("display_username"),
   name: text("name"),
   image: text("image"),
   passwordHash: bytea("password_hash"),

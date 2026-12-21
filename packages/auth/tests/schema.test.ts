@@ -21,6 +21,7 @@ function createOptions(
     },
     emailAddress: true,
     phoneNumber: false,
+    username: false,
     rateLimitsInDatabase: true,
     ...options
   }
@@ -120,6 +121,16 @@ test("an app without emails has no tables for them", () => {
   expect(getTables(options).sort()).toEqual(
     everyTable.filter((table) => !missing.includes(table)).sort()
   )
+})
+
+test("username adds two columns", () => {
+  expect(generateSQL(createOptions())).not.toMatch(/username/i)
+  const sql = generateSQL(createOptions(undefined, { username: true }))
+  expect(sql).toContain("    username TEXT UNIQUE,\n    display_username TEXT,\n")
+
+  expect(
+    generateDrizzleSchema(createOptions(undefined, { username: true, camelCase: true }))
+  ).toContain('displayUsername: text("displayUsername")')
 })
 
 test("phone numbers add their tables and columns", () => {

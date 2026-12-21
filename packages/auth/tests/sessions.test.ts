@@ -58,7 +58,12 @@ const otherToken = `a.${Buffer.alloc(32).toString("base64")}`
 
 describe.each(actions.filter(({ sessions }) => sessions.length > 0))("$name", (action) => {
   test("refuses a session that is missing or made up", async () => {
-    const app = await createTestApp({ methods: allMethodsWithOAuth, phoneNumber: true })
+    const app = await createTestApp({
+      methods: allMethodsWithOAuth,
+      phoneNumber: true,
+      username: true
+    })
+
     const browser = await startEveryFlow(app, emailAddress)
     const cookies = new Map(browser.cookies)
 
@@ -87,7 +92,12 @@ describe.each(actions.filter(({ sessions }) => sessions.length > 0))("$name", (a
 const flowActions = actions.filter(({ sessions }) => sessions.length === 2)
 
 test.each(flowActions)("$name refuses another user's session", async ({ sessions, run }) => {
-  const app = await createTestApp({ methods: allMethodsWithOAuth, phoneNumber: true })
+  const app = await createTestApp({
+    methods: allMethodsWithOAuth,
+    phoneNumber: true,
+    username: true
+  })
+
   const browser = await startEveryFlow(app, emailAddress)
   const otherBrowser = await startEveryFlow(app, "other@example.com", "+14155550124")
   const name = sessionTokenCookieNames[sessions[1]!]
@@ -100,7 +110,12 @@ test.each(flowActions)("$name refuses another user's session", async ({ sessions
 test.each(actions)(
   "$name returns unexpected_error if the database fails",
   async ({ name, run }) => {
-    const app = await createTestApp({ methods: allMethodsWithOAuth, phoneNumber: true })
+    const app = await createTestApp({
+      methods: allMethodsWithOAuth,
+      phoneNumber: true,
+      username: true
+    })
+
     const browser = await startEveryFlow(app, emailAddress)
     const cookies = new Map(browser.cookies)
     await app.database.close()
@@ -123,7 +138,12 @@ const withoutConflict = [
 const repeatedActions = actions.filter(({ name }) => !withoutConflict.includes(name))
 
 test.each(repeatedActions)("$name can be sent four times at once", async ({ run }) => {
-  const app = await createTestApp({ methods: allMethodsWithOAuth, phoneNumber: true })
+  const app = await createTestApp({
+    methods: allMethodsWithOAuth,
+    phoneNumber: true,
+    username: true
+  })
+
   const browser = await startEveryFlow(app, emailAddress)
   const cookies = new Map(browser.cookies)
 
@@ -140,7 +160,12 @@ test.each(repeatedActions)("$name can be sent four times at once", async ({ run 
 })
 
 test("the functions for pages refuse a visitor without a session", async () => {
-  const app = await createTestApp({ methods: allMethodsWithOAuth, phoneNumber: true })
+  const app = await createTestApp({
+    methods: allMethodsWithOAuth,
+    phoneNumber: true,
+    username: true
+  })
+
   const page = new Request("https://example.com/")
 
   const names = [
@@ -204,7 +229,12 @@ const lastActions = [
 const finishingActions = actions.filter(({ name }) => lastActions.includes(name))
 
 test.each(finishingActions)("$name succeeds once when sent four times at once", async ({ run }) => {
-  const app = await createTestApp({ methods: allMethodsWithOAuth, phoneNumber: true })
+  const app = await createTestApp({
+    methods: allMethodsWithOAuth,
+    phoneNumber: true,
+    username: true
+  })
+
   const browser = await startEveryFlow(app, emailAddress)
   const tables = await app.database.tables()
   await app.database.query("UPDATE signup_session SET email_address_verified = 1")

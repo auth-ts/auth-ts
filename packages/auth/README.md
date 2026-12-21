@@ -6,6 +6,7 @@ Sign-up, sign-in and account management for TypeScript apps, running on your own
 
 - Sign in with a password, a code sent by email or text, a passkey, or an account from Google, GitHub or another OAuth provider
 - Accounts with an email address, a phone number or both
+- Usernames, with a check for whether one is available
 - Email and phone verification, and password reset
 - Identity checks with a passkey, a code or a connected account before sensitive changes
 - Works with [Drizzle](https://orm.drizzle.team) on SQLite and Postgres
@@ -362,7 +363,7 @@ On any other host, call `auth.cleanDatabase()` from its daily scheduler.
 
 Start your app and open `/sign-up`. The code is printed in the terminal.
 
-The [example app](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1) also has passwords, passkeys, Google and GitHub, password reset and account settings. There's a [Neon version](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-neon) too.
+The [example app](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1) also has passwords, passkeys, usernames, Google and GitHub, password reset and account settings. There's a [Neon version](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-neon) too.
 
 ## Phone numbers
 
@@ -514,6 +515,83 @@ Texts cost money, so there are extra limits. A number gets one text every 30 sec
 - **Set a spending limit** at your text message provider, and only allow the countries your users are in. Scammers make apps text expensive numbers and take a share of the cost.
 - **A text is weaker than a passkey.** Someone can take over a phone number by tricking the phone company into moving it to their SIM card. Phone companies also give old numbers to new people. Whoever has the number can sign in to the account and reset its password. Suggest a passkey, and leave out `sendPasswordResetPhoneCode` if that's too risky for your app.
 - **Notices are only sent by email,** such as "new sign-in". Someone without an email address doesn't get them.
+
+## Usernames
+
+People can choose a username after they sign up, and use it to sign in with their password. Turn it on in `src/lib/auth.ts`:
+
+```ts
+export const auth = createAuth({
+  // your other settings
+  username: {}
+})
+```
+
+Then [create the tables](#2-create-the-tables) again. This adds two columns to `user`:
+
+| Column             | Example      | What it is                                                                                |
+| ------------------ | ------------ | ----------------------------------------------------------------------------------------- |
+| `username`         | `daveycodez` | Always lowercase, and only one person can have it. Use it in links and to look people up. |
+| `display_username` | `DaveyCodez` | The username the way they typed it. Show this one.                                        |
+
+`auth.getUser(userId)` returns them as `username` and `displayUsername`. Both are `null` until the person chooses one.
+
+Usernames have 3 to 31 characters: letters, numbers, `-` and `_`.
+
+### Choose or change a username
+
+`set_username` works for anyone who is signed in, however they signed up:
+
+```ts
+const result = await authClient.sendAction("set_username", { username })
+
+if (!result.ok && result.errorCode === "username_already_used") {
+  alert("This username is already taken.")
+}
+```
+
+To require one, check `user.username` in your pages and send people without one to your "choose a username" page.
+
+### Check a username while they type
+
+`check_username_availability` tells you if a username is free. Wait until the person stops typing before you send it:
+
+```tsx
+const [username, setUsername] = useState("")
+const [available, setAvailable] = useState<boolean | null>(null)
+
+useEffect(() => {
+  setAvailable(null)
+  let outdated = false
+
+  const timeout = setTimeout(async () => {
+    const result = await authClient.sendAction("check_username_availability", { username })
+
+    if (!outdated && result.ok) {
+      setAvailable(result.values.available)
+    }
+  }, 300)
+
+  return () => {
+    outdated = true
+    clearTimeout(timeout)
+  }
+}, [username])
+```
+
+`outdated` ignores an answer that arrives after they've typed something else. A username that isn't allowed returns the error code `invalid_username`. The person's own username counts as taken.
+
+This works without signing in, so you can also use it on your sign-up page. It means anyone can find out whether a username exists.
+
+Someone else can still take the username before the form is sent, so always handle `username_already_used` too.
+
+### Sign in with a username
+
+```ts
+const result = await authClient.sendAction("sign_in", { username, password })
+```
+
+Capitals don't matter here. Codes and password resets still need the email address or phone number, because those pages show where the code was sent.
 
 ## Sign in with Google, GitHub and others
 
@@ -1214,6 +1292,7 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 | `cookieDomain`          | The current domain      | Shares the cookies between subdomains, such as `example.com`.                       |
 | `rateLimit`             | `"database"`            | Where attempts are counted. See [Rate limits](#rate-limits).                        |
 | `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare. |
+| `username`              | Off                     | Pass `{}` to turn on [usernames](#usernames).                                       |
 | `logs`                  | Errors and cleanup runs | Which events are logged.                                                            |
 
 `createAuthClient` takes `basePath`, `baseURL` and `fetch`. `baseURL` is the auth server's URL and defaults to the current site. Pass your own `fetch` to add headers, a timeout or logging.
