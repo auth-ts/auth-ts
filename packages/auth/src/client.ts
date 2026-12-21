@@ -6,34 +6,24 @@ export interface AuthClient {
 
 export interface AuthClientOptions {
   baseURL?: string
+  basePath?: string
 }
 
 export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
-  const actionURL = `${(options.baseURL ?? "").replace(/\/+$/, "")}/auth/action`
+  const { baseURL = "", basePath = "/auth" } = options
+  const actionURL = `${baseURL.replace(/\/$/, "")}${basePath}/action`
 
   return {
     async sendAction<T>(action: string, values: object): Promise<ActionResult<T>> {
-      let response: Response
-      try {
-        response = await fetch(actionURL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action, values })
-        })
-      } catch (error) {
-        throw new Error("Failed to fetch request", { cause: error })
-      }
-
+      const response = await fetch(actionURL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, values })
+      })
       if (!response.ok) {
-        await response.body?.cancel()
         throw new Error(`Unexpected response status code ${response.status}`)
       }
-
-      const result = (await response.json()) as ActionResult<T>
-      if (!result.ok) {
-        return { ok: false, errorCode: result.errorCode }
-      }
-      return { ok: true, values: result.values }
+      return (await response.json()) as ActionResult<T>
     }
   }
 }

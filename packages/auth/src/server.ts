@@ -17,6 +17,7 @@ import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 export interface AuthOptions {
   database: AuthDatabase
   origin?: string
+  basePath?: string
   sendEmail?: SendEmail
   logs?: Partial<LoggingOptions>
   clientIPAddressHeader?: string
@@ -26,6 +27,7 @@ export interface AuthOptions {
 export interface SharedServer {
   database: AuthDatabase
   configuredOrigin: string | null
+  basePath: string
   sendEmail: SendEmail
   logging: LoggingOptions
   clientIPAddressHeader: string
@@ -65,6 +67,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
   return {
     database,
     configuredOrigin: options.origin ?? null,
+    basePath: options.basePath ?? "/auth",
     sendEmail: options.sendEmail ?? stdoutSendEmail,
     logging: {
       internalError: true,

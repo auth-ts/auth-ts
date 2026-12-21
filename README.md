@@ -90,8 +90,6 @@ export function signIn(authSessionToken: string): void {
 }
 ```
 
-Pass `createAuthClient({ baseURL })` if the browser needs the full URL. It has to be the same origin as the page.
-
 ### 4. Add sign-up
 
 `src/routes/sign-up.tsx`
@@ -301,11 +299,14 @@ export const auth = createAuth({
 | Option                  | Default                 | What it does                                                                        |
 | ----------------------- | ----------------------- | ----------------------------------------------------------------------------------- |
 | `database`              | Required                | Runs the SQL. See step 1.                                                           |
+| `basePath`              | `/auth`                 | Where the auth route lives. Set the same value in `createAuthClient`.               |
 | `sendEmail`             | Prints to the terminal  | Sends an email.                                                                     |
 | `origin`                | The request's origin    | Your app's URL. Passkeys are tied to its domain.                                    |
 | `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare. |
 | `requestIdHeader`       | `X-Railway-Request-Id`  | The header with the request ID.                                                     |
 | `logs`                  | Errors and cleanup runs | Which events are logged.                                                            |
+
+`createAuthClient` takes `basePath` and `baseURL`. `baseURL` defaults to the current site and has to be the same origin as the page.
 
 ## License
 
