@@ -234,7 +234,7 @@ export async function completeOAuthSignin(
   oauthUser: OAuthUser,
   tokens: EncryptedOAuthTokens
 ): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
-  return await createOAuthSigninAuthSession(server, oauthSigninSessionId, userId, [
+  const accountStatements: DatabaseStatement[] = [
     {
       statement: updateOAuthAccountStatement,
       params: [
@@ -246,7 +246,18 @@ export async function completeOAuthSignin(
       ]
     },
     createUserNameAndImageStatement(oauthAccountId, oauthUser)
-  ])
+  ]
+
+  // Changes nothing if the sign-in was cancelled.
+  return await createOAuthSigninAuthSession(
+    server,
+    oauthSigninSessionId,
+    userId,
+    accountStatements.map(({ statement, params }) => ({
+      statement: `${statement} AND EXISTS (SELECT 1 FROM oauth_signin_session WHERE oauth_signin_session.id = ?)`,
+      params: [...params, oauthSigninSessionId]
+    }))
+  )
 }
 
 export async function completeOAuthSigninWithAccountConnection(

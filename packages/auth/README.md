@@ -681,6 +681,8 @@ const accessToken = await auth.getOAuthAccessToken(oauthAccount.id)
 
 It throws `InvalidOAuthAccessTokenError` if the token has expired or can't be read anymore. Ask them to sign in with the provider again. If the provider is down, it throws another error, and you can try again later.
 
+If two requests refresh the same token at once, one waits up to 3 seconds for the other. If the provider is slower than that, it throws `InvalidOAuthAccessTokenError` too, so try once more before you ask them to sign in.
+
 Google only gives a refresh token if you add this to `google`:
 
 ```ts

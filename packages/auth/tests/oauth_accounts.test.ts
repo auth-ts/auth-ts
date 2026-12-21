@@ -254,17 +254,32 @@ describe("cancelling while the provider answers", () => {
     expect(await app.auth.getUser(userId)).toMatchObject({ name: null, image: null })
   })
 
-  test("a sign-in that would connect an account", async () => {
-    const { app, userId } = await createSignedInApp()
+  test.each([false, true])("a sign-in, already connected: %s", async (connected) => {
+    const { app, browser: signedInBrowser, userId } = await createSignedInApp()
+
+    if (connected) {
+      expect(await connectOAuthAccount(app, signedInBrowser)).toBe("ok")
+    }
+
+    const oauthAccounts = await app.auth.getUserOAuthAccounts(userId)
+    const getTokens = () => app.database.query("SELECT access_token FROM oauth_account")
+    const storedTokens = await getTokens()
     const browser = app.openBrowser()
     const authorizationURL = await startOAuthSignin(browser)
     const held = holdProfileResponse(app)
-    const callback = openCallback(browser, app.provider.authorize(authorizationURL, profile))
+
+    const callback = openCallback(
+      browser,
+      app.provider.authorize(authorizationURL, { ...profile, label: "hubot" })
+    )
+
     await held.started
     await expectOk(browser.run("cancel_oauth_signin"))
     held.finish()
-    expect(await callback).not.toBe("ok")
-    expect(await app.auth.getUserOAuthAccounts(userId)).toEqual([])
+    expect(await callback).toBe("conflict")
+    expect(await app.auth.getUserOAuthAccounts(userId)).toEqual(oauthAccounts)
+    expect(await getTokens()).toEqual(storedTokens)
+    expect(await app.database.count("auth_session")).toBe(1)
     expect(await app.auth.getUser(userId)).toMatchObject({ name: null, image: null })
   })
 })
