@@ -1,0 +1,76 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "fc8e15cb-bc12-4796-80d9-9d7a411ac8d6",
+  "prevIds": ["aa0c70b0-9ec8-441f-8daf-9de73d29134b"],
+  "footprints": [
+    {
+      "statementType": "rename_column",
+      "statementTarget": ["column", "public", "password_reset_session", "user_identity_verified"],
+      "writes": [
+        "s|col|public.password_reset_session.user_identity_verified",
+        "n|col|public.password_reset_session.user_identity_verified",
+        "s|col|public.password_reset_session.identity_verified",
+        "n|col|public.password_reset_session.identity_verified"
+      ],
+      "reads": ["n|tbl|public.password_reset_session", "n|sch|public"]
+    },
+    {
+      "statementType": "rename_column",
+      "statementTarget": ["column", "public", "password_update_session", "user_identity_verified"],
+      "writes": [
+        "s|col|public.password_update_session.user_identity_verified",
+        "n|col|public.password_update_session.user_identity_verified",
+        "s|col|public.password_update_session.identity_verified",
+        "n|col|public.password_update_session.identity_verified"
+      ],
+      "reads": ["n|tbl|public.password_update_session", "n|sch|public"]
+    },
+    {
+      "statementType": "rename_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "identity_verification_session",
+        "identity_verification_session_auth_session_id"
+      ],
+      "writes": [
+        "s|idx|public.identity_verification_session_auth_session_id",
+        "n|idx|public.identity_verification_session_auth_session_id",
+        "n|rel|public.identity_verification_session_auth_session_id",
+        "s|idx|public.identity_verification_session_auth_session_id_index",
+        "n|idx|public.identity_verification_session_auth_session_id_index",
+        "n|rel|public.identity_verification_session_auth_session_id_index"
+      ],
+      "reads": [
+        "e|tbl|public.identity_verification_session",
+        "n|sch|public",
+        "e|col|public.identity_verification_session.auth_session_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "rename",
+      "key": "columns\u0000[\"public\",\"password_reset_session\",\"user_identity_verified\"]",
+      "set": {
+        "name": "identity_verified"
+      }
+    },
+    {
+      "op": "rename",
+      "key": "columns\u0000[\"public\",\"password_update_session\",\"user_identity_verified\"]",
+      "set": {
+        "name": "identity_verified"
+      }
+    },
+    {
+      "op": "rename",
+      "key": "indexes\u0000[\"public\",\"identity_verification_session_auth_session_id\"]",
+      "set": {
+        "name": "identity_verification_session_auth_session_id_index"
+      }
+    }
+  ]
+}

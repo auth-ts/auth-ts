@@ -1,0 +1,297 @@
+import { expect, test } from "vitest"
+import {
+  createTestApp,
+  expectOk,
+  hour,
+  advanceTime,
+  leakedPassword,
+  password,
+  signUp,
+  verifySignupEmailAddress
+} from "./helpers/app"
+import { createPasskey } from "./helpers/passkey"
+
+test("signs up with a password", async () => {
+  const app = await createTestApp()
+  const browser = app.openBrowser()
+
+  expect(await browser.run("start_signup", { emailAddress: "user@example.com" })).toBe("ok")
+
+  expect(app.emails).toEqual([
+    {
+      type: "sendSignupEmailAddressVerificationCodeEmail",
+      emailAddress: "user@example.com",
+      value: expect.stringMatching(/^\d{8}$/)
+    }
+  ])
+
+  const { signupSession } = await app.auth.validateRequestSignupSessionToken(browser.openPage())
+
+  expect(signupSession).toMatchObject({
+    emailAddress: "user@example.com",
+    emailAddressVerified: false
+  })
+
+  expect(
+    await browser.run("verify_signup_email_address_verification_code", {
+      verificationCode: app.lastCode("sendSignupEmailAddressVerificationCodeEmail")
+    })
+  ).toBe("ok")
+
+  expect(await browser.run("set_signup_password", { password })).toBe("ok")
+
+  const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
+  const user = await app.auth.getUser(authSession.userId)
+  expect(user.emailAddress).toBe("user@example.com")
+  expect(user.passwordHash).toHaveLength(32)
+  expect(browser.cookies.has("signup_session_token")).toBe(false)
+  expect(await app.database.count("signup_session")).toBe(0)
+})
+
+test("signs up with a passkey", async () => {
+  const app = await createTestApp()
+  const browser = app.openBrowser()
+  const userId = await signUp(app, browser, { passkey: createPasskey() })
+
+  expect(await app.auth.getUserPasskeys(userId)).toMatchObject([{ name: "My passkey", userId }])
+  expect((await app.auth.getUser(userId)).passwordHash).toBeNull()
+})
+
+test("signs up without a password or passkey", async () => {
+  const app = await createTestApp()
+  const userId = await signUp(app, app.openBrowser(), { password: null })
+
+  expect(await app.auth.getUserPasskeyCount(userId)).toBe(0)
+  expect((await app.auth.getUser(userId)).passwordHash).toBeNull()
+})
+
+test.each([
+  "",
+  "user",
+  "user@",
+  "@example.com",
+  "user@example",
+  "user@example.com.",
+  "User@example.com",
+  "us er@example.com",
+  "a@b@example.com",
+  `${"a".repeat(89)}@example.com`
+])("refuses the email address %j", async (emailAddress) => {
+  const app = await createTestApp()
+  const result = await app.openBrowser().run("start_signup", { emailAddress })
+  expect(result).toBe("invalid_email_address")
+  expect(app.emails).toEqual([])
+})
+
+test("refuses an email address that has an account", async () => {
+  const app = await createTestApp()
+  await signUp(app, app.openBrowser())
+  const result = await app.openBrowser().run("start_signup", { emailAddress: "user@example.com" })
+  expect(result).toBe("email_address_already_used")
+})
+
+test("refuses a wrong verification code", async () => {
+  const app = await createTestApp()
+  const browser = app.openBrowser()
+  await expectOk(browser.run("start_signup", { emailAddress: "user@example.com" }))
+  const code = app.lastCode("sendSignupEmailAddressVerificationCodeEmail")
+  const verificationCode = code === "00000000" ? "00000001" : "00000000"
+
+  expect(
+    await browser.run("verify_signup_email_address_verification_code", { verificationCode })
+  ).toBe("incorrect_verification_code")
+
+  expect(await browser.run("set_signup_password", { password })).toBe("email_address_not_verified")
+})
+
+test("sends the same verification code again", async () => {
+  const app = await createTestApp()
+  const browser = app.openBrowser()
+  await expectOk(browser.run("start_signup", { emailAddress: "user@example.com" }))
+  await expectOk(browser.run("send_signup_email_address_verification_code"))
+  expect(app.emails).toHaveLength(2)
+  expect(app.emails[1]).toEqual(app.emails[0])
+
+  await expectOk(
+    browser.run("verify_signup_email_address_verification_code", {
+      verificationCode: app.lastCode("sendSignupEmailAddressVerificationCodeEmail")
+    })
+  )
+
+  expect(await browser.run("send_signup_email_address_verification_code")).toBe(
+    "email_address_already_verified"
+  )
+})
+
+test("needs a verified email address before a password, passkey or neither", async () => {
+  const app = await createTestApp()
+  const browser = app.openBrowser()
+  await expectOk(browser.run("start_signup", { emailAddress: "user@example.com" }))
+
+  expect(await browser.run("set_signup_password", { password })).toBe("email_address_not_verified")
+
+  expect(await browser.run("complete_signup_without_passkey_registration")).toBe(
+    "email_address_not_verified"
+  )
+
+  expect(
+    await browser.run("set_signup_passkey_webauthn_credential", createPasskey().createCredential())
+  ).toBe("email_address_not_verified")
+
+  expect(await browser.run("set_signup_passkey_name", { passkeyName: "My passkey" })).toBe(
+    "email_address_not_verified"
+  )
+})
+
+test.each([
+  ["invalid_password", "short"],
+  ["invalid_password", ` ${password}`],
+  ["invalid_password", `${password}é`],
+  ["weak_password", leakedPassword]
+])("returns %s for the password %j", async (errorCode, value) => {
+  const app = await createTestApp()
+  const browser = app.openBrowser()
+  await verifySignupEmailAddress(app, browser, "user@example.com")
+  expect(await browser.run("set_signup_password", { password: value })).toBe(errorCode)
+  expect(await app.database.count("user")).toBe(0)
+})
+
+test("needs a passkey before its name, and takes only one", async () => {
+  const app = await createTestApp()
+  const browser = app.openBrowser()
+  await verifySignupEmailAddress(app, browser, "user@example.com")
+
+  expect(await browser.run("set_signup_passkey_name", { passkeyName: "My passkey" })).toBe(
+    "passkey_webauthn_credential_not_set"
+  )
+
+  const credential = createPasskey().createCredential()
+  await expectOk(browser.run("set_signup_passkey_webauthn_credential", credential))
+
+  expect(await browser.run("set_signup_passkey_webauthn_credential", credential)).toBe(
+    "passkey_webauthn_credential_already_set"
+  )
+
+  expect(await browser.run("set_signup_password", { password })).toBe(
+    "passkey_webauthn_credential_set"
+  )
+
+  expect(await browser.run("complete_signup_without_passkey_registration")).toBe(
+    "passkey_webauthn_credential_set"
+  )
+})
+
+test("refuses a passkey that another account has", async () => {
+  const app = await createTestApp()
+  const passkey = createPasskey()
+  await signUp(app, app.openBrowser(), { passkey })
+  const browser = app.openBrowser()
+  await verifySignupEmailAddress(app, browser, "other@example.com")
+
+  expect(
+    await browser.run("set_signup_passkey_webauthn_credential", passkey.createCredential())
+  ).toBe("webauthn_credential_id_already_used")
+})
+
+test("only one of two sign-ups with the same email address succeeds", async () => {
+  const app = await createTestApp()
+  const first = app.openBrowser()
+  const second = app.openBrowser()
+  await verifySignupEmailAddress(app, first, "user@example.com")
+  await verifySignupEmailAddress(app, second, "user@example.com")
+  await expectOk(first.run("set_signup_password", { password }))
+  expect(await second.run("set_signup_password", { password })).toBe("email_address_already_used")
+  expect(await app.database.count("user")).toBe(1)
+})
+
+test("cancels a sign-up", async () => {
+  const app = await createTestApp()
+  const browser = app.openBrowser()
+  await expectOk(browser.run("start_signup", { emailAddress: "user@example.com" }))
+  await expectOk(browser.run("cancel_signup"))
+  expect(browser.cookies.size).toBe(0)
+  expect(await app.database.count("signup_session")).toBe(0)
+  expect(await browser.run("cancel_signup")).toBe("invalid_signup_session_token")
+})
+
+test("a sign-up ends after an hour", async () => {
+  const app = await createTestApp()
+  const browser = app.openBrowser()
+  await verifySignupEmailAddress(app, browser, "user@example.com")
+  advanceTime(hour)
+
+  expect(await browser.run("set_signup_password", { password })).toBe(
+    "invalid_signup_session_token"
+  )
+
+  expect(browser.cookies.size).toBe(0)
+})
+
+test("refuses passkey data that isn't valid", async () => {
+  const app = await createTestApp()
+  const browser = app.openBrowser()
+  await verifySignupEmailAddress(app, browser, "user@example.com")
+  const passkey = createPasskey()
+  const action = "set_signup_passkey_webauthn_credential"
+
+  expect(await browser.run(action, passkey.createCredential({ relyingPartyId: "evil.com" }))).toBe(
+    "invalid_webauthn_authenticator_data"
+  )
+
+  const { webauthnAuthenticatorData } = passkey.createCredential()
+  const unsupportedKey = Buffer.from(webauthnAuthenticatorData, "base64")
+  unsupportedKey[75] = 0x25
+
+  expect(
+    await browser.run(action, { webauthnAuthenticatorData: unsupportedKey.toString("base64") })
+  ).toBe("invalid_or_unsupported_public_key")
+})
+
+test("a verification code can't be used again", async () => {
+  const app = await createTestApp()
+  const browser = app.openBrowser()
+  await verifySignupEmailAddress(app, browser, "user@example.com")
+
+  expect(
+    await browser.run("verify_signup_email_address_verification_code", {
+      verificationCode: app.lastCode("sendSignupEmailAddressVerificationCodeEmail")
+    })
+  ).toBe("email_address_already_verified")
+})
+
+test("checks the email address and the passkey again when the account is made", async () => {
+  const app = await createTestApp()
+  const emailAddress = "user@example.com"
+  const passkey = createPasskey()
+  const otherBrowser = app.openBrowser()
+  await verifySignupEmailAddress(app, otherBrowser, emailAddress)
+
+  const passkeyBrowser = app.openBrowser()
+  await verifySignupEmailAddress(app, passkeyBrowser, emailAddress)
+  const credential = createPasskey().createCredential()
+  await expectOk(passkeyBrowser.run("set_signup_passkey_webauthn_credential", credential))
+
+  const samePasskeyBrowser = app.openBrowser()
+  await verifySignupEmailAddress(app, samePasskeyBrowser, "other@example.com")
+
+  await expectOk(
+    samePasskeyBrowser.run("set_signup_passkey_webauthn_credential", passkey.createCredential())
+  )
+
+  await signUp(app, app.openBrowser(), { emailAddress, passkey })
+  const passkeyName = "Laptop"
+
+  expect(await otherBrowser.run("complete_signup_without_passkey_registration")).toBe(
+    "email_address_already_used"
+  )
+
+  expect(await passkeyBrowser.run("set_signup_passkey_name", { passkeyName })).toBe(
+    "email_address_already_used"
+  )
+
+  expect(await samePasskeyBrowser.run("set_signup_passkey_name", { passkeyName })).toBe(
+    "webauthn_credential_id_already_used"
+  )
+
+  expect(otherBrowser.cookies.size + passkeyBrowser.cookies.size).toBe(0)
+})

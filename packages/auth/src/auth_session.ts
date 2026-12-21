@@ -1,0 +1,206 @@
+import { sessionTokenCookieNames } from "./action_definitions"
+import { constantTimeCompare } from "./crypto"
+import { renewAuthSessionTokenCookie } from "./cookies"
+import { isConstraintError } from "./database"
+import { ItemConflictError, ItemNotFoundError } from "./errors"
+import type { Server } from "./server"
+import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { generateItemId } from "./random"
+import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+
+export interface AuthSession {
+  id: string
+  userId: string
+  secretHash: Uint8Array
+  createdAt: Date
+  expiresAt: Date
+}
+
+export const authSessionDurationSeconds: number = 60 * 60 * 24 * 7
+const authSessionRefreshIntervalSeconds: number = 60 * 60 * 24
+
+export function createAuthSessionExpiration(now: Date): Date {
+  return new Date(now.getTime() + authSessionDurationSeconds * 1000)
+}
+
+export const authSessionTokenCookieName: string = sessionTokenCookieNames.authSessionToken
+
+function compareSecretAgainstHash(authSession: AuthSession, secret: Uint8Array): boolean {
+  return constantTimeCompare(hashSessionSecret(secret), authSession.secretHash)
+}
+
+export async function createAuthSession(
+  server: Server,
+  userId: string
+): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
+  const now = getCurrentTimeSecondPrecision()
+
+  const secret = generateSessionSecret()
+
+  const authSession: AuthSession = {
+    id: generateItemId(),
+    userId,
+    secretHash: hashSessionSecret(secret),
+    createdAt: now,
+    expiresAt: createAuthSessionExpiration(now)
+  }
+
+  try {
+    await server.database.execute(
+      "INSERT INTO auth_session (id, user_id, secret_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+      [
+        authSession.id,
+        authSession.userId,
+        authSession.secretHash,
+        toUnixSeconds(authSession.createdAt),
+        toUnixSeconds(authSession.expiresAt)
+      ]
+    )
+  } catch (error) {
+    if (isConstraintError(error)) {
+      throw new ItemConflictError()
+    }
+
+    throw new Error(`failed to insert into auth_session table: ${String(error)}`)
+  }
+
+  return { authSession, authSessionSecret: secret }
+}
+
+export async function getAuthSession(server: Server, authSessionId: string): Promise<AuthSession> {
+  const row = await server.database.queryOne(
+    "SELECT user_id, secret_hash, created_at, expires_at FROM auth_session WHERE id = ?",
+    [authSessionId]
+  )
+
+  if (row === null) {
+    throw new ItemNotFoundError()
+  }
+
+  const authSession: AuthSession = {
+    id: authSessionId,
+    userId: row.string(0),
+    secretHash: row.bytes(1),
+    createdAt: fromUnixSeconds(row.number(2)),
+    expiresAt: fromUnixSeconds(row.number(3))
+  }
+
+  if (Date.now() >= authSession.expiresAt.getTime()) {
+    throw new ItemNotFoundError()
+  }
+
+  return authSession
+}
+
+export class InvalidAuthSessionTokenError extends Error {
+  constructor() {
+    super("invalid auth session token")
+  }
+}
+
+export async function validateAuthSessionToken(
+  server: Server,
+  authSessionToken: string
+): Promise<AuthSession> {
+  let authSessionId: string
+  let authSessionSecret: Uint8Array
+
+  try {
+    ;({ sessionId: authSessionId, sessionSecret: authSessionSecret } =
+      parseSessionToken(authSessionToken))
+  } catch {
+    throw new InvalidAuthSessionTokenError()
+  }
+
+  let authSession: AuthSession
+
+  try {
+    authSession = await getAuthSession(server, authSessionId)
+  } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      throw new InvalidAuthSessionTokenError()
+    }
+
+    throw new Error(`failed to get auth session: ${String(error)}`)
+  }
+
+  if (!compareSecretAgainstHash(authSession, authSessionSecret)) {
+    throw new InvalidAuthSessionTokenError()
+  }
+
+  const now = new Date()
+  const refreshedAt = authSession.expiresAt.getTime() - authSessionDurationSeconds * 1000
+
+  if (now.getTime() >= refreshedAt + authSessionRefreshIntervalSeconds * 1000) {
+    authSession.expiresAt = createAuthSessionExpiration(now)
+
+    await server.database.execute("UPDATE auth_session SET expires_at = ? WHERE id = ?", [
+      toUnixSeconds(authSession.expiresAt),
+      authSession.id
+    ])
+
+    server.extendedAuthSessionToken = authSessionToken
+  }
+
+  return authSession
+}
+
+export async function validateRequestAuthSessionToken(
+  server: Server,
+  request: Request
+): Promise<{ authSession: AuthSession; authSessionToken: string }> {
+  const authSessionToken = getCookie(request, authSessionTokenCookieName)
+
+  if (authSessionToken === null) {
+    throw new InvalidAuthSessionTokenError()
+  }
+
+  const authSession = await validateAuthSessionToken(server, authSessionToken)
+
+  if (server.extendedAuthSessionToken !== null) {
+    await renewAuthSessionTokenCookie(server, server.extendedAuthSessionToken)
+  }
+
+  return { authSession, authSessionToken }
+}
+
+// Some databases don't enforce foreign keys, so these rows are deleted with their auth session.
+export function getAuthSessionTables(server: Server): string[] {
+  const { password, passkey } = server.authMethods
+
+  return [
+    "email_address_update_session",
+    ...(password ? ["password_update_session"] : []),
+    ...(passkey ? ["passkey_registration_session", "passkey_deletion_session"] : []),
+    ...(server.identityVerificationTable ? ["identity_verification_session"] : [])
+  ]
+}
+
+export async function deleteAuthSession(server: Server, authSessionId: string): Promise<void> {
+  const results = await server.database.transaction([
+    ...[...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
+      statement: `DELETE FROM ${table} WHERE auth_session_id = ?`,
+      params: [authSessionId]
+    })),
+    {
+      statement: "DELETE FROM auth_session WHERE id = ? RETURNING id",
+      params: [authSessionId]
+    }
+  ])
+
+  const authSessionRows = results.at(-1)
+
+  if (authSessionRows === undefined || authSessionRows.count() < 1) {
+    throw new ItemNotFoundError()
+  }
+}
+
+export async function deleteUserAuthSessions(server: Server, userId: string): Promise<void> {
+  await server.database.transaction([
+    ...[...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
+      statement: `DELETE FROM ${table} WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = ?)`,
+      params: [userId]
+    })),
+    { statement: "DELETE FROM auth_session WHERE user_id = ?", params: [userId] }
+  ])
+}

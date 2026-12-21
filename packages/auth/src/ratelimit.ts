@@ -1,0 +1,171 @@
+import type { AuthDatabase } from "./database"
+
+export interface RateLimiter {
+  consume(key: string): boolean | Promise<boolean>
+}
+
+export type RateLimitConfig =
+  | "memory"
+  | "database"
+  | false
+  | ((key: string) => boolean | Promise<boolean>)
+
+export const unlimited: RateLimiter = { consume: () => true }
+
+interface BucketNode {
+  newerNode: BucketNode | null
+  olderNode: BucketNode | null
+  key: string
+  tokenCount: number
+  lastRefilledAt: number
+}
+
+export class Limit {
+  private nodes = new Map<string, BucketNode>()
+  private newestNode: BucketNode | null = null
+  private oldestNode: BucketNode | null = null
+  private maxItemCount: number
+  private maxTokenCount: number
+  private refillIntervalMilliseconds: number
+
+  constructor(maxItemCount: number, maxTokenCount: number, refillIntervalMilliseconds: number) {
+    if (maxItemCount < 1) {
+      throw new Error("maxItemCount must be greater than 0")
+    }
+
+    if (maxTokenCount < 1) {
+      throw new Error("maxTokenCount must be greater than 0")
+    }
+
+    if (refillIntervalMilliseconds <= 0) {
+      throw new Error("refillInterval must be positive")
+    }
+
+    this.maxItemCount = maxItemCount
+    this.maxTokenCount = maxTokenCount
+    this.refillIntervalMilliseconds = refillIntervalMilliseconds
+  }
+
+  consume(key: string): boolean {
+    const now = Date.now()
+
+    const node = this.nodes.get(key)
+
+    if (node === undefined) {
+      const newNode: BucketNode = {
+        newerNode: null,
+        olderNode: null,
+        key,
+        tokenCount: this.maxTokenCount - 1,
+        lastRefilledAt: now
+      }
+
+      if (this.nodes.size === this.maxItemCount && this.oldestNode !== null) {
+        if (this.newestNode === this.oldestNode) {
+          this.nodes.delete(this.oldestNode.key)
+          this.newestNode = null
+          this.oldestNode = null
+        } else {
+          this.nodes.delete(this.oldestNode.key)
+          this.oldestNode.newerNode!.olderNode = null
+          this.oldestNode = this.oldestNode.newerNode
+        }
+      }
+
+      if (this.newestNode !== null) {
+        this.newestNode.newerNode = newNode
+        newNode.olderNode = this.newestNode
+      }
+
+      this.nodes.set(key, newNode)
+      this.newestNode = newNode
+
+      if (this.oldestNode === null) {
+        this.oldestNode = newNode
+      }
+
+      return true
+    }
+
+    const tokenRefillCount = Math.floor(
+      (now - node.lastRefilledAt) / this.refillIntervalMilliseconds
+    )
+
+    node.tokenCount += tokenRefillCount
+
+    if (node.tokenCount > this.maxTokenCount) {
+      node.tokenCount = this.maxTokenCount
+    }
+
+    node.lastRefilledAt += this.refillIntervalMilliseconds * tokenRefillCount
+
+    if (node !== this.newestNode) {
+      if (node === this.oldestNode) {
+        node.newerNode!.olderNode = null
+        this.oldestNode = node.newerNode
+      } else {
+        node.newerNode!.olderNode = node.olderNode
+        node.olderNode!.newerNode = node.newerNode
+      }
+
+      node.newerNode = null
+      this.newestNode!.newerNode = node
+      node.olderNode = this.newestNode
+      this.newestNode = node
+
+      if (this.oldestNode === null) {
+        this.oldestNode = node
+      }
+    }
+
+    if (node.tokenCount < 1) {
+      return false
+    }
+
+    node.tokenCount--
+    return true
+  }
+
+  clear(): void {
+    this.nodes = new Map()
+    this.newestNode = null
+    this.oldestNode = null
+  }
+}
+
+export class DatabaseLimit {
+  private database: AuthDatabase
+  private name: string
+  private maxTokenCount: number
+  private refillIntervalMilliseconds: number
+
+  constructor(
+    database: AuthDatabase,
+    name: string,
+    maxTokenCount: number,
+    refillIntervalMilliseconds: number
+  ) {
+    this.database = database
+    this.name = name
+    this.maxTokenCount = maxTokenCount
+    this.refillIntervalMilliseconds = refillIntervalMilliseconds
+  }
+
+  async consume(key: string): Promise<boolean> {
+    const now = Date.now()
+    const refillCount = `CAST((? - rate_limit.last_refilled_at) / ${this.refillIntervalMilliseconds} AS BIGINT)`
+    const tokenCount = `rate_limit.token_count + ${refillCount}`
+
+    const row = await this.database.queryOne(
+      `INSERT INTO rate_limit (key, token_count, last_refilled_at) VALUES (?, ?, ?)
+ON CONFLICT (key) DO UPDATE SET
+token_count = CASE WHEN ${tokenCount} > ${this.maxTokenCount} THEN ${this.maxTokenCount} ELSE ${tokenCount} END - 1,
+last_refilled_at = rate_limit.last_refilled_at + ${refillCount} * ${this.refillIntervalMilliseconds}
+WHERE ${tokenCount} >= 1
+RETURNING token_count`,
+      [`${this.name}:${key}`, this.maxTokenCount - 1, now, now, now, now, now]
+    )
+
+    return row !== null
+  }
+}

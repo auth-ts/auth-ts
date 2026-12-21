@@ -1,0 +1,92 @@
+import { expect, test } from "vitest"
+import { actionAuthMethods, type AuthMethod } from "../src/action_definitions"
+
+// The actions in his actions.go files.
+
+const basicExampleActions = [
+  "start_signup",
+  "cancel_signup",
+  "send_signup_email_address_verification_code",
+  "verify_signup_email_address_verification_code",
+  "set_signup_password",
+  "sign_in",
+  "sign_out",
+  "sign_out_all_devices",
+  "start_password_update",
+  "cancel_password_update",
+  "verify_password_update_user_password",
+  "set_password_update_new_password",
+  "start_email_address_update",
+  "cancel_email_address_update",
+  "verify_email_address_update_user_password",
+  "set_email_address_update_new_email_address",
+  "send_email_address_update_new_email_address_verification_code",
+  "verify_email_address_update_new_email_address_verification_code",
+  "start_account_deletion",
+  "cancel_account_deletion",
+  "verify_account_deletion_user_password",
+  "confirm_account_deletion",
+  "start_password_reset",
+  "cancel_password_reset",
+  "verify_password_reset_email_code",
+  "set_password_reset_new_password"
+]
+
+const passwordlessExampleActions = [
+  "start_signup",
+  "cancel_signup",
+  "send_signup_email_address_verification_code",
+  "verify_signup_email_address_verification_code",
+  "complete_signup_without_passkey_registration",
+  "set_signup_passkey_webauthn_credential",
+  "set_signup_passkey_name",
+  "start_email_code_signin",
+  "cancel_email_code_signin",
+  "verify_email_code_signin_email_code",
+  "start_passkey_signin",
+  "cancel_passkey_signin",
+  "verify_passkey_signin_webauthn_signature",
+  "sign_out",
+  "sign_out_all_devices",
+  "get_webauthn_credential_ids",
+  "cancel_identity_verification",
+  "verify_identity_verification_passkey_webauthn_signature",
+  "issue_identity_verification_email_code",
+  "revoke_identity_verification_email_code",
+  "verify_identity_verification_email_code",
+  "start_email_address_update",
+  "cancel_email_address_update",
+  "set_email_address_update_new_email_address",
+  "send_email_address_update_new_email_address_verification_code",
+  "verify_email_address_update_new_email_address_verification_code",
+  "start_passkey_registration",
+  "cancel_passkey_registration",
+  "set_passkey_registration_passkey_webauthn_credential",
+  "set_passkey_registration_passkey_name",
+  "start_passkey_deletion",
+  "cancel_passkey_deletion",
+  "confirm_passkey_deletion",
+  "start_account_deletion",
+  "cancel_account_deletion",
+  "confirm_account_deletion"
+]
+
+function getActions(methods: AuthMethod[]): string[] {
+  return Object.entries(actionAuthMethods)
+    .filter(([, authMethods]) => authMethods?.some((method) => methods.includes(method)) ?? true)
+    .map(([action]) => action)
+    .sort()
+}
+
+test("password has the actions of his basic example", () => {
+  expect(getActions(["password"])).toEqual(basicExampleActions.sort())
+})
+
+test("passkey and signinCode have the actions of his passwordless example", () => {
+  expect(getActions(["passkey", "signinCode"])).toEqual(passwordlessExampleActions.sort())
+})
+
+test("there are no other actions", () => {
+  const actions = new Set([...basicExampleActions, ...passwordlessExampleActions])
+  expect(getActions(["password", "passkey", "signinCode"])).toEqual([...actions].sort())
+})

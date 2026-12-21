@@ -1,0 +1,122 @@
+# Differences from Pilcrow's code
+
+`@auth-ts/auth` is a port of [Pilcrow's](https://auth.pilcrowonpaper.com) basic and passwordless example apps. The actions, error codes, function names and order of checks are his. This file lists everything that is different on purpose.
+
+Where his apps and his book disagree, we follow the book.
+
+## Bugs fixed
+
+| His apps                                                                                                                      | Ours                                                                         |
+| ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| A signed-in user could delete another user's passkey.                                                                         | Only your own passkeys can be deleted.                                       |
+| The passkey `crossOrigin` check looked for `cross_origin`, a key browsers never send.                                         | It looks for `crossOrigin`.                                                  |
+| The length checks for passwords (10 to 100) and passkey names (1 to 50) used `&&` instead of `\|\|`, so never failed.         | Both limits work.                                                            |
+| Password update actions returned `invalid_auth_session_token` for an invalid password update session.                         | They return `invalid_password_update_session_token`.                         |
+| A correct password reset code was logged as a wrong one.                                                                      | It is logged as correct.                                                     |
+| Logs of identity checks for adding a passkey left out the passkey registration's ID.                                          | They include it.                                                             |
+| `/update-email-address` pages redirected to `verify-user-password`, which doesn't exist.                                      | They go to `verify-password`, in the example.                                |
+| The page that confirms deleting a passkey cleared the passkey registration cookie.                                            | It clears the passkey deletion cookie, in the example.                       |
+| An invalid account deletion session returned `invalid_auth_session_token`, and the page then signed you out.                  | It returns `invalid_account_deletion_session_token`, and you stay signed in. |
+| An empty password or passkey name crashed the whole server.                                                                   | It is refused.                                                               |
+| The basic app's nightly cleanup always failed, because it used the wrong name for the sign-up table.                          | It works.                                                                    |
+| Two requests creating the same thing at once returned `unexpected_error`, because the check for `conflict` could never match. | The second gets `conflict`.                                                  |
+| Several cancel actions were logged as the start action. Some errors were logged under the wrong action too.                   | They are logged under their own name.                                        |
+| The log for starting a passkey registration had two session IDs swapped.                                                      | They are in the right place.                                                 |
+| `/update-email-address/verify-new-email-address` redirected to `/update-email-address`, which doesn't exist.                  | It goes to `set-new-email-address`, in the example.                          |
+| Seven page scripts called a function that doesn't exist when your session had expired, so nothing happened.                   | You are sent to sign in, in the example.                                     |
+| The passkey button broke once the sign-in page had been open for 50 minutes.                                                  | It works, in the example.                                                    |
+| Cancelling an expired email address update signed you out.                                                                    | You stay signed in, in the example.                                          |
+| If a notice such as "new sign-in" couldn't be sent, the action returned `unexpected_error` even though it had worked.         | The failure is logged and the action succeeds.                               |
+| If the code for a new email address couldn't be sent, trying again always failed.                                             | Trying again takes you to the page that can resend it, in the example.       |
+| A button on the email address update page stayed disabled when the address was already used.                                  | You can try again, in the example.                                           |
+
+## Changed to follow his book
+
+|                              | His apps                                            | Ours                                                               |
+| ---------------------------- | --------------------------------------------------- | ------------------------------------------------------------------ |
+| Signed-in sessions           | Never expire on the server. The cookie lasts a day. | End after 7 days without use, and are extended at most once a day. |
+| Sign-ups                     | Last 24 hours, including the email code.            | Last 1 hour.                                                       |
+| Password reset               | Can be used again until it expires.                 | Can be used once.                                                  |
+| Argon2id settings            | 16 MiB, 1 iteration, 3 threads                      | 16 MiB, 3 iterations, 1 thread                                     |
+| Setting a password           | No limit of its own                                 | Rate-limited, because it also hashes a password.                   |
+| Requests without a type      | Allowed without a `Content-Type`                    | Refused                                                            |
+| Email domains                | Can contain underscores                             | Can't                                                              |
+| After changing your password | Other devices stay signed in, and you aren't asked. | The example asks if you want to sign out of all devices.           |
+
+The book doesn't give a number of days for sessions. 7 is our choice.
+
+## Different from his book
+
+- **Password hashing can run on the main thread.** His book says to move it off the main thread in JavaScript. Node versions with built-in Argon2 do that. Cloudflare Workers, Bun and older Node versions don't have it, so the hash runs in WebAssembly or JavaScript on the main thread.
+- **Resetting a password only takes an email code,** as in his basic app. His book says to generally ask for a second factor too.
+- **People can't make their account passkey-only.** His book suggests considering it. His apps don't have it either.
+
+## Cookies
+
+- **The server sets the cookies, as `HttpOnly`.** In his apps, page scripts set them and send the tokens in the request body. Ours reads the tokens from the cookies, and they never reach the browser's JavaScript.
+- **The sign-in cookie lasts 400 days,** the longest Chrome and Firefox allow. The session on the server still ends after 7 days without use. The cookie is sent again whenever the session is extended.
+- **`setCookie`** lets `createAuth` do that during page loads.
+- **`cookieDomain`** shares one sign-in between subdomains.
+
+## Two apps in one library
+
+- **Sign-in methods are options.** `password`, `passkey` and `signinCode` are off until you add them, and `enabled: false` turns one off for a while. `password` or `signinCode` has to be on. His apps each have a fixed set.
+- **The flows are combined.** After verifying your email address you can add a passkey, set a password or skip both. You can confirm it's you with a passkey or an email code. Your password also works for changing your email address and deleting your account.
+- **The passwordless app's names win** where the two apps use different names or error codes for the same thing.
+- **Emails are functions you pass in,** with his names. His apps have the text built in and send it with Amazon SES. His text is in our examples and README. They are grouped under `emailAddress`, `password`, `passkey` and `signinCode`. The notices, such as "new sign-in", are optional. His apps always send them.
+- **Accounts can have no password.** Signing in to one with a password returns `incorrect_password`, because he has no error code for it. "Forgot password" adds one.
+- **A password-only app can cancel at any time.** `cancel_email_address_update` and `cancel_account_deletion` work before you enter your password, as in his basic app. With passkeys or email codes on, they return `identity_not_verified` until then, as in his passwordless app.
+- **No pages.** His server also renders HTML and redirects. The library exposes the functions his pages call, such as `validateRequestAuthSessionToken` and `getUser`, and your app does the rest. If something unexpected fails, they log it and throw an error with a request ID.
+
+## Go to TypeScript
+
+- **Errors are thrown** instead of returned.
+- **Several return values become an object:** `const { authSession, authSessionToken } = …`
+- **JSON keys are camelCase,** such as `authSessionToken` instead of `auth_session_token`. Action names, error codes and cookie names are unchanged.
+
+## Endpoint
+
+- **The endpoint is `POST /auth/action`.** His is `/action`. `basePath` changes the `/auth` part.
+- **`trustedOrigins`** lets apps on other subdomains call one auth server. His apps only accept `Sec-Fetch-Site: same-origin`. We also accept an `Origin` on that list, which is how his book says to do it.
+- **`createAuthClient`** gives you a typed `sendAction`. It only sends the request, and takes `baseURL`, `basePath` and `fetch`.
+- **The site's address comes from the request.** His passwordless app reads it from an `ORIGIN` setting. It is used to check passkeys.
+- **Request IDs are always random.** His come from Railway's header when there is one.
+- **`clientIPAddressHeader`** changes which header has the visitor's IP address. The default is his, `X-Real-IP`.
+- **Your host limits header size and slow requests.** His servers allow 16 KiB of headers and 30 seconds to send a request. The 16 KiB limit on the request body is in the library.
+- **Failed actions are logged as `action_internal_error`,** as in his basic app, and failed page functions as `request_error`, as in his passwordless app.
+
+## Database
+
+- **You choose the database.** His apps use SQLite. Ours takes Drizzle on SQLite or Postgres, or your own functions through `createAuthDatabase`.
+- **Fixed lists of statements** replace his open transactions, because some databases, such as Cloudflare D1, don't have open ones.
+- **Deleting an account or signing out also deletes everything tied to it directly.** His apps turn on foreign keys for each connection and rely on those. Your database might not have them on.
+- **You create the tables.** `npx @auth-ts/auth generate` writes them for the methods you use. His apps create them on startup, and delete everything when the tables change.
+- **Table and column names are his.** `plural` and `camelCase` change them.
+- **`identity_verified` is the name everywhere.** His basic app calls it `user_identity_verified` and his passwordless app `identity_verified`. We also added the missing `_index` to `identity_verification_session_auth_session_id`.
+
+These are in our tables but not in his:
+
+| Added                     | Why                                                         |
+| ------------------------- | ----------------------------------------------------------- |
+| `auth_session.expires_at` | Sessions expire. It also has an index.                      |
+| `rate_limit` table        | Attempts are counted in the database. See the next section. |
+
+`password_hash` and `password_salt` can be empty, for accounts without a password.
+
+His `_database` table is left out. It only tracked when to delete and recreate the others.
+
+## Rate limits
+
+The limits use his numbers, except for the emails below, but he counts attempts in memory. We count them in the database by default, because each running copy of a serverless app would keep its own count. `rateLimit` can also be `"memory"`, your own function or `false`. The limit per IP address is counted in memory, unless `rateLimit` is `false`. It covers the auth endpoint, where his covers every page too.
+
+Sign-in and password reset codes have their own limit: 5 emails, then 1 a minute per user. Both kinds of code share it. His apps allow 5, then 1 every 30 minutes, so a stranger could use up the limit and keep you from signing in for a long time. For that reason, his book says not to limit how many codes or attempts an account can have at once. It says nothing about limiting emails, and without a limit anyone could flood your inbox. Codes to confirm it's you have a separate limit with the same numbers. Sign-up and new email address codes keep his 5, then 1 every 30 minutes.
+
+## Cleanup
+
+Expired data is deleted by `auth.cleanDatabase()`, which your host runs every night. His apps have a timer that does it. Ours throws an error if it fails, so your host can tell. It deletes the expired rows of every flow, where his passwordless app deletes old users, sign-ups and passkey sign-in attempts and leaves the rest to foreign keys. His also deletes every account after 24 hours, because they are demos. Ours doesn't.
+
+## Example pages
+
+- **Signing in:** leaving the password empty sends an email code.
+- **Entering your password to confirm it's you:** "Cancel" goes back to the other ways to confirm.
+- **Left out:** the footer, the notices about his demos, and the request ID on the error page.

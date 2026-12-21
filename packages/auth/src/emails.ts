@@ -1,0 +1,127 @@
+import type { Server } from "./server"
+
+export interface SigninCodeOptions {
+  enabled?: boolean
+  sendSigninEmailCode: (emailAddress: string, emailCode: string) => Promise<void>
+}
+
+export interface PasswordOptions {
+  enabled?: boolean
+  sendPasswordResetEmailCodeEmail: (emailAddress: string, emailCode: string) => Promise<void>
+  sendPasswordUpdatedEmail?: (emailAddress: string) => Promise<void>
+}
+
+export interface PasskeyOptions {
+  enabled?: boolean
+  sendPasskeyRegisteredNotificationEmail?: (
+    emailAddress: string,
+    passkeyName: string
+  ) => Promise<void>
+  sendPasskeyDeletedNotificationEmail?: (emailAddress: string, passkeyName: string) => Promise<void>
+}
+
+export interface EmailAddressOptions {
+  sendSignupEmailAddressVerificationCodeEmail: (
+    emailAddress: string,
+    emailAddressVerificationCode: string
+  ) => Promise<void>
+  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: (
+    emailAddress: string,
+    emailAddressVerificationCode: string
+  ) => Promise<void>
+  sendSignedInNotificationEmail?: (emailAddress: string) => Promise<void>
+  sendEmailAddressUpdatedNotificationEmail?: (emailAddress: string) => Promise<void>
+}
+
+export interface IdentityVerificationEmailOptions {
+  sendIdentityVerificationEmailCode: (emailAddress: string, emailCode: string) => Promise<void>
+}
+
+export type Emails = EmailAddressOptions &
+  IdentityVerificationEmailOptions &
+  SigninCodeOptions &
+  PasswordOptions &
+  PasskeyOptions
+
+export async function sendSignupEmailAddressVerificationCodeEmail(
+  server: Server,
+  emailAddress: string,
+  emailAddressVerificationCode: string
+): Promise<void> {
+  await server.emails.sendSignupEmailAddressVerificationCodeEmail(
+    emailAddress,
+    emailAddressVerificationCode
+  )
+}
+
+export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail(
+  server: Server,
+  emailAddress: string,
+  emailAddressVerificationCode: string
+): Promise<void> {
+  await server.emails.sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail(
+    emailAddress,
+    emailAddressVerificationCode
+  )
+}
+
+export async function sendSigninEmailCode(
+  server: Server,
+  emailAddress: string,
+  emailCode: string
+): Promise<void> {
+  await server.emails.sendSigninEmailCode(emailAddress, emailCode)
+}
+
+export async function sendSignedInNotificationEmail(
+  server: Server,
+  emailAddress: string
+): Promise<void> {
+  await server.emails.sendSignedInNotificationEmail?.(emailAddress)
+}
+
+export async function sendIdentityVerificationEmailCode(
+  server: Server,
+  emailAddress: string,
+  emailCode: string
+): Promise<void> {
+  await server.emails.sendIdentityVerificationEmailCode(emailAddress, emailCode)
+}
+
+export async function sendEmailAddressUpdatedNotificationEmail(
+  server: Server,
+  emailAddress: string
+): Promise<void> {
+  await server.emails.sendEmailAddressUpdatedNotificationEmail?.(emailAddress)
+}
+
+export async function sendPasskeyRegisteredNotificationEmail(
+  server: Server,
+  emailAddress: string,
+  passkeyName: string
+): Promise<void> {
+  await server.emails.sendPasskeyRegisteredNotificationEmail?.(emailAddress, passkeyName)
+}
+
+export async function sendPasskeyDeletedNotificationEmail(
+  server: Server,
+  emailAddress: string,
+  passkeyName: string
+): Promise<void> {
+  await server.emails.sendPasskeyDeletedNotificationEmail?.(emailAddress, passkeyName)
+}
+
+export async function sendPasswordResetEmailCodeEmail(
+  server: Server,
+  emailAddress: string,
+  emailCode: string
+): Promise<void> {
+  await server.emails.sendPasswordResetEmailCodeEmail(emailAddress, emailCode)
+}
+
+export async function sendPasswordUpdatedEmail(
+  server: Server,
+  emailAddress: string
+): Promise<void> {
+  await server.emails.sendPasswordUpdatedEmail?.(emailAddress)
+}

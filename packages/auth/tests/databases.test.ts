@@ -1,0 +1,171 @@
+import { afterEach, describe, expect, test } from "vitest"
+import {
+  advanceTime,
+  createTestApp,
+  expectOk,
+  hour,
+  newPassword,
+  password,
+  registerPasskey,
+  signUp,
+  type TestApp,
+  verifyIdentityWithEmailCode
+} from "./helpers/app"
+import {
+  createDrizzleD1Database,
+  createDrizzleNodeSQLiteDatabase,
+  createDrizzlePostgresDatabase,
+  createDrizzleSQLiteProxyDatabase,
+  createDrizzleStablePostgresDatabase,
+  createDrizzleStableSQLiteProxyDatabase,
+  createSQLiteDatabase,
+  createSQLiteDatabaseWithoutForeignKeys
+} from "./helpers/databases"
+import { createPasskey } from "./helpers/passkey"
+
+const databases = {
+  "createAuthDatabase on SQLite": createSQLiteDatabase,
+  "createAuthDatabase on SQLite without foreign keys": createSQLiteDatabaseWithoutForeignKeys,
+  "Drizzle 1.0 on node:sqlite": createDrizzleNodeSQLiteDatabase,
+  "Drizzle 1.0 on the SQLite proxy": createDrizzleSQLiteProxyDatabase,
+  "Drizzle 0.45 on the SQLite proxy": createDrizzleStableSQLiteProxyDatabase,
+  "Drizzle on Cloudflare D1": createDrizzleD1Database,
+  "Drizzle 1.0 on Postgres": createDrizzlePostgresDatabase,
+  "Drizzle 0.45 on Postgres": createDrizzleStablePostgresDatabase
+}
+
+const names = [
+  { plural: false, camelCase: false, sessions: "auth_session" },
+  { plural: true, camelCase: true, sessions: "authSessions" },
+  { plural: true, camelCase: false, sessions: "auth_sessions" },
+  { plural: false, camelCase: true, sessions: "authSession" }
+]
+
+let app: TestApp | null = null
+
+afterEach(async () => {
+  await app?.database.close()
+  app = null
+})
+
+const cases = Object.entries(databases).flatMap(([name, createDatabase]) =>
+  names.map(({ sessions, ...options }) => ({ name, sessions, createDatabase, options }))
+)
+
+describe.each(cases)("$name, with $sessions", ({ createDatabase, options, sessions }) => {
+  test("runs every flow", async () => {
+    app = await createTestApp({ createDatabase, names: options })
+    expect(await app.database.tables()).toContain(sessions)
+    const emailAddress = "user@example.com"
+    const newEmailAddress = "new@example.com"
+    const browser = app.openBrowser()
+    const userId = await signUp(app, browser)
+
+    expect(await app.openBrowser().run("start_signup", { emailAddress })).toBe(
+      "email_address_already_used"
+    )
+
+    const passkey = createPasskey()
+    const passkeyId = await registerPasskey(app, browser, passkey)
+    const attempt = await app.auth.createPasskeySigninAttempt()
+
+    await expectOk(
+      app.openBrowser().run("verify_passkey_signin_webauthn_signature", {
+        passkeySigninAttemptId: attempt.id,
+        ...passkey.sign(attempt.challenge)
+      })
+    )
+
+    const codeBrowser = app.openBrowser()
+    await expectOk(codeBrowser.run("start_email_code_signin", { emailAddress }))
+
+    // Confirming it's you used the first of the 5 attempts.
+    for (let index = 0; index < 4; index++) {
+      const result = await codeBrowser.run("verify_email_code_signin_email_code", {
+        emailCode: "A"
+      })
+
+      expect(result).toBe("incorrect_email_code")
+    }
+
+    const emailCode = app.lastCode("sendSigninEmailCode")
+
+    expect(await codeBrowser.run("verify_email_code_signin_email_code", { emailCode })).toBe(
+      "rate_limited"
+    )
+
+    advanceTime(60 * 1000)
+    await expectOk(codeBrowser.run("verify_email_code_signin_email_code", { emailCode }))
+
+    await expectOk(browser.run("start_email_address_update"))
+    await expectOk(browser.run("verify_email_address_update_user_password", { password }))
+    await expectOk(browser.run("set_email_address_update_new_email_address", { newEmailAddress }))
+
+    await expectOk(
+      browser.run("verify_email_address_update_new_email_address_verification_code", {
+        verificationCode: app.lastCode("sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail")
+      })
+    )
+
+    await expectOk(browser.run("start_password_update"))
+    await expectOk(browser.run("verify_password_update_user_password", { password }))
+    await expectOk(browser.run("set_password_update_new_password", { newPassword }))
+
+    await expectOk(browser.run("start_password_reset", { emailAddress: newEmailAddress }))
+
+    await expectOk(
+      browser.run("verify_password_reset_email_code", {
+        emailCode: app.lastCode("sendPasswordResetEmailCodeEmail")
+      })
+    )
+
+    await expectOk(browser.run("set_password_reset_new_password", { newPassword: password }))
+
+    const signinBrowser = app.openBrowser()
+    await expectOk(signinBrowser.run("sign_in", { emailAddress: newEmailAddress, password }))
+    await expectOk(signinBrowser.run("sign_out_all_devices"))
+    expect(await app.database.count("auth_session")).toBe(0)
+    await expectOk(browser.run("sign_in", { emailAddress: newEmailAddress, password }))
+
+    advanceTime(60 * 1000)
+    await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
+    await verifyIdentityWithEmailCode(app, browser)
+    await expectOk(browser.run("confirm_passkey_deletion"))
+    expect(await app.auth.getUserPasskeyCount(userId)).toBe(0)
+
+    await expectOk(browser.run("start_signup", { emailAddress }))
+    advanceTime(hour)
+    await app.auth.cleanDatabase()
+    expect(await app.database.count("signup_session")).toBe(0)
+
+    await expectOk(browser.run("start_account_deletion"))
+    await expectOk(browser.run("verify_account_deletion_user_password", { password }))
+    await expectOk(browser.run("confirm_account_deletion"))
+    expect(await app.database.count("user")).toBe(0)
+    expect(app.logs.filter(({ type }) => type.includes("error"))).toEqual([])
+  })
+})
+
+test("a one-time code can't be used twice at the same moment", async () => {
+  for (const createDatabase of [createSQLiteDatabase, createDrizzlePostgresDatabase]) {
+    app = await createTestApp({ createDatabase })
+    const emailAddress = "user@example.com"
+    await signUp(app, app.openBrowser())
+    const browser = app.openBrowser()
+    await expectOk(browser.run("start_email_code_signin", { emailAddress }))
+    const emailCode = app.lastCode("sendSigninEmailCode")
+
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        browser.run("verify_email_code_signin_email_code", { emailCode })
+      )
+    )
+
+    expect(results.filter((result) => result === "ok")).toHaveLength(1)
+    expect(results).not.toContain("unexpected_error")
+    expect(await app.database.count("auth_session")).toBe(2)
+    await app.database.close()
+  }
+
+  app = null
+})

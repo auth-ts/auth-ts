@@ -1,0 +1,177 @@
+import { describe, expect, test } from "vitest"
+import { sessionTokenCookieNames } from "../src/action_definitions"
+import { ItemNotFoundError } from "../src/index"
+import { actions } from "./helpers/actions"
+import {
+  type Browser,
+  createTestApp,
+  expectOk,
+  registerPasskey,
+  signUp,
+  type TestApp
+} from "./helpers/app"
+
+const emailAddress = "user@example.com"
+
+async function startEveryFlow(app: TestApp, emailAddress: string): Promise<Browser> {
+  const browser = app.openBrowser()
+  await signUp(app, browser, { emailAddress })
+  const passkeyId = await registerPasskey(app, browser)
+  await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
+  await expectOk(browser.run("start_passkey_registration"))
+  await expectOk(browser.run("start_email_address_update"))
+  await expectOk(browser.run("start_account_deletion"))
+  await expectOk(browser.run("start_password_update"))
+  await expectOk(browser.run("start_password_reset", { emailAddress }))
+  await expectOk(browser.run("start_email_code_signin", { emailAddress }))
+  await expectOk(browser.run("start_signup", { emailAddress: `new-${emailAddress}` }))
+  expect([...browser.cookies.keys()].sort()).toEqual(Object.values(sessionTokenCookieNames).sort())
+  return browser
+}
+
+const otherToken = `a.${Buffer.alloc(32).toString("base64")}`
+
+describe.each(actions.filter(({ sessions }) => sessions.length > 0))("$name", (action) => {
+  test("refuses a session that is missing or made up", async () => {
+    const app = await createTestApp()
+    const browser = await startEveryFlow(app, emailAddress)
+    const cookies = new Map(browser.cookies)
+
+    for (const session of action.sessions) {
+      const name = sessionTokenCookieNames[session]
+      const [id] = cookies.get(name)!.split(".")
+      const wrongSecret = `${id}.${Buffer.alloc(32).toString("base64")}`
+
+      for (const token of [null, "", otherToken, wrongSecret]) {
+        cookies.forEach((value, cookie) => browser.cookies.set(cookie, value))
+
+        if (token === null) {
+          browser.cookies.delete(name)
+        } else {
+          browser.cookies.set(name, token)
+        }
+
+        expect(await action.run(browser)).toBe(`invalid_${name}`)
+        expect(browser.cookies.has(name)).toBe(false)
+        expect(browser.cookies.has("auth_session_token")).toBe(session !== "authSessionToken")
+      }
+    }
+  })
+})
+
+const flowActions = actions.filter(({ sessions }) => sessions.length === 2)
+
+test.each(flowActions)("$name refuses another user's session", async ({ sessions, run }) => {
+  const app = await createTestApp()
+  const browser = await startEveryFlow(app, emailAddress)
+  const otherBrowser = await startEveryFlow(app, "other@example.com")
+  const name = sessionTokenCookieNames[sessions[1]!]
+  browser.cookies.set(name, otherBrowser.cookies.get(name)!)
+  expect(await run(browser)).toBe("session_mismatch")
+  expect(browser.cookies.has(name)).toBe(false)
+  expect(browser.cookies.has("auth_session_token")).toBe(true)
+})
+
+test.each(actions)(
+  "$name returns unexpected_error if the database fails",
+  async ({ name, run }) => {
+    const app = await createTestApp()
+    const browser = await startEveryFlow(app, emailAddress)
+    const cookies = new Map(browser.cookies)
+    await app.database.close()
+    expect(await run(browser)).toBe("unexpected_error")
+    expect(browser.cookies).toEqual(cookies)
+    expect(app.logs).toHaveLength(1)
+    expect(app.logs[0]).toMatchObject({ type: "action_internal_error", action: name })
+  }
+)
+
+// His basic example has no error code for these when another request gets there first.
+const withoutConflict = [
+  "verify_email_address_update_user_password",
+  "verify_account_deletion_user_password",
+  "cancel_password_update",
+  "cancel_password_reset"
+]
+
+const repeatedActions = actions.filter(({ name }) => !withoutConflict.includes(name))
+
+test.each(repeatedActions)("$name can be sent four times at once", async ({ run }) => {
+  const app = await createTestApp()
+  const browser = await startEveryFlow(app, emailAddress)
+  const cookies = new Map(browser.cookies)
+
+  const results = await Promise.all(
+    Array.from({ length: 4 }, () => {
+      const tab = app.openBrowser()
+      cookies.forEach((value, name) => tab.cookies.set(name, value))
+      return run(tab)
+    })
+  )
+
+  expect(results).not.toContain("unexpected_error")
+  expect(app.logs).toEqual([])
+})
+
+test("the functions for pages refuse a visitor without a session", async () => {
+  const app = await createTestApp()
+  const page = new Request("https://example.com/")
+
+  const names = [
+    "validateRequestAuthSessionToken",
+    "validateRequestSignupSessionToken",
+    "validateRequestEmailCodeSigninSessionToken",
+    "validateRequestIdentityVerificationSessionToken",
+    "validateRequestEmailAddressUpdateSessionToken",
+    "validateRequestPasskeyRegistrationSessionToken",
+    "validateRequestPasskeyDeletionSessionToken",
+    "validateRequestAccountDeletionSessionToken",
+    "validateRequestPasswordUpdateSessionToken",
+    "validateRequestPasswordResetToken"
+  ] as const
+
+  for (const name of names) {
+    await expect(app.auth[name](page)).rejects.toThrow(/^invalid /)
+  }
+
+  await expect(app.auth.getUser("a")).rejects.toThrow(ItemNotFoundError)
+
+  await expect(app.auth.getEmailCodeSigninSessionUserEmailAddress("a")).rejects.toThrow(
+    ItemNotFoundError
+  )
+
+  await expect(app.auth.getPasswordResetUserEmailAddress("a")).rejects.toThrow(ItemNotFoundError)
+  expect(app.logs).toEqual([])
+})
+
+const lastActions = [
+  "cancel_email_address_update",
+  "cancel_passkey_registration",
+  "cancel_passkey_deletion",
+  "cancel_account_deletion",
+  "confirm_passkey_deletion",
+  "confirm_account_deletion",
+  "set_password_update_new_password",
+  "set_password_reset_new_password",
+  "set_signup_password",
+  "complete_signup_without_passkey_registration"
+]
+
+const finishingActions = actions.filter(({ name }) => lastActions.includes(name))
+
+test.each(finishingActions)("$name succeeds once when sent four times at once", async ({ run }) => {
+  const app = await createTestApp()
+  const browser = await startEveryFlow(app, emailAddress)
+  const tables = await app.database.tables()
+  await app.database.query("UPDATE signup_session SET email_address_verified = 1")
+
+  for (const table of tables) {
+    if (/_(update|registration|deletion|reset)_session$/.test(table)) {
+      await app.database.query(`UPDATE ${table} SET identity_verified = 1`)
+    }
+  }
+
+  const results = await Promise.all(Array.from({ length: 4 }, () => run(browser)))
+  expect(results.filter((result) => result === "ok")).toHaveLength(1)
+  expect(results).not.toContain("unexpected_error")
+})

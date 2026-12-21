@@ -1,0 +1,885 @@
+import { decodeBase64 } from "@oslojs/encoding"
+import {
+  type ActionInput,
+  type ActionName,
+  type ActionValues as ActionValuesOf,
+  type SessionTokenKey,
+  actionAuthMethods,
+  sessionTokenCookieNames
+} from "./action_definitions"
+import {
+  type ActionResult,
+  actionCancelAccountDeletion,
+  actionCancelEmailAddressUpdate,
+  actionCancelEmailCodeSignin,
+  actionCancelIdentityVerification,
+  actionCancelPasskeyDeletion,
+  actionCancelPasskeyRegistration,
+  actionCancelPasskeySignin,
+  actionCancelPasswordReset,
+  actionCancelPasswordUpdate,
+  actionCancelSignup,
+  actionCompleteSignupWithoutPasskeyRegistration,
+  actionConfirmAccountDeletion,
+  actionConfirmPasskeyDeletion,
+  actionGetWebauthnCredentialIds,
+  actionIssueIdentityVerificationEmailCode,
+  actionRevokeIdentityVerificationEmailCode,
+  actionSendEmailAddressUpdateNewEmailAddressVerificationCode,
+  actionSendSignupEmailAddressVerificationCode,
+  actionSetEmailAddressUpdateNewEmailAddress,
+  actionSetPasskeyRegistrationPasskeyName,
+  actionSetPasskeyRegistrationPasskeyWebauthnCredential,
+  actionSetPasswordResetNewPassword,
+  actionSetPasswordUpdateNewPassword,
+  actionSetSignupPasskeyName,
+  actionSetSignupPasskeyWebauthnCredential,
+  actionSetSignupPassword,
+  actionSignIn,
+  actionSignOut,
+  actionSignOutAllDevices,
+  actionStartAccountDeletion,
+  actionStartEmailAddressUpdate,
+  actionStartEmailCodeSignin,
+  actionStartPasskeyDeletion,
+  actionStartPasskeyRegistration,
+  actionStartPasskeySignin,
+  actionStartPasswordReset,
+  actionStartPasswordUpdate,
+  actionStartSignup,
+  actionVerifyAccountDeletionUserPassword,
+  actionVerifyEmailAddressUpdateNewEmailAddressVerificationCode,
+  actionVerifyEmailAddressUpdateUserPassword,
+  actionVerifyEmailCodeSigninEmailCode,
+  actionVerifyIdentityVerificationEmailCode,
+  actionVerifyIdentityVerificationPasskeyWebauthnSignature,
+  actionVerifyPasskeySigninWebauthnSignature,
+  actionVerifyPasswordResetEmailCode,
+  actionVerifyPasswordUpdateUserPassword,
+  actionVerifySignupEmailAddressVerificationCode,
+  cancelAccountDeletionAction,
+  cancelEmailAddressUpdateAction,
+  cancelEmailCodeSigninAction,
+  cancelIdentityVerificationAction,
+  cancelPasskeyDeletionAction,
+  cancelPasskeyRegistrationAction,
+  cancelPasskeySigninAction,
+  cancelPasswordResetAction,
+  cancelPasswordUpdateSessionAction,
+  cancelSignupAction,
+  completeSignupWithoutPasskeyRegistrationAction,
+  confirmAccountDeletionAction,
+  confirmPasskeyDeletionAction,
+  getWebauthnCredentialIdsAction,
+  issueIdentityVerificationEmailCodeAction,
+  revokeIdentityVerificationEmailCodeAction,
+  sendEmailAddressUpdateNewEmailAddressVerificationCodeAction,
+  sendSignupEmailAddressVerificationCodeAction,
+  setEmailAddressUpdateNewEmailAddressAction,
+  setPasskeyRegistrationPasskeyNameAction,
+  setPasskeyRegistrationPasskeyWebauthnCredentialAction,
+  setPasswordResetNewPasswordAction,
+  setPasswordUpdateSessionNewPasswordAction,
+  setSignupPasskeyNameAction,
+  setSignupPasskeyWebauthnCredentialAction,
+  setSignupPasswordAction,
+  signInAction,
+  signOutAction,
+  signOutAllDevicesAction,
+  startAccountDeletionAction,
+  startEmailAddressUpdateAction,
+  startEmailCodeSigninAction,
+  startPasskeyDeletionAction,
+  startPasskeyRegistrationAction,
+  startPasskeySigninAction,
+  startPasswordResetAction,
+  startPasswordUpdateSessionAction,
+  startSignupAction,
+  verifyAccountDeletionUserPasswordAction,
+  verifyEmailAddressUpdateNewEmailAddressVerificationCodeAction,
+  verifyEmailAddressUpdateUserPasswordAction,
+  verifyEmailCodeSigninEmailCodeAction,
+  verifyIdentityVerificationEmailCodeAction,
+  verifyIdentityVerificationPasskeyWebauthnSignatureAction,
+  verifyPasskeySigninWebauthnSignatureAction,
+  verifyPasswordResetEmailCodeAction,
+  verifyPasswordUpdateSessionUserPasswordAction,
+  verifySignupEmailAddressVerificationCodeAction
+} from "./actions"
+import { logActionErrorResult, logActionInternalError, logActionSuccessResult } from "./logging"
+import { isSessionTokenKey, setSessionTokenCookies } from "./cookies"
+import { generateLongItemId } from "./random"
+import { getCookie } from "./session"
+import {
+  createServer,
+  getClientIPAddress,
+  getTrustedOrigin,
+  type Server,
+  type SharedServer
+} from "./server"
+
+class InvalidActionValuesError extends Error {
+  constructor() {
+    super("invalid action values")
+  }
+}
+
+class ActionValues<A extends ActionName> {
+  readonly sessionTokenKeys: SessionTokenKey[] = []
+  private object: Record<string, unknown>
+  private request: Request
+
+  constructor(object: Record<string, unknown>, request: Request) {
+    this.object = object
+    this.request = request
+  }
+
+  getSessionToken(key: keyof ActionValuesOf<A> & SessionTokenKey): string {
+    this.sessionTokenKeys.push(key)
+    return getCookie(this.request, sessionTokenCookieNames[key]) ?? ""
+  }
+
+  getString(key: keyof ActionInput<A> & string): string {
+    const value = this.object[key]
+
+    if (typeof value !== "string") {
+      throw new InvalidActionValuesError()
+    }
+
+    return value
+  }
+
+  getBase64(key: keyof ActionInput<A> & string): Uint8Array {
+    try {
+      return decodeBase64(this.getString(key))
+    } catch {
+      throw new InvalidActionValuesError()
+    }
+  }
+}
+
+type ActionRequest = {
+  [A in ActionName]: { actionName: A; actionValues: ActionValues<A> }
+}[ActionName]
+
+const maxBodySize = 1024 * 16
+
+export async function handleRequest(shared: SharedServer, request: Request): Promise<Response> {
+  const response = await route(shared, request)
+  const trustedOrigin = getTrustedOrigin(shared, request)
+
+  if (trustedOrigin !== null) {
+    response.headers.set("Access-Control-Allow-Origin", trustedOrigin)
+    response.headers.set("Access-Control-Allow-Headers", "Content-Type")
+    response.headers.set("Access-Control-Allow-Credentials", "true")
+  }
+
+  if (shared.trustedOrigins.length > 0) {
+    response.headers.set("Vary", "Origin")
+  }
+
+  return response
+}
+
+async function route(shared: SharedServer, request: Request): Promise<Response> {
+  const requestId = generateLongItemId()
+  const clientIPAddress = getClientIPAddress(shared, request)
+
+  if (clientIPAddress !== "" && !(await shared.requestRateLimit.consume(clientIPAddress))) {
+    return new Response(null, { status: 429 })
+  }
+
+  const url = new URL(request.url)
+
+  const path =
+    url.pathname.endsWith("/") && url.pathname !== "/" ? url.pathname.slice(0, -1) : url.pathname
+
+  if (path === `${shared.basePath}/action` && request.method === "POST") {
+    const server = await createServer(shared, request)
+    return await actionRoute(server, request, requestId, clientIPAddress)
+  }
+
+  if (path === `${shared.basePath}/action` && request.method === "OPTIONS") {
+    return new Response(null, { status: 204 })
+  }
+
+  return new Response(null, { status: 404 })
+}
+
+async function readBody(request: Request): Promise<string> {
+  const decoder = new TextDecoder("utf-8", { fatal: true })
+  const reader = request.body?.getReader()
+  let text = ""
+  let size = 0
+
+  while (reader) {
+    const { done, value } = await reader.read()
+
+    if (done) {
+      break
+    }
+
+    size += value.byteLength
+
+    if (size > maxBodySize) {
+      await reader.cancel()
+      throw new Error("request body too large")
+    }
+
+    text += decoder.decode(value, { stream: true })
+  }
+
+  return text + decoder.decode()
+}
+
+async function actionRoute(
+  server: Server,
+  request: Request,
+  requestId: string,
+  clientIPAddress: string
+): Promise<Response> {
+  if (
+    request.headers.get("Sec-Fetch-Site") !== "same-origin" &&
+    getTrustedOrigin(server, request) === null
+  ) {
+    return new Response(null, { status: 403 })
+  }
+
+  const contentTypeHeader = request.headers.get("Content-Type")
+
+  if (contentTypeHeader === null) {
+    return new Response(null, { status: 415 })
+  }
+
+  const [mediaType, ...parameters] = contentTypeHeader
+    .split(";")
+    .map((part) => part.trim().toLowerCase())
+
+  if (mediaType !== "application/json") {
+    return new Response(null, { status: 415 })
+  }
+
+  for (const parameter of parameters) {
+    const [name, value] = parameter.split("=").map((part) => part.trim())
+
+    if (name === "charset" && value?.replaceAll('"', "") !== "utf-8") {
+      return new Response(null, { status: 415 })
+    }
+  }
+
+  let body: unknown
+
+  try {
+    body = JSON.parse(await readBody(request))
+  } catch {
+    return new Response(null, { status: 400 })
+  }
+
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return new Response(null, { status: 400 })
+  }
+
+  const { action, values } = body as { action?: unknown; values?: unknown }
+
+  if (
+    typeof action !== "string" ||
+    typeof values !== "object" ||
+    values === null ||
+    Array.isArray(values)
+  ) {
+    return new Response(null, { status: 400 })
+  }
+
+  const { actionName, actionValues } = {
+    actionName: action,
+    actionValues: new ActionValues(values as Record<string, unknown>, request)
+  } as ActionRequest
+
+  const authMethods = Object.hasOwn(actionAuthMethods, actionName)
+    ? actionAuthMethods[actionName]
+    : null
+
+  if (authMethods?.some((authMethod) => server.enabledAuthMethods[authMethod]) === false) {
+    return new Response(null, { status: 400 })
+  }
+
+  let result: ActionResult
+
+  try {
+    if (actionName === actionStartSignup) {
+      const emailAddress = actionValues.getString("emailAddress")
+      result = await startSignupAction(server, requestId, clientIPAddress, emailAddress)
+    } else if (actionName === actionCancelSignup) {
+      const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
+      result = await cancelSignupAction(server, requestId, clientIPAddress, signupSessionToken)
+    } else if (actionName === actionSendSignupEmailAddressVerificationCode) {
+      const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
+
+      result = await sendSignupEmailAddressVerificationCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        signupSessionToken
+      )
+    } else if (actionName === actionVerifySignupEmailAddressVerificationCode) {
+      const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
+      const verificationCode = actionValues.getString("verificationCode")
+
+      result = await verifySignupEmailAddressVerificationCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        signupSessionToken,
+        verificationCode
+      )
+    } else if (actionName === actionSetSignupPassword) {
+      const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
+      const password = actionValues.getString("password")
+
+      result = await setSignupPasswordAction(
+        server,
+        requestId,
+        clientIPAddress,
+        signupSessionToken,
+        password
+      )
+    } else if (actionName === actionCompleteSignupWithoutPasskeyRegistration) {
+      const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
+
+      result = await completeSignupWithoutPasskeyRegistrationAction(
+        server,
+        requestId,
+        clientIPAddress,
+        signupSessionToken
+      )
+    } else if (actionName === actionSetSignupPasskeyWebauthnCredential) {
+      const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
+      const webauthnAuthenticatorData = actionValues.getBase64("webauthnAuthenticatorData")
+
+      result = await setSignupPasskeyWebauthnCredentialAction(
+        server,
+        requestId,
+        clientIPAddress,
+        signupSessionToken,
+        webauthnAuthenticatorData
+      )
+    } else if (actionName === actionSetSignupPasskeyName) {
+      const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
+      const passkeyName = actionValues.getString("passkeyName")
+
+      result = await setSignupPasskeyNameAction(
+        server,
+        requestId,
+        clientIPAddress,
+        signupSessionToken,
+        passkeyName
+      )
+    } else if (actionName === actionSignIn) {
+      const emailAddress = actionValues.getString("emailAddress")
+      const password = actionValues.getString("password")
+      result = await signInAction(server, requestId, clientIPAddress, emailAddress, password)
+    } else if (actionName === actionSignOut) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      result = await signOutAction(server, requestId, clientIPAddress, authSessionToken)
+    } else if (actionName === actionSignOutAllDevices) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      result = await signOutAllDevicesAction(server, requestId, clientIPAddress, authSessionToken)
+    } else if (actionName === actionStartEmailCodeSignin) {
+      const emailAddress = actionValues.getString("emailAddress")
+      result = await startEmailCodeSigninAction(server, requestId, clientIPAddress, emailAddress)
+    } else if (actionName === actionCancelEmailCodeSignin) {
+      const emailCodeSigninSessionToken = actionValues.getSessionToken(
+        "emailCodeSigninSessionToken"
+      )
+
+      result = await cancelEmailCodeSigninAction(
+        server,
+        requestId,
+        clientIPAddress,
+        emailCodeSigninSessionToken
+      )
+    } else if (actionName === actionVerifyEmailCodeSigninEmailCode) {
+      const emailCodeSigninSessionToken = actionValues.getSessionToken(
+        "emailCodeSigninSessionToken"
+      )
+
+      const emailCode = actionValues.getString("emailCode")
+
+      result = await verifyEmailCodeSigninEmailCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        emailCodeSigninSessionToken,
+        emailCode
+      )
+    } else if (actionName === actionStartPasskeySignin) {
+      result = await startPasskeySigninAction(server, requestId, clientIPAddress)
+    } else if (actionName === actionCancelPasskeySignin) {
+      const passkeySigninAttemptId = actionValues.getString("passkeySigninAttemptId")
+
+      result = await cancelPasskeySigninAction(
+        server,
+        requestId,
+        clientIPAddress,
+        passkeySigninAttemptId
+      )
+    } else if (actionName === actionVerifyPasskeySigninWebauthnSignature) {
+      const passkeySigninAttemptId = actionValues.getString("passkeySigninAttemptId")
+      const webauthnCredentialId = actionValues.getBase64("webauthnCredentialId")
+      const webauthnAuthenticatorData = actionValues.getBase64("webauthnAuthenticatorData")
+      const webauthnClientDataJSON = actionValues.getBase64("webauthnClientDataJSON")
+      const webauthnSignature = actionValues.getBase64("webauthnSignature")
+
+      result = await verifyPasskeySigninWebauthnSignatureAction(
+        server,
+        requestId,
+        clientIPAddress,
+        passkeySigninAttemptId,
+        webauthnCredentialId,
+        webauthnAuthenticatorData,
+        webauthnClientDataJSON,
+        webauthnSignature
+      )
+    } else if (actionName === actionGetWebauthnCredentialIds) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      result = await getWebauthnCredentialIdsAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken
+      )
+    } else if (actionName === actionCancelIdentityVerification) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const identityVerificationSessionToken = actionValues.getSessionToken(
+        "identityVerificationSessionToken"
+      )
+
+      result = await cancelIdentityVerificationAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        identityVerificationSessionToken
+      )
+    } else if (actionName === actionVerifyIdentityVerificationPasskeyWebauthnSignature) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const webauthnCredentialId = actionValues.getBase64("webauthnCredentialId")
+      const webauthnAuthenticatorData = actionValues.getBase64("webauthnAuthenticatorData")
+      const webauthnClientDataJSON = actionValues.getBase64("webauthnClientDataJSON")
+      const webauthnSignature = actionValues.getBase64("webauthnSignature")
+
+      const identityVerificationSessionToken = actionValues.getSessionToken(
+        "identityVerificationSessionToken"
+      )
+
+      result = await verifyIdentityVerificationPasskeyWebauthnSignatureAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        identityVerificationSessionToken,
+        webauthnCredentialId,
+        webauthnAuthenticatorData,
+        webauthnClientDataJSON,
+        webauthnSignature
+      )
+    } else if (actionName === actionIssueIdentityVerificationEmailCode) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const identityVerificationSessionToken = actionValues.getSessionToken(
+        "identityVerificationSessionToken"
+      )
+
+      result = await issueIdentityVerificationEmailCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        identityVerificationSessionToken
+      )
+    } else if (actionName === actionRevokeIdentityVerificationEmailCode) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const identityVerificationSessionToken = actionValues.getSessionToken(
+        "identityVerificationSessionToken"
+      )
+
+      result = await revokeIdentityVerificationEmailCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        identityVerificationSessionToken
+      )
+    } else if (actionName === actionVerifyIdentityVerificationEmailCode) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const emailCode = actionValues.getString("emailCode")
+
+      const identityVerificationSessionToken = actionValues.getSessionToken(
+        "identityVerificationSessionToken"
+      )
+
+      result = await verifyIdentityVerificationEmailCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        identityVerificationSessionToken,
+        emailCode
+      )
+    } else if (actionName === actionStartEmailAddressUpdate) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      result = await startEmailAddressUpdateAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken
+      )
+    } else if (actionName === actionCancelEmailAddressUpdate) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const emailAddressUpdateSessionToken = actionValues.getSessionToken(
+        "emailAddressUpdateSessionToken"
+      )
+
+      result = await cancelEmailAddressUpdateAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        emailAddressUpdateSessionToken
+      )
+    } else if (actionName === actionVerifyEmailAddressUpdateUserPassword) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const password = actionValues.getString("password")
+
+      const emailAddressUpdateSessionToken = actionValues.getSessionToken(
+        "emailAddressUpdateSessionToken"
+      )
+
+      result = await verifyEmailAddressUpdateUserPasswordAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        emailAddressUpdateSessionToken,
+        password
+      )
+    } else if (actionName === actionSetEmailAddressUpdateNewEmailAddress) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const newEmailAddress = actionValues.getString("newEmailAddress")
+
+      const emailAddressUpdateSessionToken = actionValues.getSessionToken(
+        "emailAddressUpdateSessionToken"
+      )
+
+      result = await setEmailAddressUpdateNewEmailAddressAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        emailAddressUpdateSessionToken,
+        newEmailAddress
+      )
+    } else if (actionName === actionSendEmailAddressUpdateNewEmailAddressVerificationCode) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const emailAddressUpdateSessionToken = actionValues.getSessionToken(
+        "emailAddressUpdateSessionToken"
+      )
+
+      result = await sendEmailAddressUpdateNewEmailAddressVerificationCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        emailAddressUpdateSessionToken
+      )
+    } else if (actionName === actionVerifyEmailAddressUpdateNewEmailAddressVerificationCode) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const verificationCode = actionValues.getString("verificationCode")
+
+      const emailAddressUpdateSessionToken = actionValues.getSessionToken(
+        "emailAddressUpdateSessionToken"
+      )
+
+      result = await verifyEmailAddressUpdateNewEmailAddressVerificationCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        emailAddressUpdateSessionToken,
+        verificationCode
+      )
+    } else if (actionName === actionStartPasskeyRegistration) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      result = await startPasskeyRegistrationAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken
+      )
+    } else if (actionName === actionCancelPasskeyRegistration) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const passkeyRegistrationSessionToken = actionValues.getSessionToken(
+        "passkeyRegistrationSessionToken"
+      )
+
+      result = await cancelPasskeyRegistrationAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        passkeyRegistrationSessionToken
+      )
+    } else if (actionName === actionSetPasskeyRegistrationPasskeyWebauthnCredential) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const passkeyRegistrationSessionToken = actionValues.getSessionToken(
+        "passkeyRegistrationSessionToken"
+      )
+
+      const webauthnAuthenticatorData = actionValues.getBase64("webauthnAuthenticatorData")
+
+      result = await setPasskeyRegistrationPasskeyWebauthnCredentialAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        passkeyRegistrationSessionToken,
+        webauthnAuthenticatorData
+      )
+    } else if (actionName === actionSetPasskeyRegistrationPasskeyName) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const passkeyRegistrationSessionToken = actionValues.getSessionToken(
+        "passkeyRegistrationSessionToken"
+      )
+
+      const passkeyName = actionValues.getString("passkeyName")
+
+      result = await setPasskeyRegistrationPasskeyNameAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        passkeyRegistrationSessionToken,
+        passkeyName
+      )
+    } else if (actionName === actionStartPasskeyDeletion) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const passkeyId = actionValues.getString("passkeyId")
+
+      result = await startPasskeyDeletionAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        passkeyId
+      )
+    } else if (actionName === actionCancelPasskeyDeletion) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const passkeyDeletionSessionToken = actionValues.getSessionToken(
+        "passkeyDeletionSessionToken"
+      )
+
+      result = await cancelPasskeyDeletionAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        passkeyDeletionSessionToken
+      )
+    } else if (actionName === actionConfirmPasskeyDeletion) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const passkeyDeletionSessionToken = actionValues.getSessionToken(
+        "passkeyDeletionSessionToken"
+      )
+
+      result = await confirmPasskeyDeletionAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        passkeyDeletionSessionToken
+      )
+    } else if (actionName === actionStartAccountDeletion) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      result = await startAccountDeletionAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken
+      )
+    } else if (actionName === actionCancelAccountDeletion) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const accountDeletionSessionToken = actionValues.getSessionToken(
+        "accountDeletionSessionToken"
+      )
+
+      result = await cancelAccountDeletionAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        accountDeletionSessionToken
+      )
+    } else if (actionName === actionVerifyAccountDeletionUserPassword) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const accountDeletionSessionToken = actionValues.getSessionToken(
+        "accountDeletionSessionToken"
+      )
+
+      const password = actionValues.getString("password")
+
+      result = await verifyAccountDeletionUserPasswordAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        accountDeletionSessionToken,
+        password
+      )
+    } else if (actionName === actionConfirmAccountDeletion) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const accountDeletionSessionToken = actionValues.getSessionToken(
+        "accountDeletionSessionToken"
+      )
+
+      result = await confirmAccountDeletionAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        accountDeletionSessionToken
+      )
+    } else if (actionName === actionStartPasswordUpdate) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      result = await startPasswordUpdateSessionAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken
+      )
+    } else if (actionName === actionCancelPasswordUpdate) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const passwordUpdateSessionToken = actionValues.getSessionToken("passwordUpdateSessionToken")
+
+      result = await cancelPasswordUpdateSessionAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        passwordUpdateSessionToken
+      )
+    } else if (actionName === actionVerifyPasswordUpdateUserPassword) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const passwordUpdateSessionToken = actionValues.getSessionToken("passwordUpdateSessionToken")
+      const password = actionValues.getString("password")
+
+      result = await verifyPasswordUpdateSessionUserPasswordAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        passwordUpdateSessionToken,
+        password
+      )
+    } else if (actionName === actionSetPasswordUpdateNewPassword) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const passwordUpdateSessionToken = actionValues.getSessionToken("passwordUpdateSessionToken")
+      const newPassword = actionValues.getString("newPassword")
+
+      result = await setPasswordUpdateSessionNewPasswordAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        passwordUpdateSessionToken,
+        newPassword
+      )
+    } else if (actionName === actionStartPasswordReset) {
+      const emailAddress = actionValues.getString("emailAddress")
+      result = await startPasswordResetAction(server, requestId, clientIPAddress, emailAddress)
+    } else if (actionName === actionCancelPasswordReset) {
+      const passwordResetSessionToken = actionValues.getSessionToken("passwordResetSessionToken")
+
+      result = await cancelPasswordResetAction(
+        server,
+        requestId,
+        clientIPAddress,
+        passwordResetSessionToken
+      )
+    } else if (actionName === actionVerifyPasswordResetEmailCode) {
+      const passwordResetSessionToken = actionValues.getSessionToken("passwordResetSessionToken")
+      const emailCode = actionValues.getString("emailCode")
+
+      result = await verifyPasswordResetEmailCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        passwordResetSessionToken,
+        emailCode
+      )
+    } else if (actionName === actionSetPasswordResetNewPassword) {
+      const passwordResetSessionToken = actionValues.getSessionToken("passwordResetSessionToken")
+      const newPassword = actionValues.getString("newPassword")
+
+      result = await setPasswordResetNewPasswordAction(
+        server,
+        requestId,
+        clientIPAddress,
+        passwordResetSessionToken,
+        newPassword
+      )
+    } else {
+      actionName satisfies never
+      return new Response(null, { status: 400 })
+    }
+  } catch (error) {
+    if (error instanceof InvalidActionValuesError) {
+      return new Response(null, { status: 400 })
+    }
+
+    logActionInternalError(server, requestId, clientIPAddress, actionName, String(error))
+    result = { errorCode: "unexpected_error" }
+  }
+
+  const headers = new Headers({
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-cache, no-store, must-revalidate"
+  })
+
+  setSessionTokenCookies(server, headers, actionName, actionValues.sessionTokenKeys, result)
+
+  if ("errorCode" in result) {
+    logActionErrorResult(server, requestId, clientIPAddress, actionName, result.errorCode)
+    return new Response(JSON.stringify({ ok: false, requestId, errorCode: result.errorCode }), {
+      status: 200,
+      headers
+    })
+  }
+
+  logActionSuccessResult(server, requestId, clientIPAddress, actionName)
+
+  const outputValues = Object.fromEntries(
+    Object.entries(result.values).filter(([key]) => !isSessionTokenKey(key))
+  )
+
+  return new Response(JSON.stringify({ ok: true, requestId, values: outputValues }), {
+    status: 200,
+    headers
+  })
+}

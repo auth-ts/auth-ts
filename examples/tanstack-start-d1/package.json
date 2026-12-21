@@ -1,0 +1,31 @@
+{
+  "name": "tanstack-start-d1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm migrate && vite dev",
+    "migrate": "cf d1 migrations apply 00000000-0000-4000-8000-000000000000 --local --dir migrations --pattern 'migrations/*/migration.sql'",
+    "build": "vite build",
+    "preview": "vite preview",
+    "deploy": "cf deploy",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@auth-ts/auth": "workspace:*",
+    "@tanstack/react-router": "1.171.0",
+    "@tanstack/react-start": "1.170.1",
+    "drizzle-orm": "1.0.0-rc.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.2.0",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "cf": "1.2.0",
+    "drizzle-kit": "1.0.0-rc.6",
+    "typescript": "7.1.2",
+    "vite": "8.4.4"
+  }
+}

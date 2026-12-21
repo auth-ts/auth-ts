@@ -1,0 +1,59 @@
+{
+  "name": "@auth-ts/auth",
+  "version": "0.0.0",
+  "description": "A port of Pilcrow's auth examples and Lucia",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/auth-ts/auth-ts.git",
+    "directory": "packages/auth"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts"
+  },
+  "publishConfig": {
+    "bin": {
+      "auth-ts": "./dist/cli.js"
+    },
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./client": {
+        "types": "./dist/client.d.ts",
+        "default": "./dist/client.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@noble/hashes": "2.5.1",
+    "@oslojs/encoding": "1.1.0",
+    "@phi-ag/argon2": "0.6.5",
+    "@pilcrowjs/db-query": "0.0.2",
+    "jiti": "2.7.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "@types/node": "26.6.12",
+    "drizzle-orm": "1.0.0-rc.6",
+    "drizzle-orm-stable": "npm:drizzle-orm@0.45.4",
+    "tsdown": "0.23.11",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

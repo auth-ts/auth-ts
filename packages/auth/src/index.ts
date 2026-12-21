@@ -1,0 +1,291 @@
+import {
+  type AccountDeletionSession,
+  InvalidAccountDeletionSessionTokenError,
+  validateRequestAccountDeletionSessionToken
+} from "./account_deletion"
+import {
+  type AuthSession,
+  InvalidAuthSessionTokenError,
+  validateRequestAuthSessionToken
+} from "./auth_session"
+import {
+  type EmailAddressUpdateSession,
+  InvalidEmailAddressUpdateSessionTokenError,
+  validateRequestEmailAddressUpdateSessionToken
+} from "./email_address_update"
+import {
+  type EmailCodeSigninSession,
+  InvalidEmailCodeSigninSessionTokenError,
+  validateRequestEmailCodeSigninSessionToken,
+  getEmailCodeSigninSessionUserEmailAddress
+} from "./email_code_signin"
+import { ItemNotFoundError } from "./errors"
+import {
+  type IdentityVerificationSession,
+  InvalidIdentityVerificationSessionTokenError,
+  validateRequestIdentityVerificationSessionToken,
+  getIdentityVerificationSessionUserEmailAddress
+} from "./identity_verification"
+import { logRouteInternalError } from "./logging"
+import { getPasskey, getUserPasskeyCount, getUserPasskeys, type Passkey } from "./passkey"
+import {
+  type PasskeyDeletionSession,
+  InvalidPasskeyDeletionSessionTokenError,
+  validateRequestPasskeyDeletionSessionToken
+} from "./passkey_deletion"
+import {
+  type PasskeyRegistrationSession,
+  InvalidPasskeyRegistrationSessionTokenError,
+  validateRequestPasskeyRegistrationSessionToken
+} from "./passkey_registration"
+import { createPasskeySigninAttempt, type PasskeySigninAttempt } from "./passkey_signin"
+import {
+  type PasswordResetSession,
+  InvalidPasswordResetTokenError,
+  validateRequestPasswordResetToken,
+  getPasswordResetUserEmailAddress
+} from "./password_reset"
+import {
+  type PasswordUpdateSession,
+  InvalidPasswordUpdateSessionTokenError,
+  validateRequestPasswordUpdateSessionToken
+} from "./password_update"
+import { generateLongItemId } from "./random"
+import { handleRequest } from "./routes"
+import {
+  type AuthOptions,
+  clearDataBackgroundJob,
+  createServer,
+  createSharedServer,
+  getClientIPAddress,
+  getWebauthnAuthenticatorName,
+  type Server
+} from "./server"
+import {
+  type SignupSession,
+  InvalidSignupSessionTokenError,
+  validateRequestSignupSessionToken
+} from "./signup"
+import { getUser, type User } from "./user"
+
+export type { AuthOptions } from "./server"
+export type { CookieOptions, SetCookie } from "./cookies"
+export {
+  type AuthDatabase,
+  type AuthDatabaseOptions,
+  createAuthDatabase,
+  type DatabaseStatement
+} from "./database"
+export type { DrizzleDatabaseOptions } from "./drizzle"
+export type {
+  EmailAddressOptions,
+  IdentityVerificationEmailOptions,
+  PasskeyOptions,
+  PasswordOptions,
+  SigninCodeOptions
+} from "./emails"
+export type { LoggingOptions } from "./logging"
+export type { Passkey } from "./passkey"
+export type { PasskeySigninAttempt } from "./passkey_signin"
+export type { RateLimitConfig } from "./ratelimit"
+export type { User } from "./user"
+export { ItemNotFoundError } from "./errors"
+export {
+  type AccountDeletionSession,
+  InvalidAccountDeletionSessionTokenError
+} from "./account_deletion"
+export { type AuthSession, InvalidAuthSessionTokenError } from "./auth_session"
+export {
+  type EmailAddressUpdateSession,
+  InvalidEmailAddressUpdateSessionTokenError
+} from "./email_address_update"
+export {
+  type EmailCodeSigninSession,
+  InvalidEmailCodeSigninSessionTokenError
+} from "./email_code_signin"
+export {
+  type IdentityVerificationSession,
+  InvalidIdentityVerificationSessionTokenError
+} from "./identity_verification"
+export {
+  type PasskeyDeletionSession,
+  InvalidPasskeyDeletionSessionTokenError
+} from "./passkey_deletion"
+export {
+  type PasskeyRegistrationSession,
+  InvalidPasskeyRegistrationSessionTokenError
+} from "./passkey_registration"
+export { type PasswordResetSession, InvalidPasswordResetTokenError } from "./password_reset"
+export {
+  type PasswordUpdateSession,
+  InvalidPasswordUpdateSessionTokenError
+} from "./password_update"
+export { type SignupSession, InvalidSignupSessionTokenError } from "./signup"
+
+export interface Auth {
+  handleRequest(context: { request: Request }): Promise<Response>
+  cleanDatabase(): Promise<void>
+
+  validateRequestAccountDeletionSessionToken(request: Request): Promise<{
+    accountDeletionSession: AccountDeletionSession
+    accountDeletionSessionToken: string
+  }>
+  validateRequestAuthSessionToken(
+    request: Request
+  ): Promise<{ authSession: AuthSession; authSessionToken: string }>
+  validateRequestEmailAddressUpdateSessionToken(request: Request): Promise<{
+    emailAddressUpdateSession: EmailAddressUpdateSession
+    emailAddressUpdateSessionToken: string
+  }>
+  validateRequestEmailCodeSigninSessionToken(request: Request): Promise<{
+    emailCodeSigninSession: EmailCodeSigninSession
+    emailCodeSigninSessionToken: string
+  }>
+  validateRequestIdentityVerificationSessionToken(request: Request): Promise<{
+    identityVerificationSession: IdentityVerificationSession
+    identityVerificationSessionToken: string
+  }>
+  validateRequestPasskeyDeletionSessionToken(request: Request): Promise<{
+    passkeyDeletionSession: PasskeyDeletionSession
+    passkeyDeletionSessionToken: string
+  }>
+  validateRequestPasskeyRegistrationSessionToken(request: Request): Promise<{
+    passkeyRegistrationSession: PasskeyRegistrationSession
+    passkeyRegistrationSessionToken: string
+  }>
+  validateRequestPasswordResetToken(
+    request: Request
+  ): Promise<{ passwordResetSession: PasswordResetSession; passwordResetSessionToken: string }>
+  validateRequestPasswordUpdateSessionToken(
+    request: Request
+  ): Promise<{ passwordUpdateSession: PasswordUpdateSession; passwordUpdateSessionToken: string }>
+  validateRequestSignupSessionToken(
+    request: Request
+  ): Promise<{ signupSession: SignupSession; signupSessionToken: string }>
+
+  getUser(userId: string): Promise<User>
+  getUserPasskeys(userId: string): Promise<Passkey[]>
+  getUserPasskeyCount(userId: string): Promise<number>
+  getPasskey(passkeyId: string): Promise<Passkey>
+  getEmailCodeSigninSessionUserEmailAddress(emailCodeSigninSessionId: string): Promise<string>
+  getIdentityVerificationSessionUserEmailAddress(
+    identityVerificationSessionId: string
+  ): Promise<string>
+  getPasswordResetUserEmailAddress(passwordResetSessionId: string): Promise<string>
+  getWebauthnAuthenticatorName(authenticatorId: Uint8Array): string | null
+  createPasskeySigninAttempt(): Promise<PasskeySigninAttempt>
+}
+
+const expectedErrors = [
+  ItemNotFoundError,
+  InvalidAccountDeletionSessionTokenError,
+  InvalidAuthSessionTokenError,
+  InvalidEmailAddressUpdateSessionTokenError,
+  InvalidEmailCodeSigninSessionTokenError,
+  InvalidIdentityVerificationSessionTokenError,
+  InvalidPasskeyDeletionSessionTokenError,
+  InvalidPasskeyRegistrationSessionTokenError,
+  InvalidPasswordResetTokenError,
+  InvalidPasswordUpdateSessionTokenError,
+  InvalidSignupSessionTokenError
+]
+
+export function createAuth(options: AuthOptions): Auth {
+  const shared = createSharedServer(options)
+
+  async function run<T>(name: string, promise: Promise<T>, request?: Request): Promise<T> {
+    try {
+      return await promise
+    } catch (error) {
+      if (expectedErrors.some((expectedError) => error instanceof expectedError)) {
+        throw error
+      }
+
+      const requestId = generateLongItemId()
+      const clientIPAddress = request === undefined ? "" : getClientIPAddress(shared, request)
+      logRouteInternalError(shared, requestId, clientIPAddress, name, String(error))
+      throw new Error(`unexpected error (request ID: ${requestId})`)
+    }
+  }
+
+  function validateRequest<T>(
+    name: string,
+    validate: (server: Server, request: Request) => Promise<T>
+  ): (request: Request) => Promise<T> {
+    return (request) =>
+      run(
+        name,
+        createServer(shared, request).then((server) => validate(server, request)),
+        request
+      )
+  }
+
+  return {
+    handleRequest: ({ request }) => handleRequest(shared, request),
+    cleanDatabase: () => clearDataBackgroundJob(shared),
+    validateRequestAccountDeletionSessionToken: validateRequest(
+      "validateRequestAccountDeletionSessionToken",
+      validateRequestAccountDeletionSessionToken
+    ),
+    validateRequestAuthSessionToken: validateRequest(
+      "validateRequestAuthSessionToken",
+      validateRequestAuthSessionToken
+    ),
+    validateRequestEmailAddressUpdateSessionToken: validateRequest(
+      "validateRequestEmailAddressUpdateSessionToken",
+      validateRequestEmailAddressUpdateSessionToken
+    ),
+    validateRequestEmailCodeSigninSessionToken: validateRequest(
+      "validateRequestEmailCodeSigninSessionToken",
+      validateRequestEmailCodeSigninSessionToken
+    ),
+    validateRequestIdentityVerificationSessionToken: validateRequest(
+      "validateRequestIdentityVerificationSessionToken",
+      validateRequestIdentityVerificationSessionToken
+    ),
+    validateRequestPasskeyDeletionSessionToken: validateRequest(
+      "validateRequestPasskeyDeletionSessionToken",
+      validateRequestPasskeyDeletionSessionToken
+    ),
+    validateRequestPasskeyRegistrationSessionToken: validateRequest(
+      "validateRequestPasskeyRegistrationSessionToken",
+      validateRequestPasskeyRegistrationSessionToken
+    ),
+    validateRequestPasswordResetToken: validateRequest(
+      "validateRequestPasswordResetToken",
+      validateRequestPasswordResetToken
+    ),
+    validateRequestPasswordUpdateSessionToken: validateRequest(
+      "validateRequestPasswordUpdateSessionToken",
+      validateRequestPasswordUpdateSessionToken
+    ),
+    validateRequestSignupSessionToken: validateRequest(
+      "validateRequestSignupSessionToken",
+      validateRequestSignupSessionToken
+    ),
+    getUser: (userId) => run("getUser", getUser(shared, userId)),
+    getUserPasskeys: (userId) => run("getUserPasskeys", getUserPasskeys(shared, userId)),
+    getUserPasskeyCount: (userId) =>
+      run("getUserPasskeyCount", getUserPasskeyCount(shared, userId)),
+    getPasskey: (passkeyId) => run("getPasskey", getPasskey(shared, passkeyId)),
+    getEmailCodeSigninSessionUserEmailAddress: (emailCodeSigninSessionId) =>
+      run(
+        "getEmailCodeSigninSessionUserEmailAddress",
+        getEmailCodeSigninSessionUserEmailAddress(shared, emailCodeSigninSessionId)
+      ),
+    getIdentityVerificationSessionUserEmailAddress: (identityVerificationSessionId) =>
+      run(
+        "getIdentityVerificationSessionUserEmailAddress",
+        getIdentityVerificationSessionUserEmailAddress(shared, identityVerificationSessionId)
+      ),
+    getPasswordResetUserEmailAddress: (passwordResetSessionId) =>
+      run(
+        "getPasswordResetUserEmailAddress",
+        getPasswordResetUserEmailAddress(shared, passwordResetSessionId)
+      ),
+    getWebauthnAuthenticatorName: (authenticatorId) =>
+      getWebauthnAuthenticatorName(shared, authenticatorId),
+    createPasskeySigninAttempt: () =>
+      run("createPasskeySigninAttempt", createPasskeySigninAttempt(shared))
+  }
+}
