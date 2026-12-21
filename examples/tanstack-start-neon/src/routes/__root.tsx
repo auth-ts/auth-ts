@@ -16,7 +16,7 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "auth.ts example" }
+      { title: "auth.ts demo" }
     ],
     links: [{ rel: "stylesheet", href: baseStylesheet }]
   }),
@@ -81,7 +81,7 @@ function RootComponent() {
     <>
       <header>
         <Link id="home-link" to="/">
-          auth.ts example
+          auth.ts demo
         </Link>
         <ThemePicker />
       </header>

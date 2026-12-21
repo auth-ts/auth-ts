@@ -1,14 +1,14 @@
 html {
   color-scheme: light;
   --page-color: #ffffff;
-  --text-color: #000000;
-  --button-color: #000000;
+  --text-color: #141830;
+  --button-color: #554cde;
   --button-text-color: #ffffff;
-  --disabled-background-color: #e5e5e5;
-  --input-border-color: #999999;
-  --input-background-color: #f8f8f8;
-  --disabled-color: #999999;
-  --link-color: #2469eb;
+  --disabled-background-color: #e3e5f0;
+  --input-border-color: #8387a2;
+  --input-background-color: #f5f6fe;
+  --disabled-color: #5c6279;
+  --link-color: #5149de;
 
   background-color: var(--page-color);
   color: var(--text-color);
@@ -19,13 +19,11 @@ html.dark {
   color-scheme: dark;
   --page-color: #111320;
   --text-color: #f1f3ff;
-  --button-color: #e6e6ff;
-  --button-text-color: #141830;
-  --disabled-background-color: #282b3d;
+  --disabled-background-color: #2b3045;
   --input-border-color: #707791;
   --input-background-color: #1a1d30;
-  --disabled-color: #abb0c7;
-  --link-color: #b4baff;
+  --disabled-color: #afb4cd;
+  --link-color: #aba8ff;
 }
 
 body {

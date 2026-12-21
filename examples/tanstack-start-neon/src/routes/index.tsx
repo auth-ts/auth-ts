@@ -10,7 +10,7 @@ const loadPage = createServerFn().handler(async () => {
 
 export const Route = createFileRoute("/")({
   head: () => ({
-    meta: [{ title: "auth.ts example" }],
+    meta: [{ title: "auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   validateSearch: validateErrorSearch,
@@ -24,7 +24,7 @@ function HomePage() {
 
   return (
     <>
-      <h1>auth.ts example</h1>
+      <h1>auth.ts demo</h1>
       <div id="auth">
         <Link to="/sign-in" className="block-button">
           Sign in
