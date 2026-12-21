@@ -1,5 +1,5 @@
 import { decodeBase64 } from "@oslojs/encoding"
-import { type AuthDatabase, cleanDatabase } from "./database"
+import { type AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
 import type { SendEmail } from "./email"
 import { stdoutSendEmail } from "./email"
 import type { LoggingOptions } from "./logging"
@@ -10,7 +10,7 @@ import {
   logBackgroundJobRunCompletion
 } from "./logging"
 import { generateLongItemId } from "./random"
-import { Limit, type RateLimitConfig } from "./ratelimit"
+import { DatabaseLimit, Limit, type RateLimitConfig, type RateLimiter } from "./ratelimit"
 import { Semaphore } from "./semaphore"
 import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
@@ -36,14 +36,15 @@ export interface SharedServer {
   webauthnAuthenticatorNames: Map<string, string>
   cpuIntensiveSemaphore: Semaphore
 
-  userEmailCodeVerificationAuthenticationRateLimit: RateLimitConfig
-  userPasswordAuthenticationRateLimit: RateLimitConfig
-  userPasswordResetCodeVerificationRateLimit: RateLimitConfig
-  emailAddressVerificationRateLimit: RateLimitConfig
-  unverifiedEmailAddressEmailRateLimit: RateLimitConfig
-  userEmailRateLimit: RateLimitConfig
-  userSetPasswordRateLimit: RateLimitConfig
+  userEmailCodeVerificationAuthenticationRateLimit: RateLimiter
+  userPasswordAuthenticationRateLimit: RateLimiter
+  userPasswordResetCodeVerificationRateLimit: RateLimiter
+  emailAddressVerificationRateLimit: RateLimiter
+  unverifiedEmailAddressEmailRateLimit: RateLimiter
+  userEmailRateLimit: RateLimiter
+  userSetPasswordRateLimit: RateLimiter
   requestRateLimit: Limit
+  rateLimitsInDatabase: boolean
   clearDataLimit: Limit
 }
 
@@ -66,9 +67,12 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     name: string,
     maxTokenCount: number,
     refillIntervalMilliseconds: number
-  ): RateLimitConfig {
-    const { rateLimit } = options
-    if (rateLimit === undefined) {
+  ): RateLimiter {
+    const { database, rateLimit = "memory" } = options
+    if (rateLimit === "database") {
+      return new DatabaseLimit(database, name, maxTokenCount, refillIntervalMilliseconds)
+    }
+    if (rateLimit === "memory") {
       return new Limit(1_000, maxTokenCount, refillIntervalMilliseconds)
     }
     return {
@@ -122,6 +126,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     userEmailRateLimit: createLimit("userEmailRateLimit", 5, 60 * 1000),
     userSetPasswordRateLimit: createLimit("userSetPasswordRateLimit", 5, 60 * 1000),
     requestRateLimit: new Limit(10_000, 100, 1000),
+    rateLimitsInDatabase: options.rateLimit === "database",
     clearDataLimit: new Limit(1, 1, 24 * 60 * 60 * 1000)
   }
 }
@@ -167,6 +172,9 @@ export async function clearDataBackgroundJob(shared: SharedServer): Promise<void
   try {
     logBackgroundJobRun(shared, runId, backgroundJobClearData)
     await cleanDatabase(shared.database)
+    if (shared.rateLimitsInDatabase) {
+      await cleanRateLimits(shared.database)
+    }
   } catch (error) {
     logBackgroundJobError(
       shared,

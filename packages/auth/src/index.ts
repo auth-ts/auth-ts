@@ -74,7 +74,7 @@ export type { SendEmail } from "./email"
 export type { LoggingOptions } from "./logging"
 export type { Passkey } from "./passkey"
 export type { PasskeySigninAttempt } from "./passkey_signin"
-export type { RateLimitConfig } from "./ratelimit"
+export type { RateLimitConfig, RateLimiter } from "./ratelimit"
 export type { User } from "./user"
 export { ItemNotFoundError } from "./errors"
 export {

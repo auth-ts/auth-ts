@@ -80,3 +80,9 @@ export async function cleanDatabase(database: AuthDatabase): Promise<void> {
     { statement: "DELETE FROM auth_session WHERE expiresAt <= ?", params: [now] }
   ])
 }
+
+export async function cleanRateLimits(database: AuthDatabase): Promise<void> {
+  await database.execute("DELETE FROM rate_limit WHERE lastRefilledAt <= ?", [
+    Date.now() - 24 * 60 * 60 * 1000
+  ])
+}

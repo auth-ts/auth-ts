@@ -360,7 +360,7 @@ export const auth = createAuth({
 | `basePath`              | `/auth`                 | Where the auth route lives. Set the same value in `createAuthClient`.               |
 | `sendEmail`             | Prints to the terminal  | Sends an email.                                                                     |
 | `origin`                | The request's origin    | Your app's URL. Passkeys are tied to its domain.                                    |
-| `rateLimit`             | Counts in memory        | Your own rate limits. See [Rate limits](#rate-limits).                              |
+| `rateLimit`             | `"memory"`              | Where attempts are counted. See [Rate limits](#rate-limits).                        |
 | `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare. |
 | `requestIdHeader`       | `X-Railway-Request-Id`  | The header with the request ID.                                                     |
 | `logs`                  | Errors and cleanup runs | Which events are logged.                                                            |
@@ -369,18 +369,34 @@ export const auth = createAuth({
 
 ## Rate limits
 
-auth.ts limits password attempts, code attempts and emails. It counts them in memory, so each running copy of your app has its own count. On hosts that run many copies, such as Cloudflare Workers, use `rateLimit` to count them in a shared place:
+auth.ts limits password attempts, code attempts and emails. By default it counts them in memory, so each running copy of your app has its own count. On hosts that run many copies, such as Cloudflare Workers, count them in your database instead:
 
 ```ts
 export const auth = createAuth({
   database: authDatabase,
-  rateLimit: {
-    consume: (key) => myRateLimiter.consume(key)
-  }
+  rateLimit: "database"
 })
 ```
 
-`myRateLimiter` stands for your own rate limiter. Return `true` to allow the attempt or `false` to block it. The key is the name of the limit and who it is for, such as `userPasswordAuthenticationRateLimit:<user id>`. A good limit is 5 attempts, then 1 more each minute.
+This needs one more table:
+
+```sql
+CREATE TABLE rate_limit (
+    key TEXT NOT NULL PRIMARY KEY,
+    tokenCount INTEGER NOT NULL,
+    lastRefilledAt INTEGER NOT NULL
+) STRICT;
+```
+
+To use your own rate limiter, pass an object with a `consume` function. Return `true` to allow the attempt or `false` to block it:
+
+```ts
+rateLimit: {
+  consume: (key) => myRateLimiter.consume(key)
+}
+```
+
+The key is the name of the limit and who it is for, such as `userPasswordAuthenticationRateLimit:<user id>`.
 
 ## Auth server on a different domain
 
