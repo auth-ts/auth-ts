@@ -21,7 +21,7 @@ export async function sendActionRequest<T = {}>(
   action: string,
   values: object
 ): Promise<ActionResult<T>> {
-  const response = await fetch("/action", {
+  const response = await fetch("/auth/action", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action, values })

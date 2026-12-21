@@ -58,13 +58,13 @@ export const auth = createAuth({
 })
 ```
 
-`src/routes/action.ts`
+`src/routes/auth/action.ts`
 
 ```ts
 import { createFileRoute } from "@tanstack/react-router"
-import { auth } from "../lib/auth"
+import { auth } from "../../lib/auth"
 
-export const Route = createFileRoute("/action")({
+export const Route = createFileRoute("/auth/action")({
   server: {
     handlers: {
       POST: async ({ request }) =>
@@ -80,7 +80,7 @@ export const Route = createFileRoute("/action")({
 
 ```ts
 export async function sendAction(action: string, values: object): Promise<Record<string, string>> {
-  const response = await fetch("/action", {
+  const response = await fetch("/auth/action", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action, values })

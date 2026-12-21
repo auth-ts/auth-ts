@@ -163,7 +163,7 @@ export async function handleRequest(
   const path =
     url.pathname.endsWith("/") && url.pathname !== "/" ? url.pathname.slice(0, -1) : url.pathname
 
-  if (path === "/action" && request.method === "POST") {
+  if (path === "/auth/action" && request.method === "POST") {
     await clearDataBackgroundJob(shared)
     const server = await createServer(shared, request)
     return await actionRoute(server, request, context)
