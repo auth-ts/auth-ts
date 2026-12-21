@@ -151,7 +151,14 @@ describe.each(cases)("$name, with $sessions", ({ createDatabase, options, sessio
 
     for (const emailAddressVerified of [true, false]) {
       const id = String(emailAddressVerified)
-      const oauthUser = { id, emailAddress: `${id}@example.com`, emailAddressVerified }
+
+      const oauthUser = {
+        id,
+        emailAddress: `${id}@example.com`,
+        emailAddressVerified,
+        name: id,
+        image: null
+      }
 
       expect(await signInWithOAuth(app, oauthBrowser, oauthUser)).toBe(
         emailAddressVerified ? "ok" : "email_address_not_verified"
@@ -166,6 +173,15 @@ describe.each(cases)("$name, with $sessions", ({ createDatabase, options, sessio
 
     await expectOk(oauthBrowser.run("complete_signup_without_passkey_registration"))
     expect(await app.database.count("oauth_account")).toBe(2)
+
+    const { authSession: oauthAuthSession } = await app.auth.validateRequestAuthSessionToken(
+      oauthBrowser.openPage()
+    )
+
+    expect(await app.auth.getUser(oauthAuthSession.userId)).toMatchObject({
+      name: "false",
+      image: null
+    })
 
     await expectOk(browser.run("start_signup", { emailAddress }))
     advanceTime(hour)

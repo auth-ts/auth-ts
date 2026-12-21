@@ -55,7 +55,7 @@ export interface TestAppOptions extends Pick<
   | "trustedOrigins"
 > {
   methods?: AuthMethod[]
-  disabledMethods?: AuthMethod[]
+  disabledMethods?: Exclude<AuthMethod, "oauth">[]
   // Replaces the test provider, which is called acme.
   oauth?: Record<string, OAuthProvider>
   notices?: boolean
@@ -171,7 +171,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     }
   }
 
-  function getMethod<T extends object>(method: AuthMethod, emailFunctions: T) {
+  function getMethod<T extends object>(method: Exclude<AuthMethod, "oauth">, emailFunctions: T) {
     return configured.includes(method)
       ? { enabled: !disabledMethods.includes(method), ...emailFunctions }
       : undefined
@@ -213,9 +213,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
         : {}
     ),
     signinCode: getMethod("signinCode", { sendSigninEmailCode: send("sendSigninEmailCode") }),
-    oauth: configured.includes("oauth")
-      ? (oauth ?? { acme: { ...provider.config, enabled: !disabledMethods.includes("oauth") } })
-      : undefined
+    oauth: configured.includes("oauth") ? (oauth ?? { acme: provider.config }) : undefined
   })
 
   function openBrowser({ baseURL = origin, headers = {} }: BrowserOptions = {}): Browser {

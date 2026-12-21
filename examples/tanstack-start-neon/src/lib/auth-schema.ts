@@ -8,6 +8,8 @@ const bytea = customType<{ data: Uint8Array }>({
 export const user = pgTable("user", {
   id: text("id").notNull().primaryKey(),
   emailAddress: text("email_address").notNull().unique(),
+  name: text("name"),
+  image: text("image"),
   passwordHash: bytea("password_hash"),
   passwordSalt: bytea("password_salt"),
   createdAt: bigint("created_at", { mode: "number" }).notNull()
@@ -230,6 +232,8 @@ export const oauthSigninSession = pgTable("oauth_signin_session", {
   errorUrl: text("error_url").notNull(),
   providerUserId: text("provider_user_id"),
   label: text("label"),
+  name: text("name"),
+  image: text("image"),
   accessToken: text("access_token"),
   refreshToken: text("refresh_token"),
   accessTokenExpiresAt: bigint("access_token_expires_at", { mode: "number" }),

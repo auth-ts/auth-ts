@@ -88,8 +88,8 @@ function DisconnectAccountConfirmPage() {
     <>
       <h1>Disconnect an account</h1>
       <p>
-        Are you sure you want to disconnect the {providerName} account "{label}"? You won't be able
-        to sign in with it anymore.
+        Are you sure you want to disconnect the {providerName} account "{label}"? If you sign in
+        with it again and it has the same email address as your account, it will be connected again.
       </p>
       <div id="controls">
         <button

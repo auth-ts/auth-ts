@@ -234,9 +234,9 @@ async function signIn(
   tokens: EncryptedOAuthTokens
 ): Promise<CallbackResult> {
   const { server, requestId, clientIPAddress } = context
-  const { id: providerUserId, label, emailAddress, emailAddressVerified } = oauthUser
+  const { label, emailAddress, emailAddressVerified } = oauthUser
 
-  const oauthAccount = await findOAuthAccount(server, oauthSigninSession.provider, providerUserId)
+  const oauthAccount = await findOAuthAccount(server, oauthSigninSession.provider, oauthUser.id)
 
   if (oauthAccount !== null) {
     const user = await getUser(server, oauthAccount.userId)
@@ -246,7 +246,7 @@ async function signIn(
       oauthSigninSession.id,
       oauthAccount.id,
       oauthAccount.userId,
-      label,
+      oauthUser,
       tokens
     )
 
@@ -265,25 +265,13 @@ async function signIn(
   }
 
   if (emailAddress === null || !verifyAccountIdentifierEmailAddressPattern(emailAddress)) {
-    await setOAuthSigninSessionOAuthAccount(
-      server,
-      oauthSigninSession.id,
-      providerUserId,
-      label,
-      tokens
-    )
+    await setOAuthSigninSessionOAuthAccount(server, oauthSigninSession.id, oauthUser, tokens)
 
     return { errorCode: "email_address_not_set", sessionTokens: {} }
   }
 
   if (!emailAddressVerified) {
-    await setOAuthSigninSessionOAuthAccount(
-      server,
-      oauthSigninSession.id,
-      providerUserId,
-      label,
-      tokens
-    )
+    await setOAuthSigninSessionOAuthAccount(server, oauthSigninSession.id, oauthUser, tokens)
 
     const result = await startOAuthSignupAction(
       server,
@@ -315,8 +303,7 @@ async function signIn(
         server,
         oauthSigninSession,
         user.id,
-        providerUserId,
-        label,
+        oauthUser,
         tokens
       )
 
@@ -339,8 +326,7 @@ async function signIn(
     server,
     oauthSigninSession,
     emailAddress,
-    providerUserId,
-    label,
+    oauthUser,
     tokens
   )
 
@@ -406,7 +392,7 @@ async function completeAccountConnection(
         throw new OAuthCallbackError("oauth_account_already_used")
       }
 
-      await updateOAuthAccount(server, existingOAuthAccount.id, oauthUser.label, tokens)
+      await updateOAuthAccount(server, existingOAuthAccount, oauthUser, tokens)
       await deleteOAuthAccountConnectionSession(server, oauthAccountConnectionSession.id)
       return { sessionTokens }
     }
@@ -416,8 +402,8 @@ async function completeAccountConnection(
     const oauthAccount = await completeOAuthAccountConnection(
       server,
       oauthAccountConnectionSession.id,
-      oauthUser.id,
-      oauthUser.label,
+      user.id,
+      oauthUser,
       tokens
     )
 

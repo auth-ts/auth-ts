@@ -4,6 +4,8 @@ import { blob, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-or
 export const users = sqliteTable("users", {
   id: text("id").notNull().primaryKey(),
   emailAddress: text("emailAddress").notNull().unique(),
+  name: text("name"),
+  image: text("image"),
   passwordHash: blob("passwordHash", { mode: "buffer" }),
   passwordSalt: blob("passwordSalt", { mode: "buffer" }),
   createdAt: integer("createdAt").notNull()
@@ -225,6 +227,8 @@ export const oauthSigninSessions = sqliteTable("oauthSigninSessions", {
   errorUrl: text("errorUrl").notNull(),
   providerUserId: text("providerUserId"),
   label: text("label"),
+  name: text("name"),
+  image: text("image"),
   accessToken: text("accessToken"),
   refreshToken: text("refreshToken"),
   accessTokenExpiresAt: integer("accessTokenExpiresAt"),

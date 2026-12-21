@@ -7,6 +7,8 @@ export interface OAuthUser {
   label: string
   emailAddress: string | null
   emailAddressVerified: boolean
+  name?: string | null
+  image?: string | null
 }
 
 export interface OAuthProvider {
@@ -29,7 +31,7 @@ export interface OAuthTokens {
 }
 
 export class OAuthErrorResponseError extends Error {
-  constructor(errorCode: string) {
+  constructor(readonly errorCode: string) {
     super(`the provider returned the error '${errorCode}'`)
   }
 }
@@ -115,12 +117,16 @@ export async function refreshOAuthTokens(
   return await requestTokens(provider, body)
 }
 
+function formEncode(value: string): string {
+  return new URLSearchParams([["", value]]).toString().slice(1)
+}
+
 async function requestTokens(provider: OAuthProvider, body: URLSearchParams): Promise<OAuthTokens> {
   const headers = new Headers({ Accept: "application/json", "User-Agent": "auth-ts" })
 
   if (provider.tokenEndpointAuthMethod === "client_secret_basic") {
-    const credentials = new TextEncoder().encode(`${provider.clientId}:${provider.clientSecret}`)
-    headers.set("Authorization", `Basic ${encodeBase64(credentials)}`)
+    const credentials = `${formEncode(provider.clientId)}:${formEncode(provider.clientSecret)}`
+    headers.set("Authorization", `Basic ${encodeBase64(new TextEncoder().encode(credentials))}`)
   } else {
     body.set("client_id", provider.clientId)
     body.set("client_secret", provider.clientSecret)
@@ -174,7 +180,15 @@ export async function getProviderUser(
   accessToken: string
 ): Promise<OAuthUser> {
   const user = await provider.getUser(accessToken)
-  const { id, label, emailAddress, emailAddressVerified }: Record<keyof OAuthUser, unknown> = user
+
+  const {
+    id,
+    label,
+    emailAddress,
+    emailAddressVerified,
+    name = null,
+    image = null
+  }: { [K in keyof OAuthUser]: unknown } = user
 
   if (typeof id !== "string" || id === "") {
     throw new Error("getUser must return an id")
@@ -190,6 +204,14 @@ export async function getProviderUser(
 
   if (typeof emailAddressVerified !== "boolean") {
     throw new Error("getUser must return whether the email address is verified")
+  }
+
+  if (typeof name !== "string" && name !== null) {
+    throw new Error("getUser must return a name as a string or null")
+  }
+
+  if (typeof image !== "string" && image !== null) {
+    throw new Error("getUser must return an image as a string or null")
   }
 
   return user

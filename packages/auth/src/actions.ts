@@ -2679,10 +2679,7 @@ export async function cancelEmailAddressUpdateAction(
     return { errorCode: "session_mismatch" }
   }
 
-  if (
-    !emailAddressUpdateSession.identityVerified &&
-    (server.enabledAuthMethods.passkey || server.enabledAuthMethods.signinCode)
-  ) {
+  if (!emailAddressUpdateSession.identityVerified && server.identityVerification) {
     return { errorCode: "identity_not_verified" }
   }
 
@@ -4253,10 +4250,7 @@ export async function cancelAccountDeletionAction(
     return { errorCode: "session_mismatch" }
   }
 
-  if (
-    !accountDeletionSession.identityVerified &&
-    (server.enabledAuthMethods.passkey || server.enabledAuthMethods.signinCode)
-  ) {
+  if (!accountDeletionSession.identityVerified && server.identityVerification) {
     return { errorCode: "identity_not_verified" }
   }
 

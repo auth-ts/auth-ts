@@ -74,7 +74,7 @@ async function signIn(
 
 async function getOnlyAccount(app: TestApp): Promise<Record<string, unknown>> {
   const [row] = await app.database.query(
-    "SELECT user.email_address, oauth_account.provider_user_id, oauth_account.label FROM oauth_account INNER JOIN user ON user.id = oauth_account.user_id"
+    "SELECT user.email_address, user.name, user.image, oauth_account.provider_user_id, oauth_account.label FROM oauth_account INNER JOIN user ON user.id = oauth_account.user_id"
   )
 
   return { ...row }
@@ -104,7 +104,7 @@ describe.each(Object.entries(sources))("%s", (_, read) => {
       [{ email: "user@gmail.com.evil.com", email_verified: true }, "email_address_not_verified"],
       [{}, "email_address_not_set"]
     ])("%j", async (user, expected) => {
-      setUser({ sub: "1234", ...user })
+      setUser({ sub: "1234", name: "Ada", picture: "https://google.test/ada.png", ...user })
       const { app, result } = await signIn(await read(), "google")
       expect(result).toBe(expected)
       expect(requests.at(-1)!.headers.get("Authorization")).toBe("Bearer token")
@@ -112,6 +112,8 @@ describe.each(Object.entries(sources))("%s", (_, read) => {
       if (result === "ok") {
         expect(await getOnlyAccount(app)).toEqual({
           email_address: user.email,
+          name: "Ada",
+          image: "https://google.test/ada.png",
           provider_user_id: "1234",
           label: user.email
         })
@@ -147,7 +149,8 @@ describe.each(Object.entries(sources))("%s", (_, read) => {
       [[other], "email_address_not_set"],
       [[], "email_address_not_set"]
     ])("%j", async (emails, expected) => {
-      setUser({ id: 1234, login: "octocat" }, emails)
+      const user = { id: 1234, login: "octocat", name: null, avatar_url: "https://github.test/1" }
+      setUser(user, emails)
       const { app, result } = await signIn(await read(), "github")
       expect(result).toBe(expected)
       const { headers } = requests.at(-1)!
@@ -157,6 +160,8 @@ describe.each(Object.entries(sources))("%s", (_, read) => {
       if (result === "ok") {
         expect(await getOnlyAccount(app)).toEqual({
           email_address: "user@example.com",
+          name: null,
+          image: "https://github.test/1",
           provider_user_id: "1234",
           label: "octocat"
         })
@@ -182,7 +187,11 @@ test("the examples run without credentials", async () => {
   const app = await createTestApp({ methods: allMethodsWithOAuth, oauth: { ...oauth } })
 
   for (const provider of ["google", "github"]) {
-    await expect(startOAuthSignin(app.openBrowser(), provider)).rejects.toThrow("400")
+    const values = { provider, redirectURL: "/", errorURL: "/" }
+
+    expect(await app.openBrowser().run("start_oauth_signin", values)).toBe(
+      "oauth_provider_not_found"
+    )
   }
 })
 

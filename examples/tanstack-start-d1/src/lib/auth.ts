@@ -40,12 +40,12 @@ export const auth = createAuth({
   },
   oauth: {
     google: {
-      enabled: Boolean(process.env.GOOGLE_CLIENT_ID),
+      enabled: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
       clientId: process.env.GOOGLE_CLIENT_ID ?? "",
       clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
       authorizationURL: "https://accounts.google.com/o/oauth2/v2/auth",
       tokenURL: "https://oauth2.googleapis.com/token",
-      scopes: ["openid", "email"],
+      scopes: ["openid", "email", "profile"],
       async getUser(accessToken) {
         const response = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
           headers: { Authorization: `Bearer ${accessToken}` }
@@ -60,6 +60,8 @@ export const auth = createAuth({
           email?: string
           email_verified?: boolean
           hd?: string
+          name?: string
+          picture?: string
         }
 
         return {
@@ -68,12 +70,14 @@ export const auth = createAuth({
           emailAddress: user.email ?? null,
           emailAddressVerified:
             user.email_verified === true &&
-            (user.email?.endsWith("@gmail.com") === true || Boolean(user.hd))
+            (user.email?.endsWith("@gmail.com") === true || Boolean(user.hd)),
+          name: user.name,
+          image: user.picture
         }
       }
     },
     github: {
-      enabled: Boolean(process.env.GITHUB_CLIENT_ID),
+      enabled: Boolean(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET),
       clientId: process.env.GITHUB_CLIENT_ID ?? "",
       clientSecret: process.env.GITHUB_CLIENT_SECRET ?? "",
       authorizationURL: "https://github.com/login/oauth/authorize",
@@ -97,7 +101,12 @@ export const auth = createAuth({
           )
         }
 
-        const user = (await userResponse.json()) as { id: number; login: string }
+        const user = (await userResponse.json()) as {
+          id: number
+          login: string
+          name: string | null
+          avatar_url: string
+        }
 
         const emails = (await emailsResponse.json()) as {
           email: string
@@ -115,7 +124,9 @@ export const auth = createAuth({
           id: String(user.id),
           label: user.login,
           emailAddress: primaryEmail?.email ?? null,
-          emailAddressVerified: primaryEmail?.verified === true
+          emailAddressVerified: primaryEmail?.verified === true,
+          name: user.name,
+          image: user.avatar_url
         }
       }
     }

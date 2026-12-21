@@ -346,6 +346,20 @@ test("a password-only app can cancel before you enter your password", async () =
   expect(await browser.run("cancel_account_deletion")).toBe("ok")
 })
 
+test("an app with passwords and OAuth cancels the identity check too", async () => {
+  const app = await createTestApp({ methods: ["password", "oauth"] })
+  const browser = app.openBrowser()
+  await signUp(app, browser)
+
+  for (const flow of ["email_address_update", "account_deletion"] as const) {
+    await expectOk(browser.run(`start_${flow}`))
+    expect(await browser.run(`cancel_${flow}`)).toBe("identity_not_verified")
+    await expectOk(browser.run("cancel_identity_verification"))
+    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect(await app.database.count(`${flow}_session`)).toBe(0)
+  }
+})
+
 test("a new email address can be sent its code again after the first one fails", async () => {
   const app = await createTestApp()
   const browser = app.openBrowser()

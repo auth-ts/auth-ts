@@ -38,6 +38,8 @@ const tables: Table[] = [
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "email_address", type: "TEXT", notNull: true, unique: true },
+      { name: "name", type: "TEXT" },
+      { name: "image", type: "TEXT" },
       { name: "password_hash", type: "BLOB", authMethod: "password" },
       { name: "password_salt", type: "BLOB", authMethod: "password" },
       { name: "created_at", type: "TIME", notNull: true }
@@ -255,6 +257,8 @@ const tables: Table[] = [
       { name: "error_url", type: "TEXT", notNull: true },
       { name: "provider_user_id", type: "TEXT" },
       { name: "label", type: "TEXT" },
+      { name: "name", type: "TEXT" },
+      { name: "image", type: "TEXT" },
       { name: "access_token", type: "TEXT" },
       { name: "refresh_token", type: "TEXT" },
       { name: "access_token_expires_at", type: "TIME" },

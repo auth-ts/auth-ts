@@ -5,8 +5,8 @@ import { isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import type { IdentityVerificationSession } from "./identity_verification"
 import { identityVerificationSessionVerifyingActionOAuthAccountConnection } from "./identity_verification"
-import { generateOAuthSecret } from "./oauth"
-import type { OAuthAccount } from "./oauth_account"
+import { generateOAuthSecret, type OAuthUser } from "./oauth"
+import { createUserNameAndImageStatement, type OAuthAccount } from "./oauth_account"
 import type { EncryptedOAuthTokens } from "./oauth_token_encryption"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
@@ -265,8 +265,8 @@ export async function consumeOAuthAccountConnectionSessionState(
 export async function completeOAuthAccountConnection(
   server: Server,
   oauthAccountConnectionSessionId: string,
-  providerUserId: string,
-  label: string,
+  userId: string,
+  oauthUser: OAuthUser,
   tokens: EncryptedOAuthTokens
 ): Promise<OAuthAccount> {
   const now = getCurrentTimeSecondPrecision()
@@ -286,8 +286,8 @@ AND oauth_account_connection_session.identity_verified = 1
 RETURNING user_id, provider`,
         params: [
           oauthAccountId,
-          providerUserId,
-          label,
+          oauthUser.id,
+          oauthUser.label,
           tokens.accessToken,
           tokens.refreshToken,
           tokens.accessTokenExpiresAt,
@@ -299,7 +299,8 @@ RETURNING user_id, provider`,
         statement:
           "DELETE FROM oauth_account_connection_session WHERE id = ? AND EXISTS (SELECT 1 FROM oauth_account WHERE id = ?)",
         params: [oauthAccountConnectionSessionId, oauthAccountId]
-      }
+      },
+      createUserNameAndImageStatement(userId, oauthUser)
     ])
   } catch (error) {
     if (isConstraintError(error)) {
@@ -319,8 +320,8 @@ RETURNING user_id, provider`,
     id: oauthAccountId,
     userId: row.string(0),
     provider: row.string(1),
-    providerUserId,
-    label,
+    providerUserId: oauthUser.id,
+    label: oauthUser.label,
     createdAt: now
   }
 }

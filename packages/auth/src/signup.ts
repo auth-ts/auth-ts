@@ -218,6 +218,14 @@ export async function setSignupSessionPasskeyWebauthnCredential(
   }
 }
 
+// The name and image from the provider, for a sign-up that started with one.
+function getUserNameAndImageValues(server: Server): string {
+  return server.authMethods.oauth
+    ? `(SELECT oauth_signin_session.name FROM oauth_signin_session WHERE oauth_signin_session.id = signup_session.oauth_signin_session_id),
+(SELECT oauth_signin_session.image FROM oauth_signin_session WHERE oauth_signin_session.id = signup_session.oauth_signin_session_id)`
+    : "NULL, NULL"
+}
+
 function getOAuthAccountStatements(
   server: Server,
   signupSessionId: string,
@@ -271,12 +279,12 @@ export async function completeSignupWithoutPasskeyRegistration(
   try {
     results = await server.database.transaction([
       {
-        statement: `INSERT INTO user (id, email_address, created_at${server.authMethods.password ? ", password_hash, password_salt" : ""})
-SELECT target_user_id, email_address, ?${server.authMethods.password ? ", ?, ?" : ""} FROM signup_session
+        statement: `INSERT INTO user (id, email_address, name, image, created_at${server.authMethods.password ? ", password_hash, password_salt" : ""})
+SELECT target_user_id, email_address, ${getUserNameAndImageValues(server)}, ?${server.authMethods.password ? ", ?, ?" : ""} FROM signup_session
 WHERE id = ?
 AND email_address_verified = 1
 ${server.authMethods.passkey ? "AND passkey_webauthn_credential_id IS NULL" : ""}
-RETURNING id, email_address`,
+RETURNING id, email_address, name, image`,
         params: [
           toUnixSeconds(now),
           ...(server.authMethods.password ? [userPasswordHash, userPasswordSalt] : []),
@@ -324,6 +332,8 @@ WHERE signup_session.id = ?`,
   const user: User = {
     id: userRow.string(0),
     emailAddress: userRow.string(1),
+    name: userRow.stringNullable(2),
+    image: userRow.stringNullable(3),
     passwordHash: userPasswordHash,
     passwordSalt: userPasswordSalt,
     createdAt: now
@@ -363,12 +373,12 @@ export async function completeSignupWithPasskeyRegistration(
   try {
     results = await server.database.transaction([
       {
-        statement: `INSERT INTO user (id, email_address, created_at)
-SELECT target_user_id, email_address, ? FROM signup_session
+        statement: `INSERT INTO user (id, email_address, name, image, created_at)
+SELECT target_user_id, email_address, ${getUserNameAndImageValues(server)}, ? FROM signup_session
 WHERE id = ?
 AND email_address_verified = 1
 AND passkey_webauthn_credential_id IS NOT NULL
-RETURNING id, email_address`,
+RETURNING id, email_address, name, image`,
         params: [toUnixSeconds(now), signupSessionId]
       },
       {
@@ -426,6 +436,8 @@ WHERE signup_session.id = ?`,
   const user: User = {
     id: userRow.string(0),
     emailAddress: userRow.string(1),
+    name: userRow.stringNullable(2),
+    image: userRow.stringNullable(3),
     passwordHash: null,
     passwordSalt: null,
     createdAt: now

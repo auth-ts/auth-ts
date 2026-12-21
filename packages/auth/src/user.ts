@@ -8,6 +8,8 @@ import type { Server, SharedServer } from "./server"
 export interface User {
   id: string
   emailAddress: string
+  name: string | null
+  image: string | null
   passwordHash: Uint8Array | null
   passwordSalt: Uint8Array | null
   createdAt: Date
@@ -89,8 +91,8 @@ export async function checkUserEmailAddressAvailability(
 export async function getUser(server: SharedServer, userId: string): Promise<User> {
   const row = await server.database.queryOne(
     server.authMethods.password
-      ? "SELECT email_address, created_at, password_hash, password_salt FROM user WHERE id = ?"
-      : "SELECT email_address, created_at FROM user WHERE id = ?",
+      ? "SELECT email_address, created_at, name, image, password_hash, password_salt FROM user WHERE id = ?"
+      : "SELECT email_address, created_at, name, image FROM user WHERE id = ?",
     [userId]
   )
 
@@ -101,8 +103,10 @@ export async function getUser(server: SharedServer, userId: string): Promise<Use
   return {
     id: userId,
     emailAddress: row.string(0),
-    passwordHash: server.authMethods.password ? row.bytesNullable(2) : null,
-    passwordSalt: server.authMethods.password ? row.bytesNullable(3) : null,
+    name: row.stringNullable(2),
+    image: row.stringNullable(3),
+    passwordHash: server.authMethods.password ? row.bytesNullable(4) : null,
+    passwordSalt: server.authMethods.password ? row.bytesNullable(5) : null,
     createdAt: fromUnixSeconds(row.number(1))
   }
 }
@@ -110,8 +114,8 @@ export async function getUser(server: SharedServer, userId: string): Promise<Use
 export async function getUserByEmailAddress(server: Server, emailAddress: string): Promise<User> {
   const row = await server.database.queryOne(
     server.authMethods.password
-      ? "SELECT id, created_at, password_hash, password_salt FROM user WHERE email_address = ?"
-      : "SELECT id, created_at FROM user WHERE email_address = ?",
+      ? "SELECT id, created_at, name, image, password_hash, password_salt FROM user WHERE email_address = ?"
+      : "SELECT id, created_at, name, image FROM user WHERE email_address = ?",
     [emailAddress]
   )
 
@@ -122,8 +126,10 @@ export async function getUserByEmailAddress(server: Server, emailAddress: string
   return {
     id: row.string(0),
     emailAddress,
-    passwordHash: server.authMethods.password ? row.bytesNullable(2) : null,
-    passwordSalt: server.authMethods.password ? row.bytesNullable(3) : null,
+    name: row.stringNullable(2),
+    image: row.stringNullable(3),
+    passwordHash: server.authMethods.password ? row.bytesNullable(4) : null,
+    passwordSalt: server.authMethods.password ? row.bytesNullable(5) : null,
     createdAt: fromUnixSeconds(row.number(1))
   }
 }

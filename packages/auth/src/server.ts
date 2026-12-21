@@ -107,11 +107,12 @@ export function createSharedServer(options: AuthOptions): SharedServer {
   const oauthProviders = options.oauth ?? {}
   const oauth = Object.keys(oauthProviders).length > 0
 
+  // Connected accounts can still be managed while every provider is off.
   const enabledAuthMethods = {
     password: password && options.password?.enabled !== false,
     passkey: passkey && options.passkey?.enabled !== false,
     signinCode: signinCode && options.signinCode?.enabled !== false,
-    oauth: Object.values(oauthProviders).some(({ enabled }) => enabled !== false)
+    oauth
   }
 
   if (!enabledAuthMethods.password && !enabledAuthMethods.signinCode) {

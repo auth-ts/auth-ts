@@ -101,6 +101,15 @@ describe("connecting", () => {
     expect(await app.database.count("oauth_account_connection_session")).toBe(0)
   })
 
+  test("fills in the user's name and image", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    expect(await connectOAuthAccount(app, browser, { name: "Ada" })).toBe("ok")
+    expect(await app.auth.getUser(userId)).toMatchObject({ name: "Ada", image: null })
+    const image = "https://acme.test/1.png"
+    expect(await connectOAuthAccount(app, browser, { name: "Grace", image })).toBe("ok")
+    expect(await app.auth.getUser(userId)).toMatchObject({ name: "Ada", image })
+  })
+
   test("refuses an account of another user", async () => {
     const { app, browser, userId } = await createSignedInApp()
     const user = { emailAddress: "other@example.com" }
@@ -196,6 +205,34 @@ describe("connecting", () => {
 })
 
 describe("disconnecting", () => {
+  test("works while every provider is turned off", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+
+    const laterApp = await createTestApp({
+      methods: ["password", "oauth"],
+      oauth: { acme: { ...app.provider.config, enabled: false } },
+      rateLimit: false,
+      createDatabase: async () => app.database
+    })
+
+    const laterBrowser = laterApp.openBrowser()
+    for (const [name, value] of browser.cookies) laterBrowser.cookies.set(name, value)
+
+    expect(await laterBrowser.run("start_oauth_signin", { provider: "acme", ...oauthURLs })).toBe(
+      "oauth_provider_not_found"
+    )
+
+    await expectOk(
+      laterBrowser.run("start_oauth_account_disconnection", { oauthAccountId: oauthAccount!.id })
+    )
+
+    await verifyIdentityWithEmailCode(laterApp, laterBrowser)
+    await expectOk(laterBrowser.run("confirm_oauth_account_disconnection"))
+    expect(await app.auth.getUserOAuthAccounts(userId)).toEqual([])
+  })
+
   test("needs an identity check, and only removes that account", async () => {
     const { app, browser, userId } = await createSignedInApp()
     expect(await connectOAuthAccount(app, browser, { id: "1", label: "first" })).toBe("ok")
@@ -341,6 +378,113 @@ describe("tokens", () => {
     await expect(getAccessToken()).rejects.toThrow("unexpected error")
   })
 
+  test("can be used until they expire without a refresh token", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    app.provider.tokenResponse = { expires_in: 60 }
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    const getAccessToken = () => app.auth.getOAuthAccessToken(oauthAccount!.id)
+    expect(await getAccessToken()).toBe("access-token-1")
+    advanceTime(minute)
+    await expect(getAccessToken()).rejects.toThrow(InvalidOAuthAccessTokenError)
+  })
+
+  test("only a refused refresh token asks for another sign-in", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    const getAccessToken = () => app.auth.getOAuthAccessToken(oauthAccount!.id)
+    advanceTime(hour)
+
+    const respond = (error: string, status: number) => {
+      app.provider.nextTokenResponse = () => Response.json({ error }, { status })
+    }
+
+    respond("temporarily_unavailable", 503)
+    await expect(getAccessToken()).rejects.toThrow("unexpected error")
+    respond("invalid_client", 401)
+    await expect(getAccessToken()).rejects.toThrow("unexpected error")
+    respond("bad_refresh_token", 200)
+    await expect(getAccessToken()).rejects.toThrow(InvalidOAuthAccessTokenError)
+    expect(await getAccessToken()).toBe("access-token-2")
+  })
+
+  // Like a provider whose refresh tokens work once.
+  function rotateRefreshTokens(app: TestApp): void {
+    const usedRefreshTokens = new Set<string>()
+    let count = 0
+    const fetch = app.provider.fetch.bind(app.provider)
+
+    app.provider.fetch = async (url, init) => {
+      const refreshToken = (init?.body as URLSearchParams | undefined)?.get("refresh_token")
+
+      if (refreshToken) {
+        if (usedRefreshTokens.has(refreshToken)) {
+          return Response.json({ error: "invalid_grant" }, { status: 400 })
+        }
+
+        usedRefreshTokens.add(refreshToken)
+      }
+
+      app.provider.tokenResponse = { refresh_token: `refresh-token-${++count}`, expires_in: 3600 }
+      return await fetch(url, init)
+    }
+  }
+
+  test("can be refreshed by several requests at once, on different servers", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    rotateRefreshTokens(app)
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    const getAccessToken = () => app.auth.getOAuthAccessToken(oauthAccount!.id)
+
+    for (const accessToken of ["access-token-2", "access-token-3"]) {
+      advanceTime(hour)
+
+      expect(await Promise.all([getAccessToken(), getAccessToken(), getAccessToken()])).toEqual([
+        accessToken,
+        accessToken,
+        accessToken
+      ])
+    }
+  })
+
+  test("a slow refresh doesn't replace a newer sign-in", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    advanceTime(hour)
+
+    const fetch = app.provider.fetch.bind(app.provider)
+    let finishRefresh!: () => void
+    const finished = new Promise<void>((resolve) => (finishRefresh = resolve))
+    let refreshing!: () => void
+    const started = new Promise<void>((resolve) => (refreshing = resolve))
+
+    app.provider.fetch = async (url, init) => {
+      const response = await fetch(url, init)
+
+      if ((init?.body as URLSearchParams | undefined)?.has("refresh_token")) {
+        refreshing()
+        await finished
+      }
+
+      return response
+    }
+
+    const refresh = app.auth.getOAuthAccessToken(oauthAccount!.id)
+    await started
+    expect(await signInWithOAuth(app, app.openBrowser(), { label: "hubot" })).toBe("ok")
+    const stored = await getStoredTokens(app)
+    finishRefresh()
+    expect(await refresh).toBe("access-token-2")
+    expect(await getStoredTokens(app)).toEqual(stored)
+    expect(await app.auth.getUserOAuthAccounts(userId)).toMatchObject([{ label: "hubot" }])
+    expect(await app.auth.getOAuthAccessToken(oauthAccount!.id)).toBe("access-token-3")
+  })
+
   test("can't be refreshed without a refresh token", async () => {
     const { app, browser, userId } = await createSignedInApp()
     app.provider.tokenResponse = { expires_in: 3600 }
@@ -394,7 +538,7 @@ describe("tokens", () => {
 })
 
 describe("getOAuthUser", () => {
-  const extraFields = { avatarURL: "https://acme.test/octocat.png" }
+  const extraFields = { name: "Ada", company: "Acme" }
 
   test("returns everything from getUser and updates the label", async () => {
     const { app, browser, userId } = await createSignedInApp()
@@ -405,13 +549,15 @@ describe("getOAuthUser", () => {
     )
 
     const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
-    expect(oauthAccount).not.toHaveProperty("avatarURL")
+    expect(oauthAccount).not.toHaveProperty("company")
 
     expect(await app.auth.getOAuthUser(oauthAccount!.id)).toEqual({
       ...providerUser,
       ...extraFields,
       label: "old-name"
     })
+
+    expect(await app.auth.getUser(userId)).toMatchObject({ name: "Ada", image: null })
 
     // The fake provider gives the default user after a refresh.
     advanceTime(hour)

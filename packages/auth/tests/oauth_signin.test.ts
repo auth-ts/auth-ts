@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest"
+import type { OAuthUser } from "../src/index"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -138,6 +139,45 @@ describe("signing in", () => {
     expect((await app.auth.getUser(userId)).emailAddress).toBe(emailAddress)
     const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
     expect(oauthAccount!.label).toBe("hubot")
+  })
+
+  test("fills in the user's name and image, but never replaces them", async () => {
+    const app = await createApp()
+    const browser = app.openBrowser()
+    const signIn = (user: Partial<OAuthUser>) => signInWithOAuth(app, browser, user)
+    expect(await signIn({ name: "Ada" })).toBe("ok")
+    const userId = await getUserId(app, browser)
+    expect(await app.auth.getUser(userId)).toMatchObject({ name: "Ada", image: null })
+    expect(await signIn({ name: "Grace", image: "https://acme.test/1.png" })).toBe("ok")
+    expect(await signIn({ name: null, image: "https://acme.test/2.png" })).toBe("ok")
+    expect(await signIn({})).toBe("ok")
+
+    expect(await app.auth.getUser(userId)).toMatchObject({
+      name: "Ada",
+      image: "https://acme.test/1.png"
+    })
+  })
+
+  test("fills in the name and image of an account it connects to", async () => {
+    const app = await createApp()
+    const userId = await signUp(app, app.openBrowser())
+    const user = { name: "Ada", image: "https://acme.test/1.png" }
+    expect(await signInWithOAuth(app, app.openBrowser(), user)).toBe("ok")
+    expect(await app.auth.getUser(userId)).toMatchObject(user)
+  })
+
+  test("keeps the name and image while a sign-up verifies its email address", async () => {
+    const app = await createApp()
+    const browser = app.openBrowser()
+    const user = { name: "Ada", image: "https://acme.test/1.png" }
+
+    expect(await signInWithOAuth(app, browser, { ...user, emailAddressVerified: false })).toBe(
+      "email_address_not_verified"
+    )
+
+    await verifySignupCode(app, browser)
+    await expectOk(browser.run("complete_signup_without_passkey_registration"))
+    expect(await app.auth.getUser(await getUserId(app, browser))).toMatchObject(user)
   })
 
   test("a failing notice doesn't stop the sign-in", async () => {
@@ -456,7 +496,9 @@ describe("provider errors", () => {
     { label: undefined },
     { label: "" },
     { emailAddress: undefined },
-    { emailAddressVerified: "true" }
+    { emailAddressVerified: "true" },
+    { name: 1 },
+    { image: {} }
   ])("a getUser that returns %j", async (user) => {
     const app = await createApp()
     expect(await signInWithOAuth(app, app.openBrowser(), user as {})).toBe("unexpected_error")
@@ -577,6 +619,27 @@ describe("provider options", () => {
     const [request] = basicApp.provider.tokenRequests
     expect(request!.authorization).toBe(`Basic ${btoa("client-id:client-secret")}`)
     expect(request!.body).not.toHaveProperty("client_secret")
+  })
+
+  test("form-encodes the client ID and secret for basic authentication", async () => {
+    const { config } = createProviderServer()
+
+    const app = await createApp({
+      oauth: {
+        acme: {
+          ...config,
+          clientId: "client:id",
+          clientSecret: "a+b c%é=",
+          tokenEndpointAuthMethod: "client_secret_basic"
+        }
+      }
+    })
+
+    expect(await signInWithOAuth(app, app.openBrowser())).toBe("ok")
+
+    expect(app.provider.tokenRequests[0]!.authorization).toBe(
+      `Basic ${btoa("client%3Aid:a%2Bb+c%25%C3%A9%3D")}`
+    )
   })
 
   test("adds authorization parameters, but never replaces ours", async () => {

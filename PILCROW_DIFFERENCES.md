@@ -75,8 +75,8 @@ His two apps don't have OAuth, so everything here is an addition. Without the `o
 These come from his [Arctic](https://arcticjs.dev) example code:
 
 - The authorization request, the code exchange and the token refresh, with standard web APIs and no OAuth package.
-- State and PKCE are 32 random bytes, and last 10 minutes.
-- Client secrets are sent in the body or with HTTP basic authentication.
+- State and PKCE are 32 random bytes. They last 10 minutes when signing in. When connecting an account, they last as long as that flow, which is an hour.
+- Client secrets are sent in the body or with HTTP basic authentication. For basic authentication, his example joins the client ID and secret as they are. We form-encode each one first, as [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1) says.
 
 These are ours, in the style of his apps:
 
@@ -88,8 +88,9 @@ These are ours, in the style of his apps:
 - **Accounts are connected automatically** when the provider has verified an email address that already has an account. If it hasn't verified it, the sign-in is refused.
 - **An address the provider hasn't verified is verified with his sign-up code** before the account is created. If the provider gives none, the user enters one.
 - **Several accounts from one provider** can be connected to one user. `label` tells them apart.
-- **Provider tokens are stored,** encrypted with AES-256-GCM. The key is made from the provider's client secret. `getOAuthAccessToken` returns one and refreshes it when needed.
+- **Provider tokens are stored,** encrypted with AES-256-GCM. The key is made from the provider's client secret. `getOAuthAccessToken` returns one and refreshes it when needed. If two requests refresh at once, the one that's refused uses the tokens the other one stored.
 - **`getOAuthUser` asks the provider for the user's current info** with your `getUser`, and updates the stored label.
+- **Users have a `name` and an `image`,** even without the `oauth` option. Both can be empty. They're filled in from the provider when they're empty, and never replaced. His Google example app has a `name` and a `picture`.
 - **`complete_signup_without_passkey_registration` returns `password_not_set`** when `signinCode` is off and the sign-up didn't start with a provider. Otherwise it would create an account with no way to sign in.
 
 | Added table                           | What it's for                                                                   |
@@ -132,6 +133,7 @@ These are in our tables but not in his:
 | Added                     | Why                                                         |
 | ------------------------- | ----------------------------------------------------------- |
 | `auth_session.expires_at` | Sessions expire. It also has an index.                      |
+| `user.name`, `user.image` | See [OAuth](#oauth). Both can be empty.                     |
 | `rate_limit` table        | Attempts are counted in the database. See the next section. |
 
 `password_hash` and `password_salt` can be empty, for accounts without a password.

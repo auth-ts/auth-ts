@@ -9,8 +9,8 @@ export const oauthProviderNames: Record<string, string> = {
 
 export function getEnabledOAuthProviders(): string[] {
   return [
-    ...(process.env.GOOGLE_CLIENT_ID ? ["google"] : []),
-    ...(process.env.GITHUB_CLIENT_ID ? ["github"] : [])
+    ...(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET ? ["google"] : []),
+    ...(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET ? ["github"] : [])
   ]
 }
 

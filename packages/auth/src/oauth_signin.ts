@@ -5,7 +5,12 @@ import { constantTimeCompare } from "./crypto"
 import { type DatabaseStatement, isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateOAuthSecret } from "./oauth"
-import { insertOAuthAccountStatement, updateOAuthAccountStatement } from "./oauth_account"
+import type { OAuthUser } from "./oauth"
+import {
+  createUserNameAndImageStatement,
+  insertOAuthAccountStatement,
+  updateOAuthAccountStatement
+} from "./oauth_account"
 import type { EncryptedOAuthTokens } from "./oauth_token_encryption"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
@@ -198,16 +203,17 @@ export async function consumeOAuthSigninSessionState(
 export async function setOAuthSigninSessionOAuthAccount(
   server: Server,
   oauthSigninSessionId: string,
-  providerUserId: string,
-  label: string,
+  oauthUser: OAuthUser,
   tokens: EncryptedOAuthTokens
 ): Promise<void> {
   const result = await server.database.query(
-    `UPDATE oauth_signin_session SET provider_user_id = ?, label = ?, access_token = ?, refresh_token = ?, access_token_expires_at = ?
+    `UPDATE oauth_signin_session SET provider_user_id = ?, label = ?, name = ?, image = ?, access_token = ?, refresh_token = ?, access_token_expires_at = ?
 WHERE id = ? AND provider_user_id IS NULL RETURNING id`,
     [
-      providerUserId,
-      label,
+      oauthUser.id,
+      oauthUser.label,
+      oauthUser.name ?? null,
+      oauthUser.image ?? null,
       tokens.accessToken,
       tokens.refreshToken,
       tokens.accessTokenExpiresAt,
@@ -225,20 +231,21 @@ export async function completeOAuthSignin(
   oauthSigninSessionId: string,
   oauthAccountId: string,
   userId: string,
-  label: string,
+  oauthUser: OAuthUser,
   tokens: EncryptedOAuthTokens
 ): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
   return await createOAuthSigninAuthSession(server, oauthSigninSessionId, userId, [
     {
       statement: updateOAuthAccountStatement,
       params: [
-        label,
+        oauthUser.label,
         tokens.accessToken,
         tokens.refreshToken,
         tokens.accessTokenExpiresAt,
         oauthAccountId
       ]
-    }
+    },
+    createUserNameAndImageStatement(userId, oauthUser)
   ])
 }
 
@@ -246,8 +253,7 @@ export async function completeOAuthSigninWithAccountConnection(
   server: Server,
   oauthSigninSession: OAuthSigninSession,
   userId: string,
-  providerUserId: string,
-  label: string,
+  oauthUser: OAuthUser,
   tokens: EncryptedOAuthTokens
 ): Promise<{ oauthAccountId: string; authSession: AuthSession; authSessionSecret: Uint8Array }> {
   const oauthAccountId = generateItemId()
@@ -262,15 +268,16 @@ export async function completeOAuthSigninWithAccountConnection(
         params: [
           oauthAccountId,
           oauthSigninSession.provider,
-          providerUserId,
-          label,
+          oauthUser.id,
+          oauthUser.label,
           tokens.accessToken,
           tokens.refreshToken,
           tokens.accessTokenExpiresAt,
           toUnixSeconds(getCurrentTimeSecondPrecision()),
           userId
         ]
-      }
+      },
+      createUserNameAndImageStatement(userId, oauthUser)
     ]
   )
 
@@ -281,8 +288,7 @@ export async function completeOAuthSigninWithSignup(
   server: Server,
   oauthSigninSession: OAuthSigninSession,
   emailAddress: string,
-  providerUserId: string,
-  label: string,
+  oauthUser: OAuthUser,
   tokens: EncryptedOAuthTokens
 ): Promise<{ oauthAccountId: string; authSession: AuthSession; authSessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
@@ -297,16 +303,23 @@ export async function completeOAuthSigninWithSignup(
     [
       {
         statement:
-          "INSERT INTO user (id, email_address, created_at) SELECT ?, ?, ? FROM oauth_signin_session WHERE id = ?",
-        params: [userId, emailAddress, toUnixSeconds(now), oauthSigninSession.id]
+          "INSERT INTO user (id, email_address, name, image, created_at) SELECT ?, ?, ?, ?, ? FROM oauth_signin_session WHERE id = ?",
+        params: [
+          userId,
+          emailAddress,
+          oauthUser.name ?? null,
+          oauthUser.image ?? null,
+          toUnixSeconds(now),
+          oauthSigninSession.id
+        ]
       },
       {
         statement: insertOAuthAccountStatement,
         params: [
           oauthAccountId,
           oauthSigninSession.provider,
-          providerUserId,
-          label,
+          oauthUser.id,
+          oauthUser.label,
           tokens.accessToken,
           tokens.refreshToken,
           tokens.accessTokenExpiresAt,

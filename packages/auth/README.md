@@ -4,7 +4,7 @@ Pilcrow's authentication architecture, packaged for TypeScript, with your own da
 
 Sign-up, sign-in and account management for TypeScript apps, running on your own server and database. `@auth-ts/auth` is a port of [Pilcrow's](https://auth.pilcrowonpaper.com) basic and passwordless auth examples.
 
-- Sign in with a password, an emailed code, a passkey, or an account from Google, GitHub or any other OAuth provider
+- Sign in with a password, an emailed code, a passkey, or an account from Google, GitHub or another OAuth provider
 - Email verification and password reset
 - Identity checks before changing an email address, managing passkeys and connected accounts, or deleting an account
 - Works with [Drizzle](https://orm.drizzle.team) on SQLite and Postgres
@@ -365,7 +365,7 @@ The [example app](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack
 
 ## Sign in with Google, GitHub and others
 
-You configure each provider in `createAuth`. There is no list of supported providers: any OAuth 2.0 provider works the same way.
+You configure each provider in `createAuth`. There is no list of supported providers. You can add any that gives you a client ID and secret, and has the usual OAuth 2.0 authorization code flow.
 
 ### Add Google
 
@@ -386,7 +386,7 @@ export const auth = createAuth({
       clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
       authorizationURL: "https://accounts.google.com/o/oauth2/v2/auth",
       tokenURL: "https://oauth2.googleapis.com/token",
-      scopes: ["openid", "email"],
+      scopes: ["openid", "email", "profile"],
       async getUser(accessToken) {
         const response = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
           headers: { Authorization: `Bearer ${accessToken}` }
@@ -401,6 +401,8 @@ export const auth = createAuth({
           email?: string
           email_verified?: boolean
           hd?: string
+          name?: string
+          picture?: string
         }
 
         return {
@@ -409,7 +411,9 @@ export const auth = createAuth({
           emailAddress: user.email ?? null,
           emailAddressVerified:
             user.email_verified === true &&
-            (user.email?.endsWith("@gmail.com") === true || Boolean(user.hd))
+            (user.email?.endsWith("@gmail.com") === true || Boolean(user.hd)),
+          name: user.name,
+          image: user.picture
         }
       }
     }
@@ -454,7 +458,7 @@ github: {
       )
     }
 
-    const user = (await userResponse.json()) as { id: number; login: string }
+    const user = (await userResponse.json()) as { id: number; login: string; name: string | null; avatar_url: string }
 
     const emails = (await emailsResponse.json()) as {
       email: string
@@ -472,7 +476,9 @@ github: {
       id: String(user.id),
       label: user.login,
       emailAddress: primaryEmail?.email ?? null,
-      emailAddressVerified: primaryEmail?.verified === true
+      emailAddressVerified: primaryEmail?.verified === true,
+      name: user.name,
+      image: user.avatar_url
     }
   }
 }
@@ -519,7 +525,7 @@ If something is missing or goes wrong, they come back to `errorURL` with `?error
 | `email_address_not_set`      | The provider gave no email address you can use. Ask for one.                                                                          |
 | `email_address_already_used` | The provider hasn't verified the email address, and it has an account. They can sign in to it another way, then connect the provider. |
 | `access_denied`              | They cancelled.                                                                                                                       |
-| `invalid_state`              | They took more than 10 minutes, or opened an old link. If we can't tell where they started, they come back to `/` instead.            |
+| `invalid_state`              | They took too long, or opened an old link. If we can't tell where they started, they come back to `/` instead.                        |
 | Any other                    | Ask them to try again.                                                                                                                |
 
 This page handles all of them:
@@ -651,17 +657,17 @@ await authClient.sendAction("verify_identity_verification_email_code", { emailCo
 await authClient.sendAction("confirm_oauth_account_disconnection")
 ```
 
-Check `result.ok` after each one, as on the other pages. Disconnecting the last account is fine, because they can still sign in with a code or reset their password.
+Check `result.ok` after each one, as on the other pages. Disconnecting the last account is fine, because they can still sign in with a code or reset their password. If they sign in with the provider again and it has the same verified email address, the account is connected again.
 
 ### Get up-to-date info
 
-`label` is updated each time someone signs in with the provider. To get their current info at any time, call this on the server:
+`label` is updated each time someone signs in with the provider. If their `name` or `image` is empty in your `user` table, it's filled in then too. To do this at any time, call this on the server:
 
 ```ts
 const oauthUser = await auth.getOAuthUser(oauthAccount.id)
 ```
 
-It asks the provider by calling your `getUser`, updates the stored `label`, and returns everything `getUser` returned. So you can add your own fields to `getUser`, such as `avatarURL: user.picture`, and get them back here with their types. Only the label is stored.
+It calls your `getUser` and returns everything it returned. So you can add your own fields to `getUser`, such as `company: user.company`, and get them back here with their types. Your own fields aren't stored.
 
 It throws an error if the provider doesn't answer or they removed your app's access. It's a request to the provider, so to show a list of accounts, use `label`.
 
@@ -673,7 +679,7 @@ The provider's tokens are stored encrypted. This returns a working access token 
 const accessToken = await auth.getOAuthAccessToken(oauthAccount.id)
 ```
 
-It throws `InvalidOAuthAccessTokenError` if the token can't be refreshed. Ask them to sign in with the provider again.
+It throws `InvalidOAuthAccessTokenError` if the token has expired or can't be read anymore. Ask them to sign in with the provider again. If the provider is down, it throws another error, and you can try again later.
 
 Google only gives a refresh token if you add this to `google`:
 
@@ -708,13 +714,17 @@ acme: {
       username: string
       email: string | null
       email_verified: boolean
+      name: string | null
+      avatar_url: string | null
     }
 
     return {
       id: user.id,
       label: user.username,
       emailAddress: user.email,
-      emailAddressVerified: user.email_verified
+      emailAddressVerified: user.email_verified,
+      name: user.name,
+      image: user.avatar_url
     }
   }
 }
@@ -725,13 +735,14 @@ acme: {
 - `id` is the provider's ID for them. Use one that never changes, not a username or an email address.
 - `label` is what you show in their list of accounts.
 - `emailAddress` is `null` if the provider doesn't give one.
+- `name` and `image` are optional. `auth.getUser(userId)` returns them, and they're `null` until someone signs in with a provider that has them. They never replace a name or image that's already there.
 - `emailAddressVerified` must only be `true` if the provider has checked that the address is theirs. It signs them in to the account with that address, so a wrong `true` lets people into other accounts.
 
 These settings are optional:
 
 | Setting                   | What it does                                                                                                                       |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `enabled`                 | `false` turns the provider off for a while. The accounts stay connected.                                                           |
+| `enabled`                 | `false` turns the provider off for a while. The accounts stay connected, and people can still disconnect them.                     |
 | `authorizationParams`     | Extra parameters for `authorizationURL`.                                                                                           |
 | `tokenEndpointAuthMethod` | `"client_secret_basic"` sends the client secret in a header. By default it goes in the body.                                       |
 | `callbackURL`             | The full callback URL. Set it if your proxy doesn't send `X-Forwarded-Proto`, so the provider would get `http` instead of `https`. |

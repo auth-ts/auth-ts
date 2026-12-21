@@ -21,7 +21,8 @@ const methodSets: AuthMethod[][] = [
 describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods })))(
   "with $name",
   ({ methods }) => {
-    const otherMethods = (["password", "passkey", "signinCode", "oauth"] as const).filter(
+    // OAuth is turned off for each provider, and connected accounts can still be managed.
+    const otherMethods = (["password", "passkey", "signinCode"] as const).filter(
       (method) => !methods.includes(method)
     )
 
@@ -103,7 +104,7 @@ test.each(["email_address_update", "account_deletion"] as const)(
 
     const laterApp = await createTestApp({
       methods: ["password"],
-      disabledMethods: ["passkey", "signinCode", "oauth"],
+      disabledMethods: ["passkey", "signinCode"],
       createDatabase: async () => app.database
     })
 
