@@ -4,7 +4,7 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
-import { deleteCookie, normalizeEmailCode, setAuthSessionTokenCookie } from "../../lib/base"
+import { deleteCookie, normalizeEmailCode, setSessionTokenCookie } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -69,7 +69,7 @@ function SignInVerifyEmailCodePage() {
         }
         return getErrorMessage(result.errorCode)
       }
-      setAuthSessionTokenCookie(result.values.authSessionToken)
+      setSessionTokenCookie(result.values.authSessionToken)
       deleteCookie("email_code_signin_session_token")
       await navigate({ to: "/account" })
     })

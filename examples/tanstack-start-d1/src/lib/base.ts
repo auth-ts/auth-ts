@@ -2,7 +2,7 @@ export function setCookie(name: string, value: string): void {
   setCookieWithExpiration(name, value, 86400)
 }
 
-export function setAuthSessionTokenCookie(authSessionToken: string): void {
+export function setSessionTokenCookie(authSessionToken: string): void {
   setCookieWithExpiration("auth_session_token", authSessionToken, 60 * 60 * 24 * 30)
 }
 

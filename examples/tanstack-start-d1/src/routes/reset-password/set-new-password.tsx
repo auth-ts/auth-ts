@@ -4,7 +4,7 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
-import { deleteCookie, setAuthSessionTokenCookie } from "../../lib/base"
+import { deleteCookie, setSessionTokenCookie } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -81,7 +81,7 @@ function ResetPasswordSetNewPasswordPage() {
         await navigate({ to: "/sign-in" })
         return
       }
-      setAuthSessionTokenCookie(result.values.authSessionToken)
+      setSessionTokenCookie(result.values.authSessionToken)
       await navigate({ to: "/account" })
     })
   }

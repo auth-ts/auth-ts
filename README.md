@@ -83,12 +83,13 @@ import { createAuthClient } from "@auth-ts/auth/client"
 
 export const authClient = createAuthClient()
 
-export function signIn(authSessionToken: string): void {
+export function setSessionTokenCookie(authSessionToken: string): void {
   const secure = window.location.protocol === "https:" ? "; Secure" : ""
   document.cookie = `auth_session_token=${authSessionToken}; Max-Age=2592000; SameSite=Lax; Path=/${secure}`
-  window.location.href = "/account"
 }
 ```
+
+Signing in returns a session token. `setSessionTokenCookie` saves it in a cookie for 30 days, which keeps the user signed in.
 
 ### 4. Add sign-up
 
@@ -97,7 +98,7 @@ export function signIn(authSessionToken: string): void {
 ```tsx
 import { createFileRoute } from "@tanstack/react-router"
 import { type FormEvent, useState } from "react"
-import { authClient, signIn } from "../lib/auth-client"
+import { authClient, setSessionTokenCookie } from "../lib/auth-client"
 
 export const Route = createFileRoute("/sign-up")({ component: SignUpPage })
 
@@ -136,7 +137,8 @@ function SignUpPage() {
       alert(result.errorCode)
       return
     }
-    signIn(result.values.authSessionToken)
+    setSessionTokenCookie(result.values.authSessionToken)
+    window.location.href = "/account"
   }
 
   if (signupSessionToken === "") {
@@ -165,7 +167,7 @@ function SignUpPage() {
 ```tsx
 import { createFileRoute } from "@tanstack/react-router"
 import { type FormEvent, useState } from "react"
-import { authClient, signIn } from "../lib/auth-client"
+import { authClient, setSessionTokenCookie } from "../lib/auth-client"
 
 export const Route = createFileRoute("/sign-in")({ component: SignInPage })
 
@@ -197,7 +199,8 @@ function SignInPage() {
       alert(result.errorCode)
       return
     }
-    signIn(result.values.authSessionToken)
+    setSessionTokenCookie(result.values.authSessionToken)
+    window.location.href = "/account"
   }
 
   if (emailCodeSigninSessionToken === "") {
