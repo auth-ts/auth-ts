@@ -15,6 +15,7 @@ export interface AuthSession {
 }
 
 export const authSessionDurationSeconds: number = 60 * 60 * 24 * 30
+const authSessionRefreshIntervalSeconds: number = 60 * 60 * 24
 
 export function createAuthSessionExpiration(now: Date): Date {
   return new Date(now.getTime() + authSessionDurationSeconds * 1000)
@@ -118,7 +119,8 @@ export async function validateAuthSessionToken(
   }
 
   const now = new Date()
-  if (now.getTime() >= authSession.expiresAt.getTime() - (authSessionDurationSeconds * 1000) / 2) {
+  const refreshedAt = authSession.expiresAt.getTime() - authSessionDurationSeconds * 1000
+  if (now.getTime() >= refreshedAt + authSessionRefreshIntervalSeconds * 1000) {
     authSession.expiresAt = createAuthSessionExpiration(now)
     await server.database.execute("UPDATE auth_session SET expiresAt = ? WHERE id = ?", [
       toUnixSeconds(authSession.expiresAt),
