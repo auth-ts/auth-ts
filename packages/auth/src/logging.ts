@@ -78,6 +78,25 @@ export function logActionInternalError(
   });
 }
 
+export function logRouteInternalError(
+  server: Logger,
+  context: RequestContext,
+  routeName: string,
+  errorMessage: string,
+): void {
+  if (!server.logging.internalError) {
+    return;
+  }
+  log({
+    type: "request_error",
+    timestamp: timestamp(),
+    requestId: context.requestId,
+    clientIPAddress: context.clientIPAddress,
+    action: routeName,
+    message: errorMessage,
+  });
+}
+
 export interface RequestEventTags {
   userId?: string;
   passkeyId?: string;
