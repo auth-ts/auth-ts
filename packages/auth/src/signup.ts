@@ -112,7 +112,7 @@ export async function getSignupSession(
     createdAt: fromUnixSeconds(row.number(8)),
   };
 
-  if (Date.now() - signupSession.createdAt.getTime() >= 24 * 60 * 60 * 1000) {
+  if (Date.now() - signupSession.createdAt.getTime() >= 60 * 60 * 1000) {
     throw new ItemNotFoundError();
   }
 
