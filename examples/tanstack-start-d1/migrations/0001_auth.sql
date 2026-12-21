@@ -5,7 +5,7 @@ CREATE TABLE user (
     password_salt BLOB,
     created_at INTEGER NOT NULL
 ) STRICT;
---> statement-breakpoint
+
 CREATE TABLE passkey (
     id TEXT NOT NULL PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
@@ -15,9 +15,9 @@ CREATE TABLE passkey (
     name TEXT NOT NULL,
     created_at INTEGER NOT NULL
 ) STRICT;
---> statement-breakpoint
+
 CREATE INDEX passkey_user_id_index ON passkey(user_id);
---> statement-breakpoint
+
 CREATE TABLE auth_session (
     id TEXT NOT NULL PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
@@ -25,11 +25,11 @@ CREATE TABLE auth_session (
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL
 ) STRICT;
---> statement-breakpoint
+
 CREATE INDEX auth_session_user_id_index ON auth_session(user_id);
---> statement-breakpoint
+
 CREATE INDEX auth_session_expires_at_index ON auth_session(expires_at);
---> statement-breakpoint
+
 CREATE TABLE signup_session (
     id TEXT NOT NULL PRIMARY KEY,
     secret_hash BLOB NOT NULL,
@@ -42,13 +42,13 @@ CREATE TABLE signup_session (
     passkey_webauthn_authenticator_id BLOB,
     created_at INTEGER NOT NULL
 ) STRICT;
---> statement-breakpoint
+
 CREATE TABLE passkey_signin_attempt (
     id TEXT NOT NULL PRIMARY KEY,
     challenge BLOB NOT NULL,
     created_at INTEGER NOT NULL
 ) STRICT;
---> statement-breakpoint
+
 CREATE TABLE email_code_signin_session (
     id TEXT NOT NULL PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
@@ -57,9 +57,9 @@ CREATE TABLE email_code_signin_session (
     email_code_salt BLOB NOT NULL,
     created_at INTEGER NOT NULL
 ) STRICT;
---> statement-breakpoint
+
 CREATE INDEX email_code_signin_session_user_id_index ON email_code_signin_session(user_id);
---> statement-breakpoint
+
 CREATE TABLE identity_verification_session (
     id TEXT NOT NULL PRIMARY KEY,
     auth_session_id TEXT NOT NULL REFERENCES auth_session(id) ON DELETE CASCADE,
@@ -71,11 +71,11 @@ CREATE TABLE identity_verification_session (
     email_code_salt BLOB,
     created_at INTEGER NOT NULL
 ) STRICT;
---> statement-breakpoint
+
 CREATE INDEX identity_verification_session_auth_session_id ON identity_verification_session(auth_session_id);
---> statement-breakpoint
+
 CREATE INDEX identity_verification_session_verifying_action_id_index ON identity_verification_session(verifying_action_id);
---> statement-breakpoint
+
 CREATE TABLE email_address_update_session (
     id TEXT NOT NULL PRIMARY KEY,
     auth_session_id TEXT NOT NULL REFERENCES auth_session(id) ON DELETE CASCADE,
@@ -85,9 +85,9 @@ CREATE TABLE email_address_update_session (
     new_email_address_verification_code TEXT,
     created_at INTEGER NOT NULL
 ) STRICT;
---> statement-breakpoint
+
 CREATE INDEX email_address_update_session_auth_session_id_index ON email_address_update_session(auth_session_id);
---> statement-breakpoint
+
 CREATE TABLE passkey_registration_session (
     id TEXT NOT NULL PRIMARY KEY,
     auth_session_id TEXT NOT NULL REFERENCES auth_session(id) ON DELETE CASCADE,
@@ -98,9 +98,9 @@ CREATE TABLE passkey_registration_session (
     passkey_webauthn_authenticator_id BLOB,
     created_at INTEGER NOT NULL
 ) STRICT;
---> statement-breakpoint
+
 CREATE INDEX passkey_registration_session_auth_session_id_index ON passkey_registration_session(auth_session_id);
---> statement-breakpoint
+
 CREATE TABLE passkey_deletion_session (
     id TEXT NOT NULL PRIMARY KEY,
     auth_session_id TEXT NOT NULL REFERENCES auth_session(id) ON DELETE CASCADE,
@@ -109,9 +109,9 @@ CREATE TABLE passkey_deletion_session (
     identity_verified INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
 ) STRICT;
---> statement-breakpoint
+
 CREATE INDEX passkey_deletion_session_auth_session_id_index ON passkey_deletion_session(auth_session_id);
---> statement-breakpoint
+
 CREATE TABLE account_deletion_session (
     id TEXT NOT NULL PRIMARY KEY,
     auth_session_id TEXT NOT NULL REFERENCES auth_session(id) ON DELETE CASCADE,
@@ -119,9 +119,9 @@ CREATE TABLE account_deletion_session (
     identity_verified INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
 ) STRICT;
---> statement-breakpoint
+
 CREATE INDEX account_deletion_session_auth_session_id_index ON account_deletion_session(auth_session_id);
---> statement-breakpoint
+
 CREATE TABLE password_update_session (
     id TEXT NOT NULL PRIMARY KEY,
     auth_session_id TEXT NOT NULL REFERENCES auth_session(id) ON DELETE CASCADE,
@@ -129,9 +129,9 @@ CREATE TABLE password_update_session (
     user_identity_verified INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
 ) STRICT;
---> statement-breakpoint
+
 CREATE INDEX password_update_session_auth_session_id_index ON password_update_session(auth_session_id);
---> statement-breakpoint
+
 CREATE TABLE password_reset_session (
     id TEXT NOT NULL PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
@@ -141,5 +141,5 @@ CREATE TABLE password_reset_session (
     user_identity_verified INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
 ) STRICT;
---> statement-breakpoint
+
 CREATE INDEX password_reset_session_user_id_index ON password_reset_session(user_id);

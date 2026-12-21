@@ -1,4 +1,5 @@
 import { type AsyncAdapter, AsyncDatabase, Rows } from "@pilcrowjs/db-query"
+import { type AuthDatabaseNames, renameStatement } from "./database_names"
 import type { SharedServer } from "./server"
 
 export interface DatabaseStatement {
@@ -38,52 +39,23 @@ const passkeySessionTables = [
 const emailCodeSessionTables = ["email_code_signin_session"]
 const identityVerificationSessionTables = ["identity_verification_session"]
 
-export interface AuthDatabaseOptions extends AuthDatabaseAdapter {
-  plural?: boolean
-  camelCase?: boolean
-}
-
-const tables = new Set([
-  "user",
-  "passkey",
-  "auth_session",
-  "rate_limit",
-  ...hourlySessionTables,
-  ...passwordSessionTables,
-  ...passkeySessionTables,
-  ...emailCodeSessionTables,
-  ...identityVerificationSessionTables
-])
+export interface AuthDatabaseOptions extends AuthDatabaseAdapter, AuthDatabaseNames {}
 
 export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
-  const { plural = false, camelCase = false } = options
-
-  function rename(statement: string): string {
-    if (!plural && !camelCase) {
-      return statement
-    }
-    return statement.replace(/'[^']*'|\b[a-z][a-z_]*\b/g, (name) => {
-      if (name.startsWith("'")) {
-        return name
-      }
-      const renamed = plural && tables.has(name) ? `${name}s` : name
-      return camelCase
-        ? renamed.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase())
-        : renamed
-    })
-  }
-
   return new AuthDatabase({
     async query(statement, params) {
-      const rows = await options.query(rename(statement), params)
+      const rows = await options.query(renameStatement(statement, options), params)
       return rows.map((row) => row.map(toValue))
     },
     async execute(statement, params) {
-      return await options.execute(rename(statement), params)
+      return await options.execute(renameStatement(statement, options), params)
     },
     async transaction(statements) {
       const results = await options.transaction(
-        statements.map(({ statement, params }) => ({ statement: rename(statement), params }))
+        statements.map(({ statement, params }) => ({
+          statement: renameStatement(statement, options),
+          params
+        }))
       )
       return results.map((rows) => rows.map((row) => row.map(toValue)))
     }

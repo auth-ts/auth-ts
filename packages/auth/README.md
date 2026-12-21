@@ -45,26 +45,6 @@ export const authDatabase = createAuthDatabase({
 
 `DB` is your D1 binding.
 
-Copy the auth.ts tables into your migrations. If you already have some, rename the file to the next number.
-
-```bash
-mkdir -p migrations && cp node_modules/@auth-ts/auth/migrations/0001_auth.sql migrations/
-```
-
-Then apply them to your local database. Use the database ID from your Cloudflare config, and leave out `--local` for the deployed one.
-
-```bash
-pnpm cf d1 migrations apply <DATABASE_ID> --local
-```
-
-If you use Drizzle, make an empty migration instead and paste the contents of `0001_auth.sql` into it. Then apply it the way you apply your other migrations.
-
-```bash
-pnpm drizzle-kit generate --custom --name=auth
-```
-
-auth.ts never creates or changes tables itself. It only deletes expired auth data.
-
 ### 2. Create the auth server
 
 `src/lib/auth.ts`
@@ -104,7 +84,23 @@ export const Route = createFileRoute("/auth/action")({
 })
 ```
 
-### 3. Call it from the browser
+### 3. Create the tables
+
+This finds your `auth.ts` and writes the tables it needs as a migration:
+
+```bash
+npx @auth-ts/auth generate --sql --output migrations/0001_auth.sql
+```
+
+If you already have migrations, use the next number. Then apply it to your local database. Use the database ID from your Cloudflare config, and leave out `--local` for the deployed one.
+
+```bash
+pnpm cf d1 migrations apply <DATABASE_ID> --local
+```
+
+If you use Drizzle, see [Drizzle](#drizzle) instead.
+
+### 4. Call it from the browser
 
 `src/lib/auth-client.ts`
 
@@ -116,7 +112,7 @@ export const authClient = createAuthClient()
 
 `authClient.sendAction()` calls the server. Action names, values and error codes are all typed. The client also looks after the session cookie: it saves it at sign-in, renews it on each visit and deletes it at sign-out.
 
-### 4. Add sign-up
+### 5. Add sign-up
 
 `src/routes/sign-up.tsx`
 
@@ -183,7 +179,7 @@ function SignUpPage() {
 }
 ```
 
-### 5. Add sign-in
+### 6. Add sign-in
 
 `src/routes/sign-in.tsx`
 
@@ -241,7 +237,7 @@ function SignInPage() {
 }
 ```
 
-### 6. Show the signed-in user
+### 7. Show the signed-in user
 
 `src/routes/account.tsx`
 
@@ -288,7 +284,7 @@ function AccountPage() {
 }
 ```
 
-### 7. Block injected scripts
+### 8. Block injected scripts
 
 A script injected into your pages could act as the signed-in user or steal their session token, so only allow your own scripts to run. These headers do that, and stop browsers from storing pages that contain the token.
 
@@ -344,7 +340,7 @@ declare module "@tanstack/react-router" {
 
 The policy only applies to production builds, and it blocks everything that isn't listed. If your app loads fonts, or images and styles from other sites, add them to it.
 
-### 8. Try it
+### 9. Try it
 
 Start your app and open `/sign-up`. The code is printed in the terminal until you add an email provider.
 
@@ -379,6 +375,20 @@ export const auth = createAuth({
 
 `createAuthClient` takes `basePath` and `baseURL`. `baseURL` is the auth server's URL and defaults to the current site.
 
+## Drizzle
+
+This writes your tables to `auth-schema.ts`, next to your `auth.ts`:
+
+```bash
+npx @auth-ts/auth generate
+```
+
+Add that file to `schema` in your Drizzle config, then create and apply a migration as usual.
+
+Run it again whenever you turn a sign-in method on or off or change the options below. It replaces the file, so keep your own tables in another one. With `--sql` you get every table again, so add the new ones to a migration yourself.
+
+If your config isn't in a file named `auth.ts`, pass it with `--config`.
+
 ## Table and column names
 
 Names are singular and in snake_case by default, such as `auth_session` and `email_address`. `createAuthDatabase` takes two options to change that:
@@ -398,8 +408,6 @@ export const authDatabase = createAuthDatabase({
 | `camelCase` | `authSession`   | `emailAddress`  |
 | Both        | `authSessions`  | `emailAddress`  |
 
-`0001_auth.sql` uses the default names, so change them there too.
-
 ## Rate limits
 
 auth.ts limits password attempts, code attempts and emails. By default it counts them in memory, so each running copy of your app has its own count. On hosts that run many copies, such as Cloudflare Workers, count them in your database instead:
@@ -412,15 +420,7 @@ export const auth = createAuth({
 })
 ```
 
-This needs one more table:
-
-```sql
-CREATE TABLE rate_limit (
-    key TEXT NOT NULL PRIMARY KEY,
-    token_count INTEGER NOT NULL,
-    last_refilled_at INTEGER NOT NULL
-) STRICT;
-```
+This needs one more table, so [create the tables](#3-create-the-tables) again.
 
 To use your own rate limiter, pass an object with a `consume` function. Return `true` to allow the attempt or `false` to block it:
 

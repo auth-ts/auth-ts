@@ -255,6 +255,9 @@ importers:
       '@pilcrowjs/db-query':
         specifier: 0.0.2
         version: 0.0.2
+      jiti:
+        specifier: 2.7.0
+        version: 2.7.0
     devDependencies:
       '@types/node':
         specifier: 26.6.12
