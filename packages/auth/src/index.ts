@@ -122,28 +122,52 @@ export interface Auth {
 
   validateRequestAccountDeletionSessionToken(
     request: Request
-  ): Promise<[AccountDeletionSession, string]>
-  validateRequestAuthSessionToken(request: Request): Promise<[AuthSession, string]>
+  ): Promise<{
+    accountDeletionSession: AccountDeletionSession
+    accountDeletionSessionToken: string
+  }>
+  validateRequestAuthSessionToken(
+    request: Request
+  ): Promise<{ authSession: AuthSession; authSessionToken: string }>
   validateRequestEmailAddressUpdateSessionToken(
     request: Request
-  ): Promise<[EmailAddressUpdateSession, string]>
+  ): Promise<{
+    emailAddressUpdateSession: EmailAddressUpdateSession
+    emailAddressUpdateSessionToken: string
+  }>
   validateRequestEmailCodeSigninSessionToken(
     request: Request
-  ): Promise<[EmailCodeSigninSession, string]>
+  ): Promise<{
+    emailCodeSigninSession: EmailCodeSigninSession
+    emailCodeSigninSessionToken: string
+  }>
   validateRequestIdentityVerificationSessionToken(
     request: Request
-  ): Promise<[IdentityVerificationSession, string]>
+  ): Promise<{
+    identityVerificationSession: IdentityVerificationSession
+    identityVerificationSessionToken: string
+  }>
   validateRequestPasskeyDeletionSessionToken(
     request: Request
-  ): Promise<[PasskeyDeletionSession, string]>
+  ): Promise<{
+    passkeyDeletionSession: PasskeyDeletionSession
+    passkeyDeletionSessionToken: string
+  }>
   validateRequestPasskeyRegistrationSessionToken(
     request: Request
-  ): Promise<[PasskeyRegistrationSession, string]>
-  validateRequestPasswordResetToken(request: Request): Promise<[PasswordResetSession, string]>
+  ): Promise<{
+    passkeyRegistrationSession: PasskeyRegistrationSession
+    passkeyRegistrationSessionToken: string
+  }>
+  validateRequestPasswordResetToken(
+    request: Request
+  ): Promise<{ passwordResetSession: PasswordResetSession; passwordResetSessionToken: string }>
   validateRequestPasswordUpdateSessionToken(
     request: Request
-  ): Promise<[PasswordUpdateSession, string]>
-  validateRequestSignupSessionToken(request: Request): Promise<[SignupSession, string]>
+  ): Promise<{ passwordUpdateSession: PasswordUpdateSession; passwordUpdateSessionToken: string }>
+  validateRequestSignupSessionToken(
+    request: Request
+  ): Promise<{ signupSession: SignupSession; signupSessionToken: string }>
 
   getUser(userId: string): Promise<User>
   getUserPasskeys(userId: string): Promise<Passkey[]>
@@ -192,8 +216,8 @@ export function createAuth(options: AuthOptions): Auth {
 
   function validateRequest<T>(
     name: string,
-    validate: (server: Server, request: Request) => Promise<[T, string]>
-  ): (request: Request) => Promise<[T, string]> {
+    validate: (server: Server, request: Request) => Promise<T>
+  ): (request: Request) => Promise<T> {
     return (request) =>
       run(
         name,

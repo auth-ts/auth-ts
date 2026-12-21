@@ -9,9 +9,9 @@ import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/sessi
 import { useAction } from "../../lib/use-action"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession] = await requireAuthSession()
+  const { authSession } = await requireAuthSession()
 
-  const [passkeyRegistrationSession] = await redirectOnError(
+  const { passkeyRegistrationSession } = await redirectOnError(
     auth.validateRequestPasskeyRegistrationSessionToken(getRequest()),
     InvalidPasskeyRegistrationSessionTokenError,
     "/account",

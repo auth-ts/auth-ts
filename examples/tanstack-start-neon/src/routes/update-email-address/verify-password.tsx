@@ -11,9 +11,9 @@ import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/update_email_address_verify_password.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession] = await requireAuthSession()
+  const { authSession } = await requireAuthSession()
 
-  const [emailAddressUpdateSession] = await redirectOnError(
+  const { emailAddressUpdateSession } = await redirectOnError(
     auth.validateRequestEmailAddressUpdateSessionToken(getRequest()),
     InvalidEmailAddressUpdateSessionTokenError,
     "/account",

@@ -32,7 +32,7 @@ function compareSecretAgainstHash(authSession: AuthSession, secret: Uint8Array):
 export async function createAuthSession(
   server: Server,
   userId: string
-): Promise<[AuthSession, Uint8Array]> {
+): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
   const secret = generateSessionSecret()
@@ -64,7 +64,7 @@ export async function createAuthSession(
     throw new Error(`failed to insert into auth_session table: ${String(error)}`)
   }
 
-  return [authSession, secret]
+  return { authSession, authSessionSecret: secret }
 }
 
 export async function getAuthSession(server: Server, authSessionId: string): Promise<AuthSession> {
@@ -102,14 +102,15 @@ export async function validateAuthSessionToken(
   server: Server,
   authSessionToken: string
 ): Promise<AuthSession> {
-  let authSessionId: string
-  let authSessionSecret: Uint8Array
+  let parsed
 
   try {
-    ;[authSessionId, authSessionSecret] = parseSessionToken(authSessionToken)
+    parsed = parseSessionToken(authSessionToken)
   } catch {
     throw new InvalidAuthSessionTokenError()
   }
+
+  const { sessionId: authSessionId, sessionSecret: authSessionSecret } = parsed
 
   let authSession: AuthSession
 
@@ -147,7 +148,7 @@ export async function validateAuthSessionToken(
 export async function validateRequestAuthSessionToken(
   server: Server,
   request: Request
-): Promise<[AuthSession, string]> {
+): Promise<{ authSession: AuthSession; authSessionToken: string }> {
   const authSessionToken = getCookie(request, authSessionTokenCookieName)
 
   if (authSessionToken === null) {
@@ -160,7 +161,7 @@ export async function validateRequestAuthSessionToken(
     await renewAuthSessionTokenCookie(server, server.extendedAuthSessionToken)
   }
 
-  return [authSession, authSessionToken]
+  return { authSession, authSessionToken }
 }
 
 export async function deleteAuthSession(server: Server, authSessionId: string): Promise<void> {

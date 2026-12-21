@@ -46,7 +46,12 @@ export function compareNewEmailAddressVerificationCode(
 export async function createEmailAddressUpdateSession(
   server: Server,
   authSessionId: string
-): Promise<[EmailAddressUpdateSession, Uint8Array, IdentityVerificationSession, Uint8Array]> {
+): Promise<{
+  emailAddressUpdateSession: EmailAddressUpdateSession
+  emailAddressUpdateSessionSecret: Uint8Array
+  identityVerificationSession: IdentityVerificationSession
+  identityVerificationSessionSecret: Uint8Array
+}> {
   const now = getCurrentTimeSecondPrecision()
 
   const emailAddressUpdateSessionSecret = generateSessionSecret()
@@ -113,12 +118,12 @@ export async function createEmailAddressUpdateSession(
     throw new Error(`failed to insert into email_address_update_session table: ${String(error)}`)
   }
 
-  return [
+  return {
     emailAddressUpdateSession,
     emailAddressUpdateSessionSecret,
     identityVerificationSession,
     identityVerificationSessionSecret
-  ]
+  }
 }
 
 export async function getEmailAddressUpdateSession(
@@ -161,16 +166,16 @@ export async function validateEmailAddressUpdateSessionToken(
   server: Server,
   emailAddressUpdateSessionToken: string
 ): Promise<EmailAddressUpdateSession> {
-  let emailAddressUpdateSessionId: string
-  let emailAddressUpdateSessionSecret: Uint8Array
+  let parsed
 
   try {
-    ;[emailAddressUpdateSessionId, emailAddressUpdateSessionSecret] = parseSessionToken(
-      emailAddressUpdateSessionToken
-    )
+    parsed = parseSessionToken(emailAddressUpdateSessionToken)
   } catch {
     throw new InvalidEmailAddressUpdateSessionTokenError()
   }
+
+  const { sessionId: emailAddressUpdateSessionId, sessionSecret: emailAddressUpdateSessionSecret } =
+    parsed
 
   let emailAddressUpdateSession: EmailAddressUpdateSession
 
@@ -200,7 +205,10 @@ export const emailAddressUpdateSessionTokenCookieName: string =
 export async function validateRequestEmailAddressUpdateSessionToken(
   server: Server,
   request: Request
-): Promise<[EmailAddressUpdateSession, string]> {
+): Promise<{
+  emailAddressUpdateSession: EmailAddressUpdateSession
+  emailAddressUpdateSessionToken: string
+}> {
   const emailAddressUpdateSessionToken = getCookie(
     request,
     emailAddressUpdateSessionTokenCookieName
@@ -215,7 +223,7 @@ export async function validateRequestEmailAddressUpdateSessionToken(
     emailAddressUpdateSessionToken
   )
 
-  return [emailAddressUpdateSession, emailAddressUpdateSessionToken]
+  return { emailAddressUpdateSession, emailAddressUpdateSessionToken }
 }
 
 export async function setEmailAddressUpdateAsUserIdentityVerified(

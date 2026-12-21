@@ -28,7 +28,12 @@ function compareSecretAgainstHash(
 export async function createAccountDeletionSession(
   server: Server,
   authSessionId: string
-): Promise<[AccountDeletionSession, Uint8Array, IdentityVerificationSession, Uint8Array]> {
+): Promise<{
+  accountDeletionSession: AccountDeletionSession
+  accountDeletionSessionSecret: Uint8Array
+  identityVerificationSession: IdentityVerificationSession
+  identityVerificationSessionSecret: Uint8Array
+}> {
   const now = getCurrentTimeSecondPrecision()
 
   const accountDeletionSessionSecret = generateSessionSecret()
@@ -93,12 +98,12 @@ export async function createAccountDeletionSession(
     throw new Error(`failed to create account deletion session: ${String(error)}`)
   }
 
-  return [
+  return {
     accountDeletionSession,
     accountDeletionSessionSecret,
     identityVerificationSession,
     identityVerificationSessionSecret
-  ]
+  }
 }
 
 export async function getAccountDeletionSession(
@@ -139,16 +144,16 @@ export async function validateAccountDeletionSessionToken(
   server: Server,
   accountDeletionSessionToken: string
 ): Promise<AccountDeletionSession> {
-  let accountDeletionSessionId: string
-  let accountDeletionSessionSecret: Uint8Array
+  let parsed
 
   try {
-    ;[accountDeletionSessionId, accountDeletionSessionSecret] = parseSessionToken(
-      accountDeletionSessionToken
-    )
+    parsed = parseSessionToken(accountDeletionSessionToken)
   } catch {
     throw new InvalidAccountDeletionSessionTokenError()
   }
+
+  const { sessionId: accountDeletionSessionId, sessionSecret: accountDeletionSessionSecret } =
+    parsed
 
   let accountDeletionSession: AccountDeletionSession
 
@@ -175,7 +180,10 @@ export const accountDeletionSessionTokenCookieName: string =
 export async function validateRequestAccountDeletionSessionToken(
   server: Server,
   request: Request
-): Promise<[AccountDeletionSession, string]> {
+): Promise<{
+  accountDeletionSession: AccountDeletionSession
+  accountDeletionSessionToken: string
+}> {
   const accountDeletionSessionToken = getCookie(request, accountDeletionSessionTokenCookieName)
 
   if (accountDeletionSessionToken === null) {
@@ -187,7 +195,7 @@ export async function validateRequestAccountDeletionSessionToken(
     accountDeletionSessionToken
   )
 
-  return [accountDeletionSession, accountDeletionSessionToken]
+  return { accountDeletionSession, accountDeletionSessionToken }
 }
 
 export async function setAccountDeletionSessionAsUserIdentityVerified(

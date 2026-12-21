@@ -10,9 +10,9 @@ import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/delete_passkey_confirm.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession] = await requireAuthSession()
+  const { authSession } = await requireAuthSession()
 
-  const [passkeyDeletionSession] = await redirectOnError(
+  const { passkeyDeletionSession } = await redirectOnError(
     auth.validateRequestPasskeyDeletionSessionToken(getRequest()),
     InvalidPasskeyDeletionSessionTokenError,
     "/account",

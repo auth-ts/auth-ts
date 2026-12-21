@@ -10,7 +10,7 @@ import { useAction } from "../lib/use-action"
 import stylesheet from "../styles/account.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession] = await requireAuthSession()
+  const { authSession } = await requireAuthSession()
 
   const user = await redirectOnError(
     auth.getUser(authSession.userId),

@@ -10,9 +10,9 @@ import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/delete_account_verify_password.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession] = await requireAuthSession()
+  const { authSession } = await requireAuthSession()
 
-  const [accountDeletionSession] = await redirectOnError(
+  const { accountDeletionSession } = await redirectOnError(
     auth.validateRequestAccountDeletionSessionToken(getRequest()),
     InvalidAccountDeletionSessionTokenError,
     "/account",

@@ -10,9 +10,9 @@ import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/update_password_verify_password.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession] = await requireAuthSession()
+  const { authSession } = await requireAuthSession()
 
-  const [passwordUpdateSession] = await redirectOnError(
+  const { passwordUpdateSession } = await redirectOnError(
     auth.validateRequestPasswordUpdateSessionToken(getRequest()),
     InvalidPasswordUpdateSessionTokenError,
     "/account",

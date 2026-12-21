@@ -12,9 +12,9 @@ import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/verify_identity_verify_email_code.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession] = await requireAuthSession()
+  const { authSession } = await requireAuthSession()
 
-  const [identityVerificationSession] = await redirectOnError(
+  const { identityVerificationSession } = await redirectOnError(
     auth.validateRequestIdentityVerificationSessionToken(getRequest()),
     InvalidIdentityVerificationSessionTokenError,
     "/sign-in",

@@ -28,7 +28,10 @@ function compareSecretAgainstHash(
 export async function createPasswordUpdateSession(
   server: Server,
   authSessionId: string
-): Promise<[PasswordUpdateSession, Uint8Array]> {
+): Promise<{
+  passwordUpdateSession: PasswordUpdateSession
+  passwordUpdateSessionSecret: Uint8Array
+}> {
   const now = getCurrentTimeSecondPrecision()
 
   const id = generateItemId()
@@ -61,7 +64,7 @@ export async function createPasswordUpdateSession(
     throw new Error(`failed to insert into password_update_session table: ${String(error)}`)
   }
 
-  return [passwordUpdateSession, secret]
+  return { passwordUpdateSession, passwordUpdateSessionSecret: secret }
 }
 
 export async function getPasswordUpdateSession(
@@ -102,16 +105,15 @@ export async function validatePasswordUpdateSessionToken(
   server: Server,
   passwordUpdateSessionToken: string
 ): Promise<PasswordUpdateSession> {
-  let passwordUpdateSessionId: string
-  let passwordUpdateSessionSecret: Uint8Array
+  let parsed
 
   try {
-    ;[passwordUpdateSessionId, passwordUpdateSessionSecret] = parseSessionToken(
-      passwordUpdateSessionToken
-    )
+    parsed = parseSessionToken(passwordUpdateSessionToken)
   } catch {
     throw new InvalidPasswordUpdateSessionTokenError()
   }
+
+  const { sessionId: passwordUpdateSessionId, sessionSecret: passwordUpdateSessionSecret } = parsed
 
   let passwordUpdateSession: PasswordUpdateSession
 
@@ -138,7 +140,7 @@ export const passwordUpdateSessionTokenCookieName: string =
 export async function validateRequestPasswordUpdateSessionToken(
   server: Server,
   request: Request
-): Promise<[PasswordUpdateSession, string]> {
+): Promise<{ passwordUpdateSession: PasswordUpdateSession; passwordUpdateSessionToken: string }> {
   const passwordUpdateSessionToken = getCookie(request, passwordUpdateSessionTokenCookieName)
 
   if (passwordUpdateSessionToken === null) {
@@ -150,7 +152,7 @@ export async function validateRequestPasswordUpdateSessionToken(
     passwordUpdateSessionToken
   )
 
-  return [passwordUpdateSession, passwordUpdateSessionToken]
+  return { passwordUpdateSession, passwordUpdateSessionToken }
 }
 
 export async function setPasswordUpdateSessionAsUserIdentityVerified(

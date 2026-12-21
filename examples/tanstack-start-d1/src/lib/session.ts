@@ -28,7 +28,10 @@ export async function redirectOnError<T>(
   }
 }
 
-export async function requireAuthSession(): Promise<[AuthSession, string]> {
+export async function requireAuthSession(): Promise<{
+  authSession: AuthSession
+  authSessionToken: string
+}> {
   return await redirectOnError(
     auth.validateRequestAuthSessionToken(getRequest()),
     InvalidAuthSessionTokenError,

@@ -11,7 +11,7 @@ import { useAction } from "../../../lib/use-action"
 const loadPage = createServerFn().handler(async () => {
   await requireSignedOut()
 
-  const [signupSession] = await redirectOnError(
+  const { signupSession } = await redirectOnError(
     auth.validateRequestSignupSessionToken(getRequest()),
     InvalidSignupSessionTokenError,
     "/sign-up",

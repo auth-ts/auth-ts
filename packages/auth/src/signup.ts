@@ -44,7 +44,7 @@ export function compareEmailAddressVerificationCode(
 export async function createSignupSession(
   server: Server,
   emailAddress: string
-): Promise<[SignupSession, Uint8Array]> {
+): Promise<{ signupSession: SignupSession; signupSessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
   const id = generateItemId()
@@ -84,7 +84,7 @@ export async function createSignupSession(
     throw new Error(`failed to insert into signup_session table: ${String(error)}`)
   }
 
-  return [signupSession, secret]
+  return { signupSession, signupSessionSecret: secret }
 }
 
 export async function getSignupSession(
@@ -132,14 +132,15 @@ export async function validateSignupSessionToken(
   server: Server,
   signupSessionToken: string
 ): Promise<SignupSession> {
-  let signupSessionId: string
-  let signupSessionSecret: Uint8Array
+  let parsed
 
   try {
-    ;[signupSessionId, signupSessionSecret] = parseSessionToken(signupSessionToken)
+    parsed = parseSessionToken(signupSessionToken)
   } catch {
     throw new InvalidSignupSessionTokenError()
   }
+
+  const { sessionId: signupSessionId, sessionSecret: signupSessionSecret } = parsed
 
   let signupSession: SignupSession
 
@@ -165,7 +166,7 @@ export const signupSessionTokenCookieName: string = sessionTokenCookieNames.sign
 export async function validateRequestSignupSessionToken(
   server: Server,
   request: Request
-): Promise<[SignupSession, string]> {
+): Promise<{ signupSession: SignupSession; signupSessionToken: string }> {
   const signupSessionToken = getCookie(request, signupSessionTokenCookieName)
 
   if (signupSessionToken === null) {
@@ -173,7 +174,7 @@ export async function validateRequestSignupSessionToken(
   }
 
   const signupSession = await validateSignupSessionToken(server, signupSessionToken)
-  return [signupSession, signupSessionToken]
+  return { signupSession, signupSessionToken }
 }
 
 export async function setSignupSessionAsEmailAddressVerified(
@@ -216,7 +217,7 @@ export async function completeSignupWithoutPasskeyRegistration(
   server: Server,
   signupSessionId: string,
   userPassword: string | null
-): Promise<[User, AuthSession, Uint8Array]> {
+): Promise<{ user: User; authSession: AuthSession; authSessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
   let userPasswordHash: Uint8Array | null = null
@@ -301,14 +302,19 @@ WHERE signup_session.id = ?`,
     expiresAt: createAuthSessionExpiration(now)
   }
 
-  return [user, authSession, authSessionSecret]
+  return { user, authSession, authSessionSecret }
 }
 
 export async function completeSignupWithPasskeyRegistration(
   server: Server,
   signupSessionId: string,
   passkeyName: string
-): Promise<[User, Passkey, AuthSession, Uint8Array]> {
+): Promise<{
+  user: User
+  passkey: Passkey
+  authSession: AuthSession
+  authSessionSecret: Uint8Array
+}> {
   const now = getCurrentTimeSecondPrecision()
 
   const passkeyId = generateItemId()
@@ -407,7 +413,7 @@ WHERE signup_session.id = ?`,
     expiresAt: createAuthSessionExpiration(now)
   }
 
-  return [user, passkey, authSession, authSessionSecret]
+  return { user, passkey, authSession, authSessionSecret }
 }
 
 export async function deleteSignupSession(server: Server, signupSessionId: string): Promise<void> {

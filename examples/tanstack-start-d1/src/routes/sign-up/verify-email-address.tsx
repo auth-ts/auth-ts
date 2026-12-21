@@ -13,7 +13,7 @@ import stylesheet from "../../styles/sign_up_verify_email_address.css?url"
 const loadPage = createServerFn().handler(async () => {
   await requireSignedOut()
 
-  const [signupSession] = await redirectOnError(
+  const { signupSession } = await redirectOnError(
     auth.validateRequestSignupSessionToken(getRequest()),
     InvalidSignupSessionTokenError,
     "/sign-up",

@@ -11,7 +11,7 @@ import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/reset_password_verify_email_code.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const [passwordResetSession] = await redirectOnError(
+  const { passwordResetSession } = await redirectOnError(
     auth.validateRequestPasswordResetToken(getRequest()),
     InvalidPasswordResetTokenError,
     "/reset-password",

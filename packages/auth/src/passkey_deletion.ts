@@ -30,7 +30,12 @@ export async function createPasskeyDeletionSession(
   server: Server,
   authSessionId: string,
   passkeyId: string
-): Promise<[PasskeyDeletionSession, Uint8Array, IdentityVerificationSession, Uint8Array]> {
+): Promise<{
+  passkeyDeletionSession: PasskeyDeletionSession
+  passkeyDeletionSessionSecret: Uint8Array
+  identityVerificationSession: IdentityVerificationSession
+  identityVerificationSessionSecret: Uint8Array
+}> {
   const now = getCurrentTimeSecondPrecision()
 
   const passkeyDeletionSessionSecret = generateSessionSecret()
@@ -93,12 +98,12 @@ export async function createPasskeyDeletionSession(
     throw new Error(`failed to create passkey deletion session: ${String(error)}`)
   }
 
-  return [
+  return {
     passkeyDeletionSession,
     passkeyDeletionSessionSecret,
     identityVerificationSession,
     identityVerificationSessionSecret
-  ]
+  }
 }
 
 export async function getPasskeyDeletionSession(
@@ -140,16 +145,16 @@ export async function validatePasskeyDeletionSessionToken(
   server: Server,
   passkeyDeletionSessionToken: string
 ): Promise<PasskeyDeletionSession> {
-  let passkeyDeletionSessionId: string
-  let passkeyDeletionSessionSecret: Uint8Array
+  let parsed
 
   try {
-    ;[passkeyDeletionSessionId, passkeyDeletionSessionSecret] = parseSessionToken(
-      passkeyDeletionSessionToken
-    )
+    parsed = parseSessionToken(passkeyDeletionSessionToken)
   } catch {
     throw new InvalidPasskeyDeletionSessionTokenError()
   }
+
+  const { sessionId: passkeyDeletionSessionId, sessionSecret: passkeyDeletionSessionSecret } =
+    parsed
 
   let passkeyDeletionSession: PasskeyDeletionSession
 
@@ -176,7 +181,10 @@ export const passkeyDeletionSessionTokenCookieName: string =
 export async function validateRequestPasskeyDeletionSessionToken(
   server: Server,
   request: Request
-): Promise<[PasskeyDeletionSession, string]> {
+): Promise<{
+  passkeyDeletionSession: PasskeyDeletionSession
+  passkeyDeletionSessionToken: string
+}> {
   const passkeyDeletionSessionToken = getCookie(request, passkeyDeletionSessionTokenCookieName)
 
   if (passkeyDeletionSessionToken === null) {
@@ -188,7 +196,7 @@ export async function validateRequestPasskeyDeletionSessionToken(
     passkeyDeletionSessionToken
   )
 
-  return [passkeyDeletionSession, passkeyDeletionSessionToken]
+  return { passkeyDeletionSession, passkeyDeletionSessionToken }
 }
 
 export async function completePasskeyDeletion(

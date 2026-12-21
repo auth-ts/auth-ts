@@ -33,7 +33,12 @@ function compareSecretAgainstHash(
 export async function createPasskeyRegistrationSession(
   server: Server,
   authSessionId: string
-): Promise<[PasskeyRegistrationSession, Uint8Array, IdentityVerificationSession, Uint8Array]> {
+): Promise<{
+  passkeyRegistrationSession: PasskeyRegistrationSession
+  passkeyRegistrationSessionSecret: Uint8Array
+  identityVerificationSession: IdentityVerificationSession
+  identityVerificationSessionSecret: Uint8Array
+}> {
   const now = getCurrentTimeSecondPrecision()
 
   const passkeyRegistrationSessionSecret = generateSessionSecret()
@@ -97,12 +102,12 @@ export async function createPasskeyRegistrationSession(
     throw new Error(`failed to create passkey registration session: ${String(error)}`)
   }
 
-  return [
+  return {
     passkeyRegistrationSession,
     passkeyRegistrationSessionSecret,
     identityVerificationSession,
     identityVerificationSessionSecret
-  ]
+  }
 }
 
 export async function getPasskeyRegistrationSession(
@@ -146,16 +151,18 @@ export async function validatePasskeyRegistrationSessionToken(
   server: Server,
   passkeyRegistrationSessionToken: string
 ): Promise<PasskeyRegistrationSession> {
-  let passkeyRegistrationSessionId: string
-  let passkeyRegistrationSessionSecret: Uint8Array
+  let parsed
 
   try {
-    ;[passkeyRegistrationSessionId, passkeyRegistrationSessionSecret] = parseSessionToken(
-      passkeyRegistrationSessionToken
-    )
+    parsed = parseSessionToken(passkeyRegistrationSessionToken)
   } catch {
     throw new InvalidPasskeyRegistrationSessionTokenError()
   }
+
+  const {
+    sessionId: passkeyRegistrationSessionId,
+    sessionSecret: passkeyRegistrationSessionSecret
+  } = parsed
 
   let passkeyRegistrationSession: PasskeyRegistrationSession
 
@@ -185,7 +192,10 @@ export const passkeyRegistrationSessionTokenCookieName: string =
 export async function validateRequestPasskeyRegistrationSessionToken(
   server: Server,
   request: Request
-): Promise<[PasskeyRegistrationSession, string]> {
+): Promise<{
+  passkeyRegistrationSession: PasskeyRegistrationSession
+  passkeyRegistrationSessionToken: string
+}> {
   const passkeyRegistrationSessionToken = getCookie(
     request,
     passkeyRegistrationSessionTokenCookieName
@@ -200,7 +210,7 @@ export async function validateRequestPasskeyRegistrationSessionToken(
     passkeyRegistrationSessionToken
   )
 
-  return [passkeyRegistrationSession, passkeyRegistrationSessionToken]
+  return { passkeyRegistrationSession, passkeyRegistrationSessionToken }
 }
 
 export async function setPasskeyRegistrationSessionPasskeyWebauthnCredential(

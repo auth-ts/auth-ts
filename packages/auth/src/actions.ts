@@ -256,11 +256,10 @@ export async function startSignupAction(
     return { errorCode: "rate_limited" }
   }
 
-  let signupSession
-  let signupSessionSecret: Uint8Array
+  let created
 
   try {
-    ;[signupSession, signupSessionSecret] = await createSignupSession(server, emailAddress)
+    created = await createSignupSession(server, emailAddress)
   } catch (error) {
     logActionInternalError(
       server,
@@ -272,6 +271,8 @@ export async function startSignupAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  const { signupSession, signupSessionSecret } = created
 
   logSignupStartedRequestEvent(
     server,
@@ -580,16 +581,10 @@ export async function setSignupPasswordAction(
     return { errorCode: "email_address_already_used" }
   }
 
-  let user
-  let authSession
-  let authSessionSecret: Uint8Array
+  let completed
 
   try {
-    ;[user, authSession, authSessionSecret] = await completeSignupWithoutPasskeyRegistration(
-      server,
-      signupSession.id,
-      password
-    )
+    completed = await completeSignupWithoutPasskeyRegistration(server, signupSession.id, password)
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
       return { errorCode: "conflict" }
@@ -605,6 +600,8 @@ export async function setSignupPasswordAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  const { user, authSession, authSessionSecret } = completed
 
   logSignupCompletedRequestEvent(
     server,
@@ -676,16 +673,10 @@ export async function completeSignupWithoutPasskeyRegistrationAction(
     return { errorCode: "email_address_already_used" }
   }
 
-  let user
-  let authSession
-  let authSessionSecret: Uint8Array
+  let completed
 
   try {
-    ;[user, authSession, authSessionSecret] = await completeSignupWithoutPasskeyRegistration(
-      server,
-      signupSession.id,
-      null
-    )
+    completed = await completeSignupWithoutPasskeyRegistration(server, signupSession.id, null)
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
       return { errorCode: "invalid_signup_session_token" }
@@ -701,6 +692,8 @@ export async function completeSignupWithoutPasskeyRegistrationAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  const { user, authSession, authSessionSecret } = completed
 
   logSignupCompletedWithoutPasskeyRegistrationRequestEvent(
     server,
@@ -953,17 +946,10 @@ export async function setSignupPasskeyNameAction(
     return { errorCode: "webauthn_credential_id_already_used" }
   }
 
-  let user
-  let passkey
-  let authSession
-  let authSessionSecret: Uint8Array
+  let completed
 
   try {
-    ;[user, passkey, authSession, authSessionSecret] = await completeSignupWithPasskeyRegistration(
-      server,
-      signupSession.id,
-      passkeyName
-    )
+    completed = await completeSignupWithPasskeyRegistration(server, signupSession.id, passkeyName)
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
       return { errorCode: "conflict" }
@@ -979,6 +965,8 @@ export async function setSignupPasskeyNameAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  const { user, passkey, authSession, authSessionSecret } = completed
 
   logSignupCompletedWithPasskeyRegistrationRequestEvent(
     server,
@@ -1041,11 +1029,10 @@ export async function signInAction(
     return { errorCode: "incorrect_password" }
   }
 
-  let authSession
-  let authSessionSecret: Uint8Array
+  let created
 
   try {
-    ;[authSession, authSessionSecret] = await createAuthSession(server, user.id)
+    created = await createAuthSession(server, user.id)
   } catch (error) {
     logActionInternalError(
       server,
@@ -1057,6 +1044,8 @@ export async function signInAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  const { authSession, authSessionSecret } = created
 
   logSignedInRequestEvent(server, requestId, clientIPAddress, user.id, authSession.id)
 
@@ -1378,15 +1367,10 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
     return { errorCode: "invalid_webauthn_signature" }
   }
 
-  let authSession
-  let authSessionSecret: Uint8Array
+  let completed
 
   try {
-    ;[authSession, authSessionSecret] = await completePasskeySignin(
-      server,
-      passkeySigninAttempt.id,
-      passkey.userId
-    )
+    completed = await completePasskeySignin(server, passkeySigninAttempt.id, passkey.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
       return { errorCode: "conflict" }
@@ -1402,6 +1386,8 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  const { authSession, authSessionSecret } = completed
 
   logPasskeySigninCompletedRequestEvent(
     server,
@@ -1488,13 +1474,10 @@ export async function startEmailCodeSigninAction(
     return { errorCode: "rate_limited" }
   }
 
-  let emailCodeSigninSession
-  let emailCodeSigninSessionSecret: Uint8Array
-  let emailCode: string
+  let created
 
   try {
-    ;[emailCodeSigninSession, emailCodeSigninSessionSecret, emailCode] =
-      await createEmailCodeSigninSessionFromUserEmailAddress(server, user.emailAddress)
+    created = await createEmailCodeSigninSessionFromUserEmailAddress(server, user.emailAddress)
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
       return { errorCode: "conflict" }
@@ -1510,6 +1493,8 @@ export async function startEmailCodeSigninAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  const { emailCodeSigninSession, emailCodeSigninSessionSecret, emailCode } = created
 
   logEmailCodeSigninStartedRequestEvent(
     server,
@@ -1670,14 +1655,10 @@ export async function verifyEmailCodeSigninEmailCodeAction(
     return { errorCode: "incorrect_email_code" }
   }
 
-  let authSession
-  let authSessionSecret: Uint8Array
+  let completed
 
   try {
-    ;[authSession, authSessionSecret] = await completeEmailCodeSigninSession(
-      server,
-      emailCodeSigninSession.id
-    )
+    completed = await completeEmailCodeSigninSession(server, emailCodeSigninSession.id)
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
       return { errorCode: "conflict" }
@@ -1693,6 +1674,8 @@ export async function verifyEmailCodeSigninEmailCodeAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  const { authSession, authSessionSecret } = completed
 
   logEmailCodeSigninCompletedRequestEvent(
     server,
@@ -2195,14 +2178,10 @@ export async function issueIdentityVerificationEmailCodeAction(
     return { errorCode: "rate_limited" }
   }
 
-  let emailCode: string
-  let userEmailAddress: string
+  let issued
 
   try {
-    ;[emailCode, userEmailAddress] = await issueIdentityVerificationSessionEmailCode(
-      server,
-      identityVerificationSession.id
-    )
+    issued = await issueIdentityVerificationSessionEmailCode(server, identityVerificationSession.id)
   } catch (error) {
     if (error instanceof ItemConflictError) {
       return { errorCode: "conflict" }
@@ -2218,6 +2197,8 @@ export async function issueIdentityVerificationEmailCodeAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  const { emailCode, userEmailAddress } = issued
 
   logIdentityVerificationEmailCodeIssuedRequestEvent(
     server,
@@ -2520,18 +2501,10 @@ export async function startEmailAddressUpdateAction(
     return { errorCode: "unexpected_error" }
   }
 
-  let emailAddressUpdateSession
-  let emailAddressUpdateSessionSecret: Uint8Array
-  let identityVerificationSession
-  let identityVerificationSessionSecret: Uint8Array
+  let created
 
   try {
-    ;[
-      emailAddressUpdateSession,
-      emailAddressUpdateSessionSecret,
-      identityVerificationSession,
-      identityVerificationSessionSecret
-    ] = await createEmailAddressUpdateSession(server, authSession.id)
+    created = await createEmailAddressUpdateSession(server, authSession.id)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -2547,6 +2520,13 @@ export async function startEmailAddressUpdateAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  const {
+    emailAddressUpdateSession,
+    emailAddressUpdateSessionSecret,
+    identityVerificationSession,
+    identityVerificationSessionSecret
+  } = created
 
   logEmailAddressUpdateStartedRequestEvent(
     server,
@@ -3277,18 +3257,10 @@ export async function startPasskeyRegistrationAction(
     return { errorCode: "passkey_limit_reached" }
   }
 
-  let passkeyRegistrationSession
-  let passkeyRegistrationSessionSecret: Uint8Array
-  let identityVerificationSession
-  let identityVerificationSessionSecret: Uint8Array
+  let created
 
   try {
-    ;[
-      passkeyRegistrationSession,
-      passkeyRegistrationSessionSecret,
-      identityVerificationSession,
-      identityVerificationSessionSecret
-    ] = await createPasskeyRegistrationSession(server, authSession.id)
+    created = await createPasskeyRegistrationSession(server, authSession.id)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -3304,6 +3276,13 @@ export async function startPasskeyRegistrationAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  const {
+    passkeyRegistrationSession,
+    passkeyRegistrationSessionSecret,
+    identityVerificationSession,
+    identityVerificationSessionSecret
+  } = created
 
   logPasskeyRegistrationStartedRequestEvent(
     server,
@@ -3800,18 +3779,10 @@ export async function startPasskeyDeletionAction(
     return { errorCode: "passkey_not_found" }
   }
 
-  let passkeyDeletionSession
-  let passkeyDeletionSessionSecret: Uint8Array
-  let identityVerificationSession
-  let identityVerificationSessionSecret: Uint8Array
+  let created
 
   try {
-    ;[
-      passkeyDeletionSession,
-      passkeyDeletionSessionSecret,
-      identityVerificationSession,
-      identityVerificationSessionSecret
-    ] = await createPasskeyDeletionSession(server, authSession.id, passkey.id)
+    created = await createPasskeyDeletionSession(server, authSession.id, passkey.id)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -3827,6 +3798,13 @@ export async function startPasskeyDeletionAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  const {
+    passkeyDeletionSession,
+    passkeyDeletionSessionSecret,
+    identityVerificationSession,
+    identityVerificationSessionSecret
+  } = created
 
   logPasskeyDeletionStartedRequestEvent(
     server,
@@ -4090,18 +4068,10 @@ export async function startAccountDeletionAction(
     return { errorCode: "unexpected_error" }
   }
 
-  let accountDeletionSession
-  let accountDeletionSessionSecret: Uint8Array
-  let identityVerificationSession
-  let identityVerificationSessionSecret: Uint8Array
+  let created
 
   try {
-    ;[
-      accountDeletionSession,
-      accountDeletionSessionSecret,
-      identityVerificationSession,
-      identityVerificationSessionSecret
-    ] = await createAccountDeletionSession(server, authSession.id)
+    created = await createAccountDeletionSession(server, authSession.id)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -4117,6 +4087,13 @@ export async function startAccountDeletionAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  const {
+    accountDeletionSession,
+    accountDeletionSessionSecret,
+    identityVerificationSession,
+    identityVerificationSessionSecret
+  } = created
 
   logAccountDeletionStartedRequestEvent(
     server,
@@ -4485,14 +4462,10 @@ export async function startPasswordUpdateSessionAction(
     return { errorCode: "unexpected_error" }
   }
 
-  let passwordUpdateSession
-  let passwordUpdateSessionSecret: Uint8Array
+  let created
 
   try {
-    ;[passwordUpdateSession, passwordUpdateSessionSecret] = await createPasswordUpdateSession(
-      server,
-      authSession.id
-    )
+    created = await createPasswordUpdateSession(server, authSession.id)
   } catch (error) {
     logActionInternalError(
       server,
@@ -4504,6 +4477,8 @@ export async function startPasswordUpdateSessionAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  const { passwordUpdateSession, passwordUpdateSessionSecret } = created
 
   logPasswordUpdateStartedRequestEvent(
     server,
@@ -4911,13 +4886,10 @@ export async function startPasswordResetAction(
     return { errorCode: "rate_limited" }
   }
 
-  let passwordResetSession
-  let passwordResetSessionSecret: Uint8Array
-  let emailCode: string
+  let created
 
   try {
-    ;[passwordResetSession, passwordResetSessionSecret, emailCode] =
-      await createPasswordResetFromUserEmailAddress(server, user.emailAddress)
+    created = await createPasswordResetFromUserEmailAddress(server, user.emailAddress)
   } catch (error) {
     logActionInternalError(
       server,
@@ -4929,6 +4901,8 @@ export async function startPasswordResetAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  const { passwordResetSession, passwordResetSessionSecret, emailCode } = created
 
   logPasswordResetStartedRequestEvent(
     server,
@@ -5193,15 +5167,10 @@ export async function setPasswordResetNewPasswordAction(
     return { errorCode: "rate_limited" }
   }
 
-  let authSession
-  let authSessionSecret: Uint8Array
+  let completed
 
   try {
-    ;[authSession, authSessionSecret] = await completePasswordReset(
-      server,
-      passwordResetSession.id,
-      newPassword
-    )
+    completed = await completePasswordReset(server, passwordResetSession.id, newPassword)
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
       return { errorCode: "conflict" }
@@ -5217,6 +5186,8 @@ export async function setPasswordResetNewPasswordAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  const { authSession, authSessionSecret } = completed
 
   logPasswordResetCompletedRequestEvent(
     server,

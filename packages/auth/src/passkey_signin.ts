@@ -89,7 +89,7 @@ export async function completePasskeySignin(
   server: Server,
   passkeySigninAttemptId: string,
   userId: string
-): Promise<[AuthSession, Uint8Array]> {
+): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
   const authSessionId = generateItemId()
@@ -138,5 +138,5 @@ RETURNING id`,
     expiresAt: createAuthSessionExpiration(now)
   }
 
-  return [authSession, authSessionSecret]
+  return { authSession, authSessionSecret }
 }

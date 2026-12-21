@@ -13,7 +13,7 @@ import stylesheet from "../../styles/sign_in_verify_email_code.css?url"
 const loadPage = createServerFn().handler(async () => {
   await requireSignedOut()
 
-  const [emailCodeSigninSession] = await redirectOnError(
+  const { emailCodeSigninSession } = await redirectOnError(
     auth.validateRequestEmailCodeSigninSessionToken(getRequest()),
     InvalidEmailCodeSigninSessionTokenError,
     "/sign-in",

@@ -16,9 +16,9 @@ import stylesheet from "../../styles/verify_identity.css?url"
 import { getAssertionValues, getPasskeyCredential, encodeBase64 } from "../../lib/webauthn"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession] = await requireAuthSession()
+  const { authSession } = await requireAuthSession()
 
-  const [identityVerificationSession] = await redirectOnError(
+  const { identityVerificationSession } = await redirectOnError(
     auth.validateRequestIdentityVerificationSessionToken(getRequest()),
     InvalidIdentityVerificationSessionTokenError,
     "/sign-in",

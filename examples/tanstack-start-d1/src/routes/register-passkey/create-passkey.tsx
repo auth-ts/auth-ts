@@ -15,9 +15,9 @@ import {
 } from "../../lib/webauthn"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession] = await requireAuthSession()
+  const { authSession } = await requireAuthSession()
 
-  const [passkeyRegistrationSession] = await redirectOnError(
+  const { passkeyRegistrationSession } = await redirectOnError(
     auth.validateRequestPasskeyRegistrationSessionToken(getRequest()),
     InvalidPasskeyRegistrationSessionTokenError,
     "/account",

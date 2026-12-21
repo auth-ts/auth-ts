@@ -46,7 +46,11 @@ export async function hashPasswordResetEmailCode(
 export async function createPasswordResetFromUserEmailAddress(
   server: Server,
   userEmailAddress: string
-): Promise<[PasswordResetSession, Uint8Array, string]> {
+): Promise<{
+  passwordResetSession: PasswordResetSession
+  passwordResetSessionSecret: Uint8Array
+  emailCode: string
+}> {
   const now = getCurrentTimeSecondPrecision()
 
   const id = generateItemId()
@@ -89,7 +93,7 @@ RETURNING user_id`,
     createdAt: now
   }
 
-  return [passwordResetSession, secret, emailCode]
+  return { passwordResetSession, passwordResetSessionSecret: secret, emailCode }
 }
 
 export async function getPasswordReset(
@@ -148,15 +152,15 @@ export async function validatePasswordResetToken(
   server: Server,
   passwordResetSessionToken: string
 ): Promise<PasswordResetSession> {
-  let passwordResetSessionId: string
-  let passwordResetSessionSecret: Uint8Array
+  let parsed
 
   try {
-    ;[passwordResetSessionId, passwordResetSessionSecret] =
-      parseSessionToken(passwordResetSessionToken)
+    parsed = parseSessionToken(passwordResetSessionToken)
   } catch {
     throw new InvalidPasswordResetTokenError()
   }
+
+  const { sessionId: passwordResetSessionId, sessionSecret: passwordResetSessionSecret } = parsed
 
   let passwordResetSession: PasswordResetSession
 
@@ -183,7 +187,7 @@ export const passwordResetSessionTokenCookieName: string =
 export async function validateRequestPasswordResetToken(
   server: Server,
   request: Request
-): Promise<[PasswordResetSession, string]> {
+): Promise<{ passwordResetSession: PasswordResetSession; passwordResetSessionToken: string }> {
   const passwordResetSessionToken = getCookie(request, passwordResetSessionTokenCookieName)
 
   if (passwordResetSessionToken === null) {
@@ -191,7 +195,7 @@ export async function validateRequestPasswordResetToken(
   }
 
   const passwordResetSession = await validatePasswordResetToken(server, passwordResetSessionToken)
-  return [passwordResetSession, passwordResetSessionToken]
+  return { passwordResetSession, passwordResetSessionToken }
 }
 
 export async function setPasswordResetSessionAsUserIdentityVerified(
@@ -208,7 +212,7 @@ export async function completePasswordReset(
   server: Server,
   passwordResetSessionId: string,
   newUserPassword: string
-): Promise<[AuthSession, Uint8Array]> {
+): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
   const newUserPasswordSalt = generateHashingSalt()
@@ -270,7 +274,7 @@ AND user_identity_verified = 1`,
     expiresAt: createAuthSessionExpiration(now)
   }
 
-  return [authSession, authSessionSecret]
+  return { authSession, authSessionSecret }
 }
 
 export async function deletePasswordResetSession(

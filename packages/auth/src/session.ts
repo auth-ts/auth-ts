@@ -15,7 +15,10 @@ export function createSessionToken(sessionId: string, sessionSecret: Uint8Array)
   return sessionId + "." + encodeBase64(sessionSecret)
 }
 
-export function parseSessionToken(sessionToken: string): [string, Uint8Array] {
+export function parseSessionToken(sessionToken: string): {
+  sessionId: string
+  sessionSecret: Uint8Array
+} {
   const sessionTokenParts = sessionToken.split(".")
 
   if (sessionTokenParts.length !== 2) {
@@ -32,7 +35,7 @@ export function parseSessionToken(sessionToken: string): [string, Uint8Array] {
     throw new Error(`failed to decode secret: ${String(error)}`)
   }
 
-  return [sessionId, sessionSecret]
+  return { sessionId, sessionSecret }
 }
 
 export function getCookie(request: Request, name: string): string | null {

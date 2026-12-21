@@ -95,16 +95,18 @@ export async function validateIdentityVerificationSessionToken(
   server: Server,
   identityVerificationSessionToken: string
 ): Promise<IdentityVerificationSession> {
-  let identityVerificationSessionId: string
-  let identityVerificationSessionSecret: Uint8Array
+  let parsed
 
   try {
-    ;[identityVerificationSessionId, identityVerificationSessionSecret] = parseSessionToken(
-      identityVerificationSessionToken
-    )
+    parsed = parseSessionToken(identityVerificationSessionToken)
   } catch {
     throw new InvalidIdentityVerificationSessionTokenError()
   }
+
+  const {
+    sessionId: identityVerificationSessionId,
+    sessionSecret: identityVerificationSessionSecret
+  } = parsed
 
   let identityVerificationSession: IdentityVerificationSession
 
@@ -134,7 +136,10 @@ export const identityVerificationSessionTokenCookieName: string =
 export async function validateRequestIdentityVerificationSessionToken(
   server: Server,
   request: Request
-): Promise<[IdentityVerificationSession, string]> {
+): Promise<{
+  identityVerificationSession: IdentityVerificationSession
+  identityVerificationSessionToken: string
+}> {
   const identityVerificationSessionToken = getCookie(
     request,
     identityVerificationSessionTokenCookieName
@@ -149,13 +154,13 @@ export async function validateRequestIdentityVerificationSessionToken(
     identityVerificationSessionToken
   )
 
-  return [identityVerificationSession, identityVerificationSessionToken]
+  return { identityVerificationSession, identityVerificationSessionToken }
 }
 
 export async function issueIdentityVerificationSessionEmailCode(
   server: Server,
   identityVerificationSessionId: string
-): Promise<[string, string]> {
+): Promise<{ emailCode: string; userEmailAddress: string }> {
   const emailCode = generateEmailCode()
   const emailCodeSalt = generateHashingSalt()
   const emailCodeHash = await hashEmailCode(server, emailCode, emailCodeSalt)
@@ -189,7 +194,7 @@ AND EXISTS (SELECT 1 FROM auth_session INNER JOIN user ON auth_session.user_id =
     throw new ItemNotFoundError()
   }
 
-  return [emailCode, emailAddress]
+  return { emailCode, userEmailAddress: emailAddress }
 }
 
 export async function revokeIdentityVerificationSessionEmailCode(

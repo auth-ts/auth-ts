@@ -30,7 +30,11 @@ function compareSecretAgainstHash(
 export async function createEmailCodeSigninSessionFromUserEmailAddress(
   server: Server,
   userEmailAddress: string
-): Promise<[EmailCodeSigninSession, Uint8Array, string]> {
+): Promise<{
+  emailCodeSigninSession: EmailCodeSigninSession
+  emailCodeSigninSessionSecret: Uint8Array
+  emailCode: string
+}> {
   const now = getCurrentTimeSecondPrecision()
 
   const id = generateItemId()
@@ -72,7 +76,7 @@ RETURNING user_id`,
     createdAt: now
   }
 
-  return [emailCodeSigninSession, secret, emailCode]
+  return { emailCodeSigninSession, emailCodeSigninSessionSecret: secret, emailCode }
 }
 
 export async function getEmailCodeSigninSession(
@@ -130,16 +134,16 @@ export async function validateEmailCodeSigninSessionToken(
   server: Server,
   emailCodeSigninSessionToken: string
 ): Promise<EmailCodeSigninSession> {
-  let emailCodeSigninSessionId: string
-  let emailCodeSigninSessionSecret: Uint8Array
+  let parsed
 
   try {
-    ;[emailCodeSigninSessionId, emailCodeSigninSessionSecret] = parseSessionToken(
-      emailCodeSigninSessionToken
-    )
+    parsed = parseSessionToken(emailCodeSigninSessionToken)
   } catch {
     throw new InvalidEmailCodeSigninSessionTokenError()
   }
+
+  const { sessionId: emailCodeSigninSessionId, sessionSecret: emailCodeSigninSessionSecret } =
+    parsed
 
   let emailCodeSigninSession: EmailCodeSigninSession
 
@@ -166,7 +170,10 @@ export const emailCodeSigninSessionTokenCookieName: string =
 export async function validateRequestEmailCodeSigninSessionToken(
   server: Server,
   request: Request
-): Promise<[EmailCodeSigninSession, string]> {
+): Promise<{
+  emailCodeSigninSession: EmailCodeSigninSession
+  emailCodeSigninSessionToken: string
+}> {
   const emailCodeSigninSessionToken = getCookie(request, emailCodeSigninSessionTokenCookieName)
 
   if (emailCodeSigninSessionToken === null) {
@@ -178,13 +185,13 @@ export async function validateRequestEmailCodeSigninSessionToken(
     emailCodeSigninSessionToken
   )
 
-  return [emailCodeSigninSession, emailCodeSigninSessionToken]
+  return { emailCodeSigninSession, emailCodeSigninSessionToken }
 }
 
 export async function completeEmailCodeSigninSession(
   server: Server,
   emailCodeSigninSessionId: string
-): Promise<[AuthSession, Uint8Array]> {
+): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
   const authSessionId = generateItemId()
@@ -238,7 +245,7 @@ RETURNING user_id`,
     expiresAt: createAuthSessionExpiration(now)
   }
 
-  return [authSession, authSessionSecret]
+  return { authSession, authSessionSecret }
 }
 
 export async function deleteEmailCodeSigninSession(
