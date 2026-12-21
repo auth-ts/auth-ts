@@ -401,7 +401,13 @@ The key is the name of the limit and who it is for, such as `userPasswordAuthent
 
 ## Delete expired data
 
-Call `auth.cleanDatabase()` once a day from your host's scheduler, such as a cron job. It deletes expired sessions and unfinished sign-ups. Expired sessions are refused even if you never run it, but their rows stay in your database.
+Run `auth.cleanDatabase()` once a day. On a server that's always running, a timer is enough:
+
+```ts
+setInterval(() => auth.cleanDatabase(), 24 * 60 * 60 * 1000)
+```
+
+On Cloudflare Workers, use a cron trigger. The D1 example shows it in [`cloudflare.config.ts`](https://github.com/auth-ts/auth-ts/blob/main/examples/tanstack-start-d1/cloudflare.config.ts) and [`src/server.ts`](https://github.com/auth-ts/auth-ts/blob/main/examples/tanstack-start-d1/src/server.ts).
 
 ## Without Drizzle
 
