@@ -34,7 +34,8 @@
   },
   "scripts": {
     "build": "tsdown",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@noble/hashes": "2.5.1",
@@ -44,8 +45,13 @@
     "jiti": "2.7.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "@types/node": "26.6.12",
-    "tsdown": "0.23.11"
+    "drizzle-orm": "1.0.0-rc.6",
+    "drizzle-orm-stable": "npm:drizzle-orm@0.45.4",
+    "tsdown": "0.23.11",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
   },
   "engines": {
     "node": ">=22"
