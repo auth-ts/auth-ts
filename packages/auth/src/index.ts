@@ -120,42 +120,30 @@ export interface Auth {
   handleRequest(context: { request: Request }): Promise<Response>
   cleanDatabase(): Promise<void>
 
-  validateRequestAccountDeletionSessionToken(
-    request: Request
-  ): Promise<{
+  validateRequestAccountDeletionSessionToken(request: Request): Promise<{
     accountDeletionSession: AccountDeletionSession
     accountDeletionSessionToken: string
   }>
   validateRequestAuthSessionToken(
     request: Request
   ): Promise<{ authSession: AuthSession; authSessionToken: string }>
-  validateRequestEmailAddressUpdateSessionToken(
-    request: Request
-  ): Promise<{
+  validateRequestEmailAddressUpdateSessionToken(request: Request): Promise<{
     emailAddressUpdateSession: EmailAddressUpdateSession
     emailAddressUpdateSessionToken: string
   }>
-  validateRequestEmailCodeSigninSessionToken(
-    request: Request
-  ): Promise<{
+  validateRequestEmailCodeSigninSessionToken(request: Request): Promise<{
     emailCodeSigninSession: EmailCodeSigninSession
     emailCodeSigninSessionToken: string
   }>
-  validateRequestIdentityVerificationSessionToken(
-    request: Request
-  ): Promise<{
+  validateRequestIdentityVerificationSessionToken(request: Request): Promise<{
     identityVerificationSession: IdentityVerificationSession
     identityVerificationSessionToken: string
   }>
-  validateRequestPasskeyDeletionSessionToken(
-    request: Request
-  ): Promise<{
+  validateRequestPasskeyDeletionSessionToken(request: Request): Promise<{
     passkeyDeletionSession: PasskeyDeletionSession
     passkeyDeletionSessionToken: string
   }>
-  validateRequestPasskeyRegistrationSessionToken(
-    request: Request
-  ): Promise<{
+  validateRequestPasskeyRegistrationSessionToken(request: Request): Promise<{
     passkeyRegistrationSession: PasskeyRegistrationSession
     passkeyRegistrationSessionToken: string
   }>
