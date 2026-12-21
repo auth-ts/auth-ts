@@ -1,3 +1,4 @@
+import { Display, Moon, Sun } from "@gravity-ui/icons"
 import {
   HeadContent,
   Link,
@@ -46,24 +47,32 @@ function RootDocument({ children }: { children: ReactNode }) {
   )
 }
 
+const themes = [
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+  { value: "system", label: "System", icon: Display }
+]
+
 function ThemePicker() {
   const { theme, setTheme } = useTheme()
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
 
   return (
-    <label className="theme-picker">
-      Theme
-      <select
-        disabled={!mounted}
-        value={mounted ? theme : "system"}
-        onChange={(event) => setTheme(event.target.value)}
-      >
-        <option value="system">System</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
-      </select>
-    </label>
+    <div className="theme-picker" role="group" aria-label="Theme">
+      {themes.map(({ value, label, icon: Icon }) => (
+        <button
+          type="button"
+          key={value}
+          title={label}
+          aria-label={label}
+          aria-pressed={mounted && theme === value}
+          onClick={() => setTheme(value)}
+        >
+          <Icon aria-hidden="true" />
+        </button>
+      ))}
+    </div>
   )
 }
 

@@ -854,7 +854,7 @@ article,
 .prose pre {
   overflow-wrap: normal;
 }
-:root:not(.dark) #nd-page .prose :is(th, :not(pre) > code) {
+#nd-page .prose :is(th, :not(pre) > code) {
   background-color: var(--wash);
   border-color: var(--line);
 }

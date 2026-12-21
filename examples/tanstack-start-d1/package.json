@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@auth-ts/auth": "workspace:*",
+    "@gravity-ui/icons": "2.24.1",
     "@tanstack/react-router": "1.171.0",
     "@tanstack/react-start": "1.170.1",
     "drizzle-orm": "1.0.0-rc.6",
