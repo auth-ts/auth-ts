@@ -31,7 +31,7 @@ export const auth = createAuth({
 })
 ```
 
-`db` is your Drizzle database. SQLite and Postgres both work.
+`db` is your Drizzle database, on SQLite or Postgres. Drizzle 0.45 and 1.0 both work.
 
 Every sign-in method is off until you turn it on:
 
@@ -75,6 +75,8 @@ npx drizzle-kit generate
 ```bash
 npx drizzle-kit migrate
 ```
+
+On Cloudflare D1, use `cf d1 migrations apply` in place of the last one. The `migrate` script in the [D1 example](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1) has the full command.
 
 Run all three again when you turn a sign-in method on or off. The first one replaces `auth-schema.ts`, so keep your own tables in another file. If your config isn't in a file named `auth.ts`, pass it with `--config`.
 
@@ -342,7 +344,7 @@ export const auth = createAuth({
 
 | Option                  | Default                 | What it does                                                                        |
 | ----------------------- | ----------------------- | ----------------------------------------------------------------------------------- |
-| `database`              | Required                | Your Drizzle database.                                                              |
+| `database`              | Required                | Your Drizzle database, as `{ db }`.                                                 |
 | `basePath`              | `/auth`                 | Where the auth route lives. Set the same value in `createAuthClient`.               |
 | `sendEmail`             | Prints to the terminal  | Sends an email.                                                                     |
 | `origin`                | The request's origin    | Your app's URL. Passkeys are tied to its domain.                                    |
@@ -370,6 +372,8 @@ export const auth = createAuth({
 | `plural`    | `auth_sessions` | `email_address` |
 | `camelCase` | `authSession`   | `emailAddress`  |
 | Both        | `authSessions`  | `emailAddress`  |
+
+If you change these, [create the tables](#2-create-the-tables) again.
 
 ## Rate limits
 
