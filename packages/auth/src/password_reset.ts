@@ -5,7 +5,7 @@ import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
 import { generateEmailCode } from "./email_code"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
-import { generateHashingSalt, scryptKey } from "./hashing"
+import { argon2idKey, generateHashingSalt } from "./hashing"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
@@ -36,7 +36,7 @@ export async function hashPasswordResetEmailCode(
 ): Promise<Uint8Array> {
   await server.cpuIntensiveSemaphore.acquire()
   try {
-    return await scryptKey(emailCode, salt)
+    return await argon2idKey(emailCode, salt)
   } finally {
     server.cpuIntensiveSemaphore.release()
   }

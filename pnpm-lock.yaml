@@ -243,9 +243,15 @@ importers:
 
   packages/auth:
     dependencies:
+      '@noble/hashes':
+        specifier: 2.5.1
+        version: 2.5.1
       '@oslojs/encoding':
         specifier: 1.1.0
         version: 1.1.0
+      '@phi-ag/argon2':
+        specifier: 0.6.5
+        version: 0.6.5
       '@pilcrowjs/db-query':
         specifier: 0.0.2
         version: 0.0.2
@@ -655,6 +661,10 @@ packages:
     resolution: {integrity: sha512-6QEf6yqFbETdwGITKq57aYoPfX/3K8XFNwsAlx0C1M7o8cb79sv1M3w+tWuWvIcSbNqrLF7OD7YpZMVVz335hQ==}
     engines: {node: '>=20.0.0'}
 
+  '@noble/hashes@2.5.1':
+    resolution: {integrity: sha512-mhnBGOEFngMqupzVZ3fN0kiDrb5SMM9mXnG3FE4FlUSR+wRlaUr1P5GGvTc7aaiZfW5ZtDwPMILuy7IyNpIE4g==}
+    engines: {node: '>= 20.19.0'}
+
   '@oozcitak/dom@3.0.1':
     resolution: {integrity: sha512-ycdCiL6+/vHdf8RD1JuWuPdIVzOiWXsWL/KUiBsadfxURZZAa3iIplYc4AXryDnzl3WCRm1z+ulfJ+PgdTcOXQ==}
     engines: {node: '>=20.0'}
@@ -950,6 +960,9 @@ packages:
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [win32]
+
+  '@phi-ag/argon2@0.6.5':
+    resolution: {integrity: sha512-WBesflUVB3mULZ05HpAbBXJQ8lAUPHqXQgQWSHj9BFZDlhwRGPHA0CeWlQajTal80XbHnBSIItfsbcG6beNw0Q==}
 
   '@pilcrowjs/db-query@0.0.2':
     resolution: {integrity: sha512-d1iARoIxeUL2cTGhJe4JPhp/n1sXtgnM1mL7elrfsKjdwwjWTDyPDtVcGQy6W7RvrtZ40Wh0pdeYdBnboQjewg==}
@@ -2510,6 +2523,8 @@ snapshots:
       tinyglobby: 0.2.17
       yaml: 2.9.1
 
+  '@noble/hashes@2.5.1': {}
+
   '@oozcitak/dom@3.0.1':
     dependencies:
       '@oozcitak/infra': 3.0.1
@@ -2662,6 +2677,8 @@ snapshots:
 
   '@oxlint/binding-win32-x64-msvc@1.98.0':
     optional: true
+
+  '@phi-ag/argon2@0.6.5': {}
 
   '@pilcrowjs/db-query@0.0.2': {}
 

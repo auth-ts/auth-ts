@@ -1,4 +1,16 @@
-import { scrypt } from "node:crypto"
+import * as nodeCrypto from "node:crypto"
+import { argon2idAsync } from "@noble/hashes/argon2.js"
+import { decodeBase64 } from "@oslojs/encoding"
+import Argon2 from "@phi-ag/argon2"
+import { argon2Wasm } from "./argon2_wasm"
+
+// Cloudflare Workers only compile WebAssembly while the script starts, so this runs on import.
+let argon2Module: WebAssembly.Module | null = null
+try {
+  argon2Module = new WebAssembly.Module(decodeBase64(argon2Wasm) as BufferSource)
+} catch {}
+
+let idleArgon2: Argon2 | null = null
 
 export function generateHashingSalt(): Uint8Array {
   const saltBytes = new Uint8Array(32)
@@ -6,14 +18,45 @@ export function generateHashingSalt(): Uint8Array {
   return saltBytes
 }
 
-export function scryptKey(value: string, salt: Uint8Array): Promise<Uint8Array> {
+export async function argon2idKey(value: string, salt: Uint8Array): Promise<Uint8Array> {
+  try {
+    return await nativeArgon2idKey(value, salt)
+  } catch {
+    // Workers, Bun and older Node versions have no built-in Argon2.
+  }
+  if (argon2Module !== null) {
+    return wasmArgon2idKey(argon2Module, value, salt)
+  }
+  return await argon2idAsync(value, salt, { t: 1, m: 16 * 1024, p: 3, dkLen: 32 })
+}
+
+function wasmArgon2idKey(module: WebAssembly.Module, value: string, salt: Uint8Array): Uint8Array {
+  // A hash stopped by a CPU limit breaks its instance, so an instance is only reused after it finishes.
+  const argon2 = idleArgon2 ?? new Argon2(new WebAssembly.Instance(module))
+  idleArgon2 = null
+  const { hash } = argon2.hash(value, {
+    salt,
+    timeCost: 1,
+    memoryCost: 16 * 1024,
+    parallelism: 3,
+    hashLength: 32
+  })
+  idleArgon2 = argon2
+  return hash
+}
+
+function nativeArgon2idKey(value: string, salt: Uint8Array): Promise<Uint8Array> {
   return new Promise((resolve, reject) => {
-    scrypt(value, salt, 32, { N: 4096, r: 8, p: 1 }, (error, derivedKey) => {
-      if (error !== null) {
-        reject(error)
-        return
+    nodeCrypto.argon2(
+      "argon2id",
+      { message: value, nonce: salt, passes: 1, memory: 16 * 1024, parallelism: 3, tagLength: 32 },
+      (error, derivedKey) => {
+        if (error !== null) {
+          reject(error)
+          return
+        }
+        resolve(new Uint8Array(derivedKey))
       }
-      resolve(new Uint8Array(derivedKey))
-    })
+    )
   })
 }

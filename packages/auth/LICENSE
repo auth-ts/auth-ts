@@ -2,6 +2,7 @@ MIT License
 
 Copyright (c) 2026 pilcrowonpaper
 Copyright (c) 2026 auth.ts contributors
+Copyright (c) 2024 Peter Hirn (src/argon2_wasm.ts)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

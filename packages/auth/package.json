@@ -34,7 +34,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@noble/hashes": "2.5.1",
     "@oslojs/encoding": "1.1.0",
+    "@phi-ag/argon2": "0.6.5",
     "@pilcrowjs/db-query": "0.0.2"
   },
   "devDependencies": {
