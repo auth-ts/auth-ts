@@ -260,11 +260,67 @@ function AccountPage() {
 }
 ```
 
-### 7. Try it
+### 7. Block injected scripts
+
+The session token can be read by scripts on your pages, so only allow your own scripts to run. These headers do that, and stop browsers from storing pages that contain the token.
+
+`src/start.ts`
+
+```ts
+import { createCsrfMiddleware, createMiddleware, createStart } from "@tanstack/react-start"
+
+const csrfMiddleware = createCsrfMiddleware({
+  filter: ({ handlerType }) => handlerType === "serverFn"
+})
+
+const securityHeadersMiddleware = createMiddleware().server(async ({ next }) => {
+  const nonce = crypto.randomUUID()
+  const result = await next({ context: { nonce } })
+  result.response.headers.set("Cache-Control", "no-cache, no-store, must-revalidate")
+  if (import.meta.env.PROD) {
+    result.response.headers.set(
+      "Content-Security-Policy",
+      `default-src 'none'; script-src 'self' 'nonce-${nonce}'; base-uri 'none'; img-src 'self'; connect-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'none'`
+    )
+  }
+  return result
+})
+
+export const startInstance = createStart(() => ({
+  requestMiddleware: [securityHeadersMiddleware, csrfMiddleware]
+}))
+```
+
+TanStack Start turns off its own CSRF check when you add this file, so `csrfMiddleware` puts it back.
+
+`src/router.tsx`
+
+```tsx
+import { createRouter } from "@tanstack/react-router"
+import { getGlobalStartContext } from "@tanstack/react-start"
+import { routeTree } from "./routeTree.gen"
+
+export function getRouter() {
+  return createRouter({
+    routeTree,
+    ssr: { nonce: getGlobalStartContext()?.nonce }
+  })
+}
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: ReturnType<typeof getRouter>
+  }
+}
+```
+
+The policy only applies to production builds, and it blocks everything that isn't listed. If your app loads fonts, or images and styles from other sites, add them to it.
+
+### 8. Try it
 
 Start your app and open `/sign-up`. The code is printed in the terminal until you add an email provider.
 
-The [example app](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1) also has passwords, passkeys, password reset, account settings and security headers.
+The [example app](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1) also has passwords, passkeys, password reset and account settings.
 
 ## Send emails
 
@@ -309,6 +365,8 @@ In your app, set `baseURL` to the auth server's URL:
 ```ts
 export const authClient = createAuthClient({ baseURL: "https://auth.example.com" })
 ```
+
+Add the same URL to the policy in `src/start.ts`: `connect-src 'self' https://auth.example.com`.
 
 The session cookie is saved on your app's domain. To read the signed-in user there, call `createAuth` in your app with the same database.
 
