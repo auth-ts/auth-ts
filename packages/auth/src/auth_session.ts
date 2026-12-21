@@ -1,5 +1,6 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
+import { renewAuthSessionTokenCookie } from "./cookies"
 import { isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import type { Server } from "./server"
@@ -136,6 +137,8 @@ export async function validateAuthSessionToken(
       toUnixSeconds(authSession.expiresAt),
       authSession.id
     ])
+
+    server.extendedAuthSessionToken = authSessionToken
   }
 
   return authSession
@@ -152,6 +155,11 @@ export async function validateRequestAuthSessionToken(
   }
 
   const authSession = await validateAuthSessionToken(server, authSessionToken)
+
+  if (server.extendedAuthSessionToken !== null) {
+    await renewAuthSessionTokenCookie(server, server.extendedAuthSessionToken)
+  }
+
   return [authSession, authSessionToken]
 }
 

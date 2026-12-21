@@ -19,6 +19,7 @@ import {
   type RateLimiter,
   unlimited
 } from "./ratelimit"
+import type { SetCookie } from "./cookies"
 import { Semaphore } from "./semaphore"
 import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
@@ -29,6 +30,7 @@ export interface AuthOptions {
   emailCode?: boolean
   trustedOrigins?: string[]
   cookieDomain?: string
+  setCookie?: SetCookie
   basePath?: string
   sendEmail?: SendEmail
   rateLimit?: RateLimitConfig
@@ -42,6 +44,7 @@ export interface SharedServer {
   identityVerification: boolean
   trustedOrigins: string[]
   cookieDomain: string | null
+  setCookie: SetCookie | null
   basePath: string
   sendEmail: SendEmail
   logging: LoggingOptions
@@ -64,6 +67,7 @@ export interface SharedServer {
 export interface Server extends SharedServer {
   origin: string
   webauthnRelyingPartyId: string
+  extendedAuthSessionToken: string | null
   https(): boolean
 }
 
@@ -123,6 +127,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     identityVerification: passkey || emailCode,
     trustedOrigins: (options.trustedOrigins ?? []).map(parseOrigin),
     cookieDomain: options.cookieDomain ?? null,
+    setCookie: options.setCookie ?? null,
     basePath: options.basePath ?? "/auth",
     sendEmail: options.sendEmail ?? stdoutSendEmail,
     logging: {
@@ -186,6 +191,7 @@ export async function createServer(shared: SharedServer, request: Request): Prom
   return Object.assign(Object.create(shared) as SharedServer, {
     origin,
     webauthnRelyingPartyId: new URL(origin).hostname,
+    extendedAuthSessionToken: null,
     https(): boolean {
       // Behind a proxy, only the browser's Origin header shows that the site uses HTTPS.
       return (

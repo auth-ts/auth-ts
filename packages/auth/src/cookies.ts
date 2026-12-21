@@ -9,6 +9,17 @@ import {
 } from "./action_definitions"
 import type { Server } from "./server"
 
+export interface CookieOptions {
+  maxAge: number
+  httpOnly: true
+  sameSite: "lax"
+  path: "/"
+  domain?: string
+  secure: boolean
+}
+
+export type SetCookie = (name: string, value: string, options: CookieOptions) => unknown
+
 // The longest browsers allow. The server decides when an auth session ends.
 const authSessionTokenCookieMaxAge = 60 * 60 * 24 * 400
 const sessionTokenCookieMaxAge = 60 * 60 * 24
@@ -20,45 +31,41 @@ export function setSessionTokenCookies(
   sentSessionTokenKeys: readonly SessionTokenKey[],
   result: ActionResult
 ): void {
-  if ("errorCode" in result) {
-    if (result.errorCode === "invalid_auth_session_token") {
-      setBlankSessionTokenCookies(server, headers, sentSessionTokenKeys)
-    } else if (
-      result.errorCode === "session_mismatch" ||
-      /^invalid_\w+_session_token$/.test(result.errorCode)
-    ) {
-      setBlankSessionTokenCookies(
-        server,
-        headers,
-        sentSessionTokenKeys.filter((key) => key !== "authSessionToken")
-      )
-    }
+  const sessionTokens = new Map<SessionTokenKey, string>()
 
-    const endedByError: Partial<Record<string, readonly SessionTokenKey[]>> =
-      sessionsEndedByError[actionName] ?? {}
-
-    setBlankSessionTokenCookies(server, headers, endedByError[result.errorCode] ?? [])
-    return
+  if (server.extendedAuthSessionToken !== null) {
+    sessionTokens.set("authSessionToken", server.extendedAuthSessionToken)
   }
 
-  setBlankSessionTokenCookies(server, headers, sessionsEndedBySuccess[actionName])
-
-  if ("cancelledAction" in result.values) {
-    setBlankSessionTokenCookies(server, headers, [
-      verifyingActionSessionTokenKeys[result.values.cancelledAction]
-    ])
+  for (const key of getEndedSessionTokenKeys(actionName, sentSessionTokenKeys, result)) {
+    sessionTokens.set(key, "")
   }
 
-  for (const [key, value] of Object.entries(result.values)) {
-    if (isSessionTokenKey(key)) {
-      setCookie(
-        server,
-        headers,
-        sessionTokenCookieNames[key],
-        value as string,
-        key === "authSessionToken" ? authSessionTokenCookieMaxAge : sessionTokenCookieMaxAge
-      )
+  if ("values" in result) {
+    for (const [key, value] of Object.entries(result.values)) {
+      if (isSessionTokenKey(key)) {
+        sessionTokens.set(key, value as string)
+      }
     }
+  }
+
+  for (const [key, sessionToken] of sessionTokens) {
+    headers.append("Set-Cookie", serializeSessionTokenCookie(server, key, sessionToken))
+  }
+}
+
+export async function renewAuthSessionTokenCookie(
+  server: Server,
+  authSessionToken: string
+): Promise<void> {
+  try {
+    await server.setCookie?.(
+      sessionTokenCookieNames.authSessionToken,
+      authSessionToken,
+      createCookieOptions(server, authSessionTokenCookieMaxAge)
+    )
+  } catch {
+    // Some frameworks can't set cookies while rendering. A later request renews it.
   }
 }
 
@@ -66,28 +73,59 @@ export function isSessionTokenKey(key: string): key is SessionTokenKey {
   return Object.hasOwn(sessionTokenCookieNames, key)
 }
 
-function setBlankSessionTokenCookies(
-  server: Server,
-  headers: Headers,
-  keys: readonly SessionTokenKey[]
-): void {
-  for (const key of keys) {
-    setCookie(server, headers, sessionTokenCookieNames[key], "", 0)
+function getEndedSessionTokenKeys(
+  actionName: ActionName,
+  sentSessionTokenKeys: readonly SessionTokenKey[],
+  result: ActionResult
+): readonly SessionTokenKey[] {
+  if ("values" in result) {
+    return "cancelledAction" in result.values
+      ? [
+          ...sessionsEndedBySuccess[actionName],
+          verifyingActionSessionTokenKeys[result.values.cancelledAction]
+        ]
+      : sessionsEndedBySuccess[actionName]
   }
+
+  if (result.errorCode === "invalid_auth_session_token") {
+    return sentSessionTokenKeys
+  }
+
+  if (
+    result.errorCode === "session_mismatch" ||
+    /^invalid_\w+_session_token$/.test(result.errorCode)
+  ) {
+    return sentSessionTokenKeys.filter((key) => key !== "authSessionToken")
+  }
+
+  const endedByError: Partial<Record<string, readonly SessionTokenKey[]>> =
+    sessionsEndedByError[actionName] ?? {}
+
+  return endedByError[result.errorCode] ?? []
 }
 
-function setCookie(
+function serializeSessionTokenCookie(
   server: Server,
-  headers: Headers,
-  name: string,
-  value: string,
-  maxAge: number
-): void {
-  const domain = server.cookieDomain === null ? "" : `; Domain=${server.cookieDomain}`
-  const secure = server.https() ? "; Secure" : ""
+  key: SessionTokenKey,
+  sessionToken: string
+): string {
+  const maxAge =
+    key === "authSessionToken" ? authSessionTokenCookieMaxAge : sessionTokenCookieMaxAge
 
-  headers.append(
-    "Set-Cookie",
-    `${name}=${value}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax; Path=/${domain}${secure}`
-  )
+  const options = createCookieOptions(server, sessionToken === "" ? 0 : maxAge)
+  const domain = options.domain === undefined ? "" : `; Domain=${options.domain}`
+  const secure = options.secure ? "; Secure" : ""
+
+  return `${sessionTokenCookieNames[key]}=${sessionToken}; Max-Age=${options.maxAge}; HttpOnly; SameSite=Lax; Path=/${domain}${secure}`
+}
+
+function createCookieOptions(server: Server, maxAge: number): CookieOptions {
+  return {
+    maxAge,
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    domain: server.cookieDomain ?? undefined,
+    secure: server.https()
+  }
 }

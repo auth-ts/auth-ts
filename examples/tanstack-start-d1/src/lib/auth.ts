@@ -1,4 +1,5 @@
 import { createAuth } from "@auth-ts/auth"
+import { setCookie } from "@tanstack/react-start/server"
 import { db } from "./database"
 
 export const auth = createAuth({
@@ -6,6 +7,7 @@ export const auth = createAuth({
   password: true,
   passkey: true,
   emailCode: true,
+  setCookie,
   sendEmail: async (toEmailAddress, subject, body) => {
     console.log(`[Email] To: ${toEmailAddress}
 Subject: ${subject}

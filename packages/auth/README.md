@@ -23,15 +23,17 @@ This guide adds sign-up and sign-in with email codes to a [TanStack Start](https
 
 ```ts
 import { createAuth } from "@auth-ts/auth"
+import { setCookie } from "@tanstack/react-start/server"
 import { db } from "./database"
 
 export const auth = createAuth({
   database: { db },
-  emailCode: true
+  emailCode: true,
+  setCookie
 })
 ```
 
-`db` is your Drizzle database, on SQLite or Postgres. Drizzle 0.45 and 1.0 both work.
+`db` is your Drizzle database, on SQLite or Postgres. Drizzle 0.45 and 1.0 both work. `setCookie` lets auth.ts renew the session cookie, so people who keep using your app stay signed in.
 
 Every sign-in method is off until you turn it on:
 
@@ -347,6 +349,7 @@ export const auth = createAuth({
 | `basePath`              | `/auth`                 | Where the auth route lives. Set the same value in `createAuthClient`.               |
 | `sendEmail`             | Prints to the terminal  | Sends an email.                                                                     |
 | `trustedOrigins`        | `[]`                    | The addresses of other apps that can call this auth server.                         |
+| `setCookie`             | None                    | Your framework's function for setting a cookie. Renews the session cookie.          |
 | `cookieDomain`          | The current domain      | Shares the cookies between subdomains, such as `example.com`.                       |
 | `rateLimit`             | `"database"`            | Where attempts are counted. See [Rate limits](#rate-limits).                        |
 | `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare. |

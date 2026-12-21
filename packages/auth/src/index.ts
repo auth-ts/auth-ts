@@ -69,6 +69,7 @@ import {
 import { getUser, type User } from "./user"
 
 export type { AuthOptions } from "./server"
+export type { CookieOptions, SetCookie } from "./cookies"
 export {
   type AuthDatabase,
   type AuthDatabaseOptions,
