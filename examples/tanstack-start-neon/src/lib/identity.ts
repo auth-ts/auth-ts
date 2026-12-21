@@ -15,6 +15,7 @@ export function getIdentityErrorRedirect(errorCode: string): string | null {
     alert("Your session has expired.")
     return "/sign-in"
   }
+
   if (
     errorCode === "invalid_identity_verification_session_token" ||
     errorCode === "session_mismatch"
@@ -22,5 +23,6 @@ export function getIdentityErrorRedirect(errorCode: string): string | null {
     alert("Your session has expired.")
     return "/account"
   }
+
   return null
 }

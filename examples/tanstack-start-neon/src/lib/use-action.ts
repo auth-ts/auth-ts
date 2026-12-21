@@ -6,8 +6,10 @@ export function useAction() {
 
   async function run(name: string, task: () => Promise<string | void>): Promise<void> {
     setPending(name)
+
     try {
       const message = await task()
+
       if (typeof message === "string") {
         alert(message)
       }

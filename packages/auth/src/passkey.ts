@@ -16,17 +16,21 @@ export function verifyPasskeyNamePattern(passkeyName: string): boolean {
   if (passkeyName.length < 1 || passkeyName.length > 50) {
     return false
   }
+
   for (const char of passkeyName) {
     if (char < " " || char > "~") {
       return false
     }
+
     if (char === '"') {
       return false
     }
   }
+
   if (passkeyName[0] === " " || passkeyName[passkeyName.length - 1] === " ") {
     return false
   }
+
   return true
 }
 
@@ -35,9 +39,11 @@ export async function getPasskey(server: SharedServer, passkeyId: string): Promi
     "SELECT user_id, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name, created_at FROM passkey WHERE id = ?",
     [passkeyId]
   )
+
   if (row === null) {
     throw new ItemNotFoundError()
   }
+
   return {
     id: passkeyId,
     userId: row.string(0),
@@ -57,9 +63,11 @@ export async function getPasskeyByWebauthnCredentialId(
     "SELECT id, user_id, cose_public_key, webauthn_authenticator_id, name, created_at FROM passkey WHERE webauthn_credential_id = ?",
     [webauthnCredentialId]
   )
+
   if (row === null) {
     throw new ItemNotFoundError()
   }
+
   return {
     id: row.string(0),
     userId: row.string(1),
@@ -76,7 +84,9 @@ export async function getUserPasskeys(server: SharedServer, userId: string): Pro
     "SELECT id, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name, created_at FROM passkey WHERE user_id = ?",
     [userId]
   )
+
   const passkeys: Passkey[] = []
+
   for (const row of rows) {
     passkeys.push({
       id: row.string(0),
@@ -88,6 +98,7 @@ export async function getUserPasskeys(server: SharedServer, userId: string): Pro
       createdAt: fromUnixSeconds(row.number(5))
     })
   }
+
   return passkeys
 }
 
@@ -99,6 +110,7 @@ export async function checkPasskeyWebauthnCredentialIdAvailability(
     "SELECT count(*) FROM passkey WHERE webauthn_credential_id = ?",
     [webauthnCredentialId]
   )
+
   return row.number(0) < 1
 }
 
@@ -107,5 +119,6 @@ export async function getUserPasskeyCount(server: SharedServer, userId: string):
     "SELECT count(*) FROM passkey WHERE user_id = ?",
     [userId]
   )
+
   return row.number(0)
 }

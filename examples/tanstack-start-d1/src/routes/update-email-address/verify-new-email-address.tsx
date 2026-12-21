@@ -13,21 +13,26 @@ import stylesheet from "../../styles/update_email_address_verify_new_email_addre
 
 const loadPage = createServerFn().handler(async () => {
   const [authSession] = await requireAuthSession()
+
   const [emailAddressUpdateSession] = await redirectOnError(
     auth.validateRequestEmailAddressUpdateSessionToken(getRequest()),
     InvalidEmailAddressUpdateSessionTokenError,
     "/account",
     "email_address_update_session_token"
   )
+
   if (emailAddressUpdateSession.authSessionId !== authSession.id) {
     redirectTo("/account", "email_address_update_session_token")
   }
+
   if (!emailAddressUpdateSession.identityVerified) {
     redirectTo("/verify-identity")
   }
+
   if (emailAddressUpdateSession.newEmailAddress === null) {
     return redirectTo("/update-email-address/set-new-email-address")
   }
+
   return {
     newEmailAddress: emailAddressUpdateSession.newEmailAddress
   }
@@ -49,26 +54,32 @@ function UpdateEmailAddressVerifyNewEmailAddressPage() {
 
   async function handleError(errorCode: string): Promise<string | void> {
     const redirect = getEmailAddressUpdateErrorRedirect(errorCode)
+
     if (redirect !== null) {
       await navigate({ to: redirect })
       return
     }
+
     return getErrorMessage(errorCode)
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+
     const verificationCode = normalizeVerificationCode(
       new FormData(event.currentTarget).get("verification_code") as string
     )
+
     void run("verify", async () => {
       const result = await authClient.sendAction(
         "verify_email_address_update_new_email_address_verification_code",
         { verificationCode }
       )
+
       if (!result.ok) {
         return await handleError(result.errorCode)
       }
+
       await navigate({ to: "/account" })
     })
   }
@@ -78,9 +89,11 @@ function UpdateEmailAddressVerifyNewEmailAddressPage() {
       const result = await authClient.sendAction(
         "send_email_address_update_new_email_address_verification_code"
       )
+
       if (!result.ok) {
         return await handleError(result.errorCode)
       }
+
       alert("We've sent another email to your inbox.")
     })
   }
@@ -88,9 +101,11 @@ function UpdateEmailAddressVerifyNewEmailAddressPage() {
   function handleCancel() {
     void run("cancel", async () => {
       const result = await authClient.sendAction("cancel_email_address_update")
+
       if (!result.ok) {
         return await handleError(result.errorCode)
       }
+
       await navigate({ to: "/account" })
     })
   }

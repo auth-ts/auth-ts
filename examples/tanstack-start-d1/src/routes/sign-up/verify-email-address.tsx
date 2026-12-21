@@ -12,15 +12,18 @@ import stylesheet from "../../styles/sign_up_verify_email_address.css?url"
 
 const loadPage = createServerFn().handler(async () => {
   await requireSignedOut()
+
   const [signupSession] = await redirectOnError(
     auth.validateRequestSignupSessionToken(getRequest()),
     InvalidSignupSessionTokenError,
     "/sign-up",
     "signup_session_token"
   )
+
   if (signupSession.emailAddressVerified) {
     redirectTo("/sign-up/register-passkey")
   }
+
   return {
     signupEmailAddress: signupSession.emailAddress
   }
@@ -47,19 +50,24 @@ function SignUpVerifyEmailAddressPage() {
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+
     const verificationCode = normalizeVerificationCode(
       new FormData(event.currentTarget).get("verification_code") as string
     )
+
     void run("verify", async () => {
       const result = await authClient.sendAction("verify_signup_email_address_verification_code", {
         verificationCode
       })
+
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
           return await expire()
         }
+
         return getErrorMessage(result.errorCode)
       }
+
       await navigate({ to: "/sign-up/register-passkey" })
     })
   }
@@ -67,12 +75,15 @@ function SignUpVerifyEmailAddressPage() {
   function handleResend() {
     void run("resend", async () => {
       const result = await authClient.sendAction("send_signup_email_address_verification_code")
+
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
           return await expire()
         }
+
         return getErrorMessage(result.errorCode)
       }
+
       alert("We've sent another email to your inbox.")
     })
   }
@@ -80,12 +91,15 @@ function SignUpVerifyEmailAddressPage() {
   function handleCancel() {
     void run("cancel", async () => {
       const result = await authClient.sendAction("cancel_signup")
+
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
           return await expire()
         }
+
         return getErrorMessage(result.errorCode)
       }
+
       await navigate({ to: "/sign-up" })
     })
   }

@@ -11,6 +11,7 @@ export class Semaphore {
       this.available--
       return
     }
+
     await new Promise<void>((resolve) => {
       this.waiting.push(resolve)
     })
@@ -18,10 +19,12 @@ export class Semaphore {
 
   release(): void {
     const next = this.waiting.shift()
+
     if (next === undefined) {
       this.available++
       return
     }
+
     next()
   }
 }

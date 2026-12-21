@@ -35,6 +35,7 @@ export async function hashPasswordResetEmailCode(
   salt: Uint8Array
 ): Promise<Uint8Array> {
   await server.cpuIntensiveSemaphore.acquire()
+
   try {
     return await argon2idKey(emailCode, salt)
   } finally {
@@ -57,6 +58,7 @@ export async function createPasswordResetFromUserEmailAddress(
   const emailCodeHash = await hashPasswordResetEmailCode(server, emailCode, emailCodeSalt)
 
   let row: Row | null
+
   try {
     row = await server.database.queryOne(
       `INSERT INTO password_reset_session (id, user_id, secret_hash, email_code_hash, email_code_salt, created_at)
@@ -69,8 +71,10 @@ RETURNING user_id`,
     if (isConstraintError(error)) {
       throw new ItemConflictError()
     }
+
     throw new Error(`failed to insert into password_reset_session table: ${String(error)}`)
   }
+
   if (row === null) {
     throw new ItemNotFoundError()
   }
@@ -96,9 +100,11 @@ export async function getPasswordReset(
     "SELECT user_id, secret_hash, email_code_hash, email_code_salt, user_identity_verified, created_at FROM password_reset_session WHERE id = ?",
     [passwordResetSessionId]
   )
+
   if (row === null) {
     throw new ItemNotFoundError()
   }
+
   const passwordResetSession: PasswordResetSession = {
     id: passwordResetSessionId,
     userId: row.string(0),
@@ -124,9 +130,11 @@ export async function getPasswordResetUserEmailAddress(
     "SELECT user.email_address FROM password_reset_session INNER JOIN user ON password_reset_session.user_id = user.id WHERE password_reset_session.id = ?",
     [passwordResetSessionId]
   )
+
   if (row === null) {
     throw new ItemNotFoundError()
   }
+
   return row.string(0)
 }
 
@@ -142,6 +150,7 @@ export async function validatePasswordResetToken(
 ): Promise<PasswordResetSession> {
   let passwordResetSessionId: string
   let passwordResetSessionSecret: Uint8Array
+
   try {
     ;[passwordResetSessionId, passwordResetSessionSecret] =
       parseSessionToken(passwordResetSessionToken)
@@ -150,12 +159,14 @@ export async function validatePasswordResetToken(
   }
 
   let passwordResetSession: PasswordResetSession
+
   try {
     passwordResetSession = await getPasswordReset(server, passwordResetSessionId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       throw new InvalidPasswordResetTokenError()
     }
+
     throw new Error(`failed to get password reset session: ${String(error)}`)
   }
 
@@ -174,9 +185,11 @@ export async function validateRequestPasswordResetToken(
   request: Request
 ): Promise<[PasswordResetSession, string]> {
   const passwordResetSessionToken = getCookie(request, passwordResetSessionTokenCookieName)
+
   if (passwordResetSessionToken === null) {
     throw new InvalidPasswordResetTokenError()
   }
+
   const passwordResetSession = await validatePasswordResetToken(server, passwordResetSessionToken)
   return [passwordResetSession, passwordResetSessionToken]
 }
@@ -206,6 +219,7 @@ export async function completePasswordReset(
   const authSessionSecretHash = hashSessionSecret(authSessionSecret)
 
   let results: Rows[]
+
   try {
     results = await server.database.transaction([
       {
@@ -238,10 +252,12 @@ AND user_identity_verified = 1`,
     if (isConstraintError(error)) {
       throw new ItemConflictError()
     }
+
     throw new Error(`failed to complete password reset: ${String(error)}`)
   }
 
   const [row] = results[0] ?? []
+
   if (row === undefined) {
     throw new ItemNotFoundError()
   }
@@ -265,6 +281,7 @@ export async function deletePasswordResetSession(
     "DELETE FROM password_reset_session WHERE id = ? RETURNING id",
     [passwordResetSessionId]
   )
+
   if (result.count() < 1) {
     throw new ItemNotFoundError()
   }

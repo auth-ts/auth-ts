@@ -37,6 +37,7 @@ export async function createPasskeyRegistrationSession(
   const now = getCurrentTimeSecondPrecision()
 
   const passkeyRegistrationSessionSecret = generateSessionSecret()
+
   const passkeyRegistrationSession: PasskeyRegistrationSession = {
     id: generateItemId(),
     authSessionId,
@@ -49,6 +50,7 @@ export async function createPasskeyRegistrationSession(
   }
 
   const identityVerificationSessionSecret = generateSessionSecret()
+
   const identityVerificationSession: IdentityVerificationSession = {
     id: generateItemId(),
     authSessionId,
@@ -91,6 +93,7 @@ export async function createPasskeyRegistrationSession(
     if (isConstraintError(error)) {
       throw new ItemNotFoundError()
     }
+
     throw new Error(`failed to create passkey registration session: ${String(error)}`)
   }
 
@@ -110,9 +113,11 @@ export async function getPasskeyRegistrationSession(
     "SELECT auth_session_id, secret_hash, identity_verified, passkey_cose_public_key, passkey_webauthn_credential_id, passkey_webauthn_authenticator_id, created_at FROM passkey_registration_session WHERE id = ?",
     [passkeyRegistrationSessionId]
   )
+
   if (row === null) {
     throw new ItemNotFoundError()
   }
+
   const passkeyRegistrationSession: PasskeyRegistrationSession = {
     id: passkeyRegistrationSessionId,
     authSessionId: row.string(0),
@@ -143,6 +148,7 @@ export async function validatePasskeyRegistrationSessionToken(
 ): Promise<PasskeyRegistrationSession> {
   let passkeyRegistrationSessionId: string
   let passkeyRegistrationSessionSecret: Uint8Array
+
   try {
     ;[passkeyRegistrationSessionId, passkeyRegistrationSessionSecret] = parseSessionToken(
       passkeyRegistrationSessionToken
@@ -152,6 +158,7 @@ export async function validatePasskeyRegistrationSessionToken(
   }
 
   let passkeyRegistrationSession: PasskeyRegistrationSession
+
   try {
     passkeyRegistrationSession = await getPasskeyRegistrationSession(
       server,
@@ -161,6 +168,7 @@ export async function validatePasskeyRegistrationSessionToken(
     if (error instanceof ItemNotFoundError) {
       throw new InvalidPasskeyRegistrationSessionTokenError()
     }
+
     throw new Error(`failed to get passkey registration session: ${String(error)}`)
   }
 
@@ -182,13 +190,16 @@ export async function validateRequestPasskeyRegistrationSessionToken(
     request,
     passkeyRegistrationSessionTokenCookieName
   )
+
   if (passkeyRegistrationSessionToken === null) {
     throw new InvalidPasskeyRegistrationSessionTokenError()
   }
+
   const passkeyRegistrationSession = await validatePasskeyRegistrationSessionToken(
     server,
     passkeyRegistrationSessionToken
   )
+
   return [passkeyRegistrationSession, passkeyRegistrationSessionToken]
 }
 
@@ -205,6 +216,7 @@ SET passkey_cose_public_key = ?, passkey_webauthn_credential_id = ?, passkey_web
 WHERE id = ? AND passkey_cose_public_key IS NULL AND passkey_webauthn_credential_id IS NULL AND passkey_webauthn_authenticator_id IS NULL RETURNING id`,
     [cosePublicKey, webauthnCredentialId, webauthnAuthenticatorId, passkeyRegistrationSessionId]
   )
+
   if (result.count() < 1) {
     throw new ItemNotFoundError()
   }
@@ -222,6 +234,7 @@ export async function completePasskeyRegistration(
   const passkeyId = generateItemId()
 
   let results: Rows[]
+
   try {
     results = await server.database.transaction([
       {
@@ -262,15 +275,18 @@ RETURNING user_id, webauthn_credential_id, cose_public_key, webauthn_authenticat
     if (isConstraintError(error)) {
       throw new ItemConflictError()
     }
+
     throw new Error(`failed to complete passkey registration: ${String(error)}`)
   }
 
   const [passkeyCountRow] = results[0] ?? []
   const [row] = results[1] ?? []
+
   if (row === undefined) {
     if (passkeyCountRow !== undefined && passkeyCountRow.number(0) >= maxPasskeyCountLimit) {
       throw new ItemConflictError()
     }
+
     throw new ItemNotFoundError()
   }
 
@@ -300,6 +316,7 @@ export async function deletePasskeyRegistrationSession(
       params: [passkeyRegistrationSessionId]
     }
   ])
+
   if (results[1] === undefined || results[1].count() < 1) {
     throw new ItemNotFoundError()
   }

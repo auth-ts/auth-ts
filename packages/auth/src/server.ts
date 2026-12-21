@@ -73,6 +73,7 @@ export function getAuthDatabase({ database }: AuthOptions): AuthDatabase {
 
 export function createSharedServer(options: AuthOptions): SharedServer {
   const { password = false, passkey = false, emailCode = false } = options
+
   if (!password && !emailCode) {
     throw new Error("password or emailCode must be turned on")
   }
@@ -80,6 +81,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
   const database = getAuthDatabase(options)
 
   const webauthnAuthenticatorNames = new Map<string, string>()
+
   for (const [encodedAuthenticatorId, authenticatorName] of Object.entries(
     webauthnAuthenticatorsJSON
   )) {
@@ -95,17 +97,21 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     refillIntervalMilliseconds: number
   ): RateLimiter {
     const { rateLimit = "database" } = options
+
     if (rateLimit === false) {
       return unlimited
     }
+
     if (rateLimit === "database") {
       return new DatabaseLimit(database, name, maxTokenCount, refillIntervalMilliseconds)
     }
+
     if (rateLimit === "memory") {
       const limit = new Limit(1_000, maxTokenCount, refillIntervalMilliseconds)
       memoryRateLimits.push(limit)
       return limit
     }
+
     return {
       consume: (key) => rateLimit(`${name}:${key}`)
     }
@@ -211,6 +217,7 @@ export async function clearDataBackgroundJob(shared: SharedServer): Promise<void
   try {
     logBackgroundJobRun(shared, runId, backgroundJobClearData)
     await cleanDatabase(shared)
+
     if (shared.rateLimitsInDatabase) {
       await cleanRateLimits(shared.database)
     }

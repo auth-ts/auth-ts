@@ -17,13 +17,16 @@ function ResetPasswordPage() {
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const emailAddress = new FormData(event.currentTarget).get("email_address") as string
+
     void run("submit", async () => {
       const result = await authClient.sendAction("start_password_reset", {
         emailAddress
       })
+
       if (!result.ok) {
         return getErrorMessage(result.errorCode)
       }
+
       await navigate({ to: "/reset-password/verify-email-code" })
     })
   }

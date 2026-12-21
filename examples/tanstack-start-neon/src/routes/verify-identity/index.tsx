@@ -17,15 +17,18 @@ import { getAssertionValues, getPasskeyCredential, encodeBase64 } from "../../li
 
 const loadPage = createServerFn().handler(async () => {
   const [authSession] = await requireAuthSession()
+
   const [identityVerificationSession] = await redirectOnError(
     auth.validateRequestIdentityVerificationSessionToken(getRequest()),
     InvalidIdentityVerificationSessionTokenError,
     "/sign-in",
     "identity_verification_session_token"
   )
+
   if (identityVerificationSession.authSessionId !== authSession.id) {
     redirectTo("/account", "identity_verification_session_token")
   }
+
   const user = await auth.getUser(authSession.userId)
   const passkeyCount = await auth.getUserPasskeyCount(authSession.userId)
   return {
@@ -54,31 +57,39 @@ function VerifyIdentityPage() {
     hasPasskeys,
     userPasswordSet
   } = Route.useLoaderData()
+
   const navigate = useNavigate()
   const { pending, run } = useAction()
+
   const passwordVerificationPath = userPasswordSet
     ? passwordVerificationPaths[verifyingAction]
     : undefined
 
   async function handleError(errorCode: string): Promise<string | void> {
     const redirect = getIdentityErrorRedirect(errorCode)
+
     if (redirect !== null) {
       await navigate({ to: redirect })
       return
     }
+
     if (errorCode === "passkey_not_found") {
       return "This passkey has been deleted."
     }
+
     return getErrorMessage(errorCode)
   }
 
   function handleVerifyWithPasskey() {
     void run("passkey", async () => {
       const idsResult = await authClient.sendAction("get_webauthn_credential_ids")
+
       if (!idsResult.ok) {
         return await handleError(idsResult.errorCode)
       }
+
       let credential: PublicKeyCredential | null
+
       try {
         credential = await getPasskeyCredential(
           identityVerificationPasskeyVerificationChallenge,
@@ -88,20 +99,26 @@ function VerifyIdentityPage() {
         console.error(error)
         return
       }
+
       if (credential === null) {
         return
       }
+
       const result = await authClient.sendAction(
         "verify_identity_verification_passkey_webauthn_signature",
         getAssertionValues(credential)
       )
+
       if (!result.ok) {
         return await handleError(result.errorCode)
       }
+
       const path = verifiedActionPaths[result.values.verifiedAction]
+
       if (path === undefined) {
         return getErrorMessage("unexpected_error")
       }
+
       await navigate({ to: path })
     })
   }
@@ -109,9 +126,11 @@ function VerifyIdentityPage() {
   function handleVerifyWithEmailCode() {
     void run("email-code", async () => {
       const result = await authClient.sendAction("issue_identity_verification_email_code")
+
       if (!result.ok) {
         return await handleError(result.errorCode)
       }
+
       await navigate({ to: "/verify-identity/verify-email-code" })
     })
   }
@@ -119,9 +138,11 @@ function VerifyIdentityPage() {
   function handleCancel() {
     void run("cancel", async () => {
       const result = await authClient.sendAction("cancel_identity_verification")
+
       if (!result.ok) {
         return await handleError(result.errorCode)
       }
+
       await navigate({ to: "/account" })
     })
   }

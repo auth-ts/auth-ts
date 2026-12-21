@@ -95,6 +95,7 @@ export function logSignupEmailAddressVerificationFailedRequestEvent(
   emailAddress: string
 ): void {
   const tags: RequestEventTags = { signupSessionId, emailAddress }
+
   logRequestEvent(
     server,
     requestEventSignupEmailAddressVerificationFailed,
@@ -114,6 +115,7 @@ export function logSignupCompletedWithoutPasskeyRegistrationRequestEvent(
   authSessionId: string
 ): void {
   const tags: RequestEventTags = { signupSessionId, emailAddress, userId, authSessionId }
+
   logRequestEvent(
     server,
     requestEventSignupCompletedWithoutPasskeyRegistration,
@@ -134,6 +136,7 @@ export function logSignupCompletedWithPasskeyRegistrationRequestEvent(
   authSessionId: string
 ): void {
   const tags: RequestEventTags = { signupSessionId, emailAddress, userId, passkeyId, authSessionId }
+
   logRequestEvent(
     server,
     requestEventSignupCompletedWithPasskeyRegistration,
@@ -164,6 +167,7 @@ export function logEmailCodeSigninEmailCodeVerificationFailedRequestEvent(
   emailAddress: string
 ): void {
   const tags: RequestEventTags = { emailCodeSigninSessionId, userId, emailAddress }
+
   logRequestEvent(
     server,
     requestEventEmailCodeSigninEmailCodeVerificationFailed,
@@ -205,6 +209,7 @@ export function logPasskeySigninSignatureVerificationFailedRequestEvent(
   userId: string
 ): void {
   const tags: RequestEventTags = { passkeySigninAttemptId, passkeyId, userId }
+
   logRequestEvent(
     server,
     requestEventPasskeySigninSignatureVerificationFailed,
@@ -244,6 +249,7 @@ export function logIdentityVerificationEmailCodeIssuedRequestEvent(
     identityVerificationSessionId,
     emailAddress
   }
+
   if (verifyingAction === identityVerificationSessionVerifyingActionEmailAddressUpdate) {
     tags.emailAddressUpdateSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyRegistration) {
@@ -253,6 +259,7 @@ export function logIdentityVerificationEmailCodeIssuedRequestEvent(
   } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
     tags.accountDeletionSessionId = verifyingActionId
   }
+
   logRequestEvent(
     server,
     requestEventIdentityVerificationEmailCodeIssued,
@@ -279,6 +286,7 @@ export function logIdentityVerificationEmailCodeVerificationCompletedRequestEven
     identityVerificationSessionId,
     emailAddress
   }
+
   if (verifyingAction === identityVerificationSessionVerifyingActionEmailAddressUpdate) {
     tags.emailAddressUpdateSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyRegistration) {
@@ -288,6 +296,7 @@ export function logIdentityVerificationEmailCodeVerificationCompletedRequestEven
   } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
     tags.accountDeletionSessionId = verifyingActionId
   }
+
   logRequestEvent(
     server,
     requestEventIdentityVerificationEmailCodeVerificationCompleted,
@@ -314,6 +323,7 @@ export function logIdentityVerificationEmailCodeVerificationFailedRequestEvent(
     identityVerificationSessionId,
     emailAddress
   }
+
   if (verifyingAction === identityVerificationSessionVerifyingActionEmailAddressUpdate) {
     tags.emailAddressUpdateSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyRegistration) {
@@ -323,6 +333,7 @@ export function logIdentityVerificationEmailCodeVerificationFailedRequestEvent(
   } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
     tags.accountDeletionSessionId = verifyingActionId
   }
+
   logRequestEvent(
     server,
     requestEventIdentityVerificationEmailCodeVerificationFailed,
@@ -344,6 +355,7 @@ export function logIdentityVerificationPasskeyVerificationCompletedRequestEvent(
   passkeyId: string
 ): void {
   const tags: RequestEventTags = { authSessionId, userId, identityVerificationSessionId, passkeyId }
+
   if (verifyingAction === identityVerificationSessionVerifyingActionEmailAddressUpdate) {
     tags.emailAddressUpdateSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyRegistration) {
@@ -353,6 +365,7 @@ export function logIdentityVerificationPasskeyVerificationCompletedRequestEvent(
   } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
     tags.accountDeletionSessionId = verifyingActionId
   }
+
   logRequestEvent(
     server,
     requestEventIdentityVerificationPasskeyVerificationCompleted,
@@ -374,6 +387,7 @@ export function logIdentityVerificationPasskeyWebauthnSignatureVerificationFaile
   passkeyId: string
 ): void {
   const tags: RequestEventTags = { authSessionId, userId, identityVerificationSessionId, passkeyId }
+
   if (verifyingAction === identityVerificationSessionVerifyingActionEmailAddressUpdate) {
     tags.emailAddressUpdateSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyRegistration) {
@@ -383,6 +397,7 @@ export function logIdentityVerificationPasskeyWebauthnSignatureVerificationFaile
   } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
     tags.accountDeletionSessionId = verifyingActionId
   }
+
   logRequestEvent(
     server,
     requestEventIdentityVerificationPasskeyWebauthnSignatureVerificationFailed,
@@ -407,6 +422,7 @@ export function logEmailAddressUpdateStartedRequestEvent(
     identityVerificationSessionId: identityVerificationSessionId ?? undefined,
     emailAddressUpdateSessionId
   }
+
   logRequestEvent(server, requestEventEmailAddressUpdateStarted, requestId, clientIPAddress, tags)
 }
 
@@ -425,6 +441,7 @@ export function logEmailAddressUpdateCompletedRequestEvent(
     emailAddressUpdateSessionId,
     emailAddress: newEmailAddress
   }
+
   logRequestEvent(server, requestEventEmailAddressUpdateCompleted, requestId, clientIPAddress, tags)
 }
 
@@ -443,6 +460,7 @@ export function logEmailAddressUpdateNewEmailAddressVerificationFailedRequestEve
     emailAddressUpdateSessionId,
     emailAddress: newEmailAddress
   }
+
   logRequestEvent(
     server,
     requestEventEmailAddressUpdateNewEmailAddressVerificationFailed,
@@ -467,6 +485,7 @@ export function logPasskeyRegistrationStartedRequestEvent(
     passkeyRegistrationSessionId,
     identityVerificationSessionId
   }
+
   logRequestEvent(server, requestEventPasskeyRegistrationStarted, requestId, clientIPAddress, tags)
 }
 
@@ -480,6 +499,7 @@ export function logPasskeyRegistrationCompletedRequestEvent(
   passkeyId: string
 ): void {
   const tags: RequestEventTags = { authSessionId, userId, passkeyRegistrationSessionId, passkeyId }
+
   logRequestEvent(
     server,
     requestEventPasskeyRegistrationCompleted,
@@ -506,6 +526,7 @@ export function logPasskeyDeletionStartedRequestEvent(
     passkeyId,
     identityVerificationSessionId
   }
+
   logRequestEvent(server, requestEventPasskeyDeletionStarted, requestId, clientIPAddress, tags)
 }
 
@@ -537,6 +558,7 @@ export function logAccountDeletionStartedRequestEvent(
     accountDeletionSessionId,
     identityVerificationSessionId: identityVerificationSessionId ?? undefined
   }
+
   logRequestEvent(server, requestEventAccountDeletionStarted, requestId, clientIPAddress, tags)
 }
 
@@ -583,6 +605,7 @@ export function logSigninPasswordVerificationFailedRequestEvent(
   userId: string
 ): void {
   const tags: RequestEventTags = { userId }
+
   logRequestEvent(
     server,
     requestEventSigninPasswordVerificationFailed,
@@ -601,6 +624,7 @@ export function logEmailAddressUpdateUserPasswordVerifiedRequestEvent(
   emailAddressUpdateSessionId: string
 ): void {
   const tags: RequestEventTags = { authSessionId, userId, emailAddressUpdateSessionId }
+
   logRequestEvent(
     server,
     requestEventEmailAddressUpdateUserPasswordVerified,
@@ -619,6 +643,7 @@ export function logEmailAddressUpdateUserPasswordVerificationFailedRequestEvent(
   emailAddressUpdateSessionId: string
 ): void {
   const tags: RequestEventTags = { authSessionId, userId, emailAddressUpdateSessionId }
+
   logRequestEvent(
     server,
     requestEventEmailAddressUpdateUserPasswordVerificationFailed,
@@ -649,6 +674,7 @@ export function logPasswordUpdateUserPasswordVerifiedRequestEvent(
   passwordUpdateSessionId: string
 ): void {
   const tags: RequestEventTags = { authSessionId, userId, passwordUpdateSessionId }
+
   logRequestEvent(
     server,
     requestEventPasswordUpdateUserPasswordVerified,
@@ -667,6 +693,7 @@ export function logPasswordUpdateUserPasswordVerificationFailedRequestEvent(
   passwordUpdateSessionId: string
 ): void {
   const tags: RequestEventTags = { authSessionId, userId, passwordUpdateSessionId }
+
   logRequestEvent(
     server,
     requestEventPasswordUpdateUserPasswordVerificationFailed,
@@ -697,6 +724,7 @@ export function logAccountDeletionUserPasswordVerifiedRequestEvent(
   accountDeletionSessionId: string
 ): void {
   const tags: RequestEventTags = { authSessionId, userId, accountDeletionSessionId }
+
   logRequestEvent(
     server,
     requestEventAccountDeletionUserPasswordVerified,
@@ -715,6 +743,7 @@ export function logAccountDeletionUserPasswordVerificationFailedRequestEvent(
   accountDeletionSessionId: string
 ): void {
   const tags: RequestEventTags = { authSessionId, userId, accountDeletionSessionId }
+
   logRequestEvent(
     server,
     requestEventAccountDeletionUserPasswordVerificationFailed,
@@ -757,6 +786,7 @@ export function logPasswordResetCodeVerificationFailedRequestEvent(
   emailAddress: string
 ): void {
   const tags: RequestEventTags = { passwordResetSessionId, userId, emailAddress }
+
   logRequestEvent(
     server,
     requestEventPasswordResetCodeVerificationFailed,

@@ -17,9 +17,11 @@ export function generateLongItemId(): string {
 export function encodeBase32(bytes: Uint8Array, alphabet: string): string {
   const standard = encodeBase32LowerCaseNoPadding(bytes)
   let result = ""
+
   for (const char of standard) {
     result += alphabet[standardBase32Alphabet.indexOf(char)]
   }
+
   return result
 }
 

@@ -181,6 +181,7 @@ export function createAuth(options: AuthOptions): Auth {
       if (expectedErrors.some((expectedError) => error instanceof expectedError)) {
         throw error
       }
+
       const requestId = generateLongItemId()
       const clientIPAddress = request === undefined ? "" : getClientIPAddress(shared, request)
       logRouteInternalError(shared, requestId, clientIPAddress, name, String(error))

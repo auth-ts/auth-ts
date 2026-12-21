@@ -52,14 +52,18 @@ function createPostgresAdapter(db: PostgresDatabase): AuthDatabaseAdapter {
           db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"),
           ...statements.map((statement) => db.execute(toSQL(statement)))
         ])
+
         return results.map(toRows)
       }
+
       return await db.transaction(
         async (tx) => {
           const results: unknown[][][] = []
+
           for (const statement of statements) {
             results.push(toRows(await tx.execute(toSQL(statement))))
           }
+
           return results
         },
         { isolationLevel: "repeatable read" }
@@ -78,16 +82,20 @@ function createSQLiteAdapter(db: SQLiteDatabase): AuthDatabaseAdapter {
     execute: async (statement, params) => await run(db, { statement, params }),
     async transaction(statements) {
       const client = "$client" in db ? db.$client : null
+
       if (isD1(client)) {
         // Drizzle's own batch cannot send raw queries with parameters to D1.
         const results = await client.batch(
           statements.map(({ statement, params }) => client.prepare(statement).bind(...params))
         )
+
         return results.map(({ results }) => toRows(results))
       }
+
       const results = hasBatch(db)
         ? await db.batch(statements.map((statement) => run(db, statement)))
         : await db.transaction((tx) => statements.map((statement) => run(tx, statement)))
+
       return statements.map((statement, index) =>
         returnsRows(statement) ? toRows(results[index]) : []
       )

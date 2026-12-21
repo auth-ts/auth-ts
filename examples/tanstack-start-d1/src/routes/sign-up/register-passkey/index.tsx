@@ -16,18 +16,22 @@ import {
 
 const loadPage = createServerFn().handler(async () => {
   await requireSignedOut()
+
   const [signupSession] = await redirectOnError(
     auth.validateRequestSignupSessionToken(getRequest()),
     InvalidSignupSessionTokenError,
     "/sign-up",
     "signup_session_token"
   )
+
   if (!signupSession.emailAddressVerified) {
     redirectTo("/sign-up/verify-email-address")
   }
+
   if (signupSession.passkeyWebauthnCredentialId !== null) {
     redirectTo("/sign-up/register-passkey/set-passkey-name")
   }
+
   return {
     signupTargetUserId: signupSession.targetUserId,
     signupEmailAddress: signupSession.emailAddress
@@ -56,21 +60,27 @@ function SignUpRegisterPasskeyPage() {
   function handleCreatePasskey() {
     void run("create", async () => {
       let credential: PublicKeyCredential
+
       try {
         credential = await createPasskeyCredential(signupTargetUserId, signupEmailAddress, [])
       } catch (error) {
         return getCredentialErrorMessage(error)
       }
+
       const response = credential.response as AuthenticatorAttestationResponse
+
       const result = await authClient.sendAction("set_signup_passkey_webauthn_credential", {
         webauthnAuthenticatorData: encodeBase64(response.getAuthenticatorData())
       })
+
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
           return await expire("Your session has expired.")
         }
+
         return getErrorMessage(result.errorCode)
       }
+
       await navigate({ to: "/sign-up/register-passkey/set-passkey-name" })
     })
   }
@@ -78,15 +88,19 @@ function SignUpRegisterPasskeyPage() {
   function handleSkip() {
     void run("skip", async () => {
       const result = await authClient.sendAction("complete_signup_without_passkey_registration")
+
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
           return await expire("Your session has expired.")
         }
+
         if (result.errorCode === "email_address_already_used") {
           return await expire("This email address is already linked to an existing account.")
         }
+
         return getErrorMessage(result.errorCode)
       }
+
       await navigate({ to: "/account" })
     })
   }

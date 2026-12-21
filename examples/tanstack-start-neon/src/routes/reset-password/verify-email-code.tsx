@@ -17,15 +17,18 @@ const loadPage = createServerFn().handler(async () => {
     "/reset-password",
     "password_reset_session_token"
   )
+
   if (passwordResetSession.userIdentityVerified) {
     redirectTo("/reset-password/set-new-password")
   }
+
   const userEmailAddress = await redirectOnError(
     auth.getPasswordResetUserEmailAddress(passwordResetSession.id),
     ItemNotFoundError,
     "/reset-password",
     "password_reset_session_token"
   )
+
   return {
     userEmailAddress
   }
@@ -51,21 +54,26 @@ function ResetPasswordVerifyEmailCodePage() {
       await navigate({ to: "/reset-password" })
       return
     }
+
     return getErrorMessage(errorCode)
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+
     const emailCode = normalizeEmailCode(
       new FormData(event.currentTarget).get("email_code") as string
     )
+
     void run("submit", async () => {
       const result = await authClient.sendAction("verify_password_reset_email_code", {
         emailCode
       })
+
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }
+
       await navigate({ to: "/reset-password/set-new-password" })
     })
   }
@@ -73,9 +81,11 @@ function ResetPasswordVerifyEmailCodePage() {
   function handleCancel() {
     void run("cancel", async () => {
       const result = await authClient.sendAction("cancel_password_reset")
+
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }
+
       await navigate({ to: "/reset-password" })
     })
   }

@@ -3,6 +3,7 @@ export function getEmailAddressUpdateErrorRedirect(errorCode: string): string | 
     alert("Your session has expired.")
     return "/sign-in"
   }
+
   if (
     errorCode === "invalid_email_address_update_session_token" ||
     errorCode === "session_mismatch"
@@ -10,5 +11,6 @@ export function getEmailAddressUpdateErrorRedirect(errorCode: string): string | 
     alert("Your session has expired.")
     return "/account"
   }
+
   return null
 }

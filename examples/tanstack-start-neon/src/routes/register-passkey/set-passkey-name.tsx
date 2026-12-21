@@ -10,24 +10,30 @@ import { useAction } from "../../lib/use-action"
 
 const loadPage = createServerFn().handler(async () => {
   const [authSession] = await requireAuthSession()
+
   const [passkeyRegistrationSession] = await redirectOnError(
     auth.validateRequestPasskeyRegistrationSessionToken(getRequest()),
     InvalidPasskeyRegistrationSessionTokenError,
     "/account",
     "passkey_registration_session_token"
   )
+
   if (passkeyRegistrationSession.authSessionId !== authSession.id) {
     redirectTo("/account", "passkey_registration_session_token")
   }
+
   if (!passkeyRegistrationSession.identityVerified) {
     redirectTo("/verify-identity")
   }
+
   if (passkeyRegistrationSession.passkeyWebauthnAuthenticatorId === null) {
     return redirectTo("/register-passkey/create-passkey")
   }
+
   const passkeyNameSuggestion =
     auth.getWebauthnAuthenticatorName(passkeyRegistrationSession.passkeyWebauthnAuthenticatorId) ??
     ""
+
   return {
     passkeyNameSuggestion
   }
@@ -49,16 +55,19 @@ function RegisterPasskeySetPasskeyNamePage() {
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const passkeyName = (new FormData(event.currentTarget).get("passkey_name") as string).trim()
+
     void run("submit", async () => {
       const result = await authClient.sendAction("set_passkey_registration_passkey_name", {
         passkeyName
       })
+
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
           alert("Your session has expired.")
           await navigate({ to: "/sign-in" })
           return
         }
+
         if (
           result.errorCode === "invalid_passkey_registration_session_token" ||
           result.errorCode === "session_mismatch" ||
@@ -69,11 +78,14 @@ function RegisterPasskeySetPasskeyNamePage() {
               ? "Passkey limit reached."
               : "Your session has expired."
           )
+
           await navigate({ to: "/account" })
           return
         }
+
         return getErrorMessage(result.errorCode)
       }
+
       await navigate({ to: "/account" })
     })
   }

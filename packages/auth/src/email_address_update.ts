@@ -36,6 +36,7 @@ export function compareNewEmailAddressVerificationCode(
   if (emailAddressUpdateSession.newEmailAddressVerificationCode === null) {
     return false
   }
+
   return constantTimeCompareStrings(
     newEmailAddressVerificationCode,
     emailAddressUpdateSession.newEmailAddressVerificationCode
@@ -49,6 +50,7 @@ export async function createEmailAddressUpdateSession(
   const now = getCurrentTimeSecondPrecision()
 
   const emailAddressUpdateSessionSecret = generateSessionSecret()
+
   const emailAddressUpdateSession: EmailAddressUpdateSession = {
     id: generateItemId(),
     authSessionId,
@@ -60,6 +62,7 @@ export async function createEmailAddressUpdateSession(
   }
 
   const identityVerificationSessionSecret = generateSessionSecret()
+
   const identityVerificationSession: IdentityVerificationSession = {
     id: generateItemId(),
     authSessionId,
@@ -106,6 +109,7 @@ export async function createEmailAddressUpdateSession(
     if (isConstraintError(error)) {
       throw new ItemNotFoundError()
     }
+
     throw new Error(`failed to insert into email_address_update_session table: ${String(error)}`)
   }
 
@@ -125,9 +129,11 @@ export async function getEmailAddressUpdateSession(
     "SELECT auth_session_id, secret_hash, identity_verified, new_email_address, new_email_address_verification_code, created_at FROM email_address_update_session WHERE id = ?",
     [emailAddressUpdateSessionId]
   )
+
   if (row === null) {
     throw new ItemNotFoundError()
   }
+
   const emailAddressUpdateSession: EmailAddressUpdateSession = {
     id: emailAddressUpdateSessionId,
     authSessionId: row.string(0),
@@ -157,6 +163,7 @@ export async function validateEmailAddressUpdateSessionToken(
 ): Promise<EmailAddressUpdateSession> {
   let emailAddressUpdateSessionId: string
   let emailAddressUpdateSessionSecret: Uint8Array
+
   try {
     ;[emailAddressUpdateSessionId, emailAddressUpdateSessionSecret] = parseSessionToken(
       emailAddressUpdateSessionToken
@@ -166,6 +173,7 @@ export async function validateEmailAddressUpdateSessionToken(
   }
 
   let emailAddressUpdateSession: EmailAddressUpdateSession
+
   try {
     emailAddressUpdateSession = await getEmailAddressUpdateSession(
       server,
@@ -175,6 +183,7 @@ export async function validateEmailAddressUpdateSessionToken(
     if (error instanceof ItemNotFoundError) {
       throw new InvalidEmailAddressUpdateSessionTokenError()
     }
+
     throw new Error(`failed to get email address update session: ${String(error)}`)
   }
 
@@ -196,13 +205,16 @@ export async function validateRequestEmailAddressUpdateSessionToken(
     request,
     emailAddressUpdateSessionTokenCookieName
   )
+
   if (emailAddressUpdateSessionToken === null) {
     throw new InvalidEmailAddressUpdateSessionTokenError()
   }
+
   const emailAddressUpdateSession = await validateEmailAddressUpdateSessionToken(
     server,
     emailAddressUpdateSessionToken
   )
+
   return [emailAddressUpdateSession, emailAddressUpdateSessionToken]
 }
 
@@ -226,6 +238,7 @@ export async function setEmailAddressUpdateAsUserIdentityVerified(
         ]
       : [])
   ])
+
   if (results[0] === undefined || results[0].count() < 1) {
     throw new ItemNotFoundError()
   }
@@ -237,13 +250,16 @@ export async function setEmailAddressUpdateSessionNewEmailAddress(
   newEmailAddress: string
 ): Promise<string> {
   const newEmailAddressVerificationCode = generateEmailAddressVerificationCode()
+
   const result = await server.database.query(
     "UPDATE email_address_update_session SET new_email_address = ?, new_email_address_verification_code = ? WHERE id = ? AND new_email_address IS NULL RETURNING id",
     [newEmailAddress, newEmailAddressVerificationCode, emailAddressUpdateSessionId]
   )
+
   if (result.count() < 1) {
     throw new ItemNotFoundError()
   }
+
   return newEmailAddressVerificationCode
 }
 
@@ -258,6 +274,7 @@ export async function completeEmailAddressUpdate(
   emailAddressUpdateSessionId: string
 ): Promise<string> {
   let results: Rows[]
+
   try {
     results = await server.database.transaction([
       {
@@ -312,13 +329,16 @@ WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = (${complet
     if (isConstraintError(error)) {
       throw new ItemConflictError()
     }
+
     throw new Error(`failed to complete email address update: ${String(error)}`)
   }
 
   const [oldEmailAddressRow] = results[0] ?? []
+
   if (oldEmailAddressRow === undefined) {
     throw new ItemNotFoundError()
   }
+
   if (results[1] === undefined || results[1].count() < 1) {
     throw new ItemNotFoundError()
   }
@@ -345,6 +365,7 @@ export async function deleteEmailAddressUpdateSession(
         ]
       : [])
   ])
+
   if (results[0] === undefined || results[0].count() < 1) {
     throw new ItemNotFoundError()
   }

@@ -19,6 +19,7 @@ export async function hashUserPassword(
   salt: Uint8Array
 ): Promise<Uint8Array> {
   await server.cpuIntensiveSemaphore.acquire()
+
   try {
     return await argon2idKey(password, salt)
   } finally {
@@ -31,22 +32,28 @@ export async function verifyUserPasswordStrength(password: string): Promise<bool
   const hashPrefix = passwordHash.slice(0, 5)
   const url = `https://api.pwnedpasswords.com/range/${hashPrefix}`
   let response: Response
+
   try {
     response = await fetch(url)
   } catch (error) {
     throw new Error(`failed to send post request to ${url}: ${String(error)}`)
   }
+
   if (response.status !== 200) {
     await response.body?.cancel()
     throw new Error(`received status code ${response.status} from ${url}`)
   }
+
   const text = await response.text()
+
   for (const line of text.split("\n")) {
     const hashSuffix = line.slice(0, 35).toLowerCase()
+
     if (passwordHash === hashPrefix + hashSuffix) {
       return false
     }
   }
+
   return true
 }
 
@@ -54,14 +61,17 @@ export function verifyUserPasswordPattern(password: string): boolean {
   if (password.length < 10 || password.length > 100) {
     return false
   }
+
   for (const char of password) {
     if (char < " " || char > "~") {
       return false
     }
   }
+
   if (password[0] === " " || password[password.length - 1] === " ") {
     return false
   }
+
   return true
 }
 
@@ -72,6 +82,7 @@ export async function checkUserEmailAddressAvailability(
   const row = await server.database.queryOne("SELECT id FROM user WHERE email_address = ?", [
     emailAddress
   ])
+
   return row === null
 }
 
@@ -82,9 +93,11 @@ export async function getUser(server: SharedServer, userId: string): Promise<Use
       : "SELECT email_address, created_at FROM user WHERE id = ?",
     [userId]
   )
+
   if (row === null) {
     throw new ItemNotFoundError()
   }
+
   return {
     id: userId,
     emailAddress: row.string(0),
@@ -101,9 +114,11 @@ export async function getUserByEmailAddress(server: Server, emailAddress: string
       : "SELECT id, created_at FROM user WHERE email_address = ?",
     [emailAddress]
   )
+
   if (row === null) {
     throw new ItemNotFoundError()
   }
+
   return {
     id: row.string(0),
     emailAddress,

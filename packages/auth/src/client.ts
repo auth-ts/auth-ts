@@ -37,9 +37,11 @@ export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
         credentials: "include",
         body: JSON.stringify({ action, values: values ?? {} })
       })
+
       if (!response.ok) {
         throw new Error(`Unexpected response status code ${response.status}`)
       }
+
       return (await response.json()) as ActionResult<A>
     }
   }

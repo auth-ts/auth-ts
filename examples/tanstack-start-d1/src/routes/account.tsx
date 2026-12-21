@@ -11,12 +11,14 @@ import stylesheet from "../styles/account.css?url"
 
 const loadPage = createServerFn().handler(async () => {
   const [authSession] = await requireAuthSession()
+
   const user = await redirectOnError(
     auth.getUser(authSession.userId),
     ItemNotFoundError,
     "/sign-in",
     "auth_session_token"
   )
+
   const passkeys = await auth.getUserPasskeys(user.id)
   return {
     userId: user.id,
@@ -39,6 +41,7 @@ export const Route = createFileRoute("/account")({
 function AccountPage() {
   const { userId, userEmailAddress, userPasswordSet, passkeys, passkeyRegistrationAvailable } =
     Route.useLoaderData()
+
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -56,12 +59,15 @@ function AccountPage() {
   >(name: string, action: A, values: ActionInput<A>) {
     void run(name, async () => {
       const result = await authClient.sendAction(action, values)
+
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
           return await expire()
         }
+
         return getErrorMessage(result.errorCode)
       }
+
       await navigate({ to: "/verify-identity" })
     })
   }
@@ -69,12 +75,15 @@ function AccountPage() {
   function handleUpdatePassword() {
     void run("update-password", async () => {
       const result = await authClient.sendAction("start_password_update")
+
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
           return await expire()
         }
+
         return getErrorMessage(result.errorCode)
       }
+
       await navigate({ to: "/update-password/verify-password" })
     })
   }
@@ -83,14 +92,18 @@ function AccountPage() {
     if (name === "sign-out-all" && !confirm("Do you want to sign out of all devices?")) {
       return
     }
+
     void run(name, async () => {
       const result = await authClient.sendAction(action)
+
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
           return await expire()
         }
+
         return getErrorMessage(result.errorCode)
       }
+
       await navigate({ to: "/sign-in" })
     })
   }

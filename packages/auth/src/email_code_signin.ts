@@ -42,6 +42,7 @@ export async function createEmailCodeSigninSessionFromUserEmailAddress(
   const emailCodeHash = await hashEmailCode(server, emailCode, emailCodeSalt)
 
   let row: Row | null
+
   try {
     row = await server.database.queryOne(
       `INSERT INTO email_code_signin_session (id, user_id, secret_hash, email_code_hash, email_code_salt, created_at)
@@ -54,8 +55,10 @@ RETURNING user_id`,
     if (isConstraintError(error)) {
       throw new ItemConflictError()
     }
+
     throw new Error(`failed to insert into email_code_signin_session table: ${String(error)}`)
   }
+
   if (row === null) {
     throw new ItemNotFoundError()
   }
@@ -80,9 +83,11 @@ export async function getEmailCodeSigninSession(
     "SELECT user_id, secret_hash, email_code_hash, email_code_salt, created_at FROM email_code_signin_session WHERE id = ?",
     [emailCodeSigninSessionId]
   )
+
   if (row === null) {
     throw new ItemNotFoundError()
   }
+
   const emailCodeSigninSession: EmailCodeSigninSession = {
     id: emailCodeSigninSessionId,
     userId: row.string(0),
@@ -107,9 +112,11 @@ export async function getEmailCodeSigninSessionUserEmailAddress(
     "SELECT user.email_address FROM email_code_signin_session INNER JOIN user ON email_code_signin_session.user_id = user.id WHERE email_code_signin_session.id = ?",
     [emailCodeSigninSessionId]
   )
+
   if (row === null) {
     throw new ItemNotFoundError()
   }
+
   return row.string(0)
 }
 
@@ -125,6 +132,7 @@ export async function validateEmailCodeSigninSessionToken(
 ): Promise<EmailCodeSigninSession> {
   let emailCodeSigninSessionId: string
   let emailCodeSigninSessionSecret: Uint8Array
+
   try {
     ;[emailCodeSigninSessionId, emailCodeSigninSessionSecret] = parseSessionToken(
       emailCodeSigninSessionToken
@@ -134,12 +142,14 @@ export async function validateEmailCodeSigninSessionToken(
   }
 
   let emailCodeSigninSession: EmailCodeSigninSession
+
   try {
     emailCodeSigninSession = await getEmailCodeSigninSession(server, emailCodeSigninSessionId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       throw new InvalidEmailCodeSigninSessionTokenError()
     }
+
     throw new Error(`failed to get email code signin session: ${String(error)}`)
   }
 
@@ -158,13 +168,16 @@ export async function validateRequestEmailCodeSigninSessionToken(
   request: Request
 ): Promise<[EmailCodeSigninSession, string]> {
   const emailCodeSigninSessionToken = getCookie(request, emailCodeSigninSessionTokenCookieName)
+
   if (emailCodeSigninSessionToken === null) {
     throw new InvalidEmailCodeSigninSessionTokenError()
   }
+
   const emailCodeSigninSession = await validateEmailCodeSigninSessionToken(
     server,
     emailCodeSigninSessionToken
   )
+
   return [emailCodeSigninSession, emailCodeSigninSessionToken]
 }
 
@@ -179,6 +192,7 @@ export async function completeEmailCodeSigninSession(
   const authSessionSecretHash = hashSessionSecret(authSessionSecret)
 
   let results: Rows[]
+
   try {
     results = await server.database.transaction([
       {
@@ -202,13 +216,16 @@ RETURNING user_id`,
     if (isConstraintError(error)) {
       throw new ItemConflictError()
     }
+
     throw new Error(`failed to complete email code signin session: ${String(error)}`)
   }
 
   let userId: string | null = null
+
   for (const row of results[0] ?? []) {
     userId = row.string(0)
   }
+
   if (userId === null) {
     throw new ItemNotFoundError()
   }
@@ -232,6 +249,7 @@ export async function deleteEmailCodeSigninSession(
     "DELETE FROM email_code_signin_session WHERE id = ? RETURNING id",
     [emailCodeSigninSessionId]
   )
+
   if (result.count() < 1) {
     throw new ItemNotFoundError()
   }

@@ -16,21 +16,26 @@ import {
 
 const loadPage = createServerFn().handler(async () => {
   const [authSession] = await requireAuthSession()
+
   const [passkeyRegistrationSession] = await redirectOnError(
     auth.validateRequestPasskeyRegistrationSessionToken(getRequest()),
     InvalidPasskeyRegistrationSessionTokenError,
     "/account",
     "passkey_registration_session_token"
   )
+
   if (passkeyRegistrationSession.authSessionId !== authSession.id) {
     redirectTo("/account", "passkey_registration_session_token")
   }
+
   if (!passkeyRegistrationSession.identityVerified) {
     redirectTo("/verify-identity")
   }
+
   if (passkeyRegistrationSession.passkeyWebauthnCredentialId !== null) {
     redirectTo("/register-passkey/set-passkey-name")
   }
+
   const user = await redirectOnError(
     auth.getUser(authSession.userId),
     ItemNotFoundError,
@@ -38,6 +43,7 @@ const loadPage = createServerFn().handler(async () => {
     "auth_session_token",
     "passkey_registration_session_token"
   )
+
   return {
     userId: user.id,
     userEmailAddress: user.emailAddress
@@ -64,6 +70,7 @@ function RegisterPasskeyCreatePasskeyPage() {
       await navigate({ to: "/sign-in" })
       return
     }
+
     if (
       errorCode === "invalid_passkey_registration_session_token" ||
       errorCode === "session_mismatch"
@@ -72,16 +79,20 @@ function RegisterPasskeyCreatePasskeyPage() {
       await navigate({ to: "/account" })
       return
     }
+
     return getErrorMessage(errorCode)
   }
 
   function handleCreatePasskey() {
     void run("create", async () => {
       const idsResult = await authClient.sendAction("get_webauthn_credential_ids")
+
       if (!idsResult.ok) {
         return await handleErrorCode(idsResult.errorCode)
       }
+
       let credential: PublicKeyCredential
+
       try {
         credential = await createPasskeyCredential(
           userId,
@@ -92,18 +103,23 @@ function RegisterPasskeyCreatePasskeyPage() {
         if (error instanceof DOMException && error.name === "InvalidStateError") {
           return "A passkey is already saved using your device, password manager, or security key."
         }
+
         return getCredentialErrorMessage(error)
       }
+
       const response = credential.response as AuthenticatorAttestationResponse
+
       const result = await authClient.sendAction(
         "set_passkey_registration_passkey_webauthn_credential",
         {
           webauthnAuthenticatorData: encodeBase64(response.getAuthenticatorData())
         }
       )
+
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }
+
       await navigate({ to: "/register-passkey/set-passkey-name" })
     })
   }
@@ -111,9 +127,11 @@ function RegisterPasskeyCreatePasskeyPage() {
   function handleCancel() {
     void run("cancel", async () => {
       const result = await authClient.sendAction("cancel_passkey_registration")
+
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }
+
       await navigate({ to: "/account" })
     })
   }

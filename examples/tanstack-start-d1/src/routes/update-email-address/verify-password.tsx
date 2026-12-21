@@ -12,24 +12,29 @@ import stylesheet from "../../styles/update_email_address_verify_password.css?ur
 
 const loadPage = createServerFn().handler(async () => {
   const [authSession] = await requireAuthSession()
+
   const [emailAddressUpdateSession] = await redirectOnError(
     auth.validateRequestEmailAddressUpdateSessionToken(getRequest()),
     InvalidEmailAddressUpdateSessionTokenError,
     "/account",
     "email_address_update_session_token"
   )
+
   if (emailAddressUpdateSession.authSessionId !== authSession.id) {
     redirectTo("/account", "email_address_update_session_token")
   }
+
   if (emailAddressUpdateSession.identityVerified) {
     redirectTo("/update-email-address/set-new-email-address")
   }
+
   const user = await redirectOnError(
     auth.getUser(authSession.userId),
     ItemNotFoundError,
     "/sign-in",
     "auth_session_token"
   )
+
   return {
     userEmailAddress: user.emailAddress
   }
@@ -52,18 +57,23 @@ function UpdateEmailAddressVerifyPasswordPage() {
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const password = new FormData(event.currentTarget).get("password") as string
+
     void run("verify", async () => {
       const result = await authClient.sendAction("verify_email_address_update_user_password", {
         password
       })
+
       if (!result.ok) {
         const redirect = getEmailAddressUpdateErrorRedirect(result.errorCode)
+
         if (redirect !== null) {
           await navigate({ to: redirect })
           return
         }
+
         return getErrorMessage(result.errorCode)
       }
+
       await navigate({ to: "/update-email-address/set-new-email-address" })
     })
   }

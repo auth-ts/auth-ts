@@ -35,6 +35,7 @@ export async function createAuthSession(
   const now = getCurrentTimeSecondPrecision()
 
   const secret = generateSessionSecret()
+
   const authSession: AuthSession = {
     id: generateItemId(),
     userId,
@@ -58,6 +59,7 @@ export async function createAuthSession(
     if (isConstraintError(error)) {
       throw new ItemConflictError()
     }
+
     throw new Error(`failed to insert into auth_session table: ${String(error)}`)
   }
 
@@ -69,9 +71,11 @@ export async function getAuthSession(server: Server, authSessionId: string): Pro
     "SELECT user_id, secret_hash, created_at, expires_at FROM auth_session WHERE id = ?",
     [authSessionId]
   )
+
   if (row === null) {
     throw new ItemNotFoundError()
   }
+
   const authSession: AuthSession = {
     id: authSessionId,
     userId: row.string(0),
@@ -99,6 +103,7 @@ export async function validateAuthSessionToken(
 ): Promise<AuthSession> {
   let authSessionId: string
   let authSessionSecret: Uint8Array
+
   try {
     ;[authSessionId, authSessionSecret] = parseSessionToken(authSessionToken)
   } catch {
@@ -106,12 +111,14 @@ export async function validateAuthSessionToken(
   }
 
   let authSession: AuthSession
+
   try {
     authSession = await getAuthSession(server, authSessionId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       throw new InvalidAuthSessionTokenError()
     }
+
     throw new Error(`failed to get auth session: ${String(error)}`)
   }
 
@@ -121,8 +128,10 @@ export async function validateAuthSessionToken(
 
   const now = new Date()
   const refreshedAt = authSession.expiresAt.getTime() - authSessionDurationSeconds * 1000
+
   if (now.getTime() >= refreshedAt + authSessionRefreshIntervalSeconds * 1000) {
     authSession.expiresAt = createAuthSessionExpiration(now)
+
     await server.database.execute("UPDATE auth_session SET expires_at = ? WHERE id = ?", [
       toUnixSeconds(authSession.expiresAt),
       authSession.id
@@ -137,9 +146,11 @@ export async function validateRequestAuthSessionToken(
   request: Request
 ): Promise<[AuthSession, string]> {
   const authSessionToken = getCookie(request, authSessionTokenCookieName)
+
   if (authSessionToken === null) {
     throw new InvalidAuthSessionTokenError()
   }
+
   const authSession = await validateAuthSessionToken(server, authSessionToken)
   return [authSession, authSessionToken]
 }
@@ -148,6 +159,7 @@ export async function deleteAuthSession(server: Server, authSessionId: string): 
   const result = await server.database.query("DELETE FROM auth_session WHERE id = ? RETURNING id", [
     authSessionId
   ])
+
   if (result.count() < 1) {
     throw new ItemNotFoundError()
   }

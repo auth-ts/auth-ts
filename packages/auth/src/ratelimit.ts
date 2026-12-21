@@ -32,12 +32,15 @@ export class Limit {
     if (maxItemCount < 1) {
       throw new Error("maxItemCount must be greater than 0")
     }
+
     if (maxTokenCount < 1) {
       throw new Error("maxTokenCount must be greater than 0")
     }
+
     if (refillIntervalMilliseconds <= 0) {
       throw new Error("refillInterval must be positive")
     }
+
     this.maxItemCount = maxItemCount
     this.maxTokenCount = maxTokenCount
     this.refillIntervalMilliseconds = refillIntervalMilliseconds
@@ -47,6 +50,7 @@ export class Limit {
     const now = Date.now()
 
     const node = this.nodes.get(key)
+
     if (node === undefined) {
       const newNode: BucketNode = {
         newerNode: null,
@@ -75,6 +79,7 @@ export class Limit {
 
       this.nodes.set(key, newNode)
       this.newestNode = newNode
+
       if (this.oldestNode === null) {
         this.oldestNode = newNode
       }
@@ -85,10 +90,13 @@ export class Limit {
     const tokenRefillCount = Math.floor(
       (now - node.lastRefilledAt) / this.refillIntervalMilliseconds
     )
+
     node.tokenCount += tokenRefillCount
+
     if (node.tokenCount > this.maxTokenCount) {
       node.tokenCount = this.maxTokenCount
     }
+
     node.lastRefilledAt += this.refillIntervalMilliseconds * tokenRefillCount
 
     if (node !== this.newestNode) {
@@ -99,10 +107,12 @@ export class Limit {
         node.newerNode!.olderNode = node.olderNode
         node.olderNode!.newerNode = node.newerNode
       }
+
       node.newerNode = null
       this.newestNode!.newerNode = node
       node.olderNode = this.newestNode
       this.newestNode = node
+
       if (this.oldestNode === null) {
         this.oldestNode = node
       }
@@ -145,6 +155,7 @@ export class DatabaseLimit {
     const now = Date.now()
     const refillCount = `CAST((? - rate_limit.last_refilled_at) / ${this.refillIntervalMilliseconds} AS BIGINT)`
     const tokenCount = `rate_limit.token_count + ${refillCount}`
+
     const row = await this.database.queryOne(
       `INSERT INTO rate_limit (key, token_count, last_refilled_at) VALUES (?, ?, ?)
 ON CONFLICT (key) DO UPDATE SET
@@ -154,6 +165,7 @@ WHERE ${tokenCount} >= 1
 RETURNING token_count`,
       [`${this.name}:${key}`, this.maxTokenCount - 1, now, now, now, now, now]
     )
+
     return row !== null
   }
 }

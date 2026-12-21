@@ -13,24 +13,29 @@ import stylesheet from "../../styles/verify_identity_verify_email_code.css?url"
 
 const loadPage = createServerFn().handler(async () => {
   const [authSession] = await requireAuthSession()
+
   const [identityVerificationSession] = await redirectOnError(
     auth.validateRequestIdentityVerificationSessionToken(getRequest()),
     InvalidIdentityVerificationSessionTokenError,
     "/sign-in",
     "identity_verification_session_token"
   )
+
   if (identityVerificationSession.authSessionId !== authSession.id) {
     redirectTo("/account", "identity_verification_session_token")
   }
+
   if (identityVerificationSession.emailCodeHash === null) {
     redirectTo("/verify-identity")
   }
+
   const userEmailAddress = await redirectOnError(
     auth.getIdentityVerificationSessionUserEmailAddress(identityVerificationSession.id),
     ItemNotFoundError,
     "/sign-in",
     "identity_verification_session_token"
   )
+
   return {
     userEmailAddress
   }
@@ -52,34 +57,43 @@ function VerifyIdentityVerifyEmailCodePage() {
 
   async function handleError(errorCode: string): Promise<string | void> {
     const redirect = getIdentityErrorRedirect(errorCode)
+
     if (redirect !== null) {
       await navigate({ to: redirect })
       return
     }
+
     if (errorCode === "email_code_not_issued") {
       alert("Your session has expired.")
       await navigate({ to: "/verify-identity" })
       return
     }
+
     return getErrorMessage(errorCode)
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+
     const emailCode = normalizeEmailCode(
       new FormData(event.currentTarget).get("email_code") as string
     )
+
     void run("verify", async () => {
       const result = await authClient.sendAction("verify_identity_verification_email_code", {
         emailCode
       })
+
       if (!result.ok) {
         return await handleError(result.errorCode)
       }
+
       const path = verifiedActionPaths[result.values.verifiedAction]
+
       if (path === undefined) {
         return getErrorMessage("unexpected_error")
       }
+
       await navigate({ to: path })
     })
   }
@@ -87,9 +101,11 @@ function VerifyIdentityVerifyEmailCodePage() {
   function handleCancel() {
     void run("cancel", async () => {
       const result = await authClient.sendAction("revoke_identity_verification_email_code")
+
       if (!result.ok) {
         return await handleError(result.errorCode)
       }
+
       await navigate({ to: "/verify-identity" })
     })
   }

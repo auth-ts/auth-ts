@@ -66,12 +66,15 @@ const hourlySessionTables = [
   "email_address_update_session",
   "account_deletion_session"
 ]
+
 const passwordSessionTables = ["password_update_session", "password_reset_session"]
+
 const passkeySessionTables = [
   "passkey_signin_attempt",
   "passkey_registration_session",
   "passkey_deletion_session"
 ]
+
 const emailCodeSessionTables = ["email_code_signin_session"]
 const identityVerificationSessionTables = ["identity_verification_session"]
 
@@ -98,9 +101,11 @@ export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
           params
         }))
       )
+
       return results.map((rows) => rows.map((row) => row.map(toValue)))
     }
   }
+
   return new AuthDatabase(adapter, dialect, names)
 }
 
@@ -108,9 +113,11 @@ function toValue(value: unknown): unknown {
   if (value instanceof ArrayBuffer) {
     return new Uint8Array(value)
   }
+
   if (Array.isArray(value)) {
     return Uint8Array.from(value as number[])
   }
+
   return value
 }
 
@@ -125,6 +132,7 @@ export function isConstraintError(error: unknown): boolean {
 
 export async function cleanDatabase(server: SharedServer): Promise<void> {
   const { password, passkey, emailCode } = server.authMethods
+
   const sessionTables = [
     ...hourlySessionTables,
     ...(password ? passwordSessionTables : []),
@@ -132,6 +140,7 @@ export async function cleanDatabase(server: SharedServer): Promise<void> {
     ...(emailCode ? emailCodeSessionTables : []),
     ...(server.identityVerification ? identityVerificationSessionTables : [])
   ]
+
   const now = Math.floor(Date.now() / 1000)
 
   await server.database.transaction([

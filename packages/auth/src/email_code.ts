@@ -14,6 +14,7 @@ export async function hashEmailCode(
   salt: Uint8Array
 ): Promise<Uint8Array> {
   await server.cpuIntensiveSemaphore.acquire()
+
   try {
     return await argon2idKey(emailCode, salt)
   } finally {

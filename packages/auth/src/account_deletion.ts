@@ -32,6 +32,7 @@ export async function createAccountDeletionSession(
   const now = getCurrentTimeSecondPrecision()
 
   const accountDeletionSessionSecret = generateSessionSecret()
+
   const accountDeletionSession: AccountDeletionSession = {
     id: generateItemId(),
     authSessionId,
@@ -41,6 +42,7 @@ export async function createAccountDeletionSession(
   }
 
   const identityVerificationSessionSecret = generateSessionSecret()
+
   const identityVerificationSession: IdentityVerificationSession = {
     id: generateItemId(),
     authSessionId,
@@ -87,6 +89,7 @@ export async function createAccountDeletionSession(
     if (isConstraintError(error)) {
       throw new ItemNotFoundError()
     }
+
     throw new Error(`failed to create account deletion session: ${String(error)}`)
   }
 
@@ -106,9 +109,11 @@ export async function getAccountDeletionSession(
     "SELECT auth_session_id, secret_hash, identity_verified, created_at FROM account_deletion_session WHERE id = ?",
     [accountDeletionSessionId]
   )
+
   if (row === null) {
     throw new ItemNotFoundError()
   }
+
   const accountDeletionSession: AccountDeletionSession = {
     id: accountDeletionSessionId,
     authSessionId: row.string(0),
@@ -136,6 +141,7 @@ export async function validateAccountDeletionSessionToken(
 ): Promise<AccountDeletionSession> {
   let accountDeletionSessionId: string
   let accountDeletionSessionSecret: Uint8Array
+
   try {
     ;[accountDeletionSessionId, accountDeletionSessionSecret] = parseSessionToken(
       accountDeletionSessionToken
@@ -145,12 +151,14 @@ export async function validateAccountDeletionSessionToken(
   }
 
   let accountDeletionSession: AccountDeletionSession
+
   try {
     accountDeletionSession = await getAccountDeletionSession(server, accountDeletionSessionId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       throw new InvalidAccountDeletionSessionTokenError()
     }
+
     throw new Error(`failed to get account deletion session: ${String(error)}`)
   }
 
@@ -169,13 +177,16 @@ export async function validateRequestAccountDeletionSessionToken(
   request: Request
 ): Promise<[AccountDeletionSession, string]> {
   const accountDeletionSessionToken = getCookie(request, accountDeletionSessionTokenCookieName)
+
   if (accountDeletionSessionToken === null) {
     throw new InvalidAccountDeletionSessionTokenError()
   }
+
   const accountDeletionSession = await validateAccountDeletionSessionToken(
     server,
     accountDeletionSessionToken
   )
+
   return [accountDeletionSession, accountDeletionSessionToken]
 }
 
@@ -187,6 +198,7 @@ export async function setAccountDeletionSessionAsUserIdentityVerified(
     "UPDATE account_deletion_session SET identity_verified = 1 WHERE id = ? AND identity_verified = 0 RETURNING id",
     [accountDeletionSessionId]
   )
+
   if (result.count() < 1) {
     throw new ItemNotFoundError()
   }
@@ -205,6 +217,7 @@ AND account_deletion_session.identity_verified = 1
 ) RETURNING id`,
     [accountDeletionSessionId]
   )
+
   if (result.count() < 1) {
     throw new ItemNotFoundError()
   }
@@ -229,7 +242,9 @@ export async function deleteAccountDeletionSession(
       params: [accountDeletionSessionId]
     }
   ])
+
   const accountDeletionSessionRows = results.at(-1)
+
   if (accountDeletionSessionRows === undefined || accountDeletionSessionRows.count() < 1) {
     throw new ItemNotFoundError()
   }

@@ -11,24 +11,29 @@ import stylesheet from "../../styles/delete_passkey_confirm.css?url"
 
 const loadPage = createServerFn().handler(async () => {
   const [authSession] = await requireAuthSession()
+
   const [passkeyDeletionSession] = await redirectOnError(
     auth.validateRequestPasskeyDeletionSessionToken(getRequest()),
     InvalidPasskeyDeletionSessionTokenError,
     "/account",
     "passkey_deletion_session_token"
   )
+
   if (passkeyDeletionSession.authSessionId !== authSession.id) {
     redirectTo("/account", "passkey_deletion_session_token")
   }
+
   if (!passkeyDeletionSession.identityVerified) {
     redirectTo("/verify-identity")
   }
+
   const passkey = await redirectOnError(
     auth.getPasskey(passkeyDeletionSession.passkeyId),
     ItemNotFoundError,
     "/account",
     "passkey_deletion_session_token"
   )
+
   return {
     passkeyName: passkey.name
   }
@@ -51,12 +56,14 @@ function DeletePasskeyConfirmPage() {
   function send(action: "confirm_passkey_deletion" | "cancel_passkey_deletion") {
     void run(action, async () => {
       const result = await authClient.sendAction(action)
+
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
           alert("Your session has expired.")
           await navigate({ to: "/sign-in" })
           return
         }
+
         if (
           result.errorCode === "invalid_passkey_deletion_session_token" ||
           result.errorCode === "session_mismatch"
@@ -65,8 +72,10 @@ function DeletePasskeyConfirmPage() {
           await navigate({ to: "/account" })
           return
         }
+
         return getErrorMessage(result.errorCode)
       }
+
       await navigate({ to: "/account" })
     })
   }

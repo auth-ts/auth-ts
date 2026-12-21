@@ -10,9 +10,11 @@ export function getCredentialErrorMessage(error: unknown): string {
   if (error instanceof DOMException && error.name === "NotAllowedError") {
     return "Request cancelled. Please try again."
   }
+
   if (error instanceof DOMException && error.name === "NotSupportedError") {
     return "Your device, password manager, or security key is not supported."
   }
+
   console.error(error)
   return "An unexpected error occurred. Please try again."
 }
@@ -48,6 +50,7 @@ export async function createPasskeyCredential(
       }
     }
   })
+
   return credential as PublicKeyCredential
 }
 
@@ -66,6 +69,7 @@ export async function getPasskeyCredential(
       timeout: 5 * 60 * 1000
     }
   })
+
   return credential as PublicKeyCredential | null
 }
 

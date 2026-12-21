@@ -38,6 +38,7 @@ export async function createPasskeySigninAttempt(
     if (isConstraintError(error)) {
       throw new ItemConflictError()
     }
+
     throw new Error(`failed to insert into passkey_signin_attempt table: ${String(error)}`)
   }
 
@@ -52,9 +53,11 @@ export async function getPasskeySigninAttempt(
     "SELECT challenge, created_at FROM passkey_signin_attempt WHERE id = ?",
     [passkeySigninAttemptId]
   )
+
   if (row === null) {
     throw new ItemNotFoundError()
   }
+
   const passkeySigninAttempt: PasskeySigninAttempt = {
     id: passkeySigninAttemptId,
     challenge: row.bytes(0),
@@ -76,6 +79,7 @@ export async function deletePasskeySigninAttempt(
     "DELETE FROM passkey_signin_attempt WHERE id = ? RETURNING id",
     [passkeySigninAttemptId]
   )
+
   if (result.count() < 1) {
     throw new ItemNotFoundError()
   }
@@ -93,6 +97,7 @@ export async function completePasskeySignin(
   const authSessionSecretHash = hashSessionSecret(authSessionSecret)
 
   let results: Rows[]
+
   try {
     results = await server.database.transaction([
       {
@@ -117,6 +122,7 @@ RETURNING id`,
     if (isConstraintError(error)) {
       throw new ItemConflictError()
     }
+
     throw new Error(`failed to complete passkey signin: ${String(error)}`)
   }
 

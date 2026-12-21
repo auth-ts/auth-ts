@@ -11,18 +11,22 @@ import stylesheet from "../../styles/delete_account_verify_password.css?url"
 
 const loadPage = createServerFn().handler(async () => {
   const [authSession] = await requireAuthSession()
+
   const [accountDeletionSession] = await redirectOnError(
     auth.validateRequestAccountDeletionSessionToken(getRequest()),
     InvalidAccountDeletionSessionTokenError,
     "/account",
     "account_deletion_session_token"
   )
+
   if (accountDeletionSession.authSessionId !== authSession.id) {
     redirectTo("/account", "account_deletion_session_token")
   }
+
   if (accountDeletionSession.identityVerified) {
     redirectTo("/delete-account/confirm")
   }
+
   const user = await redirectOnError(
     auth.getUser(authSession.userId),
     ItemNotFoundError,
@@ -30,6 +34,7 @@ const loadPage = createServerFn().handler(async () => {
     "auth_session_token",
     "account_deletion_session_token"
   )
+
   return {
     userEmailAddress: user.emailAddress
   }
@@ -55,6 +60,7 @@ function DeleteAccountVerifyPasswordPage() {
       await navigate({ to: "/sign-in" })
       return
     }
+
     if (
       errorCode === "invalid_account_deletion_session_token" ||
       errorCode === "session_mismatch"
@@ -63,19 +69,23 @@ function DeleteAccountVerifyPasswordPage() {
       await navigate({ to: "/account" })
       return
     }
+
     return getErrorMessage(errorCode)
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const password = new FormData(event.currentTarget).get("password") as string
+
     void run("submit", async () => {
       const result = await authClient.sendAction("verify_account_deletion_user_password", {
         password
       })
+
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }
+
       await navigate({ to: "/delete-account/confirm" })
     })
   }

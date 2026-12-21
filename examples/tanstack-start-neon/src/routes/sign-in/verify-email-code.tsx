@@ -12,18 +12,21 @@ import stylesheet from "../../styles/sign_in_verify_email_code.css?url"
 
 const loadPage = createServerFn().handler(async () => {
   await requireSignedOut()
+
   const [emailCodeSigninSession] = await redirectOnError(
     auth.validateRequestEmailCodeSigninSessionToken(getRequest()),
     InvalidEmailCodeSigninSessionTokenError,
     "/sign-in",
     "email_code_signin_session_token"
   )
+
   const userEmailAddress = await redirectOnError(
     auth.getEmailCodeSigninSessionUserEmailAddress(emailCodeSigninSession.id),
     ItemNotFoundError,
     "/sign-in",
     "email_code_signin_session_token"
   )
+
   return {
     userEmailAddress
   }
@@ -50,19 +53,24 @@ function SignInVerifyEmailCodePage() {
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+
     const emailCode = normalizeEmailCode(
       new FormData(event.currentTarget).get("email_code") as string
     )
+
     void run("verify", async () => {
       const result = await authClient.sendAction("verify_email_code_signin_email_code", {
         emailCode
       })
+
       if (!result.ok) {
         if (result.errorCode === "invalid_email_code_signin_session_token") {
           return await expire()
         }
+
         return getErrorMessage(result.errorCode)
       }
+
       await navigate({ to: "/account" })
     })
   }
@@ -70,12 +78,15 @@ function SignInVerifyEmailCodePage() {
   function handleCancel() {
     void run("cancel", async () => {
       const result = await authClient.sendAction("cancel_email_code_signin")
+
       if (!result.ok) {
         if (result.errorCode === "invalid_email_code_signin_session_token") {
           return await expire()
         }
+
         return getErrorMessage(result.errorCode)
       }
+
       await navigate({ to: "/sign-in" })
     })
   }

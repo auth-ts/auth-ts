@@ -27,6 +27,7 @@ export function logActionSuccessResult(
   if (!server.logging.actionResult) {
     return
   }
+
   log({
     type: "action_success_result",
     timestamp: timestamp(),
@@ -46,6 +47,7 @@ export function logActionErrorResult(
   if (!server.logging.actionResult) {
     return
   }
+
   log({
     type: "action_error_result",
     timestamp: timestamp(),
@@ -66,6 +68,7 @@ export function logActionInternalError(
   if (!server.logging.internalError) {
     return
   }
+
   log({
     type: "action_internal_error",
     timestamp: timestamp(),
@@ -86,6 +89,7 @@ export function logRouteInternalError(
   if (!server.logging.internalError) {
     return
   }
+
   log({
     type: "request_error",
     timestamp: timestamp(),
@@ -123,6 +127,7 @@ export function logRequestEvent(
   if (!server.logging.requestEvent) {
     return
   }
+
   log({
     type: "action_event",
     timestamp: timestamp(),
@@ -143,6 +148,7 @@ export function logBackgroundJobRun(
   if (!server.logging.backgroundJob) {
     return
   }
+
   log({
     type: "background_job_run",
     runId,
@@ -160,6 +166,7 @@ export function logBackgroundJobError(
   if (!server.logging.backgroundJob) {
     return
   }
+
   log({
     type: "background_job_error",
     runId,
@@ -177,6 +184,7 @@ export function logBackgroundJobRunCompletion(
   if (!server.logging.backgroundJob) {
     return
   }
+
   log({
     type: "background_job_run_completion",
     backgroundJob: backgroundJobName,
@@ -207,6 +215,7 @@ export function logRequestEmail(
   if (!server.logging.requestEmail) {
     return
   }
+
   log({
     type: "request_email",
     requestId,

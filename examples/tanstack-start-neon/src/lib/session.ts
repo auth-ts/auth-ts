@@ -7,6 +7,7 @@ export function redirectTo(path: string, ...blankCookieNames: string[]): never {
   for (const name of blankCookieNames) {
     deleteCookie(name, { path: "/" })
   }
+
   throw redirect({ href: path })
 }
 
@@ -22,6 +23,7 @@ export async function redirectOnError<T>(
     if (error instanceof expectedError) {
       return redirectTo(path, ...blankCookieNames)
     }
+
     throw error
   }
 }
@@ -42,7 +44,9 @@ export async function requireSignedOut(): Promise<void> {
     if (error instanceof InvalidAuthSessionTokenError) {
       return
     }
+
     throw error
   }
+
   redirectTo("/account")
 }

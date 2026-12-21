@@ -26,13 +26,16 @@ function SignUpPage() {
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const emailAddress = new FormData(event.currentTarget).get("email_address") as string
+
     void run("submit", async () => {
       const result = await authClient.sendAction("start_signup", {
         emailAddress
       })
+
       if (!result.ok) {
         return getErrorMessage(result.errorCode)
       }
+
       await navigate({ to: "/sign-up/verify-email-address" })
     })
   }

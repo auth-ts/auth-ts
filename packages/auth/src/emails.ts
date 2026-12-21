@@ -8,9 +8,11 @@ export async function sendSignupEmailAddressVerificationCodeEmail(
   emailAddressVerificationCode: string
 ): Promise<void> {
   const subject = "Verify your account email address"
+
   const body = `Your email address verification code is: ${formatEmailAddressVerificationCode(emailAddressVerificationCode)}
 
 Do not share this code with anyone. If you didn't request this, you can safely ignore this email.`
+
   await server.sendEmail(emailAddress, subject, body)
 }
 
@@ -20,9 +22,11 @@ export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail
   emailAddressVerificationCode: string
 ): Promise<void> {
   const subject = "Verify your new account email address"
+
   const body = `Your email address verification code is: ${formatEmailAddressVerificationCode(emailAddressVerificationCode)}
 
 Do not share this code with anyone. If you didn't request this, you can safely ignore this email.`
+
   await server.sendEmail(emailAddress, subject, body)
 }
 
@@ -32,9 +36,11 @@ export async function sendSigninEmailCode(
   emailCode: string
 ): Promise<void> {
   const subject = "Sign in to your account"
+
   const body = `Your sign-in code is: ${formatEmailCode(emailCode)}
 
 Do not share this code with anyone. If you didn't request this, you can safely ignore this email.`
+
   await server.sendEmail(emailAddress, subject, body)
 }
 
@@ -53,9 +59,11 @@ export async function sendIdentityVerificationEmailCode(
   emailCode: string
 ): Promise<void> {
   const subject = "Sign in to your account"
+
   const body = `Your sign-in code is: ${formatEmailCode(emailCode)}
 
 Do not share this code with anyone. If you didn't request this, you can safely ignore this email.`
+
   await server.sendEmail(emailAddress, subject, body)
 }
 
@@ -94,9 +102,11 @@ export async function sendPasswordResetEmailCodeEmail(
   emailCode: string
 ): Promise<void> {
   const subject = "Reset your account password"
+
   const body = `Your password reset code is: ${formatEmailCode(emailCode)}
 
 Do not share this code with anyone. If you didn't request this, you can safely ignore this email.`
+
   await server.sendEmail(emailAddress, subject, body)
 }
 

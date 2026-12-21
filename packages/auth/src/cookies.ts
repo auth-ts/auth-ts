@@ -33,18 +33,22 @@ export function setSessionTokenCookies(
         sentSessionTokenKeys.filter((key) => key !== "authSessionToken")
       )
     }
+
     const endedByError: Partial<Record<string, readonly SessionTokenKey[]>> =
       sessionsEndedByError[actionName] ?? {}
+
     setBlankSessionTokenCookies(server, headers, endedByError[result.errorCode] ?? [])
     return
   }
 
   setBlankSessionTokenCookies(server, headers, sessionsEndedBySuccess[actionName])
+
   if ("cancelledAction" in result.values) {
     setBlankSessionTokenCookies(server, headers, [
       verifyingActionSessionTokenKeys[result.values.cancelledAction]
     ])
   }
+
   for (const [key, value] of Object.entries(result.values)) {
     if (isSessionTokenKey(key)) {
       setCookie(
@@ -81,6 +85,7 @@ function setCookie(
 ): void {
   const domain = server.cookieDomain === null ? "" : `; Domain=${server.cookieDomain}`
   const secure = server.https() ? "; Secure" : ""
+
   headers.append(
     "Set-Cookie",
     `${name}=${value}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax; Path=/${domain}${secure}`

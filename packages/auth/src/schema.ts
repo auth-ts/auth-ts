@@ -316,6 +316,7 @@ const bytea = customType<{ data: Uint8Array }>({
 
 export function generateDrizzleSchema(options: SchemaOptions): string {
   const drizzle = drizzleDialects[options.dialect]
+
   const statements = getTables(options).map(({ name, columns, indexes = [] }) => {
     const columnLines = columns.map((column) =>
       [
@@ -330,11 +331,14 @@ export function generateDrizzleSchema(options: SchemaOptions): string {
         .filter(Boolean)
         .join("")
     )
+
     const indexLines = indexes.map(
       (index) => `  index("${index.name}").on(table.${toCamelCase(index.column)})`
     )
+
     const extra = indexLines.length === 0 ? "" : `, (table) => [\n${indexLines.join(",\n")}\n]`
     return `export const ${toCamelCase(name)} = ${drizzle.table}("${name}", {\n${columnLines.join(",\n")}\n}${extra})\n`
   })
+
   return `${drizzle.header}\n${statements.join("\n")}`
 }

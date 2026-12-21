@@ -11,15 +11,18 @@ import stylesheet from "../../styles/update_password_set_new_password.css?url"
 
 const loadPage = createServerFn().handler(async () => {
   const [authSession] = await requireAuthSession()
+
   const [passwordUpdateSession] = await redirectOnError(
     auth.validateRequestPasswordUpdateSessionToken(getRequest()),
     InvalidPasswordUpdateSessionTokenError,
     "/account",
     "password_update_session_token"
   )
+
   if (passwordUpdateSession.authSessionId !== authSession.id) {
     redirectTo("/account", "password_update_session_token")
   }
+
   if (!passwordUpdateSession.userIdentityVerified) {
     redirectTo("/update-password/verify-password")
   }
@@ -44,32 +47,40 @@ function UpdatePasswordSetNewPasswordPage() {
       await navigate({ to: "/sign-in" })
       return
     }
+
     if (errorCode === "invalid_password_update_session_token") {
       alert("Your session has expired.")
       await navigate({ to: "/account" })
       return
     }
+
     return getErrorMessage(errorCode)
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const newPassword = new FormData(event.currentTarget).get("new_password") as string
+
     void run("submit", async () => {
       const result = await authClient.sendAction("set_password_update_new_password", {
         newPassword
       })
+
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }
+
       if (confirm("Do you want to sign out of all devices?")) {
         const signOutResult = await authClient.sendAction("sign_out_all_devices")
+
         if (!signOutResult.ok) {
           return getErrorMessage(signOutResult.errorCode)
         }
+
         await navigate({ to: "/sign-in" })
         return
       }
+
       await navigate({ to: "/account" })
     })
   }
@@ -77,9 +88,11 @@ function UpdatePasswordSetNewPasswordPage() {
   function handleCancel() {
     void run("cancel", async () => {
       const result = await authClient.sendAction("cancel_password_update")
+
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }
+
       await navigate({ to: "/account" })
     })
   }

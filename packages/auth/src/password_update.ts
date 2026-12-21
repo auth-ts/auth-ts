@@ -57,6 +57,7 @@ export async function createPasswordUpdateSession(
     if (isConstraintError(error)) {
       throw new ItemConflictError()
     }
+
     throw new Error(`failed to insert into password_update_session table: ${String(error)}`)
   }
 
@@ -71,9 +72,11 @@ export async function getPasswordUpdateSession(
     "SELECT auth_session_id, secret_hash, user_identity_verified, created_at FROM password_update_session WHERE id = ?",
     [passwordUpdateSessionId]
   )
+
   if (row === null) {
     throw new ItemNotFoundError()
   }
+
   const passwordUpdateSession: PasswordUpdateSession = {
     id: passwordUpdateSessionId,
     authSessionId: row.string(0),
@@ -101,6 +104,7 @@ export async function validatePasswordUpdateSessionToken(
 ): Promise<PasswordUpdateSession> {
   let passwordUpdateSessionId: string
   let passwordUpdateSessionSecret: Uint8Array
+
   try {
     ;[passwordUpdateSessionId, passwordUpdateSessionSecret] = parseSessionToken(
       passwordUpdateSessionToken
@@ -110,12 +114,14 @@ export async function validatePasswordUpdateSessionToken(
   }
 
   let passwordUpdateSession: PasswordUpdateSession
+
   try {
     passwordUpdateSession = await getPasswordUpdateSession(server, passwordUpdateSessionId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       throw new InvalidPasswordUpdateSessionTokenError()
     }
+
     throw new Error(`failed to get password update session: ${String(error)}`)
   }
 
@@ -134,13 +140,16 @@ export async function validateRequestPasswordUpdateSessionToken(
   request: Request
 ): Promise<[PasswordUpdateSession, string]> {
   const passwordUpdateSessionToken = getCookie(request, passwordUpdateSessionTokenCookieName)
+
   if (passwordUpdateSessionToken === null) {
     throw new InvalidPasswordUpdateSessionTokenError()
   }
+
   const passwordUpdateSession = await validatePasswordUpdateSessionToken(
     server,
     passwordUpdateSessionToken
   )
+
   return [passwordUpdateSession, passwordUpdateSessionToken]
 }
 
@@ -163,6 +172,7 @@ export async function completePasswordUpdateSession(
   const newUserPasswordHash = await hashUserPassword(server, newUserPassword, newUserPasswordSalt)
 
   let results: Rows[]
+
   try {
     results = await server.database.transaction([
       {
@@ -198,6 +208,7 @@ export async function deletePasswordUpdateSession(
     "DELETE FROM password_update_session WHERE id = ? RETURNING id",
     [passwordUpdateSessionId]
   )
+
   if (result.count() < 1) {
     throw new ItemNotFoundError()
   }

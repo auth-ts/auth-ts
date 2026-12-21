@@ -80,6 +80,7 @@ export async function createSignupSession(
     if (isConstraintError(error)) {
       throw new ItemConflictError()
     }
+
     throw new Error(`failed to insert into signup_session table: ${String(error)}`)
   }
 
@@ -96,9 +97,11 @@ export async function getSignupSession(
       : "SELECT secret_hash, target_user_id, email_address, email_address_verification_code, email_address_verified, created_at FROM signup_session WHERE id = ?",
     [signupSessionId]
   )
+
   if (row === null) {
     throw new ItemNotFoundError()
   }
+
   const signupSession: SignupSession = {
     id: signupSessionId,
     secretHash: row.bytes(0),
@@ -131,6 +134,7 @@ export async function validateSignupSessionToken(
 ): Promise<SignupSession> {
   let signupSessionId: string
   let signupSessionSecret: Uint8Array
+
   try {
     ;[signupSessionId, signupSessionSecret] = parseSessionToken(signupSessionToken)
   } catch {
@@ -138,12 +142,14 @@ export async function validateSignupSessionToken(
   }
 
   let signupSession: SignupSession
+
   try {
     signupSession = await getSignupSession(server, signupSessionId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       throw new InvalidSignupSessionTokenError()
     }
+
     throw new Error(`failed to get signup session: ${String(error)}`)
   }
 
@@ -161,9 +167,11 @@ export async function validateRequestSignupSessionToken(
   request: Request
 ): Promise<[SignupSession, string]> {
   const signupSessionToken = getCookie(request, signupSessionTokenCookieName)
+
   if (signupSessionToken === null) {
     throw new InvalidSignupSessionTokenError()
   }
+
   const signupSession = await validateSignupSessionToken(server, signupSessionToken)
   return [signupSession, signupSessionToken]
 }
@@ -176,6 +184,7 @@ export async function setSignupSessionAsEmailAddressVerified(
     "UPDATE signup_session SET email_address_verified = 1 WHERE id = ? AND email_address_verified = 0 RETURNING id",
     [signupSessionId]
   )
+
   if (result.count() < 1) {
     throw new ItemNotFoundError()
   }
@@ -197,6 +206,7 @@ export async function setSignupSessionPasskeyWebauthnCredential(
       signupSessionId
     ]
   )
+
   if (result.count() < 1) {
     throw new ItemNotFoundError()
   }
@@ -211,6 +221,7 @@ export async function completeSignupWithoutPasskeyRegistration(
 
   let userPasswordHash: Uint8Array | null = null
   let userPasswordSalt: Uint8Array | null = null
+
   if (userPassword !== null) {
     userPasswordSalt = generateHashingSalt()
     userPasswordHash = await hashUserPassword(server, userPassword, userPasswordSalt)
@@ -221,6 +232,7 @@ export async function completeSignupWithoutPasskeyRegistration(
   const authSessionSecretHash = hashSessionSecret(authSessionSecret)
 
   let results: Rows[]
+
   try {
     results = await server.database.transaction([
       {
@@ -259,13 +271,16 @@ WHERE signup_session.id = ?`,
     if (isConstraintError(error)) {
       throw new ItemConflictError()
     }
+
     throw new Error(`failed to complete signup: ${String(error)}`)
   }
 
   let userRow: Row | null = null
+
   for (const row of results[0] ?? []) {
     userRow = row
   }
+
   if (userRow === null) {
     throw new ItemNotFoundError()
   }
@@ -277,6 +292,7 @@ WHERE signup_session.id = ?`,
     passwordSalt: userPasswordSalt,
     createdAt: now
   }
+
   const authSession: AuthSession = {
     id: authSessionId,
     userId: user.id,
@@ -302,6 +318,7 @@ export async function completeSignupWithPasskeyRegistration(
   const authSessionSecretHash = hashSessionSecret(authSessionSecret)
 
   let results: Rows[]
+
   try {
     results = await server.database.transaction([
       {
@@ -344,17 +361,22 @@ WHERE signup_session.id = ?`,
     if (isConstraintError(error)) {
       throw new ItemConflictError()
     }
+
     throw new Error(`failed to complete signup with passkey registration: ${String(error)}`)
   }
 
   let userRow: Row | null = null
+
   for (const row of results[0] ?? []) {
     userRow = row
   }
+
   let passkeyRow: Row | null = null
+
   for (const row of results[1] ?? []) {
     passkeyRow = row
   }
+
   if (userRow === null || passkeyRow === null) {
     throw new ItemNotFoundError()
   }
@@ -366,6 +388,7 @@ WHERE signup_session.id = ?`,
     passwordSalt: null,
     createdAt: now
   }
+
   const passkey: Passkey = {
     id: passkeyId,
     userId: user.id,
@@ -375,6 +398,7 @@ WHERE signup_session.id = ?`,
     name: passkeyRow.string(3),
     createdAt: now
   }
+
   const authSession: AuthSession = {
     id: authSessionId,
     userId: user.id,
@@ -391,6 +415,7 @@ export async function deleteSignupSession(server: Server, signupSessionId: strin
     "DELETE FROM signup_session WHERE id = ? RETURNING id",
     [signupSessionId]
   )
+
   if (result.count() < 1) {
     throw new ItemNotFoundError()
   }

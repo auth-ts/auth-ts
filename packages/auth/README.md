@@ -115,32 +115,40 @@ function SignUpPage() {
   async function sendCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const emailAddress = String(new FormData(event.currentTarget).get("email"))
+
     const result = await authClient.sendAction("start_signup", {
       emailAddress
     })
+
     if (!result.ok) {
       alert(result.errorCode)
       return
     }
+
     setCodeSent(true)
   }
 
   async function verifyCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const code = String(new FormData(event.currentTarget).get("code"))
+
     const verifyResult = await authClient.sendAction(
       "verify_signup_email_address_verification_code",
       { verificationCode: code.replace("-", "") }
     )
+
     if (!verifyResult.ok) {
       alert(verifyResult.errorCode)
       return
     }
+
     const result = await authClient.sendAction("complete_signup_without_passkey_registration")
+
     if (!result.ok) {
       alert(result.errorCode)
       return
     }
+
     window.location.href = "/account"
   }
 
@@ -153,6 +161,7 @@ function SignUpPage() {
       </form>
     )
   }
+
   return (
     <form key="code" onSubmit={verifyCode}>
       <h1>Verify your email address</h1>
@@ -181,23 +190,28 @@ function SignInPage() {
     event.preventDefault()
     const emailAddress = String(new FormData(event.currentTarget).get("email"))
     const result = await authClient.sendAction("start_email_code_signin", { emailAddress })
+
     if (!result.ok) {
       alert(result.errorCode)
       return
     }
+
     setCodeSent(true)
   }
 
   async function verifyCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const code = String(new FormData(event.currentTarget).get("code"))
+
     const result = await authClient.sendAction("verify_email_code_signin_email_code", {
       emailCode: code.replace("-", "").toUpperCase()
     })
+
     if (!result.ok) {
       alert(result.errorCode)
       return
     }
+
     window.location.href = "/account"
   }
 
@@ -210,6 +224,7 @@ function SignInPage() {
       </form>
     )
   }
+
   return (
     <form key="code" onSubmit={verifyCode}>
       <h1>Enter your code</h1>
@@ -241,6 +256,7 @@ const loadAccount = createServerFn().handler(async () => {
     if (error instanceof InvalidAuthSessionTokenError) {
       throw redirect({ href: "/sign-in" })
     }
+
     throw error
   }
 })
@@ -404,6 +420,7 @@ export const authDatabase = createAuthDatabase({
     const results = await env.DB.batch(
       statements.map(({ statement, params }) => env.DB.prepare(statement).bind(...params))
     )
+
     return results.map(({ results }) => results.map((row) => Object.values(row as object)))
   }
 })

@@ -11,15 +11,18 @@ import stylesheet from "../../styles/delete_account_confirm.css?url"
 
 const loadPage = createServerFn().handler(async () => {
   const [authSession] = await requireAuthSession()
+
   const [accountDeletionSession] = await redirectOnError(
     auth.validateRequestAccountDeletionSessionToken(getRequest()),
     InvalidAccountDeletionSessionTokenError,
     "/account",
     "account_deletion_session_token"
   )
+
   if (accountDeletionSession.authSessionId !== authSession.id) {
     redirectTo("/account", "account_deletion_session_token")
   }
+
   if (!accountDeletionSession.identityVerified) {
     redirectTo("/verify-identity")
   }
@@ -41,12 +44,14 @@ function DeleteAccountConfirmPage() {
   function send(action: "confirm_account_deletion" | "cancel_account_deletion") {
     void run(action, async () => {
       const result = await authClient.sendAction(action)
+
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
           alert("Your session has expired.")
           await navigate({ to: "/sign-in" })
           return
         }
+
         if (
           result.errorCode === "invalid_account_deletion_session_token" ||
           result.errorCode === "session_mismatch"
@@ -55,12 +60,15 @@ function DeleteAccountConfirmPage() {
           await navigate({ to: "/account" })
           return
         }
+
         return getErrorMessage(result.errorCode)
       }
+
       if (action === "confirm_account_deletion") {
         await navigate({ to: "/" })
         return
       }
+
       await navigate({ to: "/account" })
     })
   }

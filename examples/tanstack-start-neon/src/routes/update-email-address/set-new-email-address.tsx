@@ -12,18 +12,22 @@ import stylesheet from "../../styles/update_email_address_set_new_email_address.
 
 const loadPage = createServerFn().handler(async () => {
   const [authSession] = await requireAuthSession()
+
   const [emailAddressUpdateSession] = await redirectOnError(
     auth.validateRequestEmailAddressUpdateSessionToken(getRequest()),
     InvalidEmailAddressUpdateSessionTokenError,
     "/account",
     "email_address_update_session_token"
   )
+
   if (emailAddressUpdateSession.authSessionId !== authSession.id) {
     redirectTo("/account", "email_address_update_session_token")
   }
+
   if (!emailAddressUpdateSession.identityVerified) {
     redirectTo("/verify-identity")
   }
+
   if (emailAddressUpdateSession.newEmailAddress !== null) {
     redirectTo("/update-email-address/verify-new-email-address")
   }
@@ -44,23 +48,28 @@ function UpdateEmailAddressSetNewEmailAddressPage() {
 
   async function handleError(errorCode: string): Promise<string | void> {
     const redirect = getEmailAddressUpdateErrorRedirect(errorCode)
+
     if (redirect !== null) {
       await navigate({ to: redirect })
       return
     }
+
     return getErrorMessage(errorCode)
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const newEmailAddress = new FormData(event.currentTarget).get("new_email_address") as string
+
     void run("submit", async () => {
       const result = await authClient.sendAction("set_email_address_update_new_email_address", {
         newEmailAddress
       })
+
       if (!result.ok) {
         return await handleError(result.errorCode)
       }
+
       await navigate({ to: "/update-email-address/verify-new-email-address" })
     })
   }
@@ -68,9 +77,11 @@ function UpdateEmailAddressSetNewEmailAddressPage() {
   function handleCancel() {
     void run("cancel", async () => {
       const result = await authClient.sendAction("cancel_email_address_update")
+
       if (!result.ok) {
         return await handleError(result.errorCode)
       }
+
       await navigate({ to: "/account" })
     })
   }

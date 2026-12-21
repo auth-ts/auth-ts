@@ -11,18 +11,22 @@ import stylesheet from "../../styles/sign_up_set_password.css?url"
 
 const loadPage = createServerFn().handler(async () => {
   await requireSignedOut()
+
   const [signupSession] = await redirectOnError(
     auth.validateRequestSignupSessionToken(getRequest()),
     InvalidSignupSessionTokenError,
     "/sign-up",
     "signup_session_token"
   )
+
   if (!signupSession.emailAddressVerified) {
     redirectTo("/sign-up/verify-email-address")
   }
+
   if (signupSession.passkeyWebauthnCredentialId !== null) {
     redirectTo("/sign-up/register-passkey/set-passkey-name")
   }
+
   return {
     signupEmailAddress: signupSession.emailAddress
   }
@@ -50,16 +54,20 @@ function SignUpSetPasswordPage() {
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const password = new FormData(event.currentTarget).get("password") as string
+
     void run("submit", async () => {
       const result = await authClient.sendAction("set_signup_password", {
         password
       })
+
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
           return await expire()
         }
+
         return getErrorMessage(result.errorCode)
       }
+
       await navigate({ to: "/account" })
     })
   }
@@ -67,12 +75,15 @@ function SignUpSetPasswordPage() {
   function handleCancel() {
     void run("cancel", async () => {
       const result = await authClient.sendAction("cancel_signup")
+
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
           return await expire()
         }
+
         return getErrorMessage(result.errorCode)
       }
+
       await navigate({ to: "/sign-up" })
     })
   }

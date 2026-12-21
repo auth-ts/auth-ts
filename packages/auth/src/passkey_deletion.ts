@@ -34,6 +34,7 @@ export async function createPasskeyDeletionSession(
   const now = getCurrentTimeSecondPrecision()
 
   const passkeyDeletionSessionSecret = generateSessionSecret()
+
   const passkeyDeletionSession: PasskeyDeletionSession = {
     id: generateItemId(),
     authSessionId,
@@ -44,6 +45,7 @@ export async function createPasskeyDeletionSession(
   }
 
   const identityVerificationSessionSecret = generateSessionSecret()
+
   const identityVerificationSession: IdentityVerificationSession = {
     id: generateItemId(),
     authSessionId,
@@ -87,6 +89,7 @@ export async function createPasskeyDeletionSession(
     if (isConstraintError(error)) {
       throw new ItemNotFoundError()
     }
+
     throw new Error(`failed to create passkey deletion session: ${String(error)}`)
   }
 
@@ -106,9 +109,11 @@ export async function getPasskeyDeletionSession(
     "SELECT auth_session_id, secret_hash, passkey_id, identity_verified, created_at FROM passkey_deletion_session WHERE id = ?",
     [passkeyDeletionSessionId]
   )
+
   if (row === null) {
     throw new ItemNotFoundError()
   }
+
   const passkeyDeletionSession: PasskeyDeletionSession = {
     id: passkeyDeletionSessionId,
     authSessionId: row.string(0),
@@ -137,6 +142,7 @@ export async function validatePasskeyDeletionSessionToken(
 ): Promise<PasskeyDeletionSession> {
   let passkeyDeletionSessionId: string
   let passkeyDeletionSessionSecret: Uint8Array
+
   try {
     ;[passkeyDeletionSessionId, passkeyDeletionSessionSecret] = parseSessionToken(
       passkeyDeletionSessionToken
@@ -146,12 +152,14 @@ export async function validatePasskeyDeletionSessionToken(
   }
 
   let passkeyDeletionSession: PasskeyDeletionSession
+
   try {
     passkeyDeletionSession = await getPasskeyDeletionSession(server, passkeyDeletionSessionId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       throw new InvalidPasskeyDeletionSessionTokenError()
     }
+
     throw new Error(`failed to get passkey deletion session: ${String(error)}`)
   }
 
@@ -170,13 +178,16 @@ export async function validateRequestPasskeyDeletionSessionToken(
   request: Request
 ): Promise<[PasskeyDeletionSession, string]> {
   const passkeyDeletionSessionToken = getCookie(request, passkeyDeletionSessionTokenCookieName)
+
   if (passkeyDeletionSessionToken === null) {
     throw new InvalidPasskeyDeletionSessionTokenError()
   }
+
   const passkeyDeletionSession = await validatePasskeyDeletionSessionToken(
     server,
     passkeyDeletionSessionToken
   )
+
   return [passkeyDeletionSession, passkeyDeletionSessionToken]
 }
 
@@ -195,10 +206,13 @@ export async function completePasskeyDeletion(
       params: [passkeyDeletionSessionId]
     }
   ])
+
   const [row] = results[0] ?? []
+
   if (row === undefined) {
     throw new ItemNotFoundError()
   }
+
   return row.string(0)
 }
 
@@ -217,6 +231,7 @@ export async function deletePasskeyDeletionSession(
       params: [passkeyDeletionSessionId]
     }
   ])
+
   if (results[1] === undefined || results[1].count() < 1) {
     throw new ItemNotFoundError()
   }

@@ -33,11 +33,13 @@ function SignInPage() {
   const { pending, run } = useAction()
   const [emailAddress, setEmailAddress] = useState("")
   const [password, setPassword] = useState("")
+
   const attempt = useRef({
     id: data.passkeySigninAttemptId,
     challenge: data.passkeySigninWebauthnChallenge,
     refreshAt: Date.now() + 50 * 60 * 1000
   })
+
   const conditionalRequest = useRef(new AbortController())
 
   async function completePasskeySignin(credential: PublicKeyCredential): Promise<string | void> {
@@ -45,20 +47,25 @@ function SignInPage() {
       passkeySigninAttemptId: attempt.current.id,
       ...getAssertionValues(credential)
     })
+
     if (!result.ok) {
       return getErrorMessage(result.errorCode)
     }
+
     await navigate({ to: "/account" })
   }
 
   useEffect(() => {
     const controller = conditionalRequest.current
     const timeout = setTimeout(() => controller.abort(), 60 * 60 * 1000)
+
     void (async () => {
       if (!(await PublicKeyCredential.isConditionalMediationAvailable())) {
         return
       }
+
       let credential: PublicKeyCredential
+
       try {
         credential = (await navigator.credentials.get({
           publicKey: {
@@ -71,8 +78,10 @@ function SignInPage() {
       } catch {
         return
       }
+
       await run("passkey", () => completePasskeySignin(credential))
     })()
+
     return () => {
       clearTimeout(timeout)
       controller.abort()
@@ -83,17 +92,21 @@ function SignInPage() {
     void run("passkey", async () => {
       if (Date.now() >= attempt.current.refreshAt) {
         const result = await authClient.sendAction("start_passkey_signin")
+
         if (!result.ok) {
           return getErrorMessage(result.errorCode)
         }
+
         attempt.current = {
           id: result.values.passkeySigninAttemptId,
           challenge: result.values.webauthnChallenge,
           refreshAt: Date.now() + 50 * 60 * 1000
         }
       }
+
       conditionalRequest.current.abort()
       let credential: PublicKeyCredential
+
       try {
         credential = (await navigator.credentials.get({
           publicKey: {
@@ -106,32 +119,40 @@ function SignInPage() {
         console.error(error)
         return
       }
+
       return await completePasskeySignin(credential)
     })
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+
     if (password === "") {
       void run("email-code", async () => {
         const result = await authClient.sendAction("start_email_code_signin", {
           emailAddress
         })
+
         if (!result.ok) {
           return getErrorMessage(result.errorCode)
         }
+
         await navigate({ to: "/sign-in/verify-email-code" })
       })
+
       return
     }
+
     void run("password", async () => {
       const result = await authClient.sendAction("sign_in", {
         emailAddress,
         password
       })
+
       if (!result.ok) {
         return getErrorMessage(result.errorCode)
       }
+
       await navigate({ to: "/account" })
     })
   }

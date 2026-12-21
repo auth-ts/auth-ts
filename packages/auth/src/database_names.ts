@@ -48,10 +48,12 @@ export function toDialectStatement(
     if (match.startsWith("'")) {
       return match
     }
+
     if (match === "?") {
       paramCount++
       return dialect === "postgresql" ? `$${paramCount}` : match
     }
+
     return quoteName(
       tableNames.has(match) ? renameTable(match, names) : renameColumn(match, names),
       dialect

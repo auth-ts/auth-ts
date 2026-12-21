@@ -35,11 +35,13 @@ export function parseAuthenticatorData(authenticatorDataBytes: Uint8Array): Auth
   if (authenticatorDataBytes.length < 32) {
     throw new Error("invalid relying party id")
   }
+
   const relyingPartyId = authenticatorDataBytes.slice(0, 32)
 
   if (authenticatorDataBytes.length < 33) {
     throw new Error("invalid flags")
   }
+
   const flags = authenticatorDataBytes[32]!
   const userPresent = (flags & 0x01) === 1
   const userVerified = ((flags >> 2) & 0x1) === 1
@@ -51,6 +53,7 @@ export function parseAuthenticatorData(authenticatorDataBytes: Uint8Array): Auth
   if (authenticatorDataBytes.length < 37) {
     throw new Error("invalid sign count")
   }
+
   const signCount = new DataView(
     authenticatorDataBytes.buffer,
     authenticatorDataBytes.byteOffset
@@ -58,27 +61,35 @@ export function parseAuthenticatorData(authenticatorDataBytes: Uint8Array): Auth
 
   let attestedCredentialData: AttestedCredential | null = null
   let attestedCredentialDataSize = 0
+
   if (attestedCredentialDataIncluded) {
     if (authenticatorDataBytes.length < 53) {
       throw new Error("invalid aaguid")
     }
+
     const aaguid = authenticatorDataBytes.slice(37, 53)
+
     if (authenticatorDataBytes.length < 55) {
       throw new Error("invalid credential id length")
     }
+
     const credentialIdLength = new DataView(
       authenticatorDataBytes.buffer,
       authenticatorDataBytes.byteOffset
     ).getUint16(53)
+
     if (authenticatorDataBytes.length < 55 + credentialIdLength) {
       throw new Error("invalid credential id")
     }
+
     if (credentialIdLength > 1023) {
       throw new Error("invalid credential id size")
     }
+
     const credentialId = authenticatorDataBytes.slice(55, 55 + credentialIdLength)
 
     let publicKeySize: number
+
     try {
       publicKeySize = verifyCOSEPublicKey(authenticatorDataBytes.slice(55 + credentialIdLength))
     } catch (error) {
@@ -93,25 +104,33 @@ export function parseAuthenticatorData(authenticatorDataBytes: Uint8Array): Auth
         55 + credentialIdLength + publicKeySize
       )
     }
+
     attestedCredentialDataSize = 18 + credentialIdLength + publicKeySize
   }
 
   let credentialProtectionPolicy = credentialProtectionPolicyUndefined
+
   if (extensionDataIncluded) {
     const extensions = authenticatorDataBytes.slice(37 + attestedCredentialDataSize)
+
     if (extensions.length < 1) {
       throw new Error("invalid extensions cbor map")
     }
+
     if (extensions[0]! >> 5 !== 5) {
       throw new Error("expected map major type")
     }
+
     if ((extensions[0]! & 0x1f) >= 24) {
       throw new Error("cbor map too large")
     }
+
     const mapSize = extensions[0]! & 0x1f
+
     if (mapSize !== 1) {
       throw new Error("invalid map size")
     }
+
     if (
       extensions.length < 13 ||
       extensions[1] !== 0x6b ||
@@ -119,6 +138,7 @@ export function parseAuthenticatorData(authenticatorDataBytes: Uint8Array): Auth
     ) {
       throw new Error("unknown or invalid field")
     }
+
     if (extensions.length === 14 && extensions[13] === 0x01) {
       credentialProtectionPolicy = credentialProtectionPolicyUserVerificationOptional
     } else if (extensions.length === 14 && extensions[13] === 0x02) {
@@ -184,11 +204,13 @@ export interface Client {
 
 export function parseClientDataJSON(clientDataJSON: Uint8Array): Client {
   let clientDataJSONObject: unknown
+
   try {
     clientDataJSONObject = JSON.parse(new TextDecoder().decode(clientDataJSON))
   } catch (error) {
     throw new Error(`failed to parse json object: ${String(error)}`)
   }
+
   if (
     typeof clientDataJSONObject !== "object" ||
     clientDataJSONObject === null ||
@@ -196,21 +218,27 @@ export function parseClientDataJSON(clientDataJSON: Uint8Array): Client {
   ) {
     throw new Error("failed to parse json object: not an object")
   }
+
   const object = clientDataJSONObject as Record<string, unknown>
 
   const clientType = object.type
+
   if (typeof clientType !== "string") {
     throw new Error("failed to get 'type' string value")
   }
+
   if (clientType !== clientTypeWebauthnGet && clientType !== clientTypeWebauthnCreate) {
     throw new Error("invalid client type")
   }
 
   const encodedChallenge = object.challenge
+
   if (typeof encodedChallenge !== "string") {
     throw new Error("failed to get 'challenge' string value")
   }
+
   let challenge: Uint8Array
+
   try {
     challenge = decodeBase64urlIgnorePadding(encodedChallenge)
   } catch (error) {
@@ -218,15 +246,18 @@ export function parseClientDataJSON(clientDataJSON: Uint8Array): Client {
   }
 
   const origin = object.origin
+
   if (typeof origin !== "string") {
     throw new Error("failed to get 'origin' string value")
   }
 
   let crossOrigin = false
+
   if ("crossOrigin" in object) {
     if (typeof object.crossOrigin !== "boolean") {
       throw new Error("failed to get 'crossOrigin' bool value")
     }
+
     crossOrigin = object.crossOrigin
   }
 

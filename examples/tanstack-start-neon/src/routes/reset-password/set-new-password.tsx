@@ -16,15 +16,18 @@ const loadPage = createServerFn().handler(async () => {
     "/reset-password",
     "password_reset_session_token"
   )
+
   if (!passwordResetSession.userIdentityVerified) {
     redirectTo("/reset-password/verify-email-code")
   }
+
   const user = await redirectOnError(
     auth.getUser(passwordResetSession.userId),
     ItemNotFoundError,
     "/reset-password",
     "password_reset_session_token"
   )
+
   return {
     userEmailAddress: user.emailAddress
   }
@@ -50,27 +53,34 @@ function ResetPasswordSetNewPasswordPage() {
       await navigate({ to: "/reset-password" })
       return
     }
+
     return getErrorMessage(errorCode)
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const newPassword = new FormData(event.currentTarget).get("new_password") as string
+
     void run("submit", async () => {
       const result = await authClient.sendAction("set_password_reset_new_password", {
         newPassword
       })
+
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }
+
       if (confirm("Do you want to sign out of all devices?")) {
         const signOutResult = await authClient.sendAction("sign_out_all_devices")
+
         if (!signOutResult.ok) {
           return getErrorMessage(signOutResult.errorCode)
         }
+
         await navigate({ to: "/sign-in" })
         return
       }
+
       await navigate({ to: "/account" })
     })
   }
@@ -78,9 +88,11 @@ function ResetPasswordSetNewPasswordPage() {
   function handleCancel() {
     void run("cancel", async () => {
       const result = await authClient.sendAction("cancel_password_reset")
+
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }
+
       await navigate({ to: "/reset-password" })
     })
   }
