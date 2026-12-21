@@ -79,6 +79,7 @@ const actionLink = (a: string) => "[" + inline(a) + "](" + actionRoot + a + ")"
 const guideEntries: [string, Flow][] = Object.entries(flows)
 
 const optionNames: Record<ActionOption, string> = {
+  username: "[username](/docs/account/username)",
   emailAddress: "emailAddress",
   phoneNumber: "phoneNumber",
   signupEmailAddress: "[email sign-up](/docs/sign-up/email)",
@@ -87,6 +88,12 @@ const optionNames: Record<ActionOption, string> = {
   signinPhoneCode: inline("signinCode.sendSigninPhoneCode"),
   passwordResetEmailCode: inline("password.sendPasswordResetEmailCodeEmail"),
   passwordResetPhoneCode: inline("password.sendPasswordResetPhoneCode")
+}
+
+const identifierLabels: Record<string, string> = {
+  emailAddress: "Email",
+  phoneNumber: "Phone",
+  username: "Username"
 }
 
 const actions = Object.fromEntries(
@@ -138,12 +145,11 @@ const actions = Object.fromEntries(
 
     const methods = actionAuthMethods[name] ?? []
     const options = actionOptions[name] ?? []
-    const either = inputs.includes("phoneNumber") && inputs.includes("emailAddress")
+    const identifiers = Object.keys(identifierLabels).filter((key) => inputs.includes(key))
+    const multiple = identifiers.length > 1
 
-    const calls = (either ? ["emailAddress", "phoneNumber"] : [""]).map((id) => {
-      const args = inputs.filter(
-        (k) => !id || !["emailAddress", "phoneNumber"].includes(k) || k === id
-      )
+    const calls = (multiple ? identifiers : [""]).map((id) => {
+      const args = inputs.filter((k) => !multiple || !identifiers.includes(k) || k === id)
 
       const call =
         'await authClient.sendAction("' +
@@ -152,7 +158,7 @@ const actions = Object.fromEntries(
         (args.length ? ", {\n  " + args.join(",\n  ") + "\n}" : "") +
         ")"
 
-      return { id, call }
+      return { id, call, args }
     })
 
     const list = (items: string[]) => items.map(inline).join(" or ")
@@ -172,6 +178,19 @@ const actions = Object.fromEntries(
         : ""
     ].filter(Boolean)
 
+    const nextStep =
+      name === "check_username_availability"
+        ? "\n\nIf " +
+          inline("result.values.available") +
+          " is false, ask for another name. Otherwise, a signed-in user can call " +
+          actionLink("set_username") +
+          "."
+        : next.size
+          ? "\n\nContinue with " +
+            Array.from(next, actionLink).join(" or ") +
+            ", depending on the flow."
+          : ""
+
     const errorList = errors.map((e) => {
       const label = messages[e as keyof typeof messages]
       if (!label) throw Error("Missing message for " + e)
@@ -187,14 +206,20 @@ const actions = Object.fromEntries(
         ".\n\n## Request\n\n" +
         prerequisites.join("\n\n") +
         "\n\n" +
-        (either ? "Supply exactly one identifier.\n\n" : "") +
+        (multiple ? "Supply exactly one identifier.\n\n" : "") +
         calls
           .map(
             ({ id, call }) =>
-              (id ? "### " + (id === "phoneNumber" ? "Phone" : "Email") : "") +
+              (id ? "### " + identifierLabels[id] : "") +
+              (id === "username"
+                ? "\n\nEnable [usernames](/docs/account/username) to use this form."
+                : "") +
               fence("const result = " + call)
           )
           .join("") +
+        (name === "start_password_reset"
+          ? "For username resets, [choose the verification screen on the server](/docs/account/reset#reset-by-username) and hide the destination.\n\n"
+          : "") +
         "## Success\n\n" +
         (outputs.length
           ? "Read " +
@@ -215,11 +240,7 @@ const actions = Object.fromEntries(
               .join(", ") +
             " when applicable."
           : "") +
-        (next.size
-          ? "\n\nContinue with " +
-            Array.from(next, actionLink).join(" or ") +
-            ", depending on the flow."
-          : "") +
+        nextStep +
         "\n\n## Errors\n\n| " +
         inline("result.errorCode") +
         " | Suggested message |\n|---|---|\n" +
@@ -227,7 +248,7 @@ const actions = Object.fromEntries(
         "\n\n[Handling errors and HTTP failures](/docs/reference/errors)"
     )
 
-    return [name, { description, inputs, outputs, errors, methods, options, calls }]
+    return [name, { description, outputs, errors, calls }]
   })
 )
 
@@ -253,7 +274,7 @@ const server = members("index", "Auth").map((m) => {
             cleanDatabase:
               "Run from a daily scheduler to delete expired rows. A failed run rejects so the host can report it.",
             getUser:
-              "Read a user by ID. Email, phone, name and image can be null. Only return the fields the UI needs.",
+              "Read a user by ID. Email, phone, username, displayUsername, name and image can be null. [Username fields](/docs/account/username) explain which spelling to display. Only return the fields the UI needs.",
             getUserPasskeys:
               "List registered passkeys for an authenticated user. Return only the IDs and names to the UI.",
             getUserPasskeyCount:
@@ -275,7 +296,17 @@ const server = members("index", "Auth").map((m) => {
         )[name]
 
   if (!note) throw Error("Missing server docs " + name)
-  return "## " + name + "\n\n" + note + fence("interface Auth {\n  " + signature + "\n}")
+
+  const resetNote =
+    name === "validateRequestPasswordResetToken" || name.startsWith("getPasswordResetUser")
+      ? " If " +
+        inline("passwordResetSession.startedWithUsername") +
+        " is true, [hide the destination](/docs/account/reset#reset-by-username)."
+      : ""
+
+  return (
+    "## " + name + "\n\n" + note + resetNote + fence("interface Auth {\n  " + signature + "\n}")
+  )
 })
 
 api.close()
@@ -316,6 +347,7 @@ const sql = generateSQL({
   dialect: "sqlite",
   emailAddress: true,
   phoneNumber: true,
+  username: true,
   authMethods: { password: true, passkey: true, signinCode: true, oauth: true },
   rateLimitsInDatabase: true
 })

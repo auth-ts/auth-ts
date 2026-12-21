@@ -75,6 +75,7 @@ export interface TestAppOptions extends Pick<
   emailAddress?: boolean
   // Whether the app can send texts.
   phoneNumber?: boolean
+  username?: boolean
   // Functions the app does not have.
   leftOut?: (EmailType | TextType)[]
   notices?: boolean
@@ -153,6 +154,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     oauth,
     emailAddress = true,
     phoneNumber = false,
+    username = false,
     leftOut = [],
     notices = true,
     names,
@@ -171,6 +173,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     },
     emailAddress,
     phoneNumber,
+    username,
     rateLimitsInDatabase: (options.rateLimit ?? "database") === "database",
     ...names
   })
@@ -218,6 +221,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
   const auth = createAuth({
     ...authOptions,
     database: database.database,
+    username: username ? {} : undefined,
     emailAddress: emailAddress
       ? {
           sendSignupEmailAddressVerificationCodeEmail: send(

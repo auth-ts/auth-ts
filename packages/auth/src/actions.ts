@@ -5046,7 +5046,8 @@ export async function startPasswordResetAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  emailAddress: string
+  emailAddress: string,
+  startedWithUsername = false
 ): Promise<ActionResult<"start_password_reset">> {
   if (!verifyAccountIdentifierEmailAddressPattern(emailAddress)) {
     return { errorCode: "invalid_email_address" }
@@ -5082,7 +5083,7 @@ export async function startPasswordResetAction(
 
   try {
     ;({ passwordResetSession, passwordResetSessionSecret, emailCode } =
-      await createPasswordResetFromUserEmailAddress(server, user.emailAddress))
+      await createPasswordResetFromUserEmailAddress(server, user.emailAddress, startedWithUsername))
   } catch (error) {
     logActionInternalError(
       server,

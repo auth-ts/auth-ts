@@ -4,6 +4,7 @@
     "verify",
     "email",
     "phone",
+    "username",
     "password",
     "reset",
     "add-passkey",

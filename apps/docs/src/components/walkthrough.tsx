@@ -9,6 +9,8 @@ import { messages } from "../lib/messages"
 const actionUrl = (name: string) => "/docs/reference/action/" + name
 
 const labels: Partial<Record<ActionName, string>> = {
+  check_username_availability: "Check availability",
+  set_username: "Save username",
   start_email_code_signin: "Send an email code",
   verify_email_code_signin_email_code: "Check the code and sign in",
   start_phone_code_signin: "Send a text message",
@@ -103,6 +105,7 @@ function SourceFiles({ files }: { files: string[] }) {
 }
 
 const samples: Record<string, string> = {
+  username: "Ada_Lovelace",
   emailAddress: "ada@example.com",
   newEmailAddress: "ada@example.org",
   phoneNumber: "+14155550123",
@@ -120,30 +123,30 @@ const samples: Record<string, string> = {
 
 function Simulation({
   name,
-  identifier,
+  inputs,
   pending,
   phone
 }: {
   name: ActionName
-  identifier: string
+  inputs: string[]
   pending: string
   phone: boolean
 }) {
-  const [error, select] = useState("")
-  const { inputs, outputs, errors } = actions[name]
+  const [outcome, select] = useState("")
+  const checkingName = name === "check_username_availability"
+  const taken = checkingName && outcome === "taken"
+  const error = taken ? "" : outcome
+  const { outputs, errors } = actions[name]
 
   const values = Object.fromEntries(
-    inputs
-      .filter(
-        (k) => !identifier || !["emailAddress", "phoneNumber"].includes(k) || k === identifier
-      )
-      .map((k) => [
-        k,
-        k === "verificationCode" && !phone ? samples.emailCode : (samples[k] ?? "example")
-      ])
+    inputs.map((k) => [
+      k,
+      k === "verificationCode" && !phone ? samples.emailCode : (samples[k] ?? "example")
+    ])
   )
 
   const returned: Record<string, unknown> = {
+    available: !taken,
     verifiedAction: pending,
     authorizationURL: "https://provider.example/authorize",
     webauthnCredentialIds: ["example"]
@@ -165,13 +168,17 @@ function Simulation({
     <div className="simulation trace">
       <label>
         Simulated response
-        <select value={error} onChange={(e) => select(e.target.value)}>
-          <option value="">Success</option>
+        <select value={outcome} onChange={(e) => select(e.target.value)}>
+          <option value="">{checkingName ? "Available" : "Success"}</option>
+          {checkingName && <option value="taken">Already taken</option>}
           {errors.map((code) => (
             <option key={code}>{code}</option>
           ))}
         </select>
       </label>
+      {taken && (
+        <p role="status">The check succeeded. Ask for a different username before saving.</p>
+      )}
       {error && <p role="status">{messages[error as keyof typeof messages]}</p>}
       <Code
         title="Example exchange · no request sent"
@@ -190,7 +197,8 @@ export function Walkthrough({ id }: { id: FlowKey }) {
   const name = path[step]
   const data = actions[name]
   const phone = branch === "Phone" || id === "sign-up/phone"
-  const { call, id: identifier } = data.calls[phone && data.calls.length > 1 ? 1 : 0]
+  const identifier = flow.identifiers?.[branch] ?? (phone ? "phoneNumber" : "emailAddress")
+  const { call, args } = data.calls.find((sample) => sample.id === identifier) || data.calls[0]
   const [seen, mark] = useState(false)
 
   const jump = (i: number) => {
@@ -255,7 +263,7 @@ export function Walkthrough({ id }: { id: FlowKey }) {
             <Simulation
               phone={phone || id === "account/phone"}
               name={name}
-              identifier={identifier}
+              inputs={args}
               pending={id === "account/verify" ? "account_deletion" : path[0].replace("start_", "")}
             />
           )}

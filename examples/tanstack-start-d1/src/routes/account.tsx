@@ -32,6 +32,7 @@ const loadPage = createServerFn().handler(async () => {
     userId: user.id,
     userEmailAddress: user.emailAddress,
     userPhoneNumber: user.phoneNumber,
+    userDisplayUsername: user.displayUsername,
     userPasswordSet: user.passwordHash !== null,
     passkeys: passkeys.map((passkey) => ({ id: passkey.id, name: passkey.name })),
     passkeyRegistrationAvailable: passkeys.length < 10,
@@ -55,6 +56,7 @@ function AccountPage() {
     userId,
     userEmailAddress,
     userPhoneNumber,
+    userDisplayUsername,
     userPasswordSet,
     passkeys,
     passkeyRegistrationAvailable,
@@ -157,6 +159,15 @@ function AccountPage() {
           onClick={() => startFlow("update-phone-number", "start_phone_number_update", {})}
         >
           {userPhoneNumber === null ? "Add phone number" : "Update phone number"}
+        </button>
+        <p id="account-info-username">Username: {userDisplayUsername ?? "None"}</p>
+        <button
+          id="set-username-button"
+          className="block-button"
+          disabled={pending !== null}
+          onClick={() => void navigate({ to: "/set-username" })}
+        >
+          {userDisplayUsername === null ? "Choose username" : "Update username"}
         </button>
       </section>
       {userPasswordSet ? (

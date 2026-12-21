@@ -27,6 +27,7 @@ signinCode: {
 
 | Option                  | Default                 | What it does                                                                        |
 | ----------------------- | ----------------------- | ----------------------------------------------------------------------------------- |
+| [`username`](/docs/account/username) | Off | Use `username: {}` to let signed-in users choose a name. With passwords enabled, accept it for sign-in and reset. |
 | `database`              | Required                | Your Drizzle database, as `{ db }`.                                                 |
 | `basePath`              | `/auth`                 | Where the auth route lives. Set the same value in `createAuthClient`.               |
 | `trustedOrigins`        | `[]`                    | The addresses of other apps that can call this auth server.                         |

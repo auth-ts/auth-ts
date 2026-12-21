@@ -39,6 +39,7 @@ export const auth = createAuth({
     sendPhoneNumberUpdateNewPhoneNumberVerificationCode,
     sendIdentityVerificationPhoneCode
   },
+  username: {},
   password: {
     sendPasswordResetEmailCodeEmail,
     sendPasswordResetPhoneCode,

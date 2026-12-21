@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountRouteImport } from './routes/account'
+import { Route as SetUsernameRouteImport } from './routes/set-username'
 import { Route as AuthSplatRouteImport } from './routes/auth/$'
 import { Route as ConnectAccountConfirmRouteImport } from './routes/connect-account/confirm'
 import { Route as DeleteAccountConfirmRouteImport } from './routes/delete-account/confirm'
@@ -52,6 +53,11 @@ const IndexRoute = IndexRouteImport.update({
 const AccountRoute = AccountRouteImport.update({
   id: '/account',
   path: '/account',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SetUsernameRoute = SetUsernameRouteImport.update({
+  id: '/set-username',
+  path: '/set-username',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthSplatRoute = AuthSplatRouteImport.update({
@@ -238,6 +244,7 @@ const SignUpRegisterPasskeySetPasskeyNameRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
+  '/set-username': typeof SetUsernameRoute
   '/auth/$': typeof AuthSplatRoute
   '/connect-account/confirm': typeof ConnectAccountConfirmRoute
   '/delete-account/confirm': typeof DeleteAccountConfirmRoute
@@ -274,6 +281,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
+  '/set-username': typeof SetUsernameRoute
   '/auth/$': typeof AuthSplatRoute
   '/connect-account/confirm': typeof ConnectAccountConfirmRoute
   '/delete-account/confirm': typeof DeleteAccountConfirmRoute
@@ -311,6 +319,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
+  '/set-username': typeof SetUsernameRoute
   '/auth/$': typeof AuthSplatRoute
   '/connect-account/confirm': typeof ConnectAccountConfirmRoute
   '/delete-account/confirm': typeof DeleteAccountConfirmRoute
@@ -349,6 +358,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/account'
+    | '/set-username'
     | '/auth/$'
     | '/connect-account/confirm'
     | '/delete-account/confirm'
@@ -385,6 +395,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/account'
+    | '/set-username'
     | '/auth/$'
     | '/connect-account/confirm'
     | '/delete-account/confirm'
@@ -421,6 +432,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/account'
+    | '/set-username'
     | '/auth/$'
     | '/connect-account/confirm'
     | '/delete-account/confirm'
@@ -458,6 +470,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccountRoute: typeof AccountRoute
+  SetUsernameRoute: typeof SetUsernameRoute
   AuthSplatRoute: typeof AuthSplatRoute
   ConnectAccountConfirmRoute: typeof ConnectAccountConfirmRoute
   DeleteAccountConfirmRoute: typeof DeleteAccountConfirmRoute
@@ -506,6 +519,13 @@ declare module '@tanstack/react-router' {
       path: '/account'
       fullPath: '/account'
       preLoaderRoute: typeof AccountRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/set-username': {
+      id: '/set-username'
+      path: '/set-username'
+      fullPath: '/set-username'
+      preLoaderRoute: typeof SetUsernameRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth/$': {
@@ -738,6 +758,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccountRoute: AccountRoute,
+  SetUsernameRoute: SetUsernameRoute,
   AuthSplatRoute: AuthSplatRoute,
   ConnectAccountConfirmRoute: ConnectAccountConfirmRoute,
   DeleteAccountConfirmRoute: DeleteAccountConfirmRoute,

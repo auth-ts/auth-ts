@@ -48,7 +48,26 @@ test("a typed client suggests only configured actions", () => {
       errorURL: "/"
     })
 
+    // @ts-expect-error usernames are off by default
+    await client.sendAction("check_username_availability", { username: "Ada" })
+    // @ts-expect-error usernames are off by default
+    await client.sendAction("set_username", { username: "Ada" })
+
+    const passwordOnly = createAuth({
+      database,
+      phoneNumber,
+      password: { sendPasswordResetPhoneCode: send }
+    })
+
+    const withoutNames = createAuthClient<typeof passwordOnly>()
+    await withoutNames.sendAction("sign_in", { phoneNumber: "+14155550123", password: "example" })
+    // @ts-expect-error username is not an identifier in this configuration
+    await withoutNames.sendAction("sign_in", { username: "Ada", password: "example" })
+    // @ts-expect-error a username cannot start a reset unless configured
+    await withoutNames.sendAction("start_password_reset", { username: "Ada" })
+
     const mixed = createAuth({
+      username: {},
       database,
       phoneNumber,
       emailAddress: {
@@ -61,6 +80,16 @@ test("a typed client suggests only configured actions", () => {
     })
 
     const m = createAuthClient<typeof mixed>()
+    const available = await m.sendAction("check_username_availability", { username: "Ada" })
+    if (available.ok && available.values.available)
+      await m.sendAction("set_username", { username: "Ada" })
+    await m.sendAction("sign_in", { username: "Ada", password: "example" })
+    await m.sendAction("start_password_reset", { username: "Ada" })
+    // @ts-expect-error a username is chosen after signup
+    await m.sendAction("start_signup", { username: "Ada" })
+    // @ts-expect-error provide exactly one identifier
+    await m.sendAction("start_password_reset", { username: "Ada", phoneNumber: "+14155550123" })
+    await createAuthClient().sendAction("sign_in", { username: "Ada", password: "example" })
     await m.sendAction("start_email_code_signin", { emailAddress: "hi@example.com" })
     await m.sendAction("verify_password_reset_phone_code", { phoneCode: "123456" })
     // @ts-expect-error reset by text only

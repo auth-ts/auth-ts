@@ -13,6 +13,7 @@ const messages: Record<string, string> = {
   invalid_webauthn_signature: "Please try again.",
   invalid_phone_number: "Please enter a valid phone number, including your country code.",
   invalid_state: "Your session has expired. Please try again.",
+  invalid_username: "Usernames have 3 to 31 characters: letters, numbers, hyphens and underscores.",
   last_signin_method: "This is your only way to sign in. Please add another one first.",
   oauth_account_already_used: "This account is already connected to another user.",
   oauth_account_not_connected: "This account is not connected to your account.",
@@ -24,7 +25,8 @@ const messages: Record<string, string> = {
   phone_number_not_set: "Your account has no phone number.",
   rate_limited: "Too many attempts. Please try again later.",
   session_mismatch: "Your session has expired.",
-  user_not_found: "No account found with this email address or phone number.",
+  user_not_found: "No account found with this email address, phone number or username.",
+  username_already_used: "This username is already taken.",
   weak_password: "This password is too weak. Please choose a stronger password."
 }
 

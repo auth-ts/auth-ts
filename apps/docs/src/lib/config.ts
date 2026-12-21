@@ -11,10 +11,12 @@ export const methods = {
 }
 export const databases = ["SQLite", "Postgres", "Cloudflare D1", "Custom adapter"] as const
 export type Config = Record<keyof typeof methods, boolean> & {
+  username: boolean
   database: (typeof databases)[number]
   login: "email" | "phone" | "both"
 }
 export const initial: Config = {
+  username: false,
   email: true,
   phone: false,
   password: false,
@@ -110,6 +112,11 @@ export function configure(c: Config) {
     )
 
     guides.push("sign-in/oauth", "account/connect")
+  }
+
+  if (c.username) {
+    parts.push("username: {}")
+    guides.push("account/username")
   }
 
   if (d1) parts.push('clientIPAddressHeader: "CF-Connecting-IP"')

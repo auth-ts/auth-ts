@@ -34,6 +34,50 @@ test("a password can use both identifiers while reset goes only to the selected 
   expect(files["src/lib/auth.ts"]).not.toContain("sendPasswordResetPhoneCode")
 })
 
+test("usernames can be added to any setup but cannot create accounts on their own", () => {
+  const names = { ...initial, email: false, username: true }
+  expect(configure(names).valid).toBe(false)
+  expect(configure(initial).files["src/lib/auth.ts"]).not.toContain("username: {}")
+
+  for (const database of databases) {
+    const oauth = configure({ ...names, database, google: true })
+    expect(oauth.valid).toBe(true)
+    expect(oauth.files["src/lib/auth.ts"]).toContain("username: {}")
+    expect(oauth.guides).toContain("account/username")
+    expect(oauth.guides).not.toContain("sign-in/password")
+    const password = configure({ ...names, database, password: true })
+
+    expect(password.guides).toEqual(
+      expect.arrayContaining(["account/username", "sign-in/password", "account/reset"])
+    )
+  }
+})
+
+test("each generated call sends only the identifier chosen in the guide", () => {
+  expect(actions.start_signup.calls.map((sample) => sample.args)).toEqual([
+    ["emailAddress"],
+    ["phoneNumber"]
+  ])
+
+  expect(actions.start_password_reset.calls.map((sample) => sample.args)).toEqual([
+    ["emailAddress"],
+    ["phoneNumber"],
+    ["username"]
+  ])
+
+  expect(actions.sign_in.calls.map((sample) => sample.args)).toEqual([
+    ["emailAddress", "password"],
+    ["phoneNumber", "password"],
+    ["username", "password"]
+  ])
+
+  for (const name of ["check_username_availability", "set_username"] as const) {
+    expect(actions[name].calls.map((sample) => sample.args)).toEqual([["username"]])
+  }
+
+  expect(actions.check_username_availability.outputs).toEqual(["available: boolean"])
+})
+
 test("every action has a flow and matching signature help", () => {
   const covered = new Set(
     Object.values(flows).flatMap((flow) => [
@@ -59,8 +103,8 @@ test("generated server and client compile and filter editor suggestions", () => 
       {},
       { email: false, phone: true },
       { email: false, password: true, login: "phone" },
-      { email: false, google: true, github: true },
-      { password: true, phone: true, passkey: true, github: true, google: true }
+      { email: false, google: true, github: true, username: true },
+      { password: true, phone: true, passkey: true, github: true, google: true, username: true }
     ]
 
     const paths: string[] = []
@@ -84,8 +128,10 @@ test("generated server and client compile and filter editor suggestions", () => 
       )
     })
 
-    const content = 'import { authClient } from "./client0"\nauthClient.sendAction("")'
-    const cursor = save("completion", content)
+    const cursors = configs.map((_, i) => {
+      const content = 'import { authClient } from "./client' + i + '"\nauthClient.sendAction("")'
+      return { file: save("completion" + i, content), position: content.length - 2 }
+    })
 
     const program = api.createProgram(paths, {
       types: ["node"],
@@ -98,15 +144,22 @@ test("generated server and client compile and filter editor suggestions", () => 
     })
 
     expect(program.getSyntacticDiagnostics()).toEqual([])
-    expect(program.getSemanticDiagnostics(paths.filter((path) => path !== cursor))).toEqual([])
+    const sources = paths.filter((path) => !cursors.some(({ file }) => file === path))
+    expect(program.getSemanticDiagnostics(sources)).toEqual([])
 
-    const items = program
-      .getProject()
-      .languageService.getCompletionsAtPosition(cursor, content.length - 2)
-      ?.entries.map((e) => e.name)
+    const service = program.getProject().languageService
 
-    expect(items).toContain("start_email_code_signin")
-    expect(items).not.toContain("start_phone_code_signin")
+    cursors.forEach(({ file, position }, i) => {
+      const items = service.getCompletionsAtPosition(file, position)?.entries.map((e) => e.name)
+      expect(items).toBeDefined()
+      const config = { ...initial, ...configs[i] }
+      expect(items?.includes("start_email_code_signin")).toBe(config.email)
+      expect(items?.includes("start_phone_code_signin")).toBe(config.phone)
+      expect(items?.includes("sign_in")).toBe(config.password)
+      expect(items?.includes("start_password_reset")).toBe(config.password)
+      expect(items?.includes("set_username")).toBe(config.username)
+      expect(items?.includes("check_username_availability")).toBe(config.username)
+    })
   } finally {
     api.close()
     rmSync(dir, { recursive: true, force: true })

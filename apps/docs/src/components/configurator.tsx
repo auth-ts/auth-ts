@@ -50,6 +50,20 @@ export function Configurator() {
             </select>
           </label>
         )}
+        <fieldset>
+          <legend>Account settings</legend>
+          <label>
+            <input
+              type="checkbox"
+              checked={config.username}
+              onChange={(e) => set({ ...config, username: e.target.checked })}
+            />
+            <span>
+              <Check width={14} height={14} />
+            </span>
+            Usernames
+          </label>
+        </fieldset>
         <label>
           Database
           <select
@@ -101,6 +115,19 @@ export function Configurator() {
                     : "Use a Node runtime with node:sqlite support and a persistent filesystem."}{" "}
               <a href="/docs/database">Database guide</a>
             </p>
+            {config.username && (
+              <p>
+                People can <a href="/docs/account/username">choose a username</a> after sign-up.{" "}
+                {config.password ? (
+                  <>
+                    They can also use it for password sign-in and{" "}
+                    <a href="/docs/account/reset#reset-by-username">password reset</a>.
+                  </>
+                ) : (
+                  "Enable Password to accept a username at sign-in."
+                )}
+              </p>
+            )}
             {delivery && (
               <p>
                 Development only. Replace the terminal logs with{" "}

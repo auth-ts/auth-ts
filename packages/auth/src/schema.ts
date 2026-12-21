@@ -8,7 +8,7 @@ import {
   toCamelCase
 } from "./database_names"
 
-type Identifier = "emailAddress" | "phoneNumber"
+type Identifier = "emailAddress" | "phoneNumber" | "username"
 
 interface Column {
   name: string
@@ -36,6 +36,7 @@ export interface SchemaOptions extends AuthDatabaseNames {
   authMethods: Record<AuthMethod, boolean>
   emailAddress: boolean
   phoneNumber: boolean
+  username: boolean
   rateLimitsInDatabase: boolean
 }
 
@@ -46,6 +47,8 @@ const tables: Table[] = [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "email_address", type: "TEXT", unique: true },
       { name: "phone_number", type: "TEXT", unique: true, identifier: "phoneNumber" },
+      { name: "username", type: "TEXT", unique: true, identifier: "username" },
+      { name: "display_username", type: "TEXT", identifier: "username" },
       { name: "name", type: "TEXT" },
       { name: "image", type: "TEXT" },
       { name: "password_hash", type: "BLOB", authMethod: "password" },
@@ -299,6 +302,13 @@ const tables: Table[] = [
       { name: "email_code_salt", type: "BLOB", notNull: true, identifier: "emailAddress" },
       { name: "phone_code_hash", type: "BLOB", notNull: true, identifier: "phoneNumber" },
       { name: "phone_code_salt", type: "BLOB", notNull: true, identifier: "phoneNumber" },
+      {
+        name: "started_with_username",
+        type: "INTEGER",
+        notNull: true,
+        default: 0,
+        identifier: "username"
+      },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
       { name: "created_at", type: "TIME", notNull: true }
     ],

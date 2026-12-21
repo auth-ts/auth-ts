@@ -1,6 +1,14 @@
 import type { ArgumentsFor, ResultFor } from "./client_types"
 
-export interface ActionHints {
+export interface ActionHints<WithUsername extends boolean> {
+  /** Check whether a username is available, ignoring case. This public check does not reserve the name. */
+  check_username_availability(
+    ...args: ArgumentsFor<"check_username_availability">
+  ): ResultFor<"check_username_availability">
+
+  /** Set or change the signed-in user's username. Handle username_already_used even after a successful check. */
+  set_username(...args: ArgumentsFor<"set_username">): ResultFor<"set_username">
+
   /** Start signup with one email address or phone number. Enter the verification code before choosing a credential. */
   start_signup(...args: ArgumentsFor<"start_signup">): ResultFor<"start_signup">
 
@@ -47,8 +55,8 @@ export interface ActionHints {
     ...args: ArgumentsFor<"set_signup_passkey_name">
   ): ResultFor<"set_signup_passkey_name">
 
-  /** Sign in with a password and exactly one email address or phone number. The server sets the session cookie. */
-  sign_in(...args: ArgumentsFor<"sign_in">): ResultFor<"sign_in">
+  /** Sign in with a password and one identifier. Use an email address, phone number or configured username. */
+  sign_in(...args: ArgumentsFor<"sign_in", WithUsername>): ResultFor<"sign_in">
 
   /** End the current session and its unfinished account changes. */
   sign_out(...args: ArgumentsFor<"sign_out">): ResultFor<"sign_out">
@@ -288,9 +296,9 @@ export interface ActionHints {
     ...args: ArgumentsFor<"set_password_update_new_password">
   ): ResultFor<"set_password_update_new_password">
 
-  /** Send a password reset code to one email address or phone number. Verify it with the matching reset action. */
+  /** Request a reset code by email address, phone number or configured username. Hide the destination for username resets. */
   start_password_reset(
-    ...args: ArgumentsFor<"start_password_reset">
+    ...args: ArgumentsFor<"start_password_reset", WithUsername>
   ): ResultFor<"start_password_reset">
 
   /** Discard the current password reset attempt. */

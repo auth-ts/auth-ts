@@ -1,0 +1,46 @@
+---
+title: "Choose a username"
+description: "Let people choose or change a username after sign-up and check availability as they type."
+---
+
+Enable **Usernames** under Account settings in the [configurator](/docs/configurator), or add `username: {}` to your existing `createAuth` options. Then [regenerate your tables](/docs/database#username-columns).
+
+Anyone who has signed in can choose a username, including people who use only OAuth. To require a name during onboarding, send signed-in users whose `user.username` is `null` to the username form. Leave `start_signup` unchanged.
+
+<Walkthrough id="account/username" />
+
+## Check availability
+
+Accept 3–31 characters using ASCII letters, digits, hyphens and underscores. The public availability check treats uppercase and lowercase letters alike. It counts the current user's name as taken, even though they can change its capitalization.
+
+In the simulation, select **Already taken** to see a successful check with `available: false`. A conflict while saving instead returns the error `username_already_used`.
+
+The complete example above waits 300 ms after typing stops. It ignores late responses and skips the check for the current name. If the request fails, leave availability unknown. A successful check never reserves a name.
+
+## Save the name
+
+Submit `set_username` from a signed-in page. If someone else took the name, replace any earlier “available” message and check again when the input changes.
+
+```ts
+const result = await authClient.sendAction("set_username", { username })
+if (!result.ok) {
+  return getErrorMessage(result.errorCode)
+}
+```
+
+Use the [error messages](/docs/reference/errors#message-dictionary) for invalid names, conflicts and rate limits. The default limit allows five attempts with valid names, then one more per minute.
+
+## Display the name
+
+Read the user again with `auth.getUser(userId)` after saving. Both fields start as `null`.
+
+| Field | Example | Use |
+| --- | --- | --- |
+| `user.username` | `ada_lovelace` | Lowercase, unique spelling for lookups |
+| `user.displayUsername` | `Ada_Lovelace` | Original spelling for the interface |
+
+Keep the user ID for relationships. People can change their username.
+
+## Sign in and recover an account
+
+With passwords enabled, people can use their username for [password sign-in](/docs/sign-in/password#use-a-username) and [password reset](/docs/account/reset#reset-by-username). Sign-in codes still require an email address or phone number.

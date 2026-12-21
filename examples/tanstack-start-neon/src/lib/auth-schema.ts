@@ -9,6 +9,8 @@ export const user = pgTable("user", {
   id: text("id").notNull().primaryKey(),
   emailAddress: text("email_address").unique(),
   phoneNumber: text("phone_number").unique(),
+  username: text("username").unique(),
+  displayUsername: text("display_username"),
   name: text("name"),
   image: text("image"),
   passwordHash: bytea("password_hash"),
@@ -244,6 +246,7 @@ export const passwordResetSession = pgTable(
     emailCodeSalt: bytea("email_code_salt"),
     phoneCodeHash: bytea("phone_code_hash"),
     phoneCodeSalt: bytea("phone_code_salt"),
+    startedWithUsername: integer("started_with_username").notNull().default(0),
     identityVerified: integer("identity_verified").notNull().default(0),
     createdAt: bigint("created_at", { mode: "number" }).notNull()
   },

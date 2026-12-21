@@ -103,9 +103,12 @@ const phoneNumberActions = [
   "verify_password_reset_phone_code"
 ]
 
+// So are usernames.
+const usernameActions = ["check_username_availability", "set_username"]
+
 function getActions(methods: AuthMethod[]): string[] {
   return Object.entries(actionAuthMethods)
-    .filter(([action]) => !phoneNumberActions.includes(action))
+    .filter(([action]) => ![...phoneNumberActions, ...usernameActions].includes(action))
     .filter(([, authMethods]) => authMethods?.some((method) => methods.includes(method)) ?? true)
     .map(([action]) => action)
     .sort()
@@ -124,7 +127,7 @@ test("there are no other actions", () => {
   expect(actions.size).toBe(48)
   expect(getActions(["password", "passkey", "signinCode"])).toEqual([...actions].sort())
 
-  expect(Object.keys(actionAuthMethods)).toHaveLength(72)
+  expect(Object.keys(actionAuthMethods)).toHaveLength(74)
 
   expect(getActions(["password", "passkey", "signinCode", "oauth"])).toEqual(
     [...actions, ...oauthActions].sort()

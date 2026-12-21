@@ -35,6 +35,10 @@ Run all three again when you turn a sign-in method on or off, or update `@auth-t
 
 Continue to [your first sign-in](/docs/first-sign-in).
 
+## Username columns
+
+If you enable [usernames](/docs/account/username), regenerate the schema and apply the migration before serving the new configuration. Existing accounts start with `username` and `display_username` set to `null`. With passwords enabled, `password_reset_session.started_with_username` records which [reset screens](/docs/account/reset#reset-by-username) should hide the destination.
+
 ## Table and column names
 
 Names are singular and in snake_case by default, such as `auth_session` and `email_address`. Two options change that:

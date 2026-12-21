@@ -1,4 +1,10 @@
-import type { ActionName, AvailableActions, AuthMethod, ActionOption } from "./action_definitions"
+import type {
+  ActionName,
+  ActionInput,
+  AvailableActions,
+  AuthMethod,
+  ActionOption
+} from "./action_definitions"
 import type { ActionResult, ActionInputParameter } from "./client"
 import type { ActionHints } from "./action_hints"
 
@@ -25,6 +31,7 @@ type Enabled<C> =
   | ([keyof Field<C, "oauth">] extends [never] ? never : Has<C, "oauth">)
   | Has<C, "emailAddress">
   | Has<C, "phoneNumber">
+  | Has<C, "username">
   | Sends<C, "signinCode", "sendSigninEmailCode", "signinEmailCode">
   | Sends<C, "signinCode", "sendSigninPhoneCode", "signinPhoneCode">
   | Sends<C, "password", "sendPasswordResetEmailCodeEmail", "passwordResetEmailCode">
@@ -51,13 +58,26 @@ type Intersect<U> = (U extends unknown ? (arg: U) => void : never) extends (arg:
   ? I
   : never
 
-export type ArgumentsFor<A extends ActionName> = [action: A, ...values: ActionInputParameter<A>]
+// These two actions accept a username only when the server has opted in.
+type ParametersFor<A extends ActionName, WithUsername extends boolean> = WithUsername extends false
+  ? A extends "sign_in" | "start_password_reset"
+    ? [values: Exclude<ActionInput<A>, { username: string }>]
+    : ActionInputParameter<A>
+  : ActionInputParameter<A>
+
+export type ArgumentsFor<A extends ActionName, WithUsername extends boolean = true> = [
+  action: A,
+  ...values: ParametersFor<A, WithUsername>
+]
 export type ResultFor<A extends ActionName> = Promise<ActionResult<A>>
 
-type Send<Names extends ActionName> = {
+type Send<
+  Names extends ActionName,
+  WithUsername extends boolean = "set_username" extends Names ? true : false
+> = {
   // Literal overloads carry the action documentation into signature help.
-  sendAction: Intersect<ActionHints[Names]> &
-    (<A extends Names>(action: A, ...values: ActionInputParameter<A>) => ResultFor<A>)
+  sendAction: Intersect<ActionHints<WithUsername>[Names]> &
+    (<A extends Names>(action: A, ...values: ParametersFor<A, WithUsername>) => ResultFor<A>)
 }
 export type TypedClient<T> = typeof capabilities extends keyof T
   ? Send<AvailableActions<Extract<T[typeof capabilities], AuthMethod | ActionOption>>>

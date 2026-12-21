@@ -4,6 +4,7 @@ export interface Flow {
   title: string
   // Each path is one possible journey, in order.
   paths: Record<string, ActionName[]>
+  identifiers?: Record<string, "emailAddress" | "phoneNumber" | "username">
   related?: ActionName[]
   files: string[]
 }
@@ -76,6 +77,18 @@ function change(
   }
 }
 
+const emailReset: ActionName[] = [
+  "start_password_reset",
+  "verify_password_reset_email_code",
+  "set_password_reset_new_password"
+]
+
+const phoneReset: ActionName[] = [
+  "start_password_reset",
+  "verify_password_reset_phone_code",
+  "set_password_reset_new_password"
+]
+
 export const flows = {
   "sign-up/email": signup("email"),
   "sign-up/phone": signup("phone"),
@@ -112,7 +125,8 @@ export const flows = {
   },
   "sign-in/password": {
     title: "Password sign-in",
-    paths: { Email: ["sign_in"], Phone: ["sign_in"] },
+    paths: { Email: ["sign_in"], Phone: ["sign_in"], Username: ["sign_in"] },
+    identifiers: { Username: "username" },
     files: ["sign-in/index"]
   },
   "sign-in/passkey": {
@@ -126,6 +140,14 @@ export const flows = {
     paths: { OAuth: ["start_oauth_signin"] },
     related: ["cancel_oauth_signin"],
     files: ["sign-in/index"]
+  },
+  "account/username": {
+    title: "Choose or change a username",
+    paths: {
+      "Check first": ["check_username_availability", "set_username"],
+      "Save directly": ["set_username"]
+    },
+    files: ["set-username", "account"]
   },
   "account/verify": {
     title: "Verify identity",
@@ -189,17 +211,12 @@ export const flows = {
   "account/reset": {
     title: "Reset a password",
     paths: {
-      Email: [
-        "start_password_reset",
-        "verify_password_reset_email_code",
-        "set_password_reset_new_password"
-      ],
-      Phone: [
-        "start_password_reset",
-        "verify_password_reset_phone_code",
-        "set_password_reset_new_password"
-      ]
+      Email: emailReset,
+      Phone: phoneReset,
+      "Username → email": emailReset,
+      "Username → SMS": phoneReset
     },
+    identifiers: { "Username → email": "username", "Username → SMS": "username" },
     related: ["cancel_password_reset"],
     files: [
       "reset-password/index",

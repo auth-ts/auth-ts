@@ -9,3 +9,11 @@ export function getUserIdentifier(
     ? { emailAddress: value.trim() }
     : { phoneNumber: normalizePhoneNumber(value) }
 }
+
+export function getAccountIdentifier(
+  value: string
+): { emailAddress: string } | { phoneNumber: string } | { username: string } {
+  return value.includes("@") || normalizePhoneNumber(value).startsWith("+")
+    ? getUserIdentifier(value)
+    : { username: value.trim() }
+}
