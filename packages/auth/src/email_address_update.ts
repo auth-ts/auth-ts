@@ -84,19 +84,23 @@ export async function createEmailAddressUpdateSession(
           toUnixSeconds(emailAddressUpdateSession.createdAt)
         ]
       },
-      {
-        statement:
-          "INSERT INTO identity_verification_session (id, auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        params: [
-          identityVerificationSession.id,
-          identityVerificationSession.authSessionId,
-          identityVerificationSession.secretHash,
-          identityVerificationSession.verifyingAction,
-          identityVerificationSession.verifyingActionId,
-          identityVerificationSession.passkeyVerificationChallenge,
-          toUnixSeconds(identityVerificationSession.createdAt)
-        ]
-      }
+      ...(server.identityVerification
+        ? [
+            {
+              statement:
+                "INSERT INTO identity_verification_session (id, auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+              params: [
+                identityVerificationSession.id,
+                identityVerificationSession.authSessionId,
+                identityVerificationSession.secretHash,
+                identityVerificationSession.verifyingAction,
+                identityVerificationSession.verifyingActionId,
+                identityVerificationSession.passkeyVerificationChallenge,
+                toUnixSeconds(identityVerificationSession.createdAt)
+              ]
+            }
+          ]
+        : [])
     ])
   } catch (error) {
     if (isConstraintError(error)) {
@@ -212,11 +216,15 @@ export async function setEmailAddressUpdateAsUserIdentityVerified(
         "UPDATE email_address_update_session SET identity_verified = 1 WHERE id = ? AND identity_verified = 0 RETURNING id",
       params: [emailAddressUpdateSessionId]
     },
-    {
-      statement:
-        "DELETE FROM identity_verification_session WHERE verifying_action = 'email_address_update' AND verifying_action_id = ? AND EXISTS (SELECT 1 FROM email_address_update_session WHERE email_address_update_session.id = ? AND email_address_update_session.identity_verified = 1)",
-      params: [emailAddressUpdateSessionId, emailAddressUpdateSessionId]
-    }
+    ...(server.identityVerification
+      ? [
+          {
+            statement:
+              "DELETE FROM identity_verification_session WHERE verifying_action = 'email_address_update' AND verifying_action_id = ? AND EXISTS (SELECT 1 FROM email_address_update_session WHERE email_address_update_session.id = ? AND email_address_update_session.identity_verified = 1)",
+            params: [emailAddressUpdateSessionId, emailAddressUpdateSessionId]
+          }
+        ]
+      : [])
   ])
   if (results[0] === undefined || results[0].count() < 1) {
     throw new ItemNotFoundError()
@@ -269,19 +277,31 @@ AND email_address_update_session.identity_verified = 1
 RETURNING user.id`,
         params: [emailAddressUpdateSessionId]
       },
-      {
-        statement: `UPDATE identity_verification_session SET email_code_hash = NULL, email_code_salt = NULL
+      ...(server.identityVerification
+        ? [
+            {
+              statement: `UPDATE identity_verification_session SET email_code_hash = NULL, email_code_salt = NULL
 WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = (${completableEmailAddressUpdateSessionUserIdQuery}))`,
-        params: [emailAddressUpdateSessionId]
-      },
-      {
-        statement: `DELETE FROM email_code_signin_session WHERE user_id = (${completableEmailAddressUpdateSessionUserIdQuery})`,
-        params: [emailAddressUpdateSessionId]
-      },
-      {
-        statement: `DELETE FROM password_reset_session WHERE user_id = (${completableEmailAddressUpdateSessionUserIdQuery}) AND user_identity_verified = 0`,
-        params: [emailAddressUpdateSessionId]
-      },
+              params: [emailAddressUpdateSessionId]
+            }
+          ]
+        : []),
+      ...(server.authMethods.emailCode
+        ? [
+            {
+              statement: `DELETE FROM email_code_signin_session WHERE user_id = (${completableEmailAddressUpdateSessionUserIdQuery})`,
+              params: [emailAddressUpdateSessionId]
+            }
+          ]
+        : []),
+      ...(server.authMethods.password
+        ? [
+            {
+              statement: `DELETE FROM password_reset_session WHERE user_id = (${completableEmailAddressUpdateSessionUserIdQuery}) AND user_identity_verified = 0`,
+              params: [emailAddressUpdateSessionId]
+            }
+          ]
+        : []),
       {
         statement:
           "DELETE FROM email_address_update_session WHERE id = ? AND new_email_address IS NOT NULL AND identity_verified = 1",
@@ -315,11 +335,15 @@ export async function deleteEmailAddressUpdateSession(
       statement: "DELETE FROM email_address_update_session WHERE id = ? RETURNING id",
       params: [emailAddressUpdateSessionId]
     },
-    {
-      statement:
-        "DELETE FROM identity_verification_session WHERE verifying_action = 'email_address_update' AND verifying_action_id = ?",
-      params: [emailAddressUpdateSessionId]
-    }
+    ...(server.identityVerification
+      ? [
+          {
+            statement:
+              "DELETE FROM identity_verification_session WHERE verifying_action = 'email_address_update' AND verifying_action_id = ?",
+            params: [emailAddressUpdateSessionId]
+          }
+        ]
+      : [])
   ])
   if (results[0] === undefined || results[0].count() < 1) {
     throw new ItemNotFoundError()

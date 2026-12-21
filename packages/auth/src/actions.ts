@@ -2331,7 +2331,7 @@ export async function startEmailAddressUpdateAction(
     authSession.id,
     authSession.userId,
     emailAddressUpdateSession.id,
-    identityVerificationSession.id
+    server.identityVerification ? identityVerificationSession.id : null
   )
 
   return {
@@ -2340,10 +2340,12 @@ export async function startEmailAddressUpdateAction(
         emailAddressUpdateSession.id,
         emailAddressUpdateSessionSecret
       ),
-      identityVerificationSessionToken: createSessionToken(
-        identityVerificationSession.id,
-        identityVerificationSessionSecret
-      )
+      ...(server.identityVerification && {
+        identityVerificationSessionToken: createSessionToken(
+          identityVerificationSession.id,
+          identityVerificationSessionSecret
+        )
+      })
     }
   }
 }
@@ -3738,13 +3740,16 @@ export async function startAccountDeletionAction(
     authSession.id,
     authSession.userId,
     accountDeletionSession.id,
-    identityVerificationSession.id
+    server.identityVerification ? identityVerificationSession.id : null
   )
 
   const accountDeletionSessionToken = createSessionToken(
     accountDeletionSession.id,
     accountDeletionSessionSecret
   )
+  if (!server.identityVerification) {
+    return { values: { accountDeletionSessionToken } }
+  }
   const identityVerificationSessionToken = createSessionToken(
     identityVerificationSession.id,
     identityVerificationSessionSecret

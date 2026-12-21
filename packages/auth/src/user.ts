@@ -77,7 +77,9 @@ export async function checkUserEmailAddressAvailability(
 
 export async function getUser(server: SharedServer, userId: string): Promise<User> {
   const row = await server.database.queryOne(
-    "SELECT email_address, password_hash, password_salt, created_at FROM user WHERE id = ?",
+    server.authMethods.password
+      ? "SELECT email_address, created_at, password_hash, password_salt FROM user WHERE id = ?"
+      : "SELECT email_address, created_at FROM user WHERE id = ?",
     [userId]
   )
   if (row === null) {
@@ -86,15 +88,17 @@ export async function getUser(server: SharedServer, userId: string): Promise<Use
   return {
     id: userId,
     emailAddress: row.string(0),
-    passwordHash: row.bytesNullable(1),
-    passwordSalt: row.bytesNullable(2),
-    createdAt: fromUnixSeconds(row.number(3))
+    passwordHash: server.authMethods.password ? row.bytesNullable(2) : null,
+    passwordSalt: server.authMethods.password ? row.bytesNullable(3) : null,
+    createdAt: fromUnixSeconds(row.number(1))
   }
 }
 
 export async function getUserByEmailAddress(server: Server, emailAddress: string): Promise<User> {
   const row = await server.database.queryOne(
-    "SELECT id, password_hash, password_salt, created_at FROM user WHERE email_address = ?",
+    server.authMethods.password
+      ? "SELECT id, created_at, password_hash, password_salt FROM user WHERE email_address = ?"
+      : "SELECT id, created_at FROM user WHERE email_address = ?",
     [emailAddress]
   )
   if (row === null) {
@@ -103,8 +107,8 @@ export async function getUserByEmailAddress(server: Server, emailAddress: string
   return {
     id: row.string(0),
     emailAddress,
-    passwordHash: row.bytesNullable(1),
-    passwordSalt: row.bytesNullable(2),
-    createdAt: fromUnixSeconds(row.number(3))
+    passwordHash: server.authMethods.password ? row.bytesNullable(2) : null,
+    passwordSalt: server.authMethods.password ? row.bytesNullable(3) : null,
+    createdAt: fromUnixSeconds(row.number(1))
   }
 }

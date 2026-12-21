@@ -239,7 +239,7 @@ export interface Actions {
   }
   start_email_address_update: {
     values: { authSessionToken: string }
-    result: { emailAddressUpdateSessionToken: string; identityVerificationSessionToken: string }
+    result: { emailAddressUpdateSessionToken: string; identityVerificationSessionToken?: string }
     errorCode: "invalid_auth_session_token" | "unexpected_error" | "conflict"
   }
   cancel_email_address_update: {
@@ -402,7 +402,7 @@ export interface Actions {
   }
   start_account_deletion: {
     values: { authSessionToken: string }
-    result: { accountDeletionSessionToken: string; identityVerificationSessionToken: string }
+    result: { accountDeletionSessionToken: string; identityVerificationSessionToken?: string }
     errorCode: "invalid_auth_session_token" | "unexpected_error" | "conflict"
   }
   cancel_account_deletion: {
@@ -544,6 +544,59 @@ export const verifyingActionSessionTokenKeys: Record<VerifyingAction, SessionTok
   passkey_registration: "passkeyRegistrationSessionToken",
   passkey_deletion: "passkeyDeletionSessionToken",
   account_deletion: "accountDeletionSessionToken"
+}
+
+export type AuthMethod = "password" | "passkey" | "emailCode"
+
+export const actionAuthMethods: Record<ActionName, readonly AuthMethod[] | null> = {
+  start_signup: null,
+  cancel_signup: null,
+  send_signup_email_address_verification_code: null,
+  verify_signup_email_address_verification_code: null,
+  set_signup_password: ["password"],
+  complete_signup_without_passkey_registration: ["emailCode"],
+  set_signup_passkey_webauthn_credential: ["passkey"],
+  set_signup_passkey_name: ["passkey"],
+  sign_in: ["password"],
+  sign_out: null,
+  sign_out_all_devices: null,
+  start_email_code_signin: ["emailCode"],
+  cancel_email_code_signin: ["emailCode"],
+  verify_email_code_signin_email_code: ["emailCode"],
+  start_passkey_signin: ["passkey"],
+  cancel_passkey_signin: ["passkey"],
+  verify_passkey_signin_webauthn_signature: ["passkey"],
+  get_webauthn_credential_ids: ["passkey"],
+  cancel_identity_verification: ["passkey", "emailCode"],
+  verify_identity_verification_passkey_webauthn_signature: ["passkey"],
+  issue_identity_verification_email_code: ["passkey", "emailCode"],
+  revoke_identity_verification_email_code: ["passkey", "emailCode"],
+  verify_identity_verification_email_code: ["passkey", "emailCode"],
+  start_email_address_update: null,
+  cancel_email_address_update: null,
+  verify_email_address_update_user_password: ["password"],
+  set_email_address_update_new_email_address: null,
+  send_email_address_update_new_email_address_verification_code: null,
+  verify_email_address_update_new_email_address_verification_code: null,
+  start_passkey_registration: ["passkey"],
+  cancel_passkey_registration: ["passkey"],
+  set_passkey_registration_passkey_webauthn_credential: ["passkey"],
+  set_passkey_registration_passkey_name: ["passkey"],
+  start_passkey_deletion: ["passkey"],
+  cancel_passkey_deletion: ["passkey"],
+  confirm_passkey_deletion: ["passkey"],
+  start_account_deletion: null,
+  cancel_account_deletion: null,
+  verify_account_deletion_user_password: ["password"],
+  confirm_account_deletion: null,
+  start_password_update: ["password"],
+  cancel_password_update: ["password"],
+  verify_password_update_user_password: ["password"],
+  set_password_update_new_password: ["password"],
+  start_password_reset: ["password"],
+  cancel_password_reset: ["password"],
+  verify_password_reset_email_code: ["password"],
+  set_password_reset_new_password: ["password"]
 }
 
 export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey[]> = {

@@ -1,5 +1,5 @@
 import { decodeBase64 } from "@oslojs/encoding"
-import type { ActionInput, ActionName } from "./action_definitions"
+import { type ActionInput, type ActionName, actionAuthMethods } from "./action_definitions"
 import {
   type ActionResult,
   actionCancelAccountDeletion,
@@ -233,6 +233,13 @@ async function actionRoute(
     actionName: action,
     actionValues: new ActionValues(values as Record<string, unknown>)
   } as ActionRequest
+
+  const authMethods = Object.hasOwn(actionAuthMethods, actionName)
+    ? actionAuthMethods[actionName]
+    : null
+  if (authMethods?.some((authMethod) => server.authMethods[authMethod]) === false) {
+    return new Response(null, { status: 400 })
+  }
 
   let result: ActionResult
   try {

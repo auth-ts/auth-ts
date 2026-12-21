@@ -91,7 +91,9 @@ export async function getSignupSession(
   signupSessionId: string
 ): Promise<SignupSession> {
   const row = await server.database.queryOne(
-    "SELECT secret_hash, target_user_id, email_address, email_address_verification_code, email_address_verified, passkey_webauthn_credential_id, passkey_cose_public_key, passkey_webauthn_authenticator_id, created_at FROM signup_session WHERE id = ?",
+    server.authMethods.passkey
+      ? "SELECT secret_hash, target_user_id, email_address, email_address_verification_code, email_address_verified, created_at, passkey_webauthn_credential_id, passkey_cose_public_key, passkey_webauthn_authenticator_id FROM signup_session WHERE id = ?"
+      : "SELECT secret_hash, target_user_id, email_address, email_address_verification_code, email_address_verified, created_at FROM signup_session WHERE id = ?",
     [signupSessionId]
   )
   if (row === null) {
@@ -104,10 +106,10 @@ export async function getSignupSession(
     emailAddress: row.string(2),
     emailAddressVerificationCode: row.string(3),
     emailAddressVerified: Boolean(row.number(4)),
-    passkeyWebauthnCredentialId: row.bytesNullable(5),
-    passkeyCOSEPublicKey: row.bytesNullable(6),
-    passkeyWebauthnAuthenticatorId: row.bytesNullable(7),
-    createdAt: fromUnixSeconds(row.number(8))
+    passkeyWebauthnCredentialId: server.authMethods.passkey ? row.bytesNullable(6) : null,
+    passkeyCOSEPublicKey: server.authMethods.passkey ? row.bytesNullable(7) : null,
+    passkeyWebauthnAuthenticatorId: server.authMethods.passkey ? row.bytesNullable(8) : null,
+    createdAt: fromUnixSeconds(row.number(5))
   }
 
   if (Date.now() - signupSession.createdAt.getTime() >= 60 * 60 * 1000) {
@@ -222,13 +224,17 @@ export async function completeSignupWithoutPasskeyRegistration(
   try {
     results = await server.database.transaction([
       {
-        statement: `INSERT INTO user (id, email_address, password_hash, password_salt, created_at)
-SELECT target_user_id, email_address, ?, ?, ? FROM signup_session
+        statement: `INSERT INTO user (id, email_address, created_at${server.authMethods.password ? ", password_hash, password_salt" : ""})
+SELECT target_user_id, email_address, ?${server.authMethods.password ? ", ?, ?" : ""} FROM signup_session
 WHERE id = ?
 AND email_address_verified = 1
-AND passkey_webauthn_credential_id IS NULL
+${server.authMethods.passkey ? "AND passkey_webauthn_credential_id IS NULL" : ""}
 RETURNING id, email_address`,
-        params: [userPasswordHash, userPasswordSalt, toUnixSeconds(now), signupSessionId]
+        params: [
+          toUnixSeconds(now),
+          ...(server.authMethods.password ? [userPasswordHash, userPasswordSalt] : []),
+          signupSessionId
+        ]
       },
       {
         statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, expires_at)

@@ -399,12 +399,12 @@ export function logEmailAddressUpdateStartedRequestEvent(
   authSessionId: string,
   userId: string,
   emailAddressUpdateSessionId: string,
-  identityVerificationSessionId: string
+  identityVerificationSessionId: string | null
 ): void {
   const tags: RequestEventTags = {
     authSessionId,
     userId,
-    identityVerificationSessionId,
+    identityVerificationSessionId: identityVerificationSessionId ?? undefined,
     emailAddressUpdateSessionId
   }
   logRequestEvent(server, requestEventEmailAddressUpdateStarted, requestId, clientIPAddress, tags)
@@ -529,13 +529,13 @@ export function logAccountDeletionStartedRequestEvent(
   authSessionId: string,
   userId: string,
   accountDeletionSessionId: string,
-  identityVerificationSessionId: string
+  identityVerificationSessionId: string | null
 ): void {
   const tags: RequestEventTags = {
     authSessionId,
     userId,
     accountDeletionSessionId,
-    identityVerificationSessionId
+    identityVerificationSessionId: identityVerificationSessionId ?? undefined
   }
   logRequestEvent(server, requestEventAccountDeletionStarted, requestId, clientIPAddress, tags)
 }

@@ -74,9 +74,20 @@ import { createAuth } from "@auth-ts/auth"
 import { authDatabase } from "./auth-database"
 
 export const auth = createAuth({
-  database: authDatabase
+  database: authDatabase,
+  emailCode: true
 })
 ```
+
+Every sign-in method is off until you turn it on:
+
+| Option      | What it adds                                                                             |
+| ----------- | ---------------------------------------------------------------------------------------- |
+| `password`  | Sign in with a password, change it and reset it.                                         |
+| `emailCode` | Sign in with a code sent by email.                                                       |
+| `passkey`   | Sign in with a passkey. Needs one of the others too, so a lost passkey locks nobody out. |
+
+The server refuses the actions of a method that is off.
 
 `src/routes/auth/action.ts`
 
@@ -346,6 +357,7 @@ Pass `sendEmail` to send real emails with any provider:
 ```ts
 export const auth = createAuth({
   database: authDatabase,
+  emailCode: true,
   sendEmail: async (toEmailAddress, subject, body) => {
     // Call your email provider here.
   }
@@ -395,6 +407,7 @@ auth.ts limits password attempts, code attempts and emails. By default it counts
 ```ts
 export const auth = createAuth({
   database: authDatabase,
+  emailCode: true,
   rateLimit: "database"
 })
 ```
@@ -426,6 +439,7 @@ On the auth server, set `origin` to your app's URL. Only that site can then call
 ```ts
 export const auth = createAuth({
   database: authDatabase,
+  emailCode: true,
   origin: "https://app.example.com"
 })
 ```

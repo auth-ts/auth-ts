@@ -1,4 +1,5 @@
 import { decodeBase64 } from "@oslojs/encoding"
+import type { AuthMethod } from "./action_definitions"
 import { type AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
 import type { SendEmail } from "./email"
 import { stdoutSendEmail } from "./email"
@@ -16,6 +17,9 @@ import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
 export interface AuthOptions {
   database: AuthDatabase
+  password?: boolean
+  passkey?: boolean
+  emailCode?: boolean
   origin?: string
   basePath?: string
   sendEmail?: SendEmail
@@ -27,6 +31,8 @@ export interface AuthOptions {
 
 export interface SharedServer {
   database: AuthDatabase
+  authMethods: Record<AuthMethod, boolean>
+  identityVerification: boolean
   configuredOrigin: string | null
   basePath: string
   sendEmail: SendEmail
@@ -55,6 +61,11 @@ export interface Server extends SharedServer {
 }
 
 export function createSharedServer(options: AuthOptions): SharedServer {
+  const { password = false, passkey = false, emailCode = false } = options
+  if (!password && !emailCode) {
+    throw new Error("password or emailCode must be turned on")
+  }
+
   const webauthnAuthenticatorNames = new Map<string, string>()
   for (const [encodedAuthenticatorId, authenticatorName] of Object.entries(
     webauthnAuthenticatorsJSON
@@ -82,6 +93,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   return {
     database: options.database,
+    authMethods: { password, passkey, emailCode },
+    identityVerification: passkey || emailCode,
     configuredOrigin: options.origin === undefined ? null : new URL(options.origin).origin,
     basePath: options.basePath ?? "/auth",
     sendEmail: options.sendEmail ?? stdoutSendEmail,
@@ -171,7 +184,7 @@ export async function clearDataBackgroundJob(shared: SharedServer): Promise<void
 
   try {
     logBackgroundJobRun(shared, runId, backgroundJobClearData)
-    await cleanDatabase(shared.database)
+    await cleanDatabase(shared)
     if (shared.rateLimitsInDatabase) {
       await cleanRateLimits(shared.database)
     }

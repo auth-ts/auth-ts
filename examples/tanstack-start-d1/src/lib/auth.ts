@@ -3,6 +3,9 @@ import { authDatabase } from "./auth-database"
 
 export const auth = createAuth({
   database: authDatabase,
+  password: true,
+  passkey: true,
+  emailCode: true,
   sendEmail: async (toEmailAddress, subject, body) => {
     console.log(`[Email] To: ${toEmailAddress}
 Subject: ${subject}

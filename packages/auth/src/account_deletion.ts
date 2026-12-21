@@ -65,19 +65,23 @@ export async function createAccountDeletionSession(
           toUnixSeconds(accountDeletionSession.createdAt)
         ]
       },
-      {
-        statement:
-          "INSERT INTO identity_verification_session (id, auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        params: [
-          identityVerificationSession.id,
-          identityVerificationSession.authSessionId,
-          identityVerificationSession.secretHash,
-          identityVerificationSession.verifyingAction,
-          identityVerificationSession.verifyingActionId,
-          identityVerificationSession.passkeyVerificationChallenge,
-          toUnixSeconds(identityVerificationSession.createdAt)
-        ]
-      }
+      ...(server.identityVerification
+        ? [
+            {
+              statement:
+                "INSERT INTO identity_verification_session (id, auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+              params: [
+                identityVerificationSession.id,
+                identityVerificationSession.authSessionId,
+                identityVerificationSession.secretHash,
+                identityVerificationSession.verifyingAction,
+                identityVerificationSession.verifyingActionId,
+                identityVerificationSession.passkeyVerificationChallenge,
+                toUnixSeconds(identityVerificationSession.createdAt)
+              ]
+            }
+          ]
+        : [])
     ])
   } catch (error) {
     if (isConstraintError(error)) {
@@ -211,17 +215,22 @@ export async function deleteAccountDeletionSession(
   accountDeletionSessionId: string
 ): Promise<void> {
   const results = await server.database.transaction([
-    {
-      statement:
-        "DELETE FROM identity_verification_session WHERE verifying_action = 'account_deletion' AND verifying_action_id = ? AND EXISTS (SELECT 1 FROM account_deletion_session WHERE id = ?)",
-      params: [accountDeletionSessionId, accountDeletionSessionId]
-    },
+    ...(server.identityVerification
+      ? [
+          {
+            statement:
+              "DELETE FROM identity_verification_session WHERE verifying_action = 'account_deletion' AND verifying_action_id = ? AND EXISTS (SELECT 1 FROM account_deletion_session WHERE id = ?)",
+            params: [accountDeletionSessionId, accountDeletionSessionId]
+          }
+        ]
+      : []),
     {
       statement: "DELETE FROM account_deletion_session WHERE id = ? RETURNING id",
       params: [accountDeletionSessionId]
     }
   ])
-  if (results[1] === undefined || results[1].count() < 1) {
+  const accountDeletionSessionRows = results.at(-1)
+  if (accountDeletionSessionRows === undefined || accountDeletionSessionRows.count() < 1) {
     throw new ItemNotFoundError()
   }
 }

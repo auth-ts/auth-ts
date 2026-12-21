@@ -1,4 +1,5 @@
 import { type AsyncAdapter, AsyncDatabase, Rows } from "@pilcrowjs/db-query"
+import type { SharedServer } from "./server"
 
 export interface DatabaseStatement {
   statement: string
@@ -25,23 +26,34 @@ export class AuthDatabase extends AsyncDatabase<unknown> {
 
 const hourlySessionTables = [
   "signup_session",
-  "passkey_signin_attempt",
-  "email_code_signin_session",
-  "identity_verification_session",
   "email_address_update_session",
-  "passkey_registration_session",
-  "passkey_deletion_session",
-  "account_deletion_session",
-  "password_update_session",
-  "password_reset_session"
+  "account_deletion_session"
 ]
+const passwordSessionTables = ["password_update_session", "password_reset_session"]
+const passkeySessionTables = [
+  "passkey_signin_attempt",
+  "passkey_registration_session",
+  "passkey_deletion_session"
+]
+const emailCodeSessionTables = ["email_code_signin_session"]
+const identityVerificationSessionTables = ["identity_verification_session"]
 
 export interface AuthDatabaseOptions extends AuthDatabaseAdapter {
   plural?: boolean
   camelCase?: boolean
 }
 
-const tables = new Set(["user", "passkey", "auth_session", "rate_limit", ...hourlySessionTables])
+const tables = new Set([
+  "user",
+  "passkey",
+  "auth_session",
+  "rate_limit",
+  ...hourlySessionTables,
+  ...passwordSessionTables,
+  ...passkeySessionTables,
+  ...emailCodeSessionTables,
+  ...identityVerificationSessionTables
+])
 
 export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
   const { plural = false, camelCase = false } = options
@@ -95,11 +107,19 @@ export function isConstraintError(error: unknown): boolean {
   )
 }
 
-export async function cleanDatabase(database: AuthDatabase): Promise<void> {
+export async function cleanDatabase(server: SharedServer): Promise<void> {
+  const { password, passkey, emailCode } = server.authMethods
+  const sessionTables = [
+    ...hourlySessionTables,
+    ...(password ? passwordSessionTables : []),
+    ...(passkey ? passkeySessionTables : []),
+    ...(emailCode ? emailCodeSessionTables : []),
+    ...(server.identityVerification ? identityVerificationSessionTables : [])
+  ]
   const now = Math.floor(Date.now() / 1000)
 
-  await database.transaction([
-    ...hourlySessionTables.map((table) => ({
+  await server.database.transaction([
+    ...sessionTables.map((table) => ({
       statement: `DELETE FROM ${table} WHERE created_at <= ?`,
       params: [now - 60 * 60]
     })),
