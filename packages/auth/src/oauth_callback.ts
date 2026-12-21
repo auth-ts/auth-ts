@@ -8,7 +8,7 @@ import {
 import { serializeSessionTokenCookie } from "./cookies"
 import { constantTimeCompareStrings } from "./crypto"
 import { verifyAccountIdentifierEmailAddressPattern } from "./email_address"
-import { sendOAuthAccountConnectedNotificationEmail, sendSignedInNotificationEmail } from "./emails"
+import { notifySignedIn, sendOAuthAccountConnectedNotificationEmail } from "./emails"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import {
   completeIdentityVerification,
@@ -24,7 +24,6 @@ import {
 } from "./identity_verification_oauth"
 import {
   emailTypeOAuthAccountConnectedNotification,
-  emailTypeSignedInNotification,
   logActionErrorResult,
   logActionInternalError,
   logActionSuccessResult,
@@ -324,7 +323,7 @@ async function signIn(
       authSession.id
     )
 
-    await notifySignedIn(context, user)
+    await notifySignedIn(server, requestId, clientIPAddress, routeOAuthCallback, user)
     return signedIn(authSession, authSessionSecret)
   }
 
@@ -361,7 +360,7 @@ async function signIn(
     )
 
     await notifyOAuthAccountConnected(context, user, oauthSigninSession.provider, label)
-    await notifySignedIn(context, user)
+    await notifySignedIn(server, requestId, clientIPAddress, routeOAuthCallback, user)
     return signedIn(authSession, authSessionSecret)
   }
 
@@ -628,30 +627,6 @@ async function findUserByEmailAddress(server: Server, emailAddress: string): Pro
     }
 
     throw error
-  }
-}
-
-async function notifySignedIn(context: CallbackContext, user: User): Promise<void> {
-  const { server, requestId, clientIPAddress } = context
-
-  if (user.emailAddress === null) {
-    return
-  }
-
-  try {
-    await sendSignedInNotificationEmail(server, user.emailAddress)
-
-    if (server.emails.sendSignedInNotificationEmail) {
-      logRequestEmail(
-        server,
-        requestId,
-        clientIPAddress,
-        user.emailAddress,
-        emailTypeSignedInNotification
-      )
-    }
-  } catch (error) {
-    logCallbackError(context, `failed to send signed in email: ${String(error)}`)
   }
 }
 
