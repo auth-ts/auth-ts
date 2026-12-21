@@ -132,7 +132,14 @@ async function requestTokens(provider: OAuthProvider, body: URLSearchParams): Pr
     body.set("client_secret", provider.clientSecret)
   }
 
-  const response = await fetch(provider.tokenURL, { method: "POST", headers, body })
+  // Has to end before the refresh lock expires.
+  const response = await fetch(provider.tokenURL, {
+    method: "POST",
+    headers,
+    body,
+    signal: AbortSignal.timeout(20 * 1000)
+  })
+
   let result: unknown
 
   try {

@@ -495,9 +495,10 @@ describe("tokens", () => {
     expect(app.provider.tokenRequests).toHaveLength(requestCount)
   })
 
-  // Like a provider whose refresh tokens work once.
+  // Like a provider that cancels every token when a refresh token is used twice.
   function rotateRefreshTokens(app: TestApp, delay: number): void {
     const usedRefreshTokens = new Set<string>()
+    let cancelled = false
     let count = 0
     const fetch = app.provider.fetch.bind(app.provider)
 
@@ -505,7 +506,9 @@ describe("tokens", () => {
       const refreshToken = (init?.body as URLSearchParams | undefined)?.get("refresh_token")
 
       if (refreshToken) {
-        if (usedRefreshTokens.has(refreshToken)) {
+        cancelled ||= usedRefreshTokens.has(refreshToken)
+
+        if (cancelled) {
           return Response.json({ error: "invalid_grant" }, { status: 400 })
         }
 
@@ -519,27 +522,89 @@ describe("tokens", () => {
     }
   }
 
-  test.each([0, 850])("can be refreshed by two servers at once in %d ms", async (delay) => {
+  test.each([0, 3600])(
+    "are refreshed once by two servers in %d ms",
+    { timeout: 20_000 },
+    async (delay) => {
+      const { app, browser, userId } = await createSignedInApp()
+      rotateRefreshTokens(app, delay)
+      expect(await connectOAuthAccount(app, browser)).toBe("ok")
+      const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+
+      const otherApp = await createTestApp({
+        methods: allMethodsWithOAuth,
+        createDatabase: async () => app.database
+      })
+
+      otherApp.provider.fetch = app.provider.fetch.bind(app.provider)
+      const getAccessToken = ({ auth }: TestApp) => auth.getOAuthAccessToken(oauthAccount!.id)
+
+      for (const accessToken of ["access-token-2", "access-token-3"]) {
+        const requestCount = app.provider.tokenRequests.length
+        advanceTime(hour)
+
+        expect(
+          await Promise.all([getAccessToken(app), getAccessToken(app), getAccessToken(otherApp)])
+        ).toEqual([accessToken, accessToken, accessToken])
+
+        expect(app.provider.tokenRequests).toHaveLength(requestCount + 1)
+      }
+    }
+  )
+
+  test("can be refreshed after a server stops in the middle of it", async () => {
     const { app, browser, userId } = await createSignedInApp()
-    rotateRefreshTokens(app, delay)
+    app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
     expect(await connectOAuthAccount(app, browser)).toBe("ok")
     const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    advanceTime(hour)
+    const lockExpiresAt = Math.floor(Date.now() / 1000) + 30
+    await app.database.query(`UPDATE oauth_account SET refresh_lock_expires_at = ${lockExpiresAt}`)
 
-    const otherApp = await createTestApp({
-      methods: allMethodsWithOAuth,
-      createDatabase: async () => app.database
-    })
+    const requestCount = app.provider.tokenRequests.length
+    const accessToken = app.auth.getOAuthAccessToken(oauthAccount!.id)
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(app.provider.tokenRequests).toHaveLength(requestCount)
+    advanceTime(30 * 1000)
+    expect(await accessToken).toBe("access-token-2")
+    expect(app.provider.tokenRequests).toHaveLength(requestCount + 1)
 
-    otherApp.provider.fetch = app.provider.fetch.bind(app.provider)
-    const getAccessToken = ({ auth }: TestApp) => auth.getOAuthAccessToken(oauthAccount!.id)
+    const [row] = await app.database.query("SELECT refresh_lock_expires_at FROM oauth_account")
+    expect({ ...row }).toEqual({ refresh_lock_expires_at: null })
+  })
 
-    for (const accessToken of ["access-token-2", "access-token-3"]) {
-      advanceTime(hour)
+  test("can be refreshed right after the provider was down", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    advanceTime(hour)
+    app.provider.nextTokenResponse = () => new Response("down", { status: 502 })
+    await expect(app.auth.getOAuthAccessToken(oauthAccount!.id)).rejects.toThrow("unexpected error")
 
-      expect(
-        await Promise.all([getAccessToken(app), getAccessToken(app), getAccessToken(otherApp)])
-      ).toEqual([accessToken, accessToken, accessToken])
+    const [row] = await app.database.query("SELECT refresh_lock_expires_at FROM oauth_account")
+    expect({ ...row }).toEqual({ refresh_lock_expires_at: null })
+  })
+
+  test("a refused refresh uses the tokens of a sign-in that finished first", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    advanceTime(hour)
+
+    const fetch = app.provider.fetch.bind(app.provider)
+
+    app.provider.fetch = async (url, init) => {
+      if ((init?.body as URLSearchParams | undefined)?.has("refresh_token")) {
+        expect(await signInWithOAuth(app, app.openBrowser())).toBe("ok")
+        return Response.json({ error: "invalid_grant" }, { status: 400 })
+      }
+
+      return await fetch(url, init)
     }
+
+    expect(await app.auth.getOAuthAccessToken(oauthAccount!.id)).toBe("access-token-2")
   })
 
   test("a slow refresh doesn't replace a newer sign-in", async () => {

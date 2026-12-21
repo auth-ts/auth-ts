@@ -211,6 +211,7 @@ export const oauthAccount = pgTable(
     accessToken: text("access_token").notNull(),
     refreshToken: text("refresh_token"),
     accessTokenExpiresAt: bigint("access_token_expires_at", { mode: "number" }),
+    refreshLockExpiresAt: bigint("refresh_lock_expires_at", { mode: "number" }),
     createdAt: bigint("created_at", { mode: "number" }).notNull()
   },
   (table) => [

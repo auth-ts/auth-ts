@@ -1,0 +1,37 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "6d20971f-9726-4a8f-9091-dde59f99e48e",
+  "prevIds": ["35af1adb-0f6f-467e-ac73-515897c22fea"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "oauth_account", "refresh_lock_expires_at"],
+      "writes": [
+        "s|col|public.oauth_account.refresh_lock_expires_at",
+        "n|col|public.oauth_account.refresh_lock_expires_at",
+        "e|col|public.oauth_account.refresh_lock_expires_at"
+      ],
+      "reads": ["n|tbl|public.oauth_account", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "oauth_account",
+        "name": "refresh_lock_expires_at",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

@@ -209,6 +209,7 @@ export const oauthAccounts = sqliteTable(
     accessToken: text("accessToken").notNull(),
     refreshToken: text("refreshToken"),
     accessTokenExpiresAt: integer("accessTokenExpiresAt"),
+    refreshLockExpiresAt: integer("refreshLockExpiresAt"),
     createdAt: integer("createdAt").notNull()
   },
   (table) => [

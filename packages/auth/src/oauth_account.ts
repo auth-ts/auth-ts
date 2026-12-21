@@ -4,6 +4,8 @@ import {
   getConfiguredOAuthProvider,
   getProviderUser,
   OAuthErrorResponseError,
+  type OAuthProvider,
+  type OAuthTokens,
   type OAuthUser,
   refreshOAuthTokens
 } from "./oauth"
@@ -13,7 +15,7 @@ import {
   encryptOAuthTokens
 } from "./oauth_token_encryption"
 import type { Server, SharedServer } from "./server"
-import { fromUnixSeconds } from "./time"
+import { fromUnixSeconds, toUnixSeconds } from "./time"
 
 export interface OAuthAccount {
   id: string
@@ -143,86 +145,139 @@ export class InvalidOAuthAccessTokenError extends Error {
   }
 }
 
+const refreshLockSeconds = 30
+
 export async function getOAuthAccessToken(
   server: SharedServer,
   oauthAccountId: string
 ): Promise<string> {
-  const row = await server.database.queryOne(
-    "SELECT provider, access_token, refresh_token, access_token_expires_at FROM oauth_account WHERE id = ?",
-    [oauthAccountId]
-  )
+  let delay = 100
+  let waited = 0
 
-  if (row === null) {
-    throw new ItemNotFoundError()
-  }
-
-  const providerName = row.string(0)
-  const provider = getConfiguredOAuthProvider(server, providerName)
-
-  if (provider === null) {
-    throw new Error(`the provider '${providerName}' is not configured`)
-  }
-
-  const encryptedAccessToken = row.string(1)
-  const encryptedRefreshToken = row.stringNullable(2)
-  const accessTokenExpiresAt = row.get(3) === null ? null : fromUnixSeconds(row.number(3))
-
-  // Refreshes a minute early, to leave time to use the token.
-  const refreshWindow = encryptedRefreshToken === null ? 0 : 60 * 1000
-
-  const expired =
-    accessTokenExpiresAt !== null && Date.now() >= accessTokenExpiresAt.getTime() - refreshWindow
-
-  if (expired && encryptedRefreshToken === null) {
-    throw new InvalidOAuthAccessTokenError("it expired and there is no refresh token")
-  }
-
-  let token: string
-
-  try {
-    token = await decryptOAuthToken(
-      provider,
-      expired ? encryptedRefreshToken! : encryptedAccessToken
+  while (waited <= (refreshLockSeconds + 2) * 1000) {
+    const row = await server.database.queryOne(
+      "SELECT provider, access_token, refresh_token, access_token_expires_at FROM oauth_account WHERE id = ?",
+      [oauthAccountId]
     )
+
+    if (row === null) {
+      throw new ItemNotFoundError()
+    }
+
+    const providerName = row.string(0)
+    const provider = getConfiguredOAuthProvider(server, providerName)
+
+    if (provider === null) {
+      throw new Error(`the provider '${providerName}' is not configured`)
+    }
+
+    const encryptedAccessToken = row.string(1)
+    const encryptedRefreshToken = row.stringNullable(2)
+    const accessTokenExpiresAt = row.get(3) === null ? null : fromUnixSeconds(row.number(3))
+
+    // Refreshes a minute early, to leave time to use the token.
+    const refreshWindow = encryptedRefreshToken === null ? 0 : 60 * 1000
+
+    const expired =
+      accessTokenExpiresAt !== null && Date.now() >= accessTokenExpiresAt.getTime() - refreshWindow
+
+    if (!expired) {
+      return await decryptStoredOAuthToken(provider, encryptedAccessToken)
+    }
+
+    if (encryptedRefreshToken === null) {
+      throw new InvalidOAuthAccessTokenError("it expired and there is no refresh token")
+    }
+
+    const refreshToken = await decryptStoredOAuthToken(provider, encryptedRefreshToken)
+    const now = toUnixSeconds(new Date())
+    const lockExpiresAt = now + refreshLockSeconds
+
+    const lock = await server.database.query(
+      "UPDATE oauth_account SET refresh_lock_expires_at = ? WHERE id = ? AND access_token = ? AND (refresh_lock_expires_at IS NULL OR refresh_lock_expires_at <= ?) RETURNING id",
+      [lockExpiresAt, oauthAccountId, encryptedAccessToken, now]
+    )
+
+    if (lock.count() > 0) {
+      const accessToken = await refreshLockedOAuthAccount(
+        server,
+        oauthAccountId,
+        provider,
+        encryptedAccessToken,
+        refreshToken,
+        lockExpiresAt
+      )
+
+      if (accessToken !== null) {
+        return accessToken
+      }
+
+      continue
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, delay))
+    waited += delay
+    delay = Math.min(delay * 2, 2000)
+  }
+
+  throw new Error("timed out waiting for another request to refresh the oauth access token")
+}
+
+async function decryptStoredOAuthToken(
+  provider: OAuthProvider,
+  encryptedToken: string
+): Promise<string> {
+  try {
+    return await decryptOAuthToken(provider, encryptedToken)
   } catch {
     throw new InvalidOAuthAccessTokenError("the client secret has changed")
   }
+}
 
-  if (!expired) {
-    return token
-  }
-
-  let tokens
+// Returns null if a sign-in replaced the refresh token before the provider refused it.
+async function refreshLockedOAuthAccount(
+  server: SharedServer,
+  oauthAccountId: string,
+  provider: OAuthProvider,
+  encryptedAccessToken: string,
+  refreshToken: string,
+  lockExpiresAt: number
+): Promise<string | null> {
+  let tokens: OAuthTokens
 
   try {
-    tokens = await refreshOAuthTokens(provider, token)
+    tokens = await refreshOAuthTokens(provider, refreshToken)
   } catch (error) {
     // GitHub's code for an invalid refresh token is bad_refresh_token.
     if (
       error instanceof OAuthErrorResponseError &&
       ["invalid_grant", "bad_refresh_token"].includes(error.errorCode)
     ) {
-      if (await waitForOtherRefresh(server, oauthAccountId, encryptedAccessToken)) {
-        return await getOAuthAccessToken(server, oauthAccountId)
-      }
-
-      // The next call fails right away.
-      await server.database.execute(
-        "UPDATE oauth_account SET refresh_token = NULL WHERE id = ? AND access_token = ?",
+      const result = await server.database.query(
+        "UPDATE oauth_account SET refresh_token = NULL, refresh_lock_expires_at = NULL WHERE id = ? AND access_token = ? RETURNING id",
         [oauthAccountId, encryptedAccessToken]
       )
 
+      if (result.count() < 1) {
+        return null
+      }
+
       throw new InvalidOAuthAccessTokenError(error.message)
     }
+
+    await server.database.execute(
+      "UPDATE oauth_account SET refresh_lock_expires_at = NULL WHERE id = ? AND refresh_lock_expires_at = ?",
+      [oauthAccountId, lockExpiresAt]
+    )
 
     throw new Error(`failed to refresh oauth access token: ${String(error)}`)
   }
 
   const encryptedTokens = await encryptOAuthTokens(provider, tokens)
 
-  // Keeps the tokens of a sign-in or refresh that finished first.
+  // Keeps the tokens of a sign-in that finished first.
   await server.database.execute(
-    "UPDATE oauth_account SET access_token = ?, refresh_token = COALESCE(?, refresh_token), access_token_expires_at = ? WHERE id = ? AND access_token = ?",
+    "UPDATE oauth_account SET access_token = ?, refresh_token = COALESCE(?, refresh_token), access_token_expires_at = ?, refresh_lock_expires_at = NULL WHERE id = ? AND access_token = ?",
     [
       encryptedTokens.accessToken,
       encryptedTokens.refreshToken,
@@ -233,28 +288,6 @@ export async function getOAuthAccessToken(
   )
 
   return tokens.accessToken
-}
-
-// Many refresh tokens work once, so another request may have used it and be storing the new tokens.
-async function waitForOtherRefresh(
-  server: SharedServer,
-  oauthAccountId: string,
-  encryptedAccessToken: string
-): Promise<boolean> {
-  for (const delay of [0, 100, 400, 1000, 1500]) {
-    await new Promise((resolve) => setTimeout(resolve, delay))
-
-    const row = await server.database.queryOne(
-      "SELECT access_token FROM oauth_account WHERE id = ?",
-      [oauthAccountId]
-    )
-
-    if (row !== null && row.string(0) !== encryptedAccessToken) {
-      return true
-    }
-  }
-
-  return false
 }
 
 export async function getOAuthUser(

@@ -233,6 +233,7 @@ const tables: Table[] = [
       { name: "access_token", type: "TEXT", notNull: true },
       { name: "refresh_token", type: "TEXT" },
       { name: "access_token_expires_at", type: "TIME" },
+      { name: "refresh_lock_expires_at", type: "TIME" },
       { name: "created_at", type: "TIME", notNull: true }
     ],
     indexes: [
