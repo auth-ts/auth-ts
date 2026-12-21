@@ -1,5 +1,7 @@
 # auth.ts
 
+Pilcrow's authentication architecture, packaged for TypeScript, with your own database and your own UI.
+
 Sign-up, sign-in and account management for TypeScript apps, running on your own server and database. `@auth-ts/auth` is a port of [Pilcrow's](https://auth.pilcrowonpaper.com) basic and passwordless auth examples.
 
 - Sign in with a password, an emailed code or a passkey
