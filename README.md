@@ -15,53 +15,13 @@ pnpm add @auth-ts/auth
 
 ## Get started with TanStack Start
 
-This guide adds sign-up and sign-in with email codes to a [TanStack Start](https://tanstack.com/start) app on Cloudflare Workers and D1.
+This guide adds sign-up and sign-in with email codes to a [TanStack Start](https://tanstack.com/start) app. It uses a Cloudflare D1 database.
 
-### 1. Add Cloudflare
+### 1. Connect the database
 
-```bash
-pnpm add -D cf @cloudflare/vite-plugin
-```
+Save [`auth-database.ts`](examples/tanstack-start-d1/src/lib/auth-database.ts) as `src/lib/auth-database.ts`. It uses the D1 binding named `DB` and creates the tables for you.
 
-`cloudflare.config.ts`
-
-```ts
-import { bindings, defineConfig, triggers } from "cf/config"
-
-export default defineConfig({
-  worker: {
-    name: "my-app",
-    entrypoint: "./src/server.ts",
-    compatibilityDate: "2026-12-16",
-    compatibilityFlags: ["nodejs_compat"],
-    env: {
-      DB: bindings.d1({ name: "my-app" })
-    },
-    triggers: [triggers.scheduled({ schedule: "0 0 * * *" })]
-  }
-})
-```
-
-`vite.config.ts`
-
-```ts
-import { cloudflare } from "@cloudflare/vite-plugin"
-import { tanstackStart } from "@tanstack/react-start/plugin/vite"
-import viteReact from "@vitejs/plugin-react"
-import { defineConfig } from "vite"
-
-export default defineConfig({
-  plugins: [cloudflare({ viteEnvironment: { name: "ssr" } }), tanstackStart(), viteReact()]
-})
-```
-
-In `tsconfig.json`, add `.cloudflare/types` to `include`, and `vite/client` to `types`.
-
-### 2. Connect the database
-
-Save [`auth-database.ts`](examples/tanstack-start-d1/src/lib/auth-database.ts) as `src/lib/auth-database.ts`. It lets auth.ts use your D1 database and creates the tables for you.
-
-### 3. Create the auth server
+### 2. Create the auth server
 
 `src/lib/auth.ts`
 
@@ -76,25 +36,23 @@ export const auth = createAuth({
 })
 ```
 
-`src/server.ts`
+`src/routes/action.ts`
 
 ```ts
-import handler from "@tanstack/react-start/server-entry"
-import { auth } from "./lib/auth"
+import { createFileRoute } from "@tanstack/react-router"
+import { auth } from "../lib/auth"
 
-export default {
-  async fetch(request: Request): Promise<Response> {
-    return (await auth.handleRequest(request)) ?? handler.fetch(request)
-  },
-  async scheduled(): Promise<void> {
-    await auth.clearData()
+export const Route = createFileRoute("/action")({
+  server: {
+    handlers: {
+      POST: async ({ request }) =>
+        (await auth.handleRequest(request)) ?? new Response(null, { status: 404 })
+    }
   }
-}
+})
 ```
 
-`handleRequest` handles the requests your pages send. `clearData` deletes expired data once a day.
-
-### 4. Call it from the browser
+### 3. Call it from the browser
 
 `src/lib/auth-client.ts`
 
@@ -124,7 +82,7 @@ export function signIn(authSessionToken: string): void {
 }
 ```
 
-### 5. Add sign-up
+### 4. Add sign-up
 
 `src/routes/sign-up.tsx`
 
@@ -177,7 +135,7 @@ function SignUpPage() {
 }
 ```
 
-### 6. Add sign-in
+### 5. Add sign-in
 
 `src/routes/sign-in.tsx`
 
@@ -227,7 +185,7 @@ function SignInPage() {
 }
 ```
 
-### 7. Show the signed-in user
+### 6. Show the signed-in user
 
 `auth.pages.account` returns the signed-in user, or a redirect to `/sign-in`.
 
@@ -273,13 +231,9 @@ function AccountPage() {
 }
 ```
 
-### 8. Try it
+### 7. Try it
 
-```bash
-pnpm vite dev
-```
-
-Open `/sign-up`. The code is printed in the terminal until you add an email provider.
+Start your app and open `/sign-up`. The code is printed in the terminal until you add an email provider.
 
 The [example app](examples/tanstack-start-d1) also has passwords, passkeys, password reset, account settings and security headers.
 
@@ -296,11 +250,15 @@ export const auth = createAuth({
 })
 ```
 
+## Delete expired data
+
+Call `auth.clearData()` once a day, for example from a cron job.
+
 ## Options
 
 | Option                  | Default                 | What it does                                     |
 | ----------------------- | ----------------------- | ------------------------------------------------ |
-| `database`              | Required                | Runs the SQL. See step 2.                        |
+| `database`              | Required                | Runs the SQL. See step 1.                        |
 | `sendEmail`             | Prints to the terminal  | Sends an email.                                  |
 | `origin`                | The request's origin    | Your app's URL. Passkeys are tied to its domain. |
 | `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address.        |
