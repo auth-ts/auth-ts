@@ -1,145 +1,145 @@
-CREATE TABLE user (
+CREATE TABLE users (
     id TEXT NOT NULL PRIMARY KEY,
-    email_address TEXT NOT NULL UNIQUE,
-    password_hash BLOB,
-    password_salt BLOB,
-    created_at INTEGER NOT NULL
+    emailAddress TEXT NOT NULL UNIQUE,
+    passwordHash BLOB,
+    passwordSalt BLOB,
+    createdAt INTEGER NOT NULL
 ) STRICT;
 
-CREATE TABLE passkey (
+CREATE TABLE passkeys (
     id TEXT NOT NULL PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
-    webauthn_credential_id BLOB NOT NULL UNIQUE,
-    webauthn_authenticator_id BLOB NOT NULL,
-    cose_public_key BLOB NOT NULL,
+    userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    webauthnCredentialId BLOB NOT NULL UNIQUE,
+    webauthnAuthenticatorId BLOB NOT NULL,
+    cosePublicKey BLOB NOT NULL,
     name TEXT NOT NULL,
-    created_at INTEGER NOT NULL
+    createdAt INTEGER NOT NULL
 ) STRICT;
 
-CREATE INDEX passkey_user_id_index ON passkey(user_id);
+CREATE INDEX passkeysUserIdIndex ON passkeys(userId);
 
-CREATE TABLE auth_session (
+CREATE TABLE authSessions (
     id TEXT NOT NULL PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
-    secret_hash BLOB NOT NULL,
-    created_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL
+    userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    secretHash BLOB NOT NULL,
+    createdAt INTEGER NOT NULL,
+    expiresAt INTEGER NOT NULL
 ) STRICT;
 
-CREATE INDEX auth_session_user_id_index ON auth_session(user_id);
+CREATE INDEX authSessionsUserIdIndex ON authSessions(userId);
 
-CREATE INDEX auth_session_expires_at_index ON auth_session(expires_at);
+CREATE INDEX authSessionsExpiresAtIndex ON authSessions(expiresAt);
 
-CREATE TABLE signup_session (
+CREATE TABLE signupSessions (
     id TEXT NOT NULL PRIMARY KEY,
-    secret_hash BLOB NOT NULL,
-    target_user_id TEXT NOT NULL,
-    email_address TEXT NOT NULL,
-    email_address_verification_code TEXT NOT NULL,
-    email_address_verified INTEGER NOT NULL DEFAULT 0,
-    passkey_webauthn_credential_id BLOB,
-    passkey_cose_public_key BLOB,
-    passkey_webauthn_authenticator_id BLOB,
-    created_at INTEGER NOT NULL
+    secretHash BLOB NOT NULL,
+    targetUserId TEXT NOT NULL,
+    emailAddress TEXT NOT NULL,
+    emailAddressVerificationCode TEXT NOT NULL,
+    emailAddressVerified INTEGER NOT NULL DEFAULT 0,
+    passkeyWebauthnCredentialId BLOB,
+    passkeyCosePublicKey BLOB,
+    passkeyWebauthnAuthenticatorId BLOB,
+    createdAt INTEGER NOT NULL
 ) STRICT;
 
-CREATE TABLE passkey_signin_attempt (
+CREATE TABLE passkeySigninAttempts (
     id TEXT NOT NULL PRIMARY KEY,
     challenge BLOB NOT NULL,
-    created_at INTEGER NOT NULL
+    createdAt INTEGER NOT NULL
 ) STRICT;
 
-CREATE TABLE email_code_signin_session (
+CREATE TABLE emailCodeSigninSessions (
     id TEXT NOT NULL PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
-    secret_hash BLOB NOT NULL,
-    email_code_hash BLOB NOT NULL,
-    email_code_salt BLOB NOT NULL,
-    created_at INTEGER NOT NULL
+    userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    secretHash BLOB NOT NULL,
+    emailCodeHash BLOB NOT NULL,
+    emailCodeSalt BLOB NOT NULL,
+    createdAt INTEGER NOT NULL
 ) STRICT;
 
-CREATE INDEX email_code_signin_session_user_id_index ON email_code_signin_session(user_id);
+CREATE INDEX emailCodeSigninSessionsUserIdIndex ON emailCodeSigninSessions(userId);
 
-CREATE TABLE identity_verification_session (
+CREATE TABLE identityVerificationSessions (
     id TEXT NOT NULL PRIMARY KEY,
-    auth_session_id TEXT NOT NULL REFERENCES auth_session(id) ON DELETE CASCADE,
-    secret_hash BLOB NOT NULL,
-    verifying_action TEXT NOT NULL,
-    verifying_action_id TEXT NOT NULL,
-    passkey_verification_challenge BLOB NOT NULL,
-    email_code_hash BLOB,
-    email_code_salt BLOB,
-    created_at INTEGER NOT NULL
+    authSessionId TEXT NOT NULL REFERENCES authSessions(id) ON DELETE CASCADE,
+    secretHash BLOB NOT NULL,
+    verifyingAction TEXT NOT NULL,
+    verifyingActionId TEXT NOT NULL,
+    passkeyVerificationChallenge BLOB NOT NULL,
+    emailCodeHash BLOB,
+    emailCodeSalt BLOB,
+    createdAt INTEGER NOT NULL
 ) STRICT;
 
-CREATE INDEX identity_verification_session_auth_session_id ON identity_verification_session(auth_session_id);
+CREATE INDEX identityVerificationSessionsAuthSessionId ON identityVerificationSessions(authSessionId);
 
-CREATE INDEX identity_verification_session_verifying_action_id_index ON identity_verification_session(verifying_action_id);
+CREATE INDEX identityVerificationSessionsVerifyingActionIdIndex ON identityVerificationSessions(verifyingActionId);
 
-CREATE TABLE email_address_update_session (
+CREATE TABLE emailAddressUpdateSessions (
     id TEXT NOT NULL PRIMARY KEY,
-    auth_session_id TEXT NOT NULL REFERENCES auth_session(id) ON DELETE CASCADE,
-    secret_hash BLOB NOT NULL,
-    identity_verified INTEGER NOT NULL DEFAULT 0,
-    new_email_address TEXT,
-    new_email_address_verification_code TEXT,
-    created_at INTEGER NOT NULL
+    authSessionId TEXT NOT NULL REFERENCES authSessions(id) ON DELETE CASCADE,
+    secretHash BLOB NOT NULL,
+    identityVerified INTEGER NOT NULL DEFAULT 0,
+    newEmailAddress TEXT,
+    newEmailAddressVerificationCode TEXT,
+    createdAt INTEGER NOT NULL
 ) STRICT;
 
-CREATE INDEX email_address_update_session_auth_session_id_index ON email_address_update_session(auth_session_id);
+CREATE INDEX emailAddressUpdateSessionsAuthSessionIdIndex ON emailAddressUpdateSessions(authSessionId);
 
-CREATE TABLE passkey_registration_session (
+CREATE TABLE passkeyRegistrationSessions (
     id TEXT NOT NULL PRIMARY KEY,
-    auth_session_id TEXT NOT NULL REFERENCES auth_session(id) ON DELETE CASCADE,
-    secret_hash BLOB NOT NULL,
-    identity_verified INTEGER NOT NULL DEFAULT 0,
-    passkey_webauthn_credential_id BLOB,
-    passkey_cose_public_key BLOB,
-    passkey_webauthn_authenticator_id BLOB,
-    created_at INTEGER NOT NULL
+    authSessionId TEXT NOT NULL REFERENCES authSessions(id) ON DELETE CASCADE,
+    secretHash BLOB NOT NULL,
+    identityVerified INTEGER NOT NULL DEFAULT 0,
+    passkeyWebauthnCredentialId BLOB,
+    passkeyCosePublicKey BLOB,
+    passkeyWebauthnAuthenticatorId BLOB,
+    createdAt INTEGER NOT NULL
 ) STRICT;
 
-CREATE INDEX passkey_registration_session_auth_session_id_index ON passkey_registration_session(auth_session_id);
+CREATE INDEX passkeyRegistrationSessionsAuthSessionIdIndex ON passkeyRegistrationSessions(authSessionId);
 
-CREATE TABLE passkey_deletion_session (
+CREATE TABLE passkeyDeletionSessions (
     id TEXT NOT NULL PRIMARY KEY,
-    auth_session_id TEXT NOT NULL REFERENCES auth_session(id) ON DELETE CASCADE,
-    secret_hash BLOB NOT NULL,
-    passkey_id TEXT NOT NULL REFERENCES passkey(id) ON DELETE CASCADE,
-    identity_verified INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL
+    authSessionId TEXT NOT NULL REFERENCES authSessions(id) ON DELETE CASCADE,
+    secretHash BLOB NOT NULL,
+    passkeyId TEXT NOT NULL REFERENCES passkeys(id) ON DELETE CASCADE,
+    identityVerified INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL
 ) STRICT;
 
-CREATE INDEX passkey_deletion_session_auth_session_id_index ON passkey_deletion_session(auth_session_id);
+CREATE INDEX passkeyDeletionSessionsAuthSessionIdIndex ON passkeyDeletionSessions(authSessionId);
 
-CREATE TABLE account_deletion_session (
+CREATE TABLE accountDeletionSessions (
     id TEXT NOT NULL PRIMARY KEY,
-    auth_session_id TEXT NOT NULL REFERENCES auth_session(id) ON DELETE CASCADE,
-    secret_hash BLOB NOT NULL,
-    identity_verified INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL
+    authSessionId TEXT NOT NULL REFERENCES authSessions(id) ON DELETE CASCADE,
+    secretHash BLOB NOT NULL,
+    identityVerified INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL
 ) STRICT;
 
-CREATE INDEX account_deletion_session_auth_session_id_index ON account_deletion_session(auth_session_id);
+CREATE INDEX accountDeletionSessionsAuthSessionIdIndex ON accountDeletionSessions(authSessionId);
 
-CREATE TABLE password_update_session (
+CREATE TABLE passwordUpdateSessions (
     id TEXT NOT NULL PRIMARY KEY,
-    auth_session_id TEXT NOT NULL REFERENCES auth_session(id) ON DELETE CASCADE,
-    secret_hash BLOB NOT NULL,
-    user_identity_verified INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL
+    authSessionId TEXT NOT NULL REFERENCES authSessions(id) ON DELETE CASCADE,
+    secretHash BLOB NOT NULL,
+    userIdentityVerified INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL
 ) STRICT;
 
-CREATE INDEX password_update_session_auth_session_id_index ON password_update_session(auth_session_id);
+CREATE INDEX passwordUpdateSessionsAuthSessionIdIndex ON passwordUpdateSessions(authSessionId);
 
-CREATE TABLE password_reset_session (
+CREATE TABLE passwordResetSessions (
     id TEXT NOT NULL PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
-    secret_hash BLOB NOT NULL,
-    email_code_hash BLOB NOT NULL,
-    email_code_salt BLOB NOT NULL,
-    user_identity_verified INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL
+    userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    secretHash BLOB NOT NULL,
+    emailCodeHash BLOB NOT NULL,
+    emailCodeSalt BLOB NOT NULL,
+    userIdentityVerified INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL
 ) STRICT;
 
-CREATE INDEX password_reset_session_user_id_index ON password_reset_session(user_id);
+CREATE INDEX passwordResetSessionsUserIdIndex ON passwordResetSessions(userId);

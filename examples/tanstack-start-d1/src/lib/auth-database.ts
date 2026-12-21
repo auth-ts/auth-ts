@@ -2,6 +2,8 @@ import { createAuthDatabase } from "@auth-ts/auth"
 import { env } from "cloudflare:workers"
 
 export const authDatabase = createAuthDatabase({
+  plural: true,
+  camelCase: true,
   query: (statement, params) =>
     env.DB.prepare(statement)
       .bind(...params)
