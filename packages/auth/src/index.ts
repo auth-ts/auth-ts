@@ -40,6 +40,28 @@ import {
 } from "./passkey_registration"
 import { createPasskeySigninAttempt, type PasskeySigninAttempt } from "./passkey_signin"
 import {
+  getOAuthAccessToken,
+  getOAuthAccount,
+  getUserOAuthAccounts,
+  InvalidOAuthAccessTokenError,
+  type OAuthAccount
+} from "./oauth_account"
+import {
+  type OAuthAccountConnectionSession,
+  InvalidOAuthAccountConnectionSessionTokenError,
+  validateRequestOAuthAccountConnectionSessionToken
+} from "./oauth_account_connection"
+import {
+  type OAuthAccountDisconnectionSession,
+  InvalidOAuthAccountDisconnectionSessionTokenError,
+  validateRequestOAuthAccountDisconnectionSessionToken
+} from "./oauth_account_disconnection"
+import {
+  type OAuthSigninSession,
+  InvalidOAuthSigninSessionTokenError,
+  validateRequestOAuthSigninSessionToken
+} from "./oauth_signin"
+import {
   type PasswordResetSession,
   InvalidPasswordResetTokenError,
   validateRequestPasswordResetToken,
@@ -68,6 +90,7 @@ import {
 } from "./signup"
 import { getUser, type User } from "./user"
 
+export type { OAuthCallbackErrorCode } from "./action_definitions"
 export type { AuthOptions } from "./server"
 export type { CookieOptions, SetCookie } from "./cookies"
 export {
@@ -85,6 +108,8 @@ export type {
   SigninCodeOptions
 } from "./emails"
 export type { LoggingOptions } from "./logging"
+export type { OAuthProvider, OAuthUser } from "./oauth"
+export { InvalidOAuthAccessTokenError, type OAuthAccount } from "./oauth_account"
 export type { Passkey } from "./passkey"
 export type { PasskeySigninAttempt } from "./passkey_signin"
 export type { RateLimitConfig } from "./ratelimit"
@@ -107,6 +132,15 @@ export {
   type IdentityVerificationSession,
   InvalidIdentityVerificationSessionTokenError
 } from "./identity_verification"
+export {
+  type OAuthAccountConnectionSession,
+  InvalidOAuthAccountConnectionSessionTokenError
+} from "./oauth_account_connection"
+export {
+  type OAuthAccountDisconnectionSession,
+  InvalidOAuthAccountDisconnectionSessionTokenError
+} from "./oauth_account_disconnection"
+export { type OAuthSigninSession, InvalidOAuthSigninSessionTokenError } from "./oauth_signin"
 export {
   type PasskeyDeletionSession,
   InvalidPasskeyDeletionSessionTokenError
@@ -145,6 +179,17 @@ export interface Auth {
     identityVerificationSession: IdentityVerificationSession
     identityVerificationSessionToken: string
   }>
+  validateRequestOAuthAccountConnectionSessionToken(request: Request): Promise<{
+    oauthAccountConnectionSession: OAuthAccountConnectionSession
+    oauthAccountConnectionSessionToken: string
+  }>
+  validateRequestOAuthAccountDisconnectionSessionToken(request: Request): Promise<{
+    oauthAccountDisconnectionSession: OAuthAccountDisconnectionSession
+    oauthAccountDisconnectionSessionToken: string
+  }>
+  validateRequestOAuthSigninSessionToken(
+    request: Request
+  ): Promise<{ oauthSigninSession: OAuthSigninSession; oauthSigninSessionToken: string }>
   validateRequestPasskeyDeletionSessionToken(request: Request): Promise<{
     passkeyDeletionSession: PasskeyDeletionSession
     passkeyDeletionSessionToken: string
@@ -167,6 +212,9 @@ export interface Auth {
   getUserPasskeys(userId: string): Promise<Passkey[]>
   getUserPasskeyCount(userId: string): Promise<number>
   getPasskey(passkeyId: string): Promise<Passkey>
+  getUserOAuthAccounts(userId: string): Promise<OAuthAccount[]>
+  getOAuthAccount(oauthAccountId: string): Promise<OAuthAccount>
+  getOAuthAccessToken(oauthAccountId: string): Promise<string>
   getEmailCodeSigninSessionUserEmailAddress(emailCodeSigninSessionId: string): Promise<string>
   getIdentityVerificationSessionUserEmailAddress(
     identityVerificationSessionId: string
@@ -183,6 +231,10 @@ const expectedErrors = [
   InvalidEmailAddressUpdateSessionTokenError,
   InvalidEmailCodeSigninSessionTokenError,
   InvalidIdentityVerificationSessionTokenError,
+  InvalidOAuthAccessTokenError,
+  InvalidOAuthAccountConnectionSessionTokenError,
+  InvalidOAuthAccountDisconnectionSessionTokenError,
+  InvalidOAuthSigninSessionTokenError,
   InvalidPasskeyDeletionSessionTokenError,
   InvalidPasskeyRegistrationSessionTokenError,
   InvalidPasswordResetTokenError,
@@ -243,6 +295,18 @@ export function createAuth(options: AuthOptions): Auth {
       "validateRequestIdentityVerificationSessionToken",
       validateRequestIdentityVerificationSessionToken
     ),
+    validateRequestOAuthAccountConnectionSessionToken: validateRequest(
+      "validateRequestOAuthAccountConnectionSessionToken",
+      validateRequestOAuthAccountConnectionSessionToken
+    ),
+    validateRequestOAuthAccountDisconnectionSessionToken: validateRequest(
+      "validateRequestOAuthAccountDisconnectionSessionToken",
+      validateRequestOAuthAccountDisconnectionSessionToken
+    ),
+    validateRequestOAuthSigninSessionToken: validateRequest(
+      "validateRequestOAuthSigninSessionToken",
+      validateRequestOAuthSigninSessionToken
+    ),
     validateRequestPasskeyDeletionSessionToken: validateRequest(
       "validateRequestPasskeyDeletionSessionToken",
       validateRequestPasskeyDeletionSessionToken
@@ -268,6 +332,12 @@ export function createAuth(options: AuthOptions): Auth {
     getUserPasskeyCount: (userId) =>
       run("getUserPasskeyCount", getUserPasskeyCount(shared, userId)),
     getPasskey: (passkeyId) => run("getPasskey", getPasskey(shared, passkeyId)),
+    getUserOAuthAccounts: (userId) =>
+      run("getUserOAuthAccounts", getUserOAuthAccounts(shared, userId)),
+    getOAuthAccount: (oauthAccountId) =>
+      run("getOAuthAccount", getOAuthAccount(shared, oauthAccountId)),
+    getOAuthAccessToken: (oauthAccountId) =>
+      run("getOAuthAccessToken", getOAuthAccessToken(shared, oauthAccountId)),
     getEmailCodeSigninSessionUserEmailAddress: (emailCodeSigninSessionId) =>
       run(
         "getEmailCodeSigninSessionUserEmailAddress",

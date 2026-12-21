@@ -5,6 +5,12 @@ import { createServerFn } from "@tanstack/react-start"
 import { auth } from "../lib/auth"
 import { authClient } from "../lib/auth-client"
 import { getErrorMessage } from "../lib/messages"
+import {
+  getEnabledOAuthProviders,
+  oauthProviderNames,
+  useErrorAlert,
+  validateErrorSearch
+} from "../lib/oauth"
 import { redirectOnError, requireAuthSession } from "../lib/session"
 import { useAction } from "../lib/use-action"
 import stylesheet from "../styles/account.css?url"
@@ -20,12 +26,16 @@ const loadPage = createServerFn().handler(async () => {
   )
 
   const passkeys = await auth.getUserPasskeys(user.id)
+  const oauthAccounts = await auth.getUserOAuthAccounts(user.id)
+
   return {
     userId: user.id,
     userEmailAddress: user.emailAddress,
     userPasswordSet: user.passwordHash !== null,
     passkeys: passkeys.map((passkey) => ({ id: passkey.id, name: passkey.name })),
-    passkeyRegistrationAvailable: passkeys.length < 10
+    passkeyRegistrationAvailable: passkeys.length < 10,
+    oauthAccounts: oauthAccounts.map(({ id, provider, label }) => ({ id, provider, label })),
+    oauthProviders: getEnabledOAuthProviders()
   }
 })
 
@@ -34,13 +44,24 @@ export const Route = createFileRoute("/account")({
     meta: [{ title: "My account | auth.ts example" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
+  validateSearch: validateErrorSearch,
   loader: () => loadPage(),
   component: AccountPage
 })
 
 function AccountPage() {
-  const { userId, userEmailAddress, userPasswordSet, passkeys, passkeyRegistrationAvailable } =
-    Route.useLoaderData()
+  const {
+    userId,
+    userEmailAddress,
+    userPasswordSet,
+    passkeys,
+    passkeyRegistrationAvailable,
+    oauthAccounts,
+    oauthProviders
+  } = Route.useLoaderData()
+
+  const { error } = Route.useSearch()
+  useErrorAlert(error)
 
   const navigate = useNavigate()
   const { pending, run } = useAction()
@@ -55,6 +76,8 @@ function AccountPage() {
       | "start_email_address_update"
       | "start_passkey_registration"
       | "start_passkey_deletion"
+      | "start_oauth_account_connection"
+      | "start_oauth_account_disconnection"
       | "start_account_deletion"
   >(name: string, action: A, values: ActionInput<A>) {
     void run(name, async () => {
@@ -174,6 +197,54 @@ function AccountPage() {
           </button>
         ) : null}
       </section>
+      {oauthAccounts.length > 0 || oauthProviders.length > 0 ? (
+        <section>
+          <h2>Connected accounts</h2>
+          <p id="oauth-accounts-description">
+            Connected accounts allow you to sign in with another service.
+          </p>
+          {oauthAccounts.length > 0 ? (
+            <ul id="oauth-accounts-list">
+              {oauthAccounts.map((oauthAccount) => (
+                <li key={oauthAccount.id}>
+                  <p>
+                    {oauthProviderNames[oauthAccount.provider]}: {oauthAccount.label}
+                  </p>
+                  <button
+                    className="link-button"
+                    disabled={pending !== null}
+                    onClick={() =>
+                      startFlow(oauthAccount.id, "start_oauth_account_disconnection", {
+                        oauthAccountId: oauthAccount.id
+                      })
+                    }
+                  >
+                    Disconnect
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <div id="connect-account-controls">
+            {oauthProviders.map((provider) => (
+              <button
+                key={provider}
+                className="block-button"
+                disabled={pending !== null}
+                onClick={() =>
+                  startFlow(provider, "start_oauth_account_connection", {
+                    provider,
+                    redirectURL: "/account",
+                    errorURL: "/account"
+                  })
+                }
+              >
+                Connect {oauthProviderNames[provider]}
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
       <section>
         <h2>Sign out</h2>
         <div id="sign-out-controls">

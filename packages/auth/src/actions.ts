@@ -56,6 +56,8 @@ import {
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionAccountDeletion,
   identityVerificationSessionVerifyingActionEmailAddressUpdate,
+  identityVerificationSessionVerifyingActionOAuthAccountConnection,
+  identityVerificationSessionVerifyingActionOAuthAccountDisconnection,
   identityVerificationSessionVerifyingActionPasskeyDeletion,
   identityVerificationSessionVerifyingActionPasskeyRegistration,
   InvalidIdentityVerificationSessionTokenError,
@@ -77,6 +79,8 @@ import {
   logActionInternalError,
   logRequestEmail
 } from "./logging"
+import { deleteOAuthAccountConnectionSession } from "./oauth_account_connection"
+import { deleteOAuthAccountDisconnectionSession } from "./oauth_account_disconnection"
 import {
   checkPasskeyWebauthnCredentialIdAvailability,
   getPasskey,
@@ -651,6 +655,10 @@ export async function completeSignupWithoutPasskeyRegistrationAction(
 
   if (signupSession.passkeyWebauthnCredentialId !== null) {
     return { errorCode: "passkey_webauthn_credential_set" }
+  }
+
+  if (!server.enabledAuthMethods.signinCode && signupSession.oauthSigninSessionId === null) {
+    return { errorCode: "password_not_set" }
   }
 
   let emailAddressAvailable: boolean
@@ -1925,6 +1933,52 @@ export async function cancelIdentityVerificationAction(
           clientIPAddress,
           actionCancelIdentityVerification,
           `failed to delete account deletion session: ${String(error)}`
+        )
+
+        return { errorCode: "unexpected_error" }
+      }
+
+      break
+    case identityVerificationSessionVerifyingActionOAuthAccountConnection:
+      try {
+        await deleteOAuthAccountConnectionSession(
+          server,
+          identityVerificationSession.verifyingActionId
+        )
+      } catch (error) {
+        if (error instanceof ItemNotFoundError) {
+          return { errorCode: "conflict" }
+        }
+
+        logActionInternalError(
+          server,
+          requestId,
+          clientIPAddress,
+          actionCancelIdentityVerification,
+          `failed to delete oauth account connection session: ${String(error)}`
+        )
+
+        return { errorCode: "unexpected_error" }
+      }
+
+      break
+    case identityVerificationSessionVerifyingActionOAuthAccountDisconnection:
+      try {
+        await deleteOAuthAccountDisconnectionSession(
+          server,
+          identityVerificationSession.verifyingActionId
+        )
+      } catch (error) {
+        if (error instanceof ItemNotFoundError) {
+          return { errorCode: "conflict" }
+        }
+
+        logActionInternalError(
+          server,
+          requestId,
+          clientIPAddress,
+          actionCancelIdentityVerification,
+          `failed to delete oauth account disconnection session: ${String(error)}`
         )
 
         return { errorCode: "unexpected_error" }

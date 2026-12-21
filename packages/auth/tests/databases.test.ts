@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, test } from "vitest"
 import {
   advanceTime,
+  allMethodsWithOAuth,
+  connectOAuthAccount,
   createTestApp,
   expectOk,
   hour,
   newPassword,
   password,
   registerPasskey,
+  signInWithOAuth,
   signUp,
   type TestApp,
   verifyIdentityWithEmailCode
@@ -54,7 +57,7 @@ const cases = Object.entries(databases).flatMap(([name, createDatabase]) =>
 
 describe.each(cases)("$name, with $sessions", ({ createDatabase, options, sessions }) => {
   test("runs every flow", async () => {
-    app = await createTestApp({ createDatabase, names: options })
+    app = await createTestApp({ methods: allMethodsWithOAuth, createDatabase, names: options })
     expect(await app.database.tables()).toContain(sessions)
     const emailAddress = "user@example.com"
     const newEmailAddress = "new@example.com"
@@ -133,6 +136,37 @@ describe.each(cases)("$name, with $sessions", ({ createDatabase, options, sessio
     await expectOk(browser.run("confirm_passkey_deletion"))
     expect(await app.auth.getUserPasskeyCount(userId)).toBe(0)
 
+    advanceTime(60 * 1000)
+    app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    const oauthAccountId = oauthAccount!.id
+    const oauthBrowser = app.openBrowser()
+    expect(await signInWithOAuth(app, oauthBrowser)).toBe("ok")
+    advanceTime(hour)
+    expect(await app.auth.getOAuthAccessToken(oauthAccountId)).toBe("access-token-3")
+    await expectOk(browser.run("start_oauth_account_disconnection", { oauthAccountId }))
+    await verifyIdentityWithEmailCode(app, browser)
+    await expectOk(browser.run("confirm_oauth_account_disconnection"))
+
+    for (const emailAddressVerified of [true, false]) {
+      const id = String(emailAddressVerified)
+      const oauthUser = { id, emailAddress: `${id}@example.com`, emailAddressVerified }
+
+      expect(await signInWithOAuth(app, oauthBrowser, oauthUser)).toBe(
+        emailAddressVerified ? "ok" : "email_address_not_verified"
+      )
+    }
+
+    await expectOk(
+      oauthBrowser.run("verify_signup_email_address_verification_code", {
+        verificationCode: app.lastCode("sendSignupEmailAddressVerificationCodeEmail")
+      })
+    )
+
+    await expectOk(oauthBrowser.run("complete_signup_without_passkey_registration"))
+    expect(await app.database.count("oauth_account")).toBe(2)
+
     await expectOk(browser.run("start_signup", { emailAddress }))
     advanceTime(hour)
     await app.auth.cleanDatabase()
@@ -141,7 +175,7 @@ describe.each(cases)("$name, with $sessions", ({ createDatabase, options, sessio
     await expectOk(browser.run("start_account_deletion"))
     await expectOk(browser.run("verify_account_deletion_user_password", { password }))
     await expectOk(browser.run("confirm_account_deletion"))
-    expect(await app.database.count("user")).toBe(0)
+    expect(await app.database.count("user")).toBe(2)
     expect(app.logs.filter(({ type }) => type.includes("error"))).toEqual([])
   })
 })

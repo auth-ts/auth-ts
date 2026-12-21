@@ -1,9 +1,12 @@
 import { expect, test } from "vitest"
 import {
+  allMethodsWithOAuth,
   createTestApp,
   expectOk,
+  oauthURLs,
   password,
   registerPasskey,
+  signInWithOAuth,
   signUp,
   verifyIdentityWithEmailCode
 } from "./helpers/app"
@@ -37,11 +40,25 @@ test.each([
   ["with foreign keys", createSQLiteDatabase],
   ["without foreign keys", createSQLiteDatabaseWithoutForeignKeys]
 ])("deletes everything the account has, and nothing else, %s", async (_, createDatabase) => {
-  const app = await createTestApp({ createDatabase, rateLimit: false })
+  const app = await createTestApp({
+    methods: allMethodsWithOAuth,
+    createDatabase,
+    rateLimit: false
+  })
 
   async function createAccount(emailAddress: string) {
     const browser = app.openBrowser()
-    await signUp(app, browser, { emailAddress })
+    const userId = await signUp(app, browser, { emailAddress })
+    const oauthBrowser = app.openBrowser()
+    expect(await signInWithOAuth(app, oauthBrowser, { id: emailAddress, emailAddress })).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    const oauthAccountId = oauthAccount!.id
+    await expectOk(browser.run("start_oauth_account_disconnection", { oauthAccountId }))
+
+    await expectOk(
+      browser.run("start_oauth_account_connection", { provider: "acme", ...oauthURLs })
+    )
+
     const passkeyId = await registerPasskey(app, browser)
     await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
     await expectOk(browser.run("start_passkey_registration"))
@@ -66,7 +83,7 @@ test.each([
   const browser = await createAccount(emailAddress)
   const before = await countRows()
   const empty = Object.keys(before).filter((table) => before[table] === 0)
-  expect(empty).toEqual(["passkey_signin_attempt", "signup_session"])
+  expect(empty).toEqual(["oauth_signin_session", "passkey_signin_attempt", "signup_session"])
 
   const otherBrowser = await createAccount("other@example.com")
   await verifyIdentityWithEmailCode(app, otherBrowser)
@@ -81,7 +98,11 @@ test.each([
 test.each(["sign_out", "sign_out_all_devices"] as const)(
   "%s deletes what the session started, without foreign keys",
   async (action) => {
-    const app = await createTestApp({ createDatabase: createSQLiteDatabaseWithoutForeignKeys })
+    const app = await createTestApp({
+      methods: allMethodsWithOAuth,
+      createDatabase: createSQLiteDatabaseWithoutForeignKeys
+    })
+
     const browser = app.openBrowser()
     await signUp(app, browser)
     const passkeyId = await registerPasskey(app, browser)
@@ -93,6 +114,11 @@ test.each(["sign_out", "sign_out_all_devices"] as const)(
     await expectOk(browser.run("start_email_address_update"))
     await expectOk(browser.run("start_password_update"))
     await expectOk(browser.run("start_account_deletion"))
+
+    await expectOk(
+      browser.run("start_oauth_account_connection", { provider: "acme", ...oauthURLs })
+    )
+
     await expectOk(browser.run(action))
 
     const left = action === "sign_out" ? 1 : 0
@@ -103,5 +129,6 @@ test.each(["sign_out", "sign_out_all_devices"] as const)(
     expect(await app.database.count("password_update_session")).toBe(0)
     expect(await app.database.count("passkey_registration_session")).toBe(0)
     expect(await app.database.count("passkey_deletion_session")).toBe(0)
+    expect(await app.database.count("oauth_account_connection_session")).toBe(0)
   }
 )

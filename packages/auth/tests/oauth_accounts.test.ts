@@ -1,0 +1,394 @@
+import { describe, expect, test } from "vitest"
+import { InvalidOAuthAccessTokenError, ItemNotFoundError } from "../src/index"
+import {
+  advanceTime,
+  allMethodsWithOAuth,
+  type Browser,
+  connectOAuthAccount,
+  createTestApp,
+  expectOk,
+  hour,
+  minute,
+  oauthURLs,
+  openCallback,
+  origin,
+  signInWithOAuth,
+  signUp,
+  startOAuthAccountConnection,
+  type TestApp,
+  type TestAppOptions,
+  verifyIdentityWithEmailCode
+} from "./helpers/app"
+import { createProviderServer } from "./helpers/provider"
+
+const emailAddress = "user@example.com"
+
+async function createSignedInApp(
+  options: TestAppOptions = {}
+): Promise<{ app: TestApp; browser: Browser; userId: string }> {
+  const app = await createTestApp({ methods: allMethodsWithOAuth, rateLimit: false, ...options })
+  const browser = app.openBrowser()
+  const userId = await signUp(app, browser)
+  return { app, browser, userId }
+}
+
+describe("connecting", () => {
+  test("needs an identity check, and leaves the email address alone", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    const values = { provider: "acme", ...oauthURLs }
+    await expectOk(browser.run("start_oauth_account_connection", values))
+
+    const { identityVerificationSession } =
+      await app.auth.validateRequestIdentityVerificationSessionToken(browser.openPage())
+
+    expect(identityVerificationSession.verifyingAction).toBe("oauth_account_connection")
+
+    expect(await browser.run("issue_oauth_account_connection_authorization_url")).toBe(
+      "identity_not_verified"
+    )
+
+    await verifyIdentityWithEmailCode(app, browser)
+    const result = await browser.sendAction("issue_oauth_account_connection_authorization_url")
+    const authorizationURL = result.ok ? result.values.authorizationURL : ""
+
+    const response = await browser.visit(
+      app.provider.authorize(authorizationURL, { emailAddress: "work@example.com" })
+    )
+
+    expect(response.headers.get("Location")).toBe(`${origin}/account`)
+    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect((await app.auth.getUser(userId)).emailAddress).toBe(emailAddress)
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    expect(oauthAccount).toMatchObject({ provider: "acme", label: "octocat" })
+    expect(await app.auth.getOAuthAccount(oauthAccount!.id)).toEqual(oauthAccount)
+
+    expect(app.emails.at(-1)).toEqual({
+      type: "sendOAuthAccountConnectedNotificationEmail",
+      emailAddress,
+      value: "acme octocat"
+    })
+
+    expect(await app.database.count("oauth_account_connection_session")).toBe(0)
+    expect(app.logs).toEqual([])
+  })
+
+  test("works for several accounts of one provider, which can all sign in", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+
+    for (const id of ["1", "2"]) {
+      const user = { id, label: `${id}@acme.test`, emailAddress: `${id}@acme.test` }
+      expect(await connectOAuthAccount(app, browser, user)).toBe("ok")
+    }
+
+    const oauthAccounts = await app.auth.getUserOAuthAccounts(userId)
+    expect(oauthAccounts.map(({ label }) => label).sort()).toEqual(["1@acme.test", "2@acme.test"])
+
+    for (const id of ["1", "2"]) {
+      const phone = app.openBrowser()
+      expect(await signInWithOAuth(app, phone, { id })).toBe("ok")
+      const { authSession } = await app.auth.validateRequestAuthSessionToken(phone.openPage())
+      expect(authSession.userId).toBe(userId)
+    }
+  })
+
+  test("the same account again only updates its label", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const emailCount = app.emails.length
+    expect(await connectOAuthAccount(app, browser, { label: "hubot" })).toBe("ok")
+    expect(await app.auth.getUserOAuthAccounts(userId)).toMatchObject([{ label: "hubot" }])
+    expect(app.emails).toHaveLength(emailCount + 1)
+    expect(await app.database.count("oauth_account_connection_session")).toBe(0)
+  })
+
+  test("refuses an account of another user", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    const user = { emailAddress: "other@example.com" }
+    expect(await signInWithOAuth(app, app.openBrowser(), user)).toBe("ok")
+    expect(await connectOAuthAccount(app, browser, user)).toBe("oauth_account_already_used")
+    expect(await app.auth.getUserOAuthAccounts(userId)).toEqual([])
+    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+  })
+
+  test("needs the same signed-in session", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    let authorizationURL = await startOAuthAccountConnection(app, browser)
+    browser.cookies.delete("auth_session_token")
+
+    expect(await openCallback(browser, app.provider.authorize(authorizationURL))).toBe(
+      "invalid_auth_session_token"
+    )
+
+    const otherBrowser = app.openBrowser()
+    await signUp(app, otherBrowser, { emailAddress: "other@example.com" })
+    authorizationURL = await startOAuthAccountConnection(app, otherBrowser)
+    const connectionCookie = "oauth_account_connection_session_token"
+    browser.cookies.set(connectionCookie, otherBrowser.cookies.get(connectionCookie)!)
+    await expectOk(browser.run("start_signup", { emailAddress: "third@example.com" }))
+    const laterBrowser = app.openBrowser()
+    expect(await signInWithOAuth(app, laterBrowser, { id: "5" })).toBe("ok")
+    laterBrowser.cookies.set(connectionCookie, otherBrowser.cookies.get(connectionCookie)!)
+
+    expect(
+      await openCallback(laterBrowser, app.provider.authorize(authorizationURL, { id: "9" }))
+    ).toBe("session_mismatch")
+
+    const oauthAccounts = await app.auth.getUserOAuthAccounts(userId)
+    expect(oauthAccounts.map(({ providerUserId }) => providerUserId)).toEqual(["5"])
+  })
+
+  test("a new authorization URL replaces the last one", async () => {
+    const { app, browser } = await createSignedInApp()
+    const first = await startOAuthAccountConnection(app, browser)
+    const result = await browser.sendAction("issue_oauth_account_connection_authorization_url")
+    const second = result.ok ? result.values.authorizationURL : ""
+    expect(await openCallback(browser, app.provider.authorize(first))).toBe("invalid_state")
+    expect(await openCallback(browser, app.provider.authorize(second))).toBe("ok")
+  })
+
+  test("ends when cancelled at the provider, in the app, or after an hour", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    let authorizationURL = await startOAuthAccountConnection(app, browser)
+    const response = await browser.visit(app.provider.deny(authorizationURL))
+    expect(response.headers.get("Location")).toBe(`${origin}/sign-in?error=access_denied`)
+    expect(await app.database.count("oauth_account_connection_session")).toBe(0)
+
+    await expectOk(
+      browser.run("start_oauth_account_connection", { provider: "acme", ...oauthURLs })
+    )
+
+    await expectOk(browser.run("cancel_identity_verification"))
+    expect(await app.database.count("oauth_account_connection_session")).toBe(0)
+    expect(await app.database.count("identity_verification_session")).toBe(0)
+    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+
+    await startOAuthAccountConnection(app, browser)
+    await expectOk(browser.run("cancel_oauth_account_connection"))
+    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+
+    authorizationURL = await startOAuthAccountConnection(app, browser)
+    advanceTime(hour)
+
+    expect(await openCallback(browser, app.provider.authorize(authorizationURL))).toBe(
+      "invalid_state"
+    )
+
+    expect(await app.auth.getUserOAuthAccounts(userId)).toEqual([])
+  })
+
+  test("refuses unknown providers and other sites", async () => {
+    const { browser } = await createSignedInApp()
+
+    const run = (values: Partial<typeof oauthURLs & { provider: string }>) =>
+      browser.run("start_oauth_account_connection", { provider: "acme", ...oauthURLs, ...values })
+
+    expect(await run({ provider: "nope" })).toBe("oauth_provider_not_found")
+    expect(await run({ redirectURL: "https://evil.com" })).toBe("invalid_redirect_url")
+    expect(await run({ errorURL: "https://evil.com" })).toBe("invalid_error_url")
+  })
+
+  test("a failing notice doesn't stop it", async () => {
+    const { app, browser } = await createSignedInApp()
+    app.failingEmails.add("sendOAuthAccountConnectedNotificationEmail")
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    expect(app.logs).toHaveLength(1)
+  })
+})
+
+describe("disconnecting", () => {
+  test("needs an identity check, and only removes that account", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    expect(await connectOAuthAccount(app, browser, { id: "1", label: "first" })).toBe("ok")
+    expect(await connectOAuthAccount(app, browser, { id: "2", label: "second" })).toBe("ok")
+    const oauthAccounts = await app.auth.getUserOAuthAccounts(userId)
+    const { id: oauthAccountId } = oauthAccounts.find(({ label }) => label === "first")!
+    await expectOk(browser.run("start_oauth_account_disconnection", { oauthAccountId }))
+    expect(await browser.run("confirm_oauth_account_disconnection")).toBe("identity_not_verified")
+    await verifyIdentityWithEmailCode(app, browser)
+
+    const { oauthAccountDisconnectionSession } =
+      await app.auth.validateRequestOAuthAccountDisconnectionSessionToken(browser.openPage())
+
+    expect(oauthAccountDisconnectionSession).toMatchObject({
+      oauthAccountId,
+      identityVerified: true
+    })
+
+    await expectOk(browser.run("confirm_oauth_account_disconnection"))
+    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect(await app.auth.getUserOAuthAccounts(userId)).toMatchObject([{ label: "second" }])
+
+    expect(app.emails.at(-1)).toEqual({
+      type: "sendOAuthAccountDisconnectedNotificationEmail",
+      emailAddress,
+      value: "acme first"
+    })
+
+    await expect(app.auth.getOAuthAccount(oauthAccountId)).rejects.toThrow(ItemNotFoundError)
+  })
+
+  test("the last one doesn't lock the user out", async () => {
+    const app = await createTestApp({ methods: ["password", "oauth"], rateLimit: false })
+    const browser = app.openBrowser()
+    expect(await signInWithOAuth(app, browser)).toBe("ok")
+    const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(authSession.userId)
+    const oauthAccountId = oauthAccount!.id
+    await expectOk(browser.run("start_oauth_account_disconnection", { oauthAccountId }))
+    await verifyIdentityWithEmailCode(app, browser)
+    await expectOk(browser.run("confirm_oauth_account_disconnection"))
+    await expectOk(browser.run("sign_out"))
+
+    await expectOk(browser.run("start_password_reset", { emailAddress }))
+    const emailCode = app.lastCode("sendPasswordResetEmailCodeEmail")
+    await expectOk(browser.run("verify_password_reset_email_code", { emailCode }))
+  })
+
+  test("refuses another user's account", async () => {
+    const { app, browser } = await createSignedInApp()
+    const otherBrowser = app.openBrowser()
+    const user = { emailAddress: "other@example.com" }
+    expect(await signInWithOAuth(app, otherBrowser, user)).toBe("ok")
+
+    const { authSession } = await app.auth.validateRequestAuthSessionToken(otherBrowser.openPage())
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(authSession.userId)
+    const oauthAccountId = oauthAccount!.id
+
+    expect(await browser.run("start_oauth_account_disconnection", { oauthAccountId })).toBe(
+      "oauth_account_not_found"
+    )
+  })
+
+  test("can be cancelled, and a failing notice doesn't stop it", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    const oauthAccountId = oauthAccount!.id
+    await expectOk(browser.run("start_oauth_account_disconnection", { oauthAccountId }))
+    await expectOk(browser.run("cancel_identity_verification"))
+    expect(await app.database.count("oauth_account_disconnection_session")).toBe(0)
+
+    await expectOk(browser.run("start_oauth_account_disconnection", { oauthAccountId }))
+    await verifyIdentityWithEmailCode(app, browser)
+    await expectOk(browser.run("cancel_oauth_account_disconnection"))
+    expect(await app.auth.getUserOAuthAccounts(userId)).toHaveLength(1)
+
+    app.failingEmails.add("sendOAuthAccountDisconnectedNotificationEmail")
+    await expectOk(browser.run("start_oauth_account_disconnection", { oauthAccountId }))
+    await verifyIdentityWithEmailCode(app, browser)
+    await expectOk(browser.run("confirm_oauth_account_disconnection"))
+    expect(await app.auth.getUserOAuthAccounts(userId)).toEqual([])
+    expect(app.logs).toHaveLength(1)
+  })
+})
+
+describe("tokens", () => {
+  async function getStoredTokens(app: TestApp): Promise<Record<string, unknown>> {
+    const [row] = await app.database.query(
+      "SELECT access_token, refresh_token, access_token_expires_at FROM oauth_account"
+    )
+
+    return row as Record<string, unknown>
+  }
+
+  test("are stored encrypted", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const stored = JSON.stringify(await getStoredTokens(app))
+    expect(stored).not.toContain("access-token")
+    expect(stored).not.toContain("refresh-token")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    expect(JSON.stringify(oauthAccount)).not.toContain("oken")
+    expect(await app.auth.getOAuthAccessToken(oauthAccount!.id)).toBe("access-token-1")
+    expect(app.provider.tokenRequests).toHaveLength(1)
+  })
+
+  test("are refreshed a minute before they expire", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    const getAccessToken = () => app.auth.getOAuthAccessToken(oauthAccount!.id)
+
+    // Without a new refresh token, the last one stays.
+    app.provider.tokenResponse = { expires_in: 3600 }
+
+    for (const accessToken of ["access-token-2", "access-token-3"]) {
+      advanceTime(59 * minute)
+      expect(await getAccessToken()).toBe(accessToken)
+      expect(await getAccessToken()).toBe(accessToken)
+
+      expect(app.provider.tokenRequests.at(-1)!.body).toEqual({
+        grant_type: "refresh_token",
+        refresh_token: "refresh-token",
+        client_id: "client-id",
+        client_secret: "client-secret"
+      })
+    }
+
+    app.provider.tokenResponse = { refresh_token: "new-refresh-token", expires_in: 3600 }
+    advanceTime(hour)
+    await getAccessToken()
+    advanceTime(hour)
+    await getAccessToken()
+    expect(app.provider.tokenRequests.at(-1)!.body.refresh_token).toBe("new-refresh-token")
+
+    advanceTime(hour)
+    app.provider.nextTokenResponse = () => Response.json({ error: "invalid_grant" })
+    await expect(getAccessToken()).rejects.toThrow(InvalidOAuthAccessTokenError)
+    app.provider.nextTokenResponse = () => new Response("down", { status: 502 })
+    await expect(getAccessToken()).rejects.toThrow("unexpected error")
+  })
+
+  test("can't be refreshed without a refresh token", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    app.provider.tokenResponse = { expires_in: 3600 }
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    advanceTime(hour)
+
+    await expect(app.auth.getOAuthAccessToken(oauthAccount!.id)).rejects.toThrow(
+      InvalidOAuthAccessTokenError
+    )
+
+    expect(await signInWithOAuth(app, browser)).toBe("ok")
+    expect(await app.auth.getOAuthAccessToken(oauthAccount!.id)).toBe("access-token-2")
+  })
+
+  test("can't be read after the client secret changes, until the next sign-in", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    const { config } = createProviderServer()
+
+    const laterApp = await createTestApp({
+      methods: allMethodsWithOAuth,
+      oauth: { acme: { ...config, clientSecret: "new-client-secret" } },
+      createDatabase: async () => app.database
+    })
+
+    const getAccessToken = () => laterApp.auth.getOAuthAccessToken(oauthAccount!.id)
+    await expect(getAccessToken()).rejects.toThrow("the client secret has changed")
+    expect(await signInWithOAuth(laterApp, laterApp.openBrowser())).toBe("ok")
+    expect(await getAccessToken()).toMatch(/^access-token-/)
+  })
+
+  test("are kept while a sign-up verifies its email address", async () => {
+    const app = await createTestApp({ methods: allMethodsWithOAuth })
+    app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 7200 }
+    const browser = app.openBrowser()
+    await signInWithOAuth(app, browser, { emailAddressVerified: false })
+    const verificationCode = app.lastCode("sendSignupEmailAddressVerificationCodeEmail")
+
+    await expectOk(
+      browser.run("verify_signup_email_address_verification_code", { verificationCode })
+    )
+
+    await expectOk(browser.run("complete_signup_without_passkey_registration"))
+    const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(authSession.userId)
+    expect(await app.auth.getOAuthAccessToken(oauthAccount!.id)).toBe("access-token-1")
+    expect((await getStoredTokens(app)).refresh_token).toEqual(expect.any(String))
+  })
+})

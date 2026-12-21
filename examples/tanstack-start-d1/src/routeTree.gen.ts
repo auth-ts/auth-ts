@@ -11,10 +11,12 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountRouteImport } from './routes/account'
-import { Route as AuthActionRouteImport } from './routes/auth/action'
+import { Route as AuthSplatRouteImport } from './routes/auth/$'
+import { Route as ConnectAccountConfirmRouteImport } from './routes/connect-account/confirm'
 import { Route as DeleteAccountConfirmRouteImport } from './routes/delete-account/confirm'
 import { Route as DeleteAccountVerifyPasswordRouteImport } from './routes/delete-account/verify-password'
 import { Route as DeletePasskeyConfirmRouteImport } from './routes/delete-passkey/confirm'
+import { Route as DisconnectAccountConfirmRouteImport } from './routes/disconnect-account/confirm'
 import { Route as RegisterPasskeyCreatePasskeyRouteImport } from './routes/register-passkey/create-passkey'
 import { Route as RegisterPasskeySetPasskeyNameRouteImport } from './routes/register-passkey/set-passkey-name'
 import { Route as ResetPasswordIndexRouteImport } from './routes/reset-password/index'
@@ -23,6 +25,7 @@ import { Route as ResetPasswordVerifyEmailCodeRouteImport } from './routes/reset
 import { Route as SignInIndexRouteImport } from './routes/sign-in/index'
 import { Route as SignInVerifyEmailCodeRouteImport } from './routes/sign-in/verify-email-code'
 import { Route as SignUpIndexRouteImport } from './routes/sign-up/index'
+import { Route as SignUpSetEmailAddressRouteImport } from './routes/sign-up/set-email-address'
 import { Route as SignUpSetPasswordRouteImport } from './routes/sign-up/set-password'
 import { Route as SignUpVerifyEmailAddressRouteImport } from './routes/sign-up/verify-email-address'
 import { Route as UpdateEmailAddressSetNewEmailAddressRouteImport } from './routes/update-email-address/set-new-email-address'
@@ -45,9 +48,14 @@ const AccountRoute = AccountRouteImport.update({
   path: '/account',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthActionRoute = AuthActionRouteImport.update({
-  id: '/auth/action',
-  path: '/auth/action',
+const AuthSplatRoute = AuthSplatRouteImport.update({
+  id: '/auth/$',
+  path: '/auth/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConnectAccountConfirmRoute = ConnectAccountConfirmRouteImport.update({
+  id: '/connect-account/confirm',
+  path: '/connect-account/confirm',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DeleteAccountConfirmRoute = DeleteAccountConfirmRouteImport.update({
@@ -66,6 +74,12 @@ const DeletePasskeyConfirmRoute = DeletePasskeyConfirmRouteImport.update({
   path: '/delete-passkey/confirm',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DisconnectAccountConfirmRoute =
+  DisconnectAccountConfirmRouteImport.update({
+    id: '/disconnect-account/confirm',
+    path: '/disconnect-account/confirm',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const RegisterPasskeyCreatePasskeyRoute =
   RegisterPasskeyCreatePasskeyRouteImport.update({
     id: '/register-passkey/create-passkey',
@@ -108,6 +122,11 @@ const SignInVerifyEmailCodeRoute = SignInVerifyEmailCodeRouteImport.update({
 const SignUpIndexRoute = SignUpIndexRouteImport.update({
   id: '/sign-up/',
   path: '/sign-up/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignUpSetEmailAddressRoute = SignUpSetEmailAddressRouteImport.update({
+  id: '/sign-up/set-email-address',
+  path: '/sign-up/set-email-address',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignUpSetPasswordRoute = SignUpSetPasswordRouteImport.update({
@@ -178,15 +197,18 @@ const SignUpRegisterPasskeySetPasskeyNameRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
-  '/auth/action': typeof AuthActionRoute
+  '/auth/$': typeof AuthSplatRoute
+  '/connect-account/confirm': typeof ConnectAccountConfirmRoute
   '/delete-account/confirm': typeof DeleteAccountConfirmRoute
   '/delete-account/verify-password': typeof DeleteAccountVerifyPasswordRoute
   '/delete-passkey/confirm': typeof DeletePasskeyConfirmRoute
+  '/disconnect-account/confirm': typeof DisconnectAccountConfirmRoute
   '/register-passkey/create-passkey': typeof RegisterPasskeyCreatePasskeyRoute
   '/register-passkey/set-passkey-name': typeof RegisterPasskeySetPasskeyNameRoute
   '/reset-password/set-new-password': typeof ResetPasswordSetNewPasswordRoute
   '/reset-password/verify-email-code': typeof ResetPasswordVerifyEmailCodeRoute
   '/sign-in/verify-email-code': typeof SignInVerifyEmailCodeRoute
+  '/sign-up/set-email-address': typeof SignUpSetEmailAddressRoute
   '/sign-up/set-password': typeof SignUpSetPasswordRoute
   '/sign-up/verify-email-address': typeof SignUpVerifyEmailAddressRoute
   '/update-email-address/set-new-email-address': typeof UpdateEmailAddressSetNewEmailAddressRoute
@@ -205,15 +227,18 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
-  '/auth/action': typeof AuthActionRoute
+  '/auth/$': typeof AuthSplatRoute
+  '/connect-account/confirm': typeof ConnectAccountConfirmRoute
   '/delete-account/confirm': typeof DeleteAccountConfirmRoute
   '/delete-account/verify-password': typeof DeleteAccountVerifyPasswordRoute
   '/delete-passkey/confirm': typeof DeletePasskeyConfirmRoute
+  '/disconnect-account/confirm': typeof DisconnectAccountConfirmRoute
   '/register-passkey/create-passkey': typeof RegisterPasskeyCreatePasskeyRoute
   '/register-passkey/set-passkey-name': typeof RegisterPasskeySetPasskeyNameRoute
   '/reset-password/set-new-password': typeof ResetPasswordSetNewPasswordRoute
   '/reset-password/verify-email-code': typeof ResetPasswordVerifyEmailCodeRoute
   '/sign-in/verify-email-code': typeof SignInVerifyEmailCodeRoute
+  '/sign-up/set-email-address': typeof SignUpSetEmailAddressRoute
   '/sign-up/set-password': typeof SignUpSetPasswordRoute
   '/sign-up/verify-email-address': typeof SignUpVerifyEmailAddressRoute
   '/update-email-address/set-new-email-address': typeof UpdateEmailAddressSetNewEmailAddressRoute
@@ -233,15 +258,18 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
-  '/auth/action': typeof AuthActionRoute
+  '/auth/$': typeof AuthSplatRoute
+  '/connect-account/confirm': typeof ConnectAccountConfirmRoute
   '/delete-account/confirm': typeof DeleteAccountConfirmRoute
   '/delete-account/verify-password': typeof DeleteAccountVerifyPasswordRoute
   '/delete-passkey/confirm': typeof DeletePasskeyConfirmRoute
+  '/disconnect-account/confirm': typeof DisconnectAccountConfirmRoute
   '/register-passkey/create-passkey': typeof RegisterPasskeyCreatePasskeyRoute
   '/register-passkey/set-passkey-name': typeof RegisterPasskeySetPasskeyNameRoute
   '/reset-password/set-new-password': typeof ResetPasswordSetNewPasswordRoute
   '/reset-password/verify-email-code': typeof ResetPasswordVerifyEmailCodeRoute
   '/sign-in/verify-email-code': typeof SignInVerifyEmailCodeRoute
+  '/sign-up/set-email-address': typeof SignUpSetEmailAddressRoute
   '/sign-up/set-password': typeof SignUpSetPasswordRoute
   '/sign-up/verify-email-address': typeof SignUpVerifyEmailAddressRoute
   '/update-email-address/set-new-email-address': typeof UpdateEmailAddressSetNewEmailAddressRoute
@@ -262,15 +290,18 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/account'
-    | '/auth/action'
+    | '/auth/$'
+    | '/connect-account/confirm'
     | '/delete-account/confirm'
     | '/delete-account/verify-password'
     | '/delete-passkey/confirm'
+    | '/disconnect-account/confirm'
     | '/register-passkey/create-passkey'
     | '/register-passkey/set-passkey-name'
     | '/reset-password/set-new-password'
     | '/reset-password/verify-email-code'
     | '/sign-in/verify-email-code'
+    | '/sign-up/set-email-address'
     | '/sign-up/set-password'
     | '/sign-up/verify-email-address'
     | '/update-email-address/set-new-email-address'
@@ -289,15 +320,18 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/account'
-    | '/auth/action'
+    | '/auth/$'
+    | '/connect-account/confirm'
     | '/delete-account/confirm'
     | '/delete-account/verify-password'
     | '/delete-passkey/confirm'
+    | '/disconnect-account/confirm'
     | '/register-passkey/create-passkey'
     | '/register-passkey/set-passkey-name'
     | '/reset-password/set-new-password'
     | '/reset-password/verify-email-code'
     | '/sign-in/verify-email-code'
+    | '/sign-up/set-email-address'
     | '/sign-up/set-password'
     | '/sign-up/verify-email-address'
     | '/update-email-address/set-new-email-address'
@@ -316,15 +350,18 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/account'
-    | '/auth/action'
+    | '/auth/$'
+    | '/connect-account/confirm'
     | '/delete-account/confirm'
     | '/delete-account/verify-password'
     | '/delete-passkey/confirm'
+    | '/disconnect-account/confirm'
     | '/register-passkey/create-passkey'
     | '/register-passkey/set-passkey-name'
     | '/reset-password/set-new-password'
     | '/reset-password/verify-email-code'
     | '/sign-in/verify-email-code'
+    | '/sign-up/set-email-address'
     | '/sign-up/set-password'
     | '/sign-up/verify-email-address'
     | '/update-email-address/set-new-email-address'
@@ -344,15 +381,18 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccountRoute: typeof AccountRoute
-  AuthActionRoute: typeof AuthActionRoute
+  AuthSplatRoute: typeof AuthSplatRoute
+  ConnectAccountConfirmRoute: typeof ConnectAccountConfirmRoute
   DeleteAccountConfirmRoute: typeof DeleteAccountConfirmRoute
   DeleteAccountVerifyPasswordRoute: typeof DeleteAccountVerifyPasswordRoute
   DeletePasskeyConfirmRoute: typeof DeletePasskeyConfirmRoute
+  DisconnectAccountConfirmRoute: typeof DisconnectAccountConfirmRoute
   RegisterPasskeyCreatePasskeyRoute: typeof RegisterPasskeyCreatePasskeyRoute
   RegisterPasskeySetPasskeyNameRoute: typeof RegisterPasskeySetPasskeyNameRoute
   ResetPasswordSetNewPasswordRoute: typeof ResetPasswordSetNewPasswordRoute
   ResetPasswordVerifyEmailCodeRoute: typeof ResetPasswordVerifyEmailCodeRoute
   SignInVerifyEmailCodeRoute: typeof SignInVerifyEmailCodeRoute
+  SignUpSetEmailAddressRoute: typeof SignUpSetEmailAddressRoute
   SignUpSetPasswordRoute: typeof SignUpSetPasswordRoute
   SignUpVerifyEmailAddressRoute: typeof SignUpVerifyEmailAddressRoute
   UpdateEmailAddressSetNewEmailAddressRoute: typeof UpdateEmailAddressSetNewEmailAddressRoute
@@ -385,11 +425,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccountRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/auth/action': {
-      id: '/auth/action'
-      path: '/auth/action'
-      fullPath: '/auth/action'
-      preLoaderRoute: typeof AuthActionRouteImport
+    '/auth/$': {
+      id: '/auth/$'
+      path: '/auth/$'
+      fullPath: '/auth/$'
+      preLoaderRoute: typeof AuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/connect-account/confirm': {
+      id: '/connect-account/confirm'
+      path: '/connect-account/confirm'
+      fullPath: '/connect-account/confirm'
+      preLoaderRoute: typeof ConnectAccountConfirmRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/delete-account/confirm': {
@@ -411,6 +458,13 @@ declare module '@tanstack/react-router' {
       path: '/delete-passkey/confirm'
       fullPath: '/delete-passkey/confirm'
       preLoaderRoute: typeof DeletePasskeyConfirmRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/disconnect-account/confirm': {
+      id: '/disconnect-account/confirm'
+      path: '/disconnect-account/confirm'
+      fullPath: '/disconnect-account/confirm'
+      preLoaderRoute: typeof DisconnectAccountConfirmRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/register-passkey/create-passkey': {
@@ -467,6 +521,13 @@ declare module '@tanstack/react-router' {
       path: '/sign-up'
       fullPath: '/sign-up/'
       preLoaderRoute: typeof SignUpIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-up/set-email-address': {
+      id: '/sign-up/set-email-address'
+      path: '/sign-up/set-email-address'
+      fullPath: '/sign-up/set-email-address'
+      preLoaderRoute: typeof SignUpSetEmailAddressRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sign-up/set-password': {
@@ -552,15 +613,18 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccountRoute: AccountRoute,
-  AuthActionRoute: AuthActionRoute,
+  AuthSplatRoute: AuthSplatRoute,
+  ConnectAccountConfirmRoute: ConnectAccountConfirmRoute,
   DeleteAccountConfirmRoute: DeleteAccountConfirmRoute,
   DeleteAccountVerifyPasswordRoute: DeleteAccountVerifyPasswordRoute,
   DeletePasskeyConfirmRoute: DeletePasskeyConfirmRoute,
+  DisconnectAccountConfirmRoute: DisconnectAccountConfirmRoute,
   RegisterPasskeyCreatePasskeyRoute: RegisterPasskeyCreatePasskeyRoute,
   RegisterPasskeySetPasskeyNameRoute: RegisterPasskeySetPasskeyNameRoute,
   ResetPasswordSetNewPasswordRoute: ResetPasswordSetNewPasswordRoute,
   ResetPasswordVerifyEmailCodeRoute: ResetPasswordVerifyEmailCodeRoute,
   SignInVerifyEmailCodeRoute: SignInVerifyEmailCodeRoute,
+  SignUpSetEmailAddressRoute: SignUpSetEmailAddressRoute,
   SignUpSetPasswordRoute: SignUpSetPasswordRoute,
   SignUpVerifyEmailAddressRoute: SignUpVerifyEmailAddressRoute,
   UpdateEmailAddressSetNewEmailAddressRoute:

@@ -16,11 +16,13 @@ h2 {
   margin-bottom: 1rem;
 }
 
-#passkeys-description {
+#passkeys-description,
+#oauth-accounts-description {
   margin-bottom: 1rem;
 }
 
-#passkeys-list {
+#passkeys-list,
+#oauth-accounts-list {
   border-radius: 5px;
   border: 1px solid black;
   margin-bottom: 1rem;
@@ -28,7 +30,8 @@ h2 {
   gap: 0.5rem;
 }
 
-#passkeys-list > li {
+#passkeys-list > li,
+#oauth-accounts-list > li {
   display: flex;
   place-items: center;
   place-content: space-between;
@@ -36,11 +39,13 @@ h2 {
   border-bottom: 1px solid black;
 }
 
-#passkeys-list > li:last-child {
+#passkeys-list > li:last-child,
+#oauth-accounts-list > li:last-child {
   border-bottom: none;
 }
 
-#sign-out-controls {
+#sign-out-controls,
+#connect-account-controls {
   display: flex;
   place-items: center;
   gap: 1rem;

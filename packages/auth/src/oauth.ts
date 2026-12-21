@@ -1,0 +1,210 @@
+import { encodeBase64, encodeBase64urlNoPadding, encodeHexLowerCase } from "@oslojs/encoding"
+import { sha256 } from "./crypto"
+import type { Server, SharedServer } from "./server"
+
+export interface OAuthUser {
+  id: string
+  label: string
+  emailAddress: string | null
+  emailAddressVerified: boolean
+}
+
+export interface OAuthProvider {
+  enabled?: boolean
+  clientId: string
+  clientSecret: string
+  authorizationURL: string
+  tokenURL: string
+  scopes: string[]
+  authorizationParams?: Record<string, string>
+  tokenEndpointAuthMethod?: "client_secret_post" | "client_secret_basic"
+  callbackURL?: string
+  getUser: (accessToken: string) => Promise<OAuthUser>
+}
+
+export interface OAuthTokens {
+  accessToken: string
+  refreshToken: string | null
+  accessTokenExpiresAt: Date | null
+}
+
+export class OAuthErrorResponseError extends Error {
+  constructor(errorCode: string) {
+    super(`the provider returned the error '${errorCode}'`)
+  }
+}
+
+export function getConfiguredOAuthProvider(
+  server: SharedServer,
+  providerName: string
+): OAuthProvider | null {
+  return Object.hasOwn(server.oauthProviders, providerName)
+    ? server.oauthProviders[providerName]!
+    : null
+}
+
+export function getOAuthProvider(server: SharedServer, providerName: string): OAuthProvider | null {
+  const provider = getConfiguredOAuthProvider(server, providerName)
+  return provider === null || provider.enabled === false ? null : provider
+}
+
+// 64 characters, for both the state and the PKCE code verifier.
+export function generateOAuthSecret(): string {
+  const bytes = new Uint8Array(32)
+  crypto.getRandomValues(bytes)
+  return encodeHexLowerCase(bytes)
+}
+
+function getCallbackURL(server: Server, providerName: string, provider: OAuthProvider): string {
+  return (
+    provider.callbackURL ??
+    `${server.requestOrigin}${server.basePath}/callback/${encodeURIComponent(providerName)}`
+  )
+}
+
+export function createAuthorizationURL(
+  server: Server,
+  providerName: string,
+  provider: OAuthProvider,
+  state: string,
+  codeVerifier: string
+): string {
+  const codeChallenge = encodeBase64urlNoPadding(sha256(new TextEncoder().encode(codeVerifier)))
+  const authorizationURL = new URL(provider.authorizationURL)
+
+  for (const [name, value] of Object.entries(provider.authorizationParams ?? {})) {
+    authorizationURL.searchParams.set(name, value)
+  }
+
+  authorizationURL.searchParams.set("response_type", "code")
+  authorizationURL.searchParams.set("client_id", provider.clientId)
+  authorizationURL.searchParams.set("redirect_uri", getCallbackURL(server, providerName, provider))
+  authorizationURL.searchParams.set("state", state)
+  authorizationURL.searchParams.set("code_challenge", codeChallenge)
+  authorizationURL.searchParams.set("code_challenge_method", "S256")
+
+  if (provider.scopes.length > 0) {
+    authorizationURL.searchParams.set("scope", provider.scopes.join(" "))
+  }
+
+  return authorizationURL.href
+}
+
+export async function exchangeAuthorizationCode(
+  server: Server,
+  providerName: string,
+  provider: OAuthProvider,
+  authorizationCode: string,
+  codeVerifier: string
+): Promise<OAuthTokens> {
+  const body = new URLSearchParams()
+  body.set("grant_type", "authorization_code")
+  body.set("code", authorizationCode)
+  body.set("redirect_uri", getCallbackURL(server, providerName, provider))
+  body.set("code_verifier", codeVerifier)
+  return await requestTokens(provider, body)
+}
+
+export async function refreshOAuthTokens(
+  provider: OAuthProvider,
+  refreshToken: string
+): Promise<OAuthTokens> {
+  const body = new URLSearchParams()
+  body.set("grant_type", "refresh_token")
+  body.set("refresh_token", refreshToken)
+  return await requestTokens(provider, body)
+}
+
+async function requestTokens(provider: OAuthProvider, body: URLSearchParams): Promise<OAuthTokens> {
+  const headers = new Headers({ Accept: "application/json", "User-Agent": "auth-ts" })
+
+  if (provider.tokenEndpointAuthMethod === "client_secret_basic") {
+    const credentials = new TextEncoder().encode(`${provider.clientId}:${provider.clientSecret}`)
+    headers.set("Authorization", `Basic ${encodeBase64(credentials)}`)
+  } else {
+    body.set("client_id", provider.clientId)
+    body.set("client_secret", provider.clientSecret)
+  }
+
+  const response = await fetch(provider.tokenURL, { method: "POST", headers, body })
+  let result: unknown
+
+  try {
+    result = await response.json()
+  } catch {
+    throw new Error(`the token endpoint returned status code ${response.status} without JSON`)
+  }
+
+  if (typeof result !== "object" || result === null) {
+    throw new Error("the token endpoint returned an invalid response")
+  }
+
+  // GitHub always returns status code 200, so the error field is checked first.
+  if ("error" in result) {
+    throw new OAuthErrorResponseError(String(result.error))
+  }
+
+  if (response.status !== 200) {
+    throw new Error(`the token endpoint returned status code ${response.status}`)
+  }
+
+  const {
+    access_token: accessToken,
+    refresh_token: refreshToken,
+    expires_in: expiresIn
+  } = result as Record<string, unknown>
+
+  if (typeof accessToken !== "string" || accessToken === "") {
+    throw new Error("the token endpoint returned no access token")
+  }
+
+  const expiresInSeconds = expiresIn === undefined || expiresIn === null ? NaN : Number(expiresIn)
+
+  return {
+    accessToken,
+    refreshToken: typeof refreshToken === "string" && refreshToken !== "" ? refreshToken : null,
+    accessTokenExpiresAt: Number.isFinite(expiresInSeconds)
+      ? new Date(Date.now() + expiresInSeconds * 1000)
+      : null
+  }
+}
+
+export async function getOAuthUser(
+  provider: OAuthProvider,
+  accessToken: string
+): Promise<OAuthUser> {
+  const user: Partial<Record<keyof OAuthUser, unknown>> = await provider.getUser(accessToken)
+  const { id, label, emailAddress, emailAddressVerified } = user
+
+  if (typeof id !== "string" || id === "") {
+    throw new Error("getUser must return an id")
+  }
+
+  if (typeof label !== "string" || label === "") {
+    throw new Error("getUser must return a label")
+  }
+
+  if (typeof emailAddress !== "string" && emailAddress !== null) {
+    throw new Error("getUser must return an email address or null")
+  }
+
+  if (typeof emailAddressVerified !== "boolean") {
+    throw new Error("getUser must return whether the email address is verified")
+  }
+
+  return { id, label, emailAddress, emailAddressVerified }
+}
+
+// Returns null for a URL on any site that isn't ours.
+export function resolveRedirectURL(server: Server, redirectURL: string): string | null {
+  let url: URL
+
+  try {
+    url = new URL(redirectURL, server.origin)
+  } catch {
+    return null
+  }
+
+  const allowedOrigins = [server.origin, server.requestOrigin, ...server.trustedOrigins]
+  return allowedOrigins.includes(`${url.protocol}//${url.host}`) ? url.href : null
+}

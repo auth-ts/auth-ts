@@ -1,6 +1,8 @@
 import {
   identityVerificationSessionVerifyingActionAccountDeletion,
   identityVerificationSessionVerifyingActionEmailAddressUpdate,
+  identityVerificationSessionVerifyingActionOAuthAccountConnection,
+  identityVerificationSessionVerifyingActionOAuthAccountDisconnection,
   identityVerificationSessionVerifyingActionPasskeyDeletion,
   identityVerificationSessionVerifyingActionPasskeyRegistration
 } from "./identity_verification"
@@ -64,6 +66,16 @@ export const requestEventPasswordResetCodeVerified = "password_reset_code_verifi
 export const requestEventPasswordResetCodeVerificationFailed =
   "password_reset_code_verification_failed"
 export const requestEventPasswordResetCompleted = "password_reset_completed"
+export const requestEventOAuthSigninStarted = "oauth_signin_started"
+export const requestEventOAuthSigninCompleted = "oauth_signin_completed"
+export const requestEventOAuthSigninCompletedWithAccountConnection =
+  "oauth_signin_completed_with_account_connection"
+export const requestEventOAuthSigninCompletedWithSignup = "oauth_signin_completed_with_signup"
+export const requestEventOAuthAccountConnectionStarted = "oauth_account_connection_started"
+export const requestEventOAuthAccountConnectionCompleted = "oauth_account_connection_completed"
+export const requestEventOAuthAccountDisconnectionStarted = "oauth_account_disconnection_started"
+export const requestEventOAuthAccountDisconnectionCompleted =
+  "oauth_account_disconnection_completed"
 
 export function logSignupStartedRequestEvent(
   server: Logger,
@@ -258,6 +270,12 @@ export function logIdentityVerificationEmailCodeIssuedRequestEvent(
     tags.passkeyDeletionSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
     tags.accountDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
+    tags.oauthAccountConnectionSessionId = verifyingActionId
+  } else if (
+    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection
+  ) {
+    tags.oauthAccountDisconnectionSessionId = verifyingActionId
   }
 
   logRequestEvent(
@@ -295,6 +313,12 @@ export function logIdentityVerificationEmailCodeVerificationCompletedRequestEven
     tags.passkeyDeletionSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
     tags.accountDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
+    tags.oauthAccountConnectionSessionId = verifyingActionId
+  } else if (
+    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection
+  ) {
+    tags.oauthAccountDisconnectionSessionId = verifyingActionId
   }
 
   logRequestEvent(
@@ -332,6 +356,12 @@ export function logIdentityVerificationEmailCodeVerificationFailedRequestEvent(
     tags.passkeyDeletionSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
     tags.accountDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
+    tags.oauthAccountConnectionSessionId = verifyingActionId
+  } else if (
+    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection
+  ) {
+    tags.oauthAccountDisconnectionSessionId = verifyingActionId
   }
 
   logRequestEvent(
@@ -364,6 +394,12 @@ export function logIdentityVerificationPasskeyVerificationCompletedRequestEvent(
     tags.passkeyDeletionSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
     tags.accountDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
+    tags.oauthAccountConnectionSessionId = verifyingActionId
+  } else if (
+    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection
+  ) {
+    tags.oauthAccountDisconnectionSessionId = verifyingActionId
   }
 
   logRequestEvent(
@@ -396,6 +432,12 @@ export function logIdentityVerificationPasskeyWebauthnSignatureVerificationFaile
     tags.passkeyDeletionSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
     tags.accountDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
+    tags.oauthAccountConnectionSessionId = verifyingActionId
+  } else if (
+    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection
+  ) {
+    tags.oauthAccountDisconnectionSessionId = verifyingActionId
   }
 
   logRequestEvent(
@@ -807,4 +849,169 @@ export function logPasswordResetCompletedRequestEvent(
 ): void {
   const tags: RequestEventTags = { passwordResetSessionId, userId, emailAddress, authSessionId }
   logRequestEvent(server, requestEventPasswordResetCompleted, requestId, clientIPAddress, tags)
+}
+
+export function logOAuthSigninStartedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  oauthSigninSessionId: string
+): void {
+  const tags: RequestEventTags = { oauthSigninSessionId }
+  logRequestEvent(server, requestEventOAuthSigninStarted, requestId, clientIPAddress, tags)
+}
+
+export function logOAuthSigninCompletedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  oauthSigninSessionId: string,
+  oauthAccountId: string,
+  userId: string,
+  authSessionId: string
+): void {
+  const tags: RequestEventTags = { oauthSigninSessionId, oauthAccountId, userId, authSessionId }
+  logRequestEvent(server, requestEventOAuthSigninCompleted, requestId, clientIPAddress, tags)
+}
+
+export function logOAuthSigninCompletedWithAccountConnectionRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  oauthSigninSessionId: string,
+  oauthAccountId: string,
+  userId: string,
+  authSessionId: string
+): void {
+  const tags: RequestEventTags = { oauthSigninSessionId, oauthAccountId, userId, authSessionId }
+
+  logRequestEvent(
+    server,
+    requestEventOAuthSigninCompletedWithAccountConnection,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logOAuthSigninCompletedWithSignupRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  oauthSigninSessionId: string,
+  oauthAccountId: string,
+  userId: string,
+  authSessionId: string
+): void {
+  const tags: RequestEventTags = { oauthSigninSessionId, oauthAccountId, userId, authSessionId }
+
+  logRequestEvent(
+    server,
+    requestEventOAuthSigninCompletedWithSignup,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logOAuthAccountConnectionStartedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  oauthAccountConnectionSessionId: string,
+  identityVerificationSessionId: string
+): void {
+  const tags: RequestEventTags = {
+    authSessionId,
+    userId,
+    oauthAccountConnectionSessionId,
+    identityVerificationSessionId
+  }
+
+  logRequestEvent(
+    server,
+    requestEventOAuthAccountConnectionStarted,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logOAuthAccountConnectionCompletedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  oauthAccountConnectionSessionId: string,
+  oauthAccountId: string
+): void {
+  const tags: RequestEventTags = {
+    authSessionId,
+    userId,
+    oauthAccountConnectionSessionId,
+    oauthAccountId
+  }
+
+  logRequestEvent(
+    server,
+    requestEventOAuthAccountConnectionCompleted,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logOAuthAccountDisconnectionStartedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  oauthAccountDisconnectionSessionId: string,
+  oauthAccountId: string,
+  identityVerificationSessionId: string
+): void {
+  const tags: RequestEventTags = {
+    authSessionId,
+    userId,
+    oauthAccountDisconnectionSessionId,
+    oauthAccountId,
+    identityVerificationSessionId
+  }
+
+  logRequestEvent(
+    server,
+    requestEventOAuthAccountDisconnectionStarted,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logOAuthAccountDisconnectionCompletedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  oauthAccountDisconnectionSessionId: string,
+  oauthAccountId: string
+): void {
+  const tags: RequestEventTags = {
+    authSessionId,
+    userId,
+    oauthAccountDisconnectionSessionId,
+    oauthAccountId
+  }
+
+  logRequestEvent(
+    server,
+    requestEventOAuthAccountDisconnectionCompleted,
+    requestId,
+    clientIPAddress,
+    tags
+  )
 }

@@ -108,6 +108,27 @@ import {
 } from "./actions"
 import { logActionErrorResult, logActionInternalError, logActionSuccessResult } from "./logging"
 import { isSessionTokenKey, setSessionTokenCookies } from "./cookies"
+import {
+  actionStartOAuthSignin,
+  actionCancelOAuthSignin,
+  actionSetOAuthSigninEmailAddress,
+  actionStartOAuthAccountConnection,
+  actionCancelOAuthAccountConnection,
+  actionIssueOAuthAccountConnectionAuthorizationURL,
+  actionStartOAuthAccountDisconnection,
+  actionCancelOAuthAccountDisconnection,
+  actionConfirmOAuthAccountDisconnection,
+  startOAuthSigninAction,
+  cancelOAuthSigninAction,
+  setOAuthSigninEmailAddressAction,
+  startOAuthAccountConnectionAction,
+  cancelOAuthAccountConnectionAction,
+  issueOAuthAccountConnectionAuthorizationURLAction,
+  startOAuthAccountDisconnectionAction,
+  cancelOAuthAccountDisconnectionAction,
+  confirmOAuthAccountDisconnectionAction
+} from "./oauth_actions"
+import { handleOAuthCallback } from "./oauth_callback"
 import { generateLongItemId } from "./random"
 import { getCookie } from "./session"
 import {
@@ -201,6 +222,14 @@ async function route(shared: SharedServer, request: Request): Promise<Response> 
 
   if (path === `${shared.basePath}/action` && request.method === "OPTIONS") {
     return new Response(null, { status: 204 })
+  }
+
+  const callbackPath = `${shared.basePath}/callback/`
+
+  if (path.startsWith(callbackPath) && request.method === "GET") {
+    const server = await createServer(shared, request)
+    const providerName = path.slice(callbackPath.length)
+    return await handleOAuthCallback(server, request, requestId, clientIPAddress, providerName)
   }
 
   return new Response(null, { status: 404 })
@@ -843,6 +872,121 @@ async function actionRoute(
         clientIPAddress,
         passwordResetSessionToken,
         newPassword
+      )
+    } else if (actionName === actionStartOAuthSignin) {
+      const provider = actionValues.getString("provider")
+      const redirectURL = actionValues.getString("redirectURL")
+      const errorURL = actionValues.getString("errorURL")
+
+      result = await startOAuthSigninAction(
+        server,
+        requestId,
+        clientIPAddress,
+        provider,
+        redirectURL,
+        errorURL
+      )
+    } else if (actionName === actionCancelOAuthSignin) {
+      const oauthSigninSessionToken = actionValues.getSessionToken("oauthSigninSessionToken")
+
+      result = await cancelOAuthSigninAction(
+        server,
+        requestId,
+        clientIPAddress,
+        oauthSigninSessionToken
+      )
+    } else if (actionName === actionSetOAuthSigninEmailAddress) {
+      const oauthSigninSessionToken = actionValues.getSessionToken("oauthSigninSessionToken")
+      const emailAddress = actionValues.getString("emailAddress")
+
+      result = await setOAuthSigninEmailAddressAction(
+        server,
+        requestId,
+        clientIPAddress,
+        oauthSigninSessionToken,
+        emailAddress
+      )
+    } else if (actionName === actionStartOAuthAccountConnection) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const provider = actionValues.getString("provider")
+      const redirectURL = actionValues.getString("redirectURL")
+      const errorURL = actionValues.getString("errorURL")
+
+      result = await startOAuthAccountConnectionAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        provider,
+        redirectURL,
+        errorURL
+      )
+    } else if (actionName === actionCancelOAuthAccountConnection) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const oauthAccountConnectionSessionToken = actionValues.getSessionToken(
+        "oauthAccountConnectionSessionToken"
+      )
+
+      result = await cancelOAuthAccountConnectionAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        oauthAccountConnectionSessionToken
+      )
+    } else if (actionName === actionIssueOAuthAccountConnectionAuthorizationURL) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const oauthAccountConnectionSessionToken = actionValues.getSessionToken(
+        "oauthAccountConnectionSessionToken"
+      )
+
+      result = await issueOAuthAccountConnectionAuthorizationURLAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        oauthAccountConnectionSessionToken
+      )
+    } else if (actionName === actionStartOAuthAccountDisconnection) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const oauthAccountId = actionValues.getString("oauthAccountId")
+
+      result = await startOAuthAccountDisconnectionAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        oauthAccountId
+      )
+    } else if (actionName === actionCancelOAuthAccountDisconnection) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const oauthAccountDisconnectionSessionToken = actionValues.getSessionToken(
+        "oauthAccountDisconnectionSessionToken"
+      )
+
+      result = await cancelOAuthAccountDisconnectionAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        oauthAccountDisconnectionSessionToken
+      )
+    } else if (actionName === actionConfirmOAuthAccountDisconnection) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const oauthAccountDisconnectionSessionToken = actionValues.getSessionToken(
+        "oauthAccountDisconnectionSessionToken"
+      )
+
+      result = await confirmOAuthAccountDisconnectionAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        oauthAccountDisconnectionSessionToken
       )
     } else {
       actionName satisfies never

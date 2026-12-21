@@ -113,7 +113,7 @@ function getEndedSessionTokenKeys(
   return endedByError[result.errorCode] ?? []
 }
 
-function serializeSessionTokenCookie(
+export function serializeSessionTokenCookie(
   server: Server,
   key: SessionTokenKey,
   sessionToken: string

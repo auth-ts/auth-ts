@@ -76,6 +76,12 @@ const passkeySessionTables = [
 ]
 
 const emailCodeSessionTables = ["email_code_signin_session"]
+
+const oauthSessionTables = [
+  "oauth_account_connection_session",
+  "oauth_account_disconnection_session"
+]
+
 const identityVerificationSessionTables = ["identity_verification_session"]
 
 export interface AuthDatabaseOptions extends AuthDatabaseAdapter, AuthDatabaseNames {
@@ -131,14 +137,15 @@ export function isConstraintError(error: unknown): boolean {
 }
 
 export async function cleanDatabase(server: SharedServer): Promise<void> {
-  const { password, passkey, signinCode } = server.authMethods
+  const { password, passkey, signinCode, oauth } = server.authMethods
 
   const sessionTables = [
     ...hourlySessionTables,
     ...(password ? passwordSessionTables : []),
     ...(passkey ? passkeySessionTables : []),
     ...(signinCode ? emailCodeSessionTables : []),
-    ...(passkey || signinCode ? identityVerificationSessionTables : [])
+    ...(oauth ? oauthSessionTables : []),
+    ...(passkey || signinCode || oauth ? identityVerificationSessionTables : [])
   ]
 
   const now = Math.floor(Date.now() / 1000)
@@ -148,6 +155,15 @@ export async function cleanDatabase(server: SharedServer): Promise<void> {
       statement: `DELETE FROM ${table} WHERE created_at <= ?`,
       params: [now - 60 * 60]
     })),
+    // A sign-up can start an hour after this session and use it for another hour.
+    ...(oauth
+      ? [
+          {
+            statement: "DELETE FROM oauth_signin_session WHERE created_at <= ?",
+            params: [now - 2 * 60 * 60]
+          }
+        ]
+      : []),
     { statement: "DELETE FROM auth_session WHERE expires_at <= ?", params: [now] }
   ])
 }

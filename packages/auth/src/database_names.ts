@@ -19,6 +19,10 @@ const tableNames = new Set([
   "account_deletion_session",
   "password_update_session",
   "password_reset_session",
+  "oauth_account",
+  "oauth_signin_session",
+  "oauth_account_connection_session",
+  "oauth_account_disconnection_session",
   "rate_limit"
 ])
 

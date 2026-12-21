@@ -1,9 +1,11 @@
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
+import { Link, createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { auth } from "../../lib/auth"
 import { useEffect, useRef, useState } from "react"
 import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
+import { getEnabledOAuthProviders, useErrorAlert, validateErrorSearch } from "../../lib/oauth"
+import { OAuthButtons } from "../../lib/oauth-buttons"
 import { requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/sign_in.css?url"
@@ -14,7 +16,8 @@ const loadPage = createServerFn().handler(async () => {
   const passkeySigninAttempt = await auth.createPasskeySigninAttempt()
   return {
     passkeySigninAttemptId: passkeySigninAttempt.id,
-    passkeySigninWebauthnChallenge: encodeBase64(passkeySigninAttempt.challenge)
+    passkeySigninWebauthnChallenge: encodeBase64(passkeySigninAttempt.challenge),
+    oauthProviders: getEnabledOAuthProviders()
   }
 })
 
@@ -23,12 +26,24 @@ export const Route = createFileRoute("/sign-in/")({
     meta: [{ title: "Sign in | auth.ts example" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
+  validateSearch: validateErrorSearch,
+  beforeLoad: ({ search }) => {
+    if (search.error === "email_address_not_verified") {
+      throw redirect({ to: "/sign-up/verify-email-address" })
+    }
+
+    if (search.error === "email_address_not_set") {
+      throw redirect({ to: "/sign-up/set-email-address" })
+    }
+  },
   loader: () => loadPage(),
   component: SignInPage
 })
 
 function SignInPage() {
   const data = Route.useLoaderData()
+  const { error } = Route.useSearch()
+  useErrorAlert(error)
   const navigate = useNavigate()
   const { pending, run } = useAction()
   const [emailAddress, setEmailAddress] = useState("")
@@ -194,6 +209,7 @@ function SignInPage() {
       >
         Sign in with passkeys
       </button>
+      <OAuthButtons providers={data.oauthProviders} />
       <div id="links">
         <Link id="create-account-link" to="/sign-up" className="link-button">
           Create a new account

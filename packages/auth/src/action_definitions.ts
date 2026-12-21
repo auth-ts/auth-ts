@@ -3,6 +3,8 @@ export type VerifyingAction =
   | "passkey_registration"
   | "passkey_deletion"
   | "account_deletion"
+  | "oauth_account_connection"
+  | "oauth_account_disconnection"
 
 export interface Actions {
   start_signup: {
@@ -60,6 +62,7 @@ export interface Actions {
       | "unexpected_error"
       | "email_address_not_verified"
       | "passkey_webauthn_credential_set"
+      | "password_not_set"
       | "email_address_already_used"
   }
   set_signup_passkey_webauthn_credential: {
@@ -513,7 +516,114 @@ export interface Actions {
       | "weak_password"
       | "rate_limited"
   }
+  start_oauth_signin: {
+    values: { provider: string; redirectURL: string; errorURL: string }
+    result: { oauthSigninSessionToken: string; authorizationURL: string }
+    errorCode:
+      | "oauth_provider_not_found"
+      | "invalid_redirect_url"
+      | "invalid_error_url"
+      | "unexpected_error"
+  }
+  cancel_oauth_signin: {
+    values: { oauthSigninSessionToken: string }
+    result: {}
+    errorCode: "invalid_oauth_signin_session_token" | "unexpected_error" | "conflict"
+  }
+  set_oauth_signin_email_address: {
+    values: { oauthSigninSessionToken: string; emailAddress: string }
+    result: { signupSessionToken: string }
+    errorCode:
+      | "invalid_oauth_signin_session_token"
+      | "unexpected_error"
+      | "oauth_account_not_set"
+      | "invalid_email_address"
+      | "email_address_already_used"
+      | "rate_limited"
+  }
+  start_oauth_account_connection: {
+    values: { authSessionToken: string; provider: string; redirectURL: string; errorURL: string }
+    result: { oauthAccountConnectionSessionToken: string; identityVerificationSessionToken: string }
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "oauth_provider_not_found"
+      | "invalid_redirect_url"
+      | "invalid_error_url"
+      | "conflict"
+  }
+  cancel_oauth_account_connection: {
+    values: { authSessionToken: string; oauthAccountConnectionSessionToken: string }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_oauth_account_connection_session_token"
+      | "session_mismatch"
+      | "identity_not_verified"
+      | "conflict"
+  }
+  issue_oauth_account_connection_authorization_url: {
+    values: { authSessionToken: string; oauthAccountConnectionSessionToken: string }
+    result: { authorizationURL: string }
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_oauth_account_connection_session_token"
+      | "session_mismatch"
+      | "identity_not_verified"
+      | "oauth_provider_not_found"
+      | "conflict"
+  }
+  start_oauth_account_disconnection: {
+    values: { authSessionToken: string; oauthAccountId: string }
+    result: {
+      oauthAccountDisconnectionSessionToken: string
+      identityVerificationSessionToken: string
+    }
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "oauth_account_not_found"
+      | "conflict"
+  }
+  cancel_oauth_account_disconnection: {
+    values: { authSessionToken: string; oauthAccountDisconnectionSessionToken: string }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_oauth_account_disconnection_session_token"
+      | "session_mismatch"
+      | "identity_not_verified"
+      | "conflict"
+  }
+  confirm_oauth_account_disconnection: {
+    values: { authSessionToken: string; oauthAccountDisconnectionSessionToken: string }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_oauth_account_disconnection_session_token"
+      | "session_mismatch"
+      | "identity_not_verified"
+      | "conflict"
+  }
 }
+
+// The callback has no JSON response, so it adds one of these to the errorURL as ?error=.
+export type OAuthCallbackErrorCode =
+  | "access_denied"
+  | "invalid_state"
+  | "unexpected_error"
+  | "conflict"
+  | "email_address_not_set"
+  | "email_address_not_verified"
+  | "email_address_already_used"
+  | "rate_limited"
+  | "invalid_auth_session_token"
+  | "session_mismatch"
+  | "oauth_account_already_used"
 
 export type ActionName = keyof Actions
 export type ActionValues<A extends ActionName> = Actions[A]["values"]
@@ -539,17 +649,22 @@ export const sessionTokenCookieNames: Record<SessionTokenKey, string> = {
   passkeyDeletionSessionToken: "passkey_deletion_session_token",
   accountDeletionSessionToken: "account_deletion_session_token",
   passwordUpdateSessionToken: "password_update_session_token",
-  passwordResetSessionToken: "password_reset_session_token"
+  passwordResetSessionToken: "password_reset_session_token",
+  oauthSigninSessionToken: "oauth_signin_session_token",
+  oauthAccountConnectionSessionToken: "oauth_account_connection_session_token",
+  oauthAccountDisconnectionSessionToken: "oauth_account_disconnection_session_token"
 }
 
 export const verifyingActionSessionTokenKeys: Record<VerifyingAction, SessionTokenKey> = {
   email_address_update: "emailAddressUpdateSessionToken",
   passkey_registration: "passkeyRegistrationSessionToken",
   passkey_deletion: "passkeyDeletionSessionToken",
-  account_deletion: "accountDeletionSessionToken"
+  account_deletion: "accountDeletionSessionToken",
+  oauth_account_connection: "oauthAccountConnectionSessionToken",
+  oauth_account_disconnection: "oauthAccountDisconnectionSessionToken"
 }
 
-export type AuthMethod = "password" | "passkey" | "signinCode"
+export type AuthMethod = "password" | "passkey" | "signinCode" | "oauth"
 
 export const actionAuthMethods: Record<ActionName, readonly AuthMethod[] | null> = {
   start_signup: null,
@@ -557,7 +672,7 @@ export const actionAuthMethods: Record<ActionName, readonly AuthMethod[] | null>
   send_signup_email_address_verification_code: null,
   verify_signup_email_address_verification_code: null,
   set_signup_password: ["password"],
-  complete_signup_without_passkey_registration: ["signinCode"],
+  complete_signup_without_passkey_registration: ["signinCode", "oauth"],
   set_signup_passkey_webauthn_credential: ["passkey"],
   set_signup_passkey_name: ["passkey"],
   sign_in: ["password"],
@@ -570,11 +685,11 @@ export const actionAuthMethods: Record<ActionName, readonly AuthMethod[] | null>
   cancel_passkey_signin: ["passkey"],
   verify_passkey_signin_webauthn_signature: ["passkey"],
   get_webauthn_credential_ids: ["passkey"],
-  cancel_identity_verification: ["passkey", "signinCode"],
+  cancel_identity_verification: ["passkey", "signinCode", "oauth"],
   verify_identity_verification_passkey_webauthn_signature: ["passkey"],
-  issue_identity_verification_email_code: ["passkey", "signinCode"],
-  revoke_identity_verification_email_code: ["passkey", "signinCode"],
-  verify_identity_verification_email_code: ["passkey", "signinCode"],
+  issue_identity_verification_email_code: ["passkey", "signinCode", "oauth"],
+  revoke_identity_verification_email_code: ["passkey", "signinCode", "oauth"],
+  verify_identity_verification_email_code: ["passkey", "signinCode", "oauth"],
   start_email_address_update: null,
   cancel_email_address_update: null,
   verify_email_address_update_user_password: ["password"],
@@ -599,7 +714,16 @@ export const actionAuthMethods: Record<ActionName, readonly AuthMethod[] | null>
   start_password_reset: ["password"],
   cancel_password_reset: ["password"],
   verify_password_reset_email_code: ["password"],
-  set_password_reset_new_password: ["password"]
+  set_password_reset_new_password: ["password"],
+  start_oauth_signin: ["oauth"],
+  cancel_oauth_signin: ["oauth"],
+  set_oauth_signin_email_address: ["oauth"],
+  start_oauth_account_connection: ["oauth"],
+  cancel_oauth_account_connection: ["oauth"],
+  issue_oauth_account_connection_authorization_url: ["oauth"],
+  start_oauth_account_disconnection: ["oauth"],
+  cancel_oauth_account_disconnection: ["oauth"],
+  confirm_oauth_account_disconnection: ["oauth"]
 }
 
 export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey[]> = {
@@ -652,7 +776,16 @@ export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey
   start_password_reset: [],
   cancel_password_reset: ["passwordResetSessionToken"],
   verify_password_reset_email_code: [],
-  set_password_reset_new_password: ["passwordResetSessionToken"]
+  set_password_reset_new_password: ["passwordResetSessionToken"],
+  start_oauth_signin: [],
+  cancel_oauth_signin: ["oauthSigninSessionToken"],
+  set_oauth_signin_email_address: ["oauthSigninSessionToken"],
+  start_oauth_account_connection: [],
+  cancel_oauth_account_connection: ["oauthAccountConnectionSessionToken"],
+  issue_oauth_account_connection_authorization_url: [],
+  start_oauth_account_disconnection: [],
+  cancel_oauth_account_disconnection: ["oauthAccountDisconnectionSessionToken"],
+  confirm_oauth_account_disconnection: ["oauthAccountDisconnectionSessionToken"]
 }
 
 export const sessionsEndedByError: {

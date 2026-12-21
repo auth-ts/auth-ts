@@ -60,13 +60,45 @@ The book doesn't give a number of days for sessions. 7 is our choice.
 
 ## Two apps in one library
 
-- **Sign-in methods are options.** `password`, `passkey` and `signinCode` are off until you add them, and `enabled: false` turns one off for a while. `password` or `signinCode` has to be on. His apps each have a fixed set.
+- **Sign-in methods are options.** `password`, `passkey`, `signinCode` and `oauth` are off until you add them, and `enabled: false` turns one off for a while. `password` or `signinCode` has to be on. His apps each have a fixed set.
 - **The flows are combined.** After verifying your email address you can add a passkey, set a password or skip both. You can confirm it's you with a passkey or an email code. Your password also works for changing your email address and deleting your account.
 - **The passwordless app's names win** where the two apps use different names or error codes for the same thing.
-- **Emails are functions you pass in,** with his names. His apps have the text built in and send it with Amazon SES. His text is in our examples and README. They are grouped under `emailAddress`, `password`, `passkey` and `signinCode`. The notices, such as "new sign-in", are optional. His apps always send them.
+- **Emails are functions you pass in,** with his names. His apps have the text built in and send it with Amazon SES. His text is in our examples and README. They are grouped under `emailAddress`, `password`, `passkey` and `signinCode`, and the ones for OAuth are under `emailAddress`. The notices, such as "new sign-in", are optional. His apps always send them.
 - **Accounts can have no password.** Signing in to one with a password returns `incorrect_password`, because he has no error code for it. "Forgot password" adds one.
 - **A password-only app can cancel at any time.** `cancel_email_address_update` and `cancel_account_deletion` work before you enter your password, as in his basic app. With passkeys or email codes on, they return `identity_not_verified` until then, as in his passwordless app.
 - **No pages.** His server also renders HTML and redirects. The library exposes the functions his pages call, such as `validateRequestAuthSessionToken` and `getUser`, and your app does the rest. If something unexpected fails, they log it and throw an error with a request ID.
+
+## OAuth
+
+His two apps don't have OAuth, so everything here is an addition. Without the `oauth` option, no OAuth actions, tables or columns exist.
+
+These come from his [Arctic](https://arcticjs.dev) example code:
+
+- The authorization request, the code exchange and the token refresh, with standard web APIs and no OAuth package.
+- State and PKCE are 32 random bytes, and last 10 minutes.
+- Client secrets are sent in the body or with HTTP basic authentication.
+
+These are ours, in the style of his apps:
+
+- **Nine actions.** `start_oauth_signin`, `cancel_oauth_signin`, `set_oauth_signin_email_address`, and three each to connect and disconnect an account. They have his kind of names, checks, error codes and log events.
+- **Connecting and disconnecting need his identity check,** as adding and deleting a passkey do. The new verifying actions are `oauth_account_connection` and `oauth_account_disconnection`. Connecting can take up to an hour in all, like his other flows.
+- **`GET /auth/callback/:provider`** is the only endpoint that redirects, because the provider sends the browser there. The URLs it redirects to come from the start action, and have to be on your site or in `trustedOrigins`.
+- **State and PKCE are always both used.** His examples use one or the other. They are kept in the database, and a cookie holds a session token as in his other flows. His examples keep them in cookies.
+- **Accounts are found by the provider's user ID,** never by email address. A new email address at the provider doesn't change the one in your app.
+- **Accounts are connected automatically** when the provider has verified an email address that already has an account. If it hasn't verified it, the sign-in is refused.
+- **An address the provider hasn't verified is verified with his sign-up code** before the account is created. If the provider gives none, the user enters one.
+- **Several accounts from one provider** can be connected to one user. `label` tells them apart.
+- **Provider tokens are stored,** encrypted with AES-256-GCM. The key is made from the provider's client secret. `getOAuthAccessToken` returns one and refreshes it when needed.
+- **`complete_signup_without_passkey_registration` returns `password_not_set`** when `signinCode` is off and the sign-up didn't start with a provider. Otherwise it would create an account with no way to sign in.
+
+| Added table                           | What it's for                                                                   |
+| ------------------------------------- | ------------------------------------------------------------------------------- |
+| `oauth_account`                       | The connected accounts and their tokens.                                        |
+| `oauth_signin_session`                | A sign-in that hasn't come back from the provider, or has no email address yet. |
+| `oauth_account_connection_session`    | Connecting an account.                                                          |
+| `oauth_account_disconnection_session` | Disconnecting an account.                                                       |
+
+`signup_session.oauth_signin_session_id` is added too. It links a sign-up to the provider account it started with.
 
 ## Go to TypeScript
 

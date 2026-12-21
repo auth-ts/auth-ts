@@ -12,13 +12,16 @@ const methodSets: AuthMethod[][] = [
   ["password", "passkey"],
   ["password", "signinCode"],
   ["passkey", "signinCode"],
-  ["password", "passkey", "signinCode"]
+  ["password", "passkey", "signinCode"],
+  ["password", "oauth"],
+  ["signinCode", "oauth"],
+  ["password", "passkey", "signinCode", "oauth"]
 ]
 
 describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods })))(
   "with $name",
   ({ methods }) => {
-    const otherMethods = (["password", "passkey", "signinCode"] as const).filter(
+    const otherMethods = (["password", "passkey", "signinCode", "oauth"] as const).filter(
       (method) => !methods.includes(method)
     )
 
@@ -52,7 +55,7 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
         password: methods.includes("password") ? password : null
       })
 
-      const hasIdentityChecks = methods.includes("passkey") || methods.includes("signinCode")
+      const hasIdentityChecks = methods.some((method) => method !== "password")
 
       for (const flow of ["email_address_update", "account_deletion"] as const) {
         await expectOk(browser.run(`start_${flow}`))
@@ -92,7 +95,7 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
 test.each(["email_address_update", "account_deletion"] as const)(
   "cancelling %s deletes its identity check after the other methods are turned off",
   async (flow) => {
-    const app = await createTestApp()
+    const app = await createTestApp({ methods: ["password", "passkey", "signinCode", "oauth"] })
     const browser = app.openBrowser()
     await signUp(app, browser)
     await expectOk(browser.run(`start_${flow}`))
@@ -100,7 +103,7 @@ test.each(["email_address_update", "account_deletion"] as const)(
 
     const laterApp = await createTestApp({
       methods: ["password"],
-      disabledMethods: ["passkey", "signinCode"],
+      disabledMethods: ["passkey", "signinCode", "oauth"],
       createDatabase: async () => app.database
     })
 
@@ -116,6 +119,7 @@ test("needs password or signinCode", async () => {
   const message = "password or signinCode must be turned on"
   await expect(createTestApp({ methods: [] })).rejects.toThrow(message)
   await expect(createTestApp({ methods: ["passkey"] })).rejects.toThrow(message)
+  await expect(createTestApp({ methods: ["oauth", "passkey"] })).rejects.toThrow(message)
 
   await expect(createTestApp({ methods: [], disabledMethods: ["password"] })).rejects.toThrow(
     message
@@ -211,6 +215,25 @@ test("types which options are required", () => {
 
   // @ts-expect-error a sign-in code needs emails to confirm it's you
   createAuth({ database, emailAddress, signinCode: { sendSigninEmailCode: send } })
+
+  const oauth = {
+    acme: {
+      clientId: "client-id",
+      clientSecret: "client-secret",
+      authorizationURL: "https://acme.test/authorize",
+      tokenURL: "https://acme.test/token",
+      scopes: [],
+      getUser: async () => ({
+        id: "1",
+        label: "a",
+        emailAddress: null,
+        emailAddressVerified: false
+      })
+    }
+  }
+
+  // @ts-expect-error OAuth needs emails to confirm it's you
+  createAuth({ ...options, oauth })
 
   // @ts-expect-error a password needs its reset email
   createAuth({ database, emailAddress, password: {} })

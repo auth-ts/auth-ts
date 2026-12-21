@@ -25,6 +25,10 @@ export const identityVerificationSessionVerifyingActionEmailAddressUpdate = "ema
 export const identityVerificationSessionVerifyingActionPasskeyRegistration = "passkey_registration"
 export const identityVerificationSessionVerifyingActionPasskeyDeletion = "passkey_deletion"
 export const identityVerificationSessionVerifyingActionAccountDeletion = "account_deletion"
+export const identityVerificationSessionVerifyingActionOAuthAccountConnection =
+  "oauth_account_connection"
+export const identityVerificationSessionVerifyingActionOAuthAccountDisconnection =
+  "oauth_account_disconnection"
 
 function compareSecretAgainstHash(
   identityVerificationSession: IdentityVerificationSession,
@@ -282,6 +286,44 @@ export async function completeIdentityVerification(
     return
   }
 
+  if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
+    try {
+      await completeIdentityVerificationForOAuthAccountConnection(
+        server,
+        identityVerificationSessionId
+      )
+    } catch (error) {
+      if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
+        throw error
+      }
+
+      throw new Error(
+        `failed to complete identity verification for oauth account connection: ${String(error)}`
+      )
+    }
+
+    return
+  }
+
+  if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection) {
+    try {
+      await completeIdentityVerificationForOAuthAccountDisconnection(
+        server,
+        identityVerificationSessionId
+      )
+    } catch (error) {
+      if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
+        throw error
+      }
+
+      throw new Error(
+        `failed to complete identity verification for oauth account disconnection: ${String(error)}`
+      )
+    }
+
+    return
+  }
+
   throw new Error(
     `unknown identity verification session verifying action '${String(verifyingAction)}'`
   )
@@ -428,6 +470,80 @@ AND EXISTS (SELECT 1 FROM account_deletion_session WHERE account_deletion_sessio
     }
 
     throw new Error(`failed to update account_deletion_session table: ${String(error)}`)
+  }
+
+  if (results[0] === undefined || results[0].count() < 1) {
+    throw new ItemNotFoundError()
+  }
+}
+
+async function completeIdentityVerificationForOAuthAccountConnection(
+  server: Server,
+  identityVerificationSessionId: string
+): Promise<void> {
+  let results: Rows[]
+
+  try {
+    results = await server.database.transaction([
+      {
+        statement: `UPDATE oauth_account_connection_session SET identity_verified = 1 FROM identity_verification_session
+WHERE oauth_account_connection_session.id = identity_verification_session.verifying_action_id
+AND identity_verification_session.id = ?
+AND identity_verification_session.verifying_action = 'oauth_account_connection'
+RETURNING oauth_account_connection_session.id`,
+        params: [identityVerificationSessionId]
+      },
+      {
+        statement: `DELETE FROM identity_verification_session
+WHERE id = ?
+AND verifying_action = 'oauth_account_connection'
+AND EXISTS (SELECT 1 FROM oauth_account_connection_session WHERE oauth_account_connection_session.id = identity_verification_session.verifying_action_id)`,
+        params: [identityVerificationSessionId]
+      }
+    ])
+  } catch (error) {
+    if (isConstraintError(error)) {
+      throw new ItemConflictError()
+    }
+
+    throw new Error(`failed to update oauth_account_connection_session table: ${String(error)}`)
+  }
+
+  if (results[0] === undefined || results[0].count() < 1) {
+    throw new ItemNotFoundError()
+  }
+}
+
+async function completeIdentityVerificationForOAuthAccountDisconnection(
+  server: Server,
+  identityVerificationSessionId: string
+): Promise<void> {
+  let results: Rows[]
+
+  try {
+    results = await server.database.transaction([
+      {
+        statement: `UPDATE oauth_account_disconnection_session SET identity_verified = 1 FROM identity_verification_session
+WHERE oauth_account_disconnection_session.id = identity_verification_session.verifying_action_id
+AND identity_verification_session.id = ?
+AND identity_verification_session.verifying_action = 'oauth_account_disconnection'
+RETURNING oauth_account_disconnection_session.id`,
+        params: [identityVerificationSessionId]
+      },
+      {
+        statement: `DELETE FROM identity_verification_session
+WHERE id = ?
+AND verifying_action = 'oauth_account_disconnection'
+AND EXISTS (SELECT 1 FROM oauth_account_disconnection_session WHERE oauth_account_disconnection_session.id = identity_verification_session.verifying_action_id)`,
+        params: [identityVerificationSessionId]
+      }
+    ])
+  } catch (error) {
+    if (isConstraintError(error)) {
+      throw new ItemConflictError()
+    }
+
+    throw new Error(`failed to update oauth_account_disconnection_session table: ${String(error)}`)
   }
 
   if (results[0] === undefined || results[0].count() < 1) {

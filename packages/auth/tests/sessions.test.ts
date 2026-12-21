@@ -3,10 +3,13 @@ import { sessionTokenCookieNames } from "../src/action_definitions"
 import { ItemNotFoundError } from "../src/index"
 import { actions } from "./helpers/actions"
 import {
+  allMethodsWithOAuth,
   type Browser,
   createTestApp,
   expectOk,
+  oauthURLs,
   registerPasskey,
+  signInWithOAuth,
   signUp,
   type TestApp
 } from "./helpers/app"
@@ -15,7 +18,18 @@ const emailAddress = "user@example.com"
 
 async function startEveryFlow(app: TestApp, emailAddress: string): Promise<Browser> {
   const browser = app.openBrowser()
-  await signUp(app, browser, { emailAddress })
+  const userId = await signUp(app, browser, { emailAddress })
+  const oauthBrowser = app.openBrowser()
+  expect(await signInWithOAuth(app, oauthBrowser, { id: emailAddress, emailAddress })).toBe("ok")
+  await expectOk(oauthBrowser.run("sign_out"))
+  const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+
+  await expectOk(
+    browser.run("start_oauth_account_disconnection", { oauthAccountId: oauthAccount!.id })
+  )
+
+  await expectOk(browser.run("start_oauth_account_connection", { provider: "acme", ...oauthURLs }))
+  await expectOk(browser.run("start_oauth_signin", { provider: "acme", ...oauthURLs }))
   const passkeyId = await registerPasskey(app, browser)
   await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
   await expectOk(browser.run("start_passkey_registration"))
@@ -33,7 +47,7 @@ const otherToken = `a.${Buffer.alloc(32).toString("base64")}`
 
 describe.each(actions.filter(({ sessions }) => sessions.length > 0))("$name", (action) => {
   test("refuses a session that is missing or made up", async () => {
-    const app = await createTestApp()
+    const app = await createTestApp({ methods: allMethodsWithOAuth })
     const browser = await startEveryFlow(app, emailAddress)
     const cookies = new Map(browser.cookies)
 
@@ -62,7 +76,7 @@ describe.each(actions.filter(({ sessions }) => sessions.length > 0))("$name", (a
 const flowActions = actions.filter(({ sessions }) => sessions.length === 2)
 
 test.each(flowActions)("$name refuses another user's session", async ({ sessions, run }) => {
-  const app = await createTestApp()
+  const app = await createTestApp({ methods: allMethodsWithOAuth })
   const browser = await startEveryFlow(app, emailAddress)
   const otherBrowser = await startEveryFlow(app, "other@example.com")
   const name = sessionTokenCookieNames[sessions[1]!]
@@ -75,7 +89,7 @@ test.each(flowActions)("$name refuses another user's session", async ({ sessions
 test.each(actions)(
   "$name returns unexpected_error if the database fails",
   async ({ name, run }) => {
-    const app = await createTestApp()
+    const app = await createTestApp({ methods: allMethodsWithOAuth })
     const browser = await startEveryFlow(app, emailAddress)
     const cookies = new Map(browser.cookies)
     await app.database.close()
@@ -97,7 +111,7 @@ const withoutConflict = [
 const repeatedActions = actions.filter(({ name }) => !withoutConflict.includes(name))
 
 test.each(repeatedActions)("$name can be sent four times at once", async ({ run }) => {
-  const app = await createTestApp()
+  const app = await createTestApp({ methods: allMethodsWithOAuth })
   const browser = await startEveryFlow(app, emailAddress)
   const cookies = new Map(browser.cookies)
 
@@ -114,7 +128,7 @@ test.each(repeatedActions)("$name can be sent four times at once", async ({ run 
 })
 
 test("the functions for pages refuse a visitor without a session", async () => {
-  const app = await createTestApp()
+  const app = await createTestApp({ methods: allMethodsWithOAuth })
   const page = new Request("https://example.com/")
 
   const names = [
@@ -127,7 +141,10 @@ test("the functions for pages refuse a visitor without a session", async () => {
     "validateRequestPasskeyDeletionSessionToken",
     "validateRequestAccountDeletionSessionToken",
     "validateRequestPasswordUpdateSessionToken",
-    "validateRequestPasswordResetToken"
+    "validateRequestPasswordResetToken",
+    "validateRequestOAuthSigninSessionToken",
+    "validateRequestOAuthAccountConnectionSessionToken",
+    "validateRequestOAuthAccountDisconnectionSessionToken"
   ] as const
 
   for (const name of names) {
@@ -141,6 +158,8 @@ test("the functions for pages refuse a visitor without a session", async () => {
   )
 
   await expect(app.auth.getPasswordResetUserEmailAddress("a")).rejects.toThrow(ItemNotFoundError)
+  await expect(app.auth.getOAuthAccount("a")).rejects.toThrow(ItemNotFoundError)
+  await expect(app.auth.getOAuthAccessToken("a")).rejects.toThrow(ItemNotFoundError)
   expect(app.logs).toEqual([])
 })
 
@@ -154,19 +173,23 @@ const lastActions = [
   "set_password_update_new_password",
   "set_password_reset_new_password",
   "set_signup_password",
-  "complete_signup_without_passkey_registration"
+  "complete_signup_without_passkey_registration",
+  "cancel_oauth_signin",
+  "cancel_oauth_account_connection",
+  "cancel_oauth_account_disconnection",
+  "confirm_oauth_account_disconnection"
 ]
 
 const finishingActions = actions.filter(({ name }) => lastActions.includes(name))
 
 test.each(finishingActions)("$name succeeds once when sent four times at once", async ({ run }) => {
-  const app = await createTestApp()
+  const app = await createTestApp({ methods: allMethodsWithOAuth })
   const browser = await startEveryFlow(app, emailAddress)
   const tables = await app.database.tables()
   await app.database.query("UPDATE signup_session SET email_address_verified = 1")
 
   for (const table of tables) {
-    if (/_(update|registration|deletion|reset)_session$/.test(table)) {
+    if (/_(update|registration|deletion|reset|connection|disconnection)_session$/.test(table)) {
       await app.database.query(`UPDATE ${table} SET identity_verified = 1`)
     }
   }

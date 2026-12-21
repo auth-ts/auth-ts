@@ -5,7 +5,7 @@ import {
   type AuthMethod,
   type SessionTokenKey
 } from "../../src/action_definitions"
-import { type Browser, newPassword, password } from "./app"
+import { type Browser, newPassword, oauthURLs, password } from "./app"
 import { createPasskey } from "./passkey"
 
 export interface TestAction {
@@ -134,6 +134,33 @@ const cases: Case = {
   set_password_reset_new_password: {
     sessions: ["passwordResetSessionToken"],
     values: { newPassword }
+  },
+  start_oauth_signin: { sessions: [], values: { provider: "acme", ...oauthURLs } },
+  cancel_oauth_signin: { sessions: ["oauthSigninSessionToken"], values: {} },
+  set_oauth_signin_email_address: {
+    sessions: ["oauthSigninSessionToken"],
+    values: { emailAddress }
+  },
+  start_oauth_account_connection: {
+    sessions: [auth],
+    values: { provider: "acme", ...oauthURLs }
+  },
+  cancel_oauth_account_connection: {
+    sessions: [auth, "oauthAccountConnectionSessionToken"],
+    values: {}
+  },
+  issue_oauth_account_connection_authorization_url: {
+    sessions: [auth, "oauthAccountConnectionSessionToken"],
+    values: {}
+  },
+  start_oauth_account_disconnection: { sessions: [auth], values: { oauthAccountId: "a" } },
+  cancel_oauth_account_disconnection: {
+    sessions: [auth, "oauthAccountDisconnectionSessionToken"],
+    values: {}
+  },
+  confirm_oauth_account_disconnection: {
+    sessions: [auth, "oauthAccountDisconnectionSessionToken"],
+    values: {}
   }
 }
 
