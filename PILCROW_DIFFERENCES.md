@@ -48,8 +48,8 @@ The book doesn't give a number of days for sessions. 7 is our choice.
 ## Different from his book
 
 - **Password hashing can run on the main thread.** His book says to move it off the main thread in JavaScript. Node versions with built-in Argon2 do that. Cloudflare Workers, Bun and older Node versions don't have it, so the hash runs in WebAssembly or JavaScript on the main thread.
-- **Resetting a password only takes an email code,** as in his basic app. His book says to generally ask for a second factor too.
-- **People can't make their account passkey-only.** His book suggests considering it. His apps don't have it either.
+- **Resetting a password takes one code,** by email as in his basic app, or by text. His book says to generally ask for a second factor too.
+- **There's no setting to require passkeys,** which his book suggests considering. A passkey can still be your only way to sign in. For example, in an app with just OAuth and passkeys, you can add a passkey and disconnect your last connected account.
 
 ## Cookies
 
@@ -61,11 +61,12 @@ The book doesn't give a number of days for sessions. 7 is our choice.
 ## Two apps in one library
 
 - **Sign-in methods are options.** `password`, `passkey`, `signinCode` and `oauth` are off until you add them, and `enabled: false` turns one off for a while. At least one of `password`, `signinCode` and an OAuth provider has to be on. His apps each have a fixed set.
-- **The flows are combined.** After verifying your email address you can add a passkey, set a password or skip both. You can confirm it's you with a passkey or an email code. Your password also works for changing your email address and deleting your account.
+- **One sign-up covers both apps.** After verifying your email address or phone number you can add a passkey or set a password. You can skip both only if you can get a sign-in code at that address or number.
+- **You can confirm it's you** with a passkey, a code by email or text, or a connected account. Your password also works for changing your email address or phone number and deleting your account.
 - **The passwordless app's names win** where the two apps use different names or error codes for the same thing.
 - **Emails are functions you pass in,** with his names. His apps have the text built in and send it with Amazon SES. His text is in our examples and README. They are grouped under `emailAddress`, `password`, `passkey` and `signinCode`, and the ones for OAuth are under `emailAddress`. The notices, such as "new sign-in", are optional. His apps always send them.
 - **Accounts can have no password.** Signing in to one with a password returns `incorrect_password`, because he has no error code for it. "Forgot password" adds one.
-- **A password-only app can cancel at any time.** `cancel_email_address_update` and `cancel_account_deletion` work before you enter your password, as in his basic app. With passkeys or email codes on, they return `identity_not_verified` until then, as in his passwordless app.
+- **A password-only app can cancel at any time.** `cancel_email_address_update` and `cancel_account_deletion` work before you enter your password, as in his basic app. So does `cancel_phone_number_update`. With passkeys, sign-in codes or OAuth, they return `identity_not_verified` until you confirm it's you. You can cancel the identity check instead, as in his passwordless app.
 - **No pages.** His server also renders HTML and redirects. The library exposes the functions his pages call, such as `validateRequestAuthSessionToken` and `getUser`, and your app does the rest. If something unexpected fails, they log it and throw an error with a request ID.
 
 ## OAuth
@@ -84,11 +85,11 @@ These are ours, in the style of his apps:
 - **Connecting and disconnecting need his identity check,** as adding and deleting a passkey do. The new verifying actions are `oauth_account_connection` and `oauth_account_disconnection`. Connecting can take up to an hour in all, like his other flows.
 - **`GET /auth/callback/:provider`** is the only endpoint that redirects, because the provider sends the browser there. The URLs it redirects to come from the start action, and have to be on your site or in `trustedOrigins`.
 - **State and PKCE are always both used.** His examples use one or the other. They are kept in the database, and a cookie holds a session token as in his other flows. His examples keep them in cookies.
-- **Accounts are found by the provider's user ID,** never by email address. A new email address at the provider doesn't change the one in your app.
-- **Accounts are connected automatically** when the provider has verified an email address that already has an account. If it hasn't verified it, the sign-in is refused.
-- **Users can have no email address.** An account that starts with a provider only gets an address the provider has verified. `user.email_address` is empty otherwise, where his is always set. It's still unique. The user can add one later with his email address update.
-- **`emailAddress` can be left out** when OAuth is the only way to sign up. His email actions are then refused, and `signup_session` and `email_address_update_session` aren't created.
-- **A connected account can confirm it's you,** next to his passkey and email code. Any account you've connected from that provider works. It uses his `identity_verification_session`, and the state lasts 10 minutes. The provider may not ask you to sign in again.
+- **Connected accounts are found by the provider's user ID.** A new email address at the provider doesn't change the one in your app.
+- **On the first sign-in with a provider account,** we look up its email address if it passes the same checks as at sign-up. If it matches an existing account, we connect the two when the provider has verified the address and refuse the sign-in when it hasn't.
+- **Users can have no email address.** A new account only gets an address if it passes those checks and the provider has verified it. `user.email_address` is empty otherwise, where his is always set. It's still unique. The user can add one later with his email address update if you've set `emailAddress`.
+- **`emailAddress` can be left out.** His email actions are then refused and `email_address_update_session` isn't created. If you leave out `phoneNumber` too, OAuth is the only way to sign up and `signup_session` isn't created either.
+- **A connected account can confirm it's you.** Any account you've connected from that provider works. It uses his `identity_verification_session`, and the state lasts 10 minutes. The provider may not ask you to sign in again.
 - **The last way to sign in can't be removed.** Deleting a passkey or disconnecting an account returns `last_signin_method` if nothing else is left. His app doesn't need this, because everyone has an email address. It's checked at the start and again when it's removed, so two removals at once can't both succeed.
 - **Several accounts from one provider** can be connected to one user. `label` tells them apart.
 - **Provider tokens are stored,** encrypted with AES-256-GCM. The key is made from the provider's client secret. `getOAuthAccessToken` returns one and refreshes it when needed. Only one request at a time can refresh an account's token, because some providers cancel every token when a refresh token is used twice. That request sets `refresh_lock_expires_at`, and the others wait for its tokens. If its server stops, another request can take over after 30 seconds.
@@ -109,12 +110,12 @@ These are ours, in the style of his apps:
 His two apps only have email addresses, so everything here is an addition. Without the `phoneNumber` option, no phone actions, tables or columns exist.
 
 - **Fifteen actions,** each a copy of one of his for email addresses, such as `start_phone_code_signin` and `start_phone_number_update`. The error codes, log events, order of checks and page functions are copies too. The new verifying action is `phone_number_update`.
-- **`start_signup`, `sign_in` and `start_password_reset` take a `phoneNumber`** in place of the `emailAddress`. Sending both or neither is refused.
+- **`start_signup`, `sign_in` and `start_password_reset` take a `phoneNumber`** in place of the `emailAddress`. Each takes just one identifier. The last two also take a [username](#usernames).
 - **You can set `emailAddress`, `phoneNumber` or both.** An account can have either one or both. Neither can be shared between accounts, and accounts are never merged.
 - **`signinCode` and `password` work by email, text or both,** depending on which functions you pass in. An action without its function is refused. You can't sign up with a phone number or email address that you couldn't sign in with later.
 - **Texted codes are six digits and last 10 minutes.** The sign-up, password reset or change they belong to still lasts an hour. An expired code returns the same error code as a wrong one. Email codes are unchanged.
 - **Sending a verification code again** sends the same one, as his does, until it expires. Then a new one is made. It doesn't reset the attempts.
-- **Phone numbers are a plus sign and 7 to 15 digits,** such as `+14155550123`. Anything else returns `invalid_phone_number`.
+- **Phone numbers are a plus sign and 7 to 15 digits,** such as `+14155550123`. The first digit can't be zero. Anything else returns `invalid_phone_number`.
 - **A phone number counts as a way to sign in,** as an email address does, if it can get a sign-in code or password reset, or if the user already has a password.
 - **Changing a phone number ends the codes sent to the old one,** as his email address update does. Neither one ends the other's codes.
 - **No notices by text.** His notices are still only sent by email.
@@ -132,7 +133,8 @@ His two apps don't have usernames, and his book has no rules for them. Without t
 
 - **Two actions,** `set_username` and `check_username_availability`. Choosing a username isn't part of signing up, so his sign-up is unchanged.
 - **`sign_in` and `start_password_reset` take a `username`** in place of the `emailAddress`. The error codes, limits and log events are the same as his, plus `invalid_username`.
-- **A password reset by username** goes to the email address if there is one, or else to the phone number. `password_reset_session` gets a `started_with_username` column, so the page knows not to show where the code went.
+- **A password reset by username** goes by email if the user has an email address and you've set `sendPasswordResetEmailCodeEmail`. Otherwise it goes by text if the user has a phone number and you've set `sendPasswordResetPhoneCode`. If there's nowhere to send it, you get `user_not_found`.
+- **`password_reset_session` gets a `started_with_username` column,** so the page knows when to hide the email address or phone number.
 - **Usernames have 3 to 31 letters, numbers, hyphens and underscores,** as in his Lucia v3 tutorial, which only allows lowercase letters. Anything else returns `invalid_username`.
 - **`user` gets two columns:** `username`, which is lowercase and unique, and `display_username`, which is what the user typed.
 - **No sign-in codes by username.** Those pages show the email address or phone number, so anyone could look it up.
@@ -148,12 +150,13 @@ His two apps don't have usernames, and his book has no rules for them. Without t
 
 - **The endpoint is `POST /auth/action`.** His is `/action`. `basePath` changes the `/auth` part.
 - **`trustedOrigins`** lets apps on other subdomains call one auth server. His apps only accept `Sec-Fetch-Site: same-origin`. We also accept an `Origin` on that list, which is how his book says to do it.
-- **`createAuthClient`** gives you a typed `sendAction`. It only sends the request, and takes `baseURL`, `basePath` and `fetch`.
+- **`createAuthClient`** gives you a typed `sendAction` and takes `baseURL`, `basePath` and `fetch`. By default your editor suggests every action. With `createAuthClient<typeof auth>()` it only suggests the ones you've set up on the server.
 - **The site's address comes from the request.** His passwordless app reads it from an `ORIGIN` setting. It is used to check passkeys.
 - **Request IDs are always random.** His come from Railway's header when there is one.
 - **`clientIPAddressHeader`** changes which header has the visitor's IP address. The default is his, `X-Real-IP`.
 - **Your host limits header size and slow requests.** His servers allow 16 KiB of headers and 30 seconds to send a request. The 16 KiB limit on the request body is in the library.
-- **Failed actions are logged as `action_internal_error`,** as in his basic app, and failed page functions as `request_error`, as in his passwordless app.
+- **Internal errors** are logged as `action_internal_error` in actions, as in his basic app, and `request_error` in page functions, as in his passwordless app.
+- **`logs`** turns each kind of log on or off. Only internal errors and cleanup runs are on by default. With `logs.actionResult` on, you also get `action_success_result` or `action_error_result`. A wrong password, for example, is an `action_error_result`.
 
 ## Database
 
@@ -184,6 +187,8 @@ Sign-in and password reset codes have their own limit: 5 emails, then 1 a minute
 
 Texts have the same limits as emails, counted separately. They cost money, so there are two more: one text every 30 seconds to a number, and 10 for each IP address, then 1 every 10 minutes. Codes to confirm it's you have their own 30 seconds, so a stranger can't hold them up.
 
+The IP address limits only work if your host sends the header. With the built-in limits, a text refused by the number's own limits doesn't count for the IP address. With your own `rateLimit` function, it does. A text your provider fails to send counts either way.
+
 ## Cleanup
 
 Expired data is deleted by `auth.cleanDatabase()`, which your host runs every night. His apps have a timer that does it. Ours throws an error if it fails, so your host can tell. It deletes the expired rows of every flow, where his passwordless app deletes old users, sign-ups and passkey sign-in attempts and leaves the rest to foreign keys. His also deletes every account after 24 hours, because they are demos. Ours doesn't.
@@ -191,7 +196,8 @@ Expired data is deleted by `auth.cleanDatabase()`, which your host runs every ni
 ## Example pages
 
 - **Theme:** both examples follow the system by default. The header lets people choose Light, Dark or System with `next-themes`.
-- **Signing in:** leaving the password empty sends an email code.
+- **Signing in** with the password empty sends a code to the email address or phone number you entered. With a username you have to enter your password.
+- **The [live demo](https://demo.authts.dev)** has no email or text message provider, so you sign up with GitHub. You can add a passkey and sign in with it next time.
 - **Entering your password to confirm it's you:** "Cancel" goes back to the other ways to confirm.
-- **Resetting a password with a username:** the code pages say "the email address on your account". For other resets they show the address, as his do.
+- **Resetting a password with a username** shows "the email address on your account" or "the phone number on your account". For other resets the pages show the address or number you entered.
 - **Left out:** the footer, the notices about his demos, and the request ID on the error page.
