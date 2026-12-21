@@ -30,7 +30,7 @@ const loadPage = createServerFn().handler(async () => {
 
 export const Route = createFileRoute("/update-password/set-new-password")({
   head: () => ({
-    meta: [{ title: "Set your new password | auth.ts example" }],
+    meta: [{ title: "Set your new password | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),

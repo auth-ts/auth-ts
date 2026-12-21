@@ -40,7 +40,7 @@ const loadPage = createServerFn().handler(async () => {
 
 export const Route = createFileRoute("/update-phone-number/verify-new-phone-number")({
   head: () => ({
-    meta: [{ title: "Verify your new phone number | auth.ts example" }],
+    meta: [{ title: "Verify your new phone number | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),

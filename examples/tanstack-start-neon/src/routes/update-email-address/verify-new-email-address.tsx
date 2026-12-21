@@ -40,7 +40,7 @@ const loadPage = createServerFn().handler(async () => {
 
 export const Route = createFileRoute("/update-email-address/verify-new-email-address")({
   head: () => ({
-    meta: [{ title: "Verify your new email address | auth.ts example" }],
+    meta: [{ title: "Verify your new email address | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),

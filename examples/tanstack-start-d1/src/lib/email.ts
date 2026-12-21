@@ -8,6 +8,6 @@ Subject: ${subject}
 
 ${body}
 
-auth.ts example: https://demo.authts.dev
+auth.ts demo: https://demo.authts.dev
 `)
 }

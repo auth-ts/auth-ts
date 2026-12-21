@@ -6,7 +6,7 @@ import { useAction } from "../../lib/use-action"
 
 export const Route = createFileRoute("/reset-password/")({
   head: () => ({
-    meta: [{ title: "Reset your password | auth.ts example" }]
+    meta: [{ title: "Reset your password | auth.ts demo" }]
   }),
   component: ResetPasswordPage
 })

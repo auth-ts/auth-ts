@@ -35,7 +35,7 @@ const loadPage = createServerFn().handler(async () => {
 
 export const Route = createFileRoute("/connect-account/confirm")({
   head: () => ({
-    meta: [{ title: "Connect an account | auth.ts example" }],
+    meta: [{ title: "Connect an account | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),
