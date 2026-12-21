@@ -43,7 +43,7 @@ export const authDatabase: DatabaseAdapter = {
 }
 ```
 
-`DB` is your D1 binding. auth.ts creates its tables the first time it runs.
+`DB` is your D1 binding. auth.ts creates its tables the first time it runs, and deletes expired data once a day.
 
 ### 2. Create the auth server
 
@@ -271,10 +271,6 @@ export const auth = createAuth({
   }
 })
 ```
-
-## Delete expired data
-
-Call `auth.clearData()` once a day, for example from a cron job.
 
 ## Options
 

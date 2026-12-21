@@ -64,6 +64,7 @@ import {
   validateRequestPasswordUpdateSessionToken
 } from "./password_update"
 import {
+  clearDataBackgroundJob,
   createServer,
   getRequestContext,
   getWebauthnAuthenticatorName,
@@ -163,6 +164,7 @@ export async function handleRequest(
     url.pathname.endsWith("/") && url.pathname !== "/" ? url.pathname.slice(0, -1) : url.pathname
 
   if (path === "/action" && request.method === "POST") {
+    await clearDataBackgroundJob(shared)
     const server = await createServer(shared, request)
     return await actionRoute(server, request, context)
   }

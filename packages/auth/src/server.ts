@@ -41,6 +41,8 @@ export interface SharedServer {
   userEmailRateLimit: DatabaseLimit
   userSetPasswordRateLimit: DatabaseLimit
   requestRateLimit: Limit
+  clearDataLimit: DatabaseLimit
+  clearDataCheckLimit: Limit
 }
 
 export interface Server extends SharedServer {
@@ -109,7 +111,9 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     ),
     userEmailRateLimit: new DatabaseLimit(database, "userEmailRateLimit", 5, 60 * 1000),
     userSetPasswordRateLimit: new DatabaseLimit(database, "userSetPasswordRateLimit", 5, 60 * 1000),
-    requestRateLimit: new Limit(10_000, 100, 1000)
+    requestRateLimit: new Limit(10_000, 100, 1000),
+    clearDataLimit: new DatabaseLimit(database, "clearDataLimit", 1, 24 * 60 * 60 * 1000),
+    clearDataCheckLimit: new Limit(1, 1, 60 * 60 * 1000)
   }
 }
 
@@ -147,10 +151,17 @@ export function getRequestContext(shared: SharedServer, request: Request): Reque
 }
 
 export async function clearDataBackgroundJob(shared: SharedServer): Promise<void> {
+  if (!shared.clearDataCheckLimit.consume(backgroundJobClearData)) {
+    return
+  }
+
   const runId = generateLongItemId()
-  logBackgroundJobRun(shared, runId, backgroundJobClearData)
 
   try {
+    if (!(await shared.clearDataLimit.consume(backgroundJobClearData))) {
+      return
+    }
+    logBackgroundJobRun(shared, runId, backgroundJobClearData)
     await cleanDatabase(shared.database)
   } catch (error) {
     logBackgroundJobError(

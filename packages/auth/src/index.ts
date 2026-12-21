@@ -3,12 +3,7 @@ import { logRouteInternalError } from "./logging"
 import type { PageResult } from "./routes"
 import * as routes from "./routes"
 import type { AuthOptions, Server } from "./server"
-import {
-  clearDataBackgroundJob,
-  createServer,
-  createSharedServer,
-  getRequestContext
-} from "./server"
+import { createServer, createSharedServer, getRequestContext } from "./server"
 
 export type { AuthOptions } from "./server"
 export type { DatabaseAdapter, DatabaseStatement } from "./database"
@@ -24,7 +19,6 @@ type PageLoaderOf<F> = F extends (server: Server, request: Request) => Promise<P
 
 export interface Auth {
   handleRequest(request: Request): Promise<Response | null>
-  clearData(): Promise<void>
   pages: {
     home: PageLoaderOf<typeof routes.homePage>
     signUp: PageLoaderOf<typeof routes.signUpPage>
@@ -90,7 +84,6 @@ export function createAuth(options: AuthOptions): Auth {
 
   return {
     handleRequest: (request) => routes.handleRequest(shared, request),
-    clearData: () => clearDataBackgroundJob(shared),
     pages: {
       home: page("home_page", routes.homePage),
       signUp: page("sign_up_page", routes.signUpPage),

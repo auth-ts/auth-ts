@@ -25,8 +25,5 @@ export default {
       )
     }
     return response
-  },
-  async scheduled(): Promise<void> {
-    await auth.clearData()
   }
 }
