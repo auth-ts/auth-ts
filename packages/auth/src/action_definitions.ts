@@ -11,6 +11,10 @@ export type UserIdentifier =
   | { emailAddress: string; phoneNumber?: undefined }
   | { phoneNumber: string; emailAddress?: undefined }
 
+export type AccountIdentifier =
+  | (UserIdentifier & { username?: undefined })
+  | { username: string; emailAddress?: undefined; phoneNumber?: undefined }
+
 export interface Actions {
   start_signup: {
     values: UserIdentifier
@@ -128,11 +132,12 @@ export interface Actions {
       | "conflict"
   }
   sign_in: {
-    values: UserIdentifier & { password: string }
+    values: AccountIdentifier & { password: string }
     result: { authSessionToken: string }
     errorCode:
       | "invalid_email_address"
       | "invalid_phone_number"
+      | "invalid_username"
       | "user_not_found"
       | "unexpected_error"
       | "rate_limited"
@@ -147,6 +152,22 @@ export interface Actions {
     values: { authSessionToken: string }
     result: {}
     errorCode: "invalid_auth_session_token" | "unexpected_error" | "conflict"
+  }
+  check_username_availability: {
+    values: { username: string }
+    result: { available: boolean }
+    errorCode: "invalid_username" | "unexpected_error"
+  }
+  set_username: {
+    values: { authSessionToken: string; username: string }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_username"
+      | "rate_limited"
+      | "username_already_used"
+      | "conflict"
   }
   start_email_code_signin: {
     values: { emailAddress: string }
@@ -691,11 +712,12 @@ export interface Actions {
       | "conflict"
   }
   start_password_reset: {
-    values: UserIdentifier
+    values: AccountIdentifier
     result: { passwordResetSessionToken: string }
     errorCode:
       | "invalid_email_address"
       | "invalid_phone_number"
+      | "invalid_username"
       | "user_not_found"
       | "unexpected_error"
       | "rate_limited"
@@ -899,6 +921,8 @@ export const actionAuthMethods: Record<ActionName, readonly AuthMethod[] | null>
   sign_in: ["password"],
   sign_out: null,
   sign_out_all_devices: null,
+  check_username_availability: null,
+  set_username: null,
   start_email_code_signin: ["signinCode"],
   start_phone_code_signin: ["signinCode"],
   cancel_email_code_signin: ["signinCode"],
@@ -963,6 +987,7 @@ export const actionAuthMethods: Record<ActionName, readonly AuthMethod[] | null>
 export type ActionOption =
   | "emailAddress"
   | "phoneNumber"
+  | "username"
   | "signupEmailAddress"
   | "signupPhoneNumber"
   | "signinEmailCode"
@@ -983,6 +1008,8 @@ export const actionOptions: Partial<Record<ActionName, readonly ActionOption[]>>
   set_signup_passkey_webauthn_credential: ["emailAddress", "phoneNumber"],
   set_signup_passkey_name: ["emailAddress", "phoneNumber"],
   sign_in: ["emailAddress", "phoneNumber"],
+  check_username_availability: ["username"],
+  set_username: ["username"],
   start_email_code_signin: ["signinEmailCode"],
   start_phone_code_signin: ["signinPhoneCode"],
   cancel_email_code_signin: ["signinEmailCode"],
@@ -1028,6 +1055,8 @@ export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey
   sign_in: [],
   sign_out: ["authSessionToken"],
   sign_out_all_devices: ["authSessionToken"],
+  check_username_availability: [],
+  set_username: [],
   start_email_code_signin: [],
   start_phone_code_signin: [],
   cancel_email_code_signin: ["emailCodeSigninSessionToken"],

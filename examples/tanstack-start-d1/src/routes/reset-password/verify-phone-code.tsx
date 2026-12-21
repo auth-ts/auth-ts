@@ -26,6 +26,10 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/reset-password/verify-email-code")
   }
 
+  if (passwordResetSession.startedWithUsername) {
+    return { userPhoneNumber: null }
+  }
+
   const userPhoneNumber = await redirectOnError(
     auth.getPasswordResetUserPhoneNumber(passwordResetSession.id),
     ItemNotFoundError,
@@ -97,7 +101,10 @@ function ResetPasswordVerifyPhoneCodePage() {
   return (
     <>
       <h1>Verify text message code</h1>
-      <p>We sent a 6-digit code to {userPhoneNumber}. It may take up to 30 seconds to arrive.</p>
+      <p>
+        We sent a 6-digit code to {userPhoneNumber ?? "the phone number on your account"}. It may
+        take up to 30 seconds to arrive.
+      </p>
       <form id="verify-phone-code-form" onSubmit={handleSubmit}>
         <label htmlFor="verify-phone-code-form-code-input">Password reset code</label>
         <input

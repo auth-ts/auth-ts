@@ -22,6 +22,8 @@ export interface PasswordResetSession {
   emailCodeSalt: Uint8Array | null
   phoneCodeHash: Uint8Array | null
   phoneCodeSalt: Uint8Array | null
+  // The address the code was sent to must not be shown.
+  startedWithUsername: boolean
   identityVerified: boolean
   createdAt: Date
 }
@@ -49,7 +51,8 @@ export async function hashPasswordResetEmailCode(
 
 export async function createPasswordResetFromUserEmailAddress(
   server: Server,
-  userEmailAddress: string
+  userEmailAddress: string,
+  startedWithUsername: boolean
 ): Promise<{
   passwordResetSession: PasswordResetSession
   passwordResetSessionSecret: Uint8Array
@@ -69,8 +72,8 @@ export async function createPasswordResetFromUserEmailAddress(
 
   try {
     row = await server.database.queryOne(
-      `INSERT INTO password_reset_session (id, user_id, secret_hash, email_code_hash, email_code_salt, created_at)
-SELECT ?, user.id, ?, ?, ?, ? FROM user
+      `INSERT INTO password_reset_session (id, user_id, secret_hash, email_code_hash, email_code_salt, created_at${startedWithUsername ? ", started_with_username" : ""})
+SELECT ?, user.id, ?, ?, ?, ?${startedWithUsername ? ", 1" : ""} FROM user
 WHERE user.email_address = ?
 RETURNING user_id`,
       [id, secretHash, emailCodeHash, emailCodeSalt, toUnixSeconds(now), userEmailAddress]
@@ -95,6 +98,7 @@ RETURNING user_id`,
     emailCodeSalt,
     phoneCodeHash: null,
     phoneCodeSalt: null,
+    startedWithUsername,
     identityVerified: false,
     createdAt: now
   }
@@ -104,7 +108,8 @@ RETURNING user_id`,
 
 export async function createPasswordResetFromUserPhoneNumber(
   server: Server,
-  userPhoneNumber: string
+  userPhoneNumber: string,
+  startedWithUsername: boolean
 ): Promise<{
   passwordResetSession: PasswordResetSession
   passwordResetSessionSecret: Uint8Array
@@ -124,8 +129,8 @@ export async function createPasswordResetFromUserPhoneNumber(
 
   try {
     row = await server.database.queryOne(
-      `INSERT INTO password_reset_session (id, user_id, secret_hash, phone_code_hash, phone_code_salt, created_at)
-SELECT ?, user.id, ?, ?, ?, ? FROM user
+      `INSERT INTO password_reset_session (id, user_id, secret_hash, phone_code_hash, phone_code_salt, created_at${startedWithUsername ? ", started_with_username" : ""})
+SELECT ?, user.id, ?, ?, ?, ?${startedWithUsername ? ", 1" : ""} FROM user
 WHERE user.phone_number = ?
 RETURNING user_id`,
       [id, secretHash, phoneCodeHash, phoneCodeSalt, toUnixSeconds(now), userPhoneNumber]
@@ -150,6 +155,7 @@ RETURNING user_id`,
     phoneCodeSalt,
     emailCodeHash: null,
     emailCodeSalt: null,
+    startedWithUsername,
     identityVerified: false,
     createdAt: now
   }
@@ -168,7 +174,8 @@ export async function getPasswordReset(
         : "NULL AS email_code_hash, NULL AS email_code_salt",
       server.phoneNumber
         ? "phone_code_hash, phone_code_salt"
-        : "NULL AS phone_code_hash, NULL AS phone_code_salt"
+        : "NULL AS phone_code_hash, NULL AS phone_code_salt",
+      server.username ? "started_with_username" : "0 AS started_with_username"
     ].join(", ")} FROM password_reset_session WHERE id = ?`,
     [passwordResetSessionId]
   )
@@ -185,6 +192,7 @@ export async function getPasswordReset(
     emailCodeSalt: row.bytesNullable(5),
     phoneCodeHash: row.bytesNullable(6),
     phoneCodeSalt: row.bytesNullable(7),
+    startedWithUsername: Boolean(row.number(8)),
     identityVerified: Boolean(row.number(2)),
     createdAt: fromUnixSeconds(row.number(3))
   }

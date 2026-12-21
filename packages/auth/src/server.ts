@@ -46,6 +46,7 @@ interface BaseAuthOptions {
   rateLimit?: RateLimitConfig
   logs?: Partial<LoggingOptions>
   clientIPAddressHeader?: string
+  username?: Record<string, never>
 }
 
 type AtLeastOne<A, B> = (A & Partial<B>) | (Partial<A> & B)
@@ -136,6 +137,7 @@ export interface SharedServer extends Record<ActionOption, boolean> {
   userEmailRateLimit: RateLimiter
   userEmailCodeRateLimit: RateLimiter
   userSetPasswordRateLimit: RateLimiter
+  userSetUsernameRateLimit: RateLimiter
   userPhoneCodeVerificationAuthenticationRateLimit: RateLimiter
   phoneNumberVerificationRateLimit: RateLimiter
   unverifiedPhoneNumberMessageRateLimit: RateLimiter
@@ -255,6 +257,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     enabledAuthMethods,
     emailAddress,
     phoneNumber,
+    username: Boolean(options.username),
     signupEmailAddress: emailAddress && (passwordOrPasskey || signinEmailCode),
     signupPhoneNumber: phoneNumber && (passwordOrPasskey || signinPhoneCode),
     signinEmailCode,
@@ -313,6 +316,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     userEmailRateLimit: createLimit("userEmailRateLimit", 5, 60 * 1000),
     userEmailCodeRateLimit: createLimit("userEmailCodeRateLimit", 5, 60 * 1000),
     userSetPasswordRateLimit: createLimit("userSetPasswordRateLimit", 5, 60 * 1000),
+    userSetUsernameRateLimit: createLimit("userSetUsernameRateLimit", 5, 60 * 1000),
     userPhoneCodeVerificationAuthenticationRateLimit: createLimit(
       "userPhoneCodeVerificationAuthenticationRateLimit",
       5,

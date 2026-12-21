@@ -20,9 +20,9 @@ const methodSets: AuthMethod[][] = [
 ]
 
 const identifierSets = [
-  { emailAddress: true, phoneNumber: false },
-  { emailAddress: false, phoneNumber: true },
-  { emailAddress: true, phoneNumber: true }
+  { emailAddress: true, phoneNumber: false, username: false },
+  { emailAddress: false, phoneNumber: true, username: true },
+  { emailAddress: true, phoneNumber: true, username: true }
 ]
 
 describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods })))(
@@ -34,7 +34,7 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
     )
 
     describe.each(identifierSets)(
-      "email addresses: $emailAddress, phone numbers: $phoneNumber",
+      "email addresses: $emailAddress, phone numbers: $phoneNumber, usernames: $username",
       (identifiers) => {
         test.each([
           ["left out", { methods }],
@@ -46,7 +46,8 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
             const allowed =
               (authMethods?.some((method) => methods.includes(method)) ?? true) &&
               (identifiers.emailAddress || !/email/.test(name)) &&
-              (identifiers.phoneNumber || !/phone/.test(name))
+              (identifiers.phoneNumber || !/phone/.test(name)) &&
+              (identifiers.username || !/username/.test(name))
 
             const result = identifiers.emailAddress
               ? run(app.openBrowser())
@@ -330,6 +331,11 @@ test("types which options are required", () => {
 
   // @ts-expect-error a password needs its reset email or text
   createAuth({ database, emailAddress, phoneNumber, password: {} })
+
+  createAuth({ database, username: {}, oauth })
+
+  // @ts-expect-error username has no options
+  createAuth({ database, username: true, oauth })
 
   // @ts-expect-error a passkey can only be added to an account
   expect(() => createAuth({ database, passkey: {} })).toThrow()

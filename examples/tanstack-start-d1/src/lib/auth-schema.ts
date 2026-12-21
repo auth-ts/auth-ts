@@ -5,6 +5,8 @@ export const users = sqliteTable("users", {
   id: text("id").notNull().primaryKey(),
   emailAddress: text("emailAddress").unique(),
   phoneNumber: text("phoneNumber").unique(),
+  username: text("username").unique(),
+  displayUsername: text("displayUsername"),
   name: text("name"),
   image: text("image"),
   passwordHash: blob("passwordHash", { mode: "buffer" }),
@@ -237,6 +239,7 @@ export const passwordResetSessions = sqliteTable(
     emailCodeSalt: blob("emailCodeSalt", { mode: "buffer" }),
     phoneCodeHash: blob("phoneCodeHash", { mode: "buffer" }),
     phoneCodeSalt: blob("phoneCodeSalt", { mode: "buffer" }),
+    startedWithUsername: integer("startedWithUsername").notNull().default(0),
     identityVerified: integer("identityVerified").notNull().default(0),
     createdAt: integer("createdAt").notNull()
   },

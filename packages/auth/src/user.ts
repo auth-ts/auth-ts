@@ -1,6 +1,7 @@
 import { sha1 } from "./crypto"
 import { encodeHexLowerCase } from "@oslojs/encoding"
-import { ItemNotFoundError } from "./errors"
+import { isConstraintError } from "./database"
+import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { argon2idKey } from "./hashing"
 import { fromUnixSeconds } from "./time"
 import type { Server, SharedServer } from "./server"
@@ -11,6 +12,10 @@ export interface User {
   emailAddress: string | null
   // Null until the user has a verified phone number.
   phoneNumber: string | null
+  // Always lowercase. Null until the user chooses one.
+  username: string | null
+  // The username the way the user typed it.
+  displayUsername: string | null
   name: string | null
   image: string | null
   passwordHash: Uint8Array | null
@@ -108,7 +113,8 @@ function getOptionalUserColumns(server: SharedServer): string {
     server.phoneNumber ? "phone_number" : "NULL AS phone_number",
     server.authMethods.password
       ? "password_hash, password_salt"
-      : "NULL AS password_hash, NULL AS password_salt"
+      : "NULL AS password_hash, NULL AS password_salt",
+    server.username ? "username, display_username" : "NULL AS username, NULL AS display_username"
   ].join(", ")
 }
 
@@ -130,6 +136,8 @@ export async function getUser(server: SharedServer, userId: string): Promise<Use
     image: row.stringNullable(3),
     passwordHash: row.bytesNullable(5),
     passwordSalt: row.bytesNullable(6),
+    username: row.stringNullable(7),
+    displayUsername: row.stringNullable(8),
     createdAt: fromUnixSeconds(row.number(1))
   }
 }
@@ -155,6 +163,8 @@ export async function getUserByEmailAddress(
     image: row.stringNullable(3),
     passwordHash: row.bytesNullable(5),
     passwordSalt: row.bytesNullable(6),
+    username: row.stringNullable(7),
+    displayUsername: row.stringNullable(8),
     createdAt: fromUnixSeconds(row.number(1))
   }
 }
@@ -180,6 +190,72 @@ export async function getUserByPhoneNumber(
     image: row.stringNullable(3),
     passwordHash: row.bytesNullable(6),
     passwordSalt: row.bytesNullable(7),
+    username: row.stringNullable(8),
+    displayUsername: row.stringNullable(9),
     createdAt: fromUnixSeconds(row.number(1))
+  }
+}
+
+export async function getUserByUsername(server: Server, username: string): Promise<User> {
+  const row = await server.database.queryOne(
+    `SELECT id, created_at, name, image, email_address, ${getOptionalUserColumns(server)} FROM user WHERE username = ?`,
+    [username.toLowerCase()]
+  )
+
+  if (row === null) {
+    throw new ItemNotFoundError()
+  }
+
+  return {
+    id: row.string(0),
+    emailAddress: row.stringNullable(4),
+    phoneNumber: row.stringNullable(5),
+    name: row.stringNullable(2),
+    image: row.stringNullable(3),
+    passwordHash: row.bytesNullable(6),
+    passwordSalt: row.bytesNullable(7),
+    username: row.stringNullable(8),
+    displayUsername: row.stringNullable(9),
+    createdAt: fromUnixSeconds(row.number(1))
+  }
+}
+
+export function verifyUsernamePattern(username: string): boolean {
+  return /^[a-zA-Z0-9_-]{3,31}$/.test(username)
+}
+
+export async function checkUserUsernameAvailability(
+  server: Server,
+  username: string
+): Promise<boolean> {
+  const row = await server.database.queryOne("SELECT id FROM user WHERE username = ?", [
+    username.toLowerCase()
+  ])
+
+  return row === null
+}
+
+export async function setUserUsername(
+  server: Server,
+  userId: string,
+  username: string
+): Promise<void> {
+  let row
+
+  try {
+    row = await server.database.queryOne(
+      "UPDATE user SET username = ?, display_username = ? WHERE id = ? RETURNING id",
+      [username.toLowerCase(), username, userId]
+    )
+  } catch (error) {
+    if (isConstraintError(error)) {
+      throw new ItemConflictError()
+    }
+
+    throw new Error(`failed to update user table: ${String(error)}`)
+  }
+
+  if (row === null) {
+    throw new ItemNotFoundError()
   }
 }

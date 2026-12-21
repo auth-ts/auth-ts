@@ -92,6 +92,7 @@ export const requestEventPhoneNumberUpdateUserPasswordVerified =
   "phone_number_update_user_password_verified"
 export const requestEventPhoneNumberUpdateUserPasswordVerificationFailed =
   "phone_number_update_user_password_verification_failed"
+export const requestEventUsernameUpdated = "username_updated"
 export const requestEventOAuthSigninStarted = "oauth_signin_started"
 export const requestEventOAuthSigninCompleted = "oauth_signin_completed"
 export const requestEventOAuthSigninCompletedWithAccountConnection =
@@ -1526,4 +1527,16 @@ export function logPasswordResetPhoneCodeVerificationFailedRequestEvent(
     clientIPAddress,
     tags
   )
+}
+
+export function logUsernameUpdatedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  username: string
+): void {
+  const tags: RequestEventTags = { authSessionId, userId, username }
+  logRequestEvent(server, requestEventUsernameUpdated, requestId, clientIPAddress, tags)
 }

@@ -106,7 +106,8 @@ import {
   checkUserPhoneNumberAvailability,
   getUser,
   getUserByPhoneNumber,
-  hashUserPassword
+  hashUserPassword,
+  type User
 } from "./user"
 
 export const actionSendSignupPhoneNumberVerificationCode =
@@ -476,6 +477,17 @@ export async function signInWithPhoneNumberAction(
     return { errorCode: "unexpected_error" }
   }
 
+  return await signInUserAction(server, requestId, clientIPAddress, user, password)
+}
+
+// The part of sign_in that is the same for phone numbers and usernames.
+export async function signInUserAction(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  user: User,
+  password: string
+): Promise<ActionResult<"sign_in">> {
   if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
     return { errorCode: "rate_limited" }
   }
@@ -1958,7 +1970,8 @@ export async function startPhoneNumberPasswordResetAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  phoneNumber: string
+  phoneNumber: string,
+  startedWithUsername = false
 ): Promise<ActionResult<"start_password_reset">> {
   if (!verifyPhoneNumberPattern(phoneNumber)) {
     return { errorCode: "invalid_phone_number" }
@@ -2002,7 +2015,7 @@ export async function startPhoneNumberPasswordResetAction(
 
   try {
     ;({ passwordResetSession, passwordResetSessionSecret, phoneCode } =
-      await createPasswordResetFromUserPhoneNumber(server, user.phoneNumber))
+      await createPasswordResetFromUserPhoneNumber(server, user.phoneNumber, startedWithUsername))
   } catch (error) {
     logActionInternalError(
       server,

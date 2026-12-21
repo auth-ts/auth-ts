@@ -6,7 +6,7 @@ import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
 import { getEnabledOAuthProviders, useErrorAlert, validateErrorSearch } from "../../lib/oauth"
 import { OAuthButtons } from "../../lib/oauth-buttons"
-import { getUserIdentifier } from "../../lib/phone-number"
+import { getAccountIdentifier } from "../../lib/phone-number"
 import { requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/sign_in.css?url"
@@ -134,7 +134,7 @@ function SignInPage() {
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const userIdentifier = getUserIdentifier(identifier)
+    const userIdentifier = getAccountIdentifier(identifier)
 
     if (password === "" && "phoneNumber" in userIdentifier) {
       void run("phone-code", async () => {
@@ -165,6 +165,10 @@ function SignInPage() {
     }
 
     void run("password", async () => {
+      if (password === "") {
+        return "Please enter your password to sign in with a username."
+      }
+
       const result = await authClient.sendAction("sign_in", {
         ...userIdentifier,
         password
@@ -183,7 +187,7 @@ function SignInPage() {
       <h1>Sign in</h1>
       <form id="sign-in-form" onSubmit={handleSubmit}>
         <label htmlFor="sign-in-form-identifier-input">
-          Email address (lowercase) or phone number (with country code)
+          Email address (lowercase), phone number (with country code) or username
         </label>
         <input
           id="sign-in-form-identifier-input"

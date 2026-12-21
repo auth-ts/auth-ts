@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "293a41c2-f134-4ce2-8830-f07c6d4ab72e",
+  "id": "c2b25477-2c10-4ab0-8d4e-fc067cff9175",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -1146,6 +1146,16 @@
     },
     {
       "table": "passwordResetSessions",
+      "name": "startedWithUsername",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "passwordResetSessions",
       "name": "identityVerified",
       "type": "integer",
       "notNull": true,
@@ -1547,6 +1557,26 @@
     {
       "table": "users",
       "name": "phoneNumber",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "users",
+      "name": "username",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "users",
+      "name": "displayUsername",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -2205,6 +2235,13 @@
       "table": "users",
       "name": "users_phoneNumber_unique",
       "columns": ["phoneNumber"],
+      "nameExplicit": false,
+      "entityType": "uniques"
+    },
+    {
+      "table": "users",
+      "name": "users_username_unique",
+      "columns": ["username"],
       "nameExplicit": false,
       "entityType": "uniques"
     }
