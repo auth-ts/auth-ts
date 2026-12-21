@@ -1,4 +1,4 @@
-import { scryptKey } from "./hashing"
+import { argon2idKey } from "./hashing"
 import { encodeBase32 } from "./random"
 import type { Server } from "./server"
 
@@ -15,7 +15,7 @@ export async function hashEmailCode(
 ): Promise<Uint8Array> {
   await server.cpuIntensiveSemaphore.acquire()
   try {
-    return await scryptKey(emailCode, salt)
+    return await argon2idKey(emailCode, salt)
   } finally {
     server.cpuIntensiveSemaphore.release()
   }

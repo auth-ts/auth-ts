@@ -34,6 +34,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@noble/hashes": "2.5.1",
     "@oslojs/encoding": "1.1.0",
     "@pilcrowjs/db-query": "0.0.2"
   },

@@ -1,4 +1,5 @@
-import { scrypt } from "node:crypto"
+import * as nodeCrypto from "node:crypto"
+import { argon2idAsync } from "@noble/hashes/argon2.js"
 
 export function generateHashingSalt(): Uint8Array {
   const saltBytes = new Uint8Array(32)
@@ -6,14 +7,27 @@ export function generateHashingSalt(): Uint8Array {
   return saltBytes
 }
 
-export function scryptKey(value: string, salt: Uint8Array): Promise<Uint8Array> {
+export async function argon2idKey(value: string, salt: Uint8Array): Promise<Uint8Array> {
+  try {
+    return await nativeArgon2idKey(value, salt)
+  } catch {
+    // Workers, Bun and older Node versions have no built-in Argon2.
+    return await argon2idAsync(value, salt, { t: 3, m: 16 * 1024, p: 1, dkLen: 32 })
+  }
+}
+
+function nativeArgon2idKey(value: string, salt: Uint8Array): Promise<Uint8Array> {
   return new Promise((resolve, reject) => {
-    scrypt(value, salt, 32, { N: 4096, r: 8, p: 1 }, (error, derivedKey) => {
-      if (error !== null) {
-        reject(error)
-        return
+    nodeCrypto.argon2(
+      "argon2id",
+      { message: value, nonce: salt, passes: 3, memory: 16 * 1024, parallelism: 1, tagLength: 32 },
+      (error, derivedKey) => {
+        if (error !== null) {
+          reject(error)
+          return
+        }
+        resolve(new Uint8Array(derivedKey))
       }
-      resolve(new Uint8Array(derivedKey))
-    })
+    )
   })
 }
