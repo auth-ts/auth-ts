@@ -1,4 +1,4 @@
 {
   "title": "Sessions",
-  "pages": ["current", "sign-out", "everywhere", "cleanup"]
+  "pages": ["index", "current", "sign-out", "everywhere"]
 }

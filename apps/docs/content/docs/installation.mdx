@@ -9,13 +9,17 @@ pnpm add @auth-ts/auth
 
 On Node.js, you need version 22 or newer.
 
-This guide adds sign-up and sign-in with email codes to a [TanStack Start](https://tanstack.com/start) app. It uses the [Drizzle](https://orm.drizzle.team) database you already have.
+The examples use [TanStack Start](https://tanstack.com/start) with Drizzle on Cloudflare D1 or Neon Postgres.
+
+## Can I use another framework?
+
+Your server needs to pass a Web `Request` to `auth.handleRequest({ request })` and return its `Response` with all `Set-Cookie` headers intact. Mount the route under `/auth` for actions and provider callbacks. Supply a `setCookie` callback to renew cookies from server loaders.
+
+The file routes, `createServerFn` and `setCookie` import in these guides are specific to TanStack Start. The browser client uses `fetch`.
 
 ## Create the auth server
 
-`src/lib/auth.ts`
-
-```ts
+```ts title="src/lib/auth.ts"
 import { createAuth } from "@auth-ts/auth"
 import { setCookie } from "@tanstack/react-start/server"
 import { db } from "./database"
@@ -45,15 +49,13 @@ export const auth = createAuth({
 })
 ```
 
-This prints the codes in the terminal. [Send emails](/docs/delivery) shows how to send them.
+This prints the codes in the terminal. [Send emails](/docs/production/delivery) shows how to send them.
 
 `db` is your Drizzle database, on SQLite or Postgres. Drizzle 0.45 and 1.0 both work. `setCookie` lets auth.ts renew the session cookie, so people who keep using your app stay signed in. Drizzle's SQLite proxy needs its `batch` function, and its Postgres proxy doesn't work.
 
 ## Mount the handler
 
-`src/routes/auth/$.ts`
-
-```ts
+```ts title="src/routes/auth/$.ts"
 import { createFileRoute } from "@tanstack/react-router"
 import { auth } from "../../lib/auth"
 
@@ -68,16 +70,14 @@ export const Route = createFileRoute("/auth/$")({
 
 ## Create a typed client
 
-`src/lib/auth-client.ts`
-
-```ts
+```ts title="src/lib/auth-client.ts"
 import { createAuthClient } from "@auth-ts/auth/client"
 import type { auth } from "./auth"
 
 export const authClient = createAuthClient<typeof auth>()
 ```
 
-`authClient.sendAction()` calls the server. Action names, values and error codes are all typed. The server sets and clears the session cookies. They are `HttpOnly`, so scripts on your pages can't read them.
+`authClient.sendAction()` calls the server. Action names, values and error codes are all typed. See [how sessions work](/docs/sessions) for cookie lifetimes and renewal.
 
 A type-only import lets your editor suggest actions for the methods you configured. Use `createAuthClient()` for the full action list. Both call the same endpoint.
 

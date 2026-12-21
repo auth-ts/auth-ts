@@ -1,45 +1,14 @@
+import { docsLink } from "~/lib/links"
+import { Link } from "@tanstack/react-router"
 import { useState } from "react"
-import { ChevronRight, ArrowUpRight, FileCode } from "@gravity-ui/icons"
+import { ChevronRight, ArrowRight, ArrowUpRight, FileCode } from "@gravity-ui/icons"
 import type { ActionName } from "@auth-ts/auth/client"
 import actions from "../generated/actions.json"
-import { flows, type Flow, type FlowKey } from "../lib/flows"
+import { stepLabels, flows, type Flow, type FlowKey } from "../lib/flows"
 import { Code } from "./code"
 import { messages } from "../lib/messages"
 
-const actionUrl = (name: string) => "/docs/reference/action/" + name
-
-const labels: Partial<Record<ActionName, string>> = {
-  check_username_availability: "Check availability",
-  set_username: "Save username",
-  start_email_code_signin: "Send an email code",
-  verify_email_code_signin_email_code: "Check the code and sign in",
-  start_phone_code_signin: "Send a text message",
-  verify_phone_code_signin_phone_code: "Check the code and sign in",
-  start_password_reset: "Request a reset code",
-  verify_password_reset_email_code: "Verify email code",
-  verify_password_reset_phone_code: "Verify text code",
-  set_password_reset_new_password: "Save new password",
-  start_passkey_signin: "Request a challenge",
-  verify_passkey_signin_webauthn_signature: "Verify the signed challenge",
-  start_oauth_signin: "Redirect to the provider",
-  sign_in: "Check password",
-  sign_out: "End this session",
-  sign_out_all_devices: "End all sessions",
-  start_signup: "Send a code",
-  verify_signup_email_address_verification_code: "Verify email",
-  verify_signup_phone_number_verification_code: "Verify phone",
-  complete_signup_without_passkey_registration: "Create account",
-  set_signup_password: "Set password",
-  set_signup_passkey_webauthn_credential: "Create passkey",
-  set_signup_passkey_name: "Name passkey",
-  issue_identity_verification_email_code: "Send email",
-  verify_identity_verification_email_code: "Confirm code",
-  issue_identity_verification_phone_code: "Send text",
-  verify_identity_verification_phone_code: "Confirm code",
-  get_webauthn_credential_ids: "List credentials",
-  verify_identity_verification_passkey_webauthn_signature: "Verify passkey",
-  issue_identity_verification_oauth_authorization_url: "Confirm with provider"
-}
+const actionLink = (name: string) => docsLink("reference/action/" + name)
 
 function SourceFiles({ files }: { files: string[] }) {
   const [file, select] = useState(files[0])
@@ -234,15 +203,15 @@ export function Walkthrough({ id }: { id: FlowKey }) {
               onClick={() => jump(i)}
             >
               <b>{i + 1}</b>
-              <span>{labels[a] ?? a.replaceAll("_", " ")}</span>
+              <span>{stepLabels[a]}</span>
             </button>
           ))}
         </div>
         <div className="detail" aria-live="polite">
-          <a className="act-link" href={actionUrl(name)}>
+          <Link className="act-link" {...actionLink(name)}>
             {name}
-            <ArrowUpRight width={16} height={16} />
-          </a>
+            <ArrowRight width={16} height={16} />
+          </Link>
           <p>{data.description}</p>
           <Code code={"const result = " + call} />
           <p>
@@ -273,9 +242,7 @@ export function Walkthrough({ id }: { id: FlowKey }) {
             </button>
             {path.length > 1 && (
               <button className="primary" onClick={() => jump((step + 1) % path.length)}>
-                {step === path.length - 1
-                  ? "Start over"
-                  : "Next · " + (labels[path[step + 1]] ?? "Step " + (step + 2))}
+                {step === path.length - 1 ? "Start over" : "Next · " + stepLabels[path[step + 1]]}
               </button>
             )}
           </div>
@@ -287,9 +254,9 @@ export function Walkthrough({ id }: { id: FlowKey }) {
           {flow.related.map((a, i) => (
             <span key={a}>
               {i > 0 ? ", " : ""}
-              <a href={actionUrl(a)}>
+              <Link {...actionLink(a)}>
                 <code>{a}</code>
-              </a>
+              </Link>
             </span>
           ))}
         </p>
@@ -320,10 +287,10 @@ export function ActionList() {
       />
       <p aria-live="polite">{selected.length} matching actions</p>
       {selected.map(([key, data]) => (
-        <a key={key} href={actionUrl(key)}>
+        <Link key={key} {...actionLink(key)}>
           <strong>{key}</strong>
           <span>{data.description}</span>
-        </a>
+        </Link>
       ))}
     </div>
   )

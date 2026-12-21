@@ -3,11 +3,29 @@ title: "Disconnect an account"
 description: "Remove a provider connection from your app."
 ---
 
-List accounts with `auth.getUserOAuthAccounts(user.id)` and use the selected account ID. Display the label on the confirmation screen and offer Cancel alongside Disconnect.
+Show the label from `auth.getUserOAuthAccounts(user.id)` so the user can confirm which account to disconnect.
 
 <Walkthrough id="account/disconnect" />
 
-## Losing access
+## Verify identity by email
+
+Check `result.ok` before advancing to the next step.
+
+```ts
+await authClient.sendAction("start_oauth_account_disconnection", { oauthAccountId })
+
+await authClient.sendAction("issue_identity_verification_email_code")
+```
+
+```ts
+await authClient.sendAction("verify_identity_verification_email_code", { emailCode })
+
+await authClient.sendAction("confirm_oauth_account_disconnection")
+```
+
+Signing in again with the same verified email address can reconnect the provider.
+
+## Last sign-in method
 
 People can't remove their last way to sign in. Disconnecting an account or deleting a passkey then returns `last_signin_method`. These count as another way:
 

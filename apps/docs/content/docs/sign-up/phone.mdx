@@ -3,9 +3,11 @@ title: "Phone number"
 description: "Create an account using a verified phone number."
 ---
 
-Convert local input to international form such as `+14155550123` before sending it. Ask for the six digits as a string so leading zeros survive. Only offer the code-only path when phone code sign-in is enabled.
+Convert the number to international form such as `+14155550123` before sending it.
 
 <Walkthrough id="sign-up/phone" />
+
+Keep the six digits as a string so leading zeros survive. Only offer the code-only path when phone code sign-in is enabled.
 
 ## Only phone numbers
 
@@ -66,4 +68,4 @@ The two identity check functions are different. With `signinCode`, `passkey` or 
 
 An account can start with either one and add the other later. A phone number or email address can only be on one account, and two accounts are never merged. So someone who signs up with their email address and later with their phone number has two accounts.
 
-Review [SMS limits and delivery](/docs/delivery#codes-and-limits) before sending real messages.
+Review [SMS limits and delivery](/docs/production/delivery#codes-and-limits) before sending real messages.

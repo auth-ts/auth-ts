@@ -1,3 +1,5 @@
+import { pageHead } from "~/lib/metadata"
+import { ArrowUpRight } from "@gravity-ui/icons"
 import { Walkthrough, ActionList } from "~/components/walkthrough"
 import { Configurator } from "~/components/configurator"
 import { createFileRoute, notFound } from "@tanstack/react-router"
@@ -7,7 +9,7 @@ import { DocsLayout } from "fumadocs-ui/layouts/notebook"
 import { DocsPage, DocsTitle, DocsDescription, DocsBody } from "fumadocs-ui/layouts/notebook/page"
 import defaultComponents from "fumadocs-ui/mdx"
 import { use } from "react"
-import { Brand, SiteNav, Tools, searchTrigger } from "~/components/header"
+import { Brand, SiteNav, Tools, searchTrigger, repo } from "~/components/header"
 import { docsClient } from "~/lib/collections"
 import { pageIndex } from "~/lib/source"
 let request: Promise<typeof pageIndex> | undefined
@@ -33,16 +35,8 @@ export const Route = createFileRoute("/docs/$")({
     await docsClient.getPage(data.path)?.preload()
     return { ...data, pageTree }
   },
-  head: ({ loaderData: d }) =>
-    d
-      ? {
-          meta: [
-            { title: d.title + " | auth.ts" },
-            { name: "description", content: d.description }
-          ],
-          links: [{ rel: "canonical", href: "https://authts.dev" + d.url }]
-        }
-      : {},
+  head: ({ loaderData: data }) =>
+    data ? pageHead(data.url, data.title + " | auth.ts", data.description ?? data.title) : {},
   component: Page
 })
 
@@ -51,6 +45,11 @@ function Page() {
   const page = docsClient.getPage(data.path)
   if (!page) throw notFound()
   const { body: MDX, toc } = use(page.load())
+
+  const contents =
+    data.path === "reference/server.mdx" ? toc.filter((item) => item.depth === 2) : toc
+
+  const guide = !data.path.startsWith("reference/")
   return (
     <DocsLayout
       nav={{ title: <Brand />, mode: "top", children: <SiteNav /> }}
@@ -59,7 +58,7 @@ function Page() {
       tabs={false}
       slots={{ themeSwitch: Tools, searchTrigger }}
     >
-      <DocsPage key={data.path} toc={toc} full={data.url === "/docs/configurator"}>
+      <DocsPage key={data.path} toc={contents} full={data.url === "/docs/configurator"}>
         <DocsTitle>
           {data.title.split("_").map((word, i) => (
             <span key={i}>
@@ -74,8 +73,20 @@ function Page() {
         </DocsTitle>
         <DocsDescription>{data.description}</DocsDescription>
         <DocsBody>
-          <MDX components={{ ...defaultComponents, Walkthrough, ActionList, Configurator }} />
+          <MDX
+            components={{
+              ...defaultComponents,
+              Walkthrough,
+              ActionList,
+              Configurator
+            }}
+          />
         </DocsBody>
+        {guide && (
+          <a className="edit-guide" href={repo + "/edit/main/apps/docs/content/docs/" + data.path}>
+            Edit on GitHub <ArrowUpRight width={14} height={14} />
+          </a>
+        )}
       </DocsPage>
     </DocsLayout>
   )

@@ -3,13 +3,8 @@ title: "Delete a passkey"
 description: "Remove one credential from an account."
 ---
 
-Use the ID from `auth.getUserPasskeys(user.id)`. Show the name on the confirmation screen after verification so the user can check which passkey they chose.
+Use the ID from `auth.getUserPasskeys(user.id)` and show the passkey name on the confirmation screen.
 
 <Walkthrough id="account/delete-passkey" />
 
-People can't remove their last way to sign in. Disconnecting an account or deleting a passkey then returns `last_signin_method`. These count as another way:
-
-- A connected account, if its provider is turned on.
-- A passkey, if `passkey` is on.
-- Their email address or phone number, if they can get a sign-in code or a password reset there.
-- Their password, together with their email address or phone number.
+If the server returns `last_signin_method`, help the user [add another way to sign in](/docs/account/disconnect#last-sign-in-method) before retrying.

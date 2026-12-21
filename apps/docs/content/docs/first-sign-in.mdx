@@ -7,9 +7,7 @@ Complete [installation](/docs/installation) and [create the tables](/docs/databa
 
 ## Add a sign-up page
 
-`src/routes/sign-up.tsx`
-
-```tsx
+```tsx title="src/routes/sign-up.tsx"
 import { createFileRoute } from "@tanstack/react-router"
 import { type FormEvent, useState } from "react"
 import { authClient } from "../lib/auth-client"
@@ -81,9 +79,7 @@ function SignUpPage() {
 
 ## Add a sign-in page
 
-`src/routes/sign-in.tsx`
-
-```tsx
+```tsx title="src/routes/sign-in.tsx"
 import { createFileRoute } from "@tanstack/react-router"
 import { type FormEvent, useState } from "react"
 import { authClient } from "../lib/auth-client"
@@ -142,53 +138,9 @@ function SignInPage() {
 }
 ```
 
-## Show the signed-in user
+## Add the account page
 
-`src/routes/account.tsx`
-
-```tsx
-import { InvalidAuthSessionTokenError } from "@auth-ts/auth"
-import { createFileRoute, redirect } from "@tanstack/react-router"
-import { createServerFn } from "@tanstack/react-start"
-import { getRequest } from "@tanstack/react-start/server"
-import { auth } from "../lib/auth"
-import { authClient } from "../lib/auth-client"
-
-const loadAccount = createServerFn().handler(async () => {
-  try {
-    const { authSession } = await auth.validateRequestAuthSessionToken(getRequest())
-    const user = await auth.getUser(authSession.userId)
-    return { userEmailAddress: user.emailAddress }
-  } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      throw redirect({ href: "/sign-in" })
-    }
-
-    throw error
-  }
-})
-
-export const Route = createFileRoute("/account")({
-  loader: () => loadAccount(),
-  component: AccountPage
-})
-
-function AccountPage() {
-  const { userEmailAddress } = Route.useLoaderData()
-
-  async function signOut() {
-    await authClient.sendAction("sign_out")
-    window.location.href = "/sign-in"
-  }
-
-  return (
-    <>
-      <h1>Signed in as {userEmailAddress}</h1>
-      <button onClick={signOut}>Sign out</button>
-    </>
-  )
-}
-```
+Copy the [current user loader and account route](/docs/sessions/current) into `src/routes/account.tsx`. Both forms redirect there after success.
 
 ## Try it
 
@@ -198,4 +150,4 @@ After you land on the account page, sign out. Open `/sign-in` and use the same a
 
 The [example app](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1) also has passwords, passkeys, Google and GitHub, password reset and account settings. There's a [Neon version](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-neon) too.
 
-Before deploying, [deliver real codes](/docs/delivery) and [schedule cleanup](/docs/sessions/cleanup).
+Before deploying, [deliver real codes](/docs/production/delivery) and [schedule cleanup](/docs/production/cleanup).

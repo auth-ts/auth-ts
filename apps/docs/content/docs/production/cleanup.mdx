@@ -5,9 +5,7 @@ description: "Schedule regular maintenance for the auth tables."
 
 Run `auth.cleanDatabase()` every night to delete expired sessions and unfinished sign-ups.
 
-`src/server.ts`
-
-```ts
+```ts title="src/server.ts"
 import handler from "@tanstack/react-start/server-entry"
 import { auth } from "./lib/auth"
 
@@ -21,9 +19,7 @@ export default {
 
 On Cloudflare, set that file as the entrypoint and run it at midnight UTC:
 
-`cloudflare.config.ts`
-
-```ts
+```ts title="cloudflare.config.ts"
 import { defineConfig, triggers } from "cf/config"
 
 export default defineConfig({

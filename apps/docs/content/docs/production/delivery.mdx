@@ -5,9 +5,7 @@ description: "Connect delivery callbacks to an email or SMS provider."
 
 auth.ts tells you when to send an email, and you write it. These examples call a `sendEmail` function that you write with your email provider:
 
-`src/lib/email.ts`
-
-```ts
+```ts title="src/lib/email.ts"
 export async function sendEmail(
   toEmailAddress: string,
   subject: string,
@@ -115,7 +113,7 @@ if (confirm("Do you want to sign out of all devices?")) {
 
 ## Passkeys
 
-If you've set `emailAddress`, passkeys also need `sendIdentityVerificationEmailCode` in it, from [Email codes](/docs/delivery#email-codes).
+If you've set `emailAddress`, passkeys also need `sendIdentityVerificationEmailCode` in it, from [Email codes](/docs/production/delivery#email-codes).
 
 ```ts
 passkey: {
@@ -136,33 +134,9 @@ passkey: {
 }
 ```
 
-Your page creates the passkey in the browser. The server expects these settings. If the user has no email address, use their phone number or name instead:
-
-```ts
-const credential = await navigator.credentials.create({
-  publicKey: {
-    challenge: new Uint8Array(0),
-    rp: { name: "My app", id: window.location.hostname },
-    user: { id: new TextEncoder().encode(userId), name: emailAddress, displayName: emailAddress },
-    pubKeyCredParams: [
-      { type: "public-key", alg: -8 },
-      { type: "public-key", alg: -7 },
-      { type: "public-key", alg: -257 }
-    ],
-    authenticatorSelection: { residentKey: "required", userVerification: "required" },
-    extensions: {
-      credentialProtectionPolicy: "userVerificationRequired",
-      enforceCredentialProtectionPolicy: false
-    }
-  }
-})
-```
-
-Set `userVerification: "required"` in `navigator.credentials.get()` too.
-
 ## Connected accounts
 
-If you've set `emailAddress`, `oauth` also needs `sendIdentityVerificationEmailCode` in it, from [Email codes](/docs/delivery#email-codes). These two are optional, and go there too:
+If you've set `emailAddress`, `oauth` also needs `sendIdentityVerificationEmailCode` in it, from [Email codes](/docs/production/delivery#email-codes). These two are optional, and go there too:
 
 ```ts
 sendOAuthAccountConnectedNotificationEmail: async (emailAddress, provider, label) => {
@@ -189,7 +163,7 @@ Send the code your callback receives to the supplied phone number. The [phone se
 
 Texted codes are six digits and last 10 minutes. Sending one again during a sign-up or a number change sends the same code, and it doesn't last longer. After 10 minutes, people get a new one.
 
-Texts cost money, so there are extra limits. A number gets one text every 30 seconds. Codes to [confirm it's them](/docs/account/verify) have their own 30 seconds, so a stranger who asks for sign-in codes can't hold them up. An IP address can ask for 10 texts, then one every 10 minutes. The limit for IP addresses only works if your app gets the visitor's IP address, so check `clientIPAddressHeader` in the [options](/docs/options).
+[Rate limits](/docs/production/rate-limits#refill-intervals) apply per number and per IP address. Texts for [identity verification](/docs/account/verify) have their own interval. Check your [proxy settings](/docs/production/proxy) before enabling SMS.
 
 ## Before you go live
 

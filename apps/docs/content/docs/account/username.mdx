@@ -3,11 +3,13 @@ title: "Choose a username"
 description: "Let people choose or change a username after sign-up and check availability as they type."
 ---
 
-Enable **Usernames** under Account settings in the [configurator](/docs/configurator), or add `username: {}` to your existing `createAuth` options. Then [regenerate your tables](/docs/database#username-columns).
-
-Anyone who has signed in can choose a username, including people who use only OAuth. To require a name during onboarding, send signed-in users whose `user.username` is `null` to the username form. Leave `start_signup` unchanged.
+Let a signed-in user choose a name, even in an OAuth-only app.
 
 <Walkthrough id="account/username" />
+
+Enable **Usernames** under Account settings in the [configurator](/docs/configurator), or add `username: {}` to your existing `createAuth` options. Then [regenerate your tables](/docs/database#username-columns).
+
+To require a name during onboarding, send signed-in users whose `user.username` is `null` to the username form. Leave `start_signup` unchanged.
 
 ## Check availability
 

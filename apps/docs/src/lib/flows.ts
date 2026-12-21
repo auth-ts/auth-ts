@@ -1,5 +1,61 @@
 import type { ActionName } from "@auth-ts/auth/client"
 
+export const stepLabels: Partial<Record<ActionName, string>> = {
+  start_email_address_update: "Start email change",
+  set_email_address_update_new_email_address: "Enter the new address",
+  verify_email_address_update_new_email_address_verification_code: "Verify the new address",
+  verify_email_address_update_user_password: "Confirm your password",
+  start_phone_number_update: "Start phone change",
+  set_phone_number_update_new_phone_number: "Enter the new number",
+  verify_phone_number_update_new_phone_number_verification_code: "Verify the new number",
+  verify_phone_number_update_user_password: "Confirm your password",
+  start_password_update: "Start password change",
+  verify_password_update_user_password: "Check the current password",
+  set_password_update_new_password: "Save the new password",
+  start_passkey_registration: "Start registration",
+  set_passkey_registration_passkey_webauthn_credential: "Create a passkey",
+  set_passkey_registration_passkey_name: "Name the passkey",
+  start_passkey_deletion: "Choose a passkey",
+  confirm_passkey_deletion: "Delete the passkey",
+  start_oauth_account_connection: "Choose a provider",
+  issue_oauth_account_connection_authorization_url: "Continue to the provider",
+  start_oauth_account_disconnection: "Choose a connected account",
+  confirm_oauth_account_disconnection: "Disconnect the account",
+  start_account_deletion: "Start account deletion",
+  confirm_account_deletion: "Delete the account",
+  verify_account_deletion_user_password: "Confirm your password",
+  check_username_availability: "Check availability",
+  set_username: "Save username",
+  start_email_code_signin: "Send an email code",
+  verify_email_code_signin_email_code: "Check the code and sign in",
+  start_phone_code_signin: "Send a text message",
+  verify_phone_code_signin_phone_code: "Check the code and sign in",
+  start_password_reset: "Request a reset code",
+  verify_password_reset_email_code: "Verify email code",
+  verify_password_reset_phone_code: "Verify text code",
+  set_password_reset_new_password: "Save new password",
+  start_passkey_signin: "Request a challenge",
+  verify_passkey_signin_webauthn_signature: "Verify the signed challenge",
+  start_oauth_signin: "Redirect to the provider",
+  sign_in: "Check password",
+  sign_out: "End this session",
+  sign_out_all_devices: "End all sessions",
+  start_signup: "Send a code",
+  verify_signup_email_address_verification_code: "Verify email",
+  verify_signup_phone_number_verification_code: "Verify phone",
+  complete_signup_without_passkey_registration: "Create account",
+  set_signup_password: "Set password",
+  set_signup_passkey_webauthn_credential: "Create passkey",
+  set_signup_passkey_name: "Name passkey",
+  issue_identity_verification_email_code: "Send email",
+  verify_identity_verification_email_code: "Confirm code",
+  issue_identity_verification_phone_code: "Send text",
+  verify_identity_verification_phone_code: "Confirm code",
+  get_webauthn_credential_ids: "List credentials",
+  verify_identity_verification_passkey_webauthn_signature: "Verify passkey",
+  issue_identity_verification_oauth_authorization_url: "Confirm with provider"
+}
+
 export interface Flow {
   title: string
   // Each path is one possible journey, in order.
@@ -93,7 +149,7 @@ export const flows = {
   "sign-up/email": signup("email"),
   "sign-up/phone": signup("phone"),
   "sign-up/password": {
-    title: "Set a password at signup",
+    title: "Sign up with a password",
     paths: {
       Email: [
         "start_signup",
@@ -106,7 +162,7 @@ export const flows = {
     files: ["sign-up/set-password"]
   },
   "sign-up/passkey": {
-    title: "Register at signup",
+    title: "Sign up with a passkey",
     paths: { Email: signup("email").paths.Passkey, Phone: signup("phone").paths.Passkey },
     related: ["cancel_signup"],
     files: ["sign-up/register-passkey/index", "sign-up/register-passkey/set-passkey-name"]

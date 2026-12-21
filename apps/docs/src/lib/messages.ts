@@ -20,7 +20,7 @@ export const messages = {
   invalid_email_address_update_session_token: "Start the email change again.",
   invalid_email_code_signin_session_token: "Request a new sign-in email.",
   invalid_error_url: "The error page address is invalid. Contact support.",
-  invalid_identity_verification_session_token: "Restart the change to confirm your identity.",
+  invalid_identity_verification_session_token: "Restart the change to verify your identity.",
   invalid_oauth_account_connection_session_token: "Start connecting the account again.",
   invalid_oauth_account_disconnection_session_token: "Start disconnecting the account again.",
   invalid_oauth_signin_session_token: "Start signing in with the provider again.",

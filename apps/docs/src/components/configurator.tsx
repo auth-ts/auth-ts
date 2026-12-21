@@ -1,3 +1,5 @@
+import { docsLink } from "~/lib/links"
+import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 import { Check, ArrowRotateLeft } from "@gravity-ui/icons"
 import { configure, databases, methods, initial, type Config } from "../lib/config"
@@ -113,15 +115,19 @@ export function Configurator() {
                   : config.database === "Custom adapter"
                     ? "Implement the three database operations in src/lib/adapter.ts. Apply the generated SQL with your migration tool."
                     : "Use a Node runtime with node:sqlite support and a persistent filesystem."}{" "}
-              <a href="/docs/database">Database guide</a>
+              <Link {...docsLink("database")}>Database guide</Link>
             </p>
             {config.username && (
               <p>
-                People can <a href="/docs/account/username">choose a username</a> after sign-up.{" "}
+                People can <Link {...docsLink("account/username")}>choose a username</Link> after
+                sign-up.{" "}
                 {config.password ? (
                   <>
                     They can also use it for password sign-in and{" "}
-                    <a href="/docs/account/reset#reset-by-username">password reset</a>.
+                    <Link {...docsLink("account/reset")} hash="reset-by-username">
+                      password reset
+                    </Link>
+                    .
                   </>
                 ) : (
                   "Enable Password to accept a username at sign-in."
@@ -131,13 +137,15 @@ export function Configurator() {
             {delivery && (
               <p>
                 Development only. Replace the terminal logs with{" "}
-                <a href="/docs/delivery">delivery callbacks</a> before deploying.
+                <Link {...docsLink("production/delivery")}>delivery callbacks</Link> before
+                deploying.
               </p>
             )}
             {config.password && (config.email || config.phone) && (
               <p>
                 Password sign-in works with all selected identifiers. Reset codes go only to the
-                channels you chose. <a href="/docs/sign-in/password">Limit reset channels</a>.
+                channels you chose.{" "}
+                <Link {...docsLink("sign-in/password")}>Limit reset channels</Link>.
               </p>
             )}
             {(config.google || config.github) && (
@@ -161,13 +169,13 @@ export function Configurator() {
             <ul>
               {guides.map((g) => (
                 <li key={g}>
-                  <a href={"/docs/" + g}>{flows[g].title}</a>
+                  <Link {...docsLink(g)}>{flows[g].title}</Link>
                 </li>
               ))}
             </ul>
             <p>
-              Finish with <a href="/docs/sessions/current">a session loader</a> and{" "}
-              <a href="/docs/sessions/cleanup">nightly cleanup</a>.
+              Finish with <Link {...docsLink("sessions/current")}>a session loader</Link> and{" "}
+              <Link {...docsLink("production/cleanup")}>nightly cleanup</Link>.
             </p>
           </>
         )}

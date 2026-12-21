@@ -1,12 +1,37 @@
 ---
-title: "Passkey"
+title: "Sign in with a passkey"
 description: "Let the user pick a saved credential on their device."
 ---
 
-Start the attempt to get a challenge. Pass it to the browser with `navigator.credentials.get()` from a user gesture, then send the signed response. Open the complete example for the byte conversions.
+Open the device prompt and send the signed challenge back to the server.
 
 <Walkthrough id="sign-in/passkey" />
 
-## Prepare the prompt
+## Request a saved credential
 
-For a challenge ready at page load, call `auth.createPasskeySigninAttempt` on the server. See [server functions](/docs/reference/server#createpasskeysigninattempt). If the user dismisses the prompt, keep the other methods available. A signed-in user can [add a passkey](/docs/account/add-passkey).
+Run this from the sign-in button. Keep the attempt ID with its challenge and use standard Base64 for the response fields.
+
+```ts
+const attempt = await authClient.sendAction("start_passkey_signin")
+if (!attempt.ok) return getErrorMessage(attempt.errorCode)
+
+const { passkeySigninAttemptId, webauthnChallenge } = attempt.values
+const credential = await navigator.credentials.get({
+  publicKey: {
+    challenge: Uint8Array.fromBase64(webauthnChallenge),
+    userVerification: "required"
+  }
+})
+if (!(credential instanceof PublicKeyCredential)) return
+
+const response = credential.response as AuthenticatorAssertionResponse
+const result = await authClient.sendAction("verify_passkey_signin_webauthn_signature", {
+  passkeySigninAttemptId,
+  webauthnCredentialId: new Uint8Array(credential.rawId).toBase64(),
+  webauthnAuthenticatorData: new Uint8Array(response.authenticatorData).toBase64(),
+  webauthnClientDataJSON: new Uint8Array(response.clientDataJSON).toBase64(),
+  webauthnSignature: new Uint8Array(response.signature).toBase64()
+})
+```
+
+If the prompt rejects with `NotAllowedError`, keep the other methods available. To prepare a challenge during page load, use [`auth.createPasskeySigninAttempt`](/docs/reference/server#createpasskeysigninattempt).

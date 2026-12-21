@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from 
 import { resolve } from "node:path"
 import { API, isUnionType, type Type, type StringLiteralType } from "typescript/sync"
 import {
+  isFunctionDeclaration,
   isInterfaceDeclaration,
   isMethodSignatureDeclaration,
   isPropertySignatureDeclaration
@@ -33,11 +34,29 @@ const json = (name: string, data: unknown) =>
 const api = new API()
 
 const program = api.createProgram(
-  ["index", "action_hints"].map((name) => resolve(base + name + ".ts")),
+  [
+    resolve(base + "index.ts"),
+    resolve(base + "action_hints.ts"),
+    resolve(example + "lib/webauthn.ts")
+  ],
   { strict: true, skipLibCheck: true, types: [] }
 )
 
 const checker = program.getProject().checker
+
+// Sign-up and account registration use the same browser prompt as the example app.
+const webauthn = program.getSourceFile(resolve(example + "lib/webauthn.ts"))!
+
+const creation = ["decodeBase64", "createPasskeyCredential"].map((name) => {
+  const fn = webauthn.statements.find(
+    (node) => isFunctionDeclaration(node) && node.name?.getText() === name
+  )
+
+  if (!fn) throw Error("Missing example function " + name)
+  return fn.getText()
+})
+
+writeFileSync("src/generated/create-passkey.txt", creation.join("\n\n"))
 
 function members(file: string, name: string) {
   const source = program.getSourceFile(resolve(base + file + ".ts"))!
@@ -255,7 +274,16 @@ const actions = Object.fromEntries(
 json("actions", actions)
 json("count", Object.keys(actions).length)
 
-const server = members("index", "Auth").map((m) => {
+const serverGroups: Record<string, string[]> = {
+  Requests: [],
+  Users: [],
+  Sessions: [],
+  Passkeys: [],
+  OAuth: [],
+  Maintenance: []
+}
+
+for (const m of members("index", "Auth")) {
   const name = m.name!.getText()
   const signature = m.getText()
 
@@ -304,10 +332,22 @@ const server = members("index", "Auth").map((m) => {
         " is true, [hide the destination](/docs/account/reset#reset-by-username)."
       : ""
 
-  return (
-    "## " + name + "\n\n" + note + resetNote + fence("interface Auth {\n  " + signature + "\n}")
+  let group = "Users"
+  if (name === "handleRequest") group = "Requests"
+  else if (name === "cleanDatabase") group = "Maintenance"
+  else if (
+    name.startsWith("validateRequest") ||
+    name.endsWith("Address") ||
+    name.endsWith("PhoneNumber")
   )
-})
+    group = "Sessions"
+  else if (name.includes("OAuth")) group = "OAuth"
+  else if (name.includes("Passkey") || name.includes("Webauthn")) group = "Passkeys"
+
+  serverGroups[group].push(
+    "### " + name + "\n\n" + note + resetNote + fence("interface Auth {\n  " + signature + "\n}")
+  )
+}
 
 api.close()
 
@@ -316,7 +356,9 @@ mdx(
   "Server functions",
   "Methods on the auth object returned by createAuth.",
   "Call these functions in server code. Signatures below show parameters and return types. [Read the current user](/docs/sessions/current) for a complete loader.\n\n" +
-    server.join("")
+    Object.entries(serverGroups)
+      .map(([group, methods]) => "## " + group + "\n\n" + methods.join(""))
+      .join("")
 )
 
 mdx(

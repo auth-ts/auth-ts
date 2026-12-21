@@ -3,33 +3,13 @@ title: "Verify identity"
 description: "Confirm who is making a sensitive change."
 ---
 
-Start the account change first. Its session tells the server which operation to verify. Show a method the user has already set up. After verification, use `verifiedAction` to return them to the pending change. A provider redirect completes outside the client.
+Start the account change first, then verify identity with a method the user already has.
 
 <Walkthrough id="account/verify" />
 
-Before a sensitive change, people confirm it's them. They can use a passkey, a code sent to their email address or phone number, or an account they've connected. This deletes an account after confirming with Google:
+For a code or passkey, use `verifiedAction` to resume the pending change. A provider returns the user to your redirect URL.
 
-```ts
-await authClient.sendAction("start_account_deletion")
-
-const result = await authClient.sendAction("issue_identity_verification_oauth_authorization_url", {
-  provider: "google",
-  redirectURL: "/delete-account",
-  errorURL: "/account"
-})
-
-if (result.ok) {
-  window.location.href = result.values.authorizationURL
-}
-```
-
-They come back to `/delete-account`, where a button does this:
-
-```ts
-await authClient.sendAction("confirm_account_deletion")
-```
-
-The other changes work the same way. Start with the first action, and call the second when they're back:
+See [account deletion](/docs/account/delete#verify-with-google) for a provider redirect. Each change has its own start and continuation actions.
 
 | Change                          | Start with                          | When they're back                                      |
 | ------------------------------- | ----------------------------------- | ------------------------------------------------------ |

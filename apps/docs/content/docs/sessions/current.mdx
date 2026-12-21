@@ -5,9 +5,7 @@ description: "Validate the request on the server and return only what the page n
 
 Use a server function in the route loader. Check for an invalid session before calling `getUser`. Redirect an anonymous visitor to sign-in and let unexpected errors reach the route error boundary.
 
-`src/routes/account.tsx`
-
-```tsx
+```tsx title="src/routes/account.tsx"
 import { InvalidAuthSessionTokenError } from "@auth-ts/auth"
 import { createFileRoute, redirect } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"

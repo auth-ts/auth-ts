@@ -1,34 +1,35 @@
+import { pageHead } from "~/lib/metadata"
+import { docsLink } from "~/lib/links"
 import count from "../generated/count.json"
-import { createFileRoute } from "@tanstack/react-router"
+import { Link, createFileRoute } from "@tanstack/react-router"
 import {
   ArrowRight,
-  ArrowUpRight,
+  Database,
+  Lock,
+  ShieldCheck,
+  PersonsLock,
+  PersonPencil,
+  ArrowRotateLeft,
+  Link as Connection,
+  PersonXmark,
   Fingerprint,
   LogoGithub,
   Key,
   Envelope,
   Smartphone,
-  Comments,
   Sliders
 } from "@gravity-ui/icons"
 import { Brand, SiteHeader, repo } from "~/components/header"
-import { CopyButton } from "~/components/code"
+import { Code, CopyButton } from "~/components/code"
 import { Demo } from "~/components/demo"
 
 export const Route = createFileRoute("/")({
-  head: () => ({
-    meta: [
-      { title: "auth.ts — Authentication for TypeScript" },
-      {
-        name: "description",
-        content:
-          "Build sign-up, sign-in and account management with your own database and UI. Explore passkeys, passwords, email, SMS and OAuth."
-      },
-      { property: "og:title", content: "auth.ts — Authentication for TypeScript" },
-      { property: "og:url", content: "https://authts.dev" }
-    ],
-    links: [{ rel: "canonical", href: "https://authts.dev/" }]
-  }),
+  head: () =>
+    pageHead(
+      "/",
+      "auth.ts — Authentication for TypeScript",
+      "Build sign-up, sign-in and account management with your own database and UI. Explore passkeys, passwords, email, SMS and OAuth."
+    ),
   component: Home
 })
 
@@ -92,6 +93,39 @@ const links = [
   }
 ]
 
+const accountLinks = [
+  { name: "Usernames", path: "username", icon: PersonPencil },
+  { name: "Password reset", path: "reset", icon: ArrowRotateLeft },
+  { name: "Connected accounts", path: "connect", icon: Connection },
+  { name: "Account deletion", path: "delete", icon: PersonXmark }
+]
+
+const serverExample = `import { createAuth } from "@auth-ts/auth"
+import { setCookie } from "@tanstack/react-start/server"
+import { db } from "./database"
+import { emailAddress, sendSigninEmailCode } from "./email"
+
+export const auth = createAuth({
+  database: { db },
+  emailAddress,
+  signinCode: { sendSigninEmailCode },
+  setCookie
+})`
+
+const clientExample = `import { authClient } from "./auth-client"
+import { getErrorMessage } from "./messages"
+
+const result = await authClient.sendAction(
+  "start_email_code_signin",
+  { emailAddress: "ada@example.com" }
+)
+
+if (result.ok) {
+  window.location.assign("/sign-in/verify-email-code")
+} else {
+  alert(getErrorMessage(result.errorCode))
+}`
+
 function Home() {
   return (
     <>
@@ -105,18 +139,22 @@ function Home() {
                 <br />
                 for TypeScript.
               </h1>
-              <p>
+              <p className="summary">
                 Build sign-up, sign-in and account management with your own database and your own
                 UI.
               </p>
+              <p className="tagline">
+                No limits <span aria-hidden="true">/</span> No service{" "}
+                <span aria-hidden="true">/</span> No company
+              </p>
               <div className="hero-actions">
-                <a href="/docs" className="primary">
+                <Link {...docsLink("installation")} className="primary">
                   Get started <ArrowRight width={17} height={17} />
-                </a>
-                <a href="/docs/configurator" className="secondary">
+                </Link>
+                <Link {...docsLink("configurator")} className="secondary">
                   <Sliders width={16} height={16} />
                   Configure auth
-                </a>
+                </Link>
               </div>
               <div className="install">
                 <code>
@@ -131,31 +169,74 @@ function Home() {
             </div>
           </div>
         </section>
+        <p className="support">
+          <Link {...docsLink("database")}>Drizzle with SQLite, Postgres or Cloudflare D1.</Link>{" "}
+          <Link {...docsLink("installation")}>The guides use TanStack Start.</Link>
+        </p>
         <section className="methods frame">
           <h2>Ways to sign in</h2>
           <div>
             {links.map(({ name, text, icon: Icon, path }) => (
-              <a key={path} href={"/docs/sign-in/" + path}>
+              <Link key={path} {...docsLink("sign-in/" + path)}>
                 <Icon className="method-icon" />
                 <h3>
-                  {name} <ArrowUpRight width={16} height={16} />
+                  {name} <ArrowRight width={16} height={16} />
                 </h3>
                 <p>{text}</p>
-              </a>
+              </Link>
+            ))}
+          </div>
+        </section>
+        <section className="accounts frame">
+          <h2>Account management</h2>
+          <div>
+            {accountLinks.map(({ name, path, icon: Icon }) => (
+              <Link key={path} {...docsLink("account/" + path)}>
+                <Icon width={20} height={20} />
+                {name}
+                <ArrowRight width={16} height={16} />
+              </Link>
             ))}
           </div>
         </section>
         <section className="built frame">
-          <Comments width={26} height={26} />
-          <h2>One client for every flow</h2>
-          <p>
-            Follow a request from the first click to a signed-in session. See what to send, what
-            comes back and how to handle errors.
-          </p>
-          <a href="/docs/reference/actions">
-            Explore all {count} actions <ArrowRight width={16} height={16} />
-          </a>
+          <div className="built-heading">
+            <h2>Email sign-in from server to browser</h2>
+            <Link {...docsLink("reference/actions")}>
+              Explore all {count} actions <ArrowRight width={16} height={16} />
+            </Link>
+          </div>
+          <div className="examples-pair">
+            <div>
+              <p>On the server, connect your database and email callbacks.</p>
+              <Code title="auth.ts" code={serverExample} />
+            </div>
+            <div>
+              <p>In the browser, request a code for the address on the form.</p>
+              <Code title="sign-in.ts" code={clientExample} />
+            </div>
+          </div>
         </section>
+        <div className="facts">
+          <ul className="frame">
+            <li>
+              <Database />
+              Accounts and sessions stay in your database.
+            </li>
+            <li>
+              <Lock />
+              Session cookies are HttpOnly.
+            </li>
+            <li>
+              <ShieldCheck />
+              Passwords are hashed with Argon2id.
+            </li>
+            <li>
+              <PersonsLock />
+              Deleting an account requires identity verification.
+            </li>
+          </ul>
+        </div>
       </main>
       <footer className="frame foot">
         <Brand />

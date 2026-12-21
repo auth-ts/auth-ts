@@ -3,30 +3,8 @@ title: "Change phone number"
 description: "Add or replace a number after verifying identity."
 ---
 
-Use an existing credential to confirm the change. Then send a code to the new number. A code sent to the new number proves access to that number only.
+Verify identity with an existing credential, then send a code to the new number.
 
 <Walkthrough id="account/phone" />
 
-First [confirm it's them](/docs/account/verify), starting with `start_phone_number_update`. They can use a text for that too:
-
-```ts
-await authClient.sendAction("issue_identity_verification_phone_code")
-```
-
-```ts
-await authClient.sendAction("verify_identity_verification_phone_code", { phoneCode })
-```
-
-Then ask for the new number, which gets a code. The number changes once they enter it:
-
-```ts
-await authClient.sendAction("set_phone_number_update_new_phone_number", { newPhoneNumber })
-```
-
-```ts
-await authClient.sendAction("verify_phone_number_update_new_phone_number_verification_code", {
-  verificationCode
-})
-```
-
-`auth.getUser(userId)` returns the number as `phoneNumber`. It's `null` if they don't have one, and it's always verified.
+The code sent to the new number proves access to that number. It cannot replace [identity verification](/docs/account/verify). After success, reload `auth.getUser(userId)` to display the verified `phoneNumber`.

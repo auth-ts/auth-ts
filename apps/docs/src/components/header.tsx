@@ -1,3 +1,4 @@
+import { docsLink } from "~/lib/links"
 import { Link } from "@tanstack/react-router"
 import { useSearchContext } from "fumadocs-ui/contexts/search"
 import { useTheme } from "fumadocs-ui/provider/base"
@@ -75,9 +76,9 @@ export function Tools() {
 export function SiteNav() {
   return (
     <nav className="site-nav" aria-label="Main">
-      <a href="/docs">Docs</a>
-      <a href="/docs/configurator">Configurator</a>
-      <a href="/docs/reference/actions">Reference</a>
+      <Link {...docsLink()}>Docs</Link>
+      <Link {...docsLink("configurator")}>Configurator</Link>
+      <Link {...docsLink("reference/actions")}>Reference</Link>
     </nav>
   )
 }

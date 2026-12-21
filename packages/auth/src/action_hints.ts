@@ -9,28 +9,28 @@ export interface ActionHints<WithUsername extends boolean> {
   /** Set or change the signed-in user's username. Handle username_already_used even after a successful check. */
   set_username(...args: ArgumentsFor<"set_username">): ResultFor<"set_username">
 
-  /** Start signup with one email address or phone number. Enter the verification code before choosing a credential. */
+  /** Start sign-up with one email address or phone number. Enter the verification code before choosing a credential. */
   start_signup(...args: ArgumentsFor<"start_signup">): ResultFor<"start_signup">
 
-  /** End this signup. Start again with start_signup. */
+  /** End this sign-up. Start again with start_signup. */
   cancel_signup(...args: ArgumentsFor<"cancel_signup">): ResultFor<"cancel_signup">
 
-  /** Resend the signup code by email. Next, call verify_signup_email_address_verification_code. */
+  /** Resend the sign-up code by email. Next, call verify_signup_email_address_verification_code. */
   send_signup_email_address_verification_code(
     ...args: ArgumentsFor<"send_signup_email_address_verification_code">
   ): ResultFor<"send_signup_email_address_verification_code">
 
-  /** Verify the signup email address. Next, set a password, register a passkey or finish with code sign-in. */
+  /** Verify the sign-up email address. Next, set a password, register a passkey or finish with code sign-in. */
   verify_signup_email_address_verification_code(
     ...args: ArgumentsFor<"verify_signup_email_address_verification_code">
   ): ResultFor<"verify_signup_email_address_verification_code">
 
-  /** Resend the signup code by text. Next, call verify_signup_phone_number_verification_code. */
+  /** Resend the sign-up code by text. Next, call verify_signup_phone_number_verification_code. */
   send_signup_phone_number_verification_code(
     ...args: ArgumentsFor<"send_signup_phone_number_verification_code">
   ): ResultFor<"send_signup_phone_number_verification_code">
 
-  /** Verify the signup phone number. Next, set a password, register a passkey or finish with code sign-in. */
+  /** Verify the sign-up phone number. Next, set a password, register a passkey or finish with code sign-in. */
   verify_signup_phone_number_verification_code(
     ...args: ArgumentsFor<"verify_signup_phone_number_verification_code">
   ): ResultFor<"verify_signup_phone_number_verification_code">
@@ -40,12 +40,12 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"set_signup_password">
   ): ResultFor<"set_signup_password">
 
-  /** Finish a verified signup and sign in. Requires code sign-in for this identifier. */
+  /** Finish a verified sign-up and sign in. Requires code sign-in for this identifier. */
   complete_signup_without_passkey_registration(
     ...args: ArgumentsFor<"complete_signup_without_passkey_registration">
   ): ResultFor<"complete_signup_without_passkey_registration">
 
-  /** Save the registration response for this signup. Next, call set_signup_passkey_name. */
+  /** Save the registration response for this sign-up. Next, call set_signup_passkey_name. */
   set_signup_passkey_webauthn_credential(
     ...args: ArgumentsFor<"set_signup_passkey_webauthn_credential">
   ): ResultFor<"set_signup_passkey_webauthn_credential">
@@ -161,7 +161,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"issue_identity_verification_oauth_authorization_url">
   ): ResultFor<"issue_identity_verification_oauth_authorization_url">
 
-  /** Begin adding or changing the email address. Confirm identity before entering the new value. */
+  /** Begin adding or changing the email address. Verify identity before entering the new value. */
   start_email_address_update(
     ...args: ArgumentsFor<"start_email_address_update">
   ): ResultFor<"start_email_address_update">
@@ -191,7 +191,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"verify_email_address_update_new_email_address_verification_code">
   ): ResultFor<"verify_email_address_update_new_email_address_verification_code">
 
-  /** Begin adding or changing the phone number. Confirm identity before entering the new value. */
+  /** Begin adding or changing the phone number. Verify identity before entering the new value. */
   start_phone_number_update(
     ...args: ArgumentsFor<"start_phone_number_update">
   ): ResultFor<"start_phone_number_update">
@@ -221,7 +221,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"verify_phone_number_update_new_phone_number_verification_code">
   ): ResultFor<"verify_phone_number_update_new_phone_number_verification_code">
 
-  /** Begin adding a passkey. Confirm identity before continuing. */
+  /** Begin adding a passkey. Verify identity before continuing. */
   start_passkey_registration(
     ...args: ArgumentsFor<"start_passkey_registration">
   ): ResultFor<"start_passkey_registration">
@@ -241,7 +241,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"set_passkey_registration_passkey_name">
   ): ResultFor<"set_passkey_registration_passkey_name">
 
-  /** Begin removing a passkey. Confirm identity before continuing. */
+  /** Begin removing a passkey. Verify identity before continuing. */
   start_passkey_deletion(
     ...args: ArgumentsFor<"start_passkey_deletion">
   ): ResultFor<"start_passkey_deletion">
@@ -256,7 +256,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"confirm_passkey_deletion">
   ): ResultFor<"confirm_passkey_deletion">
 
-  /** Begin deleting the account. Confirm identity before continuing. */
+  /** Begin deleting the account. Verify identity before continuing. */
   start_account_deletion(
     ...args: ArgumentsFor<"start_account_deletion">
   ): ResultFor<"start_account_deletion">
@@ -266,7 +266,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"cancel_account_deletion">
   ): ResultFor<"cancel_account_deletion">
 
-  /** Confirm identity with the current password. Ask for confirmation before confirm_account_deletion. */
+  /** Verify identity with the current password. Ask for confirmation before confirm_account_deletion. */
   verify_account_deletion_user_password(
     ...args: ArgumentsFor<"verify_account_deletion_user_password">
   ): ResultFor<"verify_account_deletion_user_password">
@@ -329,7 +329,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"cancel_oauth_signin">
   ): ResultFor<"cancel_oauth_signin">
 
-  /** Begin connecting a provider account. Confirm identity before continuing. */
+  /** Begin connecting a provider account. Verify identity before continuing. */
   start_oauth_account_connection(
     ...args: ArgumentsFor<"start_oauth_account_connection">
   ): ResultFor<"start_oauth_account_connection">
@@ -344,7 +344,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"issue_oauth_account_connection_authorization_url">
   ): ResultFor<"issue_oauth_account_connection_authorization_url">
 
-  /** Begin disconnecting a provider account. Confirm identity before continuing. */
+  /** Begin disconnecting a provider account. Verify identity before continuing. */
   start_oauth_account_disconnection(
     ...args: ArgumentsFor<"start_oauth_account_disconnection">
   ): ResultFor<"start_oauth_account_disconnection">

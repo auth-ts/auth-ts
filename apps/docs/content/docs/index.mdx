@@ -7,7 +7,8 @@ Your app renders the screens. Each form sends one named action to your server. T
 
 ## Start building
 
-- **[Your first sign-in](/docs/installation)** — Set up email codes in a TanStack Start app, from installation to a signed-in account.
+- **[Installation](/docs/installation)** — Connect auth.ts to a TanStack Start app.
+- **[Your first sign-in](/docs/first-sign-in)** — Build sign-up and sign-in forms with email codes.
 - **[Configure auth.ts](/docs/configurator)** — Choose a database and sign-in methods. Copy server, client and route files for your setup.
 - **[Explore the actions](/docs/reference/actions)** — Find an action by name or purpose and see its inputs, return values and errors.
 
@@ -23,6 +24,6 @@ New users start with [sign-up](/docs/sign-up/email). Once signed in, they can [c
 
 - **Server** — Mount [one handler](/docs/installation) and use [server functions](/docs/reference/server) to load the current user and pending sessions.
 - **Client** — Call `sendAction` from your own form. Check `result.ok` and handle [typed errors](/docs/reference/errors) before moving to the next screen.
-- **Database** — Generate [tables](/docs/database) for the methods you enable. An unfinished sign-up lives in a separate session until the last step.
+- **Database** — Generate [tables](/docs/database) for the methods you enable. An unfinished sign-up lives in a [separate session](/docs/sessions) until the last step.
 
 The flows are based on Pilcrow’s examples. Read the [implementation notes](https://github.com/auth-ts/auth-ts/blob/main/PILCROW_DIFFERENCES.md) for differences and tradeoffs.

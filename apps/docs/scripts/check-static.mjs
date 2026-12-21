@@ -4,7 +4,18 @@ const read = (path) => readFileSync("dist/client" + path, "utf8")
 const { pages } = JSON.parse(read("/pages.json"))
 const search = read("/search.json")
 JSON.parse(search)
-const urls = new Set(["/", ...Object.values(pages).map((p) => p.url)])
+const entries = Object.values(pages)
+const urls = new Set(["/", ...entries.map((p) => p.url)])
+
+assert.equal(
+  new Set(entries.map((p) => p.title)).size,
+  entries.length,
+  "Docs titles must be distinct in tabs and search"
+)
+
+const image = readFileSync("dist/client/social.png")
+assert.equal(image.readUInt32BE(16), 1200)
+assert.equal(image.readUInt32BE(20), 630)
 
 for (const name of Object.keys(JSON.parse(readFileSync("src/generated/actions.json", "utf8")))) {
   assert(urls.has("/docs/reference/action/" + name), name)
@@ -12,13 +23,30 @@ for (const name of Object.keys(JSON.parse(readFileSync("src/generated/actions.js
 
 const broken = []
 
-for (const url of urls) {
-  const html = read(url === "/" ? "/index.html" : url + "/index.html")
+const documents = new Map(
+  Array.from(urls, (url) => [url, read(url === "/" ? "/index.html" : url + "/index.html")])
+)
+
+for (const [url, html] of documents) {
+  const head = html.split("</head>")[0]
+
+  for (const tag of [
+    "og:title",
+    "og:url",
+    "og:image",
+    "og:description",
+    "twitter:card",
+    "twitter:image"
+  ]) {
+    assert(head.includes('"' + tag + '"'), "Missing " + tag + " on " + url)
+  }
+
   assert(html.includes("<h1"), "Missing heading on " + url)
   if (url !== "/") assert(search.includes('"' + url + '"'), "Missing in search " + url)
 
-  for (const [, link] of html.matchAll(/href="(\/[^"?#]*)/g)) {
-    if (link.startsWith("/docs") && !urls.has(link)) broken.push(url + " -> " + link)
+  for (const [, link, anchor] of html.matchAll(/href="(\/docs[^"?#]*)(?:#([^"]+))?"/g)) {
+    if (!documents.has(link) || (anchor && !documents.get(link).includes('id="' + anchor + '"')))
+      broken.push(url + " -> " + link + (anchor ? "#" + anchor : ""))
   }
 }
 

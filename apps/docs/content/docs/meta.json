@@ -7,13 +7,13 @@
     "database",
     "first-sign-in",
     "configurator",
-    "delivery",
     "options",
     "---Guides---",
     "sign-up",
     "sign-in",
     "account",
     "sessions",
+    "production",
     "---API---",
     "reference"
   ]

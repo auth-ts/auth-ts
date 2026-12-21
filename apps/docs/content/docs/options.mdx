@@ -1,6 +1,6 @@
 ---
 title: "Server and client options"
-description: "Control enabled methods, limits, request routing and cookie scope."
+description: "Choose sign-in methods and configure the server and browser client."
 ---
 
 Every sign-in method is off until you add it:
@@ -30,107 +30,11 @@ signinCode: {
 | [`username`](/docs/account/username) | Off                     | Use `username: {}` to let signed-in users choose a name. With passwords enabled, accept it for sign-in and reset. |
 | `database`                           | Required                | Your Drizzle database, as `{ db }`.                                                                               |
 | `basePath`                           | `/auth`                 | Where the auth route lives. Set the same value in `createAuthClient`.                                             |
-| `trustedOrigins`                     | `[]`                    | The addresses of other apps that can call this auth server.                                                       |
+| `trustedOrigins`                     | `[]`                    | Which [other apps](/docs/production/several-apps) can call this auth server.                                      |
 | `setCookie`                          | None                    | Your framework's function for setting a cookie. Renews the session cookie.                                        |
 | `cookieDomain`                       | The current domain      | Shares the cookies between subdomains, such as `example.com`.                                                     |
-| `rateLimit`                          | `"database"`            | Where attempts are counted. See [Rate limits](/docs/options#rate-limits).                                         |
-| `clientIPAddressHeader`              | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare.                               |
+| `rateLimit`                          | `"database"`            | Where attempts are counted. See [Rate limits](/docs/production/rate-limits).                                      |
+| `clientIPAddressHeader`              | `X-Real-IP`             | The [proxy header](/docs/production/proxy) with the visitor’s IP address.                                         |
 | `logs`                               | Errors and cleanup runs | Which events are logged.                                                                                          |
 
 `createAuthClient` takes `basePath`, `baseURL` and `fetch`. `baseURL` is the auth server's URL and defaults to the current site. Pass your own `fetch` to add headers, a timeout or logging.
-
-## Rate limits
-
-auth.ts limits password attempts, code attempts, emails and texts. It counts them in your database, so every running copy of your app shares the same count.
-
-If your app runs as a single server, you can count them in memory instead. That saves a table and a database call per attempt, but the counts are lost on restart:
-
-```ts
-rateLimit: "memory"
-```
-
-If you switch between the two later, [create the tables](/docs/database) again.
-
-To use your own rate limiter, pass a function. Return `true` to allow the attempt or `false` to block it. It can be async:
-
-```ts
-rateLimit: async (key) => {
-  const { success } = await myRateLimiter.limit(key)
-  return success
-}
-```
-
-The key is the name of the limit and who it is for, such as `userPasswordAuthenticationRateLimit:<user id>`. Allow 5 attempts, then 1 more each minute. These keys are different:
-
-| Key starts with                         | Allow                            |
-| --------------------------------------- | -------------------------------- |
-| `unverifiedEmailAddressEmailRateLimit`  | 5, then 1 more every 30 minutes  |
-| `unverifiedPhoneNumberMessageRateLimit` | 5, then 1 more every 30 minutes  |
-| `phoneMessageIntervalRateLimit`         | 1 every 30 seconds               |
-| `userPhoneMessageIntervalRateLimit`     | 1 every 30 seconds               |
-| `phoneMessageClientIPAddressRateLimit`  | 10, then 1 more every 10 minutes |
-
-With the built-in limits, a text refused by the number's own limits doesn't count for the IP address. With your own function, it does. A text that your provider fails to send always counts.
-
-To turn off every limit, such as in automated tests, set `rateLimit: false`. Don't do this on a live site: the limits stop people from guessing passwords and codes.
-
-## Several apps, one set of accounts
-
-Give every app the same database and its own `/auth` route, as in [step 1](/docs/installation). Accounts are shared, and it works on any domain. People sign in to each app separately, and a passkey only works on the domain it was created on.
-
-### Subdomains
-
-To sign in once for every subdomain, set `cookieDomain` to the domain they share:
-
-```ts
-export const auth = createAuth({
-  cookieDomain: "example.com"
-  // your other settings
-})
-```
-
-Apps on subdomains can also call one auth server instead of having their own route. List their URLs in `trustedOrigins` on that server, and set `baseURL` in each app:
-
-```ts
-trustedOrigins: ["https://app.example.com", "https://admin.example.com"]
-```
-
-```ts
-export const authClient = createAuthClient({ baseURL: "https://auth.example.com" })
-```
-
-Safari can sign people out after 7 days when the auth server is hosted somewhere else than the app, so prefer a route in each app. An app on a completely different domain always needs its own route, because browsers block cookies from other sites.
-
-## Behind a proxy
-
-If your proxy handles HTTPS, it has to tell your app the real address, or passkeys won't work. Most hosts already do this. In nginx:
-
-```nginx
-proxy_set_header Host $host;
-proxy_set_header X-Forwarded-Proto $scheme;
-proxy_set_header X-Real-IP $remote_addr;
-```
-
-## Native apps and games
-
-Send requests with the platform's native HTTP client, such as `URLSession` in Swift or `CapacitorHttp` in Capacitor. It keeps the session cookie and sends it with each request. In Electron, use `net.fetch` in the main process. A web view's own `fetch` won't keep the cookie.
-
-Add the header `Sec-Fetch-Site: same-origin` to each request. Browsers send it themselves, and the server answers 403 without it. In Swift:
-
-```swift
-var request = URLRequest(url: URL(string: "https://example.com/auth/action")!)
-request.httpMethod = "POST"
-request.setValue("same-origin", forHTTPHeaderField: "Sec-Fetch-Site")
-request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-```
-
-Tauri doesn't need the header. Pass its native fetch to the client:
-
-```ts
-import { createAuthClient } from "@auth-ts/auth/client"
-import { fetch } from "@tauri-apps/plugin-http"
-
-export const authClient = createAuthClient({ baseURL: "https://auth.example.com", fetch })
-```
-
-It includes the app's address in each request, so list that in `trustedOrigins`: `tauri://localhost` on Mac and `http://tauri.localhost` on Windows.

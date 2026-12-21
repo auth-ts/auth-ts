@@ -3,8 +3,27 @@ title: "Register a passkey"
 description: "Add a credential to an existing account."
 ---
 
-Start registration, [verify identity](/docs/account/verify), open the platform prompt and ask for a recognizable name. Use the complete route below to see how to exclude credentials already on the account.
+Let a signed-in user [verify identity](/docs/account/verify) and add another passkey.
 
 <Walkthrough id="account/add-passkey" />
 
-Reload `auth.getUserPasskeys(user.id)` after naming the credential. Show that list in settings with a [delete option](/docs/account/delete-passkey) for each item.
+## Exclude existing credentials
+
+Use the signed-in user’s ID and a recognizable account label. Pass existing credential IDs to the browser so it can skip devices already registered to this account.
+
+<include lang="ts" meta='title="webauthn.ts"'>
+  ../../../src/generated/create-passkey.txt
+</include>
+
+```ts
+const ids = await authClient.sendAction("get_webauthn_credential_ids")
+if (!ids.ok) return getErrorMessage(ids.errorCode)
+
+const credential = await createPasskeyCredential(userId, label, ids.values.webauthnCredentialIds)
+const response = credential.response as AuthenticatorAttestationResponse
+const result = await authClient.sendAction("set_passkey_registration_passkey_webauthn_credential", {
+  webauthnAuthenticatorData: new Uint8Array(response.getAuthenticatorData()).toBase64()
+})
+```
+
+After saving the name, reload `auth.getUserPasskeys(user.id)`. Show each name beside its [delete button](/docs/account/delete-passkey).

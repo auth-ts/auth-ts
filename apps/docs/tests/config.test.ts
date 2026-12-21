@@ -3,7 +3,7 @@ import { resolve } from "node:path"
 import { expect, test } from "vitest"
 import { API, ModuleKind, ModuleResolutionKind, ScriptTarget } from "typescript/sync"
 import { configure, initial, methods, databases, type Config } from "../src/lib/config"
-import { flows } from "../src/lib/flows"
+import { flows, stepLabels } from "../src/lib/flows"
 import actions from "../src/generated/actions.json"
 
 test("every method combination offers valid guides and a way to start", () => {
@@ -76,6 +76,14 @@ test("each generated call sends only the identifier chosen in the guide", () => 
   }
 
   expect(actions.check_username_availability.outputs).toEqual(["available: boolean"])
+})
+
+test("every step in every branch has a readable label", () => {
+  for (const flow of Object.values(flows)) {
+    for (const step of Object.values(flow.paths).flat()) {
+      expect(stepLabels[step], step).toMatch(/^[^_]+$/)
+    }
+  }
 })
 
 test("every action has a flow and matching signature help", () => {

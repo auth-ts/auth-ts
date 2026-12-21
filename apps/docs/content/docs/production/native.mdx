@@ -1,0 +1,28 @@
+---
+title: "Native apps and games"
+description: "Use a native HTTP client to keep the session cookie between requests."
+---
+
+In Swift, use `URLSession`. In Capacitor, use `CapacitorHttp`. In Electron, use `net.fetch` in the main process. A web view's own `fetch` won't keep the cookie.
+
+Add the header `Sec-Fetch-Site: same-origin` to each request. Browsers send it themselves, and the server answers 403 without it. In Swift:
+
+```swift
+var request = URLRequest(url: URL(string: "https://example.com/auth/action")!)
+request.httpMethod = "POST"
+request.setValue("same-origin", forHTTPHeaderField: "Sec-Fetch-Site")
+request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+```
+
+## Tauri
+
+Tauri doesn't need the header. Pass its native fetch to the client:
+
+```ts
+import { createAuthClient } from "@auth-ts/auth/client"
+import { fetch } from "@tauri-apps/plugin-http"
+
+export const authClient = createAuthClient({ baseURL: "https://auth.example.com", fetch })
+```
+
+It includes the app's address in each request, so list that in `trustedOrigins`: `tauri://localhost` on Mac and `http://tauri.localhost` on Windows.
