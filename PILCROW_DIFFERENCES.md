@@ -6,16 +6,16 @@ Where his apps and his book disagree, we follow the book.
 
 ## Bugs fixed
 
-| His apps                                                                                                              | Ours                                       |
-| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| A signed-in user could delete another user's passkey.                                                                 | Only your own passkeys can be deleted.     |
-| The passkey `crossOrigin` check looked for `cross_origin`, a key browsers never send.                                 | It looks for `crossOrigin`.                |
-| The length checks for passwords (10 to 100) and passkey names (1 to 50) used `&&` instead of `\|\|`, so never failed. | Both limits work.                          |
-| A password update returned the wrong error code for an invalid session.                                               | It returns the code he defined for it.     |
-| A successful password reset was logged as a failure.                                                                  | It is logged as a success.                 |
-| One log event was missing its tag.                                                                                    | The tag is there.                          |
-| One redirect went to a page that doesn't exist.                                                                       | It goes to the right page, in the example. |
-| One page cleared the wrong cookie.                                                                                    | It clears the right one, in the example.   |
+| His apps                                                                                                              | Ours                                                   |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| A signed-in user could delete another user's passkey.                                                                 | Only your own passkeys can be deleted.                 |
+| The passkey `crossOrigin` check looked for `cross_origin`, a key browsers never send.                                 | It looks for `crossOrigin`.                            |
+| The length checks for passwords (10 to 100) and passkey names (1 to 50) used `&&` instead of `\|\|`, so never failed. | Both limits work.                                      |
+| Password update actions returned `invalid_auth_session_token` for an invalid password update session.                 | They return `invalid_password_update_session_token`.   |
+| A correct password reset code was logged as a wrong one.                                                              | It is logged as correct.                               |
+| Logs of identity checks for adding a passkey left out the passkey registration's ID.                                  | They include it.                                       |
+| `/update-email-address` pages redirected to `verify-user-password`, which doesn't exist.                              | They go to `verify-password`, in the example.          |
+| The page that confirms deleting a passkey cleared the passkey registration cookie.                                    | It clears the passkey deletion cookie, in the example. |
 
 ## Changed to follow his book
 
