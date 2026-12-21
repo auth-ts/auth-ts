@@ -28,8 +28,6 @@ TanStack Start prerenders each route and both JSON indexes. The build checks loc
 
 ## Cloudflare Workers
 
-Wait until `@auth-ts/auth` is published on npm before deploying the site. The homepage and installation guide use the published package.
-
-Use the workspace root for Workers Builds. Set the build command to `pnpm --filter docs build` and the deploy command to `pnpm --filter docs exec cf deploy dist/client`. The typed configuration in `apps/docs/cloudflare.config.ts` selects Worker `auth-ts` and custom domain `authts.dev`. No runtime bindings are required.
+A push to `main` deploys the site. Use the workspace root for Workers Builds and set `NODE_VERSION` to `26`. Set the build command to `pnpm --filter docs build` and the deploy command to `pnpm --filter docs exec cf deploy dist/client`. The typed configuration in `apps/docs/cloudflare.config.ts` selects Worker `auth-ts` and custom domain `authts.dev`. No runtime bindings are required.
 
 For an intentional manual release from the workspace root, `pnpm --filter docs deploy` builds and publishes the same static output.

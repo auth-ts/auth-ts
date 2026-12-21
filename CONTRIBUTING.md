@@ -20,3 +20,5 @@ If `pnpm dev` says a table already exists in the D1 example, someone replaced th
 ```bash
 rm -rf examples/tanstack-start-d1/.cloudflare/state/v3/d1
 ```
+
+https://demo.authts.dev runs the D1 example with its own database, `auth-ts-demo`. After the migration is replaced, its deploy fails until you empty that database.
