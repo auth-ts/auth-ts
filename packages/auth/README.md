@@ -1269,7 +1269,7 @@ The key is the name of the limit and who it is for, such as `userPasswordAuthent
 | `userPhoneMessageIntervalRateLimit`     | 1 every 30 seconds               |
 | `phoneMessageClientIPAddressRateLimit`  | 10, then 1 more every 10 minutes |
 
-With your own function, a refused text still counts for the IP address. The built-in limits only count texts that are sent.
+With the built-in limits, a text refused by the number's own limits doesn't count for the IP address. With your own function, it does. A text that your provider fails to send always counts.
 
 To turn off every limit, such as in automated tests, set `rateLimit: false`. Don't do this on a live site: the limits stop people from guessing passwords and codes.
 
