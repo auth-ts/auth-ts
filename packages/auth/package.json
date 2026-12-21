@@ -1,6 +1,6 @@
 {
   "name": "@auth-ts/auth",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "A port of Pilcrow's auth examples and Lucia",
   "license": "MIT",
   "repository": {
