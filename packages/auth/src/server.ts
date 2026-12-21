@@ -107,8 +107,12 @@ export async function createServer(shared: SharedServer, request: Request): Prom
 }
 
 export function getRequestContext(shared: SharedServer, request: Request): RequestContext {
+  let requestId = request.headers.get(shared.requestIdHeader) ?? "";
+  if (requestId === "") {
+    requestId = generateLongItemId();
+  }
   return {
-    requestId: request.headers.get(shared.requestIdHeader) ?? generateLongItemId(),
+    requestId,
     clientIPAddress: request.headers.get(shared.clientIPAddressHeader) ?? "",
   };
 }

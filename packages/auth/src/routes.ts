@@ -148,24 +148,20 @@ export async function handleRequest(
   shared: SharedServer,
   request: Request,
 ): Promise<Response | null> {
-  const url = new URL(request.url);
-  const path =
-    url.pathname.endsWith("/") && url.pathname !== "/" ? url.pathname.slice(0, -1) : url.pathname;
-
-  let route: (server: Server, request: Request, context: RequestContext) => Promise<Response>;
-  if (path === "/action" && request.method === "POST") {
-    route = actionRoute;
-  } else {
-    return null;
-  }
-
   const context = getRequestContext(shared, request);
   if (context.clientIPAddress !== "" && !shared.requestRateLimit.consume(context.clientIPAddress)) {
     return new Response(null, { status: 429 });
   }
 
-  const server = await createServer(shared, request);
-  return await route(server, request, context);
+  const url = new URL(request.url);
+  const path =
+    url.pathname.endsWith("/") && url.pathname !== "/" ? url.pathname.slice(0, -1) : url.pathname;
+
+  if (path === "/action" && request.method === "POST") {
+    const server = await createServer(shared, request);
+    return await actionRoute(server, request, context);
+  }
+  return null;
 }
 
 async function actionRoute(
