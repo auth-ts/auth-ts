@@ -7,7 +7,7 @@ import {
   actionAuthMethods,
   actionOptions,
   sessionTokenCookieNames,
-  type SigninIdentifier,
+  type AccountIdentifier,
   type UserIdentifier
 } from "./action_definitions"
 import {
@@ -171,7 +171,8 @@ import {
   actionSetUsername,
   checkUsernameAvailabilityAction,
   setUsernameAction,
-  signInWithUsernameAction
+  signInWithUsernameAction,
+  startUsernamePasswordResetAction
 } from "./username_actions"
 import { InvalidActionValuesError } from "./errors"
 import { handleOAuthCallback } from "./oauth_callback"
@@ -224,15 +225,19 @@ class ActionValues<A extends ActionName> {
     throw new InvalidActionValuesError()
   }
 
-  getSigninIdentifier(server: Server): SigninIdentifier {
+  getAccountIdentifier(options: {
+    emailAddress: boolean
+    phoneNumber: boolean
+    username: boolean
+  }): AccountIdentifier {
     const { emailAddress, phoneNumber, username } = this.object
 
     if (username === undefined) {
-      return this.getUserIdentifier(server)
+      return this.getUserIdentifier(options)
     }
 
     if (
-      server.username &&
+      options.username &&
       typeof username === "string" &&
       emailAddress === undefined &&
       phoneNumber === undefined
@@ -508,7 +513,7 @@ async function actionRoute(
         passkeyName
       )
     } else if (actionName === actionSignIn) {
-      const identifier = actionValues.getSigninIdentifier(server)
+      const identifier = actionValues.getAccountIdentifier(server)
       const password = actionValues.getString("password")
 
       if (identifier.username !== undefined) {
@@ -1141,20 +1146,34 @@ async function actionRoute(
         newPassword
       )
     } else if (actionName === actionStartPasswordReset) {
-      const { emailAddress, phoneNumber } = actionValues.getUserIdentifier({
+      const identifier = actionValues.getAccountIdentifier({
         emailAddress: server.passwordResetEmailCode,
-        phoneNumber: server.passwordResetPhoneCode
+        phoneNumber: server.passwordResetPhoneCode,
+        username: server.username
       })
 
-      result =
-        phoneNumber === undefined
-          ? await startPasswordResetAction(server, requestId, clientIPAddress, emailAddress)
-          : await startPhoneNumberPasswordResetAction(
-              server,
-              requestId,
-              clientIPAddress,
-              phoneNumber
-            )
+      if (identifier.username !== undefined) {
+        result = await startUsernamePasswordResetAction(
+          server,
+          requestId,
+          clientIPAddress,
+          identifier.username
+        )
+      } else if (identifier.phoneNumber !== undefined) {
+        result = await startPhoneNumberPasswordResetAction(
+          server,
+          requestId,
+          clientIPAddress,
+          identifier.phoneNumber
+        )
+      } else {
+        result = await startPasswordResetAction(
+          server,
+          requestId,
+          clientIPAddress,
+          identifier.emailAddress
+        )
+      }
     } else if (actionName === actionCancelPasswordReset) {
       const passwordResetSessionToken = actionValues.getSessionToken("passwordResetSessionToken")
 

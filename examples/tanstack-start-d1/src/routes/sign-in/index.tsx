@@ -6,7 +6,7 @@ import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
 import { getEnabledOAuthProviders, useErrorAlert, validateErrorSearch } from "../../lib/oauth"
 import { OAuthButtons } from "../../lib/oauth-buttons"
-import { getSigninIdentifier } from "../../lib/phone-number"
+import { getAccountIdentifier } from "../../lib/phone-number"
 import { requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/sign_in.css?url"
@@ -134,7 +134,7 @@ function SignInPage() {
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const userIdentifier = getSigninIdentifier(identifier)
+    const userIdentifier = getAccountIdentifier(identifier)
 
     if (password === "" && "phoneNumber" in userIdentifier) {
       void run("phone-code", async () => {

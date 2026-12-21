@@ -1,4 +1,9 @@
-import { type ActionResult, actionSignIn } from "./actions"
+import {
+  type ActionResult,
+  actionSignIn,
+  actionStartPasswordReset,
+  startPasswordResetAction
+} from "./actions"
 import {
   type AuthSession,
   InvalidAuthSessionTokenError,
@@ -9,6 +14,7 @@ import { constantTimeCompare } from "./crypto"
 import { sendSignedInNotificationEmail } from "./emails"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { emailTypeSignedInNotification, logActionInternalError, logRequestEmail } from "./logging"
+import { startPhoneNumberPasswordResetAction } from "./phone_number_actions"
 import {
   logSignedInRequestEvent,
   logSigninPasswordVerificationFailedRequestEvent,
@@ -154,6 +160,53 @@ export async function signInWithUsernameAction(
   }
 
   return await signInUserAction(server, requestId, clientIPAddress, user, password)
+}
+
+// Sends the code by email if it can, or else by text.
+export async function startUsernamePasswordResetAction(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  username: string
+): Promise<ActionResult<"start_password_reset">> {
+  if (!verifyUsernamePattern(username)) {
+    return { errorCode: "invalid_username" }
+  }
+
+  let user
+
+  try {
+    user = await getUserByUsername(server, username)
+  } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "user_not_found" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionStartPasswordReset,
+      `failed to get user by username: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (server.passwordResetEmailCode && user.emailAddress !== null) {
+    return await startPasswordResetAction(server, requestId, clientIPAddress, user.emailAddress)
+  }
+
+  if (server.passwordResetPhoneCode && user.phoneNumber !== null) {
+    return await startPhoneNumberPasswordResetAction(
+      server,
+      requestId,
+      clientIPAddress,
+      user.phoneNumber
+    )
+  }
+
+  return { errorCode: "user_not_found" }
 }
 
 // The part of sign_in that is the same for phone numbers and usernames.

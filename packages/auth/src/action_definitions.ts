@@ -11,7 +11,7 @@ export type UserIdentifier =
   | { emailAddress: string; phoneNumber?: undefined }
   | { phoneNumber: string; emailAddress?: undefined }
 
-export type SigninIdentifier =
+export type AccountIdentifier =
   | (UserIdentifier & { username?: undefined })
   | { username: string; emailAddress?: undefined; phoneNumber?: undefined }
 
@@ -132,7 +132,7 @@ export interface Actions {
       | "conflict"
   }
   sign_in: {
-    values: SigninIdentifier & { password: string }
+    values: AccountIdentifier & { password: string }
     result: { authSessionToken: string }
     errorCode:
       | "invalid_email_address"
@@ -712,11 +712,12 @@ export interface Actions {
       | "conflict"
   }
   start_password_reset: {
-    values: UserIdentifier
+    values: AccountIdentifier
     result: { passwordResetSessionToken: string }
     errorCode:
       | "invalid_email_address"
       | "invalid_phone_number"
+      | "invalid_username"
       | "user_not_found"
       | "unexpected_error"
       | "rate_limited"

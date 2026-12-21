@@ -591,7 +591,24 @@ Someone else can still take the username before the form is sent, so always hand
 const result = await authClient.sendAction("sign_in", { username, password })
 ```
 
-Capitals don't matter here. Codes and password resets still need the email address or phone number, because those pages show where the code was sent.
+Capitals don't matter here. Sign-in codes still need the email address or phone number.
+
+### Reset a password with a username
+
+```ts
+const result = await authClient.sendAction("start_password_reset", { username })
+```
+
+The code goes to the account's email address, or to its phone number if there's no email address. If you only have one of the two functions for sending reset codes, that's the one it uses. An account with nowhere to send the code returns `user_not_found`.
+
+On the server, `passwordResetSession` tells you which one it was, so you can show the right page:
+
+```ts
+const { passwordResetSession } = await auth.validateRequestPasswordResetToken(request)
+const sentByEmail = passwordResetSession.emailCodeHash !== null
+```
+
+Don't show the address or phone number on that page. Usernames are public, so anyone could type one in to find out someone's email address. Say "We sent a code to the email address on your account".
 
 ## Sign in with Google, GitHub and others
 

@@ -183,7 +183,7 @@ test("can be changed 5 times, then once a minute", async () => {
   await expectOk(browser.run("set_username", { username }))
 })
 
-test("sign_in takes one identifier", async () => {
+test("sign_in and start_password_reset take one identifier", async () => {
   const app = await createTestApp({ username: true, phoneNumber: true })
   const refused = "Unexpected response status code 400"
 
@@ -196,13 +196,17 @@ test("sign_in takes one identifier", async () => {
     await expect(
       app.openBrowser().run("sign_in", { ...values, password } as never)
     ).rejects.toThrow(refused)
+
+    await expect(app.openBrowser().run("start_password_reset", values as never)).rejects.toThrow(
+      refused
+    )
   }
 
   // Codes would show where they were sent.
   for (const action of [
     "start_signup",
-    "start_password_reset",
-    "start_email_code_signin"
+    "start_email_code_signin",
+    "start_phone_code_signin"
   ] as const) {
     await expect(app.openBrowser().run(action, { username } as never)).rejects.toThrow(refused)
   }
@@ -212,6 +216,99 @@ test("sign_in takes one identifier", async () => {
   await expect(
     appWithoutUsernames.openBrowser().run("sign_in", { username, password })
   ).rejects.toThrow(refused)
+
+  await expect(
+    appWithoutUsernames.openBrowser().run("start_password_reset", { username })
+  ).rejects.toThrow(refused)
+})
+
+describe("password reset", () => {
+  const phoneNumber = "+14155550123"
+  const newPassword = "a new password for tests"
+
+  async function createPhoneUser(app: TestApp): Promise<void> {
+    const browser = app.openBrowser()
+    await verifySignupPhoneNumber(app, browser, phoneNumber)
+    await expectOk(browser.run("set_signup_password", { password }))
+    await expectOk(browser.run("set_username", { username }))
+  }
+
+  test("sends the code by email and never says where", async () => {
+    const app = await createTestApp({ username: true, phoneNumber: true })
+    const browser = app.openBrowser()
+    await signUp(app, browser)
+    await expectOk(browser.run("set_username", { username }))
+    await app.database.query(`UPDATE "user" SET phone_number = '${phoneNumber}'`)
+    const textCount = app.texts.length
+
+    const resetBrowser = app.openBrowser()
+
+    expect(
+      await resetBrowser.sendAction("start_password_reset", { username: username.toUpperCase() })
+    ).toEqual({ ok: true, requestId: expect.any(String), values: {} })
+
+    expect(app.emails.at(-1)!.type).toBe("sendPasswordResetEmailCodeEmail")
+    expect(app.texts).toHaveLength(textCount)
+
+    await expectOk(
+      resetBrowser.run("verify_password_reset_email_code", {
+        emailCode: app.lastCode("sendPasswordResetEmailCodeEmail")
+      })
+    )
+
+    await expectOk(resetBrowser.run("set_password_reset_new_password", { newPassword }))
+    await expectOk(app.openBrowser().run("sign_in", { username, password: newPassword }))
+  })
+
+  test("sends the code by text without an email address", async () => {
+    const app = await createTestApp({ username: true, phoneNumber: true })
+    advanceTime(0)
+    await createPhoneUser(app)
+    advanceTime(minute)
+    const browser = app.openBrowser()
+    await expectOk(browser.run("start_password_reset", { username }))
+
+    await expectOk(
+      browser.run("verify_password_reset_phone_code", {
+        phoneCode: app.lastCode("sendPasswordResetPhoneCode")
+      })
+    )
+
+    await expectOk(browser.run("set_password_reset_new_password", { newPassword }))
+    await expectOk(app.openBrowser().run("sign_in", { username, password: newPassword }))
+  })
+
+  test("returns user_not_found if there is nowhere to send it", async () => {
+    const app = await createTestApp({
+      username: true,
+      phoneNumber: true,
+      leftOut: ["sendPasswordResetPhoneCode"]
+    })
+
+    await createPhoneUser(app)
+    const browser = app.openBrowser()
+    expect(await browser.run("start_password_reset", { username })).toBe("user_not_found")
+    expect(await browser.run("start_password_reset", { username: "nobody" })).toBe("user_not_found")
+    expect(await browser.run("start_password_reset", { username: "a" })).toBe("invalid_username")
+  })
+
+  test("shares the limit with the email address", async () => {
+    const app = await createTestApp({ username: true })
+    const browser = app.openBrowser()
+    await signUp(app, browser)
+    await expectOk(browser.run("set_username", { username }))
+    const results = []
+
+    for (let index = 0; index < 10; index++) {
+      results.push(await app.openBrowser().run("start_password_reset", { username }))
+    }
+
+    expect(results).toContain("rate_limited")
+
+    expect(
+      await app.openBrowser().run("start_password_reset", { emailAddress: "user@example.com" })
+    ).toBe("rate_limited")
+  })
 })
 
 test("logs a change", async () => {

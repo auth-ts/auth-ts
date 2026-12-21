@@ -10,7 +10,7 @@ export function getUserIdentifier(
     : { phoneNumber: normalizePhoneNumber(value) }
 }
 
-export function getSigninIdentifier(
+export function getAccountIdentifier(
   value: string
 ): { emailAddress: string } | { phoneNumber: string } | { username: string } {
   return value.includes("@") || normalizePhoneNumber(value).startsWith("+")
