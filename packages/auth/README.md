@@ -391,15 +391,15 @@ If your config isn't in a file named `auth.ts`, pass it with `--config`.
 
 ## Postgres
 
-Set `dialect` to `"postgresql"`. The default is `"sqlite"`. This connects a Drizzle database on [Neon](https://neon.com):
+Set `dialect` to `"postgresql"`. The default is `"sqlite"`. This connects a Drizzle database on [Neon](https://neon.com), made with `drizzle(neon(DATABASE_URL))`:
 
 `src/lib/auth-database.ts`
 
 ```ts
 import { createAuthDatabase } from "@auth-ts/auth"
-import { drizzle } from "drizzle-orm/neon-http"
+import { db } from "./database"
 
-const client = drizzle(process.env.DATABASE_URL!).$client
+const client = db.$client
 
 export const authDatabase = createAuthDatabase({
   dialect: "postgresql",
