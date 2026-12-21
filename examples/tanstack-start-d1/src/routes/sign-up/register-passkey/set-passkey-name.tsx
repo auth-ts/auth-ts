@@ -10,7 +10,7 @@ import { useAction } from "../../../lib/use-action"
 
 const loadPage = createServerFn().handler(async () => {
   await requireSignedOut()
-  const [signupSession, signupSessionToken] = await redirectOnError(
+  const [signupSession] = await redirectOnError(
     auth.validateRequestSignupSessionToken(getRequest()),
     InvalidSignupSessionTokenError,
     "/sign-up",
@@ -25,7 +25,6 @@ const loadPage = createServerFn().handler(async () => {
   const passkeyNameSuggestion =
     auth.getWebauthnAuthenticatorName(signupSession.passkeyWebauthnAuthenticatorId) ?? ""
   return {
-    signupSessionToken,
     passkeyNameSuggestion
   }
 })
@@ -39,7 +38,7 @@ export const Route = createFileRoute("/sign-up/register-passkey/set-passkey-name
 })
 
 function SignUpSetPasskeyNamePage() {
-  const { signupSessionToken, passkeyNameSuggestion } = Route.useLoaderData()
+  const { passkeyNameSuggestion } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -48,7 +47,6 @@ function SignUpSetPasskeyNamePage() {
     const passkeyName = new FormData(event.currentTarget).get("passkey_name") as string
     void run("submit", async () => {
       const result = await authClient.sendAction("set_signup_passkey_name", {
-        signupSessionToken,
         passkeyName
       })
       if (!result.ok) {

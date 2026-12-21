@@ -11,7 +11,7 @@ import stylesheet from "../../styles/sign_up_set_password.css?url"
 
 const loadPage = createServerFn().handler(async () => {
   await requireSignedOut()
-  const [signupSession, signupSessionToken] = await redirectOnError(
+  const [signupSession] = await redirectOnError(
     auth.validateRequestSignupSessionToken(getRequest()),
     InvalidSignupSessionTokenError,
     "/sign-up",
@@ -24,7 +24,6 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/sign-up/register-passkey/set-passkey-name")
   }
   return {
-    signupSessionToken,
     signupEmailAddress: signupSession.emailAddress
   }
 })
@@ -39,7 +38,7 @@ export const Route = createFileRoute("/sign-up/set-password")({
 })
 
 function SignUpSetPasswordPage() {
-  const { signupSessionToken, signupEmailAddress } = Route.useLoaderData()
+  const { signupEmailAddress } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -53,7 +52,6 @@ function SignUpSetPasswordPage() {
     const password = new FormData(event.currentTarget).get("password") as string
     void run("submit", async () => {
       const result = await authClient.sendAction("set_signup_password", {
-        signupSessionToken,
         password
       })
       if (!result.ok) {
@@ -68,7 +66,7 @@ function SignUpSetPasswordPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_signup", { signupSessionToken })
+      const result = await authClient.sendAction("cancel_signup")
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
           return await expire()

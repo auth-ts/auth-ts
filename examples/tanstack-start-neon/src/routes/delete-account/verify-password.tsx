@@ -10,8 +10,8 @@ import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/delete_account_verify_password.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession, authSessionToken] = await requireAuthSession()
-  const [accountDeletionSession, accountDeletionSessionToken] = await redirectOnError(
+  const [authSession] = await requireAuthSession()
+  const [accountDeletionSession] = await redirectOnError(
     auth.validateRequestAccountDeletionSessionToken(getRequest()),
     InvalidAccountDeletionSessionTokenError,
     "/account",
@@ -31,8 +31,6 @@ const loadPage = createServerFn().handler(async () => {
     "account_deletion_session_token"
   )
   return {
-    authSessionToken,
-    accountDeletionSessionToken,
     userEmailAddress: user.emailAddress
   }
 })
@@ -47,7 +45,7 @@ export const Route = createFileRoute("/delete-account/verify-password")({
 })
 
 function DeleteAccountVerifyPasswordPage() {
-  const { authSessionToken, accountDeletionSessionToken, userEmailAddress } = Route.useLoaderData()
+  const { userEmailAddress } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -73,8 +71,6 @@ function DeleteAccountVerifyPasswordPage() {
     const password = new FormData(event.currentTarget).get("password") as string
     void run("submit", async () => {
       const result = await authClient.sendAction("verify_account_deletion_user_password", {
-        authSessionToken,
-        accountDeletionSessionToken,
         password
       })
       if (!result.ok) {

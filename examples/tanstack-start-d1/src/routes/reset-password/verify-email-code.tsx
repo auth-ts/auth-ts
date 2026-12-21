@@ -11,7 +11,7 @@ import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/reset_password_verify_email_code.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const [passwordResetSession, passwordResetSessionToken] = await redirectOnError(
+  const [passwordResetSession] = await redirectOnError(
     auth.validateRequestPasswordResetToken(getRequest()),
     InvalidPasswordResetTokenError,
     "/reset-password",
@@ -27,7 +27,6 @@ const loadPage = createServerFn().handler(async () => {
     "password_reset_session_token"
   )
   return {
-    passwordResetSessionToken,
     userEmailAddress
   }
 })
@@ -42,7 +41,7 @@ export const Route = createFileRoute("/reset-password/verify-email-code")({
 })
 
 function ResetPasswordVerifyEmailCodePage() {
-  const { passwordResetSessionToken, userEmailAddress } = Route.useLoaderData()
+  const { userEmailAddress } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -62,7 +61,6 @@ function ResetPasswordVerifyEmailCodePage() {
     )
     void run("submit", async () => {
       const result = await authClient.sendAction("verify_password_reset_email_code", {
-        passwordResetSessionToken,
         emailCode
       })
       if (!result.ok) {
@@ -74,9 +72,7 @@ function ResetPasswordVerifyEmailCodePage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_password_reset", {
-        passwordResetSessionToken
-      })
+      const result = await authClient.sendAction("cancel_password_reset")
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }

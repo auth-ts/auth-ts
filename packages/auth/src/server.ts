@@ -28,6 +28,7 @@ export interface AuthOptions {
   passkey?: boolean
   emailCode?: boolean
   trustedOrigins?: string[]
+  cookieDomain?: string
   basePath?: string
   sendEmail?: SendEmail
   rateLimit?: RateLimitConfig
@@ -40,6 +41,7 @@ export interface SharedServer {
   authMethods: Record<AuthMethod, boolean>
   identityVerification: boolean
   trustedOrigins: string[]
+  cookieDomain: string | null
   basePath: string
   sendEmail: SendEmail
   logging: LoggingOptions
@@ -114,6 +116,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     authMethods: { password, passkey, emailCode },
     identityVerification: passkey || emailCode,
     trustedOrigins: (options.trustedOrigins ?? []).map(parseOrigin),
+    cookieDomain: options.cookieDomain ?? null,
     basePath: options.basePath ?? "/auth",
     sendEmail: options.sendEmail ?? stdoutSendEmail,
     logging: {
@@ -178,7 +181,11 @@ export async function createServer(shared: SharedServer, request: Request): Prom
     origin,
     webauthnRelyingPartyId: new URL(origin).hostname,
     https(): boolean {
-      return origin.startsWith("https://")
+      // Behind a proxy, only the browser's Origin header shows that the site uses HTTPS.
+      return (
+        request.url.startsWith("https://") ||
+        request.headers.get("Origin")?.startsWith("https://") === true
+      )
     }
   }) as Server
 }

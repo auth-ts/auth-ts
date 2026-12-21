@@ -516,15 +516,18 @@ export interface Actions {
 }
 
 export type ActionName = keyof Actions
-export type ActionInput<A extends ActionName> = Actions[A]["values"]
-export type ActionOutput<A extends ActionName> = Actions[A]["result"]
+export type ActionValues<A extends ActionName> = Actions[A]["values"]
+export type ActionResultValues<A extends ActionName> = Actions[A]["result"]
 export type ActionErrorCode<A extends ActionName = ActionName> = Actions[A]["errorCode"]
 
 type KeyOfUnion<T> = T extends unknown ? keyof T : never
 export type SessionTokenKey = Extract<
-  KeyOfUnion<ActionInput<ActionName> | ActionOutput<ActionName>>,
+  KeyOfUnion<ActionValues<ActionName> | ActionResultValues<ActionName>>,
   `${string}SessionToken`
 >
+
+export type ActionInput<A extends ActionName> = Omit<ActionValues<A>, SessionTokenKey>
+export type ActionOutput<A extends ActionName> = Omit<ActionResultValues<A>, SessionTokenKey>
 
 export const sessionTokenCookieNames: Record<SessionTokenKey, string> = {
   authSessionToken: "auth_session_token",

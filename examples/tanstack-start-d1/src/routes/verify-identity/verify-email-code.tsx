@@ -12,8 +12,8 @@ import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/verify_identity_verify_email_code.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession, authSessionToken] = await requireAuthSession()
-  const [identityVerificationSession, identityVerificationSessionToken] = await redirectOnError(
+  const [authSession] = await requireAuthSession()
+  const [identityVerificationSession] = await redirectOnError(
     auth.validateRequestIdentityVerificationSessionToken(getRequest()),
     InvalidIdentityVerificationSessionTokenError,
     "/sign-in",
@@ -32,8 +32,6 @@ const loadPage = createServerFn().handler(async () => {
     "identity_verification_session_token"
   )
   return {
-    authSessionToken,
-    identityVerificationSessionToken,
     userEmailAddress
   }
 })
@@ -48,8 +46,7 @@ export const Route = createFileRoute("/verify-identity/verify-email-code")({
 })
 
 function VerifyIdentityVerifyEmailCodePage() {
-  const { authSessionToken, identityVerificationSessionToken, userEmailAddress } =
-    Route.useLoaderData()
+  const { userEmailAddress } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -74,8 +71,6 @@ function VerifyIdentityVerifyEmailCodePage() {
     )
     void run("verify", async () => {
       const result = await authClient.sendAction("verify_identity_verification_email_code", {
-        authSessionToken,
-        identityVerificationSessionToken,
         emailCode
       })
       if (!result.ok) {
@@ -91,10 +86,7 @@ function VerifyIdentityVerifyEmailCodePage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("revoke_identity_verification_email_code", {
-        authSessionToken,
-        identityVerificationSessionToken
-      })
+      const result = await authClient.sendAction("revoke_identity_verification_email_code")
       if (!result.ok) {
         return await handleError(result.errorCode)
       }

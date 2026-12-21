@@ -16,7 +16,7 @@ import {
 
 const loadPage = createServerFn().handler(async () => {
   await requireSignedOut()
-  const [signupSession, signupSessionToken] = await redirectOnError(
+  const [signupSession] = await redirectOnError(
     auth.validateRequestSignupSessionToken(getRequest()),
     InvalidSignupSessionTokenError,
     "/sign-up",
@@ -29,7 +29,6 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/sign-up/register-passkey/set-passkey-name")
   }
   return {
-    signupSessionToken,
     signupTargetUserId: signupSession.targetUserId,
     signupEmailAddress: signupSession.emailAddress
   }
@@ -45,7 +44,7 @@ export const Route = createFileRoute("/sign-up/register-passkey/")({
 })
 
 function SignUpRegisterPasskeyPage() {
-  const { signupSessionToken, signupTargetUserId, signupEmailAddress } = Route.useLoaderData()
+  const { signupTargetUserId, signupEmailAddress } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -64,7 +63,6 @@ function SignUpRegisterPasskeyPage() {
       }
       const response = credential.response as AuthenticatorAttestationResponse
       const result = await authClient.sendAction("set_signup_passkey_webauthn_credential", {
-        signupSessionToken,
         webauthnAuthenticatorData: encodeBase64(response.getAuthenticatorData())
       })
       if (!result.ok) {
@@ -79,9 +77,7 @@ function SignUpRegisterPasskeyPage() {
 
   function handleSkip() {
     void run("skip", async () => {
-      const result = await authClient.sendAction("complete_signup_without_passkey_registration", {
-        signupSessionToken
-      })
+      const result = await authClient.sendAction("complete_signup_without_passkey_registration")
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
           return await expire("Your session has expired.")

@@ -16,8 +16,8 @@ import stylesheet from "../../styles/verify_identity.css?url"
 import { getAssertionValues, getPasskeyCredential, encodeBase64 } from "../../lib/webauthn"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession, authSessionToken] = await requireAuthSession()
-  const [identityVerificationSession, identityVerificationSessionToken] = await redirectOnError(
+  const [authSession] = await requireAuthSession()
+  const [identityVerificationSession] = await redirectOnError(
     auth.validateRequestIdentityVerificationSessionToken(getRequest()),
     InvalidIdentityVerificationSessionTokenError,
     "/sign-in",
@@ -29,8 +29,6 @@ const loadPage = createServerFn().handler(async () => {
   const user = await auth.getUser(authSession.userId)
   const passkeyCount = await auth.getUserPasskeyCount(authSession.userId)
   return {
-    authSessionToken,
-    identityVerificationSessionToken,
     identityVerificationPasskeyVerificationChallenge: encodeBase64(
       identityVerificationSession.passkeyVerificationChallenge
     ),
@@ -51,8 +49,6 @@ export const Route = createFileRoute("/verify-identity/")({
 
 function VerifyIdentityPage() {
   const {
-    authSessionToken,
-    identityVerificationSessionToken,
     identityVerificationPasskeyVerificationChallenge,
     verifyingAction,
     hasPasskeys,
@@ -78,9 +74,7 @@ function VerifyIdentityPage() {
 
   function handleVerifyWithPasskey() {
     void run("passkey", async () => {
-      const idsResult = await authClient.sendAction("get_webauthn_credential_ids", {
-        authSessionToken
-      })
+      const idsResult = await authClient.sendAction("get_webauthn_credential_ids")
       if (!idsResult.ok) {
         return await handleError(idsResult.errorCode)
       }
@@ -99,7 +93,7 @@ function VerifyIdentityPage() {
       }
       const result = await authClient.sendAction(
         "verify_identity_verification_passkey_webauthn_signature",
-        { authSessionToken, identityVerificationSessionToken, ...getAssertionValues(credential) }
+        getAssertionValues(credential)
       )
       if (!result.ok) {
         return await handleError(result.errorCode)
@@ -114,10 +108,7 @@ function VerifyIdentityPage() {
 
   function handleVerifyWithEmailCode() {
     void run("email-code", async () => {
-      const result = await authClient.sendAction("issue_identity_verification_email_code", {
-        authSessionToken,
-        identityVerificationSessionToken
-      })
+      const result = await authClient.sendAction("issue_identity_verification_email_code")
       if (!result.ok) {
         return await handleError(result.errorCode)
       }
@@ -127,10 +118,7 @@ function VerifyIdentityPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_identity_verification", {
-        authSessionToken,
-        identityVerificationSessionToken
-      })
+      const result = await authClient.sendAction("cancel_identity_verification")
       if (!result.ok) {
         return await handleError(result.errorCode)
       }

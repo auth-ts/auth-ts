@@ -96,7 +96,7 @@ import { createAuthClient } from "@auth-ts/auth/client"
 export const authClient = createAuthClient()
 ```
 
-`authClient.sendAction()` calls the server. Action names, values and error codes are all typed. The client also looks after the session cookie: it saves it at sign-in, renews it on each visit and deletes it at sign-out.
+`authClient.sendAction()` calls the server. Action names, values and error codes are all typed. The server sets and clears the session cookies. They are `HttpOnly`, so scripts on your pages can't read them.
 
 ### 4. Add sign-up
 
@@ -110,7 +110,7 @@ import { authClient } from "../lib/auth-client"
 export const Route = createFileRoute("/sign-up")({ component: SignUpPage })
 
 function SignUpPage() {
-  const [signupSessionToken, setSignupSessionToken] = useState("")
+  const [codeSent, setCodeSent] = useState(false)
 
   async function sendCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -122,7 +122,7 @@ function SignUpPage() {
       alert(result.errorCode)
       return
     }
-    setSignupSessionToken(result.values.signupSessionToken)
+    setCodeSent(true)
   }
 
   async function verifyCode(event: FormEvent<HTMLFormElement>) {
@@ -130,15 +130,13 @@ function SignUpPage() {
     const code = String(new FormData(event.currentTarget).get("code"))
     const verifyResult = await authClient.sendAction(
       "verify_signup_email_address_verification_code",
-      { signupSessionToken, verificationCode: code.replace("-", "") }
+      { verificationCode: code.replace("-", "") }
     )
     if (!verifyResult.ok) {
       alert(verifyResult.errorCode)
       return
     }
-    const result = await authClient.sendAction("complete_signup_without_passkey_registration", {
-      signupSessionToken
-    })
+    const result = await authClient.sendAction("complete_signup_without_passkey_registration")
     if (!result.ok) {
       alert(result.errorCode)
       return
@@ -146,7 +144,7 @@ function SignUpPage() {
     window.location.href = "/account"
   }
 
-  if (signupSessionToken === "") {
+  if (!codeSent) {
     return (
       <form key="email" onSubmit={sendCode}>
         <h1>Create an account</h1>
@@ -177,7 +175,7 @@ import { authClient } from "../lib/auth-client"
 export const Route = createFileRoute("/sign-in")({ component: SignInPage })
 
 function SignInPage() {
-  const [emailCodeSigninSessionToken, setEmailCodeSigninSessionToken] = useState("")
+  const [codeSent, setCodeSent] = useState(false)
 
   async function sendCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -187,14 +185,13 @@ function SignInPage() {
       alert(result.errorCode)
       return
     }
-    setEmailCodeSigninSessionToken(result.values.emailCodeSigninSessionToken)
+    setCodeSent(true)
   }
 
   async function verifyCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const code = String(new FormData(event.currentTarget).get("code"))
     const result = await authClient.sendAction("verify_email_code_signin_email_code", {
-      emailCodeSigninSessionToken,
       emailCode: code.replace("-", "").toUpperCase()
     })
     if (!result.ok) {
@@ -204,7 +201,7 @@ function SignInPage() {
     window.location.href = "/account"
   }
 
-  if (emailCodeSigninSessionToken === "") {
+  if (!codeSent) {
     return (
       <form key="email" onSubmit={sendCode}>
         <h1>Sign in</h1>
@@ -237,9 +234,9 @@ import { authClient } from "../lib/auth-client"
 
 const loadAccount = createServerFn().handler(async () => {
   try {
-    const [authSession, authSessionToken] = await auth.validateRequestAuthSessionToken(getRequest())
+    const [authSession] = await auth.validateRequestAuthSessionToken(getRequest())
     const user = await auth.getUser(authSession.userId)
-    return { authSessionToken, userEmailAddress: user.emailAddress }
+    return { userEmailAddress: user.emailAddress }
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       throw redirect({ href: "/sign-in" })
@@ -254,10 +251,10 @@ export const Route = createFileRoute("/account")({
 })
 
 function AccountPage() {
-  const { authSessionToken, userEmailAddress } = Route.useLoaderData()
+  const { userEmailAddress } = Route.useLoaderData()
 
   async function signOut() {
-    await authClient.sendAction("sign_out", { authSessionToken })
+    await authClient.sendAction("sign_out")
     window.location.href = "/sign-in"
   }
 
@@ -270,63 +267,7 @@ function AccountPage() {
 }
 ```
 
-### 7. Block injected scripts
-
-A script injected into your pages could act as the signed-in user or steal their session token, so only allow your own scripts to run. These headers do that, and stop browsers from storing pages that contain the token.
-
-`src/start.ts`
-
-```ts
-import { createCsrfMiddleware, createMiddleware, createStart } from "@tanstack/react-start"
-
-const csrfMiddleware = createCsrfMiddleware({
-  filter: ({ handlerType }) => handlerType === "serverFn"
-})
-
-const securityHeadersMiddleware = createMiddleware().server(async ({ next }) => {
-  const nonce = crypto.randomUUID()
-  const result = await next({ context: { nonce } })
-  result.response.headers.set("Cache-Control", "no-cache, no-store, must-revalidate")
-  if (import.meta.env.PROD) {
-    result.response.headers.set(
-      "Content-Security-Policy",
-      `default-src 'none'; script-src 'self' 'nonce-${nonce}'; base-uri 'none'; img-src 'self'; connect-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'none'`
-    )
-  }
-  return result
-})
-
-export const startInstance = createStart(() => ({
-  requestMiddleware: [securityHeadersMiddleware, csrfMiddleware]
-}))
-```
-
-TanStack Start protects your server functions from requests made by other websites (CSRF), but only while you don't have a `src/start.ts`. Now that you do, `csrfMiddleware` adds the same protection back.
-
-`src/router.tsx`
-
-```tsx
-import { createRouter } from "@tanstack/react-router"
-import { getGlobalStartContext } from "@tanstack/react-start"
-import { routeTree } from "./routeTree.gen"
-
-export function getRouter() {
-  return createRouter({
-    routeTree,
-    ssr: { nonce: getGlobalStartContext()?.nonce }
-  })
-}
-
-declare module "@tanstack/react-router" {
-  interface Register {
-    router: ReturnType<typeof getRouter>
-  }
-}
-```
-
-The policy only applies to production builds, and it blocks everything that isn't listed. If your app loads fonts, or images and styles from other sites, add them to it.
-
-### 8. Delete expired data
+### 7. Delete expired data
 
 Run `auth.cleanDatabase()` every night to delete expired sessions and unfinished sign-ups.
 
@@ -362,7 +303,7 @@ export default defineConfig({
 
 On any other host, call `auth.cleanDatabase()` from its daily scheduler.
 
-### 9. Try it
+### 8. Try it
 
 Start your app and open `/sign-up`. The code is printed in the terminal until you add an email provider.
 
@@ -389,7 +330,8 @@ export const auth = createAuth({
 | `database`              | Required                | Your Drizzle database, as `{ db }`.                                                 |
 | `basePath`              | `/auth`                 | Where the auth route lives. Set the same value in `createAuthClient`.               |
 | `sendEmail`             | Prints to the terminal  | Sends an email.                                                                     |
-| `trustedOrigins`        | `[]`                    | The URLs of apps on other domains that can use this auth server.                    |
+| `trustedOrigins`        | `[]`                    | The addresses of other apps that can call this auth server.                         |
+| `cookieDomain`          | The current domain      | Shares the cookies between subdomains, such as `example.com`.                       |
 | `rateLimit`             | `"database"`            | Where attempts are counted. See [Rate limits](#rate-limits).                        |
 | `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare. |
 | `logs`                  | Errors and cleanup runs | Which events are logged.                                                            |
@@ -477,29 +419,39 @@ npx @auth-ts/auth generate --sql --output migrations/0001_auth.sql
 
 It writes every table each time, so add new ones to a later migration yourself.
 
-## Auth server on a different domain
+## Several apps, one set of accounts
 
-One auth server can serve any number of apps on other domains. On the auth server, list their URLs in `trustedOrigins`. Every other website is refused:
+Give every app the same database and its own `/auth` route, as in [step 1](#1-create-the-auth-server). Accounts are shared, and it works on any domain. People sign in to each app separately, and a passkey only works on the domain it was created on.
+
+### Subdomains
+
+To sign in once for every subdomain, set `cookieDomain` to the domain they share:
 
 ```ts
 export const auth = createAuth({
   database: { db },
   emailCode: true,
-  trustedOrigins: ["https://app.example.com", "https://admin.example.com"]
+  cookieDomain: "example.com"
 })
 ```
 
-Capacitor, Tauri and Electron apps go in the same list, such as `capacitor://localhost` or `tauri://localhost`. Tauri's native fetch sends the app's address too, so always list Tauri apps: `tauri://localhost` on Mac and `http://tauri.localhost` on Windows. Requests that don't send an address, such as those from games, work without being listed.
+Apps on subdomains can also call one auth server instead of having their own route. List their URLs in `trustedOrigins` on that server, and set `baseURL` in each app:
 
-In each app, set `baseURL` to the auth server's URL:
+```ts
+trustedOrigins: ["https://app.example.com", "https://admin.example.com"]
+```
 
 ```ts
 export const authClient = createAuthClient({ baseURL: "https://auth.example.com" })
 ```
 
-Add the same URL to the policy in `src/start.ts`: `connect-src 'self' https://auth.example.com`.
+Safari can sign people out after 7 days when the auth server is hosted somewhere else than the app, so prefer a route in each app. An app on a completely different domain always needs its own route, because browsers block cookies from other sites.
 
-The session cookie is saved on each app's own domain, so people sign in to each app separately. A passkey only works on the domain it was created on. To read the signed-in user in an app, call `createAuth` there with the same database.
+## Native apps and games
+
+Send requests with the platform's native HTTP client, such as `URLSession` in Swift or `CapacitorHttp` in Capacitor. It keeps the session cookie and sends it with each request. In Electron, use `net.fetch` in the main process. A web view's own `fetch` won't keep the cookie.
+
+Tauri's native fetch includes the app's address, so list it in `trustedOrigins`: `tauri://localhost` on Mac and `http://tauri.localhost` on Windows.
 
 ## License
 

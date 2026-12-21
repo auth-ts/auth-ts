@@ -9,8 +9,8 @@ import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/sessi
 import { useAction } from "../../lib/use-action"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession, authSessionToken] = await requireAuthSession()
-  const [passkeyRegistrationSession, passkeyRegistrationSessionToken] = await redirectOnError(
+  const [authSession] = await requireAuthSession()
+  const [passkeyRegistrationSession] = await redirectOnError(
     auth.validateRequestPasskeyRegistrationSessionToken(getRequest()),
     InvalidPasskeyRegistrationSessionTokenError,
     "/account",
@@ -29,8 +29,6 @@ const loadPage = createServerFn().handler(async () => {
     auth.getWebauthnAuthenticatorName(passkeyRegistrationSession.passkeyWebauthnAuthenticatorId) ??
     ""
   return {
-    authSessionToken,
-    passkeyRegistrationSessionToken,
     passkeyNameSuggestion
   }
 })
@@ -44,8 +42,7 @@ export const Route = createFileRoute("/register-passkey/set-passkey-name")({
 })
 
 function RegisterPasskeySetPasskeyNamePage() {
-  const { authSessionToken, passkeyRegistrationSessionToken, passkeyNameSuggestion } =
-    Route.useLoaderData()
+  const { passkeyNameSuggestion } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -54,8 +51,6 @@ function RegisterPasskeySetPasskeyNamePage() {
     const passkeyName = (new FormData(event.currentTarget).get("passkey_name") as string).trim()
     void run("submit", async () => {
       const result = await authClient.sendAction("set_passkey_registration_passkey_name", {
-        authSessionToken,
-        passkeyRegistrationSessionToken,
         passkeyName
       })
       if (!result.ok) {

@@ -10,8 +10,8 @@ import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/delete_passkey_confirm.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession, authSessionToken] = await requireAuthSession()
-  const [passkeyDeletionSession, passkeyDeletionSessionToken] = await redirectOnError(
+  const [authSession] = await requireAuthSession()
+  const [passkeyDeletionSession] = await redirectOnError(
     auth.validateRequestPasskeyDeletionSessionToken(getRequest()),
     InvalidPasskeyDeletionSessionTokenError,
     "/account",
@@ -30,8 +30,6 @@ const loadPage = createServerFn().handler(async () => {
     "passkey_deletion_session_token"
   )
   return {
-    authSessionToken,
-    passkeyDeletionSessionToken,
     passkeyName: passkey.name
   }
 })
@@ -46,16 +44,13 @@ export const Route = createFileRoute("/delete-passkey/confirm")({
 })
 
 function DeletePasskeyConfirmPage() {
-  const { authSessionToken, passkeyDeletionSessionToken, passkeyName } = Route.useLoaderData()
+  const { passkeyName } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
   function send(action: "confirm_passkey_deletion" | "cancel_passkey_deletion") {
     void run(action, async () => {
-      const result = await authClient.sendAction(action, {
-        authSessionToken,
-        passkeyDeletionSessionToken
-      })
+      const result = await authClient.sendAction(action)
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
           alert("Your session has expired.")

@@ -10,8 +10,8 @@ import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/delete_account_confirm.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession, authSessionToken] = await requireAuthSession()
-  const [accountDeletionSession, accountDeletionSessionToken] = await redirectOnError(
+  const [authSession] = await requireAuthSession()
+  const [accountDeletionSession] = await redirectOnError(
     auth.validateRequestAccountDeletionSessionToken(getRequest()),
     InvalidAccountDeletionSessionTokenError,
     "/account",
@@ -22,10 +22,6 @@ const loadPage = createServerFn().handler(async () => {
   }
   if (!accountDeletionSession.identityVerified) {
     redirectTo("/verify-identity")
-  }
-  return {
-    authSessionToken,
-    accountDeletionSessionToken
   }
 })
 
@@ -39,16 +35,12 @@ export const Route = createFileRoute("/delete-account/confirm")({
 })
 
 function DeleteAccountConfirmPage() {
-  const { authSessionToken, accountDeletionSessionToken } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
   function send(action: "confirm_account_deletion" | "cancel_account_deletion") {
     void run(action, async () => {
-      const result = await authClient.sendAction(action, {
-        authSessionToken,
-        accountDeletionSessionToken
-      })
+      const result = await authClient.sendAction(action)
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
           alert("Your session has expired.")

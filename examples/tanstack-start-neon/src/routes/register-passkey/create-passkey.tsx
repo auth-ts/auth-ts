@@ -15,8 +15,8 @@ import {
 } from "../../lib/webauthn"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession, authSessionToken] = await requireAuthSession()
-  const [passkeyRegistrationSession, passkeyRegistrationSessionToken] = await redirectOnError(
+  const [authSession] = await requireAuthSession()
+  const [passkeyRegistrationSession] = await redirectOnError(
     auth.validateRequestPasskeyRegistrationSessionToken(getRequest()),
     InvalidPasskeyRegistrationSessionTokenError,
     "/account",
@@ -39,8 +39,6 @@ const loadPage = createServerFn().handler(async () => {
     "passkey_registration_session_token"
   )
   return {
-    authSessionToken,
-    passkeyRegistrationSessionToken,
     userId: user.id,
     userEmailAddress: user.emailAddress
   }
@@ -56,8 +54,7 @@ export const Route = createFileRoute("/register-passkey/create-passkey")({
 })
 
 function RegisterPasskeyCreatePasskeyPage() {
-  const { authSessionToken, passkeyRegistrationSessionToken, userId, userEmailAddress } =
-    Route.useLoaderData()
+  const { userId, userEmailAddress } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -80,9 +77,7 @@ function RegisterPasskeyCreatePasskeyPage() {
 
   function handleCreatePasskey() {
     void run("create", async () => {
-      const idsResult = await authClient.sendAction("get_webauthn_credential_ids", {
-        authSessionToken
-      })
+      const idsResult = await authClient.sendAction("get_webauthn_credential_ids")
       if (!idsResult.ok) {
         return await handleErrorCode(idsResult.errorCode)
       }
@@ -103,8 +98,6 @@ function RegisterPasskeyCreatePasskeyPage() {
       const result = await authClient.sendAction(
         "set_passkey_registration_passkey_webauthn_credential",
         {
-          authSessionToken,
-          passkeyRegistrationSessionToken,
           webauthnAuthenticatorData: encodeBase64(response.getAuthenticatorData())
         }
       )
@@ -117,10 +110,7 @@ function RegisterPasskeyCreatePasskeyPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_passkey_registration", {
-        authSessionToken,
-        passkeyRegistrationSessionToken
-      })
+      const result = await authClient.sendAction("cancel_passkey_registration")
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }

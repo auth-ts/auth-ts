@@ -11,8 +11,8 @@ import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/update_email_address_verify_password.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession, authSessionToken] = await requireAuthSession()
-  const [emailAddressUpdateSession, emailAddressUpdateSessionToken] = await redirectOnError(
+  const [authSession] = await requireAuthSession()
+  const [emailAddressUpdateSession] = await redirectOnError(
     auth.validateRequestEmailAddressUpdateSessionToken(getRequest()),
     InvalidEmailAddressUpdateSessionTokenError,
     "/account",
@@ -31,8 +31,6 @@ const loadPage = createServerFn().handler(async () => {
     "auth_session_token"
   )
   return {
-    authSessionToken,
-    emailAddressUpdateSessionToken,
     userEmailAddress: user.emailAddress
   }
 })
@@ -47,8 +45,7 @@ export const Route = createFileRoute("/update-email-address/verify-password")({
 })
 
 function UpdateEmailAddressVerifyPasswordPage() {
-  const { authSessionToken, emailAddressUpdateSessionToken, userEmailAddress } =
-    Route.useLoaderData()
+  const { userEmailAddress } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -57,8 +54,6 @@ function UpdateEmailAddressVerifyPasswordPage() {
     const password = new FormData(event.currentTarget).get("password") as string
     void run("verify", async () => {
       const result = await authClient.sendAction("verify_email_address_update_user_password", {
-        authSessionToken,
-        emailAddressUpdateSessionToken,
         password
       })
       if (!result.ok) {

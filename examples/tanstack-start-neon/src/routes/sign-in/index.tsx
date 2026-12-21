@@ -82,7 +82,7 @@ function SignInPage() {
   function handlePasskeySignIn() {
     void run("passkey", async () => {
       if (Date.now() >= attempt.current.refreshAt) {
-        const result = await authClient.sendAction("start_passkey_signin", {})
+        const result = await authClient.sendAction("start_passkey_signin")
         if (!result.ok) {
           return getErrorMessage(result.errorCode)
         }

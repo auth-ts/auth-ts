@@ -10,7 +10,7 @@ import { useAction } from "../lib/use-action"
 import stylesheet from "../styles/account.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession, authSessionToken] = await requireAuthSession()
+  const [authSession] = await requireAuthSession()
   const user = await redirectOnError(
     auth.getUser(authSession.userId),
     ItemNotFoundError,
@@ -19,7 +19,6 @@ const loadPage = createServerFn().handler(async () => {
   )
   const passkeys = await auth.getUserPasskeys(user.id)
   return {
-    authSessionToken,
     userId: user.id,
     userEmailAddress: user.emailAddress,
     userPasswordSet: user.passwordHash !== null,
@@ -38,14 +37,8 @@ export const Route = createFileRoute("/account")({
 })
 
 function AccountPage() {
-  const {
-    authSessionToken,
-    userId,
-    userEmailAddress,
-    userPasswordSet,
-    passkeys,
-    passkeyRegistrationAvailable
-  } = Route.useLoaderData()
+  const { userId, userEmailAddress, userPasswordSet, passkeys, passkeyRegistrationAvailable } =
+    Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -75,7 +68,7 @@ function AccountPage() {
 
   function handleUpdatePassword() {
     void run("update-password", async () => {
-      const result = await authClient.sendAction("start_password_update", { authSessionToken })
+      const result = await authClient.sendAction("start_password_update")
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
           return await expire()
@@ -91,7 +84,7 @@ function AccountPage() {
       return
     }
     void run(name, async () => {
-      const result = await authClient.sendAction(action, { authSessionToken })
+      const result = await authClient.sendAction(action)
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
           return await expire()
@@ -113,9 +106,7 @@ function AccountPage() {
           id="update-email-address-button"
           className="block-button"
           disabled={pending !== null}
-          onClick={() =>
-            startFlow("update-email-address", "start_email_address_update", { authSessionToken })
-          }
+          onClick={() => startFlow("update-email-address", "start_email_address_update", {})}
         >
           Update email address
         </button>
@@ -149,7 +140,6 @@ function AccountPage() {
                   disabled={pending !== null}
                   onClick={() =>
                     startFlow(passkey.id, "start_passkey_deletion", {
-                      authSessionToken,
                       passkeyId: passkey.id
                     })
                   }
@@ -165,9 +155,7 @@ function AccountPage() {
             id="register-passkey-button"
             className="block-button"
             disabled={pending !== null}
-            onClick={() =>
-              startFlow("register-passkey", "start_passkey_registration", { authSessionToken })
-            }
+            onClick={() => startFlow("register-passkey", "start_passkey_registration", {})}
           >
             Register passkey
           </button>
@@ -204,9 +192,7 @@ function AccountPage() {
           id="delete-account-button"
           className="block-button"
           disabled={pending !== null}
-          onClick={() =>
-            startFlow("delete-account", "start_account_deletion", { authSessionToken })
-          }
+          onClick={() => startFlow("delete-account", "start_account_deletion", {})}
         >
           Delete account
         </button>

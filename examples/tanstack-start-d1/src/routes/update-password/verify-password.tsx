@@ -10,8 +10,8 @@ import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/update_password_verify_password.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession, authSessionToken] = await requireAuthSession()
-  const [passwordUpdateSession, passwordUpdateSessionToken] = await redirectOnError(
+  const [authSession] = await requireAuthSession()
+  const [passwordUpdateSession] = await redirectOnError(
     auth.validateRequestPasswordUpdateSessionToken(getRequest()),
     InvalidPasswordUpdateSessionTokenError,
     "/account",
@@ -31,8 +31,6 @@ const loadPage = createServerFn().handler(async () => {
     "password_update_session_token"
   )
   return {
-    authSessionToken,
-    passwordUpdateSessionToken,
     userEmailAddress: user.emailAddress
   }
 })
@@ -47,7 +45,7 @@ export const Route = createFileRoute("/update-password/verify-password")({
 })
 
 function UpdatePasswordVerifyPasswordPage() {
-  const { authSessionToken, passwordUpdateSessionToken, userEmailAddress } = Route.useLoaderData()
+  const { userEmailAddress } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -70,8 +68,6 @@ function UpdatePasswordVerifyPasswordPage() {
     const password = new FormData(event.currentTarget).get("password") as string
     void run("submit", async () => {
       const result = await authClient.sendAction("verify_password_update_user_password", {
-        authSessionToken,
-        passwordUpdateSessionToken,
         password
       })
       if (!result.ok) {
@@ -83,10 +79,7 @@ function UpdatePasswordVerifyPasswordPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_password_update", {
-        authSessionToken,
-        passwordUpdateSessionToken
-      })
+      const result = await authClient.sendAction("cancel_password_update")
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }

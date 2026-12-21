@@ -12,7 +12,7 @@ import stylesheet from "../../styles/sign_up_verify_email_address.css?url"
 
 const loadPage = createServerFn().handler(async () => {
   await requireSignedOut()
-  const [signupSession, signupSessionToken] = await redirectOnError(
+  const [signupSession] = await redirectOnError(
     auth.validateRequestSignupSessionToken(getRequest()),
     InvalidSignupSessionTokenError,
     "/sign-up",
@@ -22,7 +22,6 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/sign-up/register-passkey")
   }
   return {
-    signupSessionToken,
     signupEmailAddress: signupSession.emailAddress
   }
 })
@@ -37,7 +36,7 @@ export const Route = createFileRoute("/sign-up/verify-email-address")({
 })
 
 function SignUpVerifyEmailAddressPage() {
-  const { signupSessionToken, signupEmailAddress } = Route.useLoaderData()
+  const { signupEmailAddress } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -53,7 +52,6 @@ function SignUpVerifyEmailAddressPage() {
     )
     void run("verify", async () => {
       const result = await authClient.sendAction("verify_signup_email_address_verification_code", {
-        signupSessionToken,
         verificationCode
       })
       if (!result.ok) {
@@ -68,9 +66,7 @@ function SignUpVerifyEmailAddressPage() {
 
   function handleResend() {
     void run("resend", async () => {
-      const result = await authClient.sendAction("send_signup_email_address_verification_code", {
-        signupSessionToken
-      })
+      const result = await authClient.sendAction("send_signup_email_address_verification_code")
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
           return await expire()
@@ -83,7 +79,7 @@ function SignUpVerifyEmailAddressPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_signup", { signupSessionToken })
+      const result = await authClient.sendAction("cancel_signup")
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
           return await expire()

@@ -12,8 +12,8 @@ import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/update_email_address_verify_new_email_address.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession, authSessionToken] = await requireAuthSession()
-  const [emailAddressUpdateSession, emailAddressUpdateSessionToken] = await redirectOnError(
+  const [authSession] = await requireAuthSession()
+  const [emailAddressUpdateSession] = await redirectOnError(
     auth.validateRequestEmailAddressUpdateSessionToken(getRequest()),
     InvalidEmailAddressUpdateSessionTokenError,
     "/account",
@@ -29,8 +29,6 @@ const loadPage = createServerFn().handler(async () => {
     return redirectTo("/update-email-address/set-new-email-address")
   }
   return {
-    authSessionToken,
-    emailAddressUpdateSessionToken,
     newEmailAddress: emailAddressUpdateSession.newEmailAddress
   }
 })
@@ -45,8 +43,7 @@ export const Route = createFileRoute("/update-email-address/verify-new-email-add
 })
 
 function UpdateEmailAddressVerifyNewEmailAddressPage() {
-  const { authSessionToken, emailAddressUpdateSessionToken, newEmailAddress } =
-    Route.useLoaderData()
+  const { newEmailAddress } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -67,7 +64,7 @@ function UpdateEmailAddressVerifyNewEmailAddressPage() {
     void run("verify", async () => {
       const result = await authClient.sendAction(
         "verify_email_address_update_new_email_address_verification_code",
-        { authSessionToken, emailAddressUpdateSessionToken, verificationCode }
+        { verificationCode }
       )
       if (!result.ok) {
         return await handleError(result.errorCode)
@@ -79,8 +76,7 @@ function UpdateEmailAddressVerifyNewEmailAddressPage() {
   function handleResend() {
     void run("resend", async () => {
       const result = await authClient.sendAction(
-        "send_email_address_update_new_email_address_verification_code",
-        { authSessionToken, emailAddressUpdateSessionToken }
+        "send_email_address_update_new_email_address_verification_code"
       )
       if (!result.ok) {
         return await handleError(result.errorCode)
@@ -91,10 +87,7 @@ function UpdateEmailAddressVerifyNewEmailAddressPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_email_address_update", {
-        authSessionToken,
-        emailAddressUpdateSessionToken
-      })
+      const result = await authClient.sendAction("cancel_email_address_update")
       if (!result.ok) {
         return await handleError(result.errorCode)
       }

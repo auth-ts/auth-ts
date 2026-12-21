@@ -10,7 +10,7 @@ import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/reset_password_set_new_password.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const [passwordResetSession, passwordResetSessionToken] = await redirectOnError(
+  const [passwordResetSession] = await redirectOnError(
     auth.validateRequestPasswordResetToken(getRequest()),
     InvalidPasswordResetTokenError,
     "/reset-password",
@@ -26,7 +26,6 @@ const loadPage = createServerFn().handler(async () => {
     "password_reset_session_token"
   )
   return {
-    passwordResetSessionToken,
     userEmailAddress: user.emailAddress
   }
 })
@@ -41,7 +40,7 @@ export const Route = createFileRoute("/reset-password/set-new-password")({
 })
 
 function ResetPasswordSetNewPasswordPage() {
-  const { passwordResetSessionToken, userEmailAddress } = Route.useLoaderData()
+  const { userEmailAddress } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -59,16 +58,13 @@ function ResetPasswordSetNewPasswordPage() {
     const newPassword = new FormData(event.currentTarget).get("new_password") as string
     void run("submit", async () => {
       const result = await authClient.sendAction("set_password_reset_new_password", {
-        passwordResetSessionToken,
         newPassword
       })
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }
       if (confirm("Do you want to sign out of all devices?")) {
-        const signOutResult = await authClient.sendAction("sign_out_all_devices", {
-          authSessionToken: result.values.authSessionToken
-        })
+        const signOutResult = await authClient.sendAction("sign_out_all_devices")
         if (!signOutResult.ok) {
           return getErrorMessage(signOutResult.errorCode)
         }
@@ -81,9 +77,7 @@ function ResetPasswordSetNewPasswordPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_password_reset", {
-        passwordResetSessionToken
-      })
+      const result = await authClient.sendAction("cancel_password_reset")
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }

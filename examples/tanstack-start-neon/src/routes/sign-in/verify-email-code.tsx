@@ -12,7 +12,7 @@ import stylesheet from "../../styles/sign_in_verify_email_code.css?url"
 
 const loadPage = createServerFn().handler(async () => {
   await requireSignedOut()
-  const [emailCodeSigninSession, emailCodeSigninSessionToken] = await redirectOnError(
+  const [emailCodeSigninSession] = await redirectOnError(
     auth.validateRequestEmailCodeSigninSessionToken(getRequest()),
     InvalidEmailCodeSigninSessionTokenError,
     "/sign-in",
@@ -25,7 +25,6 @@ const loadPage = createServerFn().handler(async () => {
     "email_code_signin_session_token"
   )
   return {
-    emailCodeSigninSessionToken,
     userEmailAddress
   }
 })
@@ -40,7 +39,7 @@ export const Route = createFileRoute("/sign-in/verify-email-code")({
 })
 
 function SignInVerifyEmailCodePage() {
-  const { emailCodeSigninSessionToken, userEmailAddress } = Route.useLoaderData()
+  const { userEmailAddress } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -56,7 +55,6 @@ function SignInVerifyEmailCodePage() {
     )
     void run("verify", async () => {
       const result = await authClient.sendAction("verify_email_code_signin_email_code", {
-        emailCodeSigninSessionToken,
         emailCode
       })
       if (!result.ok) {
@@ -71,9 +69,7 @@ function SignInVerifyEmailCodePage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_email_code_signin", {
-        emailCodeSigninSessionToken
-      })
+      const result = await authClient.sendAction("cancel_email_code_signin")
       if (!result.ok) {
         if (result.errorCode === "invalid_email_code_signin_session_token") {
           return await expire()

@@ -10,8 +10,8 @@ import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/update_password_set_new_password.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession, authSessionToken] = await requireAuthSession()
-  const [passwordUpdateSession, passwordUpdateSessionToken] = await redirectOnError(
+  const [authSession] = await requireAuthSession()
+  const [passwordUpdateSession] = await redirectOnError(
     auth.validateRequestPasswordUpdateSessionToken(getRequest()),
     InvalidPasswordUpdateSessionTokenError,
     "/account",
@@ -22,10 +22,6 @@ const loadPage = createServerFn().handler(async () => {
   }
   if (!passwordUpdateSession.userIdentityVerified) {
     redirectTo("/update-password/verify-password")
-  }
-  return {
-    authSessionToken,
-    passwordUpdateSessionToken
   }
 })
 
@@ -39,7 +35,6 @@ export const Route = createFileRoute("/update-password/set-new-password")({
 })
 
 function UpdatePasswordSetNewPasswordPage() {
-  const { authSessionToken, passwordUpdateSessionToken } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -62,17 +57,13 @@ function UpdatePasswordSetNewPasswordPage() {
     const newPassword = new FormData(event.currentTarget).get("new_password") as string
     void run("submit", async () => {
       const result = await authClient.sendAction("set_password_update_new_password", {
-        authSessionToken,
-        passwordUpdateSessionToken,
         newPassword
       })
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }
       if (confirm("Do you want to sign out of all devices?")) {
-        const signOutResult = await authClient.sendAction("sign_out_all_devices", {
-          authSessionToken
-        })
+        const signOutResult = await authClient.sendAction("sign_out_all_devices")
         if (!signOutResult.ok) {
           return getErrorMessage(signOutResult.errorCode)
         }
@@ -85,10 +76,7 @@ function UpdatePasswordSetNewPasswordPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_password_update", {
-        authSessionToken,
-        passwordUpdateSessionToken
-      })
+      const result = await authClient.sendAction("cancel_password_update")
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }

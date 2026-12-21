@@ -11,8 +11,8 @@ import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/update_email_address_set_new_email_address.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const [authSession, authSessionToken] = await requireAuthSession()
-  const [emailAddressUpdateSession, emailAddressUpdateSessionToken] = await redirectOnError(
+  const [authSession] = await requireAuthSession()
+  const [emailAddressUpdateSession] = await redirectOnError(
     auth.validateRequestEmailAddressUpdateSessionToken(getRequest()),
     InvalidEmailAddressUpdateSessionTokenError,
     "/account",
@@ -27,10 +27,6 @@ const loadPage = createServerFn().handler(async () => {
   if (emailAddressUpdateSession.newEmailAddress !== null) {
     redirectTo("/update-email-address/verify-new-email-address")
   }
-  return {
-    authSessionToken,
-    emailAddressUpdateSessionToken
-  }
 })
 
 export const Route = createFileRoute("/update-email-address/set-new-email-address")({
@@ -43,7 +39,6 @@ export const Route = createFileRoute("/update-email-address/set-new-email-addres
 })
 
 function UpdateEmailAddressSetNewEmailAddressPage() {
-  const { authSessionToken, emailAddressUpdateSessionToken } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -61,8 +56,6 @@ function UpdateEmailAddressSetNewEmailAddressPage() {
     const newEmailAddress = new FormData(event.currentTarget).get("new_email_address") as string
     void run("submit", async () => {
       const result = await authClient.sendAction("set_email_address_update_new_email_address", {
-        authSessionToken,
-        emailAddressUpdateSessionToken,
         newEmailAddress
       })
       if (!result.ok) {
@@ -74,10 +67,7 @@ function UpdateEmailAddressSetNewEmailAddressPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_email_address_update", {
-        authSessionToken,
-        emailAddressUpdateSessionToken
-      })
+      const result = await authClient.sendAction("cancel_email_address_update")
       if (!result.ok) {
         return await handleError(result.errorCode)
       }
