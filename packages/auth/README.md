@@ -43,7 +43,27 @@ export const authDatabase = createAuthDatabase({
 })
 ```
 
-`DB` is your D1 binding. auth.ts creates its tables the first time it runs, and deletes expired data once a day.
+`DB` is your D1 binding.
+
+Copy the auth.ts tables into your migrations. If you already have some, rename the file to the next number.
+
+```bash
+mkdir -p migrations && cp node_modules/@auth-ts/auth/migrations/0001_auth.sql migrations/
+```
+
+Then apply them to your local database. Use the database ID from your Cloudflare config, and leave out `--local` for the deployed one.
+
+```bash
+pnpm cf d1 migrations apply <DATABASE_ID> --local
+```
+
+If you use Drizzle, make an empty migration instead and paste the contents of `0001_auth.sql` into it. Then apply it the way you apply your other migrations.
+
+```bash
+pnpm drizzle-kit generate --custom --name=auth
+```
+
+auth.ts never creates or changes tables itself. It only deletes expired auth data, once a day.
 
 ### 2. Create the auth server
 

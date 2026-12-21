@@ -1,5 +1,4 @@
 import { type AsyncAdapter, AsyncDatabase, Rows } from "@pilcrowjs/db-query"
-import { schemaStatements } from "./schema"
 
 export interface DatabaseStatement {
   statement: string
@@ -25,30 +24,15 @@ export class AuthDatabase extends AsyncDatabase<unknown> {
 }
 
 export function createAuthDatabase(adapter: AuthDatabaseAdapter): AuthDatabase {
-  let schemaApplied: Promise<unknown> | null = null
-
-  function applySchema(): Promise<unknown> {
-    schemaApplied ??= adapter
-      .transaction(schemaStatements.map((statement) => ({ statement, params: [] })))
-      .catch((error: unknown) => {
-        schemaApplied = null
-        throw error
-      })
-    return schemaApplied
-  }
-
   return new AuthDatabase({
     async query(statement, params) {
-      await applySchema()
       const rows = await adapter.query(statement, params)
       return rows.map((row) => row.map(toValue))
     },
     async execute(statement, params) {
-      await applySchema()
       return await adapter.execute(statement, params)
     },
     async transaction(statements) {
-      await applySchema()
       const results = await adapter.transaction(statements)
       return results.map((rows) => rows.map((row) => row.map(toValue)))
     }

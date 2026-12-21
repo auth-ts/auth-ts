@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite dev",
+    "dev": "pnpm migrate && vite dev",
+    "migrate": "cf d1 migrations apply 00000000-0000-4000-8000-000000000000 --local",
     "build": "vite build",
     "preview": "vite preview",
     "deploy": "cf deploy",
