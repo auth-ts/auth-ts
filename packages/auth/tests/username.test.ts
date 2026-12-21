@@ -222,7 +222,10 @@ test("sign_in and start_password_reset take one identifier", async () => {
   ).rejects.toThrow(refused)
 })
 
-describe("password reset", () => {
+describe.each([
+  ["SQLite", createSQLiteDatabase],
+  ["Postgres", createDrizzlePostgresDatabase]
+])("password reset (%s)", (_, createDatabase) => {
   const phoneNumber = "+14155550123"
   const newPassword = "a new password for tests"
 
@@ -233,12 +236,20 @@ describe("password reset", () => {
     await expectOk(browser.run("set_username", { username }))
   }
 
+  async function startedWithUsername(app: TestApp, browser: Browser): Promise<boolean> {
+    const { passwordResetSession } = await app.auth.validateRequestPasswordResetToken(
+      browser.openPage()
+    )
+
+    return passwordResetSession.startedWithUsername
+  }
+
   test("sends the code by email and never says where", async () => {
-    const app = await createTestApp({ username: true, phoneNumber: true })
+    const app = await createTestApp({ createDatabase, username: true, phoneNumber: true })
     const browser = app.openBrowser()
     await signUp(app, browser)
     await expectOk(browser.run("set_username", { username }))
-    await app.database.query(`UPDATE "user" SET phone_number = '${phoneNumber}'`)
+    await app.database.query(`UPDATE user SET phone_number = '${phoneNumber}'`)
     const textCount = app.texts.length
 
     const resetBrowser = app.openBrowser()
@@ -248,25 +259,30 @@ describe("password reset", () => {
     ).toEqual({ ok: true, requestId: expect.any(String), values: {} })
 
     expect(app.emails.at(-1)!.type).toBe("sendPasswordResetEmailCodeEmail")
+    const emailCode = app.lastCode("sendPasswordResetEmailCodeEmail")
     expect(app.texts).toHaveLength(textCount)
+    expect(await startedWithUsername(app, resetBrowser)).toBe(true)
 
-    await expectOk(
-      resetBrowser.run("verify_password_reset_email_code", {
-        emailCode: app.lastCode("sendPasswordResetEmailCodeEmail")
-      })
-    )
+    const emailBrowser = app.openBrowser()
+
+    await expectOk(emailBrowser.run("start_password_reset", { emailAddress: "user@example.com" }))
+
+    expect(await startedWithUsername(app, emailBrowser)).toBe(false)
+
+    await expectOk(resetBrowser.run("verify_password_reset_email_code", { emailCode }))
 
     await expectOk(resetBrowser.run("set_password_reset_new_password", { newPassword }))
     await expectOk(app.openBrowser().run("sign_in", { username, password: newPassword }))
   })
 
   test("sends the code by text without an email address", async () => {
-    const app = await createTestApp({ username: true, phoneNumber: true })
+    const app = await createTestApp({ createDatabase, username: true, phoneNumber: true })
     advanceTime(0)
     await createPhoneUser(app)
     advanceTime(minute)
     const browser = app.openBrowser()
     await expectOk(browser.run("start_password_reset", { username }))
+    expect(await startedWithUsername(app, browser)).toBe(true)
 
     await expectOk(
       browser.run("verify_password_reset_phone_code", {
@@ -280,6 +296,7 @@ describe("password reset", () => {
 
   test("returns user_not_found if there is nowhere to send it", async () => {
     const app = await createTestApp({
+      createDatabase,
       username: true,
       phoneNumber: true,
       leftOut: ["sendPasswordResetPhoneCode"]
@@ -293,7 +310,7 @@ describe("password reset", () => {
   })
 
   test("shares the limit with the email address", async () => {
-    const app = await createTestApp({ username: true })
+    const app = await createTestApp({ createDatabase, username: true })
     const browser = app.openBrowser()
     await signUp(app, browser)
     await expectOk(browser.run("set_username", { username }))

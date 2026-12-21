@@ -194,7 +194,13 @@ export async function startUsernamePasswordResetAction(
   }
 
   if (server.passwordResetEmailCode && user.emailAddress !== null) {
-    return await startPasswordResetAction(server, requestId, clientIPAddress, user.emailAddress)
+    return await startPasswordResetAction(
+      server,
+      requestId,
+      clientIPAddress,
+      user.emailAddress,
+      true
+    )
   }
 
   if (server.passwordResetPhoneCode && user.phoneNumber !== null) {
@@ -202,7 +208,8 @@ export async function startUsernamePasswordResetAction(
       server,
       requestId,
       clientIPAddress,
-      user.phoneNumber
+      user.phoneNumber,
+      true
     )
   }
 

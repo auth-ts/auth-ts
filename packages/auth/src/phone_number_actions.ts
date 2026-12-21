@@ -1897,7 +1897,8 @@ export async function startPhoneNumberPasswordResetAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  phoneNumber: string
+  phoneNumber: string,
+  startedWithUsername = false
 ): Promise<ActionResult<"start_password_reset">> {
   if (!verifyPhoneNumberPattern(phoneNumber)) {
     return { errorCode: "invalid_phone_number" }
@@ -1941,7 +1942,7 @@ export async function startPhoneNumberPasswordResetAction(
 
   try {
     ;({ passwordResetSession, passwordResetSessionSecret, phoneCode } =
-      await createPasswordResetFromUserPhoneNumber(server, user.phoneNumber))
+      await createPasswordResetFromUserPhoneNumber(server, user.phoneNumber, startedWithUsername))
   } catch (error) {
     logActionInternalError(
       server,

@@ -157,6 +157,7 @@ CREATE TABLE `passwordResetSessions` (
 	`emailCodeSalt` blob,
 	`phoneCodeHash` blob,
 	`phoneCodeSalt` blob,
+	`startedWithUsername` integer DEFAULT 0 NOT NULL,
 	`identityVerified` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL,
 	CONSTRAINT `fk_passwordResetSessions_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE

@@ -239,6 +239,7 @@ export const passwordResetSessions = sqliteTable(
     emailCodeSalt: blob("emailCodeSalt", { mode: "buffer" }),
     phoneCodeHash: blob("phoneCodeHash", { mode: "buffer" }),
     phoneCodeSalt: blob("phoneCodeSalt", { mode: "buffer" }),
+    startedWithUsername: integer("startedWithUsername").notNull().default(0),
     identityVerified: integer("identityVerified").notNull().default(0),
     createdAt: integer("createdAt").notNull()
   },

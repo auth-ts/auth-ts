@@ -1,4 +1,4 @@
-import { InvalidPasswordResetTokenError } from "@auth-ts/auth"
+import { InvalidPasswordResetTokenError, ItemNotFoundError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
@@ -25,6 +25,21 @@ const loadPage = createServerFn().handler(async () => {
   if (passwordResetSession.phoneCodeHash === null) {
     redirectTo("/reset-password/verify-email-code")
   }
+
+  if (passwordResetSession.startedWithUsername) {
+    return { userPhoneNumber: null }
+  }
+
+  const userPhoneNumber = await redirectOnError(
+    auth.getPasswordResetUserPhoneNumber(passwordResetSession.id),
+    ItemNotFoundError,
+    "/reset-password",
+    "password_reset_session_token"
+  )
+
+  return {
+    userPhoneNumber
+  }
 })
 
 export const Route = createFileRoute("/reset-password/verify-phone-code")({
@@ -37,6 +52,7 @@ export const Route = createFileRoute("/reset-password/verify-phone-code")({
 })
 
 function ResetPasswordVerifyPhoneCodePage() {
+  const { userPhoneNumber } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -86,8 +102,8 @@ function ResetPasswordVerifyPhoneCodePage() {
     <>
       <h1>Verify text message code</h1>
       <p>
-        We sent a 6-digit code to the phone number on your account. It may take up to 30 seconds to
-        arrive.
+        We sent a 6-digit code to {userPhoneNumber ?? "the phone number on your account"}. It may
+        take up to 30 seconds to arrive.
       </p>
       <form id="verify-phone-code-form" onSubmit={handleSubmit}>
         <label htmlFor="verify-phone-code-form-code-input">Password reset code</label>

@@ -132,7 +132,7 @@ His two apps don't have usernames, and his book has no rules for them. Without t
 
 - **Two actions,** `set_username` and `check_username_availability`. Choosing a username isn't part of signing up, so his sign-up is unchanged.
 - **`sign_in` and `start_password_reset` take a `username`** in place of the `emailAddress`. The error codes, limits and log events are the same as his, plus `invalid_username`.
-- **A password reset by username** goes to the email address if there is one, or else to the phone number.
+- **A password reset by username** goes to the email address if there is one, or else to the phone number. `password_reset_session` gets a `started_with_username` column, so the page knows not to show where the code went.
 - **Usernames have 3 to 31 letters, numbers, hyphens and underscores,** as in his Lucia v3 tutorial, which only allows lowercase letters. Anything else returns `invalid_username`.
 - **`user` gets two columns:** `username`, which is lowercase and unique, and `display_username`, which is what the user typed.
 - **No sign-in codes by username.** Those pages show the email address or phone number, so anyone could look it up.
@@ -192,5 +192,5 @@ Expired data is deleted by `auth.cleanDatabase()`, which your host runs every ni
 
 - **Signing in:** leaving the password empty sends an email code.
 - **Entering your password to confirm it's you:** "Cancel" goes back to the other ways to confirm.
-- **Resetting a password:** the code pages say "the email address on your account". His show the address, which would let anyone look it up from a username.
+- **Resetting a password with a username:** the code pages say "the email address on your account". For other resets they show the address, as his do.
 - **Left out:** the footer, the notices about his demos, and the request ID on the error page.

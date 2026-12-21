@@ -608,7 +608,15 @@ const { passwordResetSession } = await auth.validateRequestPasswordResetToken(re
 const sentByEmail = passwordResetSession.emailCodeHash !== null
 ```
 
-Don't show the address or phone number on that page. Usernames are public, so anyone could type one in to find out someone's email address. Say "We sent a code to the email address on your account".
+Usernames are public, so anyone could type one in. Don't show them the email address or phone number the code was sent to. `startedWithUsername` tells you when to hide it:
+
+```ts
+const userEmailAddress = passwordResetSession.startedWithUsername
+  ? null
+  : await auth.getPasswordResetUserEmailAddress(passwordResetSession.id)
+```
+
+When it's `null`, say "We sent a code to the email address on your account".
 
 ## Sign in with Google, GitHub and others
 

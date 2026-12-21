@@ -1,4 +1,4 @@
-import { InvalidPasswordResetTokenError } from "@auth-ts/auth"
+import { InvalidPasswordResetTokenError, ItemNotFoundError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
@@ -25,6 +25,21 @@ const loadPage = createServerFn().handler(async () => {
   if (passwordResetSession.emailCodeHash === null) {
     redirectTo("/reset-password/verify-phone-code")
   }
+
+  if (passwordResetSession.startedWithUsername) {
+    return { userEmailAddress: null }
+  }
+
+  const userEmailAddress = await redirectOnError(
+    auth.getPasswordResetUserEmailAddress(passwordResetSession.id),
+    ItemNotFoundError,
+    "/reset-password",
+    "password_reset_session_token"
+  )
+
+  return {
+    userEmailAddress
+  }
 })
 
 export const Route = createFileRoute("/reset-password/verify-email-code")({
@@ -37,6 +52,7 @@ export const Route = createFileRoute("/reset-password/verify-email-code")({
 })
 
 function ResetPasswordVerifyEmailCodePage() {
+  const { userEmailAddress } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -86,8 +102,8 @@ function ResetPasswordVerifyEmailCodePage() {
     <>
       <h1>Verify email code</h1>
       <p>
-        We sent an 8-digit code to the email address on your account. It may take up to 30 seconds
-        to arrive. Check your spam or junk folder if you don't see it.
+        We sent an 8-digit code to {userEmailAddress ?? "the email address on your account"}. It may
+        take up to 30 seconds to arrive. Check your spam or junk folder if you don't see it.
       </p>
       <form id="verify-email-code-form" onSubmit={handleSubmit}>
         <label htmlFor="verify-email-code-form-code-input">

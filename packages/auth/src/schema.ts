@@ -302,6 +302,13 @@ const tables: Table[] = [
       { name: "email_code_salt", type: "BLOB", notNull: true, identifier: "emailAddress" },
       { name: "phone_code_hash", type: "BLOB", notNull: true, identifier: "phoneNumber" },
       { name: "phone_code_salt", type: "BLOB", notNull: true, identifier: "phoneNumber" },
+      {
+        name: "started_with_username",
+        type: "INTEGER",
+        notNull: true,
+        default: 0,
+        identifier: "username"
+      },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
       { name: "created_at", type: "TIME", notNull: true }
     ],
