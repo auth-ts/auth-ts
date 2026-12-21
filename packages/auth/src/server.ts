@@ -66,7 +66,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   return {
     database,
-    configuredOrigin: options.origin ?? null,
+    configuredOrigin: options.origin === undefined ? null : new URL(options.origin).origin,
     basePath: options.basePath ?? "/auth",
     sendEmail: options.sendEmail ?? stdoutSendEmail,
     logging: {

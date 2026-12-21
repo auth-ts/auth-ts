@@ -300,7 +300,35 @@ export const auth = createAuth({
 | `requestIdHeader`       | `X-Railway-Request-Id`  | The header with the request ID.                                                     |
 | `logs`                  | Errors and cleanup runs | Which events are logged.                                                            |
 
-`createAuthClient` takes `basePath` and `baseURL`. `baseURL` defaults to the current site and has to be the same origin as the page.
+`createAuthClient` takes `basePath` and `baseURL`. `baseURL` is the auth server's URL and defaults to the current site.
+
+## Auth server on a different domain
+
+On the auth server, set `origin` to your app's URL. Only that site can then call it from another domain:
+
+```ts
+export const auth = createAuth({
+  database: authDatabase,
+  origin: "https://app.example.com"
+})
+```
+
+Browsers check with the server before sending requests to another domain, so the route also needs `OPTIONS`:
+
+```ts
+handlers: {
+  POST: ({ request }) => auth.handleRequest(request),
+  OPTIONS: ({ request }) => auth.handleRequest(request)
+}
+```
+
+In your app, set `baseURL` to the auth server's URL:
+
+```ts
+export const authClient = createAuthClient({ baseURL: "https://auth.example.com" })
+```
+
+The session cookie is saved on your app's domain. To read the signed-in user there, call `createAuth` in your app with the same database.
 
 ## License
 

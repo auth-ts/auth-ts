@@ -141,6 +141,15 @@ class ActionValues {
 const maxBodySize = 1024 * 16
 
 export async function handleRequest(shared: SharedServer, request: Request): Promise<Response> {
+  const response = await route(shared, request)
+  if (shared.configuredOrigin !== null) {
+    response.headers.set("Access-Control-Allow-Origin", shared.configuredOrigin)
+    response.headers.set("Access-Control-Allow-Headers", "Content-Type")
+  }
+  return response
+}
+
+async function route(shared: SharedServer, request: Request): Promise<Response> {
   const requestId = getRequestId(shared, request)
   const clientIPAddress = getClientIPAddress(shared, request)
   if (clientIPAddress !== "" && !shared.requestRateLimit.consume(clientIPAddress)) {
@@ -156,6 +165,9 @@ export async function handleRequest(shared: SharedServer, request: Request): Pro
     const server = await createServer(shared, request)
     return await actionRoute(server, request, requestId, clientIPAddress)
   }
+  if (path === `${shared.basePath}/action` && request.method === "OPTIONS") {
+    return new Response(null, { status: 204 })
+  }
   return new Response(null, { status: 404 })
 }
 
@@ -165,7 +177,9 @@ async function actionRoute(
   requestId: string,
   clientIPAddress: string
 ): Promise<Response> {
-  if (request.headers.get("Sec-Fetch-Site") !== "same-origin") {
+  const trustedOrigin =
+    server.configuredOrigin !== null && request.headers.get("Origin") === server.configuredOrigin
+  if (request.headers.get("Sec-Fetch-Site") !== "same-origin" && !trustedOrigin) {
     return new Response(null, { status: 403 })
   }
 
