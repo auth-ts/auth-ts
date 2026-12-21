@@ -29,10 +29,11 @@ export function comparePasswordResetSessionSecretAgainstHash(
 }
 
 export function hashPasswordResetEmailCode(
+  server: Server,
   emailCode: string,
   salt: Uint8Array,
 ): Promise<Uint8Array> {
-  return hashWithSalt(emailCode, salt);
+  return hashWithSalt(server, emailCode, salt);
 }
 
 export async function createPasswordResetFromUserEmailAddress(
@@ -47,7 +48,7 @@ export async function createPasswordResetFromUserEmailAddress(
 
   const emailCode = generateEmailCode();
   const emailCodeSalt = generateHashingSalt();
-  const emailCodeHash = await hashPasswordResetEmailCode(emailCode, emailCodeSalt);
+  const emailCodeHash = await hashPasswordResetEmailCode(server, emailCode, emailCodeSalt);
 
   let row: Row | null;
   try {
@@ -193,7 +194,7 @@ export async function completePasswordReset(
   const now = getCurrentTimeSecondPrecision();
 
   const newUserPasswordSalt = generateHashingSalt();
-  const newUserPasswordHash = await hashUserPassword(newUserPassword, newUserPasswordSalt);
+  const newUserPasswordHash = await hashUserPassword(server, newUserPassword, newUserPasswordSalt);
 
   const authSessionId = generateItemId();
   const authSessionSecret = generateSessionSecret();

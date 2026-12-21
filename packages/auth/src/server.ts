@@ -11,6 +11,7 @@ import {
 } from "./logging";
 import { generateLongItemId } from "./random";
 import { Limit } from "./ratelimit";
+import { Semaphore } from "./semaphore";
 import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators";
 
 export interface AuthOptions {
@@ -30,6 +31,7 @@ export interface SharedServer {
   clientIPAddressHeader: string;
   requestIdHeader: string;
   webauthnAuthenticatorNames: Map<string, string>;
+  cpuIntensiveSemaphore: Semaphore;
 
   userEmailCodeVerificationAuthenticationRateLimit: Limit;
   userPasswordAuthenticationRateLimit: Limit;
@@ -70,6 +72,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     clientIPAddressHeader: options.clientIPAddressHeader ?? "X-Real-IP",
     requestIdHeader: options.requestIdHeader ?? "X-Railway-Request-Id",
     webauthnAuthenticatorNames,
+    cpuIntensiveSemaphore: new Semaphore(navigator.hardwareConcurrency),
 
     userEmailCodeVerificationAuthenticationRateLimit: new Limit(1_000, 5, 60 * 1000),
     userPasswordAuthenticationRateLimit: new Limit(1_000, 5, 60 * 1000),

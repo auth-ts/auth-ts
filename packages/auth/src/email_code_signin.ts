@@ -38,7 +38,7 @@ export async function createEmailCodeSigninSessionFromUserEmailAddress(
 
   const emailCode = generateEmailCode();
   const emailCodeSalt = generateHashingSalt();
-  const emailCodeHash = await hashWithSalt(emailCode, emailCodeSalt);
+  const emailCodeHash = await hashWithSalt(server, emailCode, emailCodeSalt);
 
   let row: Row | null;
   try {

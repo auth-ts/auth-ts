@@ -14,8 +14,12 @@ export interface User {
   createdAt: Date;
 }
 
-export function hashUserPassword(password: string, salt: Uint8Array): Promise<Uint8Array> {
-  return hashWithSalt(password, salt);
+export function hashUserPassword(
+  server: Server,
+  password: string,
+  salt: Uint8Array,
+): Promise<Uint8Array> {
+  return hashWithSalt(server, password, salt);
 }
 
 export async function verifyUserPasswordStrength(password: string): Promise<boolean> {

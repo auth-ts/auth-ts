@@ -163,7 +163,7 @@ export async function completePasswordUpdateSession(
   newUserPassword: string,
 ): Promise<void> {
   const newUserPasswordSalt = generateHashingSalt();
-  const newUserPasswordHash = await hashUserPassword(newUserPassword, newUserPasswordSalt);
+  const newUserPasswordHash = await hashUserPassword(server, newUserPassword, newUserPasswordSalt);
 
   let results: Rows[];
   try {

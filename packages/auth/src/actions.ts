@@ -950,7 +950,7 @@ export async function signInAction(
     });
     return { errorCode: "incorrect_password" };
   }
-  const passwordHash = await hashUserPassword(password, user.passwordSalt);
+  const passwordHash = await hashUserPassword(server, password, user.passwordSalt);
   if (!constantTimeCompare(user.passwordHash, passwordHash)) {
     logRequestEvent(server, context, requestEventSigninPasswordVerificationFailed, {
       userId: user.id,
@@ -1483,7 +1483,7 @@ export async function verifyEmailCodeSigninEmailCodeAction(
     return { errorCode: "rate_limited" };
   }
 
-  const emailCodeHash = await hashWithSalt(emailCode, emailCodeSigninSession.emailCodeSalt);
+  const emailCodeHash = await hashWithSalt(server, emailCode, emailCodeSigninSession.emailCodeSalt);
   if (!constantTimeCompare(emailCodeSigninSession.emailCodeHash, emailCodeHash)) {
     logRequestEvent(server, context, requestEventEmailCodeSigninEmailCodeVerificationFailed, {
       emailCodeSigninSessionId: emailCodeSigninSession.id,
@@ -2030,7 +2030,11 @@ export async function verifyIdentityVerificationEmailCodeAction(
     return { errorCode: "rate_limited" };
   }
 
-  const emailCodeHash = await hashEmailCode(emailCode, identityVerificationSession.emailCodeSalt);
+  const emailCodeHash = await hashEmailCode(
+    server,
+    emailCode,
+    identityVerificationSession.emailCodeSalt,
+  );
   if (!constantTimeCompare(identityVerificationSession.emailCodeHash, emailCodeHash)) {
     logRequestEvent(server, context, requestEventIdentityVerificationEmailCodeVerificationFailed, {
       ...createIdentityVerificationRequestEventTags(authSession, identityVerificationSession),
@@ -2279,7 +2283,7 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
     );
     return { errorCode: "incorrect_password" };
   }
-  const passwordHash = await hashUserPassword(password, user.passwordSalt);
+  const passwordHash = await hashUserPassword(server, password, user.passwordSalt);
   if (!constantTimeCompare(user.passwordHash, passwordHash)) {
     logRequestEvent(
       server,
@@ -3506,7 +3510,7 @@ export async function verifyAccountDeletionUserPasswordAction(
     });
     return { errorCode: "incorrect_password" };
   }
-  const passwordHash = await hashUserPassword(password, user.passwordSalt);
+  const passwordHash = await hashUserPassword(server, password, user.passwordSalt);
   if (!constantTimeCompare(user.passwordHash, passwordHash)) {
     logRequestEvent(server, context, requestEventAccountDeletionUserPasswordVerificationFailed, {
       authSessionId: authSession.id,
@@ -3811,7 +3815,7 @@ export async function verifyPasswordUpdateUserPasswordAction(
 
   let passwordCorrect = false;
   if (user.passwordHash !== null && user.passwordSalt !== null) {
-    const passwordHash = await hashUserPassword(password, user.passwordSalt);
+    const passwordHash = await hashUserPassword(server, password, user.passwordSalt);
     passwordCorrect = constantTimeCompare(user.passwordHash, passwordHash);
   }
   if (!passwordCorrect) {
@@ -4129,6 +4133,7 @@ export async function verifyPasswordResetEmailCodeAction(
   }
 
   const emailCodeHash = await hashPasswordResetEmailCode(
+    server,
     emailCode,
     passwordResetSession.emailCodeSalt,
   );

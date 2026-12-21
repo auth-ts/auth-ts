@@ -213,7 +213,7 @@ export async function completeSignupWithoutPasskeyRegistration(
   let userPasswordSalt: Uint8Array | null = null;
   if (userPassword !== null) {
     userPasswordSalt = generateHashingSalt();
-    userPasswordHash = await hashUserPassword(userPassword, userPasswordSalt);
+    userPasswordHash = await hashUserPassword(server, userPassword, userPasswordSalt);
   }
 
   const authSessionId = generateItemId();

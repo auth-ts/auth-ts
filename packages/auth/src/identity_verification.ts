@@ -190,8 +190,12 @@ export async function validateRequestIdentityVerificationSessionToken(
   return [identityVerificationSession, identityVerificationSessionToken];
 }
 
-export function hashEmailCode(emailCode: string, salt: Uint8Array): Promise<Uint8Array> {
-  return hashWithSalt(emailCode, salt);
+export function hashEmailCode(
+  server: Server,
+  emailCode: string,
+  salt: Uint8Array,
+): Promise<Uint8Array> {
+  return hashWithSalt(server, emailCode, salt);
 }
 
 export async function issueIdentityVerificationSessionEmailCode(
@@ -200,7 +204,7 @@ export async function issueIdentityVerificationSessionEmailCode(
 ): Promise<[string, string]> {
   const emailCode = generateEmailCode();
   const emailCodeSalt = generateHashingSalt();
-  const emailCodeHash = await hashEmailCode(emailCode, emailCodeSalt);
+  const emailCodeHash = await hashEmailCode(server, emailCode, emailCodeSalt);
 
   let results: Rows[];
   try {
