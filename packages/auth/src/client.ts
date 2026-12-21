@@ -19,6 +19,7 @@ export interface AuthClient {
 export interface AuthClientOptions {
   baseURL?: string
   basePath?: string
+  fetch?: (url: string, init: RequestInit) => Promise<Response>
 }
 
 export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
@@ -30,7 +31,7 @@ export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
       action: A,
       ...[values]: ActionInputParameter<A>
     ): Promise<ActionResult<A>> {
-      const response = await fetch(actionURL, {
+      const response = await (options.fetch ?? fetch)(actionURL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",

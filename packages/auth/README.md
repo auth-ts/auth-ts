@@ -336,7 +336,7 @@ export const auth = createAuth({
 | `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare. |
 | `logs`                  | Errors and cleanup runs | Which events are logged.                                                            |
 
-`createAuthClient` takes `basePath` and `baseURL`. `baseURL` is the auth server's URL and defaults to the current site.
+`createAuthClient` takes `basePath`, `baseURL` and `fetch`. `baseURL` is the auth server's URL and defaults to the current site. Pass your own `fetch` to add headers, a timeout or logging.
 
 ## Table and column names
 
@@ -451,7 +451,16 @@ Safari can sign people out after 7 days when the auth server is hosted somewhere
 
 Send requests with the platform's native HTTP client, such as `URLSession` in Swift or `CapacitorHttp` in Capacitor. It keeps the session cookie and sends it with each request. In Electron, use `net.fetch` in the main process. A web view's own `fetch` won't keep the cookie.
 
-Tauri's native fetch includes the app's address, so list it in `trustedOrigins`: `tauri://localhost` on Mac and `http://tauri.localhost` on Windows.
+In Tauri, pass its native fetch to the client:
+
+```ts
+import { createAuthClient } from "@auth-ts/auth/client"
+import { fetch } from "@tauri-apps/plugin-http"
+
+export const authClient = createAuthClient({ baseURL: "https://auth.example.com", fetch })
+```
+
+It includes the app's address in each request, so list that in `trustedOrigins`: `tauri://localhost` on Mac and `http://tauri.localhost` on Windows.
 
 ## License
 
