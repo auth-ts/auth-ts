@@ -46,6 +46,12 @@ CREATE TABLE `identityVerificationSessions` (
 	`passkeyVerificationChallenge` blob NOT NULL,
 	`emailCodeHash` blob,
 	`emailCodeSalt` blob,
+	`oauthProvider` text,
+	`oauthState` text,
+	`oauthCodeVerifier` text,
+	`oauthRedirectUrl` text,
+	`oauthErrorUrl` text,
+	`oauthStartedAt` integer,
 	`createdAt` integer NOT NULL,
 	CONSTRAINT `fk_identityVerificationSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
 );
@@ -97,13 +103,6 @@ CREATE TABLE `oauthSigninSessions` (
 	`codeVerifier` text,
 	`redirectUrl` text NOT NULL,
 	`errorUrl` text NOT NULL,
-	`providerUserId` text,
-	`label` text,
-	`name` text,
-	`image` text,
-	`accessToken` text,
-	`refreshToken` text,
-	`accessTokenExpiresAt` integer,
 	`createdAt` integer NOT NULL
 );
 --> statement-breakpoint
@@ -183,13 +182,12 @@ CREATE TABLE `signupSessions` (
 	`passkeyWebauthnCredentialId` blob,
 	`passkeyCosePublicKey` blob,
 	`passkeyWebauthnAuthenticatorId` blob,
-	`oauthSigninSessionId` text,
 	`createdAt` integer NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE `users` (
 	`id` text PRIMARY KEY,
-	`emailAddress` text NOT NULL UNIQUE,
+	`emailAddress` text UNIQUE,
 	`name` text,
 	`image` text,
 	`passwordHash` blob,

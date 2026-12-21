@@ -712,24 +712,6 @@ describe("tokens", () => {
     expect(await signInWithOAuth(laterApp, laterApp.openBrowser())).toBe("ok")
     expect(await getAccessToken()).toMatch(/^access-token-/)
   })
-
-  test("are kept while a sign-up verifies its email address", async () => {
-    const app = await createTestApp({ methods: allMethodsWithOAuth })
-    app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 7200 }
-    const browser = app.openBrowser()
-    await signInWithOAuth(app, browser, { emailAddressVerified: false })
-    const verificationCode = app.lastCode("sendSignupEmailAddressVerificationCodeEmail")
-
-    await expectOk(
-      browser.run("verify_signup_email_address_verification_code", { verificationCode })
-    )
-
-    await expectOk(browser.run("complete_signup_without_passkey_registration"))
-    const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-    const [oauthAccount] = await app.auth.getUserOAuthAccounts(authSession.userId)
-    expect(await app.auth.getOAuthAccessToken(oauthAccount!.id)).toBe("access-token-1")
-    expect((await getStoredTokens(app)).refresh_token).toEqual(expect.any(String))
-  })
 })
 
 describe("getOAuthUser", () => {

@@ -21,14 +21,14 @@ export function getCredentialErrorMessage(error: unknown): string {
 
 export async function createPasskeyCredential(
   userId: string,
-  emailAddress: string,
+  username: string,
   excludeCredentialIds: string[]
 ): Promise<PublicKeyCredential> {
   const credential = await navigator.credentials.create({
     publicKey: {
       challenge: new Uint8Array(0),
       rp: { name: "auth.ts", id: window.location.hostname },
-      user: { id: new TextEncoder().encode(userId), name: emailAddress, displayName: emailAddress },
+      user: { id: new TextEncoder().encode(userId), name: username, displayName: username },
       pubKeyCredParams: [
         { type: "public-key", alg: -8 },
         { type: "public-key", alg: -7 },

@@ -71,6 +71,10 @@ const cases: Case = {
     sessions: [auth, identity],
     values: { emailCode }
   },
+  issue_identity_verification_oauth_authorization_url: {
+    sessions: [auth, identity],
+    values: { provider: "acme", ...oauthURLs }
+  },
   start_email_address_update: { sessions: [auth], values: {} },
   cancel_email_address_update: {
     sessions: [auth, "emailAddressUpdateSessionToken"],
@@ -137,10 +141,6 @@ const cases: Case = {
   },
   start_oauth_signin: { sessions: [], values: { provider: "acme", ...oauthURLs } },
   cancel_oauth_signin: { sessions: ["oauthSigninSessionToken"], values: {} },
-  set_oauth_signin_email_address: {
-    sessions: ["oauthSigninSessionToken"],
-    values: { emailAddress }
-  },
   start_oauth_account_connection: {
     sessions: [auth],
     values: { provider: "acme", ...oauthURLs }

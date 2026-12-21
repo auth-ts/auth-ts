@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "6b0ddefe-6226-4f04-89ef-4792271c386c",
+  "id": "c68628e8-d3e2-49d2-a5ca-5b6d3417c91d",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -388,6 +388,66 @@
     },
     {
       "table": "identityVerificationSessions",
+      "name": "oauthProvider",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "identityVerificationSessions",
+      "name": "oauthState",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "identityVerificationSessions",
+      "name": "oauthCodeVerifier",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "identityVerificationSessions",
+      "name": "oauthRedirectUrl",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "identityVerificationSessions",
+      "name": "oauthErrorUrl",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "identityVerificationSessions",
+      "name": "oauthStartedAt",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "identityVerificationSessions",
       "name": "createdAt",
       "type": "integer",
       "notNull": true,
@@ -721,76 +781,6 @@
       "name": "errorUrl",
       "type": "text",
       "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "oauthSigninSessions",
-      "name": "providerUserId",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "oauthSigninSessions",
-      "name": "label",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "oauthSigninSessions",
-      "name": "name",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "oauthSigninSessions",
-      "name": "image",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "oauthSigninSessions",
-      "name": "accessToken",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "oauthSigninSessions",
-      "name": "refreshToken",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "oauthSigninSessions",
-      "name": "accessTokenExpiresAt",
-      "type": "integer",
-      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -1288,16 +1278,6 @@
     },
     {
       "table": "signupSessions",
-      "name": "oauthSigninSessionId",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "signupSessions",
       "name": "createdAt",
       "type": "integer",
       "notNull": true,
@@ -1320,7 +1300,7 @@
       "table": "users",
       "name": "emailAddress",
       "type": "text",
-      "notNull": true,
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,

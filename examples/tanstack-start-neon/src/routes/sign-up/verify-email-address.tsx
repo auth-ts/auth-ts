@@ -25,8 +25,7 @@ const loadPage = createServerFn().handler(async () => {
   }
 
   return {
-    signupEmailAddress: signupSession.emailAddress,
-    oauthSignup: signupSession.oauthSigninSessionId !== null
+    signupEmailAddress: signupSession.emailAddress
   }
 })
 
@@ -40,7 +39,7 @@ export const Route = createFileRoute("/sign-up/verify-email-address")({
 })
 
 function SignUpVerifyEmailAddressPage() {
-  const { signupEmailAddress, oauthSignup } = Route.useLoaderData()
+  const { signupEmailAddress } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -69,24 +68,7 @@ function SignUpVerifyEmailAddressPage() {
         return getErrorMessage(result.errorCode)
       }
 
-      if (!oauthSignup) {
-        await navigate({ to: "/sign-up/register-passkey" })
-        return
-      }
-
-      const completeResult = await authClient.sendAction(
-        "complete_signup_without_passkey_registration"
-      )
-
-      if (!completeResult.ok) {
-        if (completeResult.errorCode === "invalid_signup_session_token") {
-          return await expire()
-        }
-
-        return getErrorMessage(completeResult.errorCode)
-      }
-
-      await navigate({ to: "/account" })
+      await navigate({ to: "/sign-up/register-passkey" })
     })
   }
 

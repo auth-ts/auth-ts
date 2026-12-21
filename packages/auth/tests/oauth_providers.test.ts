@@ -95,29 +95,27 @@ describe.each(Object.entries(sources))("%s", (_, read) => {
       }
     }
 
-    test.each<[{ email?: string; email_verified?: unknown; hd?: string }, string]>([
-      [{ email: "user@gmail.com", email_verified: true }, "ok"],
-      [{ email: "user@company.com", email_verified: true, hd: "company.com" }, "ok"],
-      [{ email: "user@company.com", email_verified: true }, "email_address_not_verified"],
-      [{ email: "user@gmail.com", email_verified: false }, "email_address_not_verified"],
-      [{ email: "user@gmail.com", email_verified: "true" }, "email_address_not_verified"],
-      [{ email: "user@gmail.com.evil.com", email_verified: true }, "email_address_not_verified"],
-      [{}, "email_address_not_set"]
-    ])("%j", async (user, expected) => {
+    test.each<[{ email?: string; email_verified?: unknown; hd?: string }, string | null]>([
+      [{ email: "user@gmail.com", email_verified: true }, "user@gmail.com"],
+      [{ email: "user@company.com", email_verified: true, hd: "company.com" }, "user@company.com"],
+      [{ email: "user@company.com", email_verified: true }, null],
+      [{ email: "user@gmail.com", email_verified: false }, null],
+      [{ email: "user@gmail.com", email_verified: "true" }, null],
+      [{ email: "user@gmail.com.evil.com", email_verified: true }, null],
+      [{}, null]
+    ])("%j", async (user, emailAddress) => {
       setUser({ sub: "1234", name: "Ada", picture: "https://google.test/ada.png", ...user })
       const { app, result } = await signIn(await read(), "google")
-      expect(result).toBe(expected)
+      expect(result).toBe("ok")
       expect(requests.at(-1)!.headers.get("Authorization")).toBe("Bearer token")
 
-      if (result === "ok") {
-        expect(await getOnlyAccount(app)).toEqual({
-          email_address: user.email,
-          name: "Ada",
-          image: "https://google.test/ada.png",
-          provider_user_id: "1234",
-          label: user.email
-        })
-      }
+      expect(await getOnlyAccount(app)).toEqual({
+        email_address: emailAddress,
+        name: "Ada",
+        image: "https://google.test/ada.png",
+        provider_user_id: "1234",
+        label: user.email ?? "1234"
+      })
     })
 
     test("an error or a response without an ID signs nobody in", async () => {
@@ -141,31 +139,26 @@ describe.each(Object.entries(sources))("%s", (_, read) => {
     const other = { email: "other@example.com", primary: false, verified: true }
 
     test.each([
-      [[other, { email: "user@example.com", primary: true, verified: true }], "ok"],
-      [
-        [other, { email: "user@example.com", primary: true, verified: false }],
-        "email_address_not_verified"
-      ],
-      [[other], "email_address_not_set"],
-      [[], "email_address_not_set"]
-    ])("%j", async (emails, expected) => {
+      [[other, { email: "user@example.com", primary: true, verified: true }], "user@example.com"],
+      [[other, { email: "user@example.com", primary: true, verified: false }], null],
+      [[other], null],
+      [[], null]
+    ])("%j", async (emails, emailAddress) => {
       const user = { id: 1234, login: "octocat", name: null, avatar_url: "https://github.test/1" }
       setUser(user, emails)
       const { app, result } = await signIn(await read(), "github")
-      expect(result).toBe(expected)
+      expect(result).toBe("ok")
       const { headers } = requests.at(-1)!
       expect(headers.get("Authorization")).toBe("Bearer token")
       expect(headers.get("User-Agent")).toBeTruthy()
 
-      if (result === "ok") {
-        expect(await getOnlyAccount(app)).toEqual({
-          email_address: "user@example.com",
-          name: null,
-          image: "https://github.test/1",
-          provider_user_id: "1234",
-          label: "octocat"
-        })
-      }
+      expect(await getOnlyAccount(app)).toEqual({
+        email_address: emailAddress,
+        name: null,
+        image: "https://github.test/1",
+        provider_user_id: "1234",
+        label: "octocat"
+      })
     })
 
     test("an error or a response without an ID signs nobody in", async () => {
@@ -178,6 +171,13 @@ describe.each(Object.entries(sources))("%s", (_, read) => {
       expect((await signIn(await read(), "github")).result).toBe("unexpected_error")
     })
   })
+})
+
+test("the README has the same Google settings everywhere", async () => {
+  const source = await readFile(`${root}/README.md`, "utf8")
+  const settings = source.match(/\n {4}google: \{\n[^]*?\n {4}\}/g)!
+  expect(settings).toHaveLength(3)
+  expect(new Set(settings).size).toBe(1)
 })
 
 test("the examples run without credentials", async () => {

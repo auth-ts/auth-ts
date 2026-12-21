@@ -7,7 +7,7 @@ const bytea = customType<{ data: Uint8Array }>({
 
 export const user = pgTable("user", {
   id: text("id").notNull().primaryKey(),
-  emailAddress: text("email_address").notNull().unique(),
+  emailAddress: text("email_address").unique(),
   name: text("name"),
   image: text("image"),
   passwordHash: bytea("password_hash"),
@@ -58,7 +58,6 @@ export const signupSession = pgTable("signup_session", {
   passkeyWebauthnCredentialId: bytea("passkey_webauthn_credential_id"),
   passkeyCosePublicKey: bytea("passkey_cose_public_key"),
   passkeyWebauthnAuthenticatorId: bytea("passkey_webauthn_authenticator_id"),
-  oauthSigninSessionId: text("oauth_signin_session_id"),
   createdAt: bigint("created_at", { mode: "number" }).notNull()
 })
 
@@ -96,6 +95,12 @@ export const identityVerificationSession = pgTable(
     passkeyVerificationChallenge: bytea("passkey_verification_challenge").notNull(),
     emailCodeHash: bytea("email_code_hash"),
     emailCodeSalt: bytea("email_code_salt"),
+    oauthProvider: text("oauth_provider"),
+    oauthState: text("oauth_state"),
+    oauthCodeVerifier: text("oauth_code_verifier"),
+    oauthRedirectUrl: text("oauth_redirect_url"),
+    oauthErrorUrl: text("oauth_error_url"),
+    oauthStartedAt: bigint("oauth_started_at", { mode: "number" }),
     createdAt: bigint("created_at", { mode: "number" }).notNull()
   },
   (table) => [
@@ -231,13 +236,6 @@ export const oauthSigninSession = pgTable("oauth_signin_session", {
   codeVerifier: text("code_verifier"),
   redirectUrl: text("redirect_url").notNull(),
   errorUrl: text("error_url").notNull(),
-  providerUserId: text("provider_user_id"),
-  label: text("label"),
-  name: text("name"),
-  image: text("image"),
-  accessToken: text("access_token"),
-  refreshToken: text("refresh_token"),
-  accessTokenExpiresAt: bigint("access_token_expires_at", { mode: "number" }),
   createdAt: bigint("created_at", { mode: "number" }).notNull()
 })
 

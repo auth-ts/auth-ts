@@ -22,6 +22,7 @@ interface Column {
 interface Table {
   name: string
   authMethods?: AuthMethod[]
+  emailAddress?: boolean
   columns: Column[]
   indexes?: { name: string; columns: string[]; unique?: boolean }[]
 }
@@ -29,6 +30,7 @@ interface Table {
 export interface SchemaOptions extends AuthDatabaseNames {
   dialect: Dialect
   authMethods: Record<AuthMethod, boolean>
+  emailAddress: boolean
   rateLimitsInDatabase: boolean
 }
 
@@ -37,7 +39,7 @@ const tables: Table[] = [
     name: "user",
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
-      { name: "email_address", type: "TEXT", notNull: true, unique: true },
+      { name: "email_address", type: "TEXT", unique: true },
       { name: "name", type: "TEXT" },
       { name: "image", type: "TEXT" },
       { name: "password_hash", type: "BLOB", authMethod: "password" },
@@ -75,6 +77,7 @@ const tables: Table[] = [
   },
   {
     name: "signup_session",
+    emailAddress: true,
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "secret_hash", type: "BLOB", notNull: true },
@@ -85,7 +88,6 @@ const tables: Table[] = [
       { name: "passkey_webauthn_credential_id", type: "BLOB", authMethod: "passkey" },
       { name: "passkey_cose_public_key", type: "BLOB", authMethod: "passkey" },
       { name: "passkey_webauthn_authenticator_id", type: "BLOB", authMethod: "passkey" },
-      { name: "oauth_signin_session_id", type: "TEXT", authMethod: "oauth" },
       { name: "created_at", type: "TIME", notNull: true }
     ]
   },
@@ -123,6 +125,12 @@ const tables: Table[] = [
       { name: "passkey_verification_challenge", type: "BLOB", notNull: true },
       { name: "email_code_hash", type: "BLOB" },
       { name: "email_code_salt", type: "BLOB" },
+      { name: "oauth_provider", type: "TEXT", authMethod: "oauth" },
+      { name: "oauth_state", type: "TEXT", authMethod: "oauth" },
+      { name: "oauth_code_verifier", type: "TEXT", authMethod: "oauth" },
+      { name: "oauth_redirect_url", type: "TEXT", authMethod: "oauth" },
+      { name: "oauth_error_url", type: "TEXT", authMethod: "oauth" },
+      { name: "oauth_started_at", type: "TIME", authMethod: "oauth" },
       { name: "created_at", type: "TIME", notNull: true }
     ],
     indexes: [
@@ -135,6 +143,7 @@ const tables: Table[] = [
   },
   {
     name: "email_address_update_session",
+    emailAddress: true,
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
@@ -256,13 +265,6 @@ const tables: Table[] = [
       { name: "code_verifier", type: "TEXT" },
       { name: "redirect_url", type: "TEXT", notNull: true },
       { name: "error_url", type: "TEXT", notNull: true },
-      { name: "provider_user_id", type: "TEXT" },
-      { name: "label", type: "TEXT" },
-      { name: "name", type: "TEXT" },
-      { name: "image", type: "TEXT" },
-      { name: "access_token", type: "TEXT" },
-      { name: "refresh_token", type: "TEXT" },
-      { name: "access_token_expires_at", type: "TIME" },
       { name: "created_at", type: "TIME", notNull: true }
     ]
   },
@@ -319,8 +321,9 @@ const tables: Table[] = [
 function getTables(options: SchemaOptions): Table[] {
   return tables
     .filter(
-      ({ name, authMethods }) =>
+      ({ name, authMethods, emailAddress = false }) =>
         (name !== "rate_limit" || options.rateLimitsInDatabase) &&
+        (!emailAddress || options.emailAddress) &&
         (authMethods === undefined ||
           authMethods.some((authMethod) => options.authMethods[authMethod]))
     )

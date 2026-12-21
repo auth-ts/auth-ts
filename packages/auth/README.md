@@ -6,7 +6,7 @@ Sign-up, sign-in and account management for TypeScript apps, running on your own
 
 - Sign in with a password, an emailed code, a passkey, or an account from Google, GitHub or another OAuth provider
 - Email verification and password reset
-- Identity checks before changing an email address, managing passkeys and connected accounts, or deleting an account
+- Identity checks with a passkey, an emailed code or a connected account before sensitive changes
 - Works with [Drizzle](https://orm.drizzle.team) on SQLite and Postgres
 
 ## Install
@@ -61,12 +61,12 @@ This prints the codes in the terminal. [Send emails](#send-emails) shows how to 
 
 Every sign-in method is off until you add it:
 
-| Option       | What it adds                                                                                                            |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `password`   | Sign in with a password, change it and reset it.                                                                        |
-| `signinCode` | Sign in with a code sent by email.                                                                                      |
-| `passkey`    | Sign in with a passkey. Needs `password` or `signinCode` too, so a lost passkey locks nobody out.                       |
-| `oauth`      | [Sign in with Google, GitHub and others](#sign-in-with-google-github-and-others). Needs `password` or `signinCode` too. |
+| Option       | What it adds                                                                                                                                   |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `password`   | Sign in with a password, change it and reset it. Needs `emailAddress`.                                                                         |
+| `signinCode` | Sign in with a code sent by email. Needs `emailAddress`.                                                                                       |
+| `oauth`      | [Sign in with Google, GitHub and others](#sign-in-with-google-github-and-others). It can be the [only method](#only-google-github-and-others). |
+| `passkey`    | Sign in with a passkey. Needs one of the others too, because people add a passkey to an account they already have.                             |
 
 The server refuses the actions of a method that is off.
 
@@ -497,7 +497,7 @@ async function signInWithGoogle() {
   const result = await authClient.sendAction("start_oauth_signin", {
     provider: "google",
     redirectURL: "/account",
-    errorURL: "/finish-sign-up"
+    errorURL: "/sign-in"
   })
 
   if (!result.ok) {
@@ -517,107 +517,195 @@ async function signInWithGoogle() {
 
 They come back to `redirectURL` signed in. New people get an account. If someone already has an account with the same email address, and the provider has verified it, the two are connected.
 
-If something is missing or goes wrong, they come back to `errorURL` with `?error=` and one of these:
+A new account only gets an email address if the provider has verified it. Otherwise `emailAddress` is `null` on the user, so your pages need to handle that. An address with uppercase letters isn't stored either. They can [add an email address](#add-an-email-address-later) later.
+
+If something goes wrong, they come back to `errorURL` with `?error=` and one of these:
 
 | Error                        | What it means                                                                                                                         |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `email_address_not_verified` | The provider hasn't verified their email address. We sent it a code.                                                                  |
-| `email_address_not_set`      | The provider gave no email address you can use. Ask for one.                                                                          |
 | `email_address_already_used` | The provider hasn't verified the email address, and it has an account. They can sign in to it another way, then connect the provider. |
 | `access_denied`              | They cancelled.                                                                                                                       |
 | `invalid_state`              | They took too long, or opened an old link. If we can't tell where they started, they come back to `/` instead.                        |
 | Any other                    | Ask them to try again.                                                                                                                |
 
-This page handles all of them:
+### Only Google, GitHub and others
 
-`src/routes/finish-sign-up.tsx`
+You don't need passwords, codes or emails. This is a complete `src/lib/auth.ts` for an app where Google is the only way to sign in:
 
-```tsx
-import { createFileRoute } from "@tanstack/react-router"
-import { type FormEvent, useState } from "react"
-import { authClient } from "../lib/auth-client"
+```ts
+import { createAuth } from "@auth-ts/auth"
+import { setCookie } from "@tanstack/react-start/server"
+import { db } from "./database"
 
-export const Route = createFileRoute("/finish-sign-up")({
-  validateSearch: (search) => ({ error: String(search.error) }),
-  component: FinishSignUpPage
+export const auth = createAuth({
+  database: { db },
+  oauth: {
+    google: {
+      clientId: process.env.GOOGLE_CLIENT_ID!,
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
+      authorizationURL: "https://accounts.google.com/o/oauth2/v2/auth",
+      tokenURL: "https://oauth2.googleapis.com/token",
+      scopes: ["openid", "email", "profile"],
+      async getUser(accessToken) {
+        const response = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
+          headers: { Authorization: `Bearer ${accessToken}` }
+        })
+
+        if (!response.ok) {
+          throw new Error(`Google returned status code ${response.status}`)
+        }
+
+        const user = (await response.json()) as {
+          sub: string
+          email?: string
+          email_verified?: boolean
+          hd?: string
+          name?: string
+          picture?: string
+        }
+
+        return {
+          id: user.sub,
+          label: user.email ?? user.sub,
+          emailAddress: user.email ?? null,
+          emailAddressVerified:
+            user.email_verified === true &&
+            (user.email?.endsWith("@gmail.com") === true || Boolean(user.hd)),
+          name: user.name,
+          image: user.picture
+        }
+      }
+    }
+  },
+  setCookie
 })
+```
 
-function FinishSignUpPage() {
-  const { error } = Route.useSearch()
-  const [codeSent, setCodeSent] = useState(error === "email_address_not_verified")
+Add more providers next to `google`. To let people add a passkey to their account, add this:
 
-  async function setEmailAddress(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const emailAddress = String(new FormData(event.currentTarget).get("email"))
-    const result = await authClient.sendAction("set_oauth_signin_email_address", { emailAddress })
-
-    if (!result.ok) {
-      alert(result.errorCode)
-      return
-    }
-
-    setCodeSent(true)
-  }
-
-  async function verifyCode(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const code = String(new FormData(event.currentTarget).get("code"))
-
-    const verifyResult = await authClient.sendAction(
-      "verify_signup_email_address_verification_code",
-      { verificationCode: code.replace("-", "") }
-    )
-
-    if (!verifyResult.ok) {
-      alert(verifyResult.errorCode)
-      return
-    }
-
-    const result = await authClient.sendAction("complete_signup_without_passkey_registration")
-
-    if (!result.ok) {
-      alert(result.errorCode)
-      return
-    }
-
-    window.location.href = "/account"
-  }
-
-  if (codeSent) {
-    return (
-      <form key="code" onSubmit={verifyCode}>
-        <h1>Verify your email address</h1>
-        <input name="code" placeholder="Code" autoComplete="one-time-code" required />
-        <button>Create account</button>
-      </form>
-    )
-  }
-
-  if (error === "email_address_not_set") {
-    return (
-      <form key="email" onSubmit={setEmailAddress}>
-        <h1>Set your email address</h1>
-        <input name="email" type="email" placeholder="Email address" required />
-        <button>Continue</button>
-      </form>
-    )
-  }
-
-  return (
-    <>
-      <h1>We couldn't sign you in</h1>
-      <p>{error}</p>
-      <a href="/sign-in">Try again</a>
-    </>
-  )
+```ts
+passkey: {
 }
 ```
+
+Without `emailAddress`, no emails are sent. Signing up with an email address and changing it are turned off.
+
+To offer Google next to passwords and codes instead, keep `emailAddress` and add the methods you want:
+
+```ts
+export const auth = createAuth({
+  database: { db },
+  emailAddress: {
+    sendSignupEmailAddressVerificationCodeEmail: async (emailAddress, verificationCode) => {
+      console.log(`Your email address verification code is: ${verificationCode}`)
+    },
+    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: async (
+      emailAddress,
+      verificationCode
+    ) => {
+      console.log(`Your email address verification code is: ${verificationCode}`)
+    },
+    sendIdentityVerificationEmailCode: async (emailAddress, emailCode) => {
+      console.log(`Your sign-in code is: ${emailCode}`)
+    }
+  },
+  password: {
+    sendPasswordResetEmailCodeEmail: async (emailAddress, emailCode) => {
+      console.log(`Your password reset code is: ${emailCode}`)
+    }
+  },
+  signinCode: {
+    sendSigninEmailCode: async (emailAddress, emailCode) => {
+      console.log(`Your sign-in code is: ${emailCode}`)
+    }
+  },
+  passkey: {},
+  oauth: {
+    google: {
+      clientId: process.env.GOOGLE_CLIENT_ID!,
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
+      authorizationURL: "https://accounts.google.com/o/oauth2/v2/auth",
+      tokenURL: "https://oauth2.googleapis.com/token",
+      scopes: ["openid", "email", "profile"],
+      async getUser(accessToken) {
+        const response = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
+          headers: { Authorization: `Bearer ${accessToken}` }
+        })
+
+        if (!response.ok) {
+          throw new Error(`Google returned status code ${response.status}`)
+        }
+
+        const user = (await response.json()) as {
+          sub: string
+          email?: string
+          email_verified?: boolean
+          hd?: string
+          name?: string
+          picture?: string
+        }
+
+        return {
+          id: user.sub,
+          label: user.email ?? user.sub,
+          emailAddress: user.email ?? null,
+          emailAddressVerified:
+            user.email_verified === true &&
+            (user.email?.endsWith("@gmail.com") === true || Boolean(user.hd)),
+          name: user.name,
+          image: user.picture
+        }
+      }
+    }
+  },
+  setCookie
+})
+```
+
+### Confirm it's them
+
+Before a sensitive change, people confirm it's them. They can use a passkey, a code sent to their email address, or an account they've connected. This deletes an account after confirming with Google:
+
+```ts
+await authClient.sendAction("start_account_deletion")
+
+const result = await authClient.sendAction("issue_identity_verification_oauth_authorization_url", {
+  provider: "google",
+  redirectURL: "/delete-account",
+  errorURL: "/account"
+})
+
+if (result.ok) {
+  window.location.href = result.values.authorizationURL
+}
+```
+
+They come back to `/delete-account`, where a button does this:
+
+```ts
+await authClient.sendAction("confirm_account_deletion")
+```
+
+The other changes work the same way. Start with the first action, and call the second when they're back:
+
+| Change                          | Start with                          | When they're back                                      |
+| ------------------------------- | ----------------------------------- | ------------------------------------------------------ |
+| Delete the account              | `start_account_deletion`            | `confirm_account_deletion`                             |
+| Add or change the email address | `start_email_address_update`        | `set_email_address_update_new_email_address`           |
+| Add a passkey                   | `start_passkey_registration`        | `set_passkey_registration_passkey_webauthn_credential` |
+| Delete a passkey                | `start_passkey_deletion`            | `confirm_passkey_deletion`                             |
+| Connect an account              | `start_oauth_account_connection`    | `issue_oauth_account_connection_authorization_url`     |
+| Disconnect an account           | `start_oauth_account_disconnection` | `confirm_oauth_account_disconnection`                  |
+
+Any account they've connected from that provider works. If they pick one that isn't connected, they come back to `errorURL` with `oauth_account_not_connected` and can try again.
+
+Google may not ask for a password if they're already signed in there. So this shows that they can use the account, not that they just typed its password.
 
 ### Connect and disconnect accounts
 
 `auth.getUserOAuthAccounts(userId)` returns the accounts someone has connected. They can connect several from one provider, and `label` tells them apart. Their email address in your app never changes, even if the provider's is different.
 
-Both flows first confirm it's them with an email code. This connects a Google account:
+First [confirm it's them](#confirm-its-them). This connects a Google account, and confirms with GitHub:
 
 ```ts
 await authClient.sendAction("start_oauth_account_connection", {
@@ -626,14 +714,20 @@ await authClient.sendAction("start_oauth_account_connection", {
   errorURL: "/account"
 })
 
-await authClient.sendAction("issue_identity_verification_email_code")
+const result = await authClient.sendAction("issue_identity_verification_oauth_authorization_url", {
+  provider: "github",
+  redirectURL: "/connect-account",
+  errorURL: "/account"
+})
+
+if (result.ok) {
+  window.location.href = result.values.authorizationURL
+}
 ```
 
-Ask for the code, then send them to Google:
+On `/connect-account`, a button sends them to Google:
 
 ```ts
-await authClient.sendAction("verify_identity_verification_email_code", { emailCode })
-
 const result = await authClient.sendAction("issue_oauth_account_connection_authorization_url")
 
 if (result.ok) {
@@ -643,7 +737,7 @@ if (result.ok) {
 
 They have an hour to finish. If the account belongs to someone else, they come back with `oauth_account_already_used`.
 
-This disconnects one:
+This disconnects one, and confirms with an email code:
 
 ```ts
 await authClient.sendAction("start_oauth_account_disconnection", { oauthAccountId })
@@ -657,7 +751,35 @@ await authClient.sendAction("verify_identity_verification_email_code", { emailCo
 await authClient.sendAction("confirm_oauth_account_disconnection")
 ```
 
-Check `result.ok` after each one, as on the other pages. Disconnecting the last account is fine, because they can still sign in with a code or reset their password. If they sign in with the provider again and it has the same verified email address, the account is connected again.
+Check `result.ok` after each one, as on the other pages. If they sign in with the provider again and it has the same verified email address, the account is connected again.
+
+### Add an email address later
+
+Someone without an email address can add one if you've set `emailAddress`. It's the same flow as changing it. First [confirm it's them](#confirm-its-them), starting with `start_email_address_update`. Then ask for the address, which gets a code:
+
+```ts
+await authClient.sendAction("set_email_address_update_new_email_address", { newEmailAddress })
+```
+
+The address is added once they enter the code:
+
+```ts
+await authClient.sendAction("verify_email_address_update_new_email_address_verification_code", {
+  verificationCode
+})
+```
+
+If the address belongs to another account, the first action returns `email_address_already_used`. The two accounts are never merged.
+
+### Losing access
+
+People can't remove their last way to sign in. Disconnecting an account or deleting a passkey then returns `last_signin_method`. These count as another way:
+
+- A connected account, if its provider is turned on.
+- A passkey, if `passkey` is on.
+- Their email address, if `signinCode` or `password` is on. A password reset lets them back in.
+
+If someone loses access to their Google account, Google has to help them get it back. There are no recovery codes. Suggest that people connect a second account, add a passkey or add an email address.
 
 ### Get up-to-date info
 
@@ -765,7 +887,9 @@ export async function sendEmail(
 
 Import it in `src/lib/auth.ts`, then add the emails below to `createAuth`. The ones with a code are required. The others are optional, and aren't sent if you leave them out.
 
-### Every app
+### Email addresses
+
+You need these with `password` or `signinCode`. People who have no email address get no emails.
 
 ```ts
 emailAddress: {
@@ -859,7 +983,7 @@ if (confirm("Do you want to sign out of all devices?")) {
 
 ### Passkeys
 
-Passkeys also need `sendIdentityVerificationEmailCode` in `emailAddress`, from [Email codes](#email-codes).
+If you've set `emailAddress`, passkeys also need `sendIdentityVerificationEmailCode` in it, from [Email codes](#email-codes).
 
 ```ts
 passkey: {
@@ -880,7 +1004,7 @@ passkey: {
 }
 ```
 
-Your page creates the passkey in the browser. The server expects these settings:
+Your page creates the passkey in the browser. The server expects these settings. If the user has no email address, use their name instead:
 
 ```ts
 const credential = await navigator.credentials.create({
@@ -906,7 +1030,7 @@ Set `userVerification: "required"` in `navigator.credentials.get()` too.
 
 ### Connected accounts
 
-`oauth` also needs `sendIdentityVerificationEmailCode` in `emailAddress`, from [Email codes](#email-codes). These two are optional, and go there too:
+If you've set `emailAddress`, `oauth` also needs `sendIdentityVerificationEmailCode` in it, from [Email codes](#email-codes). These two are optional, and go there too:
 
 ```ts
 sendOAuthAccountConnectedNotificationEmail: async (emailAddress, provider, label) => {

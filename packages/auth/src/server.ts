@@ -32,7 +32,6 @@ import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
 interface BaseAuthOptions {
   database: DrizzleDatabaseOptions | AuthDatabase
-  password?: PasswordOptions
   trustedOrigins?: string[]
   cookieDomain?: string
   setCookie?: SetCookie
@@ -46,15 +45,24 @@ export type AuthOptions = BaseAuthOptions &
   (
     | {
         emailAddress: EmailAddressOptions & IdentityVerificationEmailOptions
+        password?: PasswordOptions
         passkey?: PasskeyOptions
         signinCode?: SigninCodeOptions
         oauth?: Record<string, OAuthProvider>
       }
     | {
         emailAddress: EmailAddressOptions & Partial<IdentityVerificationEmailOptions>
+        password: PasswordOptions
         passkey?: undefined
         signinCode?: undefined
         oauth?: undefined
+      }
+    | {
+        emailAddress?: undefined
+        password?: undefined
+        passkey?: PasskeyOptions
+        signinCode?: undefined
+        oauth: Record<string, OAuthProvider>
       }
   )
 
@@ -62,6 +70,7 @@ export interface SharedServer {
   database: AuthDatabase
   authMethods: Record<AuthMethod, boolean>
   enabledAuthMethods: Record<AuthMethod, boolean>
+  emailAddress: boolean
   identityVerification: boolean
   identityVerificationTable: boolean
   oauthProviders: Record<string, OAuthProvider>
@@ -115,8 +124,16 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     oauth
   }
 
-  if (!enabledAuthMethods.password && !enabledAuthMethods.signinCode) {
-    throw new Error("password or signinCode must be turned on")
+  if (
+    !enabledAuthMethods.password &&
+    !enabledAuthMethods.signinCode &&
+    !Object.values(oauthProviders).some((provider) => provider.enabled !== false)
+  ) {
+    throw new Error("password, signinCode or an oauth provider must be turned on")
+  }
+
+  if ((password || signinCode) && !options.emailAddress) {
+    throw new Error("password and signinCode need the emailAddress functions")
   }
 
   const database = getAuthDatabase(options)
@@ -162,6 +179,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     database,
     authMethods: { password, passkey, signinCode, oauth },
     enabledAuthMethods,
+    emailAddress: Boolean(options.emailAddress),
     identityVerification:
       enabledAuthMethods.passkey || enabledAuthMethods.signinCode || enabledAuthMethods.oauth,
     identityVerificationTable: passkey || signinCode || oauth,

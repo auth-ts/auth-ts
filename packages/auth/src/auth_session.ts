@@ -169,7 +169,7 @@ export function getAuthSessionTables(server: Server): string[] {
   const { password, passkey, oauth } = server.authMethods
 
   return [
-    "email_address_update_session",
+    ...(server.emailAddress ? ["email_address_update_session"] : []),
     ...(password ? ["password_update_session"] : []),
     ...(passkey ? ["passkey_registration_session", "passkey_deletion_session"] : []),
     ...(oauth ? ["oauth_account_connection_session", "oauth_account_disconnection_session"] : []),

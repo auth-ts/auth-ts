@@ -9,3 +9,15 @@ export class ItemConflictError extends Error {
     super("item conflict")
   }
 }
+
+export class LastSigninMethodError extends Error {
+  constructor() {
+    super("last signin method")
+  }
+}
+
+export class EmailAddressNotSetError extends Error {
+  constructor() {
+    super("email address not set")
+  }
+}

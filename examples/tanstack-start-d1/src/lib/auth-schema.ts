@@ -3,7 +3,7 @@ import { blob, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-or
 
 export const users = sqliteTable("users", {
   id: text("id").notNull().primaryKey(),
-  emailAddress: text("emailAddress").notNull().unique(),
+  emailAddress: text("emailAddress").unique(),
   name: text("name"),
   image: text("image"),
   passwordHash: blob("passwordHash", { mode: "buffer" }),
@@ -54,7 +54,6 @@ export const signupSessions = sqliteTable("signupSessions", {
   passkeyWebauthnCredentialId: blob("passkeyWebauthnCredentialId", { mode: "buffer" }),
   passkeyCosePublicKey: blob("passkeyCosePublicKey", { mode: "buffer" }),
   passkeyWebauthnAuthenticatorId: blob("passkeyWebauthnAuthenticatorId", { mode: "buffer" }),
-  oauthSigninSessionId: text("oauthSigninSessionId"),
   createdAt: integer("createdAt").notNull()
 })
 
@@ -94,6 +93,12 @@ export const identityVerificationSessions = sqliteTable(
     }).notNull(),
     emailCodeHash: blob("emailCodeHash", { mode: "buffer" }),
     emailCodeSalt: blob("emailCodeSalt", { mode: "buffer" }),
+    oauthProvider: text("oauthProvider"),
+    oauthState: text("oauthState"),
+    oauthCodeVerifier: text("oauthCodeVerifier"),
+    oauthRedirectUrl: text("oauthRedirectUrl"),
+    oauthErrorUrl: text("oauthErrorUrl"),
+    oauthStartedAt: integer("oauthStartedAt"),
     createdAt: integer("createdAt").notNull()
   },
   (table) => [
@@ -226,13 +231,6 @@ export const oauthSigninSessions = sqliteTable("oauthSigninSessions", {
   codeVerifier: text("codeVerifier"),
   redirectUrl: text("redirectUrl").notNull(),
   errorUrl: text("errorUrl").notNull(),
-  providerUserId: text("providerUserId"),
-  label: text("label"),
-  name: text("name"),
-  image: text("image"),
-  accessToken: text("accessToken"),
-  refreshToken: text("refreshToken"),
-  accessTokenExpiresAt: integer("accessTokenExpiresAt"),
   createdAt: integer("createdAt").notNull()
 })
 

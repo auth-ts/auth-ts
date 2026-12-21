@@ -1,4 +1,4 @@
-import { Link, createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { auth } from "../../lib/auth"
 import { useEffect, useRef, useState } from "react"
@@ -27,15 +27,6 @@ export const Route = createFileRoute("/sign-in/")({
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   validateSearch: validateErrorSearch,
-  beforeLoad: ({ search }) => {
-    if (search.error === "email_address_not_verified") {
-      throw redirect({ to: "/sign-up/verify-email-address" })
-    }
-
-    if (search.error === "email_address_not_set") {
-      throw redirect({ to: "/sign-up/set-email-address" })
-    }
-  },
   loader: () => loadPage(),
   component: SignInPage
 })

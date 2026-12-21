@@ -7,7 +7,8 @@ import type { Server, SharedServer } from "./server"
 
 export interface User {
   id: string
-  emailAddress: string
+  // Null until the user has a verified email address.
+  emailAddress: string | null
   name: string | null
   image: string | null
   passwordHash: Uint8Array | null
@@ -102,7 +103,7 @@ export async function getUser(server: SharedServer, userId: string): Promise<Use
 
   return {
     id: userId,
-    emailAddress: row.string(0),
+    emailAddress: row.stringNullable(0),
     name: row.stringNullable(2),
     image: row.stringNullable(3),
     passwordHash: server.authMethods.password ? row.bytesNullable(4) : null,
@@ -111,7 +112,10 @@ export async function getUser(server: SharedServer, userId: string): Promise<Use
   }
 }
 
-export async function getUserByEmailAddress(server: Server, emailAddress: string): Promise<User> {
+export async function getUserByEmailAddress(
+  server: Server,
+  emailAddress: string
+): Promise<User & { emailAddress: string }> {
   const row = await server.database.queryOne(
     server.authMethods.password
       ? "SELECT id, created_at, name, image, password_hash, password_salt FROM user WHERE email_address = ?"

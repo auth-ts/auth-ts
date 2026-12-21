@@ -137,14 +137,14 @@ function AccountPage() {
       <section>
         <h2>Account information</h2>
         <p id="account-info-user-id">User ID: {userId}</p>
-        <p id="account-info-email-address">Email address: {userEmailAddress}</p>
+        <p id="account-info-email-address">Email address: {userEmailAddress ?? "None"}</p>
         <button
           id="update-email-address-button"
           className="block-button"
           disabled={pending !== null}
           onClick={() => startFlow("update-email-address", "start_email_address_update", {})}
         >
-          Update email address
+          {userEmailAddress === null ? "Add email address" : "Update email address"}
         </button>
       </section>
       {userPasswordSet ? (

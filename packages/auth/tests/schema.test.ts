@@ -19,6 +19,7 @@ function createOptions(
       signinCode: methods.includes("signinCode"),
       oauth: methods.includes("oauth")
     },
+    emailAddress: true,
     rateLimitsInDatabase: true,
     ...options
   }
@@ -104,6 +105,26 @@ test.each<Dialect>(["sqlite", "postgresql"])(
     expect(generateDrizzleSchema(options)).not.toMatch(/oauth|uniqueIndex/i)
   }
 )
+
+test("an app without emails has no tables for them", () => {
+  const options = createOptions(["passkey", "oauth"], { emailAddress: false })
+
+  const missing = [
+    ...passwordTables,
+    "signup_session",
+    "email_code_signin_session",
+    "email_address_update_session"
+  ]
+
+  expect(getTables(options).sort()).toEqual(
+    everyTable.filter((table) => !missing.includes(table)).sort()
+  )
+})
+
+test("a user's email address is unique, but can be missing", () => {
+  expect(generateSQL(createOptions())).toContain("    email_address TEXT UNIQUE,\n")
+  expect(generateDrizzleSchema(createOptions())).toContain('text("email_address").unique(),')
+})
 
 const cases = (["sqlite", "postgresql"] as Dialect[]).flatMap((dialect) =>
   [false, true].flatMap((plural) =>

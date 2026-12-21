@@ -5,6 +5,7 @@ import {
   connectOAuthAccount,
   createTestApp,
   expectOk,
+  getUserId,
   hour,
   newPassword,
   password,
@@ -12,7 +13,8 @@ import {
   signInWithOAuth,
   signUp,
   type TestApp,
-  verifyIdentityWithEmailCode
+  verifyIdentityWithEmailCode,
+  verifyIdentityWithOAuth
 } from "./helpers/app"
 import {
   createDrizzleD1Database,
@@ -151,37 +153,66 @@ describe.each(cases)("$name, with $sessions", ({ createDatabase, options, sessio
 
     for (const emailAddressVerified of [true, false]) {
       const id = String(emailAddressVerified)
-
-      const oauthUser = {
-        id,
-        emailAddress: `${id}@example.com`,
-        emailAddressVerified,
-        name: id,
-        image: null
-      }
-
-      expect(await signInWithOAuth(app, oauthBrowser, oauthUser)).toBe(
-        emailAddressVerified ? "ok" : "email_address_not_verified"
-      )
+      const oauthUser = { id, emailAddress: `${id}@example.com`, emailAddressVerified, name: id }
+      expect(await signInWithOAuth(app, oauthBrowser, oauthUser)).toBe("ok")
     }
 
-    await expectOk(
-      oauthBrowser.run("verify_signup_email_address_verification_code", {
-        verificationCode: app.lastCode("sendSignupEmailAddressVerificationCodeEmail")
-      })
-    )
-
-    await expectOk(oauthBrowser.run("complete_signup_without_passkey_registration"))
     expect(await app.database.count("oauth_account")).toBe(2)
+    const oauthUserId = await getUserId(app, oauthBrowser)
 
-    const { authSession: oauthAuthSession } = await app.auth.validateRequestAuthSessionToken(
-      oauthBrowser.openPage()
-    )
-
-    expect(await app.auth.getUser(oauthAuthSession.userId)).toMatchObject({
+    expect(await app.auth.getUser(oauthUserId)).toMatchObject({
+      emailAddress: null,
       name: "false",
       image: null
     })
+
+    const [onlyOAuthAccount] = await app.auth.getUserOAuthAccounts(oauthUserId)
+
+    expect(
+      await oauthBrowser.run("start_oauth_account_disconnection", {
+        oauthAccountId: onlyOAuthAccount!.id
+      })
+    ).toBe("last_signin_method")
+
+    await expectOk(oauthBrowser.run("start_passkey_registration"))
+
+    expect(await oauthBrowser.run("issue_identity_verification_email_code")).toBe(
+      "email_address_not_set"
+    )
+
+    expect(await verifyIdentityWithOAuth(app, oauthBrowser, { id: "true" })).toBe(
+      "oauth_account_not_connected"
+    )
+
+    expect(await verifyIdentityWithOAuth(app, oauthBrowser, { id: "false" })).toBe("ok")
+
+    await expectOk(
+      oauthBrowser.run(
+        "set_passkey_registration_passkey_webauthn_credential",
+        createPasskey().createCredential()
+      )
+    )
+
+    await expectOk(
+      oauthBrowser.run("set_passkey_registration_passkey_name", { passkeyName: "Laptop" })
+    )
+
+    await expectOk(oauthBrowser.run("start_email_address_update"))
+    expect(await verifyIdentityWithOAuth(app, oauthBrowser, { id: "false" })).toBe("ok")
+
+    await expectOk(
+      oauthBrowser.run("set_email_address_update_new_email_address", {
+        newEmailAddress: "added@example.com"
+      })
+    )
+
+    await expectOk(
+      oauthBrowser.run("verify_email_address_update_new_email_address_verification_code", {
+        verificationCode: app.lastCode("sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail")
+      })
+    )
+
+    expect((await app.auth.getUser(oauthUserId)).emailAddress).toBe("added@example.com")
 
     await expectOk(browser.run("start_signup", { emailAddress }))
     advanceTime(hour)

@@ -1,4 +1,3 @@
-import { startSignupAction } from "./actions"
 import type { OAuthCallbackErrorCode, SessionTokenKey } from "./action_definitions"
 import {
   type AuthSession,
@@ -11,6 +10,18 @@ import { constantTimeCompareStrings } from "./crypto"
 import { verifyAccountIdentifierEmailAddressPattern } from "./email_address"
 import { sendOAuthAccountConnectedNotificationEmail, sendSignedInNotificationEmail } from "./emails"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
+import {
+  completeIdentityVerification,
+  type IdentityVerificationSession,
+  InvalidIdentityVerificationSessionTokenError,
+  validateRequestIdentityVerificationSessionToken
+} from "./identity_verification"
+import {
+  consumeIdentityVerificationSessionOAuthState,
+  getIdentityVerificationSessionOAuthAttempt,
+  type IdentityVerificationOAuthAttempt,
+  isIdentityVerificationOAuthAttemptExpired
+} from "./identity_verification_oauth"
 import {
   emailTypeOAuthAccountConnectedNotification,
   emailTypeSignedInNotification,
@@ -48,11 +59,12 @@ import {
   InvalidOAuthSigninSessionTokenError,
   isOAuthSigninSessionStateExpired,
   type OAuthSigninSession,
-  setOAuthSigninSessionOAuthAccount,
   validateRequestOAuthSigninSessionToken
 } from "./oauth_signin"
 import { type EncryptedOAuthTokens, encryptOAuthTokens } from "./oauth_token_encryption"
 import {
+  logIdentityVerificationOAuthVerificationCompletedRequestEvent,
+  logIdentityVerificationOAuthVerificationFailedRequestEvent,
   logOAuthAccountConnectionCompletedRequestEvent,
   logOAuthSigninCompletedRequestEvent,
   logOAuthSigninCompletedWithAccountConnectionRequestEvent,
@@ -118,10 +130,12 @@ export async function handleOAuthCallback(
 
   let oauthSigninSession: OAuthSigninSession | null
   let oauthAccountConnectionSession: OAuthAccountConnectionSession | null
+  let identityVerification: Awaited<ReturnType<typeof getRequestIdentityVerificationSession>>
 
   try {
     oauthSigninSession = await getRequestOAuthSigninSession(server, request)
     oauthAccountConnectionSession = await getRequestOAuthAccountConnectionSession(server, request)
+    identityVerification = await getRequestIdentityVerificationSession(server, request)
   } catch (error) {
     logCallbackError(context, String(error))
     return redirect(context, "/", { errorCode: "unexpected_error", sessionTokens: {} })
@@ -145,6 +159,25 @@ export async function handleOAuthCallback(
     )
 
     return redirect(context, result.errorCode === undefined ? redirectURL : errorURL, result)
+  }
+
+  if (identityVerification !== null && matches(identityVerification.attempt)) {
+    const { identityVerificationSession, attempt } = identityVerification
+
+    const result = await completeOAuthIdentityVerification(
+      context,
+      request,
+      params,
+      provider,
+      identityVerificationSession,
+      attempt
+    )
+
+    return redirect(
+      context,
+      result.errorCode === undefined ? attempt.redirectURL : attempt.errorURL,
+      result
+    )
   }
 
   return redirect(context, "/", { errorCode: "invalid_state", sessionTokens: {} })
@@ -177,6 +210,37 @@ async function getRequestOAuthAccountConnectionSession(
     return oauthAccountConnectionSession
   } catch (error) {
     if (error instanceof InvalidOAuthAccountConnectionSessionTokenError) {
+      return null
+    }
+
+    throw error
+  }
+}
+
+async function getRequestIdentityVerificationSession(
+  server: Server,
+  request: Request
+): Promise<{
+  identityVerificationSession: IdentityVerificationSession
+  attempt: IdentityVerificationOAuthAttempt
+} | null> {
+  try {
+    const { identityVerificationSession } = await validateRequestIdentityVerificationSessionToken(
+      server,
+      request
+    )
+
+    const attempt = await getIdentityVerificationSessionOAuthAttempt(
+      server,
+      identityVerificationSession.id
+    )
+
+    return { identityVerificationSession, attempt }
+  } catch (error) {
+    if (
+      error instanceof InvalidIdentityVerificationSessionTokenError ||
+      error instanceof ItemNotFoundError
+    ) {
       return null
     }
 
@@ -264,40 +328,17 @@ async function signIn(
     return signedIn(authSession, authSessionSecret)
   }
 
-  if (emailAddress === null || !verifyAccountIdentifierEmailAddressPattern(emailAddress)) {
-    await setOAuthSigninSessionOAuthAccount(server, oauthSigninSession.id, oauthUser, tokens)
+  const usableEmailAddress =
+    emailAddress !== null && verifyAccountIdentifierEmailAddressPattern(emailAddress)
+      ? emailAddress
+      : null
 
-    return { errorCode: "email_address_not_set", sessionTokens: {} }
+  const user =
+    usableEmailAddress === null ? null : await findUserByEmailAddress(server, usableEmailAddress)
+
+  if (user !== null && !emailAddressVerified) {
+    throw new OAuthCallbackError("email_address_already_used")
   }
-
-  if (!emailAddressVerified) {
-    await setOAuthSigninSessionOAuthAccount(server, oauthSigninSession.id, oauthUser, tokens)
-
-    const result = await startSignupAction(
-      server,
-      requestId,
-      clientIPAddress,
-      emailAddress,
-      routeOAuthCallback,
-      oauthSigninSession.id
-    )
-
-    if ("errorCode" in result) {
-      throw new OAuthCallbackError(
-        result.errorCode === "invalid_email_address" ? "unexpected_error" : result.errorCode
-      )
-    }
-
-    return {
-      errorCode: "email_address_not_verified",
-      sessionTokens: {
-        oauthSigninSessionToken: "",
-        signupSessionToken: result.values.signupSessionToken
-      }
-    }
-  }
-
-  const user = await findUserByEmailAddress(server, emailAddress)
 
   if (user !== null) {
     const { oauthAccountId, authSession, authSessionSecret } =
@@ -327,7 +368,7 @@ async function signIn(
   const { oauthAccountId, authSession, authSessionSecret } = await completeOAuthSigninWithSignup(
     server,
     oauthSigninSession,
-    emailAddress,
+    emailAddressVerified ? usableEmailAddress : null,
     oauthUser,
     tokens
   )
@@ -438,6 +479,88 @@ async function completeAccountConnection(
   }
 }
 
+async function completeOAuthIdentityVerification(
+  context: CallbackContext,
+  request: Request,
+  params: URLSearchParams,
+  provider: OAuthProvider,
+  identityVerificationSession: IdentityVerificationSession,
+  attempt: IdentityVerificationOAuthAttempt
+): Promise<CallbackResult> {
+  const { server, requestId, clientIPAddress } = context
+
+  // The identity verification session is kept after an error, so the user can try again.
+  try {
+    await consumeIdentityVerificationSessionOAuthState(
+      server,
+      identityVerificationSession.id,
+      attempt.state
+    )
+
+    if (isIdentityVerificationOAuthAttemptExpired(attempt)) {
+      throw new OAuthCallbackError("invalid_state")
+    }
+
+    const authSession = await validateAuthSessionToken(
+      server,
+      getCookie(request, authSessionTokenCookieName) ?? ""
+    )
+
+    if (identityVerificationSession.authSessionId !== authSession.id) {
+      throw new OAuthCallbackError("session_mismatch")
+    }
+
+    const { oauthUser, tokens } = await getProviderAccount(
+      context,
+      params,
+      provider,
+      attempt.provider,
+      attempt.codeVerifier
+    )
+
+    const oauthAccount = await findOAuthAccount(server, attempt.provider, oauthUser.id)
+
+    if (oauthAccount === null || oauthAccount.userId !== authSession.userId) {
+      logIdentityVerificationOAuthVerificationFailedRequestEvent(
+        server,
+        requestId,
+        clientIPAddress,
+        authSession.id,
+        authSession.userId,
+        identityVerificationSession.id,
+        identityVerificationSession.verifyingAction,
+        identityVerificationSession.verifyingActionId
+      )
+
+      throw new OAuthCallbackError("oauth_account_not_connected")
+    }
+
+    await updateOAuthAccount(server, oauthAccount, oauthUser, tokens)
+
+    await completeIdentityVerification(
+      server,
+      identityVerificationSession.id,
+      identityVerificationSession.verifyingAction
+    )
+
+    logIdentityVerificationOAuthVerificationCompletedRequestEvent(
+      server,
+      requestId,
+      clientIPAddress,
+      authSession.id,
+      authSession.userId,
+      identityVerificationSession.id,
+      identityVerificationSession.verifyingAction,
+      identityVerificationSession.verifyingActionId,
+      oauthAccount.id
+    )
+
+    return { sessionTokens: { identityVerificationSessionToken: "" } }
+  } catch (error) {
+    return { errorCode: getErrorCode(context, error), sessionTokens: {} }
+  }
+}
+
 async function getProviderAccount(
   context: CallbackContext,
   params: URLSearchParams,
@@ -506,6 +629,10 @@ async function findUserByEmailAddress(server: Server, emailAddress: string): Pro
 async function notifySignedIn(context: CallbackContext, user: User): Promise<void> {
   const { server, requestId, clientIPAddress } = context
 
+  if (user.emailAddress === null) {
+    return
+  }
+
   try {
     await sendSignedInNotificationEmail(server, user.emailAddress)
 
@@ -530,6 +657,10 @@ async function notifyOAuthAccountConnected(
   label: string
 ): Promise<void> {
   const { server, requestId, clientIPAddress } = context
+
+  if (user.emailAddress === null) {
+    return
+  }
 
   try {
     await sendOAuthAccountConnectedNotificationEmail(server, user.emailAddress, provider, label)

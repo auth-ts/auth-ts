@@ -25,7 +25,6 @@ import { Route as ResetPasswordVerifyEmailCodeRouteImport } from './routes/reset
 import { Route as SignInIndexRouteImport } from './routes/sign-in/index'
 import { Route as SignInVerifyEmailCodeRouteImport } from './routes/sign-in/verify-email-code'
 import { Route as SignUpIndexRouteImport } from './routes/sign-up/index'
-import { Route as SignUpSetEmailAddressRouteImport } from './routes/sign-up/set-email-address'
 import { Route as SignUpSetPasswordRouteImport } from './routes/sign-up/set-password'
 import { Route as SignUpVerifyEmailAddressRouteImport } from './routes/sign-up/verify-email-address'
 import { Route as UpdateEmailAddressSetNewEmailAddressRouteImport } from './routes/update-email-address/set-new-email-address'
@@ -124,11 +123,6 @@ const SignUpIndexRoute = SignUpIndexRouteImport.update({
   path: '/sign-up/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SignUpSetEmailAddressRoute = SignUpSetEmailAddressRouteImport.update({
-  id: '/sign-up/set-email-address',
-  path: '/sign-up/set-email-address',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const SignUpSetPasswordRoute = SignUpSetPasswordRouteImport.update({
   id: '/sign-up/set-password',
   path: '/sign-up/set-password',
@@ -208,7 +202,6 @@ export interface FileRoutesByFullPath {
   '/reset-password/set-new-password': typeof ResetPasswordSetNewPasswordRoute
   '/reset-password/verify-email-code': typeof ResetPasswordVerifyEmailCodeRoute
   '/sign-in/verify-email-code': typeof SignInVerifyEmailCodeRoute
-  '/sign-up/set-email-address': typeof SignUpSetEmailAddressRoute
   '/sign-up/set-password': typeof SignUpSetPasswordRoute
   '/sign-up/verify-email-address': typeof SignUpVerifyEmailAddressRoute
   '/update-email-address/set-new-email-address': typeof UpdateEmailAddressSetNewEmailAddressRoute
@@ -238,7 +231,6 @@ export interface FileRoutesByTo {
   '/reset-password/set-new-password': typeof ResetPasswordSetNewPasswordRoute
   '/reset-password/verify-email-code': typeof ResetPasswordVerifyEmailCodeRoute
   '/sign-in/verify-email-code': typeof SignInVerifyEmailCodeRoute
-  '/sign-up/set-email-address': typeof SignUpSetEmailAddressRoute
   '/sign-up/set-password': typeof SignUpSetPasswordRoute
   '/sign-up/verify-email-address': typeof SignUpVerifyEmailAddressRoute
   '/update-email-address/set-new-email-address': typeof UpdateEmailAddressSetNewEmailAddressRoute
@@ -269,7 +261,6 @@ export interface FileRoutesById {
   '/reset-password/set-new-password': typeof ResetPasswordSetNewPasswordRoute
   '/reset-password/verify-email-code': typeof ResetPasswordVerifyEmailCodeRoute
   '/sign-in/verify-email-code': typeof SignInVerifyEmailCodeRoute
-  '/sign-up/set-email-address': typeof SignUpSetEmailAddressRoute
   '/sign-up/set-password': typeof SignUpSetPasswordRoute
   '/sign-up/verify-email-address': typeof SignUpVerifyEmailAddressRoute
   '/update-email-address/set-new-email-address': typeof UpdateEmailAddressSetNewEmailAddressRoute
@@ -301,7 +292,6 @@ export interface FileRouteTypes {
     | '/reset-password/set-new-password'
     | '/reset-password/verify-email-code'
     | '/sign-in/verify-email-code'
-    | '/sign-up/set-email-address'
     | '/sign-up/set-password'
     | '/sign-up/verify-email-address'
     | '/update-email-address/set-new-email-address'
@@ -331,7 +321,6 @@ export interface FileRouteTypes {
     | '/reset-password/set-new-password'
     | '/reset-password/verify-email-code'
     | '/sign-in/verify-email-code'
-    | '/sign-up/set-email-address'
     | '/sign-up/set-password'
     | '/sign-up/verify-email-address'
     | '/update-email-address/set-new-email-address'
@@ -361,7 +350,6 @@ export interface FileRouteTypes {
     | '/reset-password/set-new-password'
     | '/reset-password/verify-email-code'
     | '/sign-in/verify-email-code'
-    | '/sign-up/set-email-address'
     | '/sign-up/set-password'
     | '/sign-up/verify-email-address'
     | '/update-email-address/set-new-email-address'
@@ -392,7 +380,6 @@ export interface RootRouteChildren {
   ResetPasswordSetNewPasswordRoute: typeof ResetPasswordSetNewPasswordRoute
   ResetPasswordVerifyEmailCodeRoute: typeof ResetPasswordVerifyEmailCodeRoute
   SignInVerifyEmailCodeRoute: typeof SignInVerifyEmailCodeRoute
-  SignUpSetEmailAddressRoute: typeof SignUpSetEmailAddressRoute
   SignUpSetPasswordRoute: typeof SignUpSetPasswordRoute
   SignUpVerifyEmailAddressRoute: typeof SignUpVerifyEmailAddressRoute
   UpdateEmailAddressSetNewEmailAddressRoute: typeof UpdateEmailAddressSetNewEmailAddressRoute
@@ -523,13 +510,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignUpIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/sign-up/set-email-address': {
-      id: '/sign-up/set-email-address'
-      path: '/sign-up/set-email-address'
-      fullPath: '/sign-up/set-email-address'
-      preLoaderRoute: typeof SignUpSetEmailAddressRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/sign-up/set-password': {
       id: '/sign-up/set-password'
       path: '/sign-up/set-password'
@@ -624,7 +604,6 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordSetNewPasswordRoute: ResetPasswordSetNewPasswordRoute,
   ResetPasswordVerifyEmailCodeRoute: ResetPasswordVerifyEmailCodeRoute,
   SignInVerifyEmailCodeRoute: SignInVerifyEmailCodeRoute,
-  SignUpSetEmailAddressRoute: SignUpSetEmailAddressRoute,
   SignUpSetPasswordRoute: SignUpSetPasswordRoute,
   SignUpVerifyEmailAddressRoute: SignUpVerifyEmailAddressRoute,
   UpdateEmailAddressSetNewEmailAddressRoute:

@@ -52,16 +52,7 @@ test("deletes what has expired, and keeps accounts", async () => {
   await app.auth.cleanDatabase()
 
   const left = await countRows()
-
-  // A sign-up that started from an OAuth sign-in can still be using it.
-  expect(flowTables.filter((_, index) => left[index]! > 0).sort()).toEqual([
-    "auth_session",
-    "oauth_signin_session"
-  ])
-
-  advanceTime(hour)
-  await app.auth.cleanDatabase()
-  expect(await app.database.count("oauth_signin_session")).toBe(0)
+  expect(flowTables.filter((_, index) => left[index]! > 0)).toEqual(["auth_session"])
 
   advanceTime(7 * day)
   await app.auth.cleanDatabase()

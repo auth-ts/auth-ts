@@ -2,7 +2,7 @@ import type { Row, Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
 import { type AuthSession, createAuthSessionExpiration } from "./auth_session"
 import { constantTimeCompare, constantTimeCompareStrings } from "./crypto"
-import { type DatabaseStatement, isConstraintError } from "./database"
+import { isConstraintError } from "./database"
 import { generateEmailAddressVerificationCode } from "./email_address_verification"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
@@ -24,7 +24,6 @@ export interface SignupSession {
   passkeyWebauthnCredentialId: Uint8Array | null
   passkeyCOSEPublicKey: Uint8Array | null
   passkeyWebauthnAuthenticatorId: Uint8Array | null
-  oauthSigninSessionId: string | null
   createdAt: Date
 }
 
@@ -44,8 +43,7 @@ export function compareEmailAddressVerificationCode(
 
 export async function createSignupSession(
   server: Server,
-  emailAddress: string,
-  oauthSigninSessionId: string | null = null
+  emailAddress: string
 ): Promise<{ signupSession: SignupSession; signupSessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
@@ -63,21 +61,19 @@ export async function createSignupSession(
     passkeyWebauthnCredentialId: null,
     passkeyCOSEPublicKey: null,
     passkeyWebauthnAuthenticatorId: null,
-    oauthSigninSessionId,
     createdAt: now
   }
 
   try {
     await server.database.execute(
-      `INSERT INTO signup_session (id, secret_hash, target_user_id, email_address, email_address_verification_code, created_at${server.authMethods.oauth ? ", oauth_signin_session_id" : ""}) VALUES (?, ?, ?, ?, ?, ?${server.authMethods.oauth ? ", ?" : ""})`,
+      "INSERT INTO signup_session (id, secret_hash, target_user_id, email_address, email_address_verification_code, created_at) VALUES (?, ?, ?, ?, ?, ?)",
       [
         signupSession.id,
         signupSession.secretHash,
         signupSession.targetUserId,
         signupSession.emailAddress,
         signupSession.emailAddressVerificationCode,
-        toUnixSeconds(signupSession.createdAt),
-        ...(server.authMethods.oauth ? [signupSession.oauthSigninSessionId] : [])
+        toUnixSeconds(signupSession.createdAt)
       ]
     )
   } catch (error) {
@@ -95,10 +91,10 @@ export async function getSignupSession(
   server: Server,
   signupSessionId: string
 ): Promise<SignupSession> {
-  const { passkey, oauth } = server.authMethods
-
   const row = await server.database.queryOne(
-    `SELECT secret_hash, target_user_id, email_address, email_address_verification_code, email_address_verified, created_at${passkey ? ", passkey_webauthn_credential_id, passkey_cose_public_key, passkey_webauthn_authenticator_id" : ""}${oauth ? ", oauth_signin_session_id" : ""} FROM signup_session WHERE id = ?`,
+    server.authMethods.passkey
+      ? "SELECT secret_hash, target_user_id, email_address, email_address_verification_code, email_address_verified, created_at, passkey_webauthn_credential_id, passkey_cose_public_key, passkey_webauthn_authenticator_id FROM signup_session WHERE id = ?"
+      : "SELECT secret_hash, target_user_id, email_address, email_address_verification_code, email_address_verified, created_at FROM signup_session WHERE id = ?",
     [signupSessionId]
   )
 
@@ -113,10 +109,9 @@ export async function getSignupSession(
     emailAddress: row.string(2),
     emailAddressVerificationCode: row.string(3),
     emailAddressVerified: Boolean(row.number(4)),
-    passkeyWebauthnCredentialId: passkey ? row.bytesNullable(6) : null,
-    passkeyCOSEPublicKey: passkey ? row.bytesNullable(7) : null,
-    passkeyWebauthnAuthenticatorId: passkey ? row.bytesNullable(8) : null,
-    oauthSigninSessionId: oauth ? row.stringNullable(passkey ? 9 : 6) : null,
+    passkeyWebauthnCredentialId: server.authMethods.passkey ? row.bytesNullable(6) : null,
+    passkeyCOSEPublicKey: server.authMethods.passkey ? row.bytesNullable(7) : null,
+    passkeyWebauthnAuthenticatorId: server.authMethods.passkey ? row.bytesNullable(8) : null,
     createdAt: fromUnixSeconds(row.number(5))
   }
 
@@ -218,48 +213,10 @@ export async function setSignupSessionPasskeyWebauthnCredential(
   }
 }
 
-// The name and image from the provider, for a sign-up that started with one.
-function getUserNameAndImageValues(oauthSigninSessionId: string | null): string {
-  return oauthSigninSessionId !== null
-    ? `(SELECT oauth_signin_session.name FROM oauth_signin_session WHERE oauth_signin_session.id = signup_session.oauth_signin_session_id),
-(SELECT oauth_signin_session.image FROM oauth_signin_session WHERE oauth_signin_session.id = signup_session.oauth_signin_session_id)`
-    : "NULL, NULL"
-}
-
-function getOAuthAccountStatements(
-  signupSessionId: string,
-  oauthSigninSessionId: string | null,
-  now: Date
-): DatabaseStatement[] {
-  if (oauthSigninSessionId === null) {
-    return []
-  }
-
-  return [
-    {
-      statement: `INSERT INTO oauth_account (id, user_id, provider, provider_user_id, label, access_token, refresh_token, access_token_expires_at, created_at)
-SELECT ?, user.id, oauth_signin_session.provider, oauth_signin_session.provider_user_id, oauth_signin_session.label, oauth_signin_session.access_token, oauth_signin_session.refresh_token, oauth_signin_session.access_token_expires_at, ? FROM signup_session
-INNER JOIN user ON user.id = signup_session.target_user_id
-INNER JOIN oauth_signin_session ON oauth_signin_session.id = signup_session.oauth_signin_session_id
-WHERE signup_session.id = ?`,
-      params: [generateItemId(), toUnixSeconds(now), signupSessionId]
-    },
-    {
-      statement: `DELETE FROM oauth_signin_session WHERE id IN (
-SELECT signup_session.oauth_signin_session_id FROM signup_session
-INNER JOIN user ON user.id = signup_session.target_user_id
-WHERE signup_session.id = ?
-)`,
-      params: [signupSessionId]
-    }
-  ]
-}
-
 export async function completeSignupWithoutPasskeyRegistration(
   server: Server,
   signupSessionId: string,
-  userPassword: string | null,
-  oauthSigninSessionId: string | null
+  userPassword: string | null
 ): Promise<{ user: User; authSession: AuthSession; authSessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
@@ -280,12 +237,12 @@ export async function completeSignupWithoutPasskeyRegistration(
   try {
     results = await server.database.transaction([
       {
-        statement: `INSERT INTO user (id, email_address, name, image, created_at${server.authMethods.password ? ", password_hash, password_salt" : ""})
-SELECT target_user_id, email_address, ${getUserNameAndImageValues(oauthSigninSessionId)}, ?${server.authMethods.password ? ", ?, ?" : ""} FROM signup_session
+        statement: `INSERT INTO user (id, email_address, created_at${server.authMethods.password ? ", password_hash, password_salt" : ""})
+SELECT target_user_id, email_address, ?${server.authMethods.password ? ", ?, ?" : ""} FROM signup_session
 WHERE id = ?
 AND email_address_verified = 1
 ${server.authMethods.passkey ? "AND passkey_webauthn_credential_id IS NULL" : ""}
-RETURNING id, email_address, name, image`,
+RETURNING id, email_address`,
         params: [
           toUnixSeconds(now),
           ...(server.authMethods.password ? [userPasswordHash, userPasswordSalt] : []),
@@ -305,7 +262,6 @@ WHERE signup_session.id = ?`,
           signupSessionId
         ]
       },
-      ...getOAuthAccountStatements(signupSessionId, oauthSigninSessionId, now),
       {
         statement:
           "DELETE FROM signup_session WHERE id = ? AND EXISTS (SELECT 1 FROM user WHERE user.id = signup_session.target_user_id)",
@@ -333,8 +289,8 @@ WHERE signup_session.id = ?`,
   const user: User = {
     id: userRow.string(0),
     emailAddress: userRow.string(1),
-    name: userRow.stringNullable(2),
-    image: userRow.stringNullable(3),
+    name: null,
+    image: null,
     passwordHash: userPasswordHash,
     passwordSalt: userPasswordSalt,
     createdAt: now
@@ -354,8 +310,7 @@ WHERE signup_session.id = ?`,
 export async function completeSignupWithPasskeyRegistration(
   server: Server,
   signupSessionId: string,
-  passkeyName: string,
-  oauthSigninSessionId: string | null
+  passkeyName: string
 ): Promise<{
   user: User
   passkey: Passkey
@@ -375,12 +330,12 @@ export async function completeSignupWithPasskeyRegistration(
   try {
     results = await server.database.transaction([
       {
-        statement: `INSERT INTO user (id, email_address, name, image, created_at)
-SELECT target_user_id, email_address, ${getUserNameAndImageValues(oauthSigninSessionId)}, ? FROM signup_session
+        statement: `INSERT INTO user (id, email_address, created_at)
+SELECT target_user_id, email_address, ? FROM signup_session
 WHERE id = ?
 AND email_address_verified = 1
 AND passkey_webauthn_credential_id IS NOT NULL
-RETURNING id, email_address, name, image`,
+RETURNING id, email_address`,
         params: [toUnixSeconds(now), signupSessionId]
       },
       {
@@ -404,7 +359,6 @@ WHERE signup_session.id = ?`,
           signupSessionId
         ]
       },
-      ...getOAuthAccountStatements(signupSessionId, oauthSigninSessionId, now),
       {
         statement:
           "DELETE FROM signup_session WHERE id = ? AND EXISTS (SELECT 1 FROM user WHERE user.id = signup_session.target_user_id)",
@@ -438,8 +392,8 @@ WHERE signup_session.id = ?`,
   const user: User = {
     id: userRow.string(0),
     emailAddress: userRow.string(1),
-    name: userRow.stringNullable(2),
-    image: userRow.stringNullable(3),
+    name: null,
+    image: null,
     passwordHash: null,
     passwordSalt: null,
     createdAt: now
@@ -466,30 +420,13 @@ WHERE signup_session.id = ?`,
   return { user, passkey, authSession, authSessionSecret }
 }
 
-export async function deleteSignupSession(
-  server: Server,
-  signupSessionId: string,
-  oauthSigninSessionId: string | null
-): Promise<void> {
-  const results = await server.database.transaction([
-    ...(oauthSigninSessionId !== null
-      ? [
-          {
-            statement:
-              "DELETE FROM oauth_signin_session WHERE id IN (SELECT oauth_signin_session_id FROM signup_session WHERE id = ?)",
-            params: [signupSessionId]
-          }
-        ]
-      : []),
-    {
-      statement: "DELETE FROM signup_session WHERE id = ? RETURNING id",
-      params: [signupSessionId]
-    }
-  ])
+export async function deleteSignupSession(server: Server, signupSessionId: string): Promise<void> {
+  const result = await server.database.query(
+    "DELETE FROM signup_session WHERE id = ? RETURNING id",
+    [signupSessionId]
+  )
 
-  const signupSessionRows = results.at(-1)
-
-  if (signupSessionRows === undefined || signupSessionRows.count() < 1) {
+  if (result.count() < 1) {
     throw new ItemNotFoundError()
   }
 }

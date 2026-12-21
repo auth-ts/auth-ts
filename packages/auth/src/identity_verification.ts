@@ -3,7 +3,7 @@ import { sessionTokenCookieNames, type VerifyingAction } from "./action_definiti
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
 import { generateEmailCode, hashEmailCode } from "./email_code"
-import { ItemConflictError, ItemNotFoundError } from "./errors"
+import { EmailAddressNotSetError, ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import type { Server, SharedServer } from "./server"
 import { getCookie, hashSessionSecret, parseSessionToken } from "./session"
@@ -82,11 +82,13 @@ export async function getIdentityVerificationSessionUserEmailAddress(
     identityVerificationSessionId
   ])
 
-  if (row === null) {
+  const emailAddress = row?.stringNullable(0) ?? null
+
+  if (emailAddress === null) {
     throw new ItemNotFoundError()
   }
 
-  return row.string(0)
+  return emailAddress
 }
 
 export class InvalidIdentityVerificationSessionTokenError extends Error {
@@ -179,7 +181,7 @@ export async function issueIdentityVerificationSessionEmailCode(
       {
         statement: `UPDATE identity_verification_session SET email_code_hash = ?, email_code_salt = ?
 WHERE id = ?
-AND EXISTS (SELECT 1 FROM auth_session INNER JOIN user ON auth_session.user_id = user.id WHERE auth_session.id = identity_verification_session.auth_session_id)`,
+AND EXISTS (SELECT 1 FROM auth_session INNER JOIN user ON auth_session.user_id = user.id WHERE auth_session.id = identity_verification_session.auth_session_id AND user.email_address IS NOT NULL)`,
         params: [emailCodeHash, emailCodeSalt, identityVerificationSessionId]
       }
     ])
@@ -187,14 +189,16 @@ AND EXISTS (SELECT 1 FROM auth_session INNER JOIN user ON auth_session.user_id =
     throw new Error(`failed to update identity_verification_session table: ${String(error)}`)
   }
 
-  let emailAddress: string | null = null
+  const [row] = results[0] ?? []
 
-  for (const row of results[0] ?? []) {
-    emailAddress = row.string(0)
+  if (row === undefined) {
+    throw new ItemNotFoundError()
   }
 
+  const emailAddress = row.stringNullable(0)
+
   if (emailAddress === null) {
-    throw new ItemNotFoundError()
+    throw new EmailAddressNotSetError()
   }
 
   return { emailCode, userEmailAddress: emailAddress }

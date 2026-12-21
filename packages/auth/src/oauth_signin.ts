@@ -25,8 +25,6 @@ export interface OAuthSigninSession {
   codeVerifier: string | null
   redirectURL: string
   errorURL: string
-  providerUserId: string | null
-  label: string | null
   createdAt: Date
 }
 
@@ -62,8 +60,6 @@ export async function createOAuthSigninSession(
     codeVerifier,
     redirectURL,
     errorURL,
-    providerUserId: null,
-    label: null,
     createdAt: now
   }
 
@@ -97,7 +93,7 @@ export async function getOAuthSigninSession(
   oauthSigninSessionId: string
 ): Promise<OAuthSigninSession> {
   const row = await server.database.queryOne(
-    "SELECT secret_hash, provider, state, code_verifier, redirect_url, error_url, provider_user_id, label, created_at FROM oauth_signin_session WHERE id = ?",
+    "SELECT secret_hash, provider, state, code_verifier, redirect_url, error_url, created_at FROM oauth_signin_session WHERE id = ?",
     [oauthSigninSessionId]
   )
 
@@ -113,9 +109,7 @@ export async function getOAuthSigninSession(
     codeVerifier: row.stringNullable(3),
     redirectURL: row.string(4),
     errorURL: row.string(5),
-    providerUserId: row.stringNullable(6),
-    label: row.stringNullable(7),
-    createdAt: fromUnixSeconds(row.number(8))
+    createdAt: fromUnixSeconds(row.number(6))
   }
 
   if (Date.now() - oauthSigninSession.createdAt.getTime() >= 60 * 60 * 1000) {
@@ -200,32 +194,6 @@ export async function consumeOAuthSigninSessionState(
   }
 }
 
-export async function setOAuthSigninSessionOAuthAccount(
-  server: Server,
-  oauthSigninSessionId: string,
-  oauthUser: OAuthUser,
-  tokens: EncryptedOAuthTokens
-): Promise<void> {
-  const result = await server.database.query(
-    `UPDATE oauth_signin_session SET provider_user_id = ?, label = ?, name = ?, image = ?, access_token = ?, refresh_token = ?, access_token_expires_at = ?
-WHERE id = ? AND provider_user_id IS NULL RETURNING id`,
-    [
-      oauthUser.id,
-      oauthUser.label,
-      oauthUser.name || null,
-      oauthUser.image || null,
-      tokens.accessToken,
-      tokens.refreshToken,
-      tokens.accessTokenExpiresAt,
-      oauthSigninSessionId
-    ]
-  )
-
-  if (result.count() < 1) {
-    throw new ItemNotFoundError()
-  }
-}
-
 export async function completeOAuthSignin(
   server: Server,
   oauthSigninSessionId: string,
@@ -299,7 +267,7 @@ export async function completeOAuthSigninWithAccountConnection(
 export async function completeOAuthSigninWithSignup(
   server: Server,
   oauthSigninSession: OAuthSigninSession,
-  emailAddress: string,
+  emailAddress: string | null,
   oauthUser: OAuthUser,
   tokens: EncryptedOAuthTokens
 ): Promise<{ oauthAccountId: string; authSession: AuthSession; authSessionSecret: Uint8Array }> {

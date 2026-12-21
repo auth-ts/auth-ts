@@ -1,18 +1,23 @@
-import { type ActionResult, startSignupAction } from "./actions"
+import type { ActionResult } from "./actions"
 import {
   type AuthSession,
   InvalidAuthSessionTokenError,
   validateAuthSessionToken
 } from "./auth_session"
 import { sendOAuthAccountDisconnectedNotificationEmail } from "./emails"
-import { ItemNotFoundError } from "./errors"
+import { ItemNotFoundError, LastSigninMethodError } from "./errors"
+import {
+  InvalidIdentityVerificationSessionTokenError,
+  validateIdentityVerificationSessionToken
+} from "./identity_verification"
+import { issueIdentityVerificationSessionOAuthState } from "./identity_verification_oauth"
 import {
   emailTypeOAuthAccountDisconnectedNotification,
   logActionInternalError,
   logRequestEmail
 } from "./logging"
 import { createAuthorizationURL, getOAuthProvider, resolveRedirectURL } from "./oauth"
-import { getOAuthAccount } from "./oauth_account"
+import { getOAuthAccount, getUserOAuthAccounts } from "./oauth_account"
 import {
   createOAuthAccountConnectionSession,
   deleteOAuthAccountConnectionSession,
@@ -43,11 +48,14 @@ import {
 } from "./request_events"
 import type { Server } from "./server"
 import { createSessionToken } from "./session"
+import { checkOtherSigninMethod } from "./signin_method"
 import { getUser } from "./user"
 
 export const actionStartOAuthSignin = "start_oauth_signin"
 export const actionCancelOAuthSignin = "cancel_oauth_signin"
-export const actionSetOAuthSigninEmailAddress = "set_oauth_signin_email_address"
+
+export const actionIssueIdentityVerificationOAuthAuthorizationURL =
+  "issue_identity_verification_oauth_authorization_url"
 
 export const actionStartOAuthAccountConnection = "start_oauth_account_connection"
 export const actionCancelOAuthAccountConnection = "cancel_oauth_account_connection"
@@ -333,45 +341,131 @@ export async function cancelOAuthSigninAction(
   return { values: {} }
 }
 
-export async function setOAuthSigninEmailAddressAction(
+export async function issueIdentityVerificationOAuthAuthorizationURLAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  oauthSigninSessionToken: string,
-  emailAddress: string
-): Promise<ActionResult<"set_oauth_signin_email_address">> {
-  let oauthSigninSession
+  authSessionToken: string,
+  identityVerificationSessionToken: string,
+  providerName: string,
+  redirectURL: string,
+  errorURL: string
+): Promise<ActionResult<"issue_identity_verification_oauth_authorization_url">> {
+  const validated = await validateActionAuthSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionIssueIdentityVerificationOAuthAuthorizationURL,
+    authSessionToken
+  )
+
+  if ("errorCode" in validated) {
+    return validated
+  }
+
+  const { authSession } = validated
+
+  let identityVerificationSession
 
   try {
-    oauthSigninSession = await validateOAuthSigninSessionToken(server, oauthSigninSessionToken)
+    identityVerificationSession = await validateIdentityVerificationSessionToken(
+      server,
+      identityVerificationSessionToken
+    )
   } catch (error) {
-    if (error instanceof InvalidOAuthSigninSessionTokenError) {
-      return { errorCode: "invalid_oauth_signin_session_token" }
+    if (error instanceof InvalidIdentityVerificationSessionTokenError) {
+      return { errorCode: "invalid_identity_verification_session_token" }
     }
 
     logActionInternalError(
       server,
       requestId,
       clientIPAddress,
-      actionSetOAuthSigninEmailAddress,
-      `failed to validate oauth signin session token: ${String(error)}`
+      actionIssueIdentityVerificationOAuthAuthorizationURL,
+      `failed to validate identity verification session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
   }
 
-  if (oauthSigninSession.providerUserId === null) {
-    return { errorCode: "oauth_account_not_set" }
+  if (identityVerificationSession.authSessionId !== authSession.id) {
+    return { errorCode: "session_mismatch" }
   }
 
-  return await startSignupAction(
+  const provider = getOAuthProvider(server, providerName)
+
+  if (provider === null) {
+    return { errorCode: "oauth_provider_not_found" }
+  }
+
+  const resolvedRedirectURL = resolveRedirectURL(server, redirectURL)
+
+  if (resolvedRedirectURL === null) {
+    return { errorCode: "invalid_redirect_url" }
+  }
+
+  const resolvedErrorURL = resolveRedirectURL(server, errorURL)
+
+  if (resolvedErrorURL === null) {
+    return { errorCode: "invalid_error_url" }
+  }
+
+  let oauthAccounts
+
+  try {
+    oauthAccounts = await getUserOAuthAccounts(server, authSession.userId)
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionIssueIdentityVerificationOAuthAuthorizationURL,
+      `failed to get user oauth accounts: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (!oauthAccounts.some((oauthAccount) => oauthAccount.provider === providerName)) {
+    return { errorCode: "oauth_account_not_found" }
+  }
+
+  let state: string
+  let codeVerifier: string
+
+  try {
+    ;({ state, codeVerifier } = await issueIdentityVerificationSessionOAuthState(
+      server,
+      identityVerificationSession.id,
+      providerName,
+      resolvedRedirectURL,
+      resolvedErrorURL
+    ))
+  } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionIssueIdentityVerificationOAuthAuthorizationURL,
+      `failed to issue identity verification session oauth state: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  const authorizationURL = createAuthorizationURL(
     server,
-    requestId,
-    clientIPAddress,
-    emailAddress,
-    actionSetOAuthSigninEmailAddress,
-    oauthSigninSession.id
+    providerName,
+    provider,
+    state,
+    codeVerifier
   )
+
+  return { values: { authorizationURL } }
 }
 
 export async function startOAuthAccountConnectionAction(
@@ -621,6 +715,30 @@ export async function startOAuthAccountDisconnectionAction(
     return { errorCode: "oauth_account_not_found" }
   }
 
+  let otherSigninMethodAvailable: boolean
+
+  try {
+    otherSigninMethodAvailable = await checkOtherSigninMethod(
+      server,
+      authSession.userId,
+      oauthAccount.id
+    )
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionStartOAuthAccountDisconnection,
+      `failed to check other signin method: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (!otherSigninMethodAvailable) {
+    return { errorCode: "last_signin_method" }
+  }
+
   let oauthAccountDisconnectionSession
   let oauthAccountDisconnectionSessionSecret: Uint8Array
   let identityVerificationSession
@@ -764,9 +882,15 @@ export async function confirmOAuthAccountDisconnectionAction(
   try {
     ;({ provider, label } = await completeOAuthAccountDisconnection(
       server,
-      oauthAccountDisconnectionSession.id
+      oauthAccountDisconnectionSession.id,
+      authSession.userId,
+      oauthAccountDisconnectionSession.oauthAccountId
     ))
   } catch (error) {
+    if (error instanceof LastSigninMethodError) {
+      return { errorCode: "last_signin_method" }
+    }
+
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
     }
@@ -792,26 +916,33 @@ export async function confirmOAuthAccountDisconnectionAction(
     oauthAccountDisconnectionSession.oauthAccountId
   )
 
-  try {
-    await sendOAuthAccountDisconnectedNotificationEmail(server, user.emailAddress, provider, label)
+  if (user.emailAddress !== null) {
+    try {
+      await sendOAuthAccountDisconnectedNotificationEmail(
+        server,
+        user.emailAddress,
+        provider,
+        label
+      )
 
-    if (server.emails.sendOAuthAccountDisconnectedNotificationEmail) {
-      logRequestEmail(
+      if (server.emails.sendOAuthAccountDisconnectedNotificationEmail) {
+        logRequestEmail(
+          server,
+          requestId,
+          clientIPAddress,
+          user.emailAddress,
+          emailTypeOAuthAccountDisconnectedNotification
+        )
+      }
+    } catch (error) {
+      logActionInternalError(
         server,
         requestId,
         clientIPAddress,
-        user.emailAddress,
-        emailTypeOAuthAccountDisconnectedNotification
+        actionConfirmOAuthAccountDisconnection,
+        `failed to send oauth account disconnected notification email: ${String(error)}`
       )
     }
-  } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionConfirmOAuthAccountDisconnection,
-      `failed to send oauth account disconnected notification email: ${String(error)}`
-    )
   }
 
   return { values: {} }

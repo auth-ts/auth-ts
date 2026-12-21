@@ -5,6 +5,7 @@ import {
   type ActionValues as ActionValuesOf,
   type SessionTokenKey,
   actionAuthMethods,
+  emailAddressActions,
   sessionTokenCookieNames
 } from "./action_definitions"
 import {
@@ -111,7 +112,7 @@ import { isSessionTokenKey, setSessionTokenCookies } from "./cookies"
 import {
   actionStartOAuthSignin,
   actionCancelOAuthSignin,
-  actionSetOAuthSigninEmailAddress,
+  actionIssueIdentityVerificationOAuthAuthorizationURL,
   actionStartOAuthAccountConnection,
   actionCancelOAuthAccountConnection,
   actionIssueOAuthAccountConnectionAuthorizationURL,
@@ -120,7 +121,7 @@ import {
   actionConfirmOAuthAccountDisconnection,
   startOAuthSigninAction,
   cancelOAuthSigninAction,
-  setOAuthSigninEmailAddressAction,
+  issueIdentityVerificationOAuthAuthorizationURLAction,
   startOAuthAccountConnectionAction,
   cancelOAuthAccountConnectionAction,
   issueOAuthAccountConnectionAuthorizationURLAction,
@@ -329,6 +330,10 @@ async function actionRoute(
     : null
 
   if (authMethods?.some((authMethod) => server.enabledAuthMethods[authMethod]) === false) {
+    return new Response(null, { status: 400 })
+  }
+
+  if (!server.emailAddress && emailAddressActions.has(actionName)) {
     return new Response(null, { status: 400 })
   }
 
@@ -895,16 +900,26 @@ async function actionRoute(
         clientIPAddress,
         oauthSigninSessionToken
       )
-    } else if (actionName === actionSetOAuthSigninEmailAddress) {
-      const oauthSigninSessionToken = actionValues.getSessionToken("oauthSigninSessionToken")
-      const emailAddress = actionValues.getString("emailAddress")
+    } else if (actionName === actionIssueIdentityVerificationOAuthAuthorizationURL) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
 
-      result = await setOAuthSigninEmailAddressAction(
+      const identityVerificationSessionToken = actionValues.getSessionToken(
+        "identityVerificationSessionToken"
+      )
+
+      const provider = actionValues.getString("provider")
+      const redirectURL = actionValues.getString("redirectURL")
+      const errorURL = actionValues.getString("errorURL")
+
+      result = await issueIdentityVerificationOAuthAuthorizationURLAction(
         server,
         requestId,
         clientIPAddress,
-        oauthSigninSessionToken,
-        emailAddress
+        authSessionToken,
+        identityVerificationSessionToken,
+        provider,
+        redirectURL,
+        errorURL
       )
     } else if (actionName === actionStartOAuthAccountConnection) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")

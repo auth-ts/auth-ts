@@ -66,6 +66,10 @@ export const requestEventPasswordResetCodeVerified = "password_reset_code_verifi
 export const requestEventPasswordResetCodeVerificationFailed =
   "password_reset_code_verification_failed"
 export const requestEventPasswordResetCompleted = "password_reset_completed"
+export const requestEventIdentityVerificationOAuthVerificationCompleted =
+  "identity_verification_oauth_verification_completed"
+export const requestEventIdentityVerificationOAuthVerificationFailed =
+  "identity_verification_oauth_verification_failed"
 export const requestEventOAuthSigninStarted = "oauth_signin_started"
 export const requestEventOAuthSigninCompleted = "oauth_signin_completed"
 export const requestEventOAuthSigninCompletedWithAccountConnection =
@@ -908,6 +912,86 @@ export function logOAuthSigninCompletedWithSignupRequestEvent(
   logRequestEvent(
     server,
     requestEventOAuthSigninCompletedWithSignup,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logIdentityVerificationOAuthVerificationCompletedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  identityVerificationSessionId: string,
+  verifyingAction: string,
+  verifyingActionId: string,
+  oauthAccountId: string
+): void {
+  const tags: RequestEventTags = {
+    authSessionId,
+    userId,
+    identityVerificationSessionId,
+    oauthAccountId
+  }
+
+  if (verifyingAction === identityVerificationSessionVerifyingActionEmailAddressUpdate) {
+    tags.emailAddressUpdateSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyRegistration) {
+    tags.passkeyRegistrationSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyDeletion) {
+    tags.passkeyDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
+    tags.accountDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
+    tags.oauthAccountConnectionSessionId = verifyingActionId
+  } else if (
+    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection
+  ) {
+    tags.oauthAccountDisconnectionSessionId = verifyingActionId
+  }
+
+  logRequestEvent(
+    server,
+    requestEventIdentityVerificationOAuthVerificationCompleted,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logIdentityVerificationOAuthVerificationFailedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  identityVerificationSessionId: string,
+  verifyingAction: string,
+  verifyingActionId: string
+): void {
+  const tags: RequestEventTags = { authSessionId, userId, identityVerificationSessionId }
+
+  if (verifyingAction === identityVerificationSessionVerifyingActionEmailAddressUpdate) {
+    tags.emailAddressUpdateSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyRegistration) {
+    tags.passkeyRegistrationSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyDeletion) {
+    tags.passkeyDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
+    tags.accountDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
+    tags.oauthAccountConnectionSessionId = verifyingActionId
+  } else if (
+    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection
+  ) {
+    tags.oauthAccountDisconnectionSessionId = verifyingActionId
+  }
+
+  logRequestEvent(
+    server,
+    requestEventIdentityVerificationOAuthVerificationFailed,
     requestId,
     clientIPAddress,
     tags

@@ -3,9 +3,9 @@ import type { OAuthUser } from "../src/index"
 import {
   advanceTime,
   allMethodsWithOAuth,
-  type Browser,
   createTestApp,
   expectOk,
+  getUserId,
   hour,
   minute,
   oauthURLs,
@@ -15,8 +15,8 @@ import {
   signInWithOAuth,
   signUp,
   startOAuthSignin,
-  type TestApp,
-  type TestAppOptions
+  type TestAppOptions,
+  verifySignupEmailAddress
 } from "./helpers/app"
 import { createProviderServer } from "./helpers/provider"
 
@@ -24,19 +24,6 @@ const emailAddress = "user@example.com"
 
 const createApp = (options: TestAppOptions = {}) =>
   createTestApp({ methods: allMethodsWithOAuth, ...options })
-
-async function getUserId(app: TestApp, browser: Browser): Promise<string> {
-  const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-  return authSession.userId
-}
-
-async function verifySignupCode(app: TestApp, browser: Browser): Promise<void> {
-  await expectOk(
-    browser.run("verify_signup_email_address_verification_code", {
-      verificationCode: app.lastCode("sendSignupEmailAddressVerificationCodeEmail")
-    })
-  )
-}
 
 describe("signing in", () => {
   test("sends the browser to the provider with state and PKCE", async () => {
@@ -167,20 +154,6 @@ describe("signing in", () => {
     expect(await app.auth.getUser(userId)).toMatchObject(user)
   })
 
-  test("keeps the name and image while a sign-up verifies its email address", async () => {
-    const app = await createApp()
-    const browser = app.openBrowser()
-    const user = { name: "Ada", image: "https://acme.test/1.png" }
-
-    expect(await signInWithOAuth(app, browser, { ...user, emailAddressVerified: false })).toBe(
-      "email_address_not_verified"
-    )
-
-    await verifySignupCode(app, browser)
-    await expectOk(browser.run("complete_signup_without_passkey_registration"))
-    expect(await app.auth.getUser(await getUserId(app, browser))).toMatchObject(user)
-  })
-
   test("a failing notice doesn't stop the sign-in", async () => {
     const app = await createApp()
     await signUp(app, app.openBrowser())
@@ -197,126 +170,69 @@ describe("signing in", () => {
   })
 })
 
-describe("an email address the provider hasn't verified", () => {
-  test("is verified with a code", async () => {
+describe("without an email address that can be used", () => {
+  test.each([
+    { emailAddressVerified: false },
+    { emailAddress: null },
+    { emailAddress: "not an email address" },
+    { emailAddress: "User@Example.com" },
+    { emailAddress: "" }
+  ])("creates an account with none: %j", async (user) => {
     const app = await createApp()
     const browser = app.openBrowser()
-
-    expect(await signInWithOAuth(app, browser, { emailAddressVerified: false })).toBe(
-      "email_address_not_verified"
-    )
-
-    expect([...browser.cookies.keys()]).toEqual(["signup_session_token"])
-    expect(await app.database.count("user")).toBe(0)
-    await verifySignupCode(app, browser)
-    await expectOk(browser.run("complete_signup_without_passkey_registration"))
+    expect(await signInWithOAuth(app, browser, { ...user, name: "Ada" })).toBe("ok")
+    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
     const userId = await getUserId(app, browser)
+    expect(await app.auth.getUser(userId)).toMatchObject({ emailAddress: null, name: "Ada" })
     expect(await app.auth.getUserOAuthAccounts(userId)).toMatchObject([{ providerUserId: "1234" }])
-    expect(await app.database.count("oauth_signin_session")).toBe(0)
-    expect(await app.database.count("signup_session")).toBe(0)
-    expect(await signInWithOAuth(app, app.openBrowser(), { emailAddress: null })).toBe("ok")
+
+    const phone = app.openBrowser()
+    expect(await signInWithOAuth(app, phone, user)).toBe("ok")
+    expect(await getUserId(app, phone)).toBe(userId)
+    expect(app.emails).toEqual([])
+    expect(app.logs).toEqual([])
   })
 
-  test.each([null, "not an email address", "User@Example.com"])(
-    "is asked for when it can't be used: %j",
-    async (providerEmailAddress) => {
-      const app = await createApp({ methods: ["password", "oauth"] })
-      const browser = app.openBrowser()
+  test("many users can have none", async () => {
+    const app = await createApp()
 
-      expect(
-        await signInWithOAuth(app, browser, {
-          emailAddress: providerEmailAddress,
-          emailAddressVerified: true
-        })
-      ).toBe("email_address_not_set")
-
-      const { oauthSigninSession } = await app.auth.validateRequestOAuthSigninSessionToken(
-        browser.openPage()
-      )
-
-      expect(oauthSigninSession).toMatchObject({ provider: "acme", label: "octocat" })
-      expect(JSON.stringify(oauthSigninSession)).not.toContain("access-token")
-
-      const run = (emailAddress: string) =>
-        browser.run("set_oauth_signin_email_address", { emailAddress })
-
-      expect(await run("nope")).toBe("invalid_email_address")
-      await expectOk(run(emailAddress))
-      expect([...browser.cookies.keys()]).toEqual(["signup_session_token"])
-      await verifySignupCode(app, browser)
-      await expectOk(browser.run("complete_signup_without_passkey_registration"))
-      const userId = await getUserId(app, browser)
-      expect((await app.auth.getUser(userId)).emailAddress).toBe(emailAddress)
-      expect(await app.auth.getUserOAuthAccounts(userId)).toHaveLength(1)
+    for (const id of ["1", "2", "3"]) {
+      expect(await signInWithOAuth(app, app.openBrowser(), { id, emailAddress: null })).toBe("ok")
     }
-  )
 
-  test("can't be someone else's, but another can be entered", async () => {
-    const app = await createApp()
-    await signUp(app, app.openBrowser())
-    const browser = app.openBrowser()
-
-    expect(await signInWithOAuth(app, browser, { emailAddress: null })).toBe(
-      "email_address_not_set"
-    )
-
-    expect(await browser.run("set_oauth_signin_email_address", { emailAddress })).toBe(
-      "email_address_already_used"
-    )
-
-    await expectOk(
-      browser.run("set_oauth_signin_email_address", { emailAddress: "other@example.com" })
-    )
+    expect(await app.database.count("user")).toBe(3)
   })
 
-  test("can still get a password", async () => {
+  test("a later verified address isn't added by signing in", async () => {
     const app = await createApp()
     const browser = app.openBrowser()
-    await signInWithOAuth(app, browser, { emailAddressVerified: false })
-    await verifySignupCode(app, browser)
-    await expectOk(browser.run("set_signup_password", { password }))
-    expect(await app.auth.getUserOAuthAccounts(await getUserId(app, browser))).toHaveLength(1)
-    await expectOk(app.openBrowser().run("sign_in", { emailAddress, password }))
+    expect(await signInWithOAuth(app, browser, { emailAddressVerified: false })).toBe("ok")
+    expect(await signInWithOAuth(app, browser)).toBe("ok")
+    expect((await app.auth.getUser(await getUserId(app, browser))).emailAddress).toBeNull()
+  })
+
+  test("the unverified address stays free for its owner", async () => {
+    const app = await createApp()
+
+    expect(await signInWithOAuth(app, app.openBrowser(), { emailAddressVerified: false })).toBe(
+      "ok"
+    )
+
+    const userId = await signUp(app, app.openBrowser())
+    expect(await app.auth.getUserOAuthAccounts(userId)).toEqual([])
+    expect(await app.database.count("user")).toBe(2)
   })
 
   test("a normal sign-up still needs a password when sign-in codes are off", async () => {
     const app = await createApp({ methods: ["password", "oauth"] })
     const browser = app.openBrowser()
-    await expectOk(browser.run("start_signup", { emailAddress }))
-    await verifySignupCode(app, browser)
+    await verifySignupEmailAddress(app, browser, emailAddress)
 
-    expect(await browser.run("complete_signup_without_passkey_registration")).toBe(
-      "password_not_set"
+    await expect(browser.run("complete_signup_without_passkey_registration")).rejects.toThrow(
+      "Unexpected response status code 400"
     )
 
     await expectOk(browser.run("set_signup_password", { password }))
-  })
-
-  test("cancelling the sign-up deletes the sign-in", async () => {
-    const app = await createApp()
-    const browser = app.openBrowser()
-    await signInWithOAuth(app, browser, { emailAddressVerified: false })
-    await expectOk(browser.run("cancel_signup"))
-    expect(await app.database.count("oauth_signin_session")).toBe(0)
-    expect(browser.cookies.size).toBe(0)
-  })
-
-  test("two sign-ups with one provider account can't both finish", async () => {
-    const app = await createApp()
-    const browsers = [app.openBrowser(), app.openBrowser()]
-
-    for (const [index, browser] of browsers.entries()) {
-      await signInWithOAuth(app, browser, { emailAddress: null })
-      const emailAddress = `user${index}@example.com`
-      await expectOk(browser.run("set_oauth_signin_email_address", { emailAddress }))
-      await verifySignupCode(app, browser)
-    }
-
-    const run = (browser: Browser) => browser.run("complete_signup_without_passkey_registration")
-    expect(await run(browsers[0]!)).toBe("ok")
-    expect(await run(browsers[1]!)).toBe("invalid_signup_session_token")
-    expect(await app.database.count("user")).toBe(1)
-    expect(await app.database.count("oauth_account")).toBe(1)
   })
 })
 

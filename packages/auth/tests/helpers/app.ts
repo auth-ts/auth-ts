@@ -58,6 +58,8 @@ export interface TestAppOptions extends Pick<
   disabledMethods?: Exclude<AuthMethod, "oauth">[]
   // Replaces the test provider, which is called acme.
   oauth?: Record<string, OAuthProvider>
+  // Whether the app can send emails.
+  emailAddress?: boolean
   notices?: boolean
   names?: { plural?: boolean; camelCase?: boolean }
   createDatabase?: CreateTestDatabase
@@ -131,6 +133,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     methods = allMethods,
     disabledMethods = [],
     oauth,
+    emailAddress = true,
     notices = true,
     names,
     createDatabase = createSQLiteDatabase,
@@ -146,6 +149,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       signinCode: configured.includes("signinCode"),
       oauth: configured.includes("oauth")
     },
+    emailAddress,
     rateLimitsInDatabase: (options.rateLimit ?? "database") === "database",
     ...names
   })
@@ -180,25 +184,29 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
   const auth = createAuth({
     ...authOptions,
     database: database.database,
-    emailAddress: {
-      sendSignupEmailAddressVerificationCodeEmail: send(
-        "sendSignupEmailAddressVerificationCodeEmail"
-      ),
-      sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send(
-        "sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail"
-      ),
-      sendIdentityVerificationEmailCode: send("sendIdentityVerificationEmailCode"),
-      ...(notices && {
-        sendSignedInNotificationEmail: send("sendSignedInNotificationEmail"),
-        sendEmailAddressUpdatedNotificationEmail: send("sendEmailAddressUpdatedNotificationEmail"),
-        sendOAuthAccountConnectedNotificationEmail: send(
-          "sendOAuthAccountConnectedNotificationEmail"
-        ),
-        sendOAuthAccountDisconnectedNotificationEmail: send(
-          "sendOAuthAccountDisconnectedNotificationEmail"
-        )
-      })
-    },
+    emailAddress: emailAddress
+      ? {
+          sendSignupEmailAddressVerificationCodeEmail: send(
+            "sendSignupEmailAddressVerificationCodeEmail"
+          ),
+          sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send(
+            "sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail"
+          ),
+          sendIdentityVerificationEmailCode: send("sendIdentityVerificationEmailCode"),
+          ...(notices && {
+            sendSignedInNotificationEmail: send("sendSignedInNotificationEmail"),
+            sendEmailAddressUpdatedNotificationEmail: send(
+              "sendEmailAddressUpdatedNotificationEmail"
+            ),
+            sendOAuthAccountConnectedNotificationEmail: send(
+              "sendOAuthAccountConnectedNotificationEmail"
+            ),
+            sendOAuthAccountDisconnectedNotificationEmail: send(
+              "sendOAuthAccountDisconnectedNotificationEmail"
+            )
+          })
+        }
+      : undefined,
     password: getMethod("password", {
       sendPasswordResetEmailCodeEmail: send("sendPasswordResetEmailCodeEmail"),
       ...(notices && { sendPasswordUpdatedEmail: send("sendPasswordUpdatedEmail") })
@@ -214,7 +222,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     ),
     signinCode: getMethod("signinCode", { sendSigninEmailCode: send("sendSigninEmailCode") }),
     oauth: configured.includes("oauth") ? (oauth ?? { acme: provider.config }) : undefined
-  })
+  } as AuthOptions)
 
   function openBrowser({ baseURL = origin, headers = {} }: BrowserOptions = {}): Browser {
     const cookies = new Map<string, string>()
@@ -341,6 +349,36 @@ export async function verifyIdentityWithEmailCode(app: TestApp, browser: Browser
       emailCode: app.lastCode("sendIdentityVerificationEmailCode")
     })
   )
+}
+
+export async function startOAuthIdentityVerification(
+  browser: Browser,
+  provider = "acme"
+): Promise<string> {
+  const result = await browser.sendAction("issue_identity_verification_oauth_authorization_url", {
+    provider,
+    ...oauthURLs
+  })
+
+  if (!result.ok) {
+    throw new Error(`expected the action to succeed, got ${result.errorCode}`)
+  }
+
+  return result.values.authorizationURL
+}
+
+export async function verifyIdentityWithOAuth(
+  app: TestApp,
+  browser: Browser,
+  user?: Partial<OAuthUser>
+): Promise<"ok" | OAuthCallbackErrorCode> {
+  const authorizationURL = await startOAuthIdentityVerification(browser)
+  return await openCallback(browser, app.provider.authorize(authorizationURL, user))
+}
+
+export async function getUserId(app: TestApp, browser: Browser): Promise<string> {
+  const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
+  return authSession.userId
 }
 
 export async function signIdentityVerification(

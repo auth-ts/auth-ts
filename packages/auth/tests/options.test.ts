@@ -1,8 +1,9 @@
-import { describe, expect, test } from "vitest"
+import { describe, expect, expectTypeOf, test } from "vitest"
 import type { AuthMethod } from "../src/action_definitions"
 import { type AuthOptions, createAuth } from "../src/index"
 import { actions } from "./helpers/actions"
 import { createTestApp, expectOk, password, signUp, verifySignupEmailAddress } from "./helpers/app"
+import { createProviderServer } from "./helpers/provider"
 
 const emailAddress = "user@example.com"
 
@@ -116,11 +117,18 @@ test.each(["email_address_update", "account_deletion"] as const)(
   }
 )
 
-test("needs password or signinCode", async () => {
-  const message = "password or signinCode must be turned on"
+test("needs a way to sign in for the first time", async () => {
+  const message = "password, signinCode or an oauth provider must be turned on"
   await expect(createTestApp({ methods: [] })).rejects.toThrow(message)
   await expect(createTestApp({ methods: ["passkey"] })).rejects.toThrow(message)
-  await expect(createTestApp({ methods: ["oauth", "passkey"] })).rejects.toThrow(message)
+
+  const oauth = { acme: { ...createProviderServer().config, enabled: false } }
+  await expect(createTestApp({ methods: ["oauth"], oauth })).rejects.toThrow(message)
+  await expect(createTestApp({ methods: ["oauth", "passkey"], oauth })).rejects.toThrow(message)
+
+  await expect(createTestApp({ methods: ["password"], emailAddress: false })).rejects.toThrow(
+    "password and signinCode need the emailAddress functions"
+  )
 
   await expect(createTestApp({ methods: [], disabledMethods: ["password"] })).rejects.toThrow(
     message
@@ -228,7 +236,8 @@ test("types which options are required", () => {
         id: "1",
         label: "a",
         emailAddress: null,
-        emailAddressVerified: false
+        emailAddressVerified: false,
+        company: "Acme"
       })
     }
   }
@@ -238,4 +247,26 @@ test("types which options are required", () => {
 
   // @ts-expect-error a password needs its reset email
   createAuth({ database, emailAddress, password: {} })
+
+  const auth = createAuth({ database, oauth })
+  expectTypeOf<ReturnType<typeof auth.getOAuthUser>>().resolves.toHaveProperty("company")
+
+  expectTypeOf<Awaited<ReturnType<typeof auth.getUser>>["emailAddress"]>().toEqualTypeOf<
+    string | null
+  >()
+
+  createAuth({ database, passkey: {}, oauth })
+
+  expect(() =>
+    // @ts-expect-error a password needs the email functions
+    createAuth({ database, oauth, password: { sendPasswordResetEmailCodeEmail: send } })
+  ).toThrow()
+
+  expect(() =>
+    // @ts-expect-error a sign-in code needs the email functions
+    createAuth({ database, oauth, signinCode: { sendSigninEmailCode: send } })
+  ).toThrow()
+
+  // @ts-expect-error a passkey can only be added to an account
+  expect(() => createAuth({ database, passkey: {} })).toThrow()
 })
