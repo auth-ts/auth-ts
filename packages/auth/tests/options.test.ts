@@ -1,14 +1,8 @@
 import { describe, expect, test } from "vitest"
-import { type ActionName, actionAuthMethods, type AuthMethod } from "../src/action_definitions"
+import type { AuthMethod } from "../src/action_definitions"
 import { type AuthOptions, createAuth } from "../src/index"
-import {
-  type Browser,
-  createTestApp,
-  expectOk,
-  password,
-  signUp,
-  verifySignupEmailAddress
-} from "./helpers/app"
+import { actions } from "./helpers/actions"
+import { createTestApp, expectOk, password, signUp, verifySignupEmailAddress } from "./helpers/app"
 
 const emailAddress = "user@example.com"
 
@@ -21,15 +15,6 @@ const methodSets: AuthMethod[][] = [
   ["password", "passkey", "signinCode"]
 ]
 
-async function getStatus(browser: Browser, action: ActionName): Promise<number> {
-  try {
-    await browser.sendAction(action as "sign_out")
-    return 200
-  } catch (error) {
-    return Number(/\d+$/.exec(String(error))![0])
-  }
-}
-
 describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods })))(
   "with $name",
   ({ methods }) => {
@@ -40,12 +25,17 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
     test.each([
       ["left out", { methods }],
       ["turned off", { methods, disabledMethods: otherMethods }]
-    ])("refuses the actions of methods that are %s", async (_, options) => {
+    ])("refuses only the actions of methods that are %s", async (_, options) => {
       const app = await createTestApp({ ...options, rateLimit: false })
 
-      for (const [action, authMethods] of Object.entries(actionAuthMethods)) {
-        if (authMethods?.some((authMethod) => methods.includes(authMethod)) === false) {
-          expect(await getStatus(app.openBrowser(), action as ActionName)).toBe(400)
+      for (const { authMethods, run } of actions) {
+        const allowed = authMethods?.some((method) => methods.includes(method)) ?? true
+        const result = run(app.openBrowser())
+
+        if (allowed) {
+          await expect(result).resolves.not.toBe("unexpected_error")
+        } else {
+          await expect(result).rejects.toThrow("Unexpected response status code 400")
         }
       }
     })
@@ -118,6 +108,7 @@ test.each(["email_address_update", "account_deletion"] as const)(
     browser.cookies.forEach((value, name) => laterBrowser.cookies.set(name, value))
     await expectOk(laterBrowser.run(`cancel_${flow}`))
     expect(await app.database.count("identity_verification_session")).toBe(0)
+    expect([...laterBrowser.cookies.keys()]).toEqual(["auth_session_token"])
   }
 )
 

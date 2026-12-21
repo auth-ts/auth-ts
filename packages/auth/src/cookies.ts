@@ -41,6 +41,15 @@ export function setSessionTokenCookies(
     sessionTokens.set(key, "")
   }
 
+  // Nothing else can use this cookie while passkeys and sign-in codes are off.
+  if (
+    !server.identityVerification &&
+    "values" in result &&
+    (actionName === "cancel_email_address_update" || actionName === "cancel_account_deletion")
+  ) {
+    sessionTokens.set("identityVerificationSessionToken", "")
+  }
+
   if ("values" in result) {
     for (const [key, value] of Object.entries(result.values)) {
       if (isSessionTokenKey(key)) {
