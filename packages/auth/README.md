@@ -13,6 +13,8 @@ Sign-up, sign-in and account management for TypeScript apps, running on your own
 pnpm add @auth-ts/auth
 ```
 
+On Node.js, you need version 22 or newer.
+
 ## Get started with TanStack Start
 
 This guide adds sign-up and sign-in with email codes to a [TanStack Start](https://tanstack.com/start) app. It uses the [Drizzle](https://orm.drizzle.team) database you already have.
