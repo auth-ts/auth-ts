@@ -1,12 +1,20 @@
 import { sendEmail } from "./email"
 
+function formatEmailAddressVerificationCode(verificationCode: string): string {
+  return verificationCode.slice(0, 4) + "-" + verificationCode.slice(4, 8)
+}
+
+function formatEmailCode(code: string): string {
+  return code.slice(0, 4) + "-" + code.slice(4, 8)
+}
+
 export async function sendSignupEmailAddressVerificationCodeEmail(
   emailAddress: string,
   emailAddressVerificationCode: string
 ): Promise<void> {
   const subject = "Verify your account email address"
 
-  const body = `Your email address verification code is: ${emailAddressVerificationCode}
+  const body = `Your email address verification code is: ${formatEmailAddressVerificationCode(emailAddressVerificationCode)}
 
 Do not share this code with anyone. If you didn't request this, you can safely ignore this email.`
 
@@ -19,7 +27,7 @@ export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail
 ): Promise<void> {
   const subject = "Verify your new account email address"
 
-  const body = `Your email address verification code is: ${emailAddressVerificationCode}
+  const body = `Your email address verification code is: ${formatEmailAddressVerificationCode(emailAddressVerificationCode)}
 
 Do not share this code with anyone. If you didn't request this, you can safely ignore this email.`
 
@@ -29,7 +37,7 @@ Do not share this code with anyone. If you didn't request this, you can safely i
 export async function sendSigninEmailCode(emailAddress: string, emailCode: string): Promise<void> {
   const subject = "Sign in to your account"
 
-  const body = `Your sign-in code is: ${emailCode}
+  const body = `Your sign-in code is: ${formatEmailCode(emailCode)}
 
 Do not share this code with anyone. If you didn't request this, you can safely ignore this email.`
 
@@ -50,7 +58,7 @@ export async function sendIdentityVerificationEmailCode(
 ): Promise<void> {
   const subject = "Sign in to your account"
 
-  const body = `Your sign-in code is: ${emailCode}
+  const body = `Your sign-in code is: ${formatEmailCode(emailCode)}
 
 Do not share this code with anyone. If you didn't request this, you can safely ignore this email.`
 
@@ -95,7 +103,7 @@ export async function sendPasswordResetEmailCodeEmail(
 ): Promise<void> {
   const subject = "Reset your account password"
 
-  const body = `Your password reset code is: ${emailCode}
+  const body = `Your password reset code is: ${formatEmailCode(emailCode)}
 
 Do not share this code with anyone. If you didn't request this, you can safely ignore this email.`
 

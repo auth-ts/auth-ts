@@ -9,7 +9,3 @@ export function generateEmailAddressVerificationCode(): string {
     }
   }
 }
-
-export function formatEmailAddressVerificationCode(verificationCode: string): string {
-  return verificationCode.slice(0, 4) + "-" + verificationCode.slice(4, 8)
-}

@@ -21,7 +21,3 @@ export async function hashEmailCode(
     server.cpuIntensiveSemaphore.release()
   }
 }
-
-export function formatEmailCode(code: string): string {
-  return code.slice(0, 4) + "-" + code.slice(4, 8)
-}

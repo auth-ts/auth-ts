@@ -1,5 +1,3 @@
-import { formatEmailAddressVerificationCode } from "./email_address_verification"
-import { formatEmailCode } from "./email_code"
 import type { Server } from "./server"
 
 type SendCodeEmail = (emailAddress: string, code: string) => Promise<void>
@@ -49,7 +47,7 @@ export async function sendSignupEmailAddressVerificationCodeEmail(
   emailAddressVerificationCode: string
 ): Promise<void> {
   const send = server.emails.sendSignupEmailAddressVerificationCodeEmail ?? stdoutSendCode
-  await send(emailAddress, formatEmailAddressVerificationCode(emailAddressVerificationCode))
+  await send(emailAddress, emailAddressVerificationCode)
 }
 
 export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail(
@@ -60,7 +58,7 @@ export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail
   const send =
     server.emails.sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail ?? stdoutSendCode
 
-  await send(emailAddress, formatEmailAddressVerificationCode(emailAddressVerificationCode))
+  await send(emailAddress, emailAddressVerificationCode)
 }
 
 export async function sendSigninEmailCode(
@@ -69,7 +67,7 @@ export async function sendSigninEmailCode(
   emailCode: string
 ): Promise<void> {
   const send = server.emails.sendSigninEmailCode ?? stdoutSendCode
-  await send(emailAddress, formatEmailCode(emailCode))
+  await send(emailAddress, emailCode)
 }
 
 export async function sendSignedInNotificationEmail(
@@ -85,7 +83,7 @@ export async function sendIdentityVerificationEmailCode(
   emailCode: string
 ): Promise<void> {
   const send = server.emails.sendIdentityVerificationEmailCode ?? stdoutSendCode
-  await send(emailAddress, formatEmailCode(emailCode))
+  await send(emailAddress, emailCode)
 }
 
 export async function sendEmailAddressUpdatedNotificationEmail(
@@ -117,7 +115,7 @@ export async function sendPasswordResetEmailCodeEmail(
   emailCode: string
 ): Promise<void> {
   const send = server.emails.sendPasswordResetEmailCodeEmail ?? stdoutSendCode
-  await send(emailAddress, formatEmailCode(emailCode))
+  await send(emailAddress, emailCode)
 }
 
 export async function sendPasswordUpdatedEmail(
