@@ -1,0 +1,175 @@
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs"
+import { resolve } from "node:path"
+import { expect, test } from "vitest"
+import { API, ModuleKind, ModuleResolutionKind, ScriptTarget } from "typescript/sync"
+import { configure, initial, methods, databases, type Config } from "../src/lib/config"
+import { flows, stepLabels } from "../src/lib/flows"
+import actions from "../src/generated/actions.json"
+
+test("every method combination offers valid guides and a way to start", () => {
+  const keys = Object.keys(methods) as (keyof typeof methods)[]
+
+  for (const database of databases)
+    for (let mask = 0; mask < 1 << keys.length; mask++) {
+      const config = { ...initial, database }
+
+      keys.forEach((k, i) => {
+        config[k] = Boolean(mask & (1 << i))
+      })
+
+      const output = configure(config)
+      expect(output.valid).toBe(keys.some((k) => k !== "passkey" && config[k]))
+      for (const key of output.guides) expect(flows[key]).toBeDefined()
+
+      expect(output.files["src/lib/auth.ts"].includes("oauth:")).toBe(
+        config.google || config.github
+      )
+    }
+})
+
+test("a password can use both identifiers while reset goes only to the selected channel", () => {
+  const { files } = configure({ ...initial, password: true, phone: true, login: "email" })
+  expect(files["src/lib/auth.ts"]).toContain("sendSigninPhoneCode")
+  expect(files["src/lib/auth.ts"]).toContain("sendPasswordResetEmailCodeEmail")
+  expect(files["src/lib/auth.ts"]).not.toContain("sendPasswordResetPhoneCode")
+})
+
+test("usernames can be added to any setup but cannot create accounts on their own", () => {
+  const names = { ...initial, email: false, username: true }
+  expect(configure(names).valid).toBe(false)
+  expect(configure(initial).files["src/lib/auth.ts"]).not.toContain("username: {}")
+
+  for (const database of databases) {
+    const oauth = configure({ ...names, database, google: true })
+    expect(oauth.valid).toBe(true)
+    expect(oauth.files["src/lib/auth.ts"]).toContain("username: {}")
+    expect(oauth.guides).toContain("account/username")
+    expect(oauth.guides).not.toContain("sign-in/password")
+    const password = configure({ ...names, database, password: true })
+
+    expect(password.guides).toEqual(
+      expect.arrayContaining(["account/username", "sign-in/password", "account/reset"])
+    )
+  }
+})
+
+test("each generated call sends only the identifier chosen in the guide", () => {
+  expect(actions.start_signup.calls.map((sample) => sample.args)).toEqual([
+    ["emailAddress"],
+    ["phoneNumber"]
+  ])
+
+  expect(actions.start_password_reset.calls.map((sample) => sample.args)).toEqual([
+    ["emailAddress"],
+    ["phoneNumber"],
+    ["username"]
+  ])
+
+  expect(actions.sign_in.calls.map((sample) => sample.args)).toEqual([
+    ["emailAddress", "password"],
+    ["phoneNumber", "password"],
+    ["username", "password"]
+  ])
+
+  for (const name of ["check_username_availability", "set_username"] as const) {
+    expect(actions[name].calls.map((sample) => sample.args)).toEqual([["username"]])
+  }
+
+  expect(actions.check_username_availability.outputs).toEqual(["available: boolean"])
+})
+
+test("every step in every branch has a readable label", () => {
+  for (const flow of Object.values(flows)) {
+    for (const step of Object.values(flow.paths).flat()) {
+      expect(stepLabels[step], step).toMatch(/^[^_]+$/)
+    }
+  }
+})
+
+test("every action has a flow and matching signature help", () => {
+  const covered = new Set(
+    Object.values(flows).flatMap((flow) => [
+      ...Object.values(flow.paths).flat(),
+      ...("related" in flow ? (flow.related ?? []) : [])
+    ])
+  )
+
+  expect([...covered].sort()).toEqual(Object.keys(actions).sort())
+
+  for (const [name, action] of Object.entries(actions)) {
+    expect(action.description).toBeTruthy()
+    for (const sample of action.calls) expect(sample.call).toContain('"' + name + '"')
+  }
+})
+
+test("generated server and client compile and filter editor suggestions", () => {
+  const api = new API()
+  const dir = mkdtempSync(resolve("tests/fixture-"))
+
+  try {
+    const configs: Partial<Config>[] = [
+      {},
+      { email: false, phone: true },
+      { email: false, password: true, login: "phone" },
+      { email: false, google: true, github: true, username: true },
+      { password: true, phone: true, passkey: true, github: true, google: true, username: true }
+    ]
+
+    const paths: string[] = []
+
+    function save(name: string, source: string) {
+      const path = resolve(dir, name + ".ts")
+      writeFileSync(path, source)
+      paths.push(path)
+      return path
+    }
+
+    save("database", configure(initial).files["src/lib/database.ts"])
+
+    configs.forEach((config, index) => {
+      const { files } = configure({ ...initial, ...config })
+      save("auth" + index, files["src/lib/auth.ts"])
+
+      save(
+        "client" + index,
+        files["src/lib/auth-client.ts"].replace('"./auth"', '"./auth' + index + '"') + "\n"
+      )
+    })
+
+    const cursors = configs.map((_, i) => {
+      const content = 'import { authClient } from "./client' + i + '"\nauthClient.sendAction("")'
+      return { file: save("completion" + i, content), position: content.length - 2 }
+    })
+
+    const program = api.createProgram(paths, {
+      types: ["node"],
+      strict: true,
+      skipLibCheck: true,
+      target: ScriptTarget.ESNext,
+      module: ModuleKind.ESNext,
+      moduleResolution: ModuleResolutionKind.Bundler,
+      paths: { "drizzle-orm/*": [resolve("../../packages/auth/node_modules/drizzle-orm/*")] }
+    })
+
+    expect(program.getSyntacticDiagnostics()).toEqual([])
+    const sources = paths.filter((path) => !cursors.some(({ file }) => file === path))
+    expect(program.getSemanticDiagnostics(sources)).toEqual([])
+
+    const service = program.getProject().languageService
+
+    cursors.forEach(({ file, position }, i) => {
+      const items = service.getCompletionsAtPosition(file, position)?.entries.map((e) => e.name)
+      expect(items).toBeDefined()
+      const config = { ...initial, ...configs[i] }
+      expect(items?.includes("start_email_code_signin")).toBe(config.email)
+      expect(items?.includes("start_phone_code_signin")).toBe(config.phone)
+      expect(items?.includes("sign_in")).toBe(config.password)
+      expect(items?.includes("start_password_reset")).toBe(config.password)
+      expect(items?.includes("set_username")).toBe(config.username)
+      expect(items?.includes("check_username_availability")).toBe(config.username)
+    })
+  } finally {
+    api.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

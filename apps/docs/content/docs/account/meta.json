@@ -1,0 +1,16 @@
+{
+  "title": "Account management",
+  "pages": [
+    "verify",
+    "email",
+    "phone",
+    "username",
+    "password",
+    "reset",
+    "add-passkey",
+    "delete-passkey",
+    "connect",
+    "disconnect",
+    "delete"
+  ]
+}

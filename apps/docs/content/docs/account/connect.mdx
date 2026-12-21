@@ -1,0 +1,43 @@
+---
+title: "Connect an account"
+description: "Link another provider to the signed-in user."
+---
+
+Connect a new provider to the current account after verifying identity.
+
+<Walkthrough id="account/connect" />
+
+`auth.getUserOAuthAccounts(userId)` returns the accounts someone has connected. They can connect several from one provider, and `label` tells them apart. Their email address in your app never changes, even if the provider's is different.
+
+To connect Google, [verify identity](/docs/account/verify) with an existing GitHub account first.
+
+```ts
+const start = await authClient.sendAction("start_oauth_account_connection", {
+  provider: "google",
+  redirectURL: "/account",
+  errorURL: "/account"
+})
+if (!start.ok) return getErrorMessage(start.errorCode)
+
+const result = await authClient.sendAction("issue_identity_verification_oauth_authorization_url", {
+  provider: "github",
+  redirectURL: "/connect-account",
+  errorURL: "/account"
+})
+
+if (!result.ok) return getErrorMessage(result.errorCode)
+window.location.assign(result.values.authorizationURL)
+```
+
+On `/connect-account`, a button sends them to Google:
+
+```ts
+const result = await authClient.sendAction("issue_oauth_account_connection_authorization_url")
+
+if (!result.ok) return getErrorMessage(result.errorCode)
+window.location.assign(result.values.authorizationURL)
+```
+
+They have an hour to finish. If the account belongs to someone else, they come back with `oauth_account_already_used`.
+
+See [Disconnect an account](/docs/account/disconnect) to remove a connection.

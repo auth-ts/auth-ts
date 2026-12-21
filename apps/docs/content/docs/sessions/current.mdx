@@ -1,0 +1,30 @@
+---
+title: "Get the current user"
+description: "Validate the request on the server and return only what the page needs."
+---
+
+Call `loadAccount()` from the route loader. Redirect visitors without a valid session to sign-in and let other errors reach the route error boundary.
+
+```tsx title="src/routes/account.tsx"
+import { InvalidAuthSessionTokenError } from "@auth-ts/auth"
+import { redirect } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../lib/auth"
+
+const loadAccount = createServerFn().handler(async () => {
+  try {
+    const { authSession } = await auth.validateRequestAuthSessionToken(getRequest())
+    const user = await auth.getUser(authSession.userId)
+    return { userEmailAddress: user.emailAddress }
+  } catch (error) {
+    if (error instanceof InvalidAuthSessionTokenError) {
+      throw redirect({ href: "/sign-in" })
+    }
+
+    throw error
+  }
+})
+```
+
+See [the complete account page](/docs/first-sign-in#add-the-account-page) for the route, component and sign-out button.

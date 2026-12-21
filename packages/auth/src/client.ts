@@ -1,3 +1,4 @@
+import type { TypedClient } from "./client_types"
 import type { ActionErrorCode, ActionInput, ActionName, ActionOutput } from "./action_definitions"
 
 export type { ActionErrorCode, ActionInput, ActionName, ActionOutput } from "./action_definitions"
@@ -6,7 +7,7 @@ export type ActionResult<A extends ActionName> =
   | { ok: true; values: ActionOutput<A> }
   | { ok: false; errorCode: ActionErrorCode<A> }
 
-type ActionInputParameter<A extends ActionName> =
+export type ActionInputParameter<A extends ActionName> =
   {} extends ActionInput<A> ? [values?: ActionInput<A>] : [values: ActionInput<A>]
 
 export interface AuthClient {
@@ -16,11 +17,19 @@ export interface AuthClient {
   ): Promise<ActionResult<A>>
 }
 
+// Give declaration emit a public name for the overloads instead of expanding every action.
+export interface TypedAuthClient<T = unknown> {
+  sendAction: TypedClient<T>["sendAction"]
+}
+
 export interface AuthClientOptions {
   baseURL?: string
   basePath?: string
   fetch?: (url: string, init: RequestInit) => Promise<Response>
 }
+
+/** Pass `typeof auth` to suggest only configured actions. Use a type-only import for the server. */
+export function createAuthClient<T = unknown>(options?: AuthClientOptions): TypedAuthClient<T>
 
 export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
   const { baseURL = "", basePath = "/auth" } = options

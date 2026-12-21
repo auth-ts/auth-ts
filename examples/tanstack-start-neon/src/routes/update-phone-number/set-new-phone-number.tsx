@@ -36,7 +36,7 @@ const loadPage = createServerFn().handler(async () => {
 
 export const Route = createFileRoute("/update-phone-number/set-new-phone-number")({
   head: () => ({
-    meta: [{ title: "Set your new phone number | auth.ts example" }],
+    meta: [{ title: "Set your new phone number | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),

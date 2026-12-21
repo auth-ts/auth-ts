@@ -56,7 +56,7 @@ const loadPage = createServerFn().handler(async () => {
 
 export const Route = createFileRoute("/verify-identity/")({
   head: () => ({
-    meta: [{ title: "Verify your identity | auth.ts example" }],
+    meta: [{ title: "Verify your identity | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   validateSearch: validateErrorSearch,

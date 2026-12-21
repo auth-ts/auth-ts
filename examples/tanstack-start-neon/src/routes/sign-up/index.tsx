@@ -13,7 +13,7 @@ const loadPage = createServerFn().handler(async () => {
 
 export const Route = createFileRoute("/sign-up/")({
   head: () => ({
-    meta: [{ title: "Create an account | auth.ts example" }],
+    meta: [{ title: "Create an account | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),

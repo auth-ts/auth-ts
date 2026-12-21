@@ -1,0 +1,11 @@
+.source/
+.tanstack/
+.output/
+src/routeTree.gen.ts
+src/generated/
+content/docs/reference/action/
+content/docs/reference/database.mdx
+content/docs/reference/server.mdx
+content/docs/reference/errors.mdx
+public/examples/
+.cloudflare/

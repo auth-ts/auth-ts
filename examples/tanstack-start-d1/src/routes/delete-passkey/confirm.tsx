@@ -41,7 +41,7 @@ const loadPage = createServerFn().handler(async () => {
 
 export const Route = createFileRoute("/delete-passkey/confirm")({
   head: () => ({
-    meta: [{ title: "Delete a passkey | auth.ts example" }],
+    meta: [{ title: "Delete a passkey | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),

@@ -36,7 +36,7 @@ const loadPage = createServerFn().handler(async () => {
 
 export const Route = createFileRoute("/sign-up/register-passkey/set-passkey-name")({
   head: () => ({
-    meta: [{ title: "Name your passkey | auth.ts example" }]
+    meta: [{ title: "Name your passkey | auth.ts demo" }]
   }),
   loader: () => loadPage(),
   component: SignUpSetPasskeyNamePage

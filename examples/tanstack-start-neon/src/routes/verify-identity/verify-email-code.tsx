@@ -43,7 +43,7 @@ const loadPage = createServerFn().handler(async () => {
 
 export const Route = createFileRoute("/verify-identity/verify-email-code")({
   head: () => ({
-    meta: [{ title: "Verify identity with email code | auth.ts example" }],
+    meta: [{ title: "Verify identity with email code | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),

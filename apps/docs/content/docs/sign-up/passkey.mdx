@@ -1,0 +1,30 @@
+---
+title: "Sign up with a passkey"
+description: "Create and name a passkey during sign-up."
+---
+
+Offer a passkey after the user verifies their email address or phone number.
+
+<Walkthrough id="sign-up/passkey" />
+
+## Create the credential
+
+Enable `passkey: {}` alongside a method for creating accounts. Use `signupSession.targetUserId` as the user ID and the verified address or number as the label. A new account has no existing credentials to exclude.
+
+Replace `"My app"` in `rp.name` with the name you want people to see in their passkey manager.
+
+<include lang="ts" meta='title="webauthn.ts"'>
+  ../../../src/generated/create-passkey.txt
+</include>
+
+Call the helper from the registration button. If the user dismisses the prompt, let them try again.
+
+```ts
+const credential = await createPasskeyCredential(signupTargetUserId, label, [])
+const response = credential.response as AuthenticatorAttestationResponse
+const result = await authClient.sendAction("set_signup_passkey_webauthn_credential", {
+  webauthnAuthenticatorData: new Uint8Array(response.getAuthenticatorData()).toBase64()
+})
+```
+
+After success, ask for a name. On refresh, resume there if `signupSession.passkeyWebauthnCredentialId` is set. For an existing user, use [passkey registration](/docs/account/add-passkey).

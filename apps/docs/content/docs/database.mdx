@@ -1,0 +1,97 @@
+---
+title: "Database"
+description: "Generate tables for your configuration and apply your first migration."
+---
+
+Start with a Drizzle connection exported as `db` from `src/lib/database.ts`. The [configurator](/docs/configurator) includes connection and migration files for SQLite, Postgres and Cloudflare D1.
+
+## Generate your schema
+
+This finds your `auth.ts` and writes the tables it needs to `auth-schema.ts`, next to it:
+
+```bash
+pnpm exec auth-ts generate
+```
+
+Add that file to `schema` in your Drizzle config. Then create and apply a migration as usual:
+
+```bash
+pnpm exec drizzle-kit generate
+```
+
+```bash
+pnpm exec drizzle-kit migrate
+```
+
+On Cloudflare D1, use this in place of the last one:
+
+```bash
+pnpm exec cf d1 migrations apply <DATABASE_ID> --local --dir migrations --pattern 'migrations/*/migration.sql'
+```
+
+Leave out `--local` for the deployed database. On Drizzle 0.45, leave out `--dir` and `--pattern`.
+
+Run all three again when you turn a sign-in method on or off, or update `@auth-ts/auth`. The first one replaces `auth-schema.ts`, so keep your own tables in another file. If your config isn't in a file named `auth.ts`, pass it with `--config`.
+
+Continue to [your first sign-in](/docs/first-sign-in).
+
+## Username columns
+
+If you enable [usernames](/docs/account/username), regenerate the schema and apply the migration before serving the new configuration. Existing accounts start with `username` and `display_username` set to `null`. With passwords enabled, `password_reset_session.started_with_username` records which [reset screens](/docs/account/reset#reset-by-username) should hide the destination.
+
+## Table and column names
+
+Names are singular and in snake_case by default, such as `auth_session` and `email_address`. Two options change that:
+
+```ts
+export const auth = createAuth({
+  database: { db, plural: true, camelCase: true }
+  // your other settings
+})
+```
+
+| Options     | Table           | Column          |
+| ----------- | --------------- | --------------- |
+| Neither     | `auth_session`  | `email_address` |
+| `plural`    | `auth_sessions` | `email_address` |
+| `camelCase` | `authSession`   | `emailAddress`  |
+| Both        | `authSessions`  | `emailAddress`  |
+
+If you change these, [create the tables](/docs/database) again.
+
+## Without Drizzle
+
+`createAuthDatabase` takes three functions that run SQL. This one uses Cloudflare D1:
+
+```ts
+import { createAuthDatabase } from "@auth-ts/auth"
+import { env } from "cloudflare:workers"
+
+export const authDatabase = createAuthDatabase({
+  query: (statement, params) =>
+    env.DB.prepare(statement)
+      .bind(...params)
+      .raw(),
+  execute: (statement, params) =>
+    env.DB.prepare(statement)
+      .bind(...params)
+      .run(),
+  async transaction(statements) {
+    const results = await env.DB.batch(
+      statements.map(({ statement, params }) => env.DB.prepare(statement).bind(...params))
+    )
+
+    return results.map(({ results }) => results.map((row) => Object.values(row as object)))
+  }
+})
+```
+
+Pass it to `createAuth` as `database: authDatabase`. It also takes `plural`, `camelCase` and `dialect`, which is `"sqlite"` unless you set it to `"postgresql"`. On Postgres, run `transaction` with repeatable read isolation, so a one-time code can't be used twice at the same moment. Postgres then sometimes refuses a transaction with the error code `40001`. Throw that error as it is, and auth.ts tries again.
+
+To get the tables as SQL:
+
+```bash
+pnpm exec auth-ts generate --sql --output migrations/0001_auth.sql
+```
+
+It writes every table each time, so add new ones to a later migration yourself.

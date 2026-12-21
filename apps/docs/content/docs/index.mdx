@@ -1,0 +1,29 @@
+---
+title: "Introduction"
+description: "Add authentication to a TypeScript app with your own database and interface."
+---
+
+Your app renders the screens. Each form sends one named action to your server. The server checks the current step, writes to your database and manages the cookies.
+
+## Start building
+
+- **[Installation](/docs/installation)** — Connect auth.ts to a TanStack Start app.
+- **[Your first sign-in](/docs/first-sign-in)** — Build sign-up and sign-in forms with email codes.
+- **[Configure auth.ts](/docs/configurator)** — Choose a database and sign-in methods. Copy server, client and route files for your setup.
+- **[Explore the actions](/docs/reference/actions)** — Find an action by name or purpose and see its inputs, return values and errors.
+
+## Follow a flow
+
+An email sign-in screen needs just two actions. Send a code, then check it. Select a step to see the call, simulate a response or open the full example page.
+
+<Walkthrough id="sign-in/email" />
+
+New users start with [sign-up](/docs/sign-up/email). Once signed in, they can [choose a username](/docs/account/username), [register a passkey](/docs/account/add-passkey), [connect an account](/docs/account/connect) or [change a phone number](/docs/account/phone).
+
+## How it fits together
+
+- **Server** — Mount [one handler](/docs/installation) and use [server functions](/docs/reference/server) to load the current user and pending sessions.
+- **Client** — Call `sendAction` from your own form. Check `result.ok` and handle [typed errors](/docs/reference/errors) before moving to the next screen.
+- **Database** — Generate [tables](/docs/database) for the methods you enable. An unfinished sign-up lives in a [separate session](/docs/sessions) until the last step.
+
+The flows are based on Pilcrow’s examples. Read the [implementation notes](https://github.com/auth-ts/auth-ts/blob/main/PILCROW_DIFFERENCES.md) for differences and tradeoffs.

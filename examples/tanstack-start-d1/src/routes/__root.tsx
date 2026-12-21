@@ -1,5 +1,14 @@
-import { HeadContent, Link, Outlet, Scripts, createRootRoute } from "@tanstack/react-router"
-import type { ReactNode } from "react"
+import { Display, Moon, Sun } from "@gravity-ui/icons"
+import {
+  HeadContent,
+  Link,
+  Outlet,
+  Scripts,
+  createRootRoute,
+  useRouter
+} from "@tanstack/react-router"
+import { ThemeProvider, useTheme } from "next-themes"
+import { type ReactNode, useEffect, useState } from "react"
 import baseStylesheet from "../styles/base.css?url"
 
 export const Route = createRootRoute({
@@ -7,7 +16,7 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "auth.ts example" }
+      { title: "auth.ts demo" }
     ],
     links: [{ rel: "stylesheet", href: baseStylesheet }]
   }),
@@ -16,16 +25,54 @@ export const Route = createRootRoute({
 })
 
 function RootDocument({ children }: { children: ReactNode }) {
+  const router = useRouter()
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
       <body>
-        {children}
+        <ThemeProvider
+          attribute="class"
+          defaultTheme="system"
+          enableSystem
+          nonce={router.options.ssr?.nonce}
+          enableColorScheme={false}
+        >
+          {children}
+        </ThemeProvider>
         <Scripts />
       </body>
     </html>
+  )
+}
+
+const themes = [
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+  { value: "system", label: "System", icon: Display }
+]
+
+function ThemePicker() {
+  const { theme, setTheme } = useTheme()
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => setMounted(true), [])
+
+  return (
+    <div className="theme-picker" role="group" aria-label="Theme">
+      {themes.map(({ value, label, icon: Icon }) => (
+        <button
+          type="button"
+          key={value}
+          title={label}
+          aria-label={label}
+          aria-pressed={mounted && theme === value}
+          onClick={() => setTheme(value)}
+        >
+          <Icon aria-hidden="true" />
+        </button>
+      ))}
+    </div>
   )
 }
 
@@ -34,8 +81,9 @@ function RootComponent() {
     <>
       <header>
         <Link id="home-link" to="/">
-          auth.ts example
+          auth.ts demo
         </Link>
+        <ThemePicker />
       </header>
       <main>
         <Outlet />

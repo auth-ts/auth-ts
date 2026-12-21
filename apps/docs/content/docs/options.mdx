@@ -1,0 +1,40 @@
+---
+title: "Server and client options"
+description: "Choose sign-in methods and configure the server and browser client."
+---
+
+Every sign-in method is off until you add it:
+
+| Option       | What it adds                                                                                                                                   |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `password`   | Sign in with a password, change it and reset it. Needs `emailAddress` or [`phoneNumber`](/docs/sign-up/phone).                                 |
+| `signinCode` | Sign in with a code sent by email or text. Needs `emailAddress` or [`phoneNumber`](/docs/sign-up/phone).                                       |
+| `oauth`      | [Sign in with Google, GitHub and others](/docs/sign-in/oauth). It can be the [only method](/docs/sign-in/oauth#only-google-github-and-others). |
+| `passkey`    | Sign in with a passkey. Needs one of the others too, because people add a passkey to an account they already have.                             |
+
+The server refuses the actions of a method that is off.
+
+To turn a method off for a while, set `enabled: false`. Its tables stay, so no accounts lose their password or passkeys:
+
+```ts
+signinCode: {
+  enabled: false,
+  sendSigninEmailCode: async (emailAddress, emailCode) => {
+    // unchanged
+  }
+}
+```
+
+| Option                               | Default                 | What it does                                                                                                      |
+| ------------------------------------ | ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| [`username`](/docs/account/username) | Off                     | Use `username: {}` to let signed-in users choose a name. With passwords enabled, accept it for sign-in and reset. |
+| `database`                           | Required                | Your Drizzle database, as `{ db }`.                                                                               |
+| `basePath`                           | `/auth`                 | Where the auth route lives. Set the same value in `createAuthClient`.                                             |
+| `trustedOrigins`                     | `[]`                    | Which [other apps](/docs/production/several-apps) can call this auth server.                                      |
+| `setCookie`                          | None                    | Your framework's function for setting a cookie. Renews the session cookie.                                        |
+| `cookieDomain`                       | The current domain      | Shares the cookies between subdomains, such as `example.com`.                                                     |
+| `rateLimit`                          | `"database"`            | Where attempts are counted. See [Rate limits](/docs/production/rate-limits).                                      |
+| `clientIPAddressHeader`              | `X-Real-IP`             | The [proxy header](/docs/production/proxy) with the visitor’s IP address.                                         |
+| `logs`                               | Errors and cleanup runs | Which events are logged.                                                                                          |
+
+`createAuthClient` takes `basePath`, `baseURL` and `fetch`. `baseURL` is the auth server's URL and defaults to the current site. Pass your own `fetch` to add headers, a timeout or logging.

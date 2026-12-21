@@ -1,0 +1,202 @@
+---
+title: "Your first sign-in"
+description: "Create an account, sign out and return with a fresh email code."
+---
+
+Complete [installation](/docs/installation) and [create the tables](/docs/database) first. Run your app locally with the development callbacks. Each code will appear in the server terminal.
+
+## Add a sign-up page
+
+```tsx title="src/routes/sign-up.tsx"
+import { createFileRoute } from "@tanstack/react-router"
+import { type FormEvent, useState } from "react"
+import { authClient } from "../lib/auth-client"
+
+export const Route = createFileRoute("/sign-up")({ component: SignUpPage })
+
+function SignUpPage() {
+  const [codeSent, setCodeSent] = useState(false)
+
+  async function sendCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const emailAddress = String(new FormData(event.currentTarget).get("email"))
+
+    const result = await authClient.sendAction("start_signup", {
+      emailAddress
+    })
+
+    if (!result.ok) {
+      alert(result.errorCode)
+      return
+    }
+
+    setCodeSent(true)
+  }
+
+  async function verifyCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const code = String(new FormData(event.currentTarget).get("code"))
+
+    const verifyResult = await authClient.sendAction(
+      "verify_signup_email_address_verification_code",
+      { verificationCode: code.replace("-", "") }
+    )
+
+    if (!verifyResult.ok) {
+      alert(verifyResult.errorCode)
+      return
+    }
+
+    const result = await authClient.sendAction("complete_signup_without_passkey_registration")
+
+    if (!result.ok) {
+      alert(result.errorCode)
+      return
+    }
+
+    window.location.href = "/account"
+  }
+
+  if (!codeSent) {
+    return (
+      <form key="email" onSubmit={sendCode}>
+        <h1>Create an account</h1>
+        <input name="email" type="email" placeholder="Email address" required />
+        <button>Continue</button>
+      </form>
+    )
+  }
+
+  return (
+    <form key="code" onSubmit={verifyCode}>
+      <h1>Verify your email address</h1>
+      <input name="code" placeholder="Code" autoComplete="one-time-code" required />
+      <button>Create account</button>
+    </form>
+  )
+}
+```
+
+## Add a sign-in page
+
+```tsx title="src/routes/sign-in.tsx"
+import { createFileRoute } from "@tanstack/react-router"
+import { type FormEvent, useState } from "react"
+import { authClient } from "../lib/auth-client"
+
+export const Route = createFileRoute("/sign-in")({ component: SignInPage })
+
+function SignInPage() {
+  const [codeSent, setCodeSent] = useState(false)
+
+  async function sendCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const emailAddress = String(new FormData(event.currentTarget).get("email"))
+    const result = await authClient.sendAction("start_email_code_signin", { emailAddress })
+
+    if (!result.ok) {
+      alert(result.errorCode)
+      return
+    }
+
+    setCodeSent(true)
+  }
+
+  async function verifyCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const code = String(new FormData(event.currentTarget).get("code"))
+
+    const result = await authClient.sendAction("verify_email_code_signin_email_code", {
+      emailCode: code.replace("-", "").toUpperCase()
+    })
+
+    if (!result.ok) {
+      alert(result.errorCode)
+      return
+    }
+
+    window.location.href = "/account"
+  }
+
+  if (!codeSent) {
+    return (
+      <form key="email" onSubmit={sendCode}>
+        <h1>Sign in</h1>
+        <input name="email" type="email" placeholder="Email address" required />
+        <button>Continue</button>
+      </form>
+    )
+  }
+
+  return (
+    <form key="code" onSubmit={verifyCode}>
+      <h1>Enter your code</h1>
+      <input name="code" placeholder="Code" autoComplete="one-time-code" required />
+      <button>Sign in</button>
+    </form>
+  )
+}
+```
+
+## Add the account page
+
+Both forms redirect to this page after success. Its loader checks the session before showing the email address.
+
+```tsx title="src/routes/account.tsx"
+import { InvalidAuthSessionTokenError } from "@auth-ts/auth"
+import { createFileRoute, redirect } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../lib/auth"
+import { authClient } from "../lib/auth-client"
+
+const loadAccount = createServerFn().handler(async () => {
+  try {
+    const { authSession } = await auth.validateRequestAuthSessionToken(getRequest())
+    const user = await auth.getUser(authSession.userId)
+    return { userEmailAddress: user.emailAddress }
+  } catch (error) {
+    if (error instanceof InvalidAuthSessionTokenError) {
+      throw redirect({ href: "/sign-in" })
+    }
+
+    throw error
+  }
+})
+
+export const Route = createFileRoute("/account")({
+  loader: () => loadAccount(),
+  component: AccountPage
+})
+
+function AccountPage() {
+  const { userEmailAddress } = Route.useLoaderData()
+
+  async function signOut() {
+    const result = await authClient.sendAction("sign_out")
+    if (!result.ok) {
+      alert(result.errorCode)
+      return
+    }
+
+    window.location.href = "/sign-in"
+  }
+
+  return (
+    <>
+      <h1>Signed in as {userEmailAddress}</h1>
+      <button onClick={signOut}>Sign out</button>
+    </>
+  )
+}
+```
+
+## Try it
+
+Start your app and open `/sign-up`. The code is printed in the terminal.
+
+After you land on the account page, sign out. Open `/sign-in` and use the same address with the new code. Reload to confirm the session persists.
+
+The [example app](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1) also has passwords, passkeys, Google and GitHub, password reset and account settings. There's a [Neon version](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-neon) too.
+
+Before deploying, [deliver real codes](/docs/production/delivery) and [schedule cleanup](/docs/production/cleanup).

@@ -1,0 +1,10 @@
+---
+title: "Change phone number"
+description: "Add or replace a number after verifying identity."
+---
+
+Verify identity with an existing credential, then send a code to the new number.
+
+<Walkthrough id="account/phone" />
+
+The code sent to the new number proves access to that number. It cannot replace [identity verification](/docs/account/verify). After success, reload `auth.getUser(userId)` to display the verified `phoneNumber`.

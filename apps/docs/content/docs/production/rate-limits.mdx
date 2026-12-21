@@ -1,0 +1,39 @@
+---
+title: "Rate limits"
+description: "Choose where to count attempts and how quickly limits refill."
+---
+
+By default, all servers share one set of counters in your database. They cover password attempts, code attempts and message delivery.
+
+If your app runs as a single server, you can count them in memory instead. That saves a table and a database call per attempt, but the counts are lost on restart:
+
+```ts
+rateLimit: "memory"
+```
+
+If you switch between the two later, [create the tables](/docs/database) again.
+
+To use your own rate limiter, pass a function. Return `true` to allow the attempt or `false` to block it. It can be async:
+
+```ts
+rateLimit: async (key) => {
+  const { success } = await myRateLimiter.limit(key)
+  return success
+}
+```
+
+## Refill intervals
+
+The key is the name of the limit and who it is for, such as `userPasswordAuthenticationRateLimit:<user id>`. Allow 5 attempts, then 1 more each minute. These keys are different:
+
+| Key starts with                         | Allow                            |
+| --------------------------------------- | -------------------------------- |
+| `unverifiedEmailAddressEmailRateLimit`  | 5, then 1 more every 30 minutes  |
+| `unverifiedPhoneNumberMessageRateLimit` | 5, then 1 more every 30 minutes  |
+| `phoneMessageIntervalRateLimit`         | 1 every 30 seconds               |
+| `userPhoneMessageIntervalRateLimit`     | 1 every 30 seconds               |
+| `phoneMessageClientIPAddressRateLimit`  | 10, then 1 more every 10 minutes |
+
+With the built-in limits, a text refused by the number's own limits doesn't count for the IP address. With your own function, it does. A text that your provider fails to send always counts.
+
+To turn off every limit, such as in automated tests, set `rateLimit: false`. Don't do this on a live site: the limits stop people from guessing passwords and codes.

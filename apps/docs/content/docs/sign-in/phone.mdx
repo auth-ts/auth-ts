@@ -1,0 +1,10 @@
+---
+title: "Text message"
+description: "Sign in with a six-digit SMS code."
+---
+
+Send a six-digit code to an existing account with `signinCode.sendSigninPhoneCode`.
+
+<Walkthrough id="sign-in/phone" />
+
+Use [international phone numbers](/docs/sign-up/phone) and a text field with `inputMode="numeric"` and `autoComplete="one-time-code"` so leading zeros survive. See [SMS codes and limits](/docs/production/delivery#codes-and-limits) for expiry, resends and delivery limits.

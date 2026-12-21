@@ -1,0 +1,13 @@
+---
+title: "Sign out everywhere"
+description: "End sessions on every device, including this one."
+---
+
+Give this action its own button in account settings. Tell the user they will have to sign in again on all devices.
+
+```ts
+const result = await authClient.sendAction("sign_out_all_devices")
+if (result.ok) window.location.assign("/sign-in")
+```
+
+Handle [action errors](/docs/reference/action/sign_out_all_devices) before leaving the page. For just this browser, use [sign out](/docs/sessions/sign-out).

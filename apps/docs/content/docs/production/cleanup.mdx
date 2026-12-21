@@ -1,0 +1,34 @@
+---
+title: "Clean up expired sessions"
+description: "Schedule regular maintenance for the auth tables."
+---
+
+Run `auth.cleanDatabase()` every night to delete expired sessions and unfinished sign-ups.
+
+```ts title="src/server.ts"
+import handler from "@tanstack/react-start/server-entry"
+import { auth } from "./lib/auth"
+
+export default {
+  fetch: (request: Request) => handler.fetch(request),
+  async scheduled() {
+    await auth.cleanDatabase()
+  }
+}
+```
+
+On Cloudflare, set that file as the entrypoint and run it at midnight UTC:
+
+```ts title="cloudflare.config.ts"
+import { defineConfig, triggers } from "cf/config"
+
+export default defineConfig({
+  worker: {
+    // your other settings
+    entrypoint: "./src/server.ts",
+    triggers: [triggers.scheduled({ schedule: "0 0 * * *" })]
+  }
+})
+```
+
+On any other host, call `auth.cleanDatabase()` from its daily scheduler.

@@ -43,7 +43,7 @@ const loadPage = createServerFn().handler(async () => {
 
 export const Route = createFileRoute("/disconnect-account/confirm")({
   head: () => ({
-    meta: [{ title: "Disconnect an account | auth.ts example" }],
+    meta: [{ title: "Disconnect an account | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),

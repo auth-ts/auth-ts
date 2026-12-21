@@ -24,7 +24,7 @@ const loadPage = createServerFn().handler(async () => {
 
 export const Route = createFileRoute("/set-username")({
   head: () => ({
-    meta: [{ title: "Set your username | auth.ts example" }],
+    meta: [{ title: "Set your username | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),

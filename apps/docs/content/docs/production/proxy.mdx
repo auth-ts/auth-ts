@@ -1,0 +1,14 @@
+---
+title: "Behind a proxy"
+description: "Forward the public host, protocol and client IP address."
+---
+
+If your proxy handles HTTPS, it has to tell your app the real address, or passkeys won't work. Most hosts already do this. In nginx:
+
+```nginx
+proxy_set_header Host $host;
+proxy_set_header X-Forwarded-Proto $scheme;
+proxy_set_header X-Real-IP $remote_addr;
+```
+
+Set `clientIPAddressHeader` to the header your proxy supplies, such as `CF-Connecting-IP` on Cloudflare. The [IP limit for texts](/docs/production/rate-limits#refill-intervals) needs that address.

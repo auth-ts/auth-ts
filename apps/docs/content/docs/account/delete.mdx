@@ -1,0 +1,35 @@
+---
+title: "Delete account"
+description: "Verify identity and ask for final confirmation."
+---
+
+Ask the user to verify identity before showing the final deletion button.
+
+<Walkthrough id="account/delete" />
+
+## Verify with Google
+
+For an account connected to Google, start the change and redirect for verification.
+
+```ts
+const start = await authClient.sendAction("start_account_deletion")
+if (!start.ok) return getErrorMessage(start.errorCode)
+
+const result = await authClient.sendAction("issue_identity_verification_oauth_authorization_url", {
+  provider: "google",
+  redirectURL: "/delete-account",
+  errorURL: "/account"
+})
+if (!result.ok) return getErrorMessage(result.errorCode)
+window.location.assign(result.values.authorizationURL)
+```
+
+On return, show the account being deleted. Run the final action only after the user clicks **Delete account**.
+
+```ts
+const result = await authClient.sendAction("confirm_account_deletion")
+if (!result.ok) return getErrorMessage(result.errorCode)
+window.location.assign("/")
+```
+
+Use `cancel_account_deletion` if they back out. See the [confirmation page](https://github.com/auth-ts/auth-ts/blob/main/examples/tanstack-start-d1/src/routes/delete-account/confirm.tsx) for the loader and both buttons.

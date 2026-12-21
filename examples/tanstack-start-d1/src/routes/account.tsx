@@ -43,7 +43,7 @@ const loadPage = createServerFn().handler(async () => {
 
 export const Route = createFileRoute("/account")({
   head: () => ({
-    meta: [{ title: "My account | auth.ts example" }],
+    meta: [{ title: "My account | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   validateSearch: validateErrorSearch,

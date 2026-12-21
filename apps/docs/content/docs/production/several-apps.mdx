@@ -1,0 +1,29 @@
+---
+title: "Several apps and subdomains"
+description: "Share accounts across apps and decide whether to share sessions."
+---
+
+Give every app the same database and its own `/auth` route, as in [Installation](/docs/installation#mount-the-handler). Accounts are shared, and it works on any domain. People sign in to each app separately, and a passkey only works on the domain it was created on.
+
+## Subdomains
+
+To sign in once for every subdomain, set `cookieDomain` to the domain they share:
+
+```ts
+export const auth = createAuth({
+  cookieDomain: "example.com"
+  // your other settings
+})
+```
+
+Apps on subdomains can also call one auth server instead of having their own route. List their URLs in `trustedOrigins` on that server, and set `baseURL` in each app:
+
+```ts
+trustedOrigins: ["https://app.example.com", "https://admin.example.com"]
+```
+
+```ts
+export const authClient = createAuthClient({ baseURL: "https://auth.example.com" })
+```
+
+Safari can sign people out after 7 days when the auth server is hosted somewhere else than the app, so prefer a route in each app. An app on a completely different domain always needs its own route, because browsers block cookies from other sites.

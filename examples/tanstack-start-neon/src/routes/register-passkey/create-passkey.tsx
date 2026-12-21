@@ -52,7 +52,7 @@ const loadPage = createServerFn().handler(async () => {
 
 export const Route = createFileRoute("/register-passkey/create-passkey")({
   head: () => ({
-    meta: [{ title: "Create a passkey | auth.ts example" }],
+    meta: [{ title: "Create a passkey | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),

@@ -34,7 +34,7 @@ const loadPage = createServerFn().handler(async () => {
 
 export const Route = createFileRoute("/sign-in/verify-phone-code")({
   head: () => ({
-    meta: [{ title: "Sign in with text message code | auth.ts example" }],
+    meta: [{ title: "Sign in with text message code | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),

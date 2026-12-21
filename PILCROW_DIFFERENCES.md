@@ -190,6 +190,7 @@ Expired data is deleted by `auth.cleanDatabase()`, which your host runs every ni
 
 ## Example pages
 
+- **Theme:** both examples follow the system by default. The header lets people choose Light, Dark or System with `next-themes`.
 - **Signing in:** leaving the password empty sends an email code.
 - **Entering your password to confirm it's you:** "Cancel" goes back to the other ways to confirm.
 - **Resetting a password with a username:** the code pages say "the email address on your account". For other resets they show the address, as his do.

@@ -1,0 +1,49 @@
+---
+title: "Disconnect an account"
+description: "Remove a provider connection from your app."
+---
+
+Show the label from `auth.getUserOAuthAccounts(user.id)` so the user can confirm which account to disconnect.
+
+<Walkthrough id="account/disconnect" />
+
+## Verify identity by email
+
+Start with the selected account ID and send a code to the user’s email address.
+
+```ts
+const start = await authClient.sendAction("start_oauth_account_disconnection", { oauthAccountId })
+if (!start.ok) return getErrorMessage(start.errorCode)
+
+const sent = await authClient.sendAction("issue_identity_verification_email_code")
+if (!sent.ok) return getErrorMessage(sent.errorCode)
+```
+
+Verify the code before showing the confirmation button.
+
+```ts
+const verified = await authClient.sendAction("verify_identity_verification_email_code", {
+  emailCode
+})
+if (!verified.ok) return getErrorMessage(verified.errorCode)
+```
+
+When the user clicks **Disconnect**, remove the connection and refresh the list on success.
+
+```ts
+const result = await authClient.sendAction("confirm_oauth_account_disconnection")
+if (!result.ok) return getErrorMessage(result.errorCode)
+```
+
+Signing in again with the same verified email address can reconnect the provider.
+
+## Last sign-in method
+
+People can't remove their last way to sign in. Disconnecting an account or deleting a passkey then returns `last_signin_method`. These count as another way:
+
+- A connected account, if its provider is turned on.
+- A passkey, if `passkey` is on.
+- Their email address or phone number, if they can get a sign-in code or a password reset there.
+- Their password, together with their email address or phone number.
+
+If someone loses access to their Google account, Google has to help them get it back. There are no recovery codes. Suggest that people connect a second account, add a passkey, or add an email address or phone number.

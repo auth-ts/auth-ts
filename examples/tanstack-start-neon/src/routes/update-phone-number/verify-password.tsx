@@ -42,7 +42,7 @@ const loadPage = createServerFn().handler(async () => {
 
 export const Route = createFileRoute("/update-phone-number/verify-password")({
   head: () => ({
-    meta: [{ title: "Verify your password | auth.ts example" }],
+    meta: [{ title: "Verify your password | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),

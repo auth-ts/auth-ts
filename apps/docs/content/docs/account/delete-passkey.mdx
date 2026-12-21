@@ -1,0 +1,10 @@
+---
+title: "Delete a passkey"
+description: "Remove one credential from an account."
+---
+
+Use the ID from `auth.getUserPasskeys(user.id)` and show the passkey name on the confirmation screen.
+
+<Walkthrough id="account/delete-passkey" />
+
+If the server returns `last_signin_method`, help the user [add another way to sign in](/docs/account/disconnect#last-sign-in-method) before retrying.

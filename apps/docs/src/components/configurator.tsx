@@ -1,0 +1,185 @@
+import { docsLink } from "~/lib/links"
+import { Link } from "@tanstack/react-router"
+import { useState } from "react"
+import { Check, ArrowRotateLeft } from "@gravity-ui/icons"
+import { configure, databases, methods, initial, type Config } from "../lib/config"
+import { flows } from "../lib/flows"
+import { Code } from "./code"
+
+export function Configurator() {
+  const [config, set] = useState(initial)
+  const [active, select] = useState("src/lib/auth.ts")
+  const { files, guides, install, migrate, valid, delivery } = configure(config)
+  const file = Object.hasOwn(files, active) ? active : "src/lib/auth.ts"
+  return (
+    <div className="configurator not-prose">
+      <aside>
+        <fieldset>
+          <legend>Sign-in methods</legend>
+          {(Object.keys(methods) as (keyof typeof methods)[]).map((k) => (
+            <label key={k}>
+              <input
+                type="checkbox"
+                checked={config[k]}
+                onChange={() => {
+                  const login =
+                    k === "password" && !config.password && config.phone
+                      ? config.email
+                        ? "both"
+                        : "phone"
+                      : config.login
+
+                  set({ ...config, login, [k]: !config[k] })
+                }}
+              />
+              <span>
+                <Check width={14} height={14} />
+              </span>
+              {methods[k]}
+            </label>
+          ))}
+        </fieldset>
+        {config.password && (
+          <label>
+            Password reset via
+            <select
+              value={config.login}
+              onChange={(e) => set({ ...config, login: e.target.value as Config["login"] })}
+            >
+              <option value="email">Email address</option>
+              <option value="phone">Phone number</option>
+              <option value="both">Both</option>
+            </select>
+          </label>
+        )}
+        <fieldset>
+          <legend>Account settings</legend>
+          <label>
+            <input
+              type="checkbox"
+              checked={config.username}
+              onChange={(e) => set({ ...config, username: e.target.checked })}
+            />
+            <span>
+              <Check width={14} height={14} />
+            </span>
+            Usernames
+          </label>
+        </fieldset>
+        <label>
+          Database
+          <select
+            value={config.database}
+            onChange={(e) => set({ ...config, database: e.target.value as Config["database"] })}
+          >
+            {databases.map((db) => (
+              <option key={db}>{db}</option>
+            ))}
+          </select>
+        </label>
+        <button
+          className="quiet"
+          onClick={() => {
+            set(initial)
+            select("src/lib/auth.ts")
+          }}
+        >
+          <ArrowRotateLeft width={14} height={14} />
+          Reset
+        </button>
+      </aside>
+      <div aria-live="polite">
+        {!valid ? (
+          <p role="alert">
+            Choose a code, a password or a provider for first sign-in. You can register a passkey
+            after creating an account.
+          </p>
+        ) : (
+          <>
+            <div className="choices">
+              {Object.keys(files).map((k) => (
+                <button aria-pressed={file === k} key={k} onClick={() => select(k)}>
+                  {k.split("/").pop()}
+                </button>
+              ))}
+            </div>
+            <Code code={files[file]} title={file} />
+            <h3>Set up your app</h3>
+            <Code code={install} title="Install dependencies" />
+            <p>
+              Save the files above in your TanStack Start app.{" "}
+              {config.database === "Postgres"
+                ? "Set DATABASE_URL to a Neon connection string before running the commands."
+                : config.database === "Cloudflare D1"
+                  ? "Provide a DB binding and the cf CLI. Replace <DATABASE_ID> with its ID."
+                  : config.database === "Custom adapter"
+                    ? "Implement the three database operations in src/lib/adapter.ts. Apply the generated SQL with your migration tool."
+                    : "Use a Node runtime with node:sqlite support and a persistent filesystem."}{" "}
+              <Link {...docsLink("database")}>Database guide</Link>
+            </p>
+            {config.username && (
+              <p>
+                People can <Link {...docsLink("account/username")}>choose a username</Link> after
+                sign-up.{" "}
+                {config.password ? (
+                  <>
+                    They can also use it for password sign-in and{" "}
+                    <Link {...docsLink("account/reset")} hash="reset-by-username">
+                      password reset
+                    </Link>
+                    .
+                  </>
+                ) : (
+                  "Enable Password to accept a username at sign-in."
+                )}
+              </p>
+            )}
+            {delivery && (
+              <p>
+                Development only. Replace the terminal logs with{" "}
+                <Link {...docsLink("production/delivery")}>delivery callbacks</Link> before
+                deploying.
+              </p>
+            )}
+            {config.password && (config.email || config.phone) && (
+              <p>
+                Password sign-in works with all selected identifiers. Reset codes go only to the
+                channels you chose.{" "}
+                <Link {...docsLink("sign-in/password")}>Limit reset channels</Link>.
+              </p>
+            )}
+            {(config.google || config.github) && (
+              <p>
+                Set the client ID and secret on your server for each provider. Register the
+                following callback paths on your public origin.
+              </p>
+            )}
+            {config.google && (
+              <p>
+                <code>/auth/callback/google</code> · GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET
+              </p>
+            )}
+            {config.github && (
+              <p>
+                <code>/auth/callback/github</code> · GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET
+              </p>
+            )}
+            <Code code={migrate} title="Create the tables" />
+            <h3>Build the screens</h3>
+            <ul>
+              {guides.map((g) => (
+                <li key={g}>
+                  <Link {...docsLink(g)}>{flows[g].title}</Link>
+                </li>
+              ))}
+            </ul>
+            <p>
+              Finish with <Link {...docsLink("sessions/current")}>a session loader</Link> and{" "}
+              <Link {...docsLink("production/cleanup")}>nightly cleanup</Link>.
+            </p>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}

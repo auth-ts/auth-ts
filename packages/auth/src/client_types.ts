@@ -1,0 +1,84 @@
+import type {
+  ActionName,
+  ActionInput,
+  AvailableActions,
+  AuthMethod,
+  ActionOption
+} from "./action_definitions"
+import type { ActionResult, ActionInputParameter } from "./client"
+import type { ActionHints } from "./action_hints"
+
+// Widened settings retain all actions they might enable.
+type Field<C, K extends PropertyKey> = C extends unknown
+  ? K extends keyof C
+    ? Exclude<C[K], undefined>
+    : never
+  : never
+type Has<C, K extends string> = [Field<C, K>] extends [never] ? never : K
+type On<C, K extends string> = [Field<C, K>] extends [{ enabled: false }] ? never : Has<C, K>
+type Sends<C, K extends string, F extends string, Feature extends string> = [On<C, K>] extends [
+  never
+]
+  ? never
+  : [Has<Field<C, K>, F>] extends [never]
+    ? never
+    : Feature
+
+type Enabled<C> =
+  | On<C, "password">
+  | On<C, "passkey">
+  | On<C, "signinCode">
+  | ([keyof Field<C, "oauth">] extends [never] ? never : Has<C, "oauth">)
+  | Has<C, "emailAddress">
+  | Has<C, "phoneNumber">
+  | Has<C, "username">
+  | Sends<C, "signinCode", "sendSigninEmailCode", "signinEmailCode">
+  | Sends<C, "signinCode", "sendSigninPhoneCode", "signinPhoneCode">
+  | Sends<C, "password", "sendPasswordResetEmailCodeEmail", "passwordResetEmailCode">
+  | Sends<C, "password", "sendPasswordResetPhoneCode", "passwordResetPhoneCode">
+
+type Signup<E> =
+  | ("emailAddress" extends E
+      ? Extract<E, "password" | "passkey" | "signinEmailCode"> extends never
+        ? never
+        : "signupEmailAddress"
+      : never)
+  | ("phoneNumber" extends E
+      ? Extract<E, "password" | "passkey" | "signinPhoneCode"> extends never
+        ? never
+        : "signupPhoneNumber"
+      : never)
+
+declare const capabilities: unique symbol
+export type ClientCapabilities<C> = {
+  readonly [capabilities]?: Enabled<C> | Signup<Enabled<C>>
+}
+
+type Intersect<U> = (U extends unknown ? (arg: U) => void : never) extends (arg: infer I) => void
+  ? I
+  : never
+
+// These two actions accept a username only when the server has opted in.
+type ParametersFor<A extends ActionName, WithUsername extends boolean> = WithUsername extends false
+  ? A extends "sign_in" | "start_password_reset"
+    ? [values: Exclude<ActionInput<A>, { username: string }>]
+    : ActionInputParameter<A>
+  : ActionInputParameter<A>
+
+export type ArgumentsFor<A extends ActionName, WithUsername extends boolean = true> = [
+  action: A,
+  ...values: ParametersFor<A, WithUsername>
+]
+export type ResultFor<A extends ActionName> = Promise<ActionResult<A>>
+
+type Send<
+  Names extends ActionName,
+  WithUsername extends boolean = "set_username" extends Names ? true : false
+> = {
+  // Literal overloads carry the action documentation into signature help.
+  sendAction: Intersect<ActionHints<WithUsername>[Names]> &
+    (<A extends Names>(action: A, ...values: ParametersFor<A, WithUsername>) => ResultFor<A>)
+}
+export type TypedClient<T> = typeof capabilities extends keyof T
+  ? Send<AvailableActions<Extract<T[typeof capabilities], AuthMethod | ActionOption>>>
+  : Send<ActionName>

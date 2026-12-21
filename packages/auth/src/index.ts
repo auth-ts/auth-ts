@@ -1,3 +1,4 @@
+import type { ClientCapabilities } from "./client_types"
 import {
   type AccountDeletionSession,
   InvalidAccountDeletionSessionTokenError,
@@ -106,6 +107,7 @@ import {
 import { getUser, type User } from "./user"
 
 export type { OAuthCallbackErrorCode } from "./action_definitions"
+export type { ClientCapabilities } from "./client_types"
 export type { AuthOptions } from "./server"
 export type { CookieOptions, SetCookie } from "./cookies"
 export {
@@ -287,6 +289,18 @@ const expectedErrors = [
   InvalidSignupSessionTokenError
 ]
 
+/** Configure authentication. Pass `typeof auth` to createAuthClient to narrow action suggestions. */
+export function createAuth<
+  TOAuthProviders extends Record<string, OAuthProvider> = Record<string, OAuthProvider>,
+  const Config extends AuthOptions = AuthOptions
+>(
+  options: AuthOptions &
+    Config &
+    Record<Exclude<keyof Config, keyof AuthOptions>, never> & { oauth?: TOAuthProviders }
+): Auth<Awaited<ReturnType<TOAuthProviders[keyof TOAuthProviders]["getUser"]>>> &
+  ClientCapabilities<Config>
+
+// Keep accepting widened options objects and callers that specify the providers explicitly.
 export function createAuth<
   TOAuthProviders extends Record<string, OAuthProvider> = Record<string, OAuthProvider>
 >(

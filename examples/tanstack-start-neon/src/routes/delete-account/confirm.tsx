@@ -30,7 +30,7 @@ const loadPage = createServerFn().handler(async () => {
 
 export const Route = createFileRoute("/delete-account/confirm")({
   head: () => ({
-    meta: [{ title: "Delete your account | auth.ts example" }],
+    meta: [{ title: "Delete your account | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),

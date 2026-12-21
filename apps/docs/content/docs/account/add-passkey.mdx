@@ -1,0 +1,31 @@
+---
+title: "Register a passkey"
+description: "Add a credential to an existing account."
+---
+
+Let a signed-in user [verify identity](/docs/account/verify) and add another passkey.
+
+<Walkthrough id="account/add-passkey" />
+
+## Exclude existing credentials
+
+Use the signed-in user’s ID and a recognizable account label. Pass existing credential IDs to the browser so it can skip devices already registered to this account.
+
+Replace `"My app"` in `rp.name` with the name you want people to see in their passkey manager.
+
+<include lang="ts" meta='title="webauthn.ts"'>
+  ../../../src/generated/create-passkey.txt
+</include>
+
+```ts
+const ids = await authClient.sendAction("get_webauthn_credential_ids")
+if (!ids.ok) return getErrorMessage(ids.errorCode)
+
+const credential = await createPasskeyCredential(userId, label, ids.values.webauthnCredentialIds)
+const response = credential.response as AuthenticatorAttestationResponse
+const result = await authClient.sendAction("set_passkey_registration_passkey_webauthn_credential", {
+  webauthnAuthenticatorData: new Uint8Array(response.getAuthenticatorData()).toBase64()
+})
+```
+
+After saving the name, reload `auth.getUserPasskeys(user.id)`. Show each name beside its [delete button](/docs/account/delete-passkey).

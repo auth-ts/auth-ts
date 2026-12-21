@@ -1,0 +1,37 @@
+---
+title: "Reset password"
+description: "Recover an account using a code sent by email or text."
+---
+
+Start a reset with the email address, phone number or username the user enters.
+
+<Walkthrough id="account/reset" />
+
+## Reset by username
+
+With [usernames](/docs/account/username) and passwords enabled, pass just the username to `start_password_reset`. The server uses email if the account has an address and email resets are configured. Otherwise it tries SMS. If neither destination is usable, the action returns `user_not_found`.
+
+The two username paths above show the possible outcomes. Your app learns which one to show from the reset session. A successful action returns no contact details.
+
+```ts
+// Run in a server loader after the reset request succeeds.
+const { passwordResetSession: session } = await auth.validateRequestPasswordResetToken(request)
+
+if (session.identityVerified) {
+  return { step: "new-password" }
+}
+
+const byEmail = session.emailCodeHash !== null
+return {
+  step: byEmail ? "email-code" : "phone-code",
+  destination: session.startedWithUsername
+    ? null
+    : byEmail
+      ? await auth.getPasswordResetUserEmailAddress(session.id)
+      : await auth.getPasswordResetUserPhoneNumber(session.id)
+}
+```
+
+Anyone can enter a public username. When `destination` is `null`, say “Check the email address on your account” or “Check the phone number on your account.” Keep the address and number out of the HTML and loader data. The example pages above handle both channels and expired sessions.
+
+Keep the reset session separate from [sign-in](/docs/sign-in/password). If it expires, request a fresh code. See [reset channels](/docs/sign-in/password#limit-reset-channels) for choosing which destinations to offer.
