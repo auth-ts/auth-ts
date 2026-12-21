@@ -1,8 +1,8 @@
 import { docsLink } from "~/lib/links"
 import { Link } from "@tanstack/react-router"
 import { useSearchContext } from "fumadocs-ui/contexts/search"
-import { useTheme } from "fumadocs-ui/provider/base"
-import { Moon, Sun, LogoGithub, Magnifier } from "@gravity-ui/icons"
+import { ThemeSwitch } from "fumadocs-ui/layouts/shared/slots/theme-switch"
+import { LogoGithub, Magnifier } from "@gravity-ui/icons"
 import { Logo } from "./logo"
 
 export const repo = "https://github.com/auth-ts/auth-ts"
@@ -55,20 +55,12 @@ export function Brand() {
 }
 
 export function Tools() {
-  const { setTheme, resolvedTheme } = useTheme()
   return (
     <div className="tools">
       <a href={repo} aria-label="GitHub">
         <LogoGithub />
       </a>
-      <button
-        type="button"
-        aria-label="Toggle theme"
-        onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-      >
-        <Sun className="sun" />
-        <Moon className="moon" />
-      </button>
+      <ThemeSwitch mode="light-dark-system" />
     </div>
   )
 }

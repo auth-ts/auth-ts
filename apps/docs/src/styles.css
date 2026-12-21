@@ -72,7 +72,7 @@ button:disabled {
 .brand,
 .site-nav,
 .tools,
-.tools > *,
+.tools > a,
 .hero-actions,
 .install,
 .primary,
@@ -112,7 +112,7 @@ button:disabled {
   color: var(--muted);
 }
 .site-nav a:hover,
-.tools > *:hover,
+.tools > a:hover,
 .methods a:hover h3,
 .foot a:hover {
   color: var(--accent);
@@ -128,22 +128,15 @@ button:disabled {
   gap: 4px;
   margin-left: 16px;
 }
-.tools > * {
+.tools > a {
   width: 36px;
   height: 36px;
   justify-content: center;
   border-radius: 8px;
 }
-.tools svg {
+.tools > a svg {
   width: 19px;
   height: 19px;
-}
-.tools .sun,
-.dark .tools .moon {
-  display: none;
-}
-.dark .tools .sun {
-  display: block;
 }
 .home,
 .foot {
@@ -763,6 +756,20 @@ button:disabled {
   }
   .tools {
     margin-left: 6px;
+  }
+}
+@media (max-width: 370px) {
+  .site-header .brand {
+    font-size: 20px;
+    gap: 3px;
+  }
+  .site-header .brand svg {
+    width: 28px;
+    height: 28px;
+  }
+  .site-header .tools {
+    gap: 0;
+    margin-left: 0;
   }
 }
 @media (max-width: 620px) {
