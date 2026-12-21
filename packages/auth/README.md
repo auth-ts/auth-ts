@@ -83,7 +83,7 @@ import { createAuthClient } from "@auth-ts/auth/client"
 export const authClient = createAuthClient()
 ```
 
-`authClient.sendAction()` calls the server. It also saves the session cookie when someone signs in, and deletes it when they sign out.
+`authClient.sendAction()` calls the server. The client also looks after the session cookie: it saves it at sign-in, renews it on each visit and deletes it at sign-out.
 
 ### 4. Add sign-up
 
@@ -221,23 +221,14 @@ function SignInPage() {
 import { InvalidAuthSessionTokenError } from "@auth-ts/auth"
 import { createFileRoute, redirect } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
-import { getRequest, setCookie } from "@tanstack/react-start/server"
+import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../lib/auth"
 import { authClient } from "../lib/auth-client"
 
 const loadAccount = createServerFn().handler(async () => {
-  const request = getRequest()
   try {
-    const [authSession, authSessionToken] = await auth.validateRequestAuthSessionToken(request)
+    const [authSession, authSessionToken] = await auth.validateRequestAuthSessionToken(getRequest())
     const user = await auth.getUser(authSession.userId)
-
-    // Keeps people who use your app signed in.
-    setCookie("auth_session_token", authSessionToken, {
-      maxAge: 60 * 60 * 24 * 30,
-      path: "/",
-      sameSite: "lax",
-      secure: request.url.startsWith("https://")
-    })
     return { authSessionToken, userEmailAddress: user.emailAddress }
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {

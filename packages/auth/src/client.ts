@@ -9,6 +9,8 @@ export interface AuthClientOptions {
   basePath?: string
 }
 
+const authSessionTokenCookieMaxAge = 60 * 60 * 24 * 30
+
 const sessionTokenCookieNames: Record<string, string> = {
   authSessionToken: "auth_session_token",
   signupSessionToken: "signup_session_token",
@@ -56,6 +58,11 @@ const sessionEndingErrors: Record<string, string[]> = {
 
 export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
   const { baseURL = "", basePath = "/auth" } = options
+  if (typeof document !== "undefined") {
+    renewAuthSessionTokenCookie()
+    document.addEventListener("visibilitychange", renewAuthSessionTokenCookie)
+  }
+
   const actionURL = `${baseURL.replace(/\/$/, "")}${basePath}/action`
 
   return {
@@ -110,7 +117,7 @@ function updateSessionTokenCookies(
       setCookieWithExpiration(
         cookieName,
         value,
-        key === "authSessionToken" ? 60 * 60 * 24 * 30 : 60 * 60 * 24
+        key === "authSessionToken" ? authSessionTokenCookieMaxAge : 60 * 60 * 24
       )
     }
   }
@@ -122,6 +129,13 @@ function deleteSessionTokenCookies(values: object, authSessionEnded: boolean): v
     if (cookieName !== undefined && (key !== "authSessionToken" || authSessionEnded)) {
       setCookieWithExpiration(cookieName, "", 0)
     }
+  }
+}
+
+function renewAuthSessionTokenCookie(): void {
+  const authSessionToken = /(?:^|; )auth_session_token=([^;]+)/.exec(document.cookie)?.[1]
+  if (authSessionToken !== undefined) {
+    setCookieWithExpiration("auth_session_token", authSessionToken, authSessionTokenCookieMaxAge)
   }
 }
 

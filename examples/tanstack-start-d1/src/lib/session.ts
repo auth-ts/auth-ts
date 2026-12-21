@@ -1,6 +1,6 @@
 import { type AuthSession, InvalidAuthSessionTokenError } from "@auth-ts/auth"
 import { redirect } from "@tanstack/react-router"
-import { deleteCookie, getRequest, setCookie } from "@tanstack/react-start/server"
+import { deleteCookie, getRequest } from "@tanstack/react-start/server"
 import { auth } from "./auth"
 
 export function redirectTo(path: string, ...blankCookieNames: string[]): never {
@@ -27,20 +27,12 @@ export async function redirectOnError<T>(
 }
 
 export async function requireAuthSession(): Promise<[AuthSession, string]> {
-  const request = getRequest()
-  const [authSession, authSessionToken] = await redirectOnError(
-    auth.validateRequestAuthSessionToken(request),
+  return await redirectOnError(
+    auth.validateRequestAuthSessionToken(getRequest()),
     InvalidAuthSessionTokenError,
     "/sign-in",
     "auth_session_token"
   )
-  setCookie("auth_session_token", authSessionToken, {
-    maxAge: 60 * 60 * 24 * 30,
-    path: "/",
-    sameSite: "lax",
-    secure: request.url.startsWith("https://")
-  })
-  return [authSession, authSessionToken]
 }
 
 export async function requireSignedOut(): Promise<void> {
