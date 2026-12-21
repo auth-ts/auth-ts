@@ -79,7 +79,7 @@ export {
 export type { DrizzleDatabaseOptions } from "./drizzle"
 export type {
   EmailCodeOptions,
-  EmailOptions,
+  EmailAddressOptions,
   IdentityVerificationEmailOptions,
   PasskeyOptions,
   PasswordOptions

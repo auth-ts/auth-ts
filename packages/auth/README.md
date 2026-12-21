@@ -30,22 +30,24 @@ import { db } from "./database"
 
 export const auth = createAuth({
   database: { db },
+  emailAddress: {
+    sendSignupEmailAddressVerificationCodeEmail: async (emailAddress, verificationCode) => {
+      console.log(`Your email address verification code is: ${verificationCode}`)
+    },
+    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: async (
+      emailAddress,
+      verificationCode
+    ) => {
+      console.log(`Your email address verification code is: ${verificationCode}`)
+    },
+    sendIdentityVerificationEmailCode: async (emailAddress, emailCode) => {
+      console.log(`Your sign-in code is: ${emailCode}`)
+    }
+  },
   emailCode: {
     sendSigninEmailCode: async (emailAddress, emailCode) => {
       console.log(`Your sign-in code is: ${emailCode}`)
     }
-  },
-  sendSignupEmailAddressVerificationCodeEmail: async (emailAddress, verificationCode) => {
-    console.log(`Your email address verification code is: ${verificationCode}`)
-  },
-  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: async (
-    emailAddress,
-    verificationCode
-  ) => {
-    console.log(`Your email address verification code is: ${verificationCode}`)
-  },
-  sendIdentityVerificationEmailCode: async (emailAddress, emailCode) => {
-    console.log(`Your sign-in code is: ${emailCode}`)
   },
   setCookie
 })
@@ -379,33 +381,35 @@ Import it in `src/lib/auth.ts`, then add the emails below to `createAuth`. The o
 ### Every app
 
 ```ts
-sendSignupEmailAddressVerificationCodeEmail: async (emailAddress, emailAddressVerificationCode) => {
-  await sendEmail(
-    emailAddress,
-    "Verify your account email address",
-    `Your email address verification code is: ${emailAddressVerificationCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
-  )
-},
-sendSignedInNotificationEmail: async (emailAddress) => {
-  await sendEmail(
-    emailAddress,
-    "New sign-in to your account",
-    `We detected a recent login to your account. If this wasn't you, please secure your account by resetting your password immediately.`
-  )
-},
-sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: async (emailAddress, emailAddressVerificationCode) => {
-  await sendEmail(
-    emailAddress,
-    "Verify your new account email address",
-    `Your email address verification code is: ${emailAddressVerificationCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
-  )
-},
-sendEmailAddressUpdatedNotificationEmail: async (emailAddress) => {
-  await sendEmail(
-    emailAddress,
-    "Your account email address was recently updated",
-    `This email address is no longer tied to your account.`
-  )
+emailAddress: {
+  sendSignupEmailAddressVerificationCodeEmail: async (emailAddress, emailAddressVerificationCode) => {
+    await sendEmail(
+      emailAddress,
+      "Verify your account email address",
+      `Your email address verification code is: ${emailAddressVerificationCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
+    )
+  },
+  sendSignedInNotificationEmail: async (emailAddress) => {
+    await sendEmail(
+      emailAddress,
+      "New sign-in to your account",
+      `We detected a recent login to your account. If this wasn't you, please secure your account by resetting your password immediately.`
+    )
+  },
+  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: async (emailAddress, emailAddressVerificationCode) => {
+    await sendEmail(
+      emailAddress,
+      "Verify your new account email address",
+      `Your email address verification code is: ${emailAddressVerificationCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
+    )
+  },
+  sendEmailAddressUpdatedNotificationEmail: async (emailAddress) => {
+    await sendEmail(
+      emailAddress,
+      "Your account email address was recently updated",
+      `This email address is no longer tied to your account.`
+    )
+  }
 }
 ```
 
@@ -420,7 +424,12 @@ emailCode: {
       `Your sign-in code is: ${emailCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
     )
   }
-},
+}
+```
+
+Also add this to `emailAddress`:
+
+```ts
 sendIdentityVerificationEmailCode: async (emailAddress, emailCode) => {
   await sendEmail(
     emailAddress,
@@ -463,7 +472,7 @@ if (confirm("Do you want to sign out of all devices?")) {
 
 ### Passkeys
 
-Passkeys also need `sendIdentityVerificationEmailCode` from [Email codes](#email-codes).
+Passkeys also need `sendIdentityVerificationEmailCode` in `emailAddress`, from [Email codes](#email-codes).
 
 ```ts
 passkey: {

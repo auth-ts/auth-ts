@@ -20,7 +20,7 @@ export interface PasskeyOptions {
   sendPasskeyDeletedNotificationEmail?: (emailAddress: string, passkeyName: string) => Promise<void>
 }
 
-export interface EmailOptions {
+export interface EmailAddressOptions {
   sendSignupEmailAddressVerificationCodeEmail: (
     emailAddress: string,
     emailAddressVerificationCode: string
@@ -37,7 +37,7 @@ export interface IdentityVerificationEmailOptions {
   sendIdentityVerificationEmailCode: (emailAddress: string, emailCode: string) => Promise<void>
 }
 
-export type Emails = EmailOptions &
+export type Emails = EmailAddressOptions &
   IdentityVerificationEmailOptions &
   EmailCodeOptions &
   PasswordOptions &

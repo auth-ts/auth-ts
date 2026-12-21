@@ -16,6 +16,13 @@ import {
 
 export const auth = createAuth({
   database: { db, plural: true, camelCase: true },
+  emailAddress: {
+    sendSignupEmailAddressVerificationCodeEmail,
+    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail,
+    sendIdentityVerificationEmailCode,
+    sendSignedInNotificationEmail,
+    sendEmailAddressUpdatedNotificationEmail
+  },
   password: {
     sendPasswordResetEmailCodeEmail,
     sendPasswordUpdatedEmail
@@ -27,11 +34,6 @@ export const auth = createAuth({
   emailCode: {
     sendSigninEmailCode
   },
-  sendSignupEmailAddressVerificationCodeEmail,
-  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail,
-  sendIdentityVerificationEmailCode,
-  sendSignedInNotificationEmail,
-  sendEmailAddressUpdatedNotificationEmail,
   setCookie,
   clientIPAddressHeader: "CF-Connecting-IP"
 })

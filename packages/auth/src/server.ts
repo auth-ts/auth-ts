@@ -3,8 +3,8 @@ import type { AuthMethod } from "./action_definitions"
 import { type AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
 import { createDrizzleAuthDatabase, type DrizzleDatabaseOptions } from "./drizzle"
 import type {
+  EmailAddressOptions,
   EmailCodeOptions,
-  EmailOptions,
   Emails,
   IdentityVerificationEmailOptions,
   PasskeyOptions,
@@ -29,7 +29,7 @@ import type { SetCookie } from "./cookies"
 import { Semaphore } from "./semaphore"
 import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
-interface BaseAuthOptions extends EmailOptions {
+interface BaseAuthOptions {
   database: DrizzleDatabaseOptions | AuthDatabase
   password?: PasswordOptions
   trustedOrigins?: string[]
@@ -43,11 +43,16 @@ interface BaseAuthOptions extends EmailOptions {
 
 export type AuthOptions = BaseAuthOptions &
   (
-    | ({
+    | {
+        emailAddress: EmailAddressOptions & IdentityVerificationEmailOptions
         passkey?: PasskeyOptions
         emailCode?: EmailCodeOptions
-      } & IdentityVerificationEmailOptions)
-    | ({ passkey?: undefined; emailCode?: undefined } & Partial<IdentityVerificationEmailOptions>)
+      }
+    | {
+        emailAddress: EmailAddressOptions & Partial<IdentityVerificationEmailOptions>
+        passkey?: undefined
+        emailCode?: undefined
+      }
   )
 
 export interface SharedServer {
@@ -153,7 +158,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     setCookie: options.setCookie ?? null,
     basePath: options.basePath ?? "/auth",
     emails: {
-      ...options,
+      ...options.emailAddress,
       ...options.password,
       ...options.passkey,
       ...options.emailCode
