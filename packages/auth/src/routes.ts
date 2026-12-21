@@ -283,7 +283,7 @@ async function actionRoute(
     ? actionAuthMethods[actionName]
     : null
 
-  if (authMethods?.some((authMethod) => server.authMethods[authMethod]) === false) {
+  if (authMethods?.some((authMethod) => server.enabledAuthMethods[authMethod]) === false) {
     return new Response(null, { status: 400 })
   }
 

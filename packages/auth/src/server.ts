@@ -6,6 +6,7 @@ import type {
   EmailCodeOptions,
   EmailOptions,
   Emails,
+  IdentityVerificationEmailOptions,
   PasskeyOptions,
   PasswordOptions
 } from "./emails"
@@ -28,11 +29,9 @@ import type { SetCookie } from "./cookies"
 import { Semaphore } from "./semaphore"
 import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
-export interface AuthOptions extends EmailOptions {
+interface BaseAuthOptions extends EmailOptions {
   database: DrizzleDatabaseOptions | AuthDatabase
   password?: PasswordOptions
-  passkey?: PasskeyOptions
-  emailCode?: EmailCodeOptions
   trustedOrigins?: string[]
   cookieDomain?: string
   setCookie?: SetCookie
@@ -42,9 +41,19 @@ export interface AuthOptions extends EmailOptions {
   clientIPAddressHeader?: string
 }
 
+export type AuthOptions = BaseAuthOptions &
+  (
+    | ({
+        passkey?: PasskeyOptions
+        emailCode?: EmailCodeOptions
+      } & IdentityVerificationEmailOptions)
+    | ({ passkey?: undefined; emailCode?: undefined } & Partial<IdentityVerificationEmailOptions>)
+  )
+
 export interface SharedServer {
   database: AuthDatabase
   authMethods: Record<AuthMethod, boolean>
+  enabledAuthMethods: Record<AuthMethod, boolean>
   identityVerification: boolean
   trustedOrigins: string[]
   cookieDomain: string | null
@@ -84,7 +93,13 @@ export function createSharedServer(options: AuthOptions): SharedServer {
   const passkey = Boolean(options.passkey)
   const emailCode = Boolean(options.emailCode)
 
-  if (!password && !emailCode) {
+  const enabledAuthMethods = {
+    password: password && options.password?.enabled !== false,
+    passkey: passkey && options.passkey?.enabled !== false,
+    emailCode: emailCode && options.emailCode?.enabled !== false
+  }
+
+  if (!enabledAuthMethods.password && !enabledAuthMethods.emailCode) {
     throw new Error("password or emailCode must be turned on")
   }
 
@@ -130,12 +145,18 @@ export function createSharedServer(options: AuthOptions): SharedServer {
   return {
     database,
     authMethods: { password, passkey, emailCode },
+    enabledAuthMethods,
     identityVerification: passkey || emailCode,
     trustedOrigins: (options.trustedOrigins ?? []).map(parseOrigin),
     cookieDomain: options.cookieDomain ?? null,
     setCookie: options.setCookie ?? null,
     basePath: options.basePath ?? "/auth",
-    emails: { ...options, ...options.password, ...options.passkey, ...options.emailCode },
+    emails: {
+      ...options,
+      ...options.password,
+      ...options.passkey,
+      ...options.emailCode
+    } as Emails,
     logging: {
       internalError: true,
       backgroundJob: true,

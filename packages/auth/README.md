@@ -33,11 +33,17 @@ export const auth = createAuth({
       console.log(`Your sign-in code is: ${emailCode}`)
     }
   },
-  sendSignupEmailAddressVerificationCodeEmail: async (
+  sendSignupEmailAddressVerificationCodeEmail: async (emailAddress, verificationCode) => {
+    console.log(`Your email address verification code is: ${verificationCode}`)
+  },
+  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: async (
     emailAddress,
-    emailAddressVerificationCode
+    verificationCode
   ) => {
-    console.log(`Your email address verification code is: ${emailAddressVerificationCode}`)
+    console.log(`Your email address verification code is: ${verificationCode}`)
+  },
+  sendIdentityVerificationEmailCode: async (emailAddress, emailCode) => {
+    console.log(`Your sign-in code is: ${emailCode}`)
   },
   setCookie
 })
@@ -56,6 +62,17 @@ Every sign-in method is off until you add it:
 | `passkey`   | Sign in with a passkey. Needs one of the others too, so a lost passkey locks nobody out. |
 
 The server refuses the actions of a method that is off.
+
+To turn a method off for a while, set `enabled: false`. Its tables stay, so no accounts lose their password or passkeys:
+
+```ts
+emailCode: {
+  enabled: false,
+  sendSigninEmailCode: async (emailAddress, emailCode) => {
+    // unchanged
+  }
+}
+```
 
 `src/routes/auth/action.ts`
 
@@ -355,7 +372,7 @@ export async function sendEmail(
 }
 ```
 
-Import it in `src/lib/auth.ts`, then add the emails below to `createAuth`. If you leave out an email with a code, the code is printed in the terminal. If you leave out any other email, it isn't sent.
+Import it in `src/lib/auth.ts`, then add the emails below to `createAuth`. The ones with a code are required. The others are optional, and aren't sent if you leave them out.
 
 ### Every app
 
@@ -436,7 +453,7 @@ password: {
 
 ### Passkeys
 
-Passkeys also use `sendIdentityVerificationEmailCode` from [Email codes](#email-codes).
+Passkeys also need `sendIdentityVerificationEmailCode` from [Email codes](#email-codes).
 
 ```ts
 passkey: {

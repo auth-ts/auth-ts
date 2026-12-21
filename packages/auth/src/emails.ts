@@ -1,17 +1,18 @@
 import type { Server } from "./server"
 
-type SendCodeEmail = (emailAddress: string, code: string) => Promise<void>
-
 export interface EmailCodeOptions {
-  sendSigninEmailCode?: (emailAddress: string, emailCode: string) => Promise<void>
+  enabled?: boolean
+  sendSigninEmailCode: (emailAddress: string, emailCode: string) => Promise<void>
 }
 
 export interface PasswordOptions {
-  sendPasswordResetEmailCodeEmail?: (emailAddress: string, emailCode: string) => Promise<void>
+  enabled?: boolean
+  sendPasswordResetEmailCodeEmail: (emailAddress: string, emailCode: string) => Promise<void>
   sendPasswordUpdatedEmail?: (emailAddress: string) => Promise<void>
 }
 
 export interface PasskeyOptions {
+  enabled?: boolean
   sendPasskeyRegisteredNotificationEmail?: (
     emailAddress: string,
     passkeyName: string
@@ -20,34 +21,37 @@ export interface PasskeyOptions {
 }
 
 export interface EmailOptions {
-  sendSignupEmailAddressVerificationCodeEmail?: (
+  sendSignupEmailAddressVerificationCodeEmail: (
     emailAddress: string,
     emailAddressVerificationCode: string
   ) => Promise<void>
-  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail?: (
+  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: (
     emailAddress: string,
     emailAddressVerificationCode: string
   ) => Promise<void>
-  sendIdentityVerificationEmailCode?: (emailAddress: string, emailCode: string) => Promise<void>
   sendSignedInNotificationEmail?: (emailAddress: string) => Promise<void>
   sendEmailAddressUpdatedNotificationEmail?: (emailAddress: string) => Promise<void>
 }
 
-export type Emails = EmailOptions & EmailCodeOptions & PasswordOptions & PasskeyOptions
-
-const stdoutSendCode: SendCodeEmail = async (emailAddress, code) => {
-  console.log(`[Email] To: ${emailAddress}
-Code: ${code}
-`)
+export interface IdentityVerificationEmailOptions {
+  sendIdentityVerificationEmailCode: (emailAddress: string, emailCode: string) => Promise<void>
 }
+
+export type Emails = EmailOptions &
+  IdentityVerificationEmailOptions &
+  EmailCodeOptions &
+  PasswordOptions &
+  PasskeyOptions
 
 export async function sendSignupEmailAddressVerificationCodeEmail(
   server: Server,
   emailAddress: string,
   emailAddressVerificationCode: string
 ): Promise<void> {
-  const send = server.emails.sendSignupEmailAddressVerificationCodeEmail ?? stdoutSendCode
-  await send(emailAddress, emailAddressVerificationCode)
+  await server.emails.sendSignupEmailAddressVerificationCodeEmail(
+    emailAddress,
+    emailAddressVerificationCode
+  )
 }
 
 export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail(
@@ -55,10 +59,10 @@ export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail
   emailAddress: string,
   emailAddressVerificationCode: string
 ): Promise<void> {
-  const send =
-    server.emails.sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail ?? stdoutSendCode
-
-  await send(emailAddress, emailAddressVerificationCode)
+  await server.emails.sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail(
+    emailAddress,
+    emailAddressVerificationCode
+  )
 }
 
 export async function sendSigninEmailCode(
@@ -66,8 +70,7 @@ export async function sendSigninEmailCode(
   emailAddress: string,
   emailCode: string
 ): Promise<void> {
-  const send = server.emails.sendSigninEmailCode ?? stdoutSendCode
-  await send(emailAddress, emailCode)
+  await server.emails.sendSigninEmailCode(emailAddress, emailCode)
 }
 
 export async function sendSignedInNotificationEmail(
@@ -82,8 +85,7 @@ export async function sendIdentityVerificationEmailCode(
   emailAddress: string,
   emailCode: string
 ): Promise<void> {
-  const send = server.emails.sendIdentityVerificationEmailCode ?? stdoutSendCode
-  await send(emailAddress, emailCode)
+  await server.emails.sendIdentityVerificationEmailCode(emailAddress, emailCode)
 }
 
 export async function sendEmailAddressUpdatedNotificationEmail(
@@ -114,8 +116,7 @@ export async function sendPasswordResetEmailCodeEmail(
   emailAddress: string,
   emailCode: string
 ): Promise<void> {
-  const send = server.emails.sendPasswordResetEmailCodeEmail ?? stdoutSendCode
-  await send(emailAddress, emailCode)
+  await server.emails.sendPasswordResetEmailCodeEmail(emailAddress, emailCode)
 }
 
 export async function sendPasswordUpdatedEmail(

@@ -77,7 +77,13 @@ export {
   type DatabaseStatement
 } from "./database"
 export type { DrizzleDatabaseOptions } from "./drizzle"
-export type { EmailCodeOptions, EmailOptions, PasskeyOptions, PasswordOptions } from "./emails"
+export type {
+  EmailCodeOptions,
+  EmailOptions,
+  IdentityVerificationEmailOptions,
+  PasskeyOptions,
+  PasswordOptions
+} from "./emails"
 export type { LoggingOptions } from "./logging"
 export type { Passkey } from "./passkey"
 export type { PasskeySigninAttempt } from "./passkey_signin"
