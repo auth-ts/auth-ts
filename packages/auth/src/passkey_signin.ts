@@ -1,4 +1,4 @@
-import type { AuthSession } from "./auth_session"
+import { type AuthSession, createAuthSessionExpiration } from "./auth_session"
 import type { Rows } from "@pilcrowjs/db-query"
 import { isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
@@ -94,14 +94,15 @@ export async function completePasskeySignin(
   try {
     results = await server.database.transaction([
       {
-        statement: `INSERT INTO auth_session (id, userId, secretHash, createdAt)
-SELECT ?, ?, ?, ? FROM passkey_signin_attempt WHERE id = ?
+        statement: `INSERT INTO auth_session (id, userId, secretHash, createdAt, expiresAt)
+SELECT ?, ?, ?, ?, ? FROM passkey_signin_attempt WHERE id = ?
 RETURNING id`,
         params: [
           authSessionId,
           userId,
           authSessionSecretHash,
           toUnixSeconds(now),
+          toUnixSeconds(createAuthSessionExpiration(now)),
           passkeySigninAttemptId
         ]
       },
@@ -125,7 +126,8 @@ RETURNING id`,
     id: authSessionId,
     userId,
     secretHash: authSessionSecretHash,
-    createdAt: now
+    createdAt: now,
+    expiresAt: createAuthSessionExpiration(now)
   }
 
   return [authSession, authSessionSecret]

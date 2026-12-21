@@ -1,5 +1,5 @@
 import type { Row, Rows } from "@pilcrowjs/db-query"
-import type { AuthSession } from "./auth_session"
+import { type AuthSession, createAuthSessionExpiration } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
 import { generateEmailCode } from "./email_code"
@@ -185,10 +185,16 @@ export async function completeEmailCodeSigninSession(
   try {
     results = await server.database.transaction([
       {
-        statement: `INSERT INTO auth_session (id, userId, secretHash, createdAt)
-SELECT ?, userId, ?, ? FROM email_code_signin_session WHERE id = ?
+        statement: `INSERT INTO auth_session (id, userId, secretHash, createdAt, expiresAt)
+SELECT ?, userId, ?, ?, ? FROM email_code_signin_session WHERE id = ?
 RETURNING userId`,
-        params: [authSessionId, authSessionSecretHash, toUnixSeconds(now), emailCodeSigninSessionId]
+        params: [
+          authSessionId,
+          authSessionSecretHash,
+          toUnixSeconds(now),
+          toUnixSeconds(createAuthSessionExpiration(now)),
+          emailCodeSigninSessionId
+        ]
       },
       {
         statement: "DELETE FROM email_code_signin_session WHERE id = ?",
@@ -214,7 +220,8 @@ RETURNING userId`,
     id: authSessionId,
     userId,
     secretHash: authSessionSecretHash,
-    createdAt: now
+    createdAt: now,
+    expiresAt: createAuthSessionExpiration(now)
   }
 
   return [authSession, authSessionSecret]

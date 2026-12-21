@@ -10,7 +10,7 @@ import {
   logBackgroundJobRunCompletion
 } from "./logging"
 import { generateLongItemId } from "./random"
-import { Limit } from "./ratelimit"
+import { DatabaseLimit, Limit } from "./ratelimit"
 import { Semaphore } from "./semaphore"
 import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
@@ -33,12 +33,13 @@ export interface SharedServer {
   webauthnAuthenticatorNames: Map<string, string>
   cpuIntensiveSemaphore: Semaphore
 
-  userEmailCodeVerificationAuthenticationRateLimit: Limit
-  userPasswordAuthenticationRateLimit: Limit
-  userPasswordResetCodeVerificationRateLimit: Limit
-  emailAddressVerificationRateLimit: Limit
-  unverifiedEmailAddressEmailRateLimit: Limit
-  userEmailRateLimit: Limit
+  userEmailCodeVerificationAuthenticationRateLimit: DatabaseLimit
+  userPasswordAuthenticationRateLimit: DatabaseLimit
+  userPasswordResetCodeVerificationRateLimit: DatabaseLimit
+  emailAddressVerificationRateLimit: DatabaseLimit
+  unverifiedEmailAddressEmailRateLimit: DatabaseLimit
+  userEmailRateLimit: DatabaseLimit
+  userSetPasswordRateLimit: DatabaseLimit
   requestRateLimit: Limit
 }
 
@@ -57,8 +58,10 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     webauthnAuthenticatorNames.set(authenticatorIdKey(authenticatorId), authenticatorName)
   }
 
+  const database = new Database(options.database)
+
   return {
-    database: new Database(options.database),
+    database,
     configuredOrigin: options.origin ?? null,
     sendEmail: options.sendEmail ?? stdoutSendEmail,
     logging: {
@@ -74,12 +77,38 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     webauthnAuthenticatorNames,
     cpuIntensiveSemaphore: new Semaphore(navigator.hardwareConcurrency),
 
-    userEmailCodeVerificationAuthenticationRateLimit: new Limit(1_000, 5, 60 * 1000),
-    userPasswordAuthenticationRateLimit: new Limit(1_000, 5, 60 * 1000),
-    userPasswordResetCodeVerificationRateLimit: new Limit(1_000, 5, 60 * 1000),
-    emailAddressVerificationRateLimit: new Limit(1_000, 5, 60 * 1000),
-    unverifiedEmailAddressEmailRateLimit: new Limit(1_000, 5, 30 * 60 * 1000),
-    userEmailRateLimit: new Limit(1_000, 5, 60 * 1000),
+    userEmailCodeVerificationAuthenticationRateLimit: new DatabaseLimit(
+      database,
+      "userEmailCodeVerificationAuthenticationRateLimit",
+      5,
+      60 * 1000
+    ),
+    userPasswordAuthenticationRateLimit: new DatabaseLimit(
+      database,
+      "userPasswordAuthenticationRateLimit",
+      5,
+      60 * 1000
+    ),
+    userPasswordResetCodeVerificationRateLimit: new DatabaseLimit(
+      database,
+      "userPasswordResetCodeVerificationRateLimit",
+      5,
+      60 * 1000
+    ),
+    emailAddressVerificationRateLimit: new DatabaseLimit(
+      database,
+      "emailAddressVerificationRateLimit",
+      5,
+      60 * 1000
+    ),
+    unverifiedEmailAddressEmailRateLimit: new DatabaseLimit(
+      database,
+      "unverifiedEmailAddressEmailRateLimit",
+      5,
+      30 * 60 * 1000
+    ),
+    userEmailRateLimit: new DatabaseLimit(database, "userEmailRateLimit", 5, 60 * 1000),
+    userSetPasswordRateLimit: new DatabaseLimit(database, "userSetPasswordRateLimit", 5, 60 * 1000),
     requestRateLimit: new Limit(10_000, 100, 1000)
   }
 }
@@ -131,12 +160,6 @@ export async function clearDataBackgroundJob(shared: SharedServer): Promise<void
       `failed to clean database: ${String(error)}`
     )
   }
-
-  shared.userEmailCodeVerificationAuthenticationRateLimit.clear()
-  shared.userPasswordAuthenticationRateLimit.clear()
-  shared.userPasswordResetCodeVerificationRateLimit.clear()
-  shared.emailAddressVerificationRateLimit.clear()
-  shared.unverifiedEmailAddressEmailRateLimit.clear()
 
   logBackgroundJobRunCompletion(shared, runId, backgroundJobClearData)
 }

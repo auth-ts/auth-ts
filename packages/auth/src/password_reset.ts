@@ -1,5 +1,5 @@
 import type { Row, Rows } from "@pilcrowjs/db-query"
-import type { AuthSession } from "./auth_session"
+import { type AuthSession, createAuthSessionExpiration } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
 import { generateEmailCode } from "./email_code"
@@ -212,11 +212,21 @@ RETURNING id`,
         params: [newUserPasswordHash, newUserPasswordSalt, passwordResetSessionId]
       },
       {
-        statement: `INSERT INTO auth_session (id, userId, secretHash, createdAt)
-SELECT ?, userId, ?, ? FROM password_reset_session
+        statement: `INSERT INTO auth_session (id, userId, secretHash, createdAt, expiresAt)
+SELECT ?, userId, ?, ?, ? FROM password_reset_session
 WHERE id = ?
 AND userIdentityVerified = 1`,
-        params: [authSessionId, authSessionSecretHash, toUnixSeconds(now), passwordResetSessionId]
+        params: [
+          authSessionId,
+          authSessionSecretHash,
+          toUnixSeconds(now),
+          toUnixSeconds(createAuthSessionExpiration(now)),
+          passwordResetSessionId
+        ]
+      },
+      {
+        statement: "DELETE FROM password_reset_session WHERE id = ? AND userIdentityVerified = 1",
+        params: [passwordResetSessionId]
       }
     ])
   } catch (error) {
@@ -235,7 +245,8 @@ AND userIdentityVerified = 1`,
     id: authSessionId,
     userId: row.string(0),
     secretHash: authSessionSecretHash,
-    createdAt: now
+    createdAt: now,
+    expiresAt: createAuthSessionExpiration(now)
   }
 
   return [authSession, authSessionSecret]

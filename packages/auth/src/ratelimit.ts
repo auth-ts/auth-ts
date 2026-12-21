@@ -1,3 +1,5 @@
+import type { Database } from "./database"
+
 interface BucketNode {
   newerNode: BucketNode | null
   olderNode: BucketNode | null
@@ -131,5 +133,39 @@ export class Limit {
     this.nodes = new Map()
     this.newestNode = null
     this.oldestNode = null
+  }
+}
+
+export class DatabaseLimit {
+  private database: Database
+  private name: string
+  private maxTokenCount: number
+  private refillIntervalMilliseconds: number
+
+  constructor(
+    database: Database,
+    name: string,
+    maxTokenCount: number,
+    refillIntervalMilliseconds: number
+  ) {
+    this.database = database
+    this.name = name
+    this.maxTokenCount = maxTokenCount
+    this.refillIntervalMilliseconds = refillIntervalMilliseconds
+  }
+
+  async consume(key: string): Promise<boolean> {
+    const now = Date.now()
+    const refillCount = `CAST((? - lastRefilledAt) / ${this.refillIntervalMilliseconds} AS INTEGER)`
+    const row = await this.database.queryOne(
+      `INSERT INTO rate_limit (key, tokenCount, lastRefilledAt) VALUES (?, ?, ?)
+ON CONFLICT (key) DO UPDATE SET
+tokenCount = MIN(${this.maxTokenCount}, tokenCount + ${refillCount}) - 1,
+lastRefilledAt = lastRefilledAt + ${refillCount} * ${this.refillIntervalMilliseconds}
+WHERE tokenCount + ${refillCount} >= 1
+RETURNING tokenCount`,
+      [`${this.name}:${key}`, this.maxTokenCount - 1, now, now, now, now]
+    )
+    return row !== null
   }
 }

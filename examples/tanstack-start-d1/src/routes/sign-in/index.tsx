@@ -3,7 +3,7 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { useEffect, useRef, useState } from "react"
 import { auth } from "../../lib/auth"
-import { sendActionRequest, setCookie } from "../../lib/client"
+import { sendActionRequest, setCookie, setAuthSessionTokenCookie } from "../../lib/client"
 import { getErrorMessage } from "../../lib/messages"
 import { resolvePage } from "../../lib/page"
 import { useAction } from "../../lib/use-action"
@@ -47,7 +47,7 @@ function SignInPage() {
     if (!result.ok) {
       return getErrorMessage(result.errorCode)
     }
-    setCookie("auth_session_token", result.values.authSessionToken)
+    setAuthSessionTokenCookie(result.values.authSessionToken)
     await navigate({ to: "/account" })
   }
 
@@ -139,7 +139,7 @@ function SignInPage() {
       if (!result.ok) {
         return getErrorMessage(result.errorCode)
       }
-      setCookie("auth_session_token", result.values.authSessionToken)
+      setAuthSessionTokenCookie(result.values.authSessionToken)
       await navigate({ to: "/account" })
     })
   }

@@ -1,5 +1,5 @@
 import type { Row, Rows } from "@pilcrowjs/db-query"
-import type { AuthSession } from "./auth_session"
+import { type AuthSession, createAuthSessionExpiration } from "./auth_session"
 import { constantTimeCompare, constantTimeCompareStrings } from "./crypto"
 import { isConstraintError } from "./database"
 import { generateEmailAddressVerificationCode } from "./email_address_verification"
@@ -233,11 +233,17 @@ RETURNING id, emailAddress`,
         params: [userPasswordHash, userPasswordSalt, toUnixSeconds(now), signupSessionId]
       },
       {
-        statement: `INSERT INTO auth_session (id, userId, secretHash, createdAt)
-SELECT ?, user.id, ?, ? FROM user
+        statement: `INSERT INTO auth_session (id, userId, secretHash, createdAt, expiresAt)
+SELECT ?, user.id, ?, ?, ? FROM user
 INNER JOIN signup_session ON signup_session.targetUserId = user.id
 WHERE signup_session.id = ?`,
-        params: [authSessionId, authSessionSecretHash, toUnixSeconds(now), signupSessionId]
+        params: [
+          authSessionId,
+          authSessionSecretHash,
+          toUnixSeconds(now),
+          toUnixSeconds(createAuthSessionExpiration(now)),
+          signupSessionId
+        ]
       },
       {
         statement:
@@ -271,7 +277,8 @@ WHERE signup_session.id = ?`,
     id: authSessionId,
     userId: user.id,
     secretHash: authSessionSecretHash,
-    createdAt: now
+    createdAt: now,
+    expiresAt: createAuthSessionExpiration(now)
   }
 
   return [user, authSession, authSessionSecret]
@@ -311,11 +318,17 @@ RETURNING webauthnCredentialId, cosePublicKey, webauthnAuthenticatorId, name`,
         params: [passkeyId, passkeyName, toUnixSeconds(now), signupSessionId]
       },
       {
-        statement: `INSERT INTO auth_session (id, userId, secretHash, createdAt)
-SELECT ?, user.id, ?, ? FROM user
+        statement: `INSERT INTO auth_session (id, userId, secretHash, createdAt, expiresAt)
+SELECT ?, user.id, ?, ?, ? FROM user
 INNER JOIN signup_session ON signup_session.targetUserId = user.id
 WHERE signup_session.id = ?`,
-        params: [authSessionId, authSessionSecretHash, toUnixSeconds(now), signupSessionId]
+        params: [
+          authSessionId,
+          authSessionSecretHash,
+          toUnixSeconds(now),
+          toUnixSeconds(createAuthSessionExpiration(now)),
+          signupSessionId
+        ]
       },
       {
         statement:
@@ -362,7 +375,8 @@ WHERE signup_session.id = ?`,
     id: authSessionId,
     userId: user.id,
     secretHash: authSessionSecretHash,
-    createdAt: now
+    createdAt: now,
+    expiresAt: createAuthSessionExpiration(now)
   }
 
   return [user, passkey, authSession, authSessionSecret]

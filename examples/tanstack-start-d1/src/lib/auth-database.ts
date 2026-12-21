@@ -28,7 +28,7 @@ function toValue(value: unknown): unknown {
   return value
 }
 
-export const database: DatabaseAdapter = {
+export const authDatabase: DatabaseAdapter = {
   async query(statement, params) {
     await applySchema()
     const rows = await env.DB.prepare(statement)

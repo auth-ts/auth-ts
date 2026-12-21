@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
-import { deleteCookie, sendActionRequest, setCookie } from "../../lib/client"
+import { deleteCookie, sendActionRequest, setAuthSessionTokenCookie } from "../../lib/client"
 import { getErrorMessage } from "../../lib/messages"
 import { resolvePage } from "../../lib/page"
 import { useAction } from "../../lib/use-action"
@@ -50,8 +50,18 @@ function ResetPasswordSetNewPasswordPage() {
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }
-      setCookie("auth_session_token", result.values.authSessionToken)
       deleteCookie("password_reset_session_token")
+      if (confirm("Do you want to sign out of all devices?")) {
+        const signOutResult = await sendActionRequest("sign_out_all_devices", {
+          authSessionToken: result.values.authSessionToken
+        })
+        if (!signOutResult.ok) {
+          return getErrorMessage(signOutResult.errorCode)
+        }
+        await navigate({ to: "/sign-in" })
+        return
+      }
+      setAuthSessionTokenCookie(result.values.authSessionToken)
       await navigate({ to: "/account" })
     })
   }

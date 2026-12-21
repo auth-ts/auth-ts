@@ -1,3 +1,4 @@
+import { createAuthSessionTokenCookie } from "./auth_session"
 import { logRouteInternalError } from "./logging"
 import type { PageResult } from "./routes"
 import * as routes from "./routes"
@@ -60,6 +61,10 @@ export interface Auth {
   }
 }
 
+function hasAuthSessionToken(data: unknown): data is { authSessionToken: string } {
+  return typeof data === "object" && data !== null && "authSessionToken" in data
+}
+
 export function createAuth(options: AuthOptions): Auth {
   const shared = createSharedServer(options)
 
@@ -69,7 +74,12 @@ export function createAuth(options: AuthOptions): Auth {
   ): PageLoader<T> {
     return async (request) => {
       try {
-        return await loader(await createServer(shared, request), request)
+        const server = await createServer(shared, request)
+        const result = await loader(server, request)
+        if ("data" in result && hasAuthSessionToken(result.data)) {
+          result.cookies.push(createAuthSessionTokenCookie(server, result.data.authSessionToken))
+        }
+        return result
       } catch (error) {
         const context = getRequestContext(shared, request)
         logRouteInternalError(shared, context, routeName, String(error))

@@ -49,7 +49,7 @@ function verifyEmailAddressDomainPart(part: string): boolean {
       periodIncluded = true
       continue
     }
-    if (char === "-" || char === "_") {
+    if (char === "-") {
       continue
     }
     return false

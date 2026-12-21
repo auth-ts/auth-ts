@@ -2,7 +2,12 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
-import { deleteCookie, normalizeEmailCode, sendActionRequest, setCookie } from "../../lib/client"
+import {
+  deleteCookie,
+  normalizeEmailCode,
+  sendActionRequest,
+  setAuthSessionTokenCookie
+} from "../../lib/client"
 import { getErrorMessage } from "../../lib/messages"
 import { resolvePage } from "../../lib/page"
 import { useAction } from "../../lib/use-action"
@@ -51,7 +56,7 @@ function SignInVerifyEmailCodePage() {
         }
         return getErrorMessage(result.errorCode)
       }
-      setCookie("auth_session_token", result.values.authSessionToken)
+      setAuthSessionTokenCookie(result.values.authSessionToken)
       deleteCookie("email_code_signin_session_token")
       await navigate({ to: "/account" })
     })

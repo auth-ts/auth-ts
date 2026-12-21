@@ -284,7 +284,7 @@ export async function startSignupAction(
     return { errorCode: "email_address_already_used" }
   }
 
-  if (!server.unverifiedEmailAddressEmailRateLimit.consume(emailAddress)) {
+  if (!(await server.unverifiedEmailAddressEmailRateLimit.consume(emailAddress))) {
     return { errorCode: "rate_limited" }
   }
 
@@ -403,7 +403,7 @@ export async function sendSignupEmailAddressVerificationCodeAction(
     return { errorCode: "email_address_already_verified" }
   }
 
-  if (!server.unverifiedEmailAddressEmailRateLimit.consume(signupSession.emailAddress)) {
+  if (!(await server.unverifiedEmailAddressEmailRateLimit.consume(signupSession.emailAddress))) {
     return { errorCode: "rate_limited" }
   }
 
@@ -461,7 +461,7 @@ export async function verifySignupEmailAddressVerificationCodeAction(
     return { errorCode: "email_address_already_verified" }
   }
 
-  if (!server.emailAddressVerificationRateLimit.consume(signupSession.emailAddress)) {
+  if (!(await server.emailAddressVerificationRateLimit.consume(signupSession.emailAddress))) {
     return { errorCode: "rate_limited" }
   }
 
@@ -542,6 +542,10 @@ export async function setSignupPasswordAction(
   }
   if (!passwordStrong) {
     return { errorCode: "weak_password" }
+  }
+
+  if (!(await server.userSetPasswordRateLimit.consume(signupSession.targetUserId))) {
+    return { errorCode: "rate_limited" }
   }
 
   let emailAddressAvailable: boolean
@@ -940,7 +944,7 @@ export async function signInAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (!server.userPasswordAuthenticationRateLimit.consume(user.id)) {
+  if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
     return { errorCode: "rate_limited" }
   }
 
@@ -1335,7 +1339,7 @@ export async function startEmailCodeSigninAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (!server.unverifiedEmailAddressEmailRateLimit.consume(user.emailAddress)) {
+  if (!(await server.unverifiedEmailAddressEmailRateLimit.consume(user.emailAddress))) {
     return { errorCode: "rate_limited" }
   }
 
@@ -1477,7 +1481,9 @@ export async function verifyEmailCodeSigninEmailCodeAction(
   }
 
   if (
-    !server.userEmailCodeVerificationAuthenticationRateLimit.consume(emailCodeSigninSession.userId)
+    !(await server.userEmailCodeVerificationAuthenticationRateLimit.consume(
+      emailCodeSigninSession.userId
+    ))
   ) {
     return { errorCode: "rate_limited" }
   }
@@ -1883,7 +1889,7 @@ export async function issueIdentityVerificationEmailCodeAction(
     return { errorCode: "session_mismatch" }
   }
 
-  if (!server.userEmailRateLimit.consume(authSession.userId)) {
+  if (!(await server.userEmailRateLimit.consume(authSession.userId))) {
     return { errorCode: "rate_limited" }
   }
 
@@ -2025,7 +2031,9 @@ export async function verifyIdentityVerificationEmailCodeAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (!server.userEmailCodeVerificationAuthenticationRateLimit.consume(authSession.userId)) {
+  if (
+    !(await server.userEmailCodeVerificationAuthenticationRateLimit.consume(authSession.userId))
+  ) {
     return { errorCode: "rate_limited" }
   }
 
@@ -2264,7 +2272,7 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (!server.userPasswordAuthenticationRateLimit.consume(user.id)) {
+  if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
     return { errorCode: "rate_limited" }
   }
 
@@ -2355,7 +2363,7 @@ export async function setEmailAddressUpdateNewEmailAddressAction(
     return { errorCode: "email_address_already_used" }
   }
 
-  if (!server.unverifiedEmailAddressEmailRateLimit.consume(newEmailAddress)) {
+  if (!(await server.unverifiedEmailAddressEmailRateLimit.consume(newEmailAddress))) {
     return { errorCode: "rate_limited" }
   }
 
@@ -2438,7 +2446,9 @@ export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeActio
   }
 
   if (
-    !server.unverifiedEmailAddressEmailRateLimit.consume(emailAddressUpdateSession.newEmailAddress)
+    !(await server.unverifiedEmailAddressEmailRateLimit.consume(
+      emailAddressUpdateSession.newEmailAddress
+    ))
   ) {
     return { errorCode: "rate_limited" }
   }
@@ -2504,7 +2514,9 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
   }
 
   if (
-    !server.emailAddressVerificationRateLimit.consume(emailAddressUpdateSession.newEmailAddress)
+    !(await server.emailAddressVerificationRateLimit.consume(
+      emailAddressUpdateSession.newEmailAddress
+    ))
   ) {
     return { errorCode: "rate_limited" }
   }
@@ -3497,7 +3509,7 @@ export async function verifyAccountDeletionUserPasswordAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (!server.userPasswordAuthenticationRateLimit.consume(user.id)) {
+  if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
     return { errorCode: "rate_limited" }
   }
 
@@ -3808,7 +3820,7 @@ export async function verifyPasswordUpdateUserPasswordAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (!server.userPasswordAuthenticationRateLimit.consume(user.id)) {
+  if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
     return { errorCode: "rate_limited" }
   }
 
@@ -3919,6 +3931,10 @@ export async function setPasswordUpdateNewPasswordAction(
     return { errorCode: "weak_password" }
   }
 
+  if (!(await server.userSetPasswordRateLimit.consume(authSession.userId))) {
+    return { errorCode: "rate_limited" }
+  }
+
   let user
   try {
     user = await getUser(server, authSession.userId)
@@ -3997,7 +4013,7 @@ export async function startPasswordResetAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (!server.unverifiedEmailAddressEmailRateLimit.consume(user.emailAddress)) {
+  if (!(await server.unverifiedEmailAddressEmailRateLimit.consume(user.emailAddress))) {
     return { errorCode: "rate_limited" }
   }
 
@@ -4127,7 +4143,9 @@ export async function verifyPasswordResetEmailCodeAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (!server.userPasswordResetCodeVerificationRateLimit.consume(passwordResetSession.userId)) {
+  if (
+    !(await server.userPasswordResetCodeVerificationRateLimit.consume(passwordResetSession.userId))
+  ) {
     return { errorCode: "rate_limited" }
   }
 
@@ -4228,6 +4246,10 @@ export async function setPasswordResetNewPasswordAction(
   }
   if (!newPasswordStrong) {
     return { errorCode: "weak_password" }
+  }
+
+  if (!(await server.userSetPasswordRateLimit.consume(passwordResetSession.userId))) {
+    return { errorCode: "rate_limited" }
   }
 
   let authSession

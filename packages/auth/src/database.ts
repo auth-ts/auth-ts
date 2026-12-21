@@ -30,19 +30,32 @@ export function isConstraintError(error: unknown): boolean {
   )
 }
 
+const hourlySessionTables = [
+  "signup_session",
+  "passkey_signin_attempt",
+  "email_code_signin_session",
+  "identity_verification_session",
+  "email_address_update_session",
+  "passkey_registration_session",
+  "passkey_deletion_session",
+  "account_deletion_session",
+  "password_update_session",
+  "password_reset_session"
+]
+
 export async function cleanDatabase(database: Database): Promise<void> {
-  const now = Math.floor(Date.now() / 1000)
-  const signupCreationThreshold = now - 60 * 60
-  const passkeySigninAttemptCreationThreshold = now - 60 * 60
+  const now = Date.now()
+  const nowSeconds = Math.floor(now / 1000)
 
   await database.transaction([
+    ...hourlySessionTables.map((table) => ({
+      statement: `DELETE FROM ${table} WHERE createdAt <= ?`,
+      params: [nowSeconds - 60 * 60]
+    })),
+    { statement: "DELETE FROM auth_session WHERE expiresAt <= ?", params: [nowSeconds] },
     {
-      statement: "DELETE FROM signup_session WHERE createdAt <= ?",
-      params: [signupCreationThreshold]
-    },
-    {
-      statement: "DELETE FROM passkey_signin_attempt WHERE createdAt <= ?",
-      params: [passkeySigninAttemptCreationThreshold]
+      statement: "DELETE FROM rate_limit WHERE lastRefilledAt <= ?",
+      params: [now - 24 * 60 * 60 * 1000]
     }
   ])
 }

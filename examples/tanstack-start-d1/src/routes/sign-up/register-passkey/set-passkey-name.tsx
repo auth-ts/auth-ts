@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../../lib/auth"
-import { deleteCookie, sendActionRequest, setCookie } from "../../../lib/client"
+import { deleteCookie, sendActionRequest, setAuthSessionTokenCookie } from "../../../lib/client"
 import { getErrorMessage } from "../../../lib/messages"
 import { resolvePage } from "../../../lib/page"
 import { useAction } from "../../../lib/use-action"
@@ -51,7 +51,7 @@ function SignUpSetPasskeyNamePage() {
         }
         return getErrorMessage(result.errorCode)
       }
-      setCookie("auth_session_token", result.values.authSessionToken)
+      setAuthSessionTokenCookie(result.values.authSessionToken)
       deleteCookie("signup_session_token")
       await navigate({ to: "/account" })
     })

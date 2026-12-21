@@ -56,6 +56,15 @@ function UpdatePasswordSetNewPasswordPage() {
         return await handleErrorCode(result.errorCode)
       }
       deleteCookie("password_update_session_token")
+      if (confirm("Do you want to sign out of all devices?")) {
+        const signOutResult = await sendActionRequest("sign_out_all_devices", { authSessionToken })
+        if (!signOutResult.ok) {
+          return getErrorMessage(signOutResult.errorCode)
+        }
+        deleteCookie("auth_session_token")
+        await navigate({ to: "/sign-in" })
+        return
+      }
       await navigate({ to: "/account" })
     })
   }

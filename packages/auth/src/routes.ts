@@ -31,7 +31,12 @@ import {
   InvalidIdentityVerificationSessionTokenError,
   validateRequestIdentityVerificationSessionToken
 } from "./identity_verification"
-import { logActionErrorResult, logActionSuccessResult, type RequestContext } from "./logging"
+import {
+  logActionErrorResult,
+  logActionInternalError,
+  logActionSuccessResult,
+  type RequestContext
+} from "./logging"
 import { getPasskey, getUserPasskeyCount, getUserPasskeys } from "./passkey"
 import {
   InvalidPasskeyDeletionSessionTokenError,
@@ -174,18 +179,19 @@ async function actionRoute(
   }
 
   const contentTypeHeader = request.headers.get("Content-Type")
-  if (contentTypeHeader !== null) {
-    const [mediaType, ...parameters] = contentTypeHeader
-      .split(";")
-      .map((part) => part.trim().toLowerCase())
-    if (mediaType !== "application/json") {
+  if (contentTypeHeader === null) {
+    return new Response(null, { status: 415 })
+  }
+  const [mediaType, ...parameters] = contentTypeHeader
+    .split(";")
+    .map((part) => part.trim().toLowerCase())
+  if (mediaType !== "application/json") {
+    return new Response(null, { status: 415 })
+  }
+  for (const parameter of parameters) {
+    const [name, value] = parameter.split("=").map((part) => part.trim())
+    if (name === "charset" && value?.replaceAll('"', "") !== "utf-8") {
       return new Response(null, { status: 415 })
-    }
-    for (const parameter of parameters) {
-      const [name, value] = parameter.split("=").map((part) => part.trim())
-      if (name === "charset" && value?.replaceAll('"', "") !== "utf-8") {
-        return new Response(null, { status: 415 })
-      }
     }
   }
 
@@ -225,7 +231,8 @@ async function actionRoute(
     if (error instanceof InvalidActionValuesError) {
       return new Response(null, { status: 400 })
     }
-    throw error
+    logActionInternalError(server, context, actionName, String(error))
+    result = { errorCode: "unexpected_error" }
   }
 
   const headers = new Headers({

@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS auth_session (
     id TEXT NOT NULL PRIMARY KEY,
     userId TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
     secretHash BLOB NOT NULL,
-    createdAt INTEGER NOT NULL
+    createdAt INTEGER NOT NULL,
+    expiresAt INTEGER NOT NULL
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS auth_session_user_id_index ON auth_session(userId);
@@ -139,3 +140,9 @@ CREATE TABLE IF NOT EXISTS password_reset_session (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS password_reset_session_user_id_index ON password_reset_session(userId);
+
+CREATE TABLE IF NOT EXISTS rate_limit (
+    key TEXT NOT NULL PRIMARY KEY,
+    tokenCount INTEGER NOT NULL,
+    lastRefilledAt INTEGER NOT NULL
+) STRICT;

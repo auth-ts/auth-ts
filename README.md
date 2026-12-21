@@ -13,9 +13,9 @@ Sign-up, sign-in and account management for TypeScript apps, running on your own
 pnpm add @auth-ts/auth
 ```
 
-## Set up TanStack Start
+## Get started with TanStack Start
 
-This guide uses TanStack Start with React on Cloudflare Workers and D1. The finished app is in [`examples/tanstack-start-d1`](examples/tanstack-start-d1).
+This guide adds sign-up and sign-in with email codes to a [TanStack Start](https://tanstack.com/start) app on Cloudflare Workers and D1.
 
 ### 1. Add Cloudflare
 
@@ -59,7 +59,7 @@ In `tsconfig.json`, add `.cloudflare/types` to `include`, and `vite/client` to `
 
 ### 2. Connect the database
 
-Copy [`src/lib/database.ts`](examples/tanstack-start-d1/src/lib/database.ts) from the example. It connects D1 to auth.ts and creates the tables the first time it runs.
+Save [`auth-database.ts`](examples/tanstack-start-d1/src/lib/auth-database.ts) as `src/lib/auth-database.ts`. It lets auth.ts use your D1 database and creates the tables for you.
 
 ### 3. Create the auth server
 
@@ -67,16 +67,14 @@ Copy [`src/lib/database.ts`](examples/tanstack-start-d1/src/lib/database.ts) fro
 
 ```ts
 import { createAuth } from "@auth-ts/auth"
-import { database } from "./database"
+import { authDatabase } from "./auth-database"
 
 export const auth = createAuth({
-  database,
-  clientIPAddressHeader: "CF-Connecting-IP",
-  requestIdHeader: "CF-Ray"
+  database: authDatabase,
+  // Cloudflare sends the visitor's IP address in this header. auth.ts uses it to block spam.
+  clientIPAddressHeader: "CF-Connecting-IP"
 })
 ```
-
-### 4. Handle requests
 
 `src/server.ts`
 
@@ -94,26 +92,196 @@ export default {
 }
 ```
 
-`handleRequest` answers `POST /action` and returns `null` for everything else. `clearData` deletes expired rows once a day.
+`handleRequest` handles the requests your pages send. `clearData` deletes expired data once a day.
 
-### 5. Add the pages
+### 4. Call it from the browser
 
-Copy these from the example into your app:
+`src/lib/auth-client.ts`
 
-- [`src/routes`](examples/tanstack-start-d1/src/routes): the sign-up, sign-in and account pages
-- [`src/lib`](examples/tanstack-start-d1/src/lib): the helpers they use. Keep your own `auth.ts` from step 3.
-- [`src/styles`](examples/tanstack-start-d1/src/styles): their CSS
-- [`src/router.tsx`](examples/tanstack-start-d1/src/router.tsx): the error and not-found pages
+```ts
+export async function sendAction(action: string, values: object): Promise<Record<string, string>> {
+  const response = await fetch("/action", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, values })
+  })
+  const result = (await response.json()) as {
+    ok: boolean
+    errorCode: string
+    values: Record<string, string>
+  }
+  if (!result.ok) {
+    alert(result.errorCode)
+    throw new Error(result.errorCode)
+  }
+  return result.values
+}
 
-You can change the markup and styles, but keep the paths. auth.ts redirects to them.
+export function signIn(authSessionToken: string): void {
+  const secure = window.location.protocol === "https:" ? "; Secure" : ""
+  document.cookie = `auth_session_token=${authSessionToken}; Max-Age=2592000; SameSite=Lax; Path=/${secure}`
+  window.location.href = "/account"
+}
+```
 
-### 6. Run it
+### 5. Add sign-up
+
+`src/routes/sign-up.tsx`
+
+```tsx
+import { createFileRoute } from "@tanstack/react-router"
+import { type FormEvent, useState } from "react"
+import { sendAction, signIn } from "../lib/auth-client"
+
+export const Route = createFileRoute("/sign-up")({ component: SignUpPage })
+
+function SignUpPage() {
+  const [signupSessionToken, setSignupSessionToken] = useState("")
+
+  async function sendCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const emailAddress = new FormData(event.currentTarget).get("email")
+    const values = await sendAction("start_signup", { emailAddress })
+    setSignupSessionToken(values.signupSessionToken)
+  }
+
+  async function verifyCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const code = String(new FormData(event.currentTarget).get("code"))
+    await sendAction("verify_signup_email_address_verification_code", {
+      signupSessionToken,
+      verificationCode: code.replace("-", "")
+    })
+    const values = await sendAction("complete_signup_without_passkey_registration", {
+      signupSessionToken
+    })
+    signIn(values.authSessionToken)
+  }
+
+  if (signupSessionToken === "") {
+    return (
+      <form key="email" onSubmit={sendCode}>
+        <h1>Create an account</h1>
+        <input name="email" type="email" placeholder="Email address" required />
+        <button>Continue</button>
+      </form>
+    )
+  }
+  return (
+    <form key="code" onSubmit={verifyCode}>
+      <h1>Verify your email address</h1>
+      <input name="code" placeholder="Code" autoComplete="one-time-code" required />
+      <button>Create account</button>
+    </form>
+  )
+}
+```
+
+### 6. Add sign-in
+
+`src/routes/sign-in.tsx`
+
+```tsx
+import { createFileRoute } from "@tanstack/react-router"
+import { type FormEvent, useState } from "react"
+import { sendAction, signIn } from "../lib/auth-client"
+
+export const Route = createFileRoute("/sign-in")({ component: SignInPage })
+
+function SignInPage() {
+  const [emailCodeSigninSessionToken, setEmailCodeSigninSessionToken] = useState("")
+
+  async function sendCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const emailAddress = new FormData(event.currentTarget).get("email")
+    const values = await sendAction("start_email_code_signin", { emailAddress })
+    setEmailCodeSigninSessionToken(values.emailCodeSigninSessionToken)
+  }
+
+  async function verifyCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const code = String(new FormData(event.currentTarget).get("code"))
+    const values = await sendAction("verify_email_code_signin_email_code", {
+      emailCodeSigninSessionToken,
+      emailCode: code.replace("-", "").toUpperCase()
+    })
+    signIn(values.authSessionToken)
+  }
+
+  if (emailCodeSigninSessionToken === "") {
+    return (
+      <form key="email" onSubmit={sendCode}>
+        <h1>Sign in</h1>
+        <input name="email" type="email" placeholder="Email address" required />
+        <button>Continue</button>
+      </form>
+    )
+  }
+  return (
+    <form key="code" onSubmit={verifyCode}>
+      <h1>Enter your code</h1>
+      <input name="code" placeholder="Code" autoComplete="one-time-code" required />
+      <button>Sign in</button>
+    </form>
+  )
+}
+```
+
+### 7. Show the signed-in user
+
+`auth.pages.account` returns the signed-in user, or a redirect to `/sign-in`.
+
+`src/routes/account.tsx`
+
+```tsx
+import { createFileRoute, redirect } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { appendResponseHeader, getRequest } from "@tanstack/react-start/server"
+import { auth } from "../lib/auth"
+import { sendAction } from "../lib/auth-client"
+
+const loadAccount = createServerFn().handler(async () => {
+  const result = await auth.pages.account(getRequest())
+  for (const cookie of result.cookies) {
+    appendResponseHeader("Set-Cookie", cookie)
+  }
+  if ("redirect" in result) {
+    throw redirect({ href: result.redirect })
+  }
+  return result.data
+})
+
+export const Route = createFileRoute("/account")({
+  loader: () => loadAccount(),
+  component: AccountPage
+})
+
+function AccountPage() {
+  const { authSessionToken, userEmailAddress } = Route.useLoaderData()
+
+  async function signOut() {
+    await sendAction("sign_out", { authSessionToken })
+    window.location.href = "/sign-in"
+  }
+
+  return (
+    <>
+      <h1>Signed in as {userEmailAddress}</h1>
+      <button onClick={signOut}>Sign out</button>
+    </>
+  )
+}
+```
+
+### 8. Try it
 
 ```bash
 pnpm vite dev
 ```
 
-Open `/sign-up` and create an account. Emails are printed in the terminal, including the codes.
+Open `/sign-up`. The code is printed in the terminal until you add an email provider.
+
+The [example app](examples/tanstack-start-d1) also has passwords, passkeys, password reset, account settings and security headers.
 
 ## Send emails
 
@@ -121,37 +289,11 @@ Pass `sendEmail` to send real emails with any provider:
 
 ```ts
 export const auth = createAuth({
-  database,
+  database: authDatabase,
   sendEmail: async (toEmailAddress, subject, body) => {
     // Call your email provider here.
   }
 })
-```
-
-## Get the signed-in user
-
-`auth.pages.account` returns the user, or redirects to `/sign-in`:
-
-```tsx
-import { createFileRoute } from "@tanstack/react-router"
-import { createServerFn } from "@tanstack/react-start"
-import { getRequest } from "@tanstack/react-start/server"
-import { auth } from "../lib/auth"
-import { resolvePage } from "../lib/page"
-
-const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.account(getRequest()))
-)
-
-export const Route = createFileRoute("/dashboard")({
-  loader: () => loadPage(),
-  component: DashboardPage
-})
-
-function DashboardPage() {
-  const { userEmailAddress } = Route.useLoaderData()
-  return <h1>Signed in as {userEmailAddress}</h1>
-}
 ```
 
 ## Options
