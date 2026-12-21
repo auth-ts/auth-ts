@@ -1,4 +1,5 @@
 import { type AsyncAdapter, AsyncDatabase, Rows } from "@pilcrowjs/db-query"
+import { schemaStatements } from "./schema"
 
 export interface DatabaseStatement {
   statement: string
@@ -10,17 +11,59 @@ export interface DatabaseAdapter extends AsyncAdapter<unknown> {
 }
 
 export class Database extends AsyncDatabase<unknown> {
-  private transactionAdapter: DatabaseAdapter
+  private preparedAdapter: DatabaseAdapter
 
   constructor(adapter: DatabaseAdapter) {
-    super(adapter)
-    this.transactionAdapter = adapter
+    const preparedAdapter = prepareAdapter(adapter)
+    super(preparedAdapter)
+    this.preparedAdapter = preparedAdapter
   }
 
   public async transaction(statements: DatabaseStatement[]): Promise<Rows[]> {
-    const results = await this.transactionAdapter.transaction(statements)
+    const results = await this.preparedAdapter.transaction(statements)
     return results.map((result) => new Rows(result))
   }
+}
+
+function prepareAdapter(adapter: DatabaseAdapter): DatabaseAdapter {
+  let schemaApplied: Promise<unknown> | null = null
+
+  function applySchema(): Promise<unknown> {
+    schemaApplied ??= adapter
+      .transaction(schemaStatements.map((statement) => ({ statement, params: [] })))
+      .catch((error: unknown) => {
+        schemaApplied = null
+        throw error
+      })
+    return schemaApplied
+  }
+
+  return {
+    async query(statement, params) {
+      await applySchema()
+      const rows = await adapter.query(statement, params)
+      return rows.map((row) => row.map(toValue))
+    },
+    async execute(statement, params) {
+      await applySchema()
+      return await adapter.execute(statement, params)
+    },
+    async transaction(statements) {
+      await applySchema()
+      const results = await adapter.transaction(statements)
+      return results.map((rows) => rows.map((row) => row.map(toValue)))
+    }
+  }
+}
+
+function toValue(value: unknown): unknown {
+  if (value instanceof ArrayBuffer) {
+    return new Uint8Array(value)
+  }
+  if (Array.isArray(value)) {
+    return Uint8Array.from(value as number[])
+  }
+  return value
 }
 
 export function isConstraintError(error: unknown): boolean {

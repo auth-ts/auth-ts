@@ -19,7 +19,31 @@ This guide adds sign-up and sign-in with email codes to a [TanStack Start](https
 
 ### 1. Connect the database
 
-Save [`auth-database.ts`](examples/tanstack-start-d1/src/lib/auth-database.ts) as `src/lib/auth-database.ts`. It uses the D1 binding named `DB` and creates the tables for you.
+`src/lib/auth-database.ts`
+
+```ts
+import type { DatabaseAdapter } from "@auth-ts/auth"
+import { env } from "cloudflare:workers"
+
+export const authDatabase: DatabaseAdapter = {
+  query: (statement, params) =>
+    env.DB.prepare(statement)
+      .bind(...params)
+      .raw(),
+  execute: (statement, params) =>
+    env.DB.prepare(statement)
+      .bind(...params)
+      .run(),
+  async transaction(statements) {
+    const results = await env.DB.batch(
+      statements.map(({ statement, params }) => env.DB.prepare(statement).bind(...params))
+    )
+    return results.map(({ results }) => results.map((row) => Object.values(row as object)))
+  }
+}
+```
+
+`DB` is your D1 binding. auth.ts creates its tables the first time it runs.
 
 ### 2. Create the auth server
 
@@ -30,9 +54,7 @@ import { createAuth } from "@auth-ts/auth"
 import { authDatabase } from "./auth-database"
 
 export const auth = createAuth({
-  database: authDatabase,
-  // Cloudflare sends the visitor's IP address in this header. auth.ts uses it to block spam.
-  clientIPAddressHeader: "CF-Connecting-IP"
+  database: authDatabase
 })
 ```
 
@@ -256,14 +278,14 @@ Call `auth.clearData()` once a day, for example from a cron job.
 
 ## Options
 
-| Option                  | Default                 | What it does                                     |
-| ----------------------- | ----------------------- | ------------------------------------------------ |
-| `database`              | Required                | Runs the SQL. See step 1.                        |
-| `sendEmail`             | Prints to the terminal  | Sends an email.                                  |
-| `origin`                | The request's origin    | Your app's URL. Passkeys are tied to its domain. |
-| `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address.        |
-| `requestIdHeader`       | `X-Railway-Request-Id`  | The header with the request ID.                  |
-| `logs`                  | Errors and cleanup runs | Which events are logged.                         |
+| Option                  | Default                 | What it does                                                                        |
+| ----------------------- | ----------------------- | ----------------------------------------------------------------------------------- |
+| `database`              | Required                | Runs the SQL. See step 1.                                                           |
+| `sendEmail`             | Prints to the terminal  | Sends an email.                                                                     |
+| `origin`                | The request's origin    | Your app's URL. Passkeys are tied to its domain.                                    |
+| `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare. |
+| `requestIdHeader`       | `X-Railway-Request-Id`  | The header with the request ID.                                                     |
+| `logs`                  | Errors and cleanup runs | Which events are logged.                                                            |
 
 ## License
 

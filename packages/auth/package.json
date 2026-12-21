@@ -9,22 +9,19 @@
     "directory": "packages/auth"
   },
   "files": [
-    "dist",
-    "schema.sql"
+    "dist"
   ],
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts",
-    "./schema.sql": "./schema.sql"
+    ".": "./src/index.ts"
   },
   "publishConfig": {
     "exports": {
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
-      },
-      "./schema.sql": "./schema.sql"
+      }
     }
   },
   "scripts": {
