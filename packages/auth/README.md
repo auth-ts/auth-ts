@@ -392,7 +392,6 @@ export const auth = createAuth({
 | `origin`                | The request's origin    | Your app's URL. Passkeys are tied to its domain.                                    |
 | `rateLimit`             | `"memory"`              | Where attempts are counted. See [Rate limits](#rate-limits).                        |
 | `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare. |
-| `requestIdHeader`       | `X-Railway-Request-Id`  | The header with the request ID.                                                     |
 | `logs`                  | Errors and cleanup runs | Which events are logged.                                                            |
 
 `createAuthClient` takes `basePath` and `baseURL`. `baseURL` is the auth server's URL and defaults to the current site.

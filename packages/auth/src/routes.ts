@@ -100,13 +100,8 @@ import {
   verifySignupEmailAddressVerificationCodeAction
 } from "./actions"
 import { logActionErrorResult, logActionInternalError, logActionSuccessResult } from "./logging"
-import {
-  createServer,
-  getClientIPAddress,
-  getRequestId,
-  type Server,
-  type SharedServer
-} from "./server"
+import { generateLongItemId } from "./random"
+import { createServer, getClientIPAddress, type Server, type SharedServer } from "./server"
 
 class InvalidActionValuesError extends Error {
   constructor() {
@@ -154,7 +149,7 @@ export async function handleRequest(shared: SharedServer, request: Request): Pro
 }
 
 async function route(shared: SharedServer, request: Request): Promise<Response> {
-  const requestId = getRequestId(shared, request)
+  const requestId = generateLongItemId()
   const clientIPAddress = getClientIPAddress(shared, request)
   if (clientIPAddress !== "" && !shared.requestRateLimit.consume(clientIPAddress)) {
     return new Response(null, { status: 429 })

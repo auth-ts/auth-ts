@@ -27,7 +27,6 @@ export interface AuthOptions {
   rateLimit?: RateLimitConfig
   logs?: Partial<LoggingOptions>
   clientIPAddressHeader?: string
-  requestIdHeader?: string
 }
 
 export interface SharedServer {
@@ -39,7 +38,6 @@ export interface SharedServer {
   sendEmail: SendEmail
   logging: LoggingOptions
   clientIPAddressHeader: string
-  requestIdHeader: string
   webauthnAuthenticatorNames: Map<string, string>
   cpuIntensiveSemaphore: Semaphore
 
@@ -113,7 +111,6 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       ...options.logs
     },
     clientIPAddressHeader: options.clientIPAddressHeader ?? "X-Real-IP",
-    requestIdHeader: options.requestIdHeader ?? "X-Railway-Request-Id",
     webauthnAuthenticatorNames,
     cpuIntensiveSemaphore: new Semaphore(navigator.hardwareConcurrency),
 
@@ -169,11 +166,6 @@ export async function createServer(shared: SharedServer, request: Request): Prom
       return origin.startsWith("https://")
     }
   }) as Server
-}
-
-export function getRequestId(shared: SharedServer, request: Request): string {
-  const requestId = request.headers.get(shared.requestIdHeader) ?? ""
-  return requestId === "" ? generateLongItemId() : requestId
 }
 
 export function getClientIPAddress(shared: SharedServer, request: Request): string {

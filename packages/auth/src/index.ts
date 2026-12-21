@@ -58,7 +58,6 @@ import {
   createServer,
   createSharedServer,
   getClientIPAddress,
-  getRequestId,
   getWebauthnAuthenticatorName,
   type Server
 } from "./server"
@@ -182,7 +181,7 @@ export function createAuth(options: AuthOptions): Auth {
       if (expectedErrors.some((expectedError) => error instanceof expectedError)) {
         throw error
       }
-      const requestId = request === undefined ? generateLongItemId() : getRequestId(shared, request)
+      const requestId = generateLongItemId()
       const clientIPAddress = request === undefined ? "" : getClientIPAddress(shared, request)
       logRouteInternalError(shared, requestId, clientIPAddress, name, String(error))
       throw new Error(`unexpected error (request ID: ${requestId})`)
