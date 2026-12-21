@@ -17,6 +17,11 @@ export interface AuthClient {
   ): Promise<ActionResult<A>>
 }
 
+// Give declaration emit a public name for the overloads instead of expanding every action.
+export interface TypedAuthClient<T = unknown> {
+  sendAction: TypedClient<T>["sendAction"]
+}
+
 export interface AuthClientOptions {
   baseURL?: string
   basePath?: string
@@ -24,7 +29,7 @@ export interface AuthClientOptions {
 }
 
 /** Pass `typeof auth` to suggest only configured actions. Use a type-only import for the server. */
-export function createAuthClient<T = unknown>(options?: AuthClientOptions): TypedClient<T>
+export function createAuthClient<T = unknown>(options?: AuthClientOptions): TypedAuthClient<T>
 
 export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
   const { baseURL = "", basePath = "/auth" } = options

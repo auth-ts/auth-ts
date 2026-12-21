@@ -1,0 +1,94 @@
+import { spawnSync } from "node:child_process"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { join, resolve } from "node:path"
+import { build } from "tsdown"
+import { expect, test } from "vitest"
+
+const root = resolve(import.meta.dirname, "..")
+
+test("consumers can emit compact declarations from the published entry points", async () => {
+  const dir = await mkdtemp(join(root, ".declarations-"))
+
+  try {
+    // Expose only dist and the package metadata consumers receive. No src fallback.
+    const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8"))
+    const pkg = join(dir, "node_modules", manifest.name)
+    await mkdir(pkg, { recursive: true })
+
+    await writeFile(
+      join(pkg, "package.json"),
+      JSON.stringify({
+        name: manifest.name,
+        type: manifest.type,
+        exports: manifest.publishConfig.exports
+      })
+    )
+
+    await build({ cwd: root, outDir: join(pkg, "dist"), logLevel: "silent" })
+
+    await writeFile(join(dir, "package.json"), '{"type":"module"}')
+
+    await writeFile(
+      join(dir, "auth.ts"),
+      `
+import {createAuth, type AuthDatabase} from "@auth-ts/auth"
+
+declare const database: AuthDatabase
+const send = async () => {}
+
+export const auth = createAuth({
+  database,
+  emailAddress: {
+    sendSignupEmailAddressVerificationCodeEmail: send,
+    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
+    sendIdentityVerificationEmailCode: send
+  },
+  signinCode: { sendSigninEmailCode: send }
+})
+`
+    )
+
+    await writeFile(
+      join(dir, "client.ts"),
+      `
+import {createAuthClient, type AuthClient} from "@auth-ts/auth/client"
+import type {auth} from "./auth.js"
+
+export const authClient = createAuthClient()
+export const configuredClient = createAuthClient<typeof auth>()
+const compatible: AuthClient = authClient
+`
+    )
+
+    await writeFile(
+      join(dir, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          strict: true,
+          module: "NodeNext",
+          target: "ES2024",
+          declaration: true,
+          emitDeclarationOnly: true
+        },
+        files: ["auth.ts", "client.ts"]
+      })
+    )
+
+    const tsc = resolve(root, "../../node_modules/typescript/bin/tsc")
+
+    const result = spawnSync(process.execPath, [tsc, "--project", dir], {
+      cwd: dir,
+      encoding: "utf8"
+    })
+
+    expect(result.status, result.stdout + result.stderr).toBe(0)
+    const client = await readFile(join(dir, "client.d.ts"), "utf8")
+    const server = await readFile(join(dir, "auth.d.ts"), "utf8")
+    expect(server).toContain("ClientCapabilities")
+    expect(client.match(/TypedAuthClient/g)).toHaveLength(2)
+    // Avoid expanding the entire set of action overloads into every consumer.
+    expect(client.length).toBeLessThan(2048)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}, 20000)

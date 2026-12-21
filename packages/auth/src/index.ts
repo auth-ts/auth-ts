@@ -107,6 +107,7 @@ import {
 import { getUser, type User } from "./user"
 
 export type { OAuthCallbackErrorCode } from "./action_definitions"
+export type { ClientCapabilities } from "./client_types"
 export type { AuthOptions } from "./server"
 export type { CookieOptions, SetCookie } from "./cookies"
 export {
