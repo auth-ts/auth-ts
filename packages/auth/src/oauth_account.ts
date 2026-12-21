@@ -175,8 +175,8 @@ export async function getOAuthAccessToken(
     const encryptedRefreshToken = row.stringNullable(2)
     const accessTokenExpiresAt = row.get(3) === null ? null : fromUnixSeconds(row.number(3))
 
-    // Refreshes a minute early, to leave time to use the token.
-    const refreshWindow = encryptedRefreshToken === null ? 0 : 60 * 1000
+    // Refreshes a minute early, to leave time to use the token. After waiting for another request, any valid token will do.
+    const refreshWindow = encryptedRefreshToken === null || waited > 0 ? 0 : 60 * 1000
 
     const expired =
       accessTokenExpiresAt !== null && Date.now() >= accessTokenExpiresAt.getTime() - refreshWindow
@@ -199,17 +199,23 @@ export async function getOAuthAccessToken(
     )
 
     if (lock.count() > 0) {
-      const accessToken = await refreshLockedOAuthAccount(
-        server,
-        oauthAccountId,
-        provider,
-        encryptedAccessToken,
-        refreshToken,
-        lockExpiresAt
-      )
+      try {
+        const accessToken = await refreshLockedOAuthAccount(
+          server,
+          oauthAccountId,
+          provider,
+          encryptedAccessToken,
+          refreshToken
+        )
 
-      if (accessToken !== null) {
-        return accessToken
+        if (accessToken !== null) {
+          return accessToken
+        }
+      } finally {
+        await server.database.execute(
+          "UPDATE oauth_account SET refresh_lock_expires_at = NULL WHERE id = ? AND refresh_lock_expires_at = ?",
+          [oauthAccountId, lockExpiresAt]
+        )
       }
 
       continue
@@ -240,8 +246,7 @@ async function refreshLockedOAuthAccount(
   oauthAccountId: string,
   provider: OAuthProvider,
   encryptedAccessToken: string,
-  refreshToken: string,
-  lockExpiresAt: number
+  refreshToken: string
 ): Promise<string | null> {
   let tokens: OAuthTokens
 
@@ -254,7 +259,7 @@ async function refreshLockedOAuthAccount(
       ["invalid_grant", "bad_refresh_token"].includes(error.errorCode)
     ) {
       const result = await server.database.query(
-        "UPDATE oauth_account SET refresh_token = NULL, refresh_lock_expires_at = NULL WHERE id = ? AND access_token = ? RETURNING id",
+        "UPDATE oauth_account SET refresh_token = NULL WHERE id = ? AND access_token = ? RETURNING id",
         [oauthAccountId, encryptedAccessToken]
       )
 
@@ -265,11 +270,6 @@ async function refreshLockedOAuthAccount(
       throw new InvalidOAuthAccessTokenError(error.message)
     }
 
-    await server.database.execute(
-      "UPDATE oauth_account SET refresh_lock_expires_at = NULL WHERE id = ? AND refresh_lock_expires_at = ?",
-      [oauthAccountId, lockExpiresAt]
-    )
-
     throw new Error(`failed to refresh oauth access token: ${String(error)}`)
   }
 
@@ -277,7 +277,7 @@ async function refreshLockedOAuthAccount(
 
   // Keeps the tokens of a sign-in that finished first.
   await server.database.execute(
-    "UPDATE oauth_account SET access_token = ?, refresh_token = COALESCE(?, refresh_token), access_token_expires_at = ?, refresh_lock_expires_at = NULL WHERE id = ? AND access_token = ?",
+    "UPDATE oauth_account SET access_token = ?, refresh_token = COALESCE(?, refresh_token), access_token_expires_at = ? WHERE id = ? AND access_token = ?",
     [
       encryptedTokens.accessToken,
       encryptedTokens.refreshToken,

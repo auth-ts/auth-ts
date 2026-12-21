@@ -205,6 +205,11 @@ describe("connecting", () => {
   })
 })
 
+async function expectNoRefreshLock(app: TestApp): Promise<void> {
+  const [row] = await app.database.query("SELECT refresh_lock_expires_at FROM oauth_account")
+  expect({ ...row }).toEqual({ refresh_lock_expires_at: null })
+}
+
 // Holds back the next response with the provider's user.
 function holdProfileResponse(app: TestApp) {
   const fetch = app.provider.fetch.bind(app.provider)
@@ -569,8 +574,7 @@ describe("tokens", () => {
     expect(await accessToken).toBe("access-token-2")
     expect(app.provider.tokenRequests).toHaveLength(requestCount + 1)
 
-    const [row] = await app.database.query("SELECT refresh_lock_expires_at FROM oauth_account")
-    expect({ ...row }).toEqual({ refresh_lock_expires_at: null })
+    await expectNoRefreshLock(app)
   })
 
   test("can be refreshed right after the provider was down", async () => {
@@ -582,8 +586,7 @@ describe("tokens", () => {
     app.provider.nextTokenResponse = () => new Response("down", { status: 502 })
     await expect(app.auth.getOAuthAccessToken(oauthAccount!.id)).rejects.toThrow("unexpected error")
 
-    const [row] = await app.database.query("SELECT refresh_lock_expires_at FROM oauth_account")
-    expect({ ...row }).toEqual({ refresh_lock_expires_at: null })
+    await expectNoRefreshLock(app)
   })
 
   test("a refused refresh uses the tokens of a sign-in that finished first", async () => {
@@ -605,6 +608,25 @@ describe("tokens", () => {
     }
 
     expect(await app.auth.getOAuthAccessToken(oauthAccount!.id)).toBe("access-token-2")
+    await expectNoRefreshLock(app)
+  })
+
+  test("are refreshed once by several requests when they last a minute", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 60 }
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    advanceTime(hour)
+    const requestCount = app.provider.tokenRequests.length
+    const getAccessToken = () => app.auth.getOAuthAccessToken(oauthAccount!.id)
+
+    expect(await Promise.all([getAccessToken(), getAccessToken(), getAccessToken()])).toEqual([
+      "access-token-2",
+      "access-token-2",
+      "access-token-2"
+    ])
+
+    expect(app.provider.tokenRequests).toHaveLength(requestCount + 1)
   })
 
   test("a slow refresh doesn't replace a newer sign-in", async () => {
@@ -640,6 +662,7 @@ describe("tokens", () => {
     expect(await getStoredTokens(app)).toEqual(stored)
     expect(await app.auth.getUserOAuthAccounts(userId)).toMatchObject([{ label: "hubot" }])
     expect(await app.auth.getOAuthAccessToken(oauthAccount!.id)).toBe("access-token-3")
+    await expectNoRefreshLock(app)
   })
 
   test("can't be refreshed without a refresh token", async () => {
