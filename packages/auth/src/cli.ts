@@ -125,7 +125,7 @@ async function readConfig(file: string): Promise<SchemaOptions> {
     authMethods: {
       password: Boolean(config.password),
       passkey: Boolean(config.passkey),
-      emailCode: Boolean(config.emailCode)
+      signinCode: Boolean(config.signinCode)
     },
     dialect,
     rateLimitsInDatabase: (config.rateLimit ?? "database") === "database",

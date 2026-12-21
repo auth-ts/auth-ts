@@ -2633,7 +2633,7 @@ export async function cancelEmailAddressUpdateAction(
 
   if (
     !emailAddressUpdateSession.identityVerified &&
-    (server.enabledAuthMethods.passkey || server.enabledAuthMethods.emailCode)
+    (server.enabledAuthMethods.passkey || server.enabledAuthMethods.signinCode)
   ) {
     return { errorCode: "identity_not_verified" }
   }
@@ -4213,7 +4213,7 @@ export async function cancelAccountDeletionAction(
 
   if (
     !accountDeletionSession.identityVerified &&
-    (server.enabledAuthMethods.passkey || server.enabledAuthMethods.emailCode)
+    (server.enabledAuthMethods.passkey || server.enabledAuthMethods.signinCode)
   ) {
     return { errorCode: "identity_not_verified" }
   }

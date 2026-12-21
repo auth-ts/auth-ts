@@ -131,13 +131,13 @@ export function isConstraintError(error: unknown): boolean {
 }
 
 export async function cleanDatabase(server: SharedServer): Promise<void> {
-  const { password, passkey, emailCode } = server.authMethods
+  const { password, passkey, signinCode } = server.authMethods
 
   const sessionTables = [
     ...hourlySessionTables,
     ...(password ? passwordSessionTables : []),
     ...(passkey ? passkeySessionTables : []),
-    ...(emailCode ? emailCodeSessionTables : []),
+    ...(signinCode ? emailCodeSessionTables : []),
     ...(server.identityVerification ? identityVerificationSessionTables : [])
   ]
 

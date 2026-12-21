@@ -44,7 +44,7 @@ export const auth = createAuth({
       console.log(`Your sign-in code is: ${emailCode}`)
     }
   },
-  emailCode: {
+  signinCode: {
     sendSigninEmailCode: async (emailAddress, emailCode) => {
       console.log(`Your sign-in code is: ${emailCode}`)
     }
@@ -59,18 +59,18 @@ This prints the codes in the terminal. [Send emails](#send-emails) shows how to 
 
 Every sign-in method is off until you add it:
 
-| Option      | What it adds                                                                             |
-| ----------- | ---------------------------------------------------------------------------------------- |
-| `password`  | Sign in with a password, change it and reset it.                                         |
-| `emailCode` | Sign in with a code sent by email.                                                       |
-| `passkey`   | Sign in with a passkey. Needs one of the others too, so a lost passkey locks nobody out. |
+| Option       | What it adds                                                                             |
+| ------------ | ---------------------------------------------------------------------------------------- |
+| `password`   | Sign in with a password, change it and reset it.                                         |
+| `signinCode` | Sign in with a code sent by email.                                                       |
+| `passkey`    | Sign in with a passkey. Needs one of the others too, so a lost passkey locks nobody out. |
 
 The server refuses the actions of a method that is off.
 
 To turn a method off for a while, set `enabled: false`. Its tables stay, so no accounts lose their password or passkeys:
 
 ```ts
-emailCode: {
+signinCode: {
   enabled: false,
   sendSigninEmailCode: async (emailAddress, emailCode) => {
     // unchanged
@@ -416,7 +416,7 @@ emailAddress: {
 ### Email codes
 
 ```ts
-emailCode: {
+signinCode: {
   sendSigninEmailCode: async (emailAddress, emailCode) => {
     await sendEmail(
       emailAddress,

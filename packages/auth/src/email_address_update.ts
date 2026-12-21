@@ -310,7 +310,7 @@ WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = (${complet
             }
           ]
         : []),
-      ...(server.authMethods.emailCode
+      ...(server.authMethods.signinCode
         ? [
             {
               statement: `DELETE FROM email_code_signin_session WHERE user_id = (${completableEmailAddressUpdateSessionUserIdQuery})`,

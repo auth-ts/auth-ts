@@ -4,11 +4,11 @@ import { type AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
 import { createDrizzleAuthDatabase, type DrizzleDatabaseOptions } from "./drizzle"
 import type {
   EmailAddressOptions,
-  EmailCodeOptions,
   Emails,
   IdentityVerificationEmailOptions,
   PasskeyOptions,
-  PasswordOptions
+  PasswordOptions,
+  SigninCodeOptions
 } from "./emails"
 import type { LoggingOptions } from "./logging"
 import {
@@ -46,12 +46,12 @@ export type AuthOptions = BaseAuthOptions &
     | {
         emailAddress: EmailAddressOptions & IdentityVerificationEmailOptions
         passkey?: PasskeyOptions
-        emailCode?: EmailCodeOptions
+        signinCode?: SigninCodeOptions
       }
     | {
         emailAddress: EmailAddressOptions & Partial<IdentityVerificationEmailOptions>
         passkey?: undefined
-        emailCode?: undefined
+        signinCode?: undefined
       }
   )
 
@@ -97,16 +97,16 @@ export function getAuthDatabase({ database }: AuthOptions): AuthDatabase {
 export function createSharedServer(options: AuthOptions): SharedServer {
   const password = Boolean(options.password)
   const passkey = Boolean(options.passkey)
-  const emailCode = Boolean(options.emailCode)
+  const signinCode = Boolean(options.signinCode)
 
   const enabledAuthMethods = {
     password: password && options.password?.enabled !== false,
     passkey: passkey && options.passkey?.enabled !== false,
-    emailCode: emailCode && options.emailCode?.enabled !== false
+    signinCode: signinCode && options.signinCode?.enabled !== false
   }
 
-  if (!enabledAuthMethods.password && !enabledAuthMethods.emailCode) {
-    throw new Error("password or emailCode must be turned on")
+  if (!enabledAuthMethods.password && !enabledAuthMethods.signinCode) {
+    throw new Error("password or signinCode must be turned on")
   }
 
   const database = getAuthDatabase(options)
@@ -150,9 +150,9 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   return {
     database,
-    authMethods: { password, passkey, emailCode },
+    authMethods: { password, passkey, signinCode },
     enabledAuthMethods,
-    identityVerification: passkey || emailCode,
+    identityVerification: passkey || signinCode,
     trustedOrigins: (options.trustedOrigins ?? []).map(parseOrigin),
     cookieDomain: options.cookieDomain ?? null,
     setCookie: options.setCookie ?? null,
@@ -161,7 +161,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       ...options.emailAddress,
       ...options.password,
       ...options.passkey,
-      ...options.emailCode
+      ...options.signinCode
     } as Emails,
     logging: {
       internalError: true,

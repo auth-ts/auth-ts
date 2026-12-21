@@ -56,10 +56,10 @@ The book doesn't give a number of days for sessions. 7 is our choice.
 
 ## Two apps in one library
 
-- **Sign-in methods are options.** `password`, `passkey` and `emailCode` are off until you add them, and `enabled: false` turns one off for a while. `password` or `emailCode` has to be on. His apps each have a fixed set.
+- **Sign-in methods are options.** `password`, `passkey` and `signinCode` are off until you add them, and `enabled: false` turns one off for a while. `password` or `signinCode` has to be on. His apps each have a fixed set.
 - **The flows are combined.** After verifying your email address you can add a passkey, set a password or skip both. You can confirm it's you with a passkey or an email code. Your password also works for changing your email address and deleting your account.
 - **The passwordless app's names win** where the two apps use different names or error codes for the same thing.
-- **Emails are functions you pass in,** with his names. His apps have the text built in and send it with Amazon SES. His text is in our examples and README. They are grouped under `emailAddress`, `password`, `passkey` and `emailCode`. The notices, such as "new sign-in", are optional. His apps always send them.
+- **Emails are functions you pass in,** with his names. His apps have the text built in and send it with Amazon SES. His text is in our examples and README. They are grouped under `emailAddress`, `password`, `passkey` and `signinCode`. The notices, such as "new sign-in", are optional. His apps always send them.
 - **Accounts can have no password.** Signing in to one with a password returns `incorrect_password`, because he has no error code for it. "Forgot password" adds one.
 - **A password-only app can cancel at any time.** `cancel_email_address_update` and `cancel_account_deletion` work before you enter your password, as in his basic app. With passkeys or email codes on, they return `identity_not_verified` until then, as in his passwordless app.
 - **No pages.** His server also renders HTML and redirects. The library exposes the functions his pages call, such as `validateRequestAuthSessionToken` and `getUser`, and your app does the rest. If something unexpected fails, they log it and throw an error with a request ID.

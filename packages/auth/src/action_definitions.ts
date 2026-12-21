@@ -549,7 +549,7 @@ export const verifyingActionSessionTokenKeys: Record<VerifyingAction, SessionTok
   account_deletion: "accountDeletionSessionToken"
 }
 
-export type AuthMethod = "password" | "passkey" | "emailCode"
+export type AuthMethod = "password" | "passkey" | "signinCode"
 
 export const actionAuthMethods: Record<ActionName, readonly AuthMethod[] | null> = {
   start_signup: null,
@@ -557,24 +557,24 @@ export const actionAuthMethods: Record<ActionName, readonly AuthMethod[] | null>
   send_signup_email_address_verification_code: null,
   verify_signup_email_address_verification_code: null,
   set_signup_password: ["password"],
-  complete_signup_without_passkey_registration: ["emailCode"],
+  complete_signup_without_passkey_registration: ["signinCode"],
   set_signup_passkey_webauthn_credential: ["passkey"],
   set_signup_passkey_name: ["passkey"],
   sign_in: ["password"],
   sign_out: null,
   sign_out_all_devices: null,
-  start_email_code_signin: ["emailCode"],
-  cancel_email_code_signin: ["emailCode"],
-  verify_email_code_signin_email_code: ["emailCode"],
+  start_email_code_signin: ["signinCode"],
+  cancel_email_code_signin: ["signinCode"],
+  verify_email_code_signin_email_code: ["signinCode"],
   start_passkey_signin: ["passkey"],
   cancel_passkey_signin: ["passkey"],
   verify_passkey_signin_webauthn_signature: ["passkey"],
   get_webauthn_credential_ids: ["passkey"],
-  cancel_identity_verification: ["passkey", "emailCode"],
+  cancel_identity_verification: ["passkey", "signinCode"],
   verify_identity_verification_passkey_webauthn_signature: ["passkey"],
-  issue_identity_verification_email_code: ["passkey", "emailCode"],
-  revoke_identity_verification_email_code: ["passkey", "emailCode"],
-  verify_identity_verification_email_code: ["passkey", "emailCode"],
+  issue_identity_verification_email_code: ["passkey", "signinCode"],
+  revoke_identity_verification_email_code: ["passkey", "signinCode"],
+  verify_identity_verification_email_code: ["passkey", "signinCode"],
   start_email_address_update: null,
   cancel_email_address_update: null,
   verify_email_address_update_user_password: ["password"],

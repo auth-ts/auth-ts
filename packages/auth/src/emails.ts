@@ -1,6 +1,6 @@
 import type { Server } from "./server"
 
-export interface EmailCodeOptions {
+export interface SigninCodeOptions {
   enabled?: boolean
   sendSigninEmailCode: (emailAddress: string, emailCode: string) => Promise<void>
 }
@@ -39,7 +39,7 @@ export interface IdentityVerificationEmailOptions {
 
 export type Emails = EmailAddressOptions &
   IdentityVerificationEmailOptions &
-  EmailCodeOptions &
+  SigninCodeOptions &
   PasswordOptions &
   PasskeyOptions
 

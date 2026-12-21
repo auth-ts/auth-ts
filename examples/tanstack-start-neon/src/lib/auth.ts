@@ -31,7 +31,7 @@ export const auth = createAuth({
     sendPasskeyRegisteredNotificationEmail,
     sendPasskeyDeletedNotificationEmail
   },
-  emailCode: {
+  signinCode: {
     sendSigninEmailCode
   },
   setCookie,

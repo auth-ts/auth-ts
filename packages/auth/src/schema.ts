@@ -97,7 +97,7 @@ const tables: Table[] = [
   },
   {
     name: "email_code_signin_session",
-    authMethods: ["emailCode"],
+    authMethods: ["signinCode"],
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "user_id", type: "TEXT", notNull: true, references: "user" },
@@ -110,7 +110,7 @@ const tables: Table[] = [
   },
   {
     name: "identity_verification_session",
-    authMethods: ["passkey", "emailCode"],
+    authMethods: ["passkey", "signinCode"],
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },

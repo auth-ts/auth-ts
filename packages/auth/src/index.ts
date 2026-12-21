@@ -78,11 +78,11 @@ export {
 } from "./database"
 export type { DrizzleDatabaseOptions } from "./drizzle"
 export type {
-  EmailCodeOptions,
   EmailAddressOptions,
   IdentityVerificationEmailOptions,
   PasskeyOptions,
-  PasswordOptions
+  PasswordOptions,
+  SigninCodeOptions
 } from "./emails"
 export type { LoggingOptions } from "./logging"
 export type { Passkey } from "./passkey"
