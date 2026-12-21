@@ -1,4 +1,5 @@
 import { sendEmail } from "./email"
+import { oauthProviderNames } from "./oauth"
 
 function formatEmailAddressVerificationCode(verificationCode: string): string {
   return verificationCode.slice(0, 4) + "-" + verificationCode.slice(4, 8)
@@ -114,6 +115,32 @@ export async function sendPasswordUpdatedEmail(emailAddress: string): Promise<vo
   const subject = "Your account password was recently updated"
 
   const body = `Your account password was recently updated. If you did not make this change, please secure your account by resetting your password immediately.`
+
+  await sendEmail(emailAddress, subject, body)
+}
+
+export async function sendOAuthAccountConnectedNotificationEmail(
+  emailAddress: string,
+  provider: string,
+  label: string
+): Promise<void> {
+  const providerName = oauthProviderNames[provider]
+  const subject = `A ${providerName} account was connected to your account`
+
+  const body = `The ${providerName} account "${label}" was connected to your account. If you did not make this change, please secure your account by signing in to your account immediately.`
+
+  await sendEmail(emailAddress, subject, body)
+}
+
+export async function sendOAuthAccountDisconnectedNotificationEmail(
+  emailAddress: string,
+  provider: string,
+  label: string
+): Promise<void> {
+  const providerName = oauthProviderNames[provider]
+  const subject = `A ${providerName} account was disconnected from your account`
+
+  const body = `The ${providerName} account "${label}" was disconnected from your account. If you did not make this change, please secure your account by signing in to your account immediately.`
 
   await sendEmail(emailAddress, subject, body)
 }

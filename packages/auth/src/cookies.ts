@@ -41,7 +41,7 @@ export function setSessionTokenCookies(
     sessionTokens.set(key, "")
   }
 
-  // Nothing else can use this cookie while passkeys and sign-in codes are off.
+  // Nothing else can use this cookie while passwords are the only method.
   if (
     !server.identityVerification &&
     "values" in result &&
@@ -113,7 +113,7 @@ function getEndedSessionTokenKeys(
   return endedByError[result.errorCode] ?? []
 }
 
-function serializeSessionTokenCookie(
+export function serializeSessionTokenCookie(
   server: Server,
   key: SessionTokenKey,
   sessionToken: string

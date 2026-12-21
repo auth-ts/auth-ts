@@ -60,13 +60,49 @@ The book doesn't give a number of days for sessions. 7 is our choice.
 
 ## Two apps in one library
 
-- **Sign-in methods are options.** `password`, `passkey` and `signinCode` are off until you add them, and `enabled: false` turns one off for a while. `password` or `signinCode` has to be on. His apps each have a fixed set.
+- **Sign-in methods are options.** `password`, `passkey`, `signinCode` and `oauth` are off until you add them, and `enabled: false` turns one off for a while. At least one of `password`, `signinCode` and an OAuth provider has to be on. His apps each have a fixed set.
 - **The flows are combined.** After verifying your email address you can add a passkey, set a password or skip both. You can confirm it's you with a passkey or an email code. Your password also works for changing your email address and deleting your account.
 - **The passwordless app's names win** where the two apps use different names or error codes for the same thing.
-- **Emails are functions you pass in,** with his names. His apps have the text built in and send it with Amazon SES. His text is in our examples and README. They are grouped under `emailAddress`, `password`, `passkey` and `signinCode`. The notices, such as "new sign-in", are optional. His apps always send them.
+- **Emails are functions you pass in,** with his names. His apps have the text built in and send it with Amazon SES. His text is in our examples and README. They are grouped under `emailAddress`, `password`, `passkey` and `signinCode`, and the ones for OAuth are under `emailAddress`. The notices, such as "new sign-in", are optional. His apps always send them.
 - **Accounts can have no password.** Signing in to one with a password returns `incorrect_password`, because he has no error code for it. "Forgot password" adds one.
 - **A password-only app can cancel at any time.** `cancel_email_address_update` and `cancel_account_deletion` work before you enter your password, as in his basic app. With passkeys or email codes on, they return `identity_not_verified` until then, as in his passwordless app.
 - **No pages.** His server also renders HTML and redirects. The library exposes the functions his pages call, such as `validateRequestAuthSessionToken` and `getUser`, and your app does the rest. If something unexpected fails, they log it and throw an error with a request ID.
+
+## OAuth
+
+His two apps don't have OAuth, so everything here is an addition. Without the `oauth` option, no OAuth actions, tables or columns exist.
+
+These come from his [Arctic](https://arcticjs.dev) example code:
+
+- The authorization request, the code exchange and the token refresh, with standard web APIs and no OAuth package.
+- State and PKCE are 32 random bytes. They last 10 minutes when signing in. When connecting an account, they last as long as that flow, which is an hour.
+- Client secrets are sent in the body or with HTTP basic authentication. For basic authentication, his example joins the client ID and secret as they are. We form-encode each one first, as [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749.html#section-2.3.1) says.
+
+These are ours, in the style of his apps:
+
+- **Nine actions.** `start_oauth_signin`, `cancel_oauth_signin`, `issue_identity_verification_oauth_authorization_url`, and three each to connect and disconnect an account. They have his kind of names, checks, error codes and log events.
+- **Connecting and disconnecting need his identity check,** as adding and deleting a passkey do. The new verifying actions are `oauth_account_connection` and `oauth_account_disconnection`. Connecting can take up to an hour in all, like his other flows.
+- **`GET /auth/callback/:provider`** is the only endpoint that redirects, because the provider sends the browser there. The URLs it redirects to come from the start action, and have to be on your site or in `trustedOrigins`.
+- **State and PKCE are always both used.** His examples use one or the other. They are kept in the database, and a cookie holds a session token as in his other flows. His examples keep them in cookies.
+- **Accounts are found by the provider's user ID,** never by email address. A new email address at the provider doesn't change the one in your app.
+- **Accounts are connected automatically** when the provider has verified an email address that already has an account. If it hasn't verified it, the sign-in is refused.
+- **Users can have no email address.** An account that starts with a provider only gets an address the provider has verified. `user.email_address` is empty otherwise, where his is always set. It's still unique. The user can add one later with his email address update.
+- **`emailAddress` can be left out** when OAuth is the only way to sign up. His email actions are then refused, and `signup_session` and `email_address_update_session` aren't created.
+- **A connected account can confirm it's you,** next to his passkey and email code. Any account you've connected from that provider works. It uses his `identity_verification_session`, and the state lasts 10 minutes. The provider may not ask you to sign in again.
+- **The last way to sign in can't be removed.** Deleting a passkey or disconnecting an account returns `last_signin_method` if nothing else is left. His app doesn't need this, because everyone has an email address. It's checked at the start and again when it's removed, so two removals at once can't both succeed.
+- **Several accounts from one provider** can be connected to one user. `label` tells them apart.
+- **Provider tokens are stored,** encrypted with AES-256-GCM. The key is made from the provider's client secret. `getOAuthAccessToken` returns one and refreshes it when needed. Only one request at a time can refresh an account's token, because some providers cancel every token when a refresh token is used twice. That request sets `refresh_lock_expires_at`, and the others wait for its tokens. If its server stops, another request can take over after 30 seconds.
+- **`getOAuthUser` asks the provider for the user's current info** with your `getUser`, and updates the stored label.
+- **Users have a `name` and an `image`,** even without the `oauth` option. Both can be empty. They're filled in from the provider when they're empty, and never replaced. His Google example app has a `name` and a `picture`.
+
+| Added table                           | What it's for                                      |
+| ------------------------------------- | -------------------------------------------------- |
+| `oauth_account`                       | The connected accounts and their tokens.           |
+| `oauth_signin_session`                | A sign-in that hasn't come back from the provider. |
+| `oauth_account_connection_session`    | Connecting an account.                             |
+| `oauth_account_disconnection_session` | Disconnecting an account.                          |
+
+`identity_verification_session` gets six `oauth_` columns for confirming it's you with a provider. They hold the provider, the state, the code verifier, the two URLs and the start time.
 
 ## Go to TypeScript
 
@@ -88,7 +124,7 @@ The book doesn't give a number of days for sessions. 7 is our choice.
 ## Database
 
 - **You choose the database.** His apps use SQLite. Ours takes Drizzle on SQLite or Postgres, or your own functions through `createAuthDatabase`.
-- **Fixed lists of statements** replace his open transactions, because some databases, such as Cloudflare D1, don't have open ones.
+- **Fixed lists of statements** replace his open transactions, because some databases, such as Cloudflare D1, don't have open ones. If Postgres refuses a list because of another one at the same time, it's tried up to 5 times.
 - **Deleting an account or signing out also deletes everything tied to it directly.** His apps turn on foreign keys for each connection and rely on those. Your database might not have them on.
 - **You create the tables.** `npx @auth-ts/auth generate` writes them for the methods you use. His apps create them on startup, and delete everything when the tables change.
 - **Table and column names are his.** `plural` and `camelCase` change them.
@@ -99,9 +135,10 @@ These are in our tables but not in his:
 | Added                     | Why                                                         |
 | ------------------------- | ----------------------------------------------------------- |
 | `auth_session.expires_at` | Sessions expire. It also has an index.                      |
+| `user.name`, `user.image` | See [OAuth](#oauth). Both can be empty.                     |
 | `rate_limit` table        | Attempts are counted in the database. See the next section. |
 
-`password_hash` and `password_salt` can be empty, for accounts without a password.
+`password_hash` and `password_salt` can be empty, for accounts without a password. `email_address` can be empty, for accounts without an email address.
 
 His `_database` table is left out. It only tracked when to delete and recreate the others.
 

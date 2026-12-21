@@ -71,6 +71,19 @@ const passwordlessExampleActions = [
   "confirm_account_deletion"
 ]
 
+// OAuth is ours. The identity check actions it shares with his example aren't listed here.
+const oauthActions = [
+  "start_oauth_signin",
+  "cancel_oauth_signin",
+  "issue_identity_verification_oauth_authorization_url",
+  "start_oauth_account_connection",
+  "cancel_oauth_account_connection",
+  "issue_oauth_account_connection_authorization_url",
+  "start_oauth_account_disconnection",
+  "cancel_oauth_account_disconnection",
+  "confirm_oauth_account_disconnection"
+]
+
 function getActions(methods: AuthMethod[]): string[] {
   return Object.entries(actionAuthMethods)
     .filter(([, authMethods]) => authMethods?.some((method) => methods.includes(method)) ?? true)
@@ -88,5 +101,10 @@ test("passkey and signinCode have the actions of his passwordless example", () =
 
 test("there are no other actions", () => {
   const actions = new Set([...basicExampleActions, ...passwordlessExampleActions])
+  expect(actions.size).toBe(48)
   expect(getActions(["password", "passkey", "signinCode"])).toEqual([...actions].sort())
+
+  expect(getActions(["password", "passkey", "signinCode", "oauth"])).toEqual(
+    [...actions, ...oauthActions].sort()
+  )
 })

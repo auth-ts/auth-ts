@@ -166,12 +166,13 @@ export async function validateRequestAuthSessionToken(
 
 // Some databases don't enforce foreign keys, so these rows are deleted with their auth session.
 export function getAuthSessionTables(server: Server): string[] {
-  const { password, passkey } = server.authMethods
+  const { password, passkey, oauth } = server.authMethods
 
   return [
-    "email_address_update_session",
+    ...(server.emailAddress ? ["email_address_update_session"] : []),
     ...(password ? ["password_update_session"] : []),
     ...(passkey ? ["passkey_registration_session", "passkey_deletion_session"] : []),
+    ...(oauth ? ["oauth_account_connection_session", "oauth_account_disconnection_session"] : []),
     ...(server.identityVerificationTable ? ["identity_verification_session"] : [])
   ]
 }

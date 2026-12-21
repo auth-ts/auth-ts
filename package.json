@@ -7,6 +7,7 @@
     "lint": "oxlint --type-aware --no-error-on-unmatched-pattern",
     "typecheck": "pnpm -r --if-present build && pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
+    "update-examples": "pnpm --filter @auth-ts/auth build && pnpm --filter './examples/*' update-schema && pnpm format",
     "changeset": "changeset",
     "release": "pnpm -r --if-present build && changeset publish"
   },

@@ -46,7 +46,7 @@ const loadPage = createServerFn().handler(async () => {
 
   return {
     userId: user.id,
-    userEmailAddress: user.emailAddress
+    username: user.emailAddress ?? user.name ?? user.id
   }
 })
 
@@ -60,7 +60,7 @@ export const Route = createFileRoute("/register-passkey/create-passkey")({
 })
 
 function RegisterPasskeyCreatePasskeyPage() {
-  const { userId, userEmailAddress } = Route.useLoaderData()
+  const { userId, username } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -96,7 +96,7 @@ function RegisterPasskeyCreatePasskeyPage() {
       try {
         credential = await createPasskeyCredential(
           userId,
-          userEmailAddress,
+          username,
           idsResult.values.webauthnCredentialIds
         )
       } catch (error) {

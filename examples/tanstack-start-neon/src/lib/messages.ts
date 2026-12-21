@@ -1,5 +1,7 @@
 const messages: Record<string, string> = {
+  access_denied: "Request cancelled. Please try again.",
   email_address_already_used: "This email address is already linked to an existing account.",
+  email_address_not_set: "Your account has no email address.",
   incorrect_email_code: "Incorrect email code.",
   incorrect_password: "Incorrect password.",
   incorrect_verification_code: "Incorrect verification code.",
@@ -8,10 +10,16 @@ const messages: Record<string, string> = {
   invalid_passkey_name: "Please enter a valid passkey name.",
   invalid_password: "Invalid password.",
   invalid_webauthn_signature: "Please try again.",
+  invalid_state: "Your session has expired. Please try again.",
+  last_signin_method: "This is your only way to sign in. Please add another one first.",
+  oauth_account_already_used: "This account is already connected to another user.",
+  oauth_account_not_connected: "This account is not connected to your account.",
+  oauth_account_not_found: "This account is not connected.",
   passkey_limit_reached: "Passkey limit reached.",
   passkey_not_found: "This passkey is not registered.",
   passkey_signin_attempt_not_found: "Please try again.",
   rate_limited: "Too many attempts. Please try again later.",
+  session_mismatch: "Your session has expired.",
   user_not_found: "No account found with this email address.",
   weak_password: "This password is too weak. Please choose a stronger password."
 }

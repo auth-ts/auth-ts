@@ -1,5 +1,6 @@
 import { expect, test } from "vitest"
 import {
+  allMethodsWithOAuth,
   createTestApp,
   expectOk,
   hour,
@@ -9,6 +10,7 @@ import {
   signUp,
   verifySignupEmailAddress
 } from "./helpers/app"
+import { createSQLiteDatabaseWithoutForeignKeys } from "./helpers/databases"
 import { createPasskey } from "./helpers/passkey"
 
 test("signs up with a password", async () => {
@@ -42,7 +44,7 @@ test("signs up with a password", async () => {
 
   const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
   const user = await app.auth.getUser(authSession.userId)
-  expect(user.emailAddress).toBe("user@example.com")
+  expect(user).toMatchObject({ emailAddress: "user@example.com", name: null, image: null })
   expect(user.passwordHash).toHaveLength(32)
   expect(browser.cookies.has("signup_session_token")).toBe(false)
   expect(await app.database.count("signup_session")).toBe(0)
@@ -294,4 +296,23 @@ test("checks the email address and the passkey again when the account is made", 
   )
 
   expect(otherBrowser.cookies.size + passkeyBrowser.cookies.size).toBe(0)
+})
+
+test("doesn't use the OAuth tables when no provider is involved", async () => {
+  const app = await createTestApp({
+    methods: allMethodsWithOAuth,
+    createDatabase: createSQLiteDatabaseWithoutForeignKeys
+  })
+
+  await app.database.query("DROP TABLE oauth_account")
+  await app.database.query("DROP TABLE oauth_signin_session")
+  await signUp(app, app.openBrowser(), { emailAddress: "password@example.com" })
+  await signUp(app, app.openBrowser(), { emailAddress: "code@example.com", password: null })
+  const passkey = createPasskey()
+  await signUp(app, app.openBrowser(), { emailAddress: "passkey@example.com", passkey })
+
+  const browser = app.openBrowser()
+  await expectOk(browser.run("start_signup", { emailAddress: "cancelled@example.com" }))
+  await expectOk(browser.run("cancel_signup"))
+  expect(await app.database.count("user")).toBe(3)
 })

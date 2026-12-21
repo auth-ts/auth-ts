@@ -61,11 +61,9 @@ export class AuthDatabase extends AsyncDatabase<unknown> {
   }
 }
 
-const hourlySessionTables = [
-  "signup_session",
-  "email_address_update_session",
-  "account_deletion_session"
-]
+const hourlySessionTables = ["account_deletion_session"]
+
+const emailAddressSessionTables = ["signup_session", "email_address_update_session"]
 
 const passwordSessionTables = ["password_update_session", "password_reset_session"]
 
@@ -76,6 +74,13 @@ const passkeySessionTables = [
 ]
 
 const emailCodeSessionTables = ["email_code_signin_session"]
+
+const oauthSessionTables = [
+  "oauth_signin_session",
+  "oauth_account_connection_session",
+  "oauth_account_disconnection_session"
+]
+
 const identityVerificationSessionTables = ["identity_verification_session"]
 
 export interface AuthDatabaseOptions extends AuthDatabaseAdapter, AuthDatabaseNames {
@@ -95,11 +100,13 @@ export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
       return await options.execute(toDialectStatement(statement, dialect, names), params)
     },
     async transaction(statements) {
-      const results = await options.transaction(
-        statements.map(({ statement, params }) => ({
-          statement: toDialectStatement(statement, dialect, names),
-          params
-        }))
+      const results = await retryConflicts(() =>
+        options.transaction(
+          statements.map(({ statement, params }) => ({
+            statement: toDialectStatement(statement, dialect, names),
+            params
+          }))
+        )
       )
 
       return results.map((rows) => rows.map((row) => row.map(toValue)))
@@ -107,6 +114,19 @@ export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
   }
 
   return new AuthDatabase(adapter, dialect, names)
+}
+
+// Postgres undoes a transaction that changes the same row as another one, and expects a retry.
+async function retryConflicts<T>(run: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await run()
+    } catch (error) {
+      if (attempt === 5 || (error as { code?: unknown } | null)?.code !== "40001") {
+        throw error
+      }
+    }
+  }
 }
 
 function toValue(value: unknown): unknown {
@@ -131,14 +151,16 @@ export function isConstraintError(error: unknown): boolean {
 }
 
 export async function cleanDatabase(server: SharedServer): Promise<void> {
-  const { password, passkey, signinCode } = server.authMethods
+  const { password, passkey, signinCode, oauth } = server.authMethods
 
   const sessionTables = [
     ...hourlySessionTables,
+    ...(server.emailAddress ? emailAddressSessionTables : []),
     ...(password ? passwordSessionTables : []),
     ...(passkey ? passkeySessionTables : []),
     ...(signinCode ? emailCodeSessionTables : []),
-    ...(passkey || signinCode ? identityVerificationSessionTables : [])
+    ...(oauth ? oauthSessionTables : []),
+    ...(passkey || signinCode || oauth ? identityVerificationSessionTables : [])
   ]
 
   const now = Math.floor(Date.now() / 1000)

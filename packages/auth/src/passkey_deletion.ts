@@ -1,12 +1,13 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
-import { ItemNotFoundError } from "./errors"
+import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import type { IdentityVerificationSession } from "./identity_verification"
 import { identityVerificationSessionVerifyingActionPasskeyDeletion } from "./identity_verification"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { createOtherSigninMethodCondition, createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { generateChallenge } from "./webauthn/parse"
 
@@ -200,12 +201,21 @@ export async function validateRequestPasskeyDeletionSessionToken(
 
 export async function completePasskeyDeletion(
   server: Server,
-  passkeyDeletionSessionId: string
+  passkeyDeletionSessionId: string,
+  userId: string,
+  passkeyId: string
 ): Promise<string> {
+  const { condition, params } = createOtherSigninMethodCondition(server, userId, passkeyId)
+
   const results = await server.database.transaction([
+    createSigninMethodLockStatement(userId),
+    {
+      statement: `DELETE FROM passkey WHERE id = (SELECT passkey_id FROM passkey_deletion_session WHERE id = ?) AND ${condition} RETURNING name`,
+      params: [passkeyDeletionSessionId, ...params]
+    },
     {
       statement:
-        "DELETE FROM passkey WHERE id = (SELECT passkey_id FROM passkey_deletion_session WHERE id = ?) RETURNING name",
+        "SELECT id FROM passkey WHERE id = (SELECT passkey_id FROM passkey_deletion_session WHERE id = ?)",
       params: [passkeyDeletionSessionId]
     },
     {
@@ -214,9 +224,13 @@ export async function completePasskeyDeletion(
     }
   ])
 
-  const [row] = results[0] ?? []
+  const [row] = results[1] ?? []
 
   if (row === undefined) {
+    if (results[2] !== undefined && results[2].count() > 0) {
+      throw new LastSigninMethodError()
+    }
+
     throw new ItemNotFoundError()
   }
 

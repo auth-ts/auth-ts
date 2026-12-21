@@ -46,8 +46,64 @@ CREATE TABLE `identityVerificationSessions` (
 	`passkeyVerificationChallenge` blob NOT NULL,
 	`emailCodeHash` blob,
 	`emailCodeSalt` blob,
+	`oauthProvider` text,
+	`oauthState` text,
+	`oauthCodeVerifier` text,
+	`oauthRedirectUrl` text,
+	`oauthErrorUrl` text,
+	`oauthStartedAt` integer,
 	`createdAt` integer NOT NULL,
 	CONSTRAINT `fk_identityVerificationSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `oauthAccountConnectionSessions` (
+	`id` text PRIMARY KEY,
+	`authSessionId` text NOT NULL,
+	`secretHash` blob NOT NULL,
+	`provider` text NOT NULL,
+	`identityVerified` integer DEFAULT 0 NOT NULL,
+	`state` text,
+	`codeVerifier` text,
+	`redirectUrl` text NOT NULL,
+	`errorUrl` text NOT NULL,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_oauthAccountConnectionSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `oauthAccountDisconnectionSessions` (
+	`id` text PRIMARY KEY,
+	`authSessionId` text NOT NULL,
+	`secretHash` blob NOT NULL,
+	`oauthAccountId` text NOT NULL,
+	`identityVerified` integer DEFAULT 0 NOT NULL,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_oauthAccountDisconnectionSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE,
+	CONSTRAINT `fk_oauthAccountDisconnectionSessions_oauthAccountId_oauthAccounts_id_fk` FOREIGN KEY (`oauthAccountId`) REFERENCES `oauthAccounts`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `oauthAccounts` (
+	`id` text PRIMARY KEY,
+	`userId` text NOT NULL,
+	`provider` text NOT NULL,
+	`providerUserId` text NOT NULL,
+	`label` text NOT NULL,
+	`accessToken` text NOT NULL,
+	`refreshToken` text,
+	`accessTokenExpiresAt` integer,
+	`refreshLockExpiresAt` integer,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_oauthAccounts_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `oauthSigninSessions` (
+	`id` text PRIMARY KEY,
+	`secretHash` blob NOT NULL,
+	`provider` text NOT NULL,
+	`state` text,
+	`codeVerifier` text,
+	`redirectUrl` text NOT NULL,
+	`errorUrl` text NOT NULL,
+	`createdAt` integer NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE `passkeyDeletionSessions` (
@@ -96,7 +152,7 @@ CREATE TABLE `passwordResetSessions` (
 	`secretHash` blob NOT NULL,
 	`emailCodeHash` blob NOT NULL,
 	`emailCodeSalt` blob NOT NULL,
-	`userIdentityVerified` integer DEFAULT 0 NOT NULL,
+	`identityVerified` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL,
 	CONSTRAINT `fk_passwordResetSessions_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
 );
@@ -105,9 +161,15 @@ CREATE TABLE `passwordUpdateSessions` (
 	`id` text PRIMARY KEY,
 	`authSessionId` text NOT NULL,
 	`secretHash` blob NOT NULL,
-	`userIdentityVerified` integer DEFAULT 0 NOT NULL,
+	`identityVerified` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL,
 	CONSTRAINT `fk_passwordUpdateSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `rateLimits` (
+	`key` text PRIMARY KEY,
+	`tokenCount` integer NOT NULL,
+	`lastRefilledAt` integer NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE `signupSessions` (
@@ -125,7 +187,9 @@ CREATE TABLE `signupSessions` (
 --> statement-breakpoint
 CREATE TABLE `users` (
 	`id` text PRIMARY KEY,
-	`emailAddress` text NOT NULL UNIQUE,
+	`emailAddress` text UNIQUE,
+	`name` text,
+	`image` text,
 	`passwordHash` blob,
 	`passwordSalt` blob,
 	`createdAt` integer NOT NULL
@@ -136,8 +200,12 @@ CREATE INDEX `authSessionsUserIdIndex` ON `authSessions` (`userId`);--> statemen
 CREATE INDEX `authSessionsExpiresAtIndex` ON `authSessions` (`expiresAt`);--> statement-breakpoint
 CREATE INDEX `emailAddressUpdateSessionsAuthSessionIdIndex` ON `emailAddressUpdateSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `emailCodeSigninSessionsUserIdIndex` ON `emailCodeSigninSessions` (`userId`);--> statement-breakpoint
-CREATE INDEX `identityVerificationSessionsAuthSessionId` ON `identityVerificationSessions` (`authSessionId`);--> statement-breakpoint
+CREATE INDEX `identityVerificationSessionsAuthSessionIdIndex` ON `identityVerificationSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `identityVerificationSessionsVerifyingActionIdIndex` ON `identityVerificationSessions` (`verifyingActionId`);--> statement-breakpoint
+CREATE INDEX `oauthAccountConnectionSessionsAuthSessionIdIndex` ON `oauthAccountConnectionSessions` (`authSessionId`);--> statement-breakpoint
+CREATE INDEX `oauthAccountDisconnectionSessionsAuthSessionIdIndex` ON `oauthAccountDisconnectionSessions` (`authSessionId`);--> statement-breakpoint
+CREATE INDEX `oauthAccountsUserIdIndex` ON `oauthAccounts` (`userId`);--> statement-breakpoint
+CREATE UNIQUE INDEX `oauthAccountsProviderProviderUserIdIndex` ON `oauthAccounts` (`provider`,`providerUserId`);--> statement-breakpoint
 CREATE INDEX `passkeyDeletionSessionsAuthSessionIdIndex` ON `passkeyDeletionSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `passkeyRegistrationSessionsAuthSessionIdIndex` ON `passkeyRegistrationSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `passkeysUserIdIndex` ON `passkeys` (`userId`);--> statement-breakpoint

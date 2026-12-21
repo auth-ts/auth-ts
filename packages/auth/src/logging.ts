@@ -114,6 +114,10 @@ export interface RequestEventTags {
   accountDeletionSessionId?: string
   passwordUpdateSessionId?: string
   passwordResetSessionId?: string
+  oauthAccountId?: string
+  oauthSigninSessionId?: string
+  oauthAccountConnectionSessionId?: string
+  oauthAccountDisconnectionSessionId?: string
   emailAddress?: string
 }
 
@@ -204,6 +208,9 @@ export const emailTypePasskeyRegisteredNotification = "passkey_registered_notifi
 export const emailTypePasskeyDeletedNotification = "passkey_deleted_notification"
 export const emailTypePasswordUpdatedNotification = "password_updated_notification"
 export const emailTypePasswordResetEmailCode = "password_reset_email_code"
+export const emailTypeOAuthAccountConnectedNotification = "oauth_account_connected_notification"
+export const emailTypeOAuthAccountDisconnectedNotification =
+  "oauth_account_disconnected_notification"
 
 export function logRequestEmail(
   server: Logger,

@@ -2,6 +2,8 @@ export const verifiedActionPaths: Record<string, string> = {
   email_address_update: "/update-email-address/set-new-email-address",
   passkey_registration: "/register-passkey/create-passkey",
   passkey_deletion: "/delete-passkey/confirm",
+  oauth_account_connection: "/connect-account/confirm",
+  oauth_account_disconnection: "/disconnect-account/confirm",
   account_deletion: "/delete-account/confirm"
 }
 

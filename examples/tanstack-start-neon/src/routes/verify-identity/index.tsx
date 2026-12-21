@@ -10,6 +10,12 @@ import {
   verifiedActionPaths
 } from "../../lib/identity"
 import { getErrorMessage } from "../../lib/messages"
+import {
+  getEnabledOAuthProviders,
+  oauthProviderNames,
+  useErrorAlert,
+  validateErrorSearch
+} from "../../lib/oauth"
 import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/verify_identity.css?url"
@@ -31,13 +37,19 @@ const loadPage = createServerFn().handler(async () => {
 
   const user = await auth.getUser(authSession.userId)
   const passkeyCount = await auth.getUserPasskeyCount(authSession.userId)
+  const oauthAccounts = await auth.getUserOAuthAccounts(authSession.userId)
+
   return {
     identityVerificationPasskeyVerificationChallenge: encodeBase64(
       identityVerificationSession.passkeyVerificationChallenge
     ),
     verifyingAction: identityVerificationSession.verifyingAction,
     hasPasskeys: passkeyCount > 0,
-    userPasswordSet: user.passwordHash !== null
+    userPasswordSet: user.passwordHash !== null,
+    userEmailAddressSet: user.emailAddress !== null,
+    oauthProviders: getEnabledOAuthProviders().filter((provider) =>
+      oauthAccounts.some((oauthAccount) => oauthAccount.provider === provider)
+    )
   }
 })
 
@@ -46,6 +58,7 @@ export const Route = createFileRoute("/verify-identity/")({
     meta: [{ title: "Verify your identity | auth.ts example" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
+  validateSearch: validateErrorSearch,
   loader: () => loadPage(),
   component: VerifyIdentityPage
 })
@@ -55,8 +68,13 @@ function VerifyIdentityPage() {
     identityVerificationPasskeyVerificationChallenge,
     verifyingAction,
     hasPasskeys,
-    userPasswordSet
+    userPasswordSet,
+    userEmailAddressSet,
+    oauthProviders
   } = Route.useLoaderData()
+
+  const { error } = Route.useSearch()
+  useErrorAlert(error)
 
   const navigate = useNavigate()
   const { pending, run } = useAction()
@@ -123,6 +141,25 @@ function VerifyIdentityPage() {
     })
   }
 
+  function handleVerifyWithOAuth(provider: string) {
+    void run(provider, async () => {
+      const result = await authClient.sendAction(
+        "issue_identity_verification_oauth_authorization_url",
+        {
+          provider,
+          redirectURL: verifiedActionPaths[verifyingAction] ?? "/account",
+          errorURL: "/verify-identity"
+        }
+      )
+
+      if (!result.ok) {
+        return await handleError(result.errorCode)
+      }
+
+      window.location.href = result.values.authorizationURL
+    })
+  }
+
   function handleVerifyWithEmailCode() {
     void run("email-code", async () => {
       const result = await authClient.sendAction("issue_identity_verification_email_code")
@@ -171,16 +208,34 @@ function VerifyIdentityPage() {
             Verify with password
           </Link>
         )}
-        <button
-          id="verify-with-email-code-button"
-          className={
-            hasPasskeys || passwordVerificationPath !== undefined ? "link-button" : "block-button"
-          }
-          disabled={pending !== null}
-          onClick={handleVerifyWithEmailCode}
-        >
-          Verify with email code
-        </button>
+        {oauthProviders.map((provider, index) => (
+          <button
+            key={provider}
+            className={
+              hasPasskeys || passwordVerificationPath !== undefined || index > 0
+                ? "link-button"
+                : "block-button"
+            }
+            disabled={pending !== null}
+            onClick={() => handleVerifyWithOAuth(provider)}
+          >
+            Verify with {oauthProviderNames[provider]}
+          </button>
+        ))}
+        {userEmailAddressSet ? (
+          <button
+            id="verify-with-email-code-button"
+            className={
+              hasPasskeys || passwordVerificationPath !== undefined || oauthProviders.length > 0
+                ? "link-button"
+                : "block-button"
+            }
+            disabled={pending !== null}
+            onClick={handleVerifyWithEmailCode}
+          >
+            Verify with email code
+          </button>
+        ) : null}
       </div>
       <button
         id="cancel-button"

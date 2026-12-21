@@ -3,7 +3,7 @@ import { sessionTokenCookieNames, type VerifyingAction } from "./action_definiti
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
 import { generateEmailCode, hashEmailCode } from "./email_code"
-import { ItemConflictError, ItemNotFoundError } from "./errors"
+import { EmailAddressNotSetError, ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import type { Server, SharedServer } from "./server"
 import { getCookie, hashSessionSecret, parseSessionToken } from "./session"
@@ -25,6 +25,10 @@ export const identityVerificationSessionVerifyingActionEmailAddressUpdate = "ema
 export const identityVerificationSessionVerifyingActionPasskeyRegistration = "passkey_registration"
 export const identityVerificationSessionVerifyingActionPasskeyDeletion = "passkey_deletion"
 export const identityVerificationSessionVerifyingActionAccountDeletion = "account_deletion"
+export const identityVerificationSessionVerifyingActionOAuthAccountConnection =
+  "oauth_account_connection"
+export const identityVerificationSessionVerifyingActionOAuthAccountDisconnection =
+  "oauth_account_disconnection"
 
 function compareSecretAgainstHash(
   identityVerificationSession: IdentityVerificationSession,
@@ -78,11 +82,13 @@ export async function getIdentityVerificationSessionUserEmailAddress(
     identityVerificationSessionId
   ])
 
-  if (row === null) {
+  const emailAddress = row?.stringNullable(0) ?? null
+
+  if (emailAddress === null) {
     throw new ItemNotFoundError()
   }
 
-  return row.string(0)
+  return emailAddress
 }
 
 export class InvalidIdentityVerificationSessionTokenError extends Error {
@@ -175,7 +181,7 @@ export async function issueIdentityVerificationSessionEmailCode(
       {
         statement: `UPDATE identity_verification_session SET email_code_hash = ?, email_code_salt = ?
 WHERE id = ?
-AND EXISTS (SELECT 1 FROM auth_session INNER JOIN user ON auth_session.user_id = user.id WHERE auth_session.id = identity_verification_session.auth_session_id)`,
+AND EXISTS (SELECT 1 FROM auth_session INNER JOIN user ON auth_session.user_id = user.id WHERE auth_session.id = identity_verification_session.auth_session_id AND user.email_address IS NOT NULL)`,
         params: [emailCodeHash, emailCodeSalt, identityVerificationSessionId]
       }
     ])
@@ -183,14 +189,16 @@ AND EXISTS (SELECT 1 FROM auth_session INNER JOIN user ON auth_session.user_id =
     throw new Error(`failed to update identity_verification_session table: ${String(error)}`)
   }
 
-  let emailAddress: string | null = null
+  const [row] = results[0] ?? []
 
-  for (const row of results[0] ?? []) {
-    emailAddress = row.string(0)
+  if (row === undefined) {
+    throw new ItemNotFoundError()
   }
 
+  const emailAddress = row.stringNullable(0)
+
   if (emailAddress === null) {
-    throw new ItemNotFoundError()
+    throw new EmailAddressNotSetError()
   }
 
   return { emailCode, userEmailAddress: emailAddress }
@@ -276,6 +284,29 @@ export async function completeIdentityVerification(
 
       throw new Error(
         `failed to complete identity verification for account deletion: ${String(error)}`
+      )
+    }
+
+    return
+  }
+
+  if (
+    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection ||
+    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection
+  ) {
+    try {
+      await completeIdentityVerificationForOAuthAccount(
+        server,
+        identityVerificationSessionId,
+        verifyingAction
+      )
+    } catch (error) {
+      if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
+        throw error
+      }
+
+      throw new Error(
+        `failed to complete identity verification for '${verifyingAction}': ${String(error)}`
       )
     }
 
@@ -428,6 +459,45 @@ AND EXISTS (SELECT 1 FROM account_deletion_session WHERE account_deletion_sessio
     }
 
     throw new Error(`failed to update account_deletion_session table: ${String(error)}`)
+  }
+
+  if (results[0] === undefined || results[0].count() < 1) {
+    throw new ItemNotFoundError()
+  }
+}
+
+async function completeIdentityVerificationForOAuthAccount(
+  server: Server,
+  identityVerificationSessionId: string,
+  verifyingAction: "oauth_account_connection" | "oauth_account_disconnection"
+): Promise<void> {
+  const table = `${verifyingAction}_session`
+  let results: Rows[]
+
+  try {
+    results = await server.database.transaction([
+      {
+        statement: `UPDATE ${table} SET identity_verified = 1 FROM identity_verification_session
+WHERE ${table}.id = identity_verification_session.verifying_action_id
+AND identity_verification_session.id = ?
+AND identity_verification_session.verifying_action = '${verifyingAction}'
+RETURNING ${table}.id`,
+        params: [identityVerificationSessionId]
+      },
+      {
+        statement: `DELETE FROM identity_verification_session
+WHERE id = ?
+AND verifying_action = '${verifyingAction}'
+AND EXISTS (SELECT 1 FROM ${table} WHERE ${table}.id = identity_verification_session.verifying_action_id)`,
+        params: [identityVerificationSessionId]
+      }
+    ])
+  } catch (error) {
+    if (isConstraintError(error)) {
+      throw new ItemConflictError()
+    }
+
+    throw new Error(`failed to update ${table} table: ${String(error)}`)
   }
 
   if (results[0] === undefined || results[0].count() < 1) {

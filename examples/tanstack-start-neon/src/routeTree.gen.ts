@@ -11,10 +11,12 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountRouteImport } from './routes/account'
-import { Route as AuthActionRouteImport } from './routes/auth/action'
+import { Route as AuthSplatRouteImport } from './routes/auth/$'
+import { Route as ConnectAccountConfirmRouteImport } from './routes/connect-account/confirm'
 import { Route as DeleteAccountConfirmRouteImport } from './routes/delete-account/confirm'
 import { Route as DeleteAccountVerifyPasswordRouteImport } from './routes/delete-account/verify-password'
 import { Route as DeletePasskeyConfirmRouteImport } from './routes/delete-passkey/confirm'
+import { Route as DisconnectAccountConfirmRouteImport } from './routes/disconnect-account/confirm'
 import { Route as RegisterPasskeyCreatePasskeyRouteImport } from './routes/register-passkey/create-passkey'
 import { Route as RegisterPasskeySetPasskeyNameRouteImport } from './routes/register-passkey/set-passkey-name'
 import { Route as ResetPasswordIndexRouteImport } from './routes/reset-password/index'
@@ -45,9 +47,14 @@ const AccountRoute = AccountRouteImport.update({
   path: '/account',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthActionRoute = AuthActionRouteImport.update({
-  id: '/auth/action',
-  path: '/auth/action',
+const AuthSplatRoute = AuthSplatRouteImport.update({
+  id: '/auth/$',
+  path: '/auth/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConnectAccountConfirmRoute = ConnectAccountConfirmRouteImport.update({
+  id: '/connect-account/confirm',
+  path: '/connect-account/confirm',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DeleteAccountConfirmRoute = DeleteAccountConfirmRouteImport.update({
@@ -66,6 +73,12 @@ const DeletePasskeyConfirmRoute = DeletePasskeyConfirmRouteImport.update({
   path: '/delete-passkey/confirm',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DisconnectAccountConfirmRoute =
+  DisconnectAccountConfirmRouteImport.update({
+    id: '/disconnect-account/confirm',
+    path: '/disconnect-account/confirm',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const RegisterPasskeyCreatePasskeyRoute =
   RegisterPasskeyCreatePasskeyRouteImport.update({
     id: '/register-passkey/create-passkey',
@@ -178,10 +191,12 @@ const SignUpRegisterPasskeySetPasskeyNameRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
-  '/auth/action': typeof AuthActionRoute
+  '/auth/$': typeof AuthSplatRoute
+  '/connect-account/confirm': typeof ConnectAccountConfirmRoute
   '/delete-account/confirm': typeof DeleteAccountConfirmRoute
   '/delete-account/verify-password': typeof DeleteAccountVerifyPasswordRoute
   '/delete-passkey/confirm': typeof DeletePasskeyConfirmRoute
+  '/disconnect-account/confirm': typeof DisconnectAccountConfirmRoute
   '/register-passkey/create-passkey': typeof RegisterPasskeyCreatePasskeyRoute
   '/register-passkey/set-passkey-name': typeof RegisterPasskeySetPasskeyNameRoute
   '/reset-password/set-new-password': typeof ResetPasswordSetNewPasswordRoute
@@ -205,10 +220,12 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
-  '/auth/action': typeof AuthActionRoute
+  '/auth/$': typeof AuthSplatRoute
+  '/connect-account/confirm': typeof ConnectAccountConfirmRoute
   '/delete-account/confirm': typeof DeleteAccountConfirmRoute
   '/delete-account/verify-password': typeof DeleteAccountVerifyPasswordRoute
   '/delete-passkey/confirm': typeof DeletePasskeyConfirmRoute
+  '/disconnect-account/confirm': typeof DisconnectAccountConfirmRoute
   '/register-passkey/create-passkey': typeof RegisterPasskeyCreatePasskeyRoute
   '/register-passkey/set-passkey-name': typeof RegisterPasskeySetPasskeyNameRoute
   '/reset-password/set-new-password': typeof ResetPasswordSetNewPasswordRoute
@@ -233,10 +250,12 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
-  '/auth/action': typeof AuthActionRoute
+  '/auth/$': typeof AuthSplatRoute
+  '/connect-account/confirm': typeof ConnectAccountConfirmRoute
   '/delete-account/confirm': typeof DeleteAccountConfirmRoute
   '/delete-account/verify-password': typeof DeleteAccountVerifyPasswordRoute
   '/delete-passkey/confirm': typeof DeletePasskeyConfirmRoute
+  '/disconnect-account/confirm': typeof DisconnectAccountConfirmRoute
   '/register-passkey/create-passkey': typeof RegisterPasskeyCreatePasskeyRoute
   '/register-passkey/set-passkey-name': typeof RegisterPasskeySetPasskeyNameRoute
   '/reset-password/set-new-password': typeof ResetPasswordSetNewPasswordRoute
@@ -262,10 +281,12 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/account'
-    | '/auth/action'
+    | '/auth/$'
+    | '/connect-account/confirm'
     | '/delete-account/confirm'
     | '/delete-account/verify-password'
     | '/delete-passkey/confirm'
+    | '/disconnect-account/confirm'
     | '/register-passkey/create-passkey'
     | '/register-passkey/set-passkey-name'
     | '/reset-password/set-new-password'
@@ -289,10 +310,12 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/account'
-    | '/auth/action'
+    | '/auth/$'
+    | '/connect-account/confirm'
     | '/delete-account/confirm'
     | '/delete-account/verify-password'
     | '/delete-passkey/confirm'
+    | '/disconnect-account/confirm'
     | '/register-passkey/create-passkey'
     | '/register-passkey/set-passkey-name'
     | '/reset-password/set-new-password'
@@ -316,10 +339,12 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/account'
-    | '/auth/action'
+    | '/auth/$'
+    | '/connect-account/confirm'
     | '/delete-account/confirm'
     | '/delete-account/verify-password'
     | '/delete-passkey/confirm'
+    | '/disconnect-account/confirm'
     | '/register-passkey/create-passkey'
     | '/register-passkey/set-passkey-name'
     | '/reset-password/set-new-password'
@@ -344,10 +369,12 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccountRoute: typeof AccountRoute
-  AuthActionRoute: typeof AuthActionRoute
+  AuthSplatRoute: typeof AuthSplatRoute
+  ConnectAccountConfirmRoute: typeof ConnectAccountConfirmRoute
   DeleteAccountConfirmRoute: typeof DeleteAccountConfirmRoute
   DeleteAccountVerifyPasswordRoute: typeof DeleteAccountVerifyPasswordRoute
   DeletePasskeyConfirmRoute: typeof DeletePasskeyConfirmRoute
+  DisconnectAccountConfirmRoute: typeof DisconnectAccountConfirmRoute
   RegisterPasskeyCreatePasskeyRoute: typeof RegisterPasskeyCreatePasskeyRoute
   RegisterPasskeySetPasskeyNameRoute: typeof RegisterPasskeySetPasskeyNameRoute
   ResetPasswordSetNewPasswordRoute: typeof ResetPasswordSetNewPasswordRoute
@@ -385,11 +412,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccountRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/auth/action': {
-      id: '/auth/action'
-      path: '/auth/action'
-      fullPath: '/auth/action'
-      preLoaderRoute: typeof AuthActionRouteImport
+    '/auth/$': {
+      id: '/auth/$'
+      path: '/auth/$'
+      fullPath: '/auth/$'
+      preLoaderRoute: typeof AuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/connect-account/confirm': {
+      id: '/connect-account/confirm'
+      path: '/connect-account/confirm'
+      fullPath: '/connect-account/confirm'
+      preLoaderRoute: typeof ConnectAccountConfirmRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/delete-account/confirm': {
@@ -411,6 +445,13 @@ declare module '@tanstack/react-router' {
       path: '/delete-passkey/confirm'
       fullPath: '/delete-passkey/confirm'
       preLoaderRoute: typeof DeletePasskeyConfirmRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/disconnect-account/confirm': {
+      id: '/disconnect-account/confirm'
+      path: '/disconnect-account/confirm'
+      fullPath: '/disconnect-account/confirm'
+      preLoaderRoute: typeof DisconnectAccountConfirmRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/register-passkey/create-passkey': {
@@ -552,10 +593,12 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccountRoute: AccountRoute,
-  AuthActionRoute: AuthActionRoute,
+  AuthSplatRoute: AuthSplatRoute,
+  ConnectAccountConfirmRoute: ConnectAccountConfirmRoute,
   DeleteAccountConfirmRoute: DeleteAccountConfirmRoute,
   DeleteAccountVerifyPasswordRoute: DeleteAccountVerifyPasswordRoute,
   DeletePasskeyConfirmRoute: DeletePasskeyConfirmRoute,
+  DisconnectAccountConfirmRoute: DisconnectAccountConfirmRoute,
   RegisterPasskeyCreatePasskeyRoute: RegisterPasskeyCreatePasskeyRoute,
   RegisterPasskeySetPasskeyNameRoute: RegisterPasskeySetPasskeyNameRoute,
   ResetPasswordSetNewPasswordRoute: ResetPasswordSetNewPasswordRoute,

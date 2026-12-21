@@ -289,6 +289,8 @@ WHERE signup_session.id = ?`,
   const user: User = {
     id: userRow.string(0),
     emailAddress: userRow.string(1),
+    name: null,
+    image: null,
     passwordHash: userPasswordHash,
     passwordSalt: userPasswordSalt,
     createdAt: now
@@ -390,6 +392,8 @@ WHERE signup_session.id = ?`,
   const user: User = {
     id: userRow.string(0),
     emailAddress: userRow.string(1),
+    name: null,
+    image: null,
     passwordHash: null,
     passwordSalt: null,
     createdAt: now

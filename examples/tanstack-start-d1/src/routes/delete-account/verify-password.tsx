@@ -36,7 +36,7 @@ const loadPage = createServerFn().handler(async () => {
   )
 
   return {
-    userEmailAddress: user.emailAddress
+    userEmailAddress: user.emailAddress ?? ""
   }
 })
 

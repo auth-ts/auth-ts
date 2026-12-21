@@ -31,6 +31,16 @@ export interface EmailAddressOptions {
   ) => Promise<void>
   sendSignedInNotificationEmail?: (emailAddress: string) => Promise<void>
   sendEmailAddressUpdatedNotificationEmail?: (emailAddress: string) => Promise<void>
+  sendOAuthAccountConnectedNotificationEmail?: (
+    emailAddress: string,
+    provider: string,
+    label: string
+  ) => Promise<void>
+  sendOAuthAccountDisconnectedNotificationEmail?: (
+    emailAddress: string,
+    provider: string,
+    label: string
+  ) => Promise<void>
 }
 
 export interface IdentityVerificationEmailOptions {
@@ -124,4 +134,22 @@ export async function sendPasswordUpdatedEmail(
   emailAddress: string
 ): Promise<void> {
   await server.emails.sendPasswordUpdatedEmail?.(emailAddress)
+}
+
+export async function sendOAuthAccountConnectedNotificationEmail(
+  server: Server,
+  emailAddress: string,
+  provider: string,
+  label: string
+): Promise<void> {
+  await server.emails.sendOAuthAccountConnectedNotificationEmail?.(emailAddress, provider, label)
+}
+
+export async function sendOAuthAccountDisconnectedNotificationEmail(
+  server: Server,
+  emailAddress: string,
+  provider: string,
+  label: string
+): Promise<void> {
+  await server.emails.sendOAuthAccountDisconnectedNotificationEmail?.(emailAddress, provider, label)
 }

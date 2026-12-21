@@ -3,8 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "pnpm migrate && vite dev",
-    "migrate": "drizzle-kit migrate",
+    "dev": "pnpm push && vite dev",
+    "push": "drizzle-kit push",
+    "update-schema": "node ../../packages/auth/dist/cli.js generate",
     "build": "vite build",
     "preview": "vite preview",
     "deploy": "cf deploy",

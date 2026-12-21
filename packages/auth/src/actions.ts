@@ -49,13 +49,20 @@ import {
   sendSignupEmailAddressVerificationCodeEmail
 } from "./emails"
 import { hashEmailCode } from "./email_code"
-import { ItemConflictError, ItemNotFoundError } from "./errors"
+import {
+  EmailAddressNotSetError,
+  ItemConflictError,
+  ItemNotFoundError,
+  LastSigninMethodError
+} from "./errors"
 import {
   completeIdentityVerification,
   getIdentityVerificationSessionUserEmailAddress,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionAccountDeletion,
   identityVerificationSessionVerifyingActionEmailAddressUpdate,
+  identityVerificationSessionVerifyingActionOAuthAccountConnection,
+  identityVerificationSessionVerifyingActionOAuthAccountDisconnection,
   identityVerificationSessionVerifyingActionPasskeyDeletion,
   identityVerificationSessionVerifyingActionPasskeyRegistration,
   InvalidIdentityVerificationSessionTokenError,
@@ -77,6 +84,8 @@ import {
   logActionInternalError,
   logRequestEmail
 } from "./logging"
+import { deleteOAuthAccountConnectionSession } from "./oauth_account_connection"
+import { deleteOAuthAccountDisconnectionSession } from "./oauth_account_disconnection"
 import {
   checkPasskeyWebauthnCredentialIdAvailability,
   getPasskey,
@@ -168,6 +177,7 @@ import {
   logSignupStartedRequestEvent
 } from "./request_events"
 import type { Server } from "./server"
+import { checkOtherSigninMethod } from "./signin_method"
 import { createSessionToken } from "./session"
 import {
   compareEmailAddressVerificationCode,
@@ -1426,26 +1436,28 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
     return { errorCode: "unexpected_error" }
   }
 
-  try {
-    await sendSignedInNotificationEmail(server, user.emailAddress)
+  if (user.emailAddress !== null) {
+    try {
+      await sendSignedInNotificationEmail(server, user.emailAddress)
 
-    if (server.emails.sendSignedInNotificationEmail) {
-      logRequestEmail(
+      if (server.emails.sendSignedInNotificationEmail) {
+        logRequestEmail(
+          server,
+          requestId,
+          clientIPAddress,
+          user.emailAddress,
+          emailTypeSignedInNotification
+        )
+      }
+    } catch (error) {
+      logActionInternalError(
         server,
         requestId,
         clientIPAddress,
-        user.emailAddress,
-        emailTypeSignedInNotification
+        actionVerifyPasskeySigninWebauthnSignature,
+        `failed to send signed in email: ${String(error)}`
       )
     }
-  } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyPasskeySigninWebauthnSignature,
-      `failed to send signed in email: ${String(error)}`
-    )
   }
 
   return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
@@ -1931,6 +1943,52 @@ export async function cancelIdentityVerificationAction(
       }
 
       break
+    case identityVerificationSessionVerifyingActionOAuthAccountConnection:
+      try {
+        await deleteOAuthAccountConnectionSession(
+          server,
+          identityVerificationSession.verifyingActionId
+        )
+      } catch (error) {
+        if (error instanceof ItemNotFoundError) {
+          return { errorCode: "conflict" }
+        }
+
+        logActionInternalError(
+          server,
+          requestId,
+          clientIPAddress,
+          actionCancelIdentityVerification,
+          `failed to delete oauth account connection session: ${String(error)}`
+        )
+
+        return { errorCode: "unexpected_error" }
+      }
+
+      break
+    case identityVerificationSessionVerifyingActionOAuthAccountDisconnection:
+      try {
+        await deleteOAuthAccountDisconnectionSession(
+          server,
+          identityVerificationSession.verifyingActionId
+        )
+      } catch (error) {
+        if (error instanceof ItemNotFoundError) {
+          return { errorCode: "conflict" }
+        }
+
+        logActionInternalError(
+          server,
+          requestId,
+          clientIPAddress,
+          actionCancelIdentityVerification,
+          `failed to delete oauth account disconnection session: ${String(error)}`
+        )
+
+        return { errorCode: "unexpected_error" }
+      }
+
+      break
     default:
       logActionInternalError(
         server,
@@ -2201,6 +2259,10 @@ export async function issueIdentityVerificationEmailCodeAction(
       identityVerificationSession.id
     ))
   } catch (error) {
+    if (error instanceof EmailAddressNotSetError) {
+      return { errorCode: "email_address_not_set" }
+    }
+
     if (error instanceof ItemConflictError) {
       return { errorCode: "conflict" }
     }
@@ -2625,10 +2687,7 @@ export async function cancelEmailAddressUpdateAction(
     return { errorCode: "session_mismatch" }
   }
 
-  if (
-    !emailAddressUpdateSession.identityVerified &&
-    (server.enabledAuthMethods.passkey || server.enabledAuthMethods.signinCode)
-  ) {
+  if (!emailAddressUpdateSession.identityVerified && server.identityVerification) {
     return { errorCode: "identity_not_verified" }
   }
 
@@ -3161,7 +3220,7 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
     return { errorCode: "email_address_already_used" }
   }
 
-  let oldUserEmailAddress: string
+  let oldUserEmailAddress: string | null
 
   try {
     oldUserEmailAddress = await completeEmailAddressUpdate(server, emailAddressUpdateSession.id)
@@ -3191,26 +3250,28 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
     emailAddressUpdateSession.newEmailAddress
   )
 
-  try {
-    await sendEmailAddressUpdatedNotificationEmail(server, oldUserEmailAddress)
+  if (oldUserEmailAddress !== null) {
+    try {
+      await sendEmailAddressUpdatedNotificationEmail(server, oldUserEmailAddress)
 
-    if (server.emails.sendEmailAddressUpdatedNotificationEmail) {
-      logRequestEmail(
+      if (server.emails.sendEmailAddressUpdatedNotificationEmail) {
+        logRequestEmail(
+          server,
+          requestId,
+          clientIPAddress,
+          oldUserEmailAddress,
+          emailTypeEmailAddressUpdatedNotification
+        )
+      }
+    } catch (error) {
+      logActionInternalError(
         server,
         requestId,
         clientIPAddress,
-        oldUserEmailAddress,
-        emailTypeEmailAddressUpdatedNotification
+        actionVerifyEmailAddressUpdateNewEmailAddressVerificationCode,
+        `failed to send email address update email: ${String(error)}`
       )
     }
-  } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyEmailAddressUpdateNewEmailAddressVerificationCode,
-      `failed to send email address update email: ${String(error)}`
-    )
   }
 
   return { values: {} }
@@ -3724,26 +3785,28 @@ export async function setPasskeyRegistrationPasskeyNameAction(
     passkey.id
   )
 
-  try {
-    await sendPasskeyRegisteredNotificationEmail(server, user.emailAddress, passkey.name)
+  if (user.emailAddress !== null) {
+    try {
+      await sendPasskeyRegisteredNotificationEmail(server, user.emailAddress, passkey.name)
 
-    if (server.emails.sendPasskeyRegisteredNotificationEmail) {
-      logRequestEmail(
+      if (server.emails.sendPasskeyRegisteredNotificationEmail) {
+        logRequestEmail(
+          server,
+          requestId,
+          clientIPAddress,
+          user.emailAddress,
+          emailTypePasskeyRegisteredNotification
+        )
+      }
+    } catch (error) {
+      logActionInternalError(
         server,
         requestId,
         clientIPAddress,
-        user.emailAddress,
-        emailTypePasskeyRegisteredNotification
+        actionSetPasskeyRegistrationPasskeyName,
+        `failed to send passkey registered notification email: ${String(error)}`
       )
     }
-  } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSetPasskeyRegistrationPasskeyName,
-      `failed to send passkey registered notification email: ${String(error)}`
-    )
   }
 
   return { values: {} }
@@ -3798,6 +3861,30 @@ export async function startPasskeyDeletionAction(
 
   if (passkey.userId !== authSession.userId) {
     return { errorCode: "passkey_not_found" }
+  }
+
+  let otherSigninMethodAvailable: boolean
+
+  try {
+    otherSigninMethodAvailable = await checkOtherSigninMethod(
+      server,
+      authSession.userId,
+      passkey.id
+    )
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionStartPasskeyDeletion,
+      `failed to check other signin method: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (!otherSigninMethodAvailable) {
+    return { errorCode: "last_signin_method" }
   }
 
   let passkeyDeletionSession
@@ -4012,8 +4099,17 @@ export async function confirmPasskeyDeletionAction(
   let passkeyName: string
 
   try {
-    passkeyName = await completePasskeyDeletion(server, passkeyDeletionSession.id)
+    passkeyName = await completePasskeyDeletion(
+      server,
+      passkeyDeletionSession.id,
+      authSession.userId,
+      passkeyDeletionSession.passkeyId
+    )
   } catch (error) {
+    if (error instanceof LastSigninMethodError) {
+      return { errorCode: "last_signin_method" }
+    }
+
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
     }
@@ -4039,26 +4135,28 @@ export async function confirmPasskeyDeletionAction(
     passkeyDeletionSession.passkeyId
   )
 
-  try {
-    await sendPasskeyDeletedNotificationEmail(server, user.emailAddress, passkeyName)
+  if (user.emailAddress !== null) {
+    try {
+      await sendPasskeyDeletedNotificationEmail(server, user.emailAddress, passkeyName)
 
-    if (server.emails.sendPasskeyDeletedNotificationEmail) {
-      logRequestEmail(
+      if (server.emails.sendPasskeyDeletedNotificationEmail) {
+        logRequestEmail(
+          server,
+          requestId,
+          clientIPAddress,
+          user.emailAddress,
+          emailTypePasskeyDeletedNotification
+        )
+      }
+    } catch (error) {
+      logActionInternalError(
         server,
         requestId,
         clientIPAddress,
-        user.emailAddress,
-        emailTypePasskeyDeletedNotification
+        actionConfirmPasskeyDeletion,
+        `failed to send passkey deleted notification email: ${String(error)}`
       )
     }
-  } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionConfirmPasskeyDeletion,
-      `failed to send passkey deleted notification email: ${String(error)}`
-    )
   }
 
   return { values: {} }
@@ -4199,10 +4297,7 @@ export async function cancelAccountDeletionAction(
     return { errorCode: "session_mismatch" }
   }
 
-  if (
-    !accountDeletionSession.identityVerified &&
-    (server.enabledAuthMethods.passkey || server.enabledAuthMethods.signinCode)
-  ) {
+  if (!accountDeletionSession.identityVerified && server.identityVerification) {
     return { errorCode: "identity_not_verified" }
   }
 
@@ -4855,26 +4950,28 @@ export async function setPasswordUpdateSessionNewPasswordAction(
     passwordUpdateSession.id
   )
 
-  try {
-    await sendPasswordUpdatedEmail(server, user.emailAddress)
+  if (user.emailAddress !== null) {
+    try {
+      await sendPasswordUpdatedEmail(server, user.emailAddress)
 
-    if (server.emails.sendPasswordUpdatedEmail) {
-      logRequestEmail(
+      if (server.emails.sendPasswordUpdatedEmail) {
+        logRequestEmail(
+          server,
+          requestId,
+          clientIPAddress,
+          user.emailAddress,
+          emailTypePasswordUpdatedNotification
+        )
+      }
+    } catch (error) {
+      logActionInternalError(
         server,
         requestId,
         clientIPAddress,
-        user.emailAddress,
-        emailTypePasswordUpdatedNotification
+        actionSetPasswordUpdateNewPassword,
+        `failed to send password update email: ${String(error)}`
       )
     }
-  } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSetPasswordUpdateNewPassword,
-      `failed to send password update email: ${String(error)}`
-    )
   }
 
   return { values: {} }

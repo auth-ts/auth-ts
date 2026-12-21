@@ -1,21 +1,26 @@
 import { expect, test } from "vitest"
 import {
   advanceTime,
+  allMethodsWithOAuth,
   createTestApp,
   day,
   expectOk,
   hour,
   password,
+  oauthURLs,
   registerPasskey,
+  signInWithOAuth,
   signUp
 } from "./helpers/app"
 
 const emailAddress = "user@example.com"
 
 test("deletes what has expired, and keeps accounts", async () => {
-  const app = await createTestApp({ rateLimit: false })
+  const app = await createTestApp({ methods: allMethodsWithOAuth, rateLimit: false })
   const browser = app.openBrowser()
-  await signUp(app, browser)
+  const userId = await signUp(app, browser)
+  expect(await signInWithOAuth(app, browser)).toBe("ok")
+  const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
   const passkeyId = await registerPasskey(app, browser)
   await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
   await expectOk(browser.run("start_passkey_registration"))
@@ -26,10 +31,16 @@ test("deletes what has expired, and keeps accounts", async () => {
   await expectOk(browser.run("start_email_code_signin", { emailAddress }))
   await expectOk(browser.run("start_signup", { emailAddress: "other@example.com" }))
   await app.auth.createPasskeySigninAttempt()
+  await expectOk(browser.run("start_oauth_signin", { provider: "acme", ...oauthURLs }))
+  await expectOk(browser.run("start_oauth_account_connection", { provider: "acme", ...oauthURLs }))
+
+  await expectOk(
+    browser.run("start_oauth_account_disconnection", { oauthAccountId: oauthAccount!.id })
+  )
 
   const tables = await app.database.tables()
   const flowTables = tables.filter((table) => /_(session|attempt)$/.test(table))
-  expect(flowTables).toHaveLength(11)
+  expect(flowTables).toHaveLength(14)
   const countRows = () => Promise.all(flowTables.map((table) => app.database.count(table)))
 
   const before = await countRows()
@@ -40,13 +51,15 @@ test("deletes what has expired, and keeps accounts", async () => {
   advanceTime(hour)
   await app.auth.cleanDatabase()
 
-  expect(await countRows()).toEqual(flowTables.map((table) => (table === "auth_session" ? 1 : 0)))
+  const left = await countRows()
+  expect(flowTables.filter((_, index) => left[index]! > 0)).toEqual(["auth_session"])
 
   advanceTime(7 * day)
   await app.auth.cleanDatabase()
   expect(await app.database.count("auth_session")).toBe(0)
   expect(await app.database.count("user")).toBe(1)
   expect(await app.database.count("passkey")).toBe(1)
+  expect(await app.database.count("oauth_account")).toBe(1)
 })
 
 test("deletes old rate limits from the database", async () => {

@@ -17,6 +17,7 @@ import {
   logBackgroundJobRun,
   logBackgroundJobRunCompletion
 } from "./logging"
+import type { OAuthProvider } from "./oauth"
 import { generateLongItemId } from "./random"
 import {
   DatabaseLimit,
@@ -31,7 +32,6 @@ import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
 interface BaseAuthOptions {
   database: DrizzleDatabaseOptions | AuthDatabase
-  password?: PasswordOptions
   trustedOrigins?: string[]
   cookieDomain?: string
   setCookie?: SetCookie
@@ -45,13 +45,24 @@ export type AuthOptions = BaseAuthOptions &
   (
     | {
         emailAddress: EmailAddressOptions & IdentityVerificationEmailOptions
+        password?: PasswordOptions
         passkey?: PasskeyOptions
         signinCode?: SigninCodeOptions
+        oauth?: Record<string, OAuthProvider>
       }
     | {
         emailAddress: EmailAddressOptions & Partial<IdentityVerificationEmailOptions>
+        password: PasswordOptions
         passkey?: undefined
         signinCode?: undefined
+        oauth?: undefined
+      }
+    | {
+        emailAddress?: undefined
+        password?: undefined
+        passkey?: Pick<PasskeyOptions, "enabled">
+        signinCode?: undefined
+        oauth: Record<string, OAuthProvider>
       }
   )
 
@@ -59,8 +70,10 @@ export interface SharedServer {
   database: AuthDatabase
   authMethods: Record<AuthMethod, boolean>
   enabledAuthMethods: Record<AuthMethod, boolean>
+  emailAddress: boolean
   identityVerification: boolean
   identityVerificationTable: boolean
+  oauthProviders: Record<string, OAuthProvider>
   trustedOrigins: string[]
   cookieDomain: string | null
   setCookie: SetCookie | null
@@ -86,6 +99,7 @@ export interface SharedServer {
 
 export interface Server extends SharedServer {
   origin: string
+  requestOrigin: string
   webauthnRelyingPartyId: string
   extendedAuthSessionToken: string | null
   https(): boolean
@@ -99,15 +113,27 @@ export function createSharedServer(options: AuthOptions): SharedServer {
   const password = Boolean(options.password)
   const passkey = Boolean(options.passkey)
   const signinCode = Boolean(options.signinCode)
+  const oauthProviders = options.oauth ?? {}
+  const oauth = Object.keys(oauthProviders).length > 0
 
+  // Connected accounts can still be managed while every provider is off.
   const enabledAuthMethods = {
     password: password && options.password?.enabled !== false,
     passkey: passkey && options.passkey?.enabled !== false,
-    signinCode: signinCode && options.signinCode?.enabled !== false
+    signinCode: signinCode && options.signinCode?.enabled !== false,
+    oauth
   }
 
-  if (!enabledAuthMethods.password && !enabledAuthMethods.signinCode) {
-    throw new Error("password or signinCode must be turned on")
+  if (
+    !enabledAuthMethods.password &&
+    !enabledAuthMethods.signinCode &&
+    !Object.values(oauthProviders).some((provider) => provider.enabled !== false)
+  ) {
+    throw new Error("password, signinCode or an oauth provider must be turned on")
+  }
+
+  if ((password || signinCode) && !options.emailAddress) {
+    throw new Error("password and signinCode need the emailAddress functions")
   }
 
   const database = getAuthDatabase(options)
@@ -151,20 +177,25 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   return {
     database,
-    authMethods: { password, passkey, signinCode },
+    authMethods: { password, passkey, signinCode, oauth },
     enabledAuthMethods,
-    identityVerification: enabledAuthMethods.passkey || enabledAuthMethods.signinCode,
-    identityVerificationTable: passkey || signinCode,
+    emailAddress: Boolean(options.emailAddress),
+    identityVerification:
+      enabledAuthMethods.passkey || enabledAuthMethods.signinCode || enabledAuthMethods.oauth,
+    identityVerificationTable: passkey || signinCode || oauth,
+    oauthProviders,
     trustedOrigins: (options.trustedOrigins ?? []).map(parseOrigin),
     cookieDomain: options.cookieDomain ?? null,
     setCookie: options.setCookie ?? null,
     basePath: options.basePath ?? "/auth",
-    emails: {
-      ...options.emailAddress,
-      ...options.password,
-      ...options.passkey,
-      ...options.signinCode
-    } as Emails,
+    emails: (options.emailAddress
+      ? {
+          ...options.emailAddress,
+          ...options.password,
+          ...options.passkey,
+          ...options.signinCode
+        }
+      : {}) as Emails,
     logging: {
       internalError: true,
       backgroundJob: true,
@@ -225,6 +256,7 @@ export async function createServer(shared: SharedServer, request: Request): Prom
   const origin = getTrustedOrigin(shared, request) ?? getRequestOrigin(request)
   return Object.assign(Object.create(shared) as SharedServer, {
     origin,
+    requestOrigin: getCallbackOrigin(request),
     webauthnRelyingPartyId: new URL(origin).hostname,
     extendedAuthSessionToken: null,
     https(): boolean {
@@ -243,6 +275,13 @@ function getRequestOrigin(request: Request): string {
   const httpsOrigin = `https://${host}`
   // Behind a proxy, the URL can start with http:// when the browser uses https://.
   return request.headers.get("Origin") === httpsOrigin ? httpsOrigin : origin
+}
+
+// The provider's redirect has no Origin header, so a proxy has to say when the site uses HTTPS.
+function getCallbackOrigin(request: Request): string {
+  return request.headers.get("X-Forwarded-Proto") === "https"
+    ? `https://${new URL(request.url).host}`
+    : getRequestOrigin(request)
 }
 
 function parseOrigin(value: string): string {

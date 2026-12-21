@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { auth } from "../../lib/auth"
 
-export const Route = createFileRoute("/auth/action")({
+export const Route = createFileRoute("/auth/$")({
   server: {
     handlers: {
       ANY: auth.handleRequest

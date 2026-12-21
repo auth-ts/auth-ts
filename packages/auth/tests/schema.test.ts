@@ -8,7 +8,7 @@ import type { Dialect } from "../src/database_names"
 import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "../src/schema"
 
 function createOptions(
-  methods: AuthMethod[] = ["password", "passkey", "signinCode"],
+  methods: AuthMethod[] = ["password", "passkey", "signinCode", "oauth"],
   options: Partial<SchemaOptions> = {}
 ): SchemaOptions {
   return {
@@ -16,8 +16,10 @@ function createOptions(
     authMethods: {
       password: methods.includes("password"),
       passkey: methods.includes("passkey"),
-      signinCode: methods.includes("signinCode")
+      signinCode: methods.includes("signinCode"),
+      oauth: methods.includes("oauth")
     },
+    emailAddress: true,
     rateLimitsInDatabase: true,
     ...options
   }
@@ -41,10 +43,21 @@ const everyTable = [
   "account_deletion_session",
   "password_update_session",
   "password_reset_session",
+  "oauth_account",
+  "oauth_signin_session",
+  "oauth_account_connection_session",
+  "oauth_account_disconnection_session",
   "rate_limit"
 ]
 
 const passwordTables = ["password_update_session", "password_reset_session"]
+
+const oauthTables = [
+  "oauth_account",
+  "oauth_signin_session",
+  "oauth_account_connection_session",
+  "oauth_account_disconnection_session"
+]
 
 const passkeyTables = [
   "passkey",
@@ -54,11 +67,25 @@ const passkeyTables = [
 ]
 
 test.each<[AuthMethod[], string[]]>([
-  [["password", "passkey", "signinCode"], []],
-  [["password"], [...passkeyTables, "email_code_signin_session", "identity_verification_session"]],
-  [["signinCode"], [...passwordTables, ...passkeyTables]],
-  [["passkey", "signinCode"], passwordTables],
-  [["password", "passkey"], ["email_code_signin_session"]]
+  [["password", "passkey", "signinCode", "oauth"], []],
+  [["password", "passkey", "signinCode"], oauthTables],
+  [
+    ["password"],
+    [...passkeyTables, ...oauthTables, "email_code_signin_session", "identity_verification_session"]
+  ],
+  [["signinCode"], [...passwordTables, ...passkeyTables, ...oauthTables]],
+  [
+    ["passkey", "signinCode"],
+    [...passwordTables, ...oauthTables]
+  ],
+  [
+    ["password", "passkey"],
+    ["email_code_signin_session", ...oauthTables]
+  ],
+  [
+    ["password", "oauth"],
+    ["email_code_signin_session", ...passkeyTables]
+  ]
 ])("%j has the tables it needs", (methods, missing) => {
   const expected = everyTable.filter((table) => !missing.includes(table))
   expect(getTables(createOptions(methods)).sort()).toEqual(expected.sort())
@@ -66,8 +93,37 @@ test.each<[AuthMethod[], string[]]>([
 
 test("the rate limit table is only there when limits are in the database", () => {
   const tables = getTables(createOptions(undefined, { rateLimitsInDatabase: false }))
-  expect(tables).toHaveLength(13)
+  expect(tables).toHaveLength(17)
   expect(tables).not.toContain("rate_limit")
+})
+
+test.each<Dialect>(["sqlite", "postgresql"])(
+  "nothing about OAuth is in the %s schema without it",
+  (dialect) => {
+    const options = createOptions(["password", "passkey", "signinCode"], { dialect })
+    expect(generateSQL(options)).not.toMatch(/oauth|UNIQUE INDEX/i)
+    expect(generateDrizzleSchema(options)).not.toMatch(/oauth|uniqueIndex/i)
+  }
+)
+
+test("an app without emails has no tables for them", () => {
+  const options = createOptions(["passkey", "oauth"], { emailAddress: false })
+
+  const missing = [
+    ...passwordTables,
+    "signup_session",
+    "email_code_signin_session",
+    "email_address_update_session"
+  ]
+
+  expect(getTables(options).sort()).toEqual(
+    everyTable.filter((table) => !missing.includes(table)).sort()
+  )
+})
+
+test("a user's email address is unique, but can be missing", () => {
+  expect(generateSQL(createOptions())).toContain("    email_address TEXT UNIQUE,\n")
+  expect(generateDrizzleSchema(createOptions())).toContain('text("email_address").unique(),')
 })
 
 const cases = (["sqlite", "postgresql"] as Dialect[]).flatMap((dialect) =>
@@ -113,7 +169,12 @@ describe.each(cases)("$dialect, plural: $plural, camelCase: $camelCase", (names)
               .filter(Boolean)
               .join(" ")
           }),
-          indexes: indexes.map(({ config }) => config.name!).sort()
+          indexes: indexes
+            .map(({ config }) => {
+              const columns = config.columns.map((column) => (column as { name: string }).name)
+              return `${config.name} ${columns.join(", ")}${config.unique ? " UNIQUE" : ""}`
+            })
+            .sort()
         }
       })
 
@@ -126,8 +187,10 @@ describe.each(cases)("$dialect, plural: $plural, camelCase: $camelCase", (names)
         columns: body!
           .split(",\n")
           .map((line) => line.trim().replace(/REFERENCES \w+\(id\)/, "REFERENCES")),
-        indexes: [...sql.matchAll(new RegExp(`CREATE INDEX (\\w+) ON ${name}\\(`, "g"))]
-          .map(([, index]) => index!)
+        indexes: [
+          ...sql.matchAll(new RegExp(`CREATE (UNIQUE )?INDEX (\\w+) ON ${name}\\((.*)\\)`, "g"))
+        ]
+          .map(([, unique, index, columns]) => `${index} ${columns}${unique ? " UNIQUE" : ""}`)
           .sort()
       }
     })

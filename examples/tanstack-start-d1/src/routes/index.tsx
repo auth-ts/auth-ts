@@ -1,5 +1,6 @@
 import { Link, createFileRoute } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
+import { useErrorAlert, validateErrorSearch } from "../lib/oauth"
 import { requireSignedOut } from "../lib/session"
 import stylesheet from "../styles/home.css?url"
 
@@ -12,11 +13,15 @@ export const Route = createFileRoute("/")({
     meta: [{ title: "auth.ts example" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
+  validateSearch: validateErrorSearch,
   loader: () => loadPage(),
   component: HomePage
 })
 
 function HomePage() {
+  const { error } = Route.useSearch()
+  useErrorAlert(error)
+
   return (
     <>
       <h1>auth.ts example</h1>

@@ -75,6 +75,27 @@ test("finds auth.ts and writes the tables it needs", async () => {
   expect(await read("src/lib/auth-schema.ts")).toBe(schema)
 })
 
+test("leaves out the tables for emails when the app sends none", async () => {
+  const provider = `{
+    clientId: "",
+    clientSecret: "",
+    authorizationURL: "",
+    tokenURL: "",
+    scopes: [],
+    getUser: send
+  }`
+
+  await write(
+    "auth.ts",
+    config.replace(/  emailAddress: \{[^]*password: .*\n/, `  oauth: { acme: ${provider} },\n`)
+  )
+
+  expect(await run("generate")).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+  const schema = await read("auth-schema.ts")
+  expect(schema).toContain('sqliteTable("oauth_account"')
+  expect(schema).not.toMatch(/"(signup|email_address_update)_session"/)
+})
+
 test("writes SQL, and never replaces it", async () => {
   await write("auth.ts", config)
   const parameters = ["generate", "--sql", "--output", "migrations/auth.sql"]

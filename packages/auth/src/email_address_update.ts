@@ -279,7 +279,7 @@ AND email_address_update_session.identity_verified = 1`
 export async function completeEmailAddressUpdate(
   server: Server,
   emailAddressUpdateSessionId: string
-): Promise<string> {
+): Promise<string | null> {
   let results: Rows[]
 
   try {
@@ -350,7 +350,7 @@ WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = (${complet
     throw new ItemNotFoundError()
   }
 
-  return oldEmailAddressRow.string(0)
+  return oldEmailAddressRow.stringNullable(0)
 }
 
 export async function deleteEmailAddressUpdateSession(

@@ -1,8 +1,8 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "cb30301d-b0a7-4fa4-a3c4-a8f7d0b5417d",
-  "prevIds": ["26781264-49ad-45d0-828a-6ceb0ce61b29"],
+  "id": "c68628e8-d3e2-49d2-a5ca-5b6d3417c91d",
+  "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
       "name": "accountDeletionSessions",
@@ -22,6 +22,22 @@
     },
     {
       "name": "identityVerificationSessions",
+      "entityType": "tables"
+    },
+    {
+      "name": "oauthAccountConnectionSessions",
+      "entityType": "tables"
+    },
+    {
+      "name": "oauthAccountDisconnectionSessions",
+      "entityType": "tables"
+    },
+    {
+      "name": "oauthAccounts",
+      "entityType": "tables"
+    },
+    {
+      "name": "oauthSigninSessions",
       "entityType": "tables"
     },
     {
@@ -372,6 +388,406 @@
     },
     {
       "table": "identityVerificationSessions",
+      "name": "oauthProvider",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "identityVerificationSessions",
+      "name": "oauthState",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "identityVerificationSessions",
+      "name": "oauthCodeVerifier",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "identityVerificationSessions",
+      "name": "oauthRedirectUrl",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "identityVerificationSessions",
+      "name": "oauthErrorUrl",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "identityVerificationSessions",
+      "name": "oauthStartedAt",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "identityVerificationSessions",
+      "name": "createdAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccountConnectionSessions",
+      "name": "id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccountConnectionSessions",
+      "name": "authSessionId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccountConnectionSessions",
+      "name": "secretHash",
+      "type": "blob",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccountConnectionSessions",
+      "name": "provider",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccountConnectionSessions",
+      "name": "identityVerified",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccountConnectionSessions",
+      "name": "state",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccountConnectionSessions",
+      "name": "codeVerifier",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccountConnectionSessions",
+      "name": "redirectUrl",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccountConnectionSessions",
+      "name": "errorUrl",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccountConnectionSessions",
+      "name": "createdAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccountDisconnectionSessions",
+      "name": "id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccountDisconnectionSessions",
+      "name": "authSessionId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccountDisconnectionSessions",
+      "name": "secretHash",
+      "type": "blob",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccountDisconnectionSessions",
+      "name": "oauthAccountId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccountDisconnectionSessions",
+      "name": "identityVerified",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccountDisconnectionSessions",
+      "name": "createdAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccounts",
+      "name": "id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccounts",
+      "name": "userId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccounts",
+      "name": "provider",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccounts",
+      "name": "providerUserId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccounts",
+      "name": "label",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccounts",
+      "name": "accessToken",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccounts",
+      "name": "refreshToken",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccounts",
+      "name": "accessTokenExpiresAt",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccounts",
+      "name": "refreshLockExpiresAt",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccounts",
+      "name": "createdAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthSigninSessions",
+      "name": "id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthSigninSessions",
+      "name": "secretHash",
+      "type": "blob",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthSigninSessions",
+      "name": "provider",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthSigninSessions",
+      "name": "state",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthSigninSessions",
+      "name": "codeVerifier",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthSigninSessions",
+      "name": "redirectUrl",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthSigninSessions",
+      "name": "errorUrl",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthSigninSessions",
       "name": "createdAt",
       "type": "integer",
       "notNull": true,
@@ -672,7 +1088,7 @@
     },
     {
       "table": "passwordResetSessions",
-      "name": "userIdentityVerified",
+      "name": "identityVerified",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
@@ -722,7 +1138,7 @@
     },
     {
       "table": "passwordUpdateSessions",
-      "name": "userIdentityVerified",
+      "name": "identityVerified",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
@@ -884,7 +1300,27 @@
       "table": "users",
       "name": "emailAddress",
       "type": "text",
-      "notNull": true,
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "users",
+      "name": "name",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "users",
+      "name": "image",
+      "type": "text",
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -992,7 +1428,7 @@
     },
     {
       "table": "identityVerificationSessions",
-      "name": "identityVerificationSessionsAuthSessionId",
+      "name": "identityVerificationSessionsAuthSessionIdIndex",
       "columns": [
         {
           "value": "authSessionId",
@@ -1014,6 +1450,66 @@
         }
       ],
       "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "oauthAccountConnectionSessions",
+      "name": "oauthAccountConnectionSessionsAuthSessionIdIndex",
+      "columns": [
+        {
+          "value": "authSessionId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "oauthAccountDisconnectionSessions",
+      "name": "oauthAccountDisconnectionSessionsAuthSessionIdIndex",
+      "columns": [
+        {
+          "value": "authSessionId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "oauthAccounts",
+      "name": "oauthAccountsUserIdIndex",
+      "columns": [
+        {
+          "value": "userId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "oauthAccounts",
+      "name": "oauthAccountsProviderProviderUserIdIndex",
+      "columns": [
+        {
+          "value": "provider",
+          "isExpression": false
+        },
+        {
+          "value": "providerUserId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
       "where": null,
       "origin": "manual",
       "entityType": "indexes"
@@ -1144,6 +1640,50 @@
       "entityType": "fks"
     },
     {
+      "table": "oauthAccountConnectionSessions",
+      "name": "fk_oauthAccountConnectionSessions_authSessionId_authSessions_id_fk",
+      "columns": ["authSessionId"],
+      "tableTo": "authSessions",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "oauthAccountDisconnectionSessions",
+      "name": "fk_oauthAccountDisconnectionSessions_authSessionId_authSessions_id_fk",
+      "columns": ["authSessionId"],
+      "tableTo": "authSessions",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "oauthAccountDisconnectionSessions",
+      "name": "fk_oauthAccountDisconnectionSessions_oauthAccountId_oauthAccounts_id_fk",
+      "columns": ["oauthAccountId"],
+      "tableTo": "oauthAccounts",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "oauthAccounts",
+      "name": "fk_oauthAccounts_userId_users_id_fk",
+      "columns": ["userId"],
+      "tableTo": "users",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
       "table": "passkeyDeletionSessions",
       "name": "fk_passkeyDeletionSessions_authSessionId_authSessions_id_fk",
       "columns": ["authSessionId"],
@@ -1240,6 +1780,34 @@
     {
       "table": "identityVerificationSessions",
       "name": "identityVerificationSessions_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "oauthAccountConnectionSessions",
+      "name": "oauthAccountConnectionSessions_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "oauthAccountDisconnectionSessions",
+      "name": "oauthAccountDisconnectionSessions_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "oauthAccounts",
+      "name": "oauthAccounts_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "oauthSigninSessions",
+      "name": "oauthSigninSessions_pk",
       "columns": ["id"],
       "nameExplicit": false,
       "entityType": "pks"
