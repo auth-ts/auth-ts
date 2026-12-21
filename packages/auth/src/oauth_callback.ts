@@ -541,7 +541,12 @@ async function completeOAuthIdentityVerification(
       identityVerificationSession.verifyingAction
     )
 
-    await updateOAuthAccount(server, oauthAccount, oauthUser, tokens)
+    // The user is verified by now, even if the new label and tokens can't be stored.
+    try {
+      await updateOAuthAccount(server, oauthAccount, oauthUser, tokens)
+    } catch (error) {
+      logCallbackError(context, `failed to update oauth account: ${String(error)}`)
+    }
 
     logIdentityVerificationOAuthVerificationCompletedRequestEvent(
       server,

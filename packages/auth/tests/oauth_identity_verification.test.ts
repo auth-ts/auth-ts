@@ -331,6 +331,21 @@ describe("the callback", () => {
     }
   )
 
+  test("succeeds even if the account's new label and tokens can't be stored", async () => {
+    const { app, browser } = await createSignedInApp()
+    await expectOk(browser.run("start_account_deletion"))
+
+    await app.database.query(
+      "CREATE TRIGGER fail BEFORE UPDATE ON oauth_account BEGIN SELECT RAISE(ABORT, 'broken'); END"
+    )
+
+    expect(await verifyIdentityWithOAuth(app, browser)).toBe("ok")
+    expect(browser.cookies.has("identity_verification_session_token")).toBe(false)
+    expect(app.logs).toHaveLength(1)
+    expect(app.logs[0]).toMatchObject({ message: expect.stringContaining("broken") })
+    await expectOk(browser.run("confirm_account_deletion"))
+  })
+
   test("leaves the other methods usable after an error", async () => {
     const { app, browser } = await createSignedInApp()
     await expectOk(browser.run("start_account_deletion"))
