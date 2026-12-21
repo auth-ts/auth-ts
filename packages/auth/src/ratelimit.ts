@@ -1,7 +1,8 @@
 import type { AuthDatabase } from "./database"
 
 export interface RateLimiter {
-  check(key: string): boolean | Promise<boolean>
+  // Missing for custom functions, which can't check a limit without counting.
+  check?(key: string): boolean | Promise<boolean>
   consume(key: string): boolean | Promise<boolean>
 }
 

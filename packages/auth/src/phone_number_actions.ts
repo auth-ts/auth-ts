@@ -139,15 +139,26 @@ async function consumePhoneMessageRateLimit(
 ): Promise<boolean> {
   const clientIPAddressRateLimit = server.phoneMessageClientIPAddressRateLimit
 
-  // A refused text doesn't count for the IP address, and a blocked IP address can't hold up a number.
-  if (clientIPAddress !== "" && !(await clientIPAddressRateLimit.check(clientIPAddress))) {
+  // A blocked IP address can't hold up a number.
+  if (clientIPAddress !== "") {
+    const allowed = clientIPAddressRateLimit.check
+      ? await clientIPAddressRateLimit.check(clientIPAddress)
+      : await clientIPAddressRateLimit.consume(clientIPAddress)
+
+    if (!allowed) {
+      return false
+    }
+  }
+
+  if (!(await intervalRateLimit.consume(key)) || !(await rateLimit.consume(key))) {
     return false
   }
 
+  // A refused text doesn't count for the IP address.
   return (
-    (await intervalRateLimit.consume(key)) &&
-    (await rateLimit.consume(key)) &&
-    (clientIPAddress === "" || (await clientIPAddressRateLimit.consume(clientIPAddress)))
+    clientIPAddress === "" ||
+    !clientIPAddressRateLimit.check ||
+    (await clientIPAddressRateLimit.consume(clientIPAddress))
   )
 }
 

@@ -1269,6 +1269,8 @@ The key is the name of the limit and who it is for, such as `userPasswordAuthent
 | `userPhoneMessageIntervalRateLimit`     | 1 every 30 seconds               |
 | `phoneMessageClientIPAddressRateLimit`  | 10, then 1 more every 10 minutes |
 
+With your own function, a refused text still counts for the IP address. The built-in limits only count texts that are sent.
+
 To turn off every limit, such as in automated tests, set `rateLimit: false`. Don't do this on a live site: the limits stop people from guessing passwords and codes.
 
 ## Without Drizzle

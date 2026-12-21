@@ -736,6 +736,33 @@ describe.each(["database", "memory"] as const)("limits texts (%s)", (rateLimit) 
   })
 })
 
+test("your own rateLimit function gets the IP address first, once", async () => {
+  const blocked = new Set<string>()
+  const keys: string[] = []
+
+  const app = await createPhoneApp({
+    rateLimit: (key) => {
+      keys.push(key)
+      return !blocked.has(key)
+    }
+  })
+
+  const browser = app.openBrowser({ headers: { "X-Real-IP": "203.0.113.1" } })
+  const clientIPAddressKey = "phoneMessageClientIPAddressRateLimit:203.0.113.1"
+  await expectOk(browser.run("start_signup", { phoneNumber }))
+
+  expect(keys).toEqual([
+    clientIPAddressKey,
+    `phoneMessageIntervalRateLimit:${phoneNumber}`,
+    `unverifiedPhoneNumberMessageRateLimit:${phoneNumber}`
+  ])
+
+  keys.length = 0
+  blocked.add(clientIPAddressKey)
+  expect(await browser.run("start_signup", { phoneNumber })).toBe("rate_limited")
+  expect(keys).toEqual([clientIPAddressKey])
+})
+
 describe("a function that is left out turns off what needs it", () => {
   test("codes by email only", async () => {
     const app = await createTestApp({
