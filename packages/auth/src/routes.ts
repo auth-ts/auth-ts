@@ -31,11 +31,7 @@ import {
   InvalidIdentityVerificationSessionTokenError,
   validateRequestIdentityVerificationSessionToken,
 } from "./identity_verification";
-import {
-  logActionErrorResult,
-  logActionSuccessResult,
-  type RequestContext,
-} from "./logging";
+import { logActionErrorResult, logActionSuccessResult, type RequestContext } from "./logging";
 import { getPasskey, getUserPasskeyCount, getUserPasskeys } from "./passkey";
 import {
   InvalidPasskeyDeletionSessionTokenError,
