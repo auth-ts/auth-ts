@@ -31,14 +31,6 @@ export function parseSessionToken(sessionToken: string): [string, Uint8Array] {
   return [sessionId, sessionSecret]
 }
 
-export function createBlankSessionTokenCookie(cookieName: string, secure: boolean): string {
-  let cookie = `${cookieName}=; Max-Age=0; Path=/; SameSite=Lax`
-  if (secure) {
-    cookie += "; Secure"
-  }
-  return cookie
-}
-
 export function getCookie(request: Request, name: string): string | null {
   const cookieHeader = request.headers.get("Cookie")
   if (cookieHeader === null) {

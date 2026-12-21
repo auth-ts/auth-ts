@@ -1,21 +1,12 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
-import { createServerFn } from "@tanstack/react-start"
-import { getRequest } from "@tanstack/react-start/server"
-import { auth } from "../../lib/auth"
 import { sendActionRequest, setCookie } from "../../lib/client"
 import { getErrorMessage } from "../../lib/messages"
-import { resolvePage } from "../../lib/page"
 import { useAction } from "../../lib/use-action"
-
-const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.resetPassword(getRequest()))
-)
 
 export const Route = createFileRoute("/reset-password/")({
   head: () => ({
     meta: [{ title: "Reset your password | auth.ts example" }]
   }),
-  loader: () => loadPage(),
   component: ResetPasswordPage
 })
 

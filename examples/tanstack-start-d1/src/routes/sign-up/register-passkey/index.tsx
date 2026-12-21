@@ -4,7 +4,7 @@ import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../../lib/auth"
 import { deleteCookie, sendActionRequest, setAuthSessionTokenCookie } from "../../../lib/client"
 import { getErrorMessage } from "../../../lib/messages"
-import { resolvePage } from "../../../lib/page"
+import { redirectTo, requireSignedOut } from "../../../lib/session"
 import { useAction } from "../../../lib/use-action"
 import stylesheet from "../../../styles/sign_up_register_passkey.css?url"
 import {
@@ -13,9 +13,24 @@ import {
   getCredentialErrorMessage
 } from "../../../lib/webauthn"
 
-const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.signUpRegisterPasskey(getRequest()))
-)
+const loadPage = createServerFn().handler(async () => {
+  await requireSignedOut()
+  const signupSession = await auth.getSignupSession(getRequest())
+  if (signupSession === null) {
+    return redirectTo("/sign-up", "signup_session_token")
+  }
+  if (!signupSession.emailAddressVerified) {
+    return redirectTo("/sign-up/verify-email-address")
+  }
+  if (signupSession.passkeyWebauthnCredentialSet) {
+    return redirectTo("/sign-up/register-passkey/set-passkey-name")
+  }
+  return {
+    signupSessionToken: signupSession.signupSessionToken,
+    signupTargetUserId: signupSession.targetUserId,
+    signupEmailAddress: signupSession.emailAddress
+  }
+})
 
 export const Route = createFileRoute("/sign-up/register-passkey/")({
   head: () => ({

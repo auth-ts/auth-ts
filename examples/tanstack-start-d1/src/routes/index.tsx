@@ -1,13 +1,11 @@
 import { Link, createFileRoute } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
-import { getRequest } from "@tanstack/react-start/server"
-import { auth } from "../lib/auth"
-import { resolvePage } from "../lib/page"
+import { requireSignedOut } from "../lib/session"
 import stylesheet from "../styles/home.css?url"
 
-const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.home(getRequest()))
-)
+const loadPage = createServerFn().handler(async () => {
+  await requireSignedOut()
+})
 
 export const Route = createFileRoute("/")({
   head: () => ({

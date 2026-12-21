@@ -78,10 +78,10 @@ export function logActionInternalError(
   })
 }
 
-export function logRouteInternalError(
+export function logStateInternalError(
   server: Logger,
   context: RequestContext,
-  routeName: string,
+  name: string,
   errorMessage: string
 ): void {
   if (!server.logging.internalError) {
@@ -92,7 +92,7 @@ export function logRouteInternalError(
     timestamp: timestamp(),
     requestId: context.requestId,
     clientIPAddress: context.clientIPAddress,
-    action: routeName,
+    action: name,
     message: errorMessage
   })
 }

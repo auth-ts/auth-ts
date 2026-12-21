@@ -4,13 +4,23 @@ import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { deleteCookie, sendActionRequest, setAuthSessionTokenCookie } from "../../lib/client"
 import { getErrorMessage } from "../../lib/messages"
-import { resolvePage } from "../../lib/page"
+import { redirectTo } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/reset_password_set_new_password.css?url"
 
-const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.resetPasswordSetNewPassword(getRequest()))
-)
+const loadPage = createServerFn().handler(async () => {
+  const passwordResetSession = await auth.getPasswordResetSession(getRequest())
+  if (passwordResetSession === null) {
+    return redirectTo("/reset-password", "password_reset_session_token")
+  }
+  if (!passwordResetSession.userIdentityVerified) {
+    return redirectTo("/reset-password/verify-email-code")
+  }
+  return {
+    passwordResetSessionToken: passwordResetSession.passwordResetSessionToken,
+    userEmailAddress: passwordResetSession.userEmailAddress
+  }
+})
 
 export const Route = createFileRoute("/reset-password/set-new-password")({
   head: () => ({

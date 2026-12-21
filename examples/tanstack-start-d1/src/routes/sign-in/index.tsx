@@ -1,18 +1,16 @@
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
-import { getRequest } from "@tanstack/react-start/server"
 import { useEffect, useRef, useState } from "react"
-import { auth } from "../../lib/auth"
 import { sendActionRequest, setCookie, setAuthSessionTokenCookie } from "../../lib/client"
 import { getErrorMessage } from "../../lib/messages"
-import { resolvePage } from "../../lib/page"
+import { requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/sign_in.css?url"
 import { decodeBase64, getAssertionValues } from "../../lib/webauthn"
 
-const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.signIn(getRequest()))
-)
+const loadPage = createServerFn().handler(async () => {
+  await requireSignedOut()
+})
 
 export const Route = createFileRoute("/sign-in/")({
   head: () => ({
@@ -24,17 +22,28 @@ export const Route = createFileRoute("/sign-in/")({
 })
 
 function SignInPage() {
-  const data = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
   const [emailAddress, setEmailAddress] = useState("")
   const [password, setPassword] = useState("")
-  const attempt = useRef({
-    id: data.passkeySigninAttemptId,
-    challenge: data.passkeySigninWebauthnChallenge,
-    refreshAt: Date.now() + 50 * 60 * 1000
-  })
+  const attempt = useRef({ id: "", challenge: "", refreshAt: 0 })
   const conditionalRequest = useRef(new AbortController())
+
+  async function startPasskeySignin(): Promise<string | null> {
+    const result = await sendActionRequest<{
+      passkeySigninAttemptId: string
+      webauthnChallenge: string
+    }>("start_passkey_signin", {})
+    if (!result.ok) {
+      return result.errorCode
+    }
+    attempt.current = {
+      id: result.values.passkeySigninAttemptId,
+      challenge: result.values.webauthnChallenge,
+      refreshAt: Date.now() + 50 * 60 * 1000
+    }
+    return null
+  }
 
   async function completePasskeySignin(credential: PublicKeyCredential): Promise<string | void> {
     const result = await sendActionRequest<{ authSessionToken: string }>(
@@ -55,6 +64,9 @@ function SignInPage() {
     const controller = conditionalRequest.current
     const timeout = setTimeout(() => controller.abort(), 60 * 60 * 1000)
     void (async () => {
+      if ((await startPasskeySignin()) !== null) {
+        return
+      }
       if (!(await PublicKeyCredential.isConditionalMediationAvailable())) {
         return
       }
@@ -82,17 +94,9 @@ function SignInPage() {
   function handlePasskeySignIn() {
     void run("passkey", async () => {
       if (Date.now() >= attempt.current.refreshAt) {
-        const result = await sendActionRequest<{
-          passkeySigninAttemptId: string
-          webauthnChallenge: string
-        }>("start_passkey_signin", {})
-        if (!result.ok) {
-          return getErrorMessage(result.errorCode)
-        }
-        attempt.current = {
-          id: result.values.passkeySigninAttemptId,
-          challenge: result.values.webauthnChallenge,
-          refreshAt: Date.now() + 50 * 60 * 1000
+        const errorCode = await startPasskeySignin()
+        if (errorCode !== null) {
+          return getErrorMessage(errorCode)
         }
       }
       conditionalRequest.current.abort()

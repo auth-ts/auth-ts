@@ -4,7 +4,7 @@ import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { deleteCookie, sendActionRequest } from "../../lib/client"
 import { getErrorMessage } from "../../lib/messages"
-import { resolvePage } from "../../lib/page"
+import { redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/register_passkey_create_passkey.css?url"
 import {
@@ -13,9 +13,25 @@ import {
   getCredentialErrorMessage
 } from "../../lib/webauthn"
 
-const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.registerPasskeyCreatePasskey(getRequest()))
-)
+const loadPage = createServerFn().handler(async () => {
+  const { authSessionToken, user } = await requireAuthSession()
+  const passkeyRegistrationSession = await auth.getPasskeyRegistrationSession(getRequest())
+  if (passkeyRegistrationSession === null) {
+    return redirectTo("/account", "passkey_registration_session_token")
+  }
+  if (!passkeyRegistrationSession.identityVerified) {
+    return redirectTo("/verify-identity")
+  }
+  if (passkeyRegistrationSession.passkeyWebauthnCredentialSet) {
+    return redirectTo("/register-passkey/set-passkey-name")
+  }
+  return {
+    authSessionToken,
+    passkeyRegistrationSessionToken: passkeyRegistrationSession.passkeyRegistrationSessionToken,
+    userId: user.id,
+    userEmailAddress: user.emailAddress
+  }
+})
 
 export const Route = createFileRoute("/register-passkey/create-passkey")({
   head: () => ({

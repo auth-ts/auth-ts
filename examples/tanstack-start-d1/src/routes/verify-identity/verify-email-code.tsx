@@ -5,13 +5,25 @@ import { auth } from "../../lib/auth"
 import { deleteCookie, normalizeEmailCode, sendActionRequest } from "../../lib/client"
 import { getIdentityErrorRedirect, verifiedActionPaths } from "../../lib/identity"
 import { getErrorMessage } from "../../lib/messages"
-import { resolvePage } from "../../lib/page"
+import { redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/verify_identity_verify_email_code.css?url"
 
-const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.verifyIdentityVerifyEmailCode(getRequest()))
-)
+const loadPage = createServerFn().handler(async () => {
+  const { authSessionToken, user } = await requireAuthSession()
+  const identityVerificationSession = await auth.getIdentityVerificationSession(getRequest())
+  if (identityVerificationSession === null) {
+    return redirectTo("/account", "identity_verification_session_token")
+  }
+  if (!identityVerificationSession.emailCodeIssued) {
+    return redirectTo("/verify-identity")
+  }
+  return {
+    authSessionToken,
+    identityVerificationSessionToken: identityVerificationSession.identityVerificationSessionToken,
+    userEmailAddress: user.emailAddress
+  }
+})
 
 export const Route = createFileRoute("/verify-identity/verify-email-code")({
   head: () => ({

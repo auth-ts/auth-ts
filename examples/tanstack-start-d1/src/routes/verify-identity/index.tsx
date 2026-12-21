@@ -10,14 +10,28 @@ import {
   verifyingActionCookieNames
 } from "../../lib/identity"
 import { getErrorMessage } from "../../lib/messages"
-import { resolvePage } from "../../lib/page"
+import { redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/verify_identity.css?url"
 import { getAssertionValues, getPasskeyCredential } from "../../lib/webauthn"
 
-const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.verifyIdentity(getRequest()))
-)
+const loadPage = createServerFn().handler(async () => {
+  const { authSessionToken, user } = await requireAuthSession()
+  const identityVerificationSession = await auth.getIdentityVerificationSession(getRequest())
+  if (identityVerificationSession === null) {
+    return redirectTo("/account", "identity_verification_session_token")
+  }
+  const passkeys = await auth.getPasskeys(getRequest())
+  return {
+    authSessionToken,
+    identityVerificationSessionToken: identityVerificationSession.identityVerificationSessionToken,
+    identityVerificationPasskeyVerificationChallenge:
+      identityVerificationSession.passkeyVerificationChallenge,
+    verifyingAction: identityVerificationSession.verifyingAction,
+    hasPasskeys: passkeys.length > 0,
+    userPasswordSet: user.passwordSet
+  }
+})
 
 export const Route = createFileRoute("/verify-identity/")({
   head: () => ({

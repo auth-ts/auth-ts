@@ -4,13 +4,23 @@ import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { deleteCookie, normalizeEmailCode, sendActionRequest } from "../../lib/client"
 import { getErrorMessage } from "../../lib/messages"
-import { resolvePage } from "../../lib/page"
+import { redirectTo } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/reset_password_verify_email_code.css?url"
 
-const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.resetPasswordVerifyEmailCode(getRequest()))
-)
+const loadPage = createServerFn().handler(async () => {
+  const passwordResetSession = await auth.getPasswordResetSession(getRequest())
+  if (passwordResetSession === null) {
+    return redirectTo("/reset-password", "password_reset_session_token")
+  }
+  if (passwordResetSession.userIdentityVerified) {
+    return redirectTo("/reset-password/set-new-password")
+  }
+  return {
+    passwordResetSessionToken: passwordResetSession.passwordResetSessionToken,
+    userEmailAddress: passwordResetSession.userEmailAddress
+  }
+})
 
 export const Route = createFileRoute("/reset-password/verify-email-code")({
   head: () => ({

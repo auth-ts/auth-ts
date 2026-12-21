@@ -4,13 +4,24 @@ import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { deleteCookie, sendActionRequest } from "../../lib/client"
 import { getErrorMessage } from "../../lib/messages"
-import { resolvePage } from "../../lib/page"
+import { redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/delete_account_confirm.css?url"
 
-const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.deleteAccountConfirm(getRequest()))
-)
+const loadPage = createServerFn().handler(async () => {
+  const { authSessionToken } = await requireAuthSession()
+  const accountDeletionSession = await auth.getAccountDeletionSession(getRequest())
+  if (accountDeletionSession === null) {
+    return redirectTo("/account", "account_deletion_session_token")
+  }
+  if (!accountDeletionSession.identityVerified) {
+    return redirectTo("/verify-identity")
+  }
+  return {
+    authSessionToken,
+    accountDeletionSessionToken: accountDeletionSession.accountDeletionSessionToken
+  }
+})
 
 export const Route = createFileRoute("/delete-account/confirm")({
   head: () => ({

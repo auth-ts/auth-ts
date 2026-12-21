@@ -9,13 +9,18 @@ import {
   setAuthSessionTokenCookie
 } from "../../lib/client"
 import { getErrorMessage } from "../../lib/messages"
-import { resolvePage } from "../../lib/page"
+import { redirectTo, requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/sign_in_verify_email_code.css?url"
 
-const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.signInVerifyEmailCode(getRequest()))
-)
+const loadPage = createServerFn().handler(async () => {
+  await requireSignedOut()
+  const emailCodeSigninSession = await auth.getEmailCodeSigninSession(getRequest())
+  if (emailCodeSigninSession === null) {
+    return redirectTo("/sign-in", "email_code_signin_session_token")
+  }
+  return emailCodeSigninSession
+})
 
 export const Route = createFileRoute("/sign-in/verify-email-code")({
   head: () => ({

@@ -1,159 +1,104 @@
-import { createAuthSessionTokenCookie } from "./auth_session"
-import { logRouteInternalError } from "./logging"
-import type { PageResult } from "./routes"
-import * as routes from "./routes"
-import type { AuthOptions, Server } from "./server"
-import { createServer, createSharedServer, getRequestContext } from "./server"
+import { logStateInternalError } from "./logging"
+import { handleRequest } from "./routes"
+import {
+  type AuthOptions,
+  createServer,
+  createSharedServer,
+  getRequestContext,
+  type Server
+} from "./server"
+import * as state from "./state"
 
 export type { AuthOptions } from "./server"
 export type { DatabaseAdapter, DatabaseStatement } from "./database"
 export type { SendEmail } from "./email"
 export type { LoggingOptions } from "./logging"
-export type { PageResult } from "./routes"
-
-type PageLoader<T> = (request: Request) => Promise<PageResult<T>>
-
-type PageLoaderOf<F> = F extends (server: Server, request: Request) => Promise<PageResult<infer T>>
-  ? PageLoader<T>
-  : never
+export type {
+  AccountDeletionSessionState,
+  AuthSessionState,
+  EmailAddressUpdateSessionState,
+  EmailCodeSigninSessionState,
+  IdentityVerificationSessionState,
+  PasskeyDeletionSessionState,
+  PasskeyRegistrationSessionState,
+  PasskeyState,
+  PasswordResetSessionState,
+  PasswordUpdateSessionState,
+  SignupSessionState
+} from "./state"
 
 export interface Auth {
   handleRequest(request: Request): Promise<Response | null>
-  pages: {
-    home: PageLoaderOf<typeof routes.homePage>
-    signUp: PageLoaderOf<typeof routes.signUpPage>
-    signUpVerifyEmailAddress: PageLoaderOf<typeof routes.signUpVerifyEmailAddressPage>
-    signUpRegisterPasskey: PageLoaderOf<typeof routes.signUpRegisterPasskeyPage>
-    signUpRegisterPasskeySetPasskeyName: PageLoaderOf<
-      typeof routes.signUpRegisterPasskeySetPasskeyNamePage
-    >
-    signUpSetPassword: PageLoaderOf<typeof routes.signUpSetPasswordPage>
-    account: PageLoaderOf<typeof routes.accountPage>
-    signIn: PageLoaderOf<typeof routes.signInPage>
-    signInVerifyEmailCode: PageLoaderOf<typeof routes.signInVerifyEmailCodePage>
-    verifyIdentity: PageLoaderOf<typeof routes.verifyIdentityPage>
-    verifyIdentityVerifyEmailCode: PageLoaderOf<typeof routes.verifyIdentityVerifyEmailCodePage>
-    updateEmailAddressVerifyPassword: PageLoaderOf<
-      typeof routes.updateEmailAddressVerifyPasswordPage
-    >
-    updateEmailAddressSetNewEmailAddress: PageLoaderOf<
-      typeof routes.updateEmailAddressSetNewEmailAddressPage
-    >
-    updateEmailAddressVerifyNewEmailAddress: PageLoaderOf<
-      typeof routes.updateEmailAddressVerifyNewEmailAddressPage
-    >
-    registerPasskeyCreatePasskey: PageLoaderOf<typeof routes.registerPasskeyCreatePasskeyPage>
-    registerPasskeySetPasskeyName: PageLoaderOf<typeof routes.registerPasskeySetPasskeyNamePage>
-    deletePasskeyConfirm: PageLoaderOf<typeof routes.deletePasskeyConfirmPage>
-    deleteAccountVerifyPassword: PageLoaderOf<typeof routes.deleteAccountVerifyPasswordPage>
-    deleteAccountConfirm: PageLoaderOf<typeof routes.deleteAccountConfirmPage>
-    updatePasswordVerifyPassword: PageLoaderOf<typeof routes.updatePasswordVerifyPasswordPage>
-    updatePasswordSetNewPassword: PageLoaderOf<typeof routes.updatePasswordSetNewPasswordPage>
-    resetPassword: PageLoaderOf<typeof routes.resetPasswordPage>
-    resetPasswordVerifyEmailCode: PageLoaderOf<typeof routes.resetPasswordVerifyEmailCodePage>
-    resetPasswordSetNewPassword: PageLoaderOf<typeof routes.resetPasswordSetNewPasswordPage>
-  }
-}
-
-function hasAuthSessionToken(data: unknown): data is { authSessionToken: string } {
-  return typeof data === "object" && data !== null && "authSessionToken" in data
+  getAuthSession(request: Request): Promise<state.AuthSessionState | null>
+  getPasskeys(request: Request): Promise<state.PasskeyState[]>
+  getSignupSession(request: Request): Promise<state.SignupSessionState | null>
+  getEmailCodeSigninSession(request: Request): Promise<state.EmailCodeSigninSessionState | null>
+  getIdentityVerificationSession(
+    request: Request
+  ): Promise<state.IdentityVerificationSessionState | null>
+  getEmailAddressUpdateSession(
+    request: Request
+  ): Promise<state.EmailAddressUpdateSessionState | null>
+  getPasskeyRegistrationSession(
+    request: Request
+  ): Promise<state.PasskeyRegistrationSessionState | null>
+  getPasskeyDeletionSession(request: Request): Promise<state.PasskeyDeletionSessionState | null>
+  getAccountDeletionSession(request: Request): Promise<state.AccountDeletionSessionState | null>
+  getPasswordUpdateSession(request: Request): Promise<state.PasswordUpdateSessionState | null>
+  getPasswordResetSession(request: Request): Promise<state.PasswordResetSessionState | null>
 }
 
 export function createAuth(options: AuthOptions): Auth {
   const shared = createSharedServer(options)
 
-  function page<T>(
-    routeName: string,
-    loader: (server: Server, request: Request) => Promise<PageResult<T>>
-  ): PageLoader<T> {
+  function read<T>(
+    name: string,
+    getState: (server: Server, request: Request) => Promise<T>
+  ): (request: Request) => Promise<T> {
     return async (request) => {
       try {
-        const server = await createServer(shared, request)
-        const result = await loader(server, request)
-        if ("data" in result && hasAuthSessionToken(result.data)) {
-          result.cookies.push(createAuthSessionTokenCookie(server, result.data.authSessionToken))
-        }
-        return result
+        return await getState(await createServer(shared, request), request)
       } catch (error) {
         const context = getRequestContext(shared, request)
-        logRouteInternalError(shared, context, routeName, String(error))
+        logStateInternalError(shared, context, name, String(error))
         throw new Error(`unexpected error (request ID: ${context.requestId})`)
       }
     }
   }
 
   return {
-    handleRequest: (request) => routes.handleRequest(shared, request),
-    pages: {
-      home: page("home_page", routes.homePage),
-      signUp: page("sign_up_page", routes.signUpPage),
-      signUpVerifyEmailAddress: page(
-        "sign_up_verify_email_address_page",
-        routes.signUpVerifyEmailAddressPage
-      ),
-      signUpRegisterPasskey: page(
-        "sign_up_register_passkey_page",
-        routes.signUpRegisterPasskeyPage
-      ),
-      signUpRegisterPasskeySetPasskeyName: page(
-        "sign_up_register_passkey_set_passkey_name_page",
-        routes.signUpRegisterPasskeySetPasskeyNamePage
-      ),
-      signUpSetPassword: page("sign_up_set_password_page", routes.signUpSetPasswordPage),
-      account: page("account_page", routes.accountPage),
-      signIn: page("sign_in_page", routes.signInPage),
-      signInVerifyEmailCode: page(
-        "sign_in_verify_email_code_page",
-        routes.signInVerifyEmailCodePage
-      ),
-      verifyIdentity: page("verify_identity_page", routes.verifyIdentityPage),
-      verifyIdentityVerifyEmailCode: page(
-        "verify_identity_verify_email_code_page",
-        routes.verifyIdentityVerifyEmailCodePage
-      ),
-      updateEmailAddressVerifyPassword: page(
-        "update_email_address_verify_password_page",
-        routes.updateEmailAddressVerifyPasswordPage
-      ),
-      updateEmailAddressSetNewEmailAddress: page(
-        "update_email_address_set_new_email_address_page",
-        routes.updateEmailAddressSetNewEmailAddressPage
-      ),
-      updateEmailAddressVerifyNewEmailAddress: page(
-        "update_email_address_verify_new_email_address_page",
-        routes.updateEmailAddressVerifyNewEmailAddressPage
-      ),
-      registerPasskeyCreatePasskey: page(
-        "register_passkey_create_passkey_page",
-        routes.registerPasskeyCreatePasskeyPage
-      ),
-      registerPasskeySetPasskeyName: page(
-        "register_passkey_set_passkey_name_page",
-        routes.registerPasskeySetPasskeyNamePage
-      ),
-      deletePasskeyConfirm: page("delete_passkey_confirm_page", routes.deletePasskeyConfirmPage),
-      deleteAccountVerifyPassword: page(
-        "delete_account_verify_password_page",
-        routes.deleteAccountVerifyPasswordPage
-      ),
-      deleteAccountConfirm: page("delete_account_confirm_page", routes.deleteAccountConfirmPage),
-      updatePasswordVerifyPassword: page(
-        "update_password_verify_password_page",
-        routes.updatePasswordVerifyPasswordPage
-      ),
-      updatePasswordSetNewPassword: page(
-        "update_password_set_new_password_page",
-        routes.updatePasswordSetNewPasswordPage
-      ),
-      resetPassword: page("reset_password_page", routes.resetPasswordPage),
-      resetPasswordVerifyEmailCode: page(
-        "reset_password_verify_email_code_page",
-        routes.resetPasswordVerifyEmailCodePage
-      ),
-      resetPasswordSetNewPassword: page(
-        "reset_password_set_new_password_page",
-        routes.resetPasswordSetNewPasswordPage
-      )
-    }
+    handleRequest: (request) => handleRequest(shared, request),
+    getAuthSession: read("get_auth_session", state.getAuthSessionState),
+    getPasskeys: read("get_passkeys", state.getPasskeysState),
+    getSignupSession: read("get_signup_session", state.getSignupSessionState),
+    getEmailCodeSigninSession: read(
+      "get_email_code_signin_session",
+      state.getEmailCodeSigninSessionState
+    ),
+    getIdentityVerificationSession: read(
+      "get_identity_verification_session",
+      state.getIdentityVerificationSessionState
+    ),
+    getEmailAddressUpdateSession: read(
+      "get_email_address_update_session",
+      state.getEmailAddressUpdateSessionState
+    ),
+    getPasskeyRegistrationSession: read(
+      "get_passkey_registration_session",
+      state.getPasskeyRegistrationSessionState
+    ),
+    getPasskeyDeletionSession: read(
+      "get_passkey_deletion_session",
+      state.getPasskeyDeletionSessionState
+    ),
+    getAccountDeletionSession: read(
+      "get_account_deletion_session",
+      state.getAccountDeletionSessionState
+    ),
+    getPasswordUpdateSession: read(
+      "get_password_update_session",
+      state.getPasswordUpdateSessionState
+    ),
+    getPasswordResetSession: read("get_password_reset_session", state.getPasswordResetSessionState)
   }
 }

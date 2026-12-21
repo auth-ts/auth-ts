@@ -209,7 +209,7 @@ function SignInPage() {
 
 ### 6. Show the signed-in user
 
-`auth.pages.account` returns the signed-in user, or a redirect to `/sign-in`.
+`auth.getAuthSession` returns the signed-in user, or `null` if nobody is signed in.
 
 `src/routes/account.tsx`
 
@@ -221,14 +221,13 @@ import { auth } from "../lib/auth"
 import { sendAction } from "../lib/auth-client"
 
 const loadAccount = createServerFn().handler(async () => {
-  const result = await auth.pages.account(getRequest())
-  for (const cookie of result.cookies) {
-    appendResponseHeader("Set-Cookie", cookie)
+  const session = await auth.getAuthSession(getRequest())
+  if (session === null) {
+    throw redirect({ href: "/sign-in" })
   }
-  if ("redirect" in result) {
-    throw redirect({ href: result.redirect })
-  }
-  return result.data
+  // Keeps people who use your app signed in.
+  appendResponseHeader("Set-Cookie", session.authSessionTokenCookie)
+  return { authSessionToken: session.authSessionToken, user: session.user }
 })
 
 export const Route = createFileRoute("/account")({
@@ -237,7 +236,7 @@ export const Route = createFileRoute("/account")({
 })
 
 function AccountPage() {
-  const { authSessionToken, userEmailAddress } = Route.useLoaderData()
+  const { authSessionToken, user } = Route.useLoaderData()
 
   async function signOut() {
     await sendAction("sign_out", { authSessionToken })
@@ -246,7 +245,7 @@ function AccountPage() {
 
   return (
     <>
-      <h1>Signed in as {userEmailAddress}</h1>
+      <h1>Signed in as {user.emailAddress}</h1>
       <button onClick={signOut}>Sign out</button>
     </>
   )

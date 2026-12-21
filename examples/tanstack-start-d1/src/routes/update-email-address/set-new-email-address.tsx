@@ -5,13 +5,27 @@ import { auth } from "../../lib/auth"
 import { deleteCookie, sendActionRequest } from "../../lib/client"
 import { getEmailAddressUpdateErrorRedirect } from "../../lib/email-address-update"
 import { getErrorMessage } from "../../lib/messages"
-import { resolvePage } from "../../lib/page"
+import { redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/update_email_address_set_new_email_address.css?url"
 
-const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.updateEmailAddressSetNewEmailAddress(getRequest()))
-)
+const loadPage = createServerFn().handler(async () => {
+  const { authSessionToken } = await requireAuthSession()
+  const emailAddressUpdateSession = await auth.getEmailAddressUpdateSession(getRequest())
+  if (emailAddressUpdateSession === null) {
+    return redirectTo("/account", "email_address_update_session_token")
+  }
+  if (!emailAddressUpdateSession.identityVerified) {
+    return redirectTo("/verify-identity")
+  }
+  if (emailAddressUpdateSession.newEmailAddress !== null) {
+    return redirectTo("/update-email-address/verify-new-email-address")
+  }
+  return {
+    authSessionToken,
+    emailAddressUpdateSessionToken: emailAddressUpdateSession.emailAddressUpdateSessionToken
+  }
+})
 
 export const Route = createFileRoute("/update-email-address/set-new-email-address")({
   head: () => ({

@@ -1,16 +1,14 @@
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
-import { getRequest } from "@tanstack/react-start/server"
-import { auth } from "../../lib/auth"
 import { sendActionRequest, setCookie } from "../../lib/client"
 import { getErrorMessage } from "../../lib/messages"
-import { resolvePage } from "../../lib/page"
+import { requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/sign_up.css?url"
 
-const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.signUp(getRequest()))
-)
+const loadPage = createServerFn().handler(async () => {
+  await requireSignedOut()
+})
 
 export const Route = createFileRoute("/sign-up/")({
   head: () => ({

@@ -6,8 +6,7 @@ import {
   generateSessionSecret,
   getCookie,
   hashSessionSecret,
-  parseSessionToken,
-  createBlankSessionTokenCookie
+  parseSessionToken
 } from "./session"
 import { generateItemId } from "./random"
 import { fromUnixSeconds, toUnixSeconds } from "./time"
@@ -155,10 +154,6 @@ export function createAuthSessionTokenCookie(server: Server, authSessionToken: s
     cookie += "; Secure"
   }
   return cookie
-}
-
-export function createBlankAuthSessionTokenCookie(server: Server): string {
-  return createBlankSessionTokenCookie(authSessionTokenCookieName, server.https())
 }
 
 export async function deleteAuthSession(server: Server, authSessionId: string): Promise<void> {

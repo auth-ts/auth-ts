@@ -4,13 +4,24 @@ import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { deleteCookie, normalizeVerificationCode, sendActionRequest } from "../../lib/client"
 import { getErrorMessage } from "../../lib/messages"
-import { resolvePage } from "../../lib/page"
+import { redirectTo, requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/sign_up_verify_email_address.css?url"
 
-const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.signUpVerifyEmailAddress(getRequest()))
-)
+const loadPage = createServerFn().handler(async () => {
+  await requireSignedOut()
+  const signupSession = await auth.getSignupSession(getRequest())
+  if (signupSession === null) {
+    return redirectTo("/sign-up", "signup_session_token")
+  }
+  if (signupSession.emailAddressVerified) {
+    return redirectTo("/sign-up/register-passkey")
+  }
+  return {
+    signupSessionToken: signupSession.signupSessionToken,
+    signupEmailAddress: signupSession.emailAddress
+  }
+})
 
 export const Route = createFileRoute("/sign-up/verify-email-address")({
   head: () => ({

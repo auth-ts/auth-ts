@@ -4,13 +4,22 @@ import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../lib/auth"
 import { deleteCookie, sendActionRequest, setCookie } from "../lib/client"
 import { getErrorMessage } from "../lib/messages"
-import { resolvePage } from "../lib/page"
+import { requireAuthSession } from "../lib/session"
 import { useAction } from "../lib/use-action"
 import stylesheet from "../styles/account.css?url"
 
-const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.account(getRequest()))
-)
+const loadPage = createServerFn().handler(async () => {
+  const { authSessionToken, user } = await requireAuthSession()
+  const passkeys = await auth.getPasskeys(getRequest())
+  return {
+    authSessionToken,
+    userId: user.id,
+    userEmailAddress: user.emailAddress,
+    userPasswordSet: user.passwordSet,
+    passkeys,
+    passkeyRegistrationAvailable: passkeys.length < 10
+  }
+})
 
 export const Route = createFileRoute("/account")({
   head: () => ({
