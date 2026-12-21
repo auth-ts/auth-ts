@@ -1,15 +1,10 @@
 import { constantTimeCompare } from "./crypto"
-import { ItemNotFoundError } from "./errors"
+import { isConstraintError } from "./database"
+import { ItemConflictError, ItemNotFoundError } from "./errors"
 import type { Server } from "./server"
-import {
-  createSessionToken,
-  generateSessionSecret,
-  getCookie,
-  hashSessionSecret,
-  parseSessionToken
-} from "./session"
+import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { generateItemId } from "./random"
-import { fromUnixSeconds, toUnixSeconds } from "./time"
+import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 
 export interface AuthSession {
   id: string
@@ -27,42 +22,44 @@ export function createAuthSessionExpiration(now: Date): Date {
 
 export const authSessionTokenCookieName = "auth_session_token"
 
-export interface AuthSessionAndAuthSessionToken {
-  authSession: AuthSession
-  authSessionToken: string
+function compareSecretAgainstHash(authSession: AuthSession, secret: Uint8Array): boolean {
+  return constantTimeCompare(hashSessionSecret(secret), authSession.secretHash)
 }
 
 export async function createAuthSession(
   server: Server,
   userId: string
-): Promise<AuthSessionAndAuthSessionToken> {
-  const now = new Date()
+): Promise<[AuthSession, Uint8Array]> {
+  const now = getCurrentTimeSecondPrecision()
 
-  const id = generateItemId()
   const secret = generateSessionSecret()
-  const secretHash = hashSessionSecret(secret)
-  const token = createSessionToken(id, secret)
-
   const authSession: AuthSession = {
-    id,
+    id: generateItemId(),
     userId,
-    secretHash,
+    secretHash: hashSessionSecret(secret),
     createdAt: now,
     expiresAt: createAuthSessionExpiration(now)
   }
 
-  await server.database.execute(
-    "INSERT INTO auth_session (id, userId, secretHash, createdAt, expiresAt) VALUES (?, ?, ?, ?, ?)",
-    [
-      authSession.id,
-      authSession.userId,
-      authSession.secretHash,
-      toUnixSeconds(authSession.createdAt),
-      toUnixSeconds(authSession.expiresAt)
-    ]
-  )
+  try {
+    await server.database.execute(
+      "INSERT INTO auth_session (id, userId, secretHash, createdAt, expiresAt) VALUES (?, ?, ?, ?, ?)",
+      [
+        authSession.id,
+        authSession.userId,
+        authSession.secretHash,
+        toUnixSeconds(authSession.createdAt),
+        toUnixSeconds(authSession.expiresAt)
+      ]
+    )
+  } catch (error) {
+    if (isConstraintError(error)) {
+      throw new ItemConflictError()
+    }
+    throw new Error(`failed to insert into auth_session table: ${String(error)}`)
+  }
 
-  return { authSession, authSessionToken: token }
+  return [authSession, secret]
 }
 
 export async function getAuthSession(server: Server, authSessionId: string): Promise<AuthSession> {
@@ -116,11 +113,7 @@ export async function validateAuthSessionToken(
     throw new Error(`failed to get auth session: ${String(error)}`)
   }
 
-  const secretValid = constantTimeCompare(
-    hashSessionSecret(authSessionSecret),
-    authSession.secretHash
-  )
-  if (!secretValid) {
+  if (!compareSecretAgainstHash(authSession, authSessionSecret)) {
     throw new InvalidAuthSessionTokenError()
   }
 

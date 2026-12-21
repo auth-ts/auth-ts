@@ -3,7 +3,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
-import { deleteCookie, sendActionRequest } from "../../lib/client"
+import { authClient } from "../../lib/auth-client"
+import { deleteCookie } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -72,7 +73,7 @@ function UpdatePasswordVerifyPasswordPage() {
     event.preventDefault()
     const password = new FormData(event.currentTarget).get("password") as string
     void run("submit", async () => {
-      const result = await sendActionRequest("verify_password_update_user_password", {
+      const result = await authClient.sendAction("verify_password_update_user_password", {
         authSessionToken,
         passwordUpdateSessionToken,
         password
@@ -86,7 +87,7 @@ function UpdatePasswordVerifyPasswordPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await sendActionRequest("cancel_password_update", {
+      const result = await authClient.sendAction("cancel_password_update", {
         authSessionToken,
         passwordUpdateSessionToken
       })

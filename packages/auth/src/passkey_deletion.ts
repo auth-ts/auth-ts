@@ -7,7 +7,7 @@ import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
-import { generateChallenge } from "./webauthn"
+import { generateChallenge } from "./webauthn/parse"
 
 export interface PasskeyDeletionSession {
   id: string

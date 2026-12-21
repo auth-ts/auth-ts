@@ -1,7 +1,7 @@
-import type { DatabaseAdapter } from "@auth-ts/auth"
+import { createAuthDatabase } from "@auth-ts/auth"
 import { env } from "cloudflare:workers"
 
-export const authDatabase: DatabaseAdapter = {
+export const authDatabase = createAuthDatabase({
   query: (statement, params) =>
     env.DB.prepare(statement)
       .bind(...params)
@@ -16,4 +16,4 @@ export const authDatabase: DatabaseAdapter = {
     )
     return results.map(({ results }) => results.map((row) => Object.values(row as object)))
   }
-}
+})

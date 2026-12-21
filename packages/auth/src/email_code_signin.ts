@@ -2,9 +2,9 @@ import type { Row, Rows } from "@pilcrowjs/db-query"
 import { type AuthSession, createAuthSessionExpiration } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
-import { generateEmailCode } from "./email_code"
+import { generateEmailCode, hashEmailCode } from "./email_code"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
-import { generateHashingSalt, hashWithSalt } from "./hashing"
+import { generateHashingSalt } from "./hashing"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
@@ -38,7 +38,7 @@ export async function createEmailCodeSigninSessionFromUserEmailAddress(
 
   const emailCode = generateEmailCode()
   const emailCodeSalt = generateHashingSalt()
-  const emailCodeHash = await hashWithSalt(server, emailCode, emailCodeSalt)
+  const emailCodeHash = await hashEmailCode(server, emailCode, emailCodeSalt)
 
   let row: Row | null
   try {

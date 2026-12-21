@@ -3,7 +3,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
-import { deleteCookie, sendActionRequest } from "../../lib/client"
+import { authClient } from "../../lib/auth-client"
+import { deleteCookie } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -53,7 +54,7 @@ function RegisterPasskeySetPasskeyNamePage() {
     event.preventDefault()
     const passkeyName = (new FormData(event.currentTarget).get("passkey_name") as string).trim()
     void run("submit", async () => {
-      const result = await sendActionRequest("set_passkey_registration_passkey_name", {
+      const result = await authClient.sendAction("set_passkey_registration_passkey_name", {
         authSessionToken,
         passkeyRegistrationSessionToken,
         passkeyName

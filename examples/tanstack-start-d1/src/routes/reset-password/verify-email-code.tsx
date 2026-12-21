@@ -3,7 +3,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
-import { deleteCookie, normalizeEmailCode, sendActionRequest } from "../../lib/client"
+import { authClient } from "../../lib/auth-client"
+import { deleteCookie, normalizeEmailCode } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -61,7 +62,7 @@ function ResetPasswordVerifyEmailCodePage() {
       new FormData(event.currentTarget).get("email_code") as string
     )
     void run("submit", async () => {
-      const result = await sendActionRequest("verify_password_reset_email_code", {
+      const result = await authClient.sendAction("verify_password_reset_email_code", {
         passwordResetSessionToken,
         emailCode
       })
@@ -74,7 +75,7 @@ function ResetPasswordVerifyEmailCodePage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await sendActionRequest("cancel_password_reset", {
+      const result = await authClient.sendAction("cancel_password_reset", {
         passwordResetSessionToken
       })
       if (!result.ok) {

@@ -3,7 +3,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
-import { deleteCookie, sendActionRequest, setAuthSessionTokenCookie } from "../../lib/client"
+import { authClient } from "../../lib/auth-client"
+import { deleteCookie, setAuthSessionTokenCookie } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -59,7 +60,7 @@ function ResetPasswordSetNewPasswordPage() {
     event.preventDefault()
     const newPassword = new FormData(event.currentTarget).get("new_password") as string
     void run("submit", async () => {
-      const result = await sendActionRequest<{ authSessionToken: string }>(
+      const result = await authClient.sendAction<{ authSessionToken: string }>(
         "set_password_reset_new_password",
         {
           passwordResetSessionToken,
@@ -71,7 +72,7 @@ function ResetPasswordSetNewPasswordPage() {
       }
       deleteCookie("password_reset_session_token")
       if (confirm("Do you want to sign out of all devices?")) {
-        const signOutResult = await sendActionRequest("sign_out_all_devices", {
+        const signOutResult = await authClient.sendAction("sign_out_all_devices", {
           authSessionToken: result.values.authSessionToken
         })
         if (!signOutResult.ok) {
@@ -87,7 +88,7 @@ function ResetPasswordSetNewPasswordPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await sendActionRequest("cancel_password_reset", {
+      const result = await authClient.sendAction("cancel_password_reset", {
         passwordResetSessionToken
       })
       if (!result.ok) {

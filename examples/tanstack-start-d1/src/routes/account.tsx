@@ -2,7 +2,8 @@ import { ItemNotFoundError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { auth } from "../lib/auth"
-import { deleteCookie, sendActionRequest, setCookie } from "../lib/client"
+import { authClient } from "../lib/auth-client"
+import { deleteCookie, setCookie } from "../lib/base"
 import { getErrorMessage } from "../lib/messages"
 import { redirectOnError, requireAuthSession } from "../lib/session"
 import { useAction } from "../lib/use-action"
@@ -64,7 +65,10 @@ function AccountPage() {
     tokenKey: string
   ) {
     void run(name, async () => {
-      const result = await sendActionRequest<FlowTokens>(action, { authSessionToken, ...values })
+      const result = await authClient.sendAction<FlowTokens>(action, {
+        authSessionToken,
+        ...values
+      })
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
           return await expire()
@@ -82,7 +86,7 @@ function AccountPage() {
 
   function handleUpdatePassword() {
     void run("update-password", async () => {
-      const result = await sendActionRequest<{ passwordUpdateSessionToken: string }>(
+      const result = await authClient.sendAction<{ passwordUpdateSessionToken: string }>(
         "start_password_update",
         { authSessionToken }
       )
@@ -102,7 +106,7 @@ function AccountPage() {
       return
     }
     void run(name, async () => {
-      const result = await sendActionRequest(action, { authSessionToken })
+      const result = await authClient.sendAction(action, { authSessionToken })
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
           return await expire()

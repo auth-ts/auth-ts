@@ -1,8 +1,8 @@
 import { decodeBase64 } from "@oslojs/encoding"
-import { cleanDatabase, Database, type DatabaseAdapter } from "./database"
+import { type AuthDatabase, cleanDatabase } from "./database"
 import type { SendEmail } from "./email"
 import { stdoutSendEmail } from "./email"
-import type { LoggingOptions, RequestContext } from "./logging"
+import type { LoggingOptions } from "./logging"
 import {
   backgroundJobClearData,
   logBackgroundJobError,
@@ -15,7 +15,7 @@ import { Semaphore } from "./semaphore"
 import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
 export interface AuthOptions {
-  database: DatabaseAdapter
+  database: AuthDatabase
   origin?: string
   sendEmail?: SendEmail
   logs?: Partial<LoggingOptions>
@@ -24,7 +24,7 @@ export interface AuthOptions {
 }
 
 export interface SharedServer {
-  database: Database
+  database: AuthDatabase
   configuredOrigin: string | null
   sendEmail: SendEmail
   logging: LoggingOptions
@@ -60,7 +60,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     webauthnAuthenticatorNames.set(authenticatorIdKey(authenticatorId), authenticatorName)
   }
 
-  const database = new Database(options.database)
+  const database = options.database
 
   return {
     database,
@@ -139,15 +139,13 @@ export async function createServer(shared: SharedServer, request: Request): Prom
   }) as Server
 }
 
-export function getRequestContext(shared: SharedServer, request: Request): RequestContext {
-  let requestId = request.headers.get(shared.requestIdHeader) ?? ""
-  if (requestId === "") {
-    requestId = generateLongItemId()
-  }
-  return {
-    requestId,
-    clientIPAddress: request.headers.get(shared.clientIPAddressHeader) ?? ""
-  }
+export function getRequestId(shared: SharedServer, request: Request): string {
+  const requestId = request.headers.get(shared.requestIdHeader) ?? ""
+  return requestId === "" ? generateLongItemId() : requestId
+}
+
+export function getClientIPAddress(shared: SharedServer, request: Request): string {
+  return request.headers.get(shared.clientIPAddressHeader) ?? ""
 }
 
 export async function clearDataBackgroundJob(shared: SharedServer): Promise<void> {

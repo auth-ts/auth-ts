@@ -3,7 +3,8 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
-import { deleteCookie, sendActionRequest } from "../../lib/client"
+import { authClient } from "../../lib/auth-client"
+import { deleteCookie } from "../../lib/base"
 import {
   getIdentityErrorRedirect,
   passwordVerificationPaths,
@@ -79,7 +80,7 @@ function VerifyIdentityPage() {
 
   function handleVerifyWithPasskey() {
     void run("passkey", async () => {
-      const idsResult = await sendActionRequest<{ webauthnCredentialIds: string[] }>(
+      const idsResult = await authClient.sendAction<{ webauthnCredentialIds: string[] }>(
         "get_webauthn_credential_ids",
         { authSessionToken }
       )
@@ -99,7 +100,7 @@ function VerifyIdentityPage() {
       if (credential === null) {
         return
       }
-      const result = await sendActionRequest<{ verifiedAction: string }>(
+      const result = await authClient.sendAction<{ verifiedAction: string }>(
         "verify_identity_verification_passkey_webauthn_signature",
         { authSessionToken, identityVerificationSessionToken, ...getAssertionValues(credential) }
       )
@@ -117,7 +118,7 @@ function VerifyIdentityPage() {
 
   function handleVerifyWithEmailCode() {
     void run("email-code", async () => {
-      const result = await sendActionRequest("issue_identity_verification_email_code", {
+      const result = await authClient.sendAction("issue_identity_verification_email_code", {
         authSessionToken,
         identityVerificationSessionToken
       })
@@ -130,7 +131,7 @@ function VerifyIdentityPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await sendActionRequest<{ cancelledAction: string }>(
+      const result = await authClient.sendAction<{ cancelledAction: string }>(
         "cancel_identity_verification",
         { authSessionToken, identityVerificationSessionToken }
       )

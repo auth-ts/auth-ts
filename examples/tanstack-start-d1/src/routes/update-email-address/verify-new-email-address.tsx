@@ -3,7 +3,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
-import { deleteCookie, normalizeVerificationCode, sendActionRequest } from "../../lib/client"
+import { authClient } from "../../lib/auth-client"
+import { deleteCookie, normalizeVerificationCode } from "../../lib/base"
 import { getEmailAddressUpdateErrorRedirect } from "../../lib/email-address-update"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
@@ -64,7 +65,7 @@ function UpdateEmailAddressVerifyNewEmailAddressPage() {
       new FormData(event.currentTarget).get("verification_code") as string
     )
     void run("verify", async () => {
-      const result = await sendActionRequest(
+      const result = await authClient.sendAction(
         "verify_email_address_update_new_email_address_verification_code",
         { authSessionToken, emailAddressUpdateSessionToken, verificationCode }
       )
@@ -78,7 +79,7 @@ function UpdateEmailAddressVerifyNewEmailAddressPage() {
 
   function handleResend() {
     void run("resend", async () => {
-      const result = await sendActionRequest(
+      const result = await authClient.sendAction(
         "send_email_address_update_new_email_address_verification_code",
         { authSessionToken, emailAddressUpdateSessionToken }
       )
@@ -91,7 +92,7 @@ function UpdateEmailAddressVerifyNewEmailAddressPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await sendActionRequest("cancel_email_address_update", {
+      const result = await authClient.sendAction("cancel_email_address_update", {
         authSessionToken,
         emailAddressUpdateSessionToken
       })

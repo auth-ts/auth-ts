@@ -1,4 +1,4 @@
-import type { Database } from "./database"
+import type { AuthDatabase } from "./database"
 
 interface BucketNode {
   newerNode: BucketNode | null
@@ -137,13 +137,13 @@ export class Limit {
 }
 
 export class DatabaseLimit {
-  private database: Database
+  private database: AuthDatabase
   private name: string
   private maxTokenCount: number
   private refillIntervalMilliseconds: number
 
   constructor(
-    database: Database,
+    database: AuthDatabase,
     name: string,
     maxTokenCount: number,
     refillIntervalMilliseconds: number

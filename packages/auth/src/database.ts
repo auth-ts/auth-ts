@@ -6,26 +6,25 @@ export interface DatabaseStatement {
   params: unknown[]
 }
 
-export interface DatabaseAdapter extends AsyncAdapter<unknown> {
+interface AuthDatabaseAdapter extends AsyncAdapter<unknown> {
   transaction(statements: DatabaseStatement[]): Promise<unknown[][][]>
 }
 
-export class Database extends AsyncDatabase<unknown> {
-  private preparedAdapter: DatabaseAdapter
+export class AuthDatabase extends AsyncDatabase<unknown> {
+  private transactionAdapter: AuthDatabaseAdapter
 
-  constructor(adapter: DatabaseAdapter) {
-    const preparedAdapter = prepareAdapter(adapter)
-    super(preparedAdapter)
-    this.preparedAdapter = preparedAdapter
+  constructor(adapter: AuthDatabaseAdapter) {
+    super(adapter)
+    this.transactionAdapter = adapter
   }
 
   public async transaction(statements: DatabaseStatement[]): Promise<Rows[]> {
-    const results = await this.preparedAdapter.transaction(statements)
+    const results = await this.transactionAdapter.transaction(statements)
     return results.map((result) => new Rows(result))
   }
 }
 
-function prepareAdapter(adapter: DatabaseAdapter): DatabaseAdapter {
+export function createAuthDatabase(adapter: AuthDatabaseAdapter): AuthDatabase {
   let schemaApplied: Promise<unknown> | null = null
 
   function applySchema(): Promise<unknown> {
@@ -38,7 +37,7 @@ function prepareAdapter(adapter: DatabaseAdapter): DatabaseAdapter {
     return schemaApplied
   }
 
-  return {
+  return new AuthDatabase({
     async query(statement, params) {
       await applySchema()
       const rows = await adapter.query(statement, params)
@@ -53,7 +52,7 @@ function prepareAdapter(adapter: DatabaseAdapter): DatabaseAdapter {
       const results = await adapter.transaction(statements)
       return results.map((rows) => rows.map((row) => row.map(toValue)))
     }
-  }
+  })
 }
 
 function toValue(value: unknown): unknown {
@@ -86,7 +85,7 @@ const hourlySessionTables = [
   "password_reset_session"
 ]
 
-export async function cleanDatabase(database: Database): Promise<void> {
+export async function cleanDatabase(database: AuthDatabase): Promise<void> {
   const now = Date.now()
   const nowSeconds = Math.floor(now / 1000)
 

@@ -22,10 +22,10 @@ This guide adds sign-up and sign-in with email codes to a [TanStack Start](https
 `src/lib/auth-database.ts`
 
 ```ts
-import type { DatabaseAdapter } from "@auth-ts/auth"
+import { createAuthDatabase } from "@auth-ts/auth"
 import { env } from "cloudflare:workers"
 
-export const authDatabase: DatabaseAdapter = {
+export const authDatabase = createAuthDatabase({
   query: (statement, params) =>
     env.DB.prepare(statement)
       .bind(...params)
@@ -40,7 +40,7 @@ export const authDatabase: DatabaseAdapter = {
     )
     return results.map(({ results }) => results.map((row) => Object.values(row as object)))
   }
-}
+})
 ```
 
 `DB` is your D1 binding. auth.ts creates its tables the first time it runs, and deletes expired data once a day.
@@ -79,23 +79,9 @@ export const Route = createFileRoute("/auth/action")({
 `src/lib/auth-client.ts`
 
 ```ts
-export async function sendAction(action: string, values: object): Promise<Record<string, string>> {
-  const response = await fetch("/auth/action", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action, values })
-  })
-  const result = (await response.json()) as {
-    ok: boolean
-    errorCode: string
-    values: Record<string, string>
-  }
-  if (!result.ok) {
-    alert(result.errorCode)
-    throw new Error(result.errorCode)
-  }
-  return result.values
-}
+import { createAuthClient } from "@auth-ts/auth/client"
+
+export const authClient = createAuthClient()
 
 export function signIn(authSessionToken: string): void {
   const secure = window.location.protocol === "https:" ? "; Secure" : ""
@@ -104,6 +90,8 @@ export function signIn(authSessionToken: string): void {
 }
 ```
 
+Pass `createAuthClient({ baseURL })` if the browser needs the full URL. It has to be the same origin as the page.
+
 ### 4. Add sign-up
 
 `src/routes/sign-up.tsx`
@@ -111,7 +99,7 @@ export function signIn(authSessionToken: string): void {
 ```tsx
 import { createFileRoute } from "@tanstack/react-router"
 import { type FormEvent, useState } from "react"
-import { sendAction, signIn } from "../lib/auth-client"
+import { authClient, signIn } from "../lib/auth-client"
 
 export const Route = createFileRoute("/sign-up")({ component: SignUpPage })
 
@@ -121,21 +109,36 @@ function SignUpPage() {
   async function sendCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const emailAddress = new FormData(event.currentTarget).get("email")
-    const values = await sendAction("start_signup", { emailAddress })
-    setSignupSessionToken(values.signupSessionToken)
+    const result = await authClient.sendAction<{ signupSessionToken: string }>("start_signup", {
+      emailAddress
+    })
+    if (!result.ok) {
+      alert(result.errorCode)
+      return
+    }
+    setSignupSessionToken(result.values.signupSessionToken)
   }
 
   async function verifyCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const code = String(new FormData(event.currentTarget).get("code"))
-    await sendAction("verify_signup_email_address_verification_code", {
-      signupSessionToken,
-      verificationCode: code.replace("-", "")
-    })
-    const values = await sendAction("complete_signup_without_passkey_registration", {
-      signupSessionToken
-    })
-    signIn(values.authSessionToken)
+    const verifyResult = await authClient.sendAction(
+      "verify_signup_email_address_verification_code",
+      { signupSessionToken, verificationCode: code.replace("-", "") }
+    )
+    if (!verifyResult.ok) {
+      alert(verifyResult.errorCode)
+      return
+    }
+    const result = await authClient.sendAction<{ authSessionToken: string }>(
+      "complete_signup_without_passkey_registration",
+      { signupSessionToken }
+    )
+    if (!result.ok) {
+      alert(result.errorCode)
+      return
+    }
+    signIn(result.values.authSessionToken)
   }
 
   if (signupSessionToken === "") {
@@ -164,7 +167,7 @@ function SignUpPage() {
 ```tsx
 import { createFileRoute } from "@tanstack/react-router"
 import { type FormEvent, useState } from "react"
-import { sendAction, signIn } from "../lib/auth-client"
+import { authClient, signIn } from "../lib/auth-client"
 
 export const Route = createFileRoute("/sign-in")({ component: SignInPage })
 
@@ -174,18 +177,29 @@ function SignInPage() {
   async function sendCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const emailAddress = new FormData(event.currentTarget).get("email")
-    const values = await sendAction("start_email_code_signin", { emailAddress })
-    setEmailCodeSigninSessionToken(values.emailCodeSigninSessionToken)
+    const result = await authClient.sendAction<{ emailCodeSigninSessionToken: string }>(
+      "start_email_code_signin",
+      { emailAddress }
+    )
+    if (!result.ok) {
+      alert(result.errorCode)
+      return
+    }
+    setEmailCodeSigninSessionToken(result.values.emailCodeSigninSessionToken)
   }
 
   async function verifyCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const code = String(new FormData(event.currentTarget).get("code"))
-    const values = await sendAction("verify_email_code_signin_email_code", {
-      emailCodeSigninSessionToken,
-      emailCode: code.replace("-", "").toUpperCase()
-    })
-    signIn(values.authSessionToken)
+    const result = await authClient.sendAction<{ authSessionToken: string }>(
+      "verify_email_code_signin_email_code",
+      { emailCodeSigninSessionToken, emailCode: code.replace("-", "").toUpperCase() }
+    )
+    if (!result.ok) {
+      alert(result.errorCode)
+      return
+    }
+    signIn(result.values.authSessionToken)
   }
 
   if (emailCodeSigninSessionToken === "") {
@@ -217,7 +231,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest, setCookie } from "@tanstack/react-start/server"
 import { auth } from "../lib/auth"
-import { sendAction } from "../lib/auth-client"
+import { authClient } from "../lib/auth-client"
 
 const loadAccount = createServerFn().handler(async () => {
   const request = getRequest()
@@ -250,7 +264,7 @@ function AccountPage() {
   const { authSessionToken, userEmailAddress } = Route.useLoaderData()
 
   async function signOut() {
-    await sendAction("sign_out", { authSessionToken })
+    await authClient.sendAction("sign_out", { authSessionToken })
     window.location.href = "/sign-in"
   }
 

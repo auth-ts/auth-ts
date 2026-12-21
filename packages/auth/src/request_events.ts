@@ -1,3 +1,11 @@
+import {
+  identityVerificationSessionVerifyingActionAccountDeletion,
+  identityVerificationSessionVerifyingActionEmailAddressUpdate,
+  identityVerificationSessionVerifyingActionPasskeyDeletion,
+  identityVerificationSessionVerifyingActionPasskeyRegistration
+} from "./identity_verification"
+import { type Logger, logRequestEvent, type RequestEventTags } from "./logging"
+
 export const requestEventSignupStarted = "signup_started"
 export const requestEventSignupEmailAddressVerified = "signup_email_address_verified"
 export const requestEventSignupEmailAddressVerificationFailed =
@@ -56,3 +64,717 @@ export const requestEventPasswordResetCodeVerified = "password_reset_code_verifi
 export const requestEventPasswordResetCodeVerificationFailed =
   "password_reset_code_verification_failed"
 export const requestEventPasswordResetCompleted = "password_reset_completed"
+
+export function logSignupStartedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  signupSessionId: string,
+  emailAddress: string
+): void {
+  const tags: RequestEventTags = { signupSessionId, emailAddress }
+  logRequestEvent(server, requestEventSignupStarted, requestId, clientIPAddress, tags)
+}
+
+export function logSignupEmailAddressVerifiedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  signupSessionId: string,
+  emailAddress: string
+): void {
+  const tags: RequestEventTags = { signupSessionId, emailAddress }
+  logRequestEvent(server, requestEventSignupEmailAddressVerified, requestId, clientIPAddress, tags)
+}
+
+export function logSignupEmailAddressVerificationFailedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  signupSessionId: string,
+  emailAddress: string
+): void {
+  const tags: RequestEventTags = { signupSessionId, emailAddress }
+  logRequestEvent(
+    server,
+    requestEventSignupEmailAddressVerificationFailed,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logSignupCompletedWithoutPasskeyRegistrationRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  signupSessionId: string,
+  emailAddress: string,
+  userId: string,
+  authSessionId: string
+): void {
+  const tags: RequestEventTags = { signupSessionId, emailAddress, userId, authSessionId }
+  logRequestEvent(
+    server,
+    requestEventSignupCompletedWithoutPasskeyRegistration,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logSignupCompletedWithPasskeyRegistrationRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  signupSessionId: string,
+  emailAddress: string,
+  userId: string,
+  passkeyId: string,
+  authSessionId: string
+): void {
+  const tags: RequestEventTags = { signupSessionId, emailAddress, userId, passkeyId, authSessionId }
+  logRequestEvent(
+    server,
+    requestEventSignupCompletedWithPasskeyRegistration,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logEmailCodeSigninStartedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  emailCodeSigninSessionId: string,
+  userId: string,
+  emailAddress: string
+): void {
+  const tags: RequestEventTags = { emailCodeSigninSessionId, userId, emailAddress }
+  logRequestEvent(server, requestEventEmailCodeSigninStarted, requestId, clientIPAddress, tags)
+}
+
+export function logEmailCodeSigninEmailCodeVerificationFailedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  emailCodeSigninSessionId: string,
+  userId: string,
+  emailAddress: string
+): void {
+  const tags: RequestEventTags = { emailCodeSigninSessionId, userId, emailAddress }
+  logRequestEvent(
+    server,
+    requestEventEmailCodeSigninEmailCodeVerificationFailed,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logEmailCodeSigninCompletedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  emailCodeSigninSessionId: string,
+  userId: string,
+  emailAddress: string,
+  authSessionId: string
+): void {
+  const tags: RequestEventTags = { emailCodeSigninSessionId, userId, emailAddress, authSessionId }
+  logRequestEvent(server, requestEventEmailCodeSigninCompleted, requestId, clientIPAddress, tags)
+}
+
+export function logPasskeySigninStartedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  passkeySigninAttemptId: string
+): void {
+  const tags: RequestEventTags = { passkeySigninAttemptId }
+  logRequestEvent(server, requestEventPasskeySigninStarted, requestId, clientIPAddress, tags)
+}
+
+export function logPasskeySigninSignatureVerificationFailedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  passkeySigninAttemptId: string,
+  passkeyId: string,
+  userId: string
+): void {
+  const tags: RequestEventTags = { passkeySigninAttemptId, passkeyId, userId }
+  logRequestEvent(
+    server,
+    requestEventPasskeySigninSignatureVerificationFailed,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logPasskeySigninCompletedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  passkeySigninAttemptId: string,
+  passkeyId: string,
+  userId: string,
+  authSessionId: string
+): void {
+  const tags: RequestEventTags = { passkeySigninAttemptId, passkeyId, userId, authSessionId }
+  logRequestEvent(server, requestEventPasskeySigninCompleted, requestId, clientIPAddress, tags)
+}
+
+export function logIdentityVerificationEmailCodeIssuedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  identityVerificationSessionId: string,
+  verifyingAction: string,
+  verifyingActionId: string,
+  emailAddress: string
+): void {
+  const tags: RequestEventTags = {
+    authSessionId,
+    userId,
+    identityVerificationSessionId,
+    emailAddress
+  }
+  if (verifyingAction === identityVerificationSessionVerifyingActionEmailAddressUpdate) {
+    tags.emailAddressUpdateSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyRegistration) {
+    tags.passkeyRegistrationSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyDeletion) {
+    tags.passkeyDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
+    tags.accountDeletionSessionId = verifyingActionId
+  }
+  logRequestEvent(
+    server,
+    requestEventIdentityVerificationEmailCodeIssued,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logIdentityVerificationEmailCodeVerificationCompletedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  identityVerificationSessionId: string,
+  verifyingAction: string,
+  verifyingActionId: string,
+  emailAddress: string
+): void {
+  const tags: RequestEventTags = {
+    authSessionId,
+    userId,
+    identityVerificationSessionId,
+    emailAddress
+  }
+  if (verifyingAction === identityVerificationSessionVerifyingActionEmailAddressUpdate) {
+    tags.emailAddressUpdateSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyRegistration) {
+    tags.passkeyRegistrationSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyDeletion) {
+    tags.passkeyDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
+    tags.accountDeletionSessionId = verifyingActionId
+  }
+  logRequestEvent(
+    server,
+    requestEventIdentityVerificationEmailCodeVerificationCompleted,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logIdentityVerificationEmailCodeVerificationFailedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  identityVerificationSessionId: string,
+  verifyingAction: string,
+  verifyingActionId: string,
+  emailAddress: string
+): void {
+  const tags: RequestEventTags = {
+    authSessionId,
+    userId,
+    identityVerificationSessionId,
+    emailAddress
+  }
+  if (verifyingAction === identityVerificationSessionVerifyingActionEmailAddressUpdate) {
+    tags.emailAddressUpdateSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyRegistration) {
+    tags.passkeyRegistrationSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyDeletion) {
+    tags.passkeyDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
+    tags.accountDeletionSessionId = verifyingActionId
+  }
+  logRequestEvent(
+    server,
+    requestEventIdentityVerificationEmailCodeVerificationFailed,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logIdentityVerificationPasskeyVerificationCompletedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  identityVerificationSessionId: string,
+  verifyingAction: string,
+  verifyingActionId: string,
+  passkeyId: string
+): void {
+  const tags: RequestEventTags = { authSessionId, userId, identityVerificationSessionId, passkeyId }
+  if (verifyingAction === identityVerificationSessionVerifyingActionEmailAddressUpdate) {
+    tags.emailAddressUpdateSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyRegistration) {
+    tags.passkeyRegistrationSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyDeletion) {
+    tags.passkeyDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
+    tags.accountDeletionSessionId = verifyingActionId
+  }
+  logRequestEvent(
+    server,
+    requestEventIdentityVerificationPasskeyVerificationCompleted,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logIdentityVerificationPasskeyWebauthnSignatureVerificationFailedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  identityVerificationSessionId: string,
+  verifyingAction: string,
+  verifyingActionId: string,
+  passkeyId: string
+): void {
+  const tags: RequestEventTags = { authSessionId, userId, identityVerificationSessionId, passkeyId }
+  if (verifyingAction === identityVerificationSessionVerifyingActionEmailAddressUpdate) {
+    tags.emailAddressUpdateSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyRegistration) {
+    tags.passkeyRegistrationSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyDeletion) {
+    tags.passkeyDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
+    tags.accountDeletionSessionId = verifyingActionId
+  }
+  logRequestEvent(
+    server,
+    requestEventIdentityVerificationPasskeyWebauthnSignatureVerificationFailed,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logEmailAddressUpdateStartedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  emailAddressUpdateSessionId: string,
+  identityVerificationSessionId: string
+): void {
+  const tags: RequestEventTags = {
+    authSessionId,
+    userId,
+    identityVerificationSessionId,
+    emailAddressUpdateSessionId
+  }
+  logRequestEvent(server, requestEventEmailAddressUpdateStarted, requestId, clientIPAddress, tags)
+}
+
+export function logEmailAddressUpdateCompletedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  emailAddressUpdateSessionId: string,
+  newEmailAddress: string
+): void {
+  const tags: RequestEventTags = {
+    authSessionId,
+    userId,
+    emailAddressUpdateSessionId,
+    emailAddress: newEmailAddress
+  }
+  logRequestEvent(server, requestEventEmailAddressUpdateCompleted, requestId, clientIPAddress, tags)
+}
+
+export function logEmailAddressUpdateNewEmailAddressVerificationFailedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  emailAddressUpdateSessionId: string,
+  newEmailAddress: string
+): void {
+  const tags: RequestEventTags = {
+    authSessionId,
+    userId,
+    emailAddressUpdateSessionId,
+    emailAddress: newEmailAddress
+  }
+  logRequestEvent(
+    server,
+    requestEventEmailAddressUpdateNewEmailAddressVerificationFailed,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logPasskeyRegistrationStartedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  passkeyRegistrationSessionId: string,
+  identityVerificationSessionId: string
+): void {
+  const tags: RequestEventTags = {
+    authSessionId,
+    userId,
+    passkeyRegistrationSessionId,
+    identityVerificationSessionId
+  }
+  logRequestEvent(server, requestEventPasskeyRegistrationStarted, requestId, clientIPAddress, tags)
+}
+
+export function logPasskeyRegistrationCompletedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  passkeyRegistrationSessionId: string,
+  passkeyId: string
+): void {
+  const tags: RequestEventTags = { authSessionId, userId, passkeyRegistrationSessionId, passkeyId }
+  logRequestEvent(
+    server,
+    requestEventPasskeyRegistrationCompleted,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logPasskeyDeletionStartedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  passkeyDeletionSessionId: string,
+  passkeyId: string,
+  identityVerificationSessionId: string
+): void {
+  const tags: RequestEventTags = {
+    authSessionId,
+    userId,
+    passkeyDeletionSessionId,
+    passkeyId,
+    identityVerificationSessionId
+  }
+  logRequestEvent(server, requestEventPasskeyDeletionStarted, requestId, clientIPAddress, tags)
+}
+
+export function logPasskeyDeletionCompletedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  passkeyDeletionSessionId: string,
+  passkeyId: string
+): void {
+  const tags: RequestEventTags = { authSessionId, userId, passkeyDeletionSessionId, passkeyId }
+  logRequestEvent(server, requestEventPasskeyDeletionCompleted, requestId, clientIPAddress, tags)
+}
+
+export function logAccountDeletionStartedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  accountDeletionSessionId: string,
+  identityVerificationSessionId: string
+): void {
+  const tags: RequestEventTags = {
+    authSessionId,
+    userId,
+    accountDeletionSessionId,
+    identityVerificationSessionId
+  }
+  logRequestEvent(server, requestEventAccountDeletionStarted, requestId, clientIPAddress, tags)
+}
+
+export function logAccountDeletionCompletedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  accountDeletionSessionId: string
+): void {
+  const tags: RequestEventTags = { authSessionId, userId, accountDeletionSessionId }
+  logRequestEvent(server, requestEventAccountDeletionCompleted, requestId, clientIPAddress, tags)
+}
+
+export function logSignupCompletedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  signupSessionId: string,
+  emailAddress: string,
+  userId: string,
+  authSessionId: string
+): void {
+  const tags: RequestEventTags = { signupSessionId, emailAddress, userId, authSessionId }
+  logRequestEvent(server, requestEventSignupCompleted, requestId, clientIPAddress, tags)
+}
+
+export function logSignedInRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  userId: string,
+  authSessionId: string
+): void {
+  const tags: RequestEventTags = { userId, authSessionId }
+  logRequestEvent(server, requestEventSignedIn, requestId, clientIPAddress, tags)
+}
+
+export function logSigninPasswordVerificationFailedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  userId: string
+): void {
+  const tags: RequestEventTags = { userId }
+  logRequestEvent(
+    server,
+    requestEventSigninPasswordVerificationFailed,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logEmailAddressUpdateUserPasswordVerifiedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  emailAddressUpdateSessionId: string
+): void {
+  const tags: RequestEventTags = { authSessionId, userId, emailAddressUpdateSessionId }
+  logRequestEvent(
+    server,
+    requestEventEmailAddressUpdateUserPasswordVerified,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logEmailAddressUpdateUserPasswordVerificationFailedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  emailAddressUpdateSessionId: string
+): void {
+  const tags: RequestEventTags = { authSessionId, userId, emailAddressUpdateSessionId }
+  logRequestEvent(
+    server,
+    requestEventEmailAddressUpdateUserPasswordVerificationFailed,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logPasswordUpdateStartedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  passwordUpdateSessionId: string
+): void {
+  const tags: RequestEventTags = { authSessionId, userId, passwordUpdateSessionId }
+  logRequestEvent(server, requestEventPasswordUpdateStarted, requestId, clientIPAddress, tags)
+}
+
+export function logPasswordUpdateUserPasswordVerifiedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  passwordUpdateSessionId: string
+): void {
+  const tags: RequestEventTags = { authSessionId, userId, passwordUpdateSessionId }
+  logRequestEvent(
+    server,
+    requestEventPasswordUpdateUserPasswordVerified,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logPasswordUpdateUserPasswordVerificationFailedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  passwordUpdateSessionId: string
+): void {
+  const tags: RequestEventTags = { authSessionId, userId, passwordUpdateSessionId }
+  logRequestEvent(
+    server,
+    requestEventPasswordUpdateUserPasswordVerificationFailed,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logPasswordUpdateCompletedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  passwordUpdateSessionId: string
+): void {
+  const tags: RequestEventTags = { authSessionId, userId, passwordUpdateSessionId }
+  logRequestEvent(server, requestEventPasswordUpdateCompleted, requestId, clientIPAddress, tags)
+}
+
+export function logAccountDeletionUserPasswordVerifiedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  accountDeletionSessionId: string
+): void {
+  const tags: RequestEventTags = { authSessionId, userId, accountDeletionSessionId }
+  logRequestEvent(
+    server,
+    requestEventAccountDeletionUserPasswordVerified,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logAccountDeletionUserPasswordVerificationFailedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  accountDeletionSessionId: string
+): void {
+  const tags: RequestEventTags = { authSessionId, userId, accountDeletionSessionId }
+  logRequestEvent(
+    server,
+    requestEventAccountDeletionUserPasswordVerificationFailed,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logPasswordResetStartedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  passwordResetSessionId: string,
+  userId: string,
+  emailAddress: string
+): void {
+  const tags: RequestEventTags = { passwordResetSessionId, userId, emailAddress }
+  logRequestEvent(server, requestEventPasswordResetStarted, requestId, clientIPAddress, tags)
+}
+
+export function logPasswordResetCodeVerifiedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  passwordResetSessionId: string,
+  userId: string,
+  emailAddress: string
+): void {
+  const tags: RequestEventTags = { passwordResetSessionId, userId, emailAddress }
+  logRequestEvent(server, requestEventPasswordResetCodeVerified, requestId, clientIPAddress, tags)
+}
+
+export function logPasswordResetCodeVerificationFailedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  passwordResetSessionId: string,
+  userId: string,
+  emailAddress: string
+): void {
+  const tags: RequestEventTags = { passwordResetSessionId, userId, emailAddress }
+  logRequestEvent(
+    server,
+    requestEventPasswordResetCodeVerificationFailed,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logPasswordResetCompletedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  passwordResetSessionId: string,
+  userId: string,
+  emailAddress: string,
+  authSessionId: string
+): void {
+  const tags: RequestEventTags = { passwordResetSessionId, userId, emailAddress, authSessionId }
+  logRequestEvent(server, requestEventPasswordResetCompleted, requestId, clientIPAddress, tags)
+}

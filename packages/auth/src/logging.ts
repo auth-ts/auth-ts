@@ -1,9 +1,4 @@
-export interface RequestContext {
-  requestId: string
-  clientIPAddress: string
-}
-
-interface Logger {
+export interface Logger {
   logging: LoggingOptions
 }
 
@@ -25,7 +20,8 @@ function log(value: object): void {
 
 export function logActionSuccessResult(
   server: Logger,
-  context: RequestContext,
+  requestId: string,
+  clientIPAddress: string,
   actionName: string
 ): void {
   if (!server.logging.actionResult) {
@@ -34,15 +30,16 @@ export function logActionSuccessResult(
   log({
     type: "action_success_result",
     timestamp: timestamp(),
-    requestId: context.requestId,
-    clientIPAddress: context.clientIPAddress,
+    requestId,
+    clientIPAddress,
     action: actionName
   })
 }
 
 export function logActionErrorResult(
   server: Logger,
-  context: RequestContext,
+  requestId: string,
+  clientIPAddress: string,
   actionName: string,
   errorCode: string
 ): void {
@@ -52,8 +49,8 @@ export function logActionErrorResult(
   log({
     type: "action_error_result",
     timestamp: timestamp(),
-    requestId: context.requestId,
-    clientIPAddress: context.clientIPAddress,
+    requestId,
+    clientIPAddress,
     action: actionName,
     errorCode
   })
@@ -61,7 +58,8 @@ export function logActionErrorResult(
 
 export function logActionInternalError(
   server: Logger,
-  context: RequestContext,
+  requestId: string,
+  clientIPAddress: string,
   actionName: string,
   errorMessage: string
 ): void {
@@ -71,17 +69,18 @@ export function logActionInternalError(
   log({
     type: "action_internal_error",
     timestamp: timestamp(),
-    requestId: context.requestId,
-    clientIPAddress: context.clientIPAddress,
+    requestId,
+    clientIPAddress,
     action: actionName,
     message: errorMessage
   })
 }
 
-export function logInternalError(
+export function logRouteInternalError(
   server: Logger,
-  context: RequestContext,
-  name: string,
+  requestId: string,
+  clientIPAddress: string,
+  routeName: string,
   errorMessage: string
 ): void {
   if (!server.logging.internalError) {
@@ -90,9 +89,9 @@ export function logInternalError(
   log({
     type: "request_error",
     timestamp: timestamp(),
-    requestId: context.requestId,
-    clientIPAddress: context.clientIPAddress,
-    action: name,
+    requestId,
+    clientIPAddress,
+    action: routeName,
     message: errorMessage
   })
 }
@@ -116,8 +115,9 @@ export interface RequestEventTags {
 
 export function logRequestEvent(
   server: Logger,
-  context: RequestContext,
   eventName: string,
+  requestId: string,
+  clientIPAddress: string,
   tags: RequestEventTags
 ): void {
   if (!server.logging.requestEvent) {
@@ -126,8 +126,8 @@ export function logRequestEvent(
   log({
     type: "action_event",
     timestamp: timestamp(),
-    requestId: context.requestId,
-    clientIPAddress: context.clientIPAddress,
+    requestId,
+    clientIPAddress,
     event: eventName,
     tags
   })
@@ -199,7 +199,8 @@ export const emailTypePasswordResetEmailCode = "password_reset_email_code"
 
 export function logRequestEmail(
   server: Logger,
-  context: RequestContext,
+  requestId: string,
+  clientIPAddress: string,
   emailAddress: string,
   emailType: string
 ): void {
@@ -208,8 +209,8 @@ export function logRequestEmail(
   }
   log({
     type: "request_email",
-    requestId: context.requestId,
-    clientIPAddress: context.clientIPAddress,
+    requestId,
+    clientIPAddress,
     timestamp: timestamp(),
     emailAddress,
     emailType

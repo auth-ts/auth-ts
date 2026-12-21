@@ -6,7 +6,7 @@ import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, hashSessionSecret } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
-import { generateChallenge } from "./webauthn"
+import { generateChallenge } from "./webauthn/parse"
 
 export interface PasskeySigninAttempt {
   id: string

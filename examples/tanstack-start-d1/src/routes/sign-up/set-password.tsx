@@ -3,7 +3,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
-import { deleteCookie, sendActionRequest, setAuthSessionTokenCookie } from "../../lib/client"
+import { authClient } from "../../lib/auth-client"
+import { deleteCookie, setAuthSessionTokenCookie } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo, requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -53,10 +54,13 @@ function SignUpSetPasswordPage() {
     event.preventDefault()
     const password = new FormData(event.currentTarget).get("password") as string
     void run("submit", async () => {
-      const result = await sendActionRequest<{ authSessionToken: string }>("set_signup_password", {
-        signupSessionToken,
-        password
-      })
+      const result = await authClient.sendAction<{ authSessionToken: string }>(
+        "set_signup_password",
+        {
+          signupSessionToken,
+          password
+        }
+      )
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
           return await expire()
@@ -71,7 +75,7 @@ function SignUpSetPasswordPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await sendActionRequest("cancel_signup", { signupSessionToken })
+      const result = await authClient.sendAction("cancel_signup", { signupSessionToken })
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
           return await expire()

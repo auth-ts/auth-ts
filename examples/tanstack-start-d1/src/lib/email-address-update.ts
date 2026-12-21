@@ -1,4 +1,4 @@
-import { deleteCookie } from "./client"
+import { deleteCookie } from "./base"
 
 export function getEmailAddressUpdateErrorRedirect(errorCode: string): string | null {
   if (errorCode === "invalid_auth_session_token") {

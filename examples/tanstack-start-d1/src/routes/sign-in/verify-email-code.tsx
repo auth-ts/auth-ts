@@ -3,12 +3,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
-import {
-  deleteCookie,
-  normalizeEmailCode,
-  sendActionRequest,
-  setAuthSessionTokenCookie
-} from "../../lib/client"
+import { authClient } from "../../lib/auth-client"
+import { deleteCookie, normalizeEmailCode, setAuthSessionTokenCookie } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -60,7 +56,7 @@ function SignInVerifyEmailCodePage() {
       new FormData(event.currentTarget).get("email_code") as string
     )
     void run("verify", async () => {
-      const result = await sendActionRequest<{ authSessionToken: string }>(
+      const result = await authClient.sendAction<{ authSessionToken: string }>(
         "verify_email_code_signin_email_code",
         {
           emailCodeSigninSessionToken,
@@ -81,7 +77,7 @@ function SignInVerifyEmailCodePage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await sendActionRequest("cancel_email_code_signin", {
+      const result = await authClient.sendAction("cancel_email_code_signin", {
         emailCodeSigninSessionToken
       })
       if (!result.ok) {

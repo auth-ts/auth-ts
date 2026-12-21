@@ -1,8 +1,7 @@
 import { sha1 } from "./crypto"
 import { encodeHexLowerCase } from "@oslojs/encoding"
-import type { Row } from "@pilcrowjs/db-query"
 import { ItemNotFoundError } from "./errors"
-import { hashWithSalt } from "./hashing"
+import { scryptKey } from "./hashing"
 import { fromUnixSeconds } from "./time"
 import type { Server, SharedServer } from "./server"
 
@@ -14,12 +13,17 @@ export interface User {
   createdAt: Date
 }
 
-export function hashUserPassword(
+export async function hashUserPassword(
   server: Server,
   password: string,
   salt: Uint8Array
 ): Promise<Uint8Array> {
-  return hashWithSalt(server, password, salt)
+  await server.cpuIntensiveSemaphore.acquire()
+  try {
+    return await scryptKey(password, salt)
+  } finally {
+    server.cpuIntensiveSemaphore.release()
+  }
 }
 
 export async function verifyUserPasswordStrength(password: string): Promise<boolean> {
@@ -71,34 +75,36 @@ export async function checkUserEmailAddressAvailability(
   return row === null
 }
 
-function mapUser(row: Row): User {
-  return {
-    id: row.string(0),
-    emailAddress: row.string(1),
-    passwordHash: row.bytesNullable(2),
-    passwordSalt: row.bytesNullable(3),
-    createdAt: fromUnixSeconds(row.number(4))
-  }
-}
-
 export async function getUser(server: SharedServer, userId: string): Promise<User> {
   const row = await server.database.queryOne(
-    "SELECT id, emailAddress, passwordHash, passwordSalt, createdAt FROM user WHERE id = ?",
+    "SELECT emailAddress, passwordHash, passwordSalt, createdAt FROM user WHERE id = ?",
     [userId]
   )
   if (row === null) {
     throw new ItemNotFoundError()
   }
-  return mapUser(row)
+  return {
+    id: userId,
+    emailAddress: row.string(0),
+    passwordHash: row.bytesNullable(1),
+    passwordSalt: row.bytesNullable(2),
+    createdAt: fromUnixSeconds(row.number(3))
+  }
 }
 
 export async function getUserByEmailAddress(server: Server, emailAddress: string): Promise<User> {
   const row = await server.database.queryOne(
-    "SELECT id, emailAddress, passwordHash, passwordSalt, createdAt FROM user WHERE emailAddress = ?",
+    "SELECT id, passwordHash, passwordSalt, createdAt FROM user WHERE emailAddress = ?",
     [emailAddress]
   )
   if (row === null) {
     throw new ItemNotFoundError()
   }
-  return mapUser(row)
+  return {
+    id: row.string(0),
+    emailAddress,
+    passwordHash: row.bytesNullable(1),
+    passwordSalt: row.bytesNullable(2),
+    createdAt: fromUnixSeconds(row.number(3))
+  }
 }

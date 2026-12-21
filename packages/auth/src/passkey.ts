@@ -1,4 +1,3 @@
-import type { Row } from "@pilcrowjs/db-query"
 import { ItemNotFoundError } from "./errors"
 import type { Server, SharedServer } from "./server"
 import { fromUnixSeconds } from "./time"
@@ -31,29 +30,23 @@ export function verifyPasskeyNamePattern(passkeyName: string): boolean {
   return true
 }
 
-function mapPasskey(row: Row): Passkey {
-  return {
-    id: row.string(0),
-    userId: row.string(1),
-    webauthnCredentialId: row.bytes(2),
-    cosePublicKey: row.bytes(3),
-    webauthnAuthenticatorId: row.bytes(4),
-    name: row.string(5),
-    createdAt: fromUnixSeconds(row.number(6))
-  }
-}
-
-const passkeyColumns =
-  "id, userId, webauthnCredentialId, cosePublicKey, webauthnAuthenticatorId, name, createdAt"
-
 export async function getPasskey(server: SharedServer, passkeyId: string): Promise<Passkey> {
-  const row = await server.database.queryOne(`SELECT ${passkeyColumns} FROM passkey WHERE id = ?`, [
-    passkeyId
-  ])
+  const row = await server.database.queryOne(
+    "SELECT userId, webauthnCredentialId, cosePublicKey, webauthnAuthenticatorId, name, createdAt FROM passkey WHERE id = ?",
+    [passkeyId]
+  )
   if (row === null) {
     throw new ItemNotFoundError()
   }
-  return mapPasskey(row)
+  return {
+    id: passkeyId,
+    userId: row.string(0),
+    webauthnCredentialId: row.bytes(1),
+    cosePublicKey: row.bytes(2),
+    webauthnAuthenticatorId: row.bytes(3),
+    name: row.string(4),
+    createdAt: fromUnixSeconds(row.number(5))
+  }
 }
 
 export async function getPasskeyByWebauthnCredentialId(
@@ -61,23 +54,39 @@ export async function getPasskeyByWebauthnCredentialId(
   webauthnCredentialId: Uint8Array
 ): Promise<Passkey> {
   const row = await server.database.queryOne(
-    `SELECT ${passkeyColumns} FROM passkey WHERE webauthnCredentialId = ?`,
+    "SELECT id, userId, cosePublicKey, webauthnAuthenticatorId, name, createdAt FROM passkey WHERE webauthnCredentialId = ?",
     [webauthnCredentialId]
   )
   if (row === null) {
     throw new ItemNotFoundError()
   }
-  return mapPasskey(row)
+  return {
+    id: row.string(0),
+    userId: row.string(1),
+    webauthnCredentialId,
+    cosePublicKey: row.bytes(2),
+    webauthnAuthenticatorId: row.bytes(3),
+    name: row.string(4),
+    createdAt: fromUnixSeconds(row.number(5))
+  }
 }
 
 export async function getUserPasskeys(server: SharedServer, userId: string): Promise<Passkey[]> {
   const rows = await server.database.query(
-    `SELECT ${passkeyColumns} FROM passkey WHERE userId = ?`,
+    "SELECT id, webauthnCredentialId, cosePublicKey, webauthnAuthenticatorId, name, createdAt FROM passkey WHERE userId = ?",
     [userId]
   )
   const passkeys: Passkey[] = []
   for (const row of rows) {
-    passkeys.push(mapPasskey(row))
+    passkeys.push({
+      id: row.string(0),
+      userId,
+      webauthnCredentialId: row.bytes(1),
+      cosePublicKey: row.bytes(2),
+      webauthnAuthenticatorId: row.bytes(3),
+      name: row.string(4),
+      createdAt: fromUnixSeconds(row.number(5))
+    })
   }
   return passkeys
 }

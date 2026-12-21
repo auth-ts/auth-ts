@@ -1,4 +1,4 @@
-import { deleteCookie } from "./client"
+import { deleteCookie } from "./base"
 
 export const verifiedActionPaths: Record<string, string> = {
   email_address_update: "/update-email-address/set-new-email-address",

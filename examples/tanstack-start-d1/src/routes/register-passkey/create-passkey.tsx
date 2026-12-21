@@ -3,7 +3,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
-import { deleteCookie, sendActionRequest } from "../../lib/client"
+import { authClient } from "../../lib/auth-client"
+import { deleteCookie } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -83,7 +84,7 @@ function RegisterPasskeyCreatePasskeyPage() {
 
   function handleCreatePasskey() {
     void run("create", async () => {
-      const idsResult = await sendActionRequest<{ webauthnCredentialIds: string[] }>(
+      const idsResult = await authClient.sendAction<{ webauthnCredentialIds: string[] }>(
         "get_webauthn_credential_ids",
         { authSessionToken }
       )
@@ -104,7 +105,7 @@ function RegisterPasskeyCreatePasskeyPage() {
         return getCredentialErrorMessage(error)
       }
       const response = credential.response as AuthenticatorAttestationResponse
-      const result = await sendActionRequest(
+      const result = await authClient.sendAction(
         "set_passkey_registration_passkey_webauthn_credential",
         {
           authSessionToken,
@@ -121,7 +122,7 @@ function RegisterPasskeyCreatePasskeyPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await sendActionRequest("cancel_passkey_registration", {
+      const result = await authClient.sendAction("cancel_passkey_registration", {
         authSessionToken,
         passkeyRegistrationSessionToken
       })

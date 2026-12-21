@@ -3,7 +3,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
-import { deleteCookie, normalizeVerificationCode, sendActionRequest } from "../../lib/client"
+import { authClient } from "../../lib/auth-client"
+import { deleteCookie, normalizeVerificationCode } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo, requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -52,7 +53,7 @@ function SignUpVerifyEmailAddressPage() {
       new FormData(event.currentTarget).get("verification_code") as string
     )
     void run("verify", async () => {
-      const result = await sendActionRequest("verify_signup_email_address_verification_code", {
+      const result = await authClient.sendAction("verify_signup_email_address_verification_code", {
         signupSessionToken,
         verificationCode
       })
@@ -68,7 +69,7 @@ function SignUpVerifyEmailAddressPage() {
 
   function handleResend() {
     void run("resend", async () => {
-      const result = await sendActionRequest("send_signup_email_address_verification_code", {
+      const result = await authClient.sendAction("send_signup_email_address_verification_code", {
         signupSessionToken
       })
       if (!result.ok) {
@@ -83,7 +84,7 @@ function SignUpVerifyEmailAddressPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await sendActionRequest("cancel_signup", { signupSessionToken })
+      const result = await authClient.sendAction("cancel_signup", { signupSessionToken })
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
           return await expire()

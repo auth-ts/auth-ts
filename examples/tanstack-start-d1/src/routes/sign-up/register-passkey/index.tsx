@@ -3,7 +3,8 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../../lib/auth"
-import { deleteCookie, sendActionRequest, setAuthSessionTokenCookie } from "../../../lib/client"
+import { authClient } from "../../../lib/auth-client"
+import { deleteCookie, setAuthSessionTokenCookie } from "../../../lib/base"
 import { getErrorMessage } from "../../../lib/messages"
 import { redirectOnError, redirectTo, requireSignedOut } from "../../../lib/session"
 import { useAction } from "../../../lib/use-action"
@@ -64,7 +65,7 @@ function SignUpRegisterPasskeyPage() {
         return getCredentialErrorMessage(error)
       }
       const response = credential.response as AuthenticatorAttestationResponse
-      const result = await sendActionRequest("set_signup_passkey_webauthn_credential", {
+      const result = await authClient.sendAction("set_signup_passkey_webauthn_credential", {
         signupSessionToken,
         webauthnAuthenticatorData: encodeBase64(response.getAuthenticatorData())
       })
@@ -80,7 +81,7 @@ function SignUpRegisterPasskeyPage() {
 
   function handleSkip() {
     void run("skip", async () => {
-      const result = await sendActionRequest<{ authSessionToken: string }>(
+      const result = await authClient.sendAction<{ authSessionToken: string }>(
         "complete_signup_without_passkey_registration",
         {
           signupSessionToken

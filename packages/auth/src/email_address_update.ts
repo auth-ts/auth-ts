@@ -4,14 +4,12 @@ import { isConstraintError } from "./database"
 import { generateEmailAddressVerificationCode } from "./email_address_verification"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import type { IdentityVerificationSession } from "./identity_verification"
-import {
-  createIdentityVerificationSession,
-  identityVerificationSessionVerifyingActionEmailAddressUpdate
-} from "./identity_verification"
+import { identityVerificationSessionVerifyingActionEmailAddressUpdate } from "./identity_verification"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import { generateChallenge } from "./webauthn/parse"
 
 export interface EmailAddressUpdateSession {
   id: string
@@ -60,16 +58,18 @@ export async function createEmailAddressUpdateSession(
     createdAt: now
   }
 
-  const [
-    identityVerificationSession,
-    identityVerificationSessionSecret,
-    identityVerificationSessionStatement
-  ] = createIdentityVerificationSession(
-    server,
+  const identityVerificationSessionSecret = generateSessionSecret()
+  const identityVerificationSession: IdentityVerificationSession = {
+    id: generateItemId(),
     authSessionId,
-    identityVerificationSessionVerifyingActionEmailAddressUpdate,
-    emailAddressUpdateSession.id
-  )
+    secretHash: hashSessionSecret(identityVerificationSessionSecret),
+    verifyingAction: identityVerificationSessionVerifyingActionEmailAddressUpdate,
+    verifyingActionId: emailAddressUpdateSession.id,
+    passkeyVerificationChallenge: generateChallenge(),
+    emailCodeHash: null,
+    emailCodeSalt: null,
+    createdAt: now
+  }
 
   try {
     await server.database.transaction([
@@ -83,7 +83,19 @@ export async function createEmailAddressUpdateSession(
           toUnixSeconds(emailAddressUpdateSession.createdAt)
         ]
       },
-      identityVerificationSessionStatement
+      {
+        statement:
+          "INSERT INTO identity_verification_session (id, authSessionId, secretHash, verifyingAction, verifyingActionId, passkeyVerificationChallenge, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        params: [
+          identityVerificationSession.id,
+          identityVerificationSession.authSessionId,
+          identityVerificationSession.secretHash,
+          identityVerificationSession.verifyingAction,
+          identityVerificationSession.verifyingActionId,
+          identityVerificationSession.passkeyVerificationChallenge,
+          toUnixSeconds(identityVerificationSession.createdAt)
+        ]
+      }
     ])
   } catch (error) {
     if (isConstraintError(error)) {

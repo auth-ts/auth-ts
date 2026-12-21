@@ -3,7 +3,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
-import { deleteCookie, normalizeEmailCode, sendActionRequest } from "../../lib/client"
+import { authClient } from "../../lib/auth-client"
+import { deleteCookie, normalizeEmailCode } from "../../lib/base"
 import { getIdentityErrorRedirect, verifiedActionPaths } from "../../lib/identity"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
@@ -72,7 +73,7 @@ function VerifyIdentityVerifyEmailCodePage() {
       new FormData(event.currentTarget).get("email_code") as string
     )
     void run("verify", async () => {
-      const result = await sendActionRequest<{ verifiedAction: string }>(
+      const result = await authClient.sendAction<{ verifiedAction: string }>(
         "verify_identity_verification_email_code",
         { authSessionToken, identityVerificationSessionToken, emailCode }
       )
@@ -90,7 +91,7 @@ function VerifyIdentityVerifyEmailCodePage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await sendActionRequest("revoke_identity_verification_email_code", {
+      const result = await authClient.sendAction("revoke_identity_verification_email_code", {
         authSessionToken,
         identityVerificationSessionToken
       })

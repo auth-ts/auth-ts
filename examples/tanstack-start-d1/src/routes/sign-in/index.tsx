@@ -2,7 +2,8 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { auth } from "../../lib/auth"
 import { useEffect, useRef, useState } from "react"
-import { sendActionRequest, setCookie, setAuthSessionTokenCookie } from "../../lib/client"
+import { authClient } from "../../lib/auth-client"
+import { setCookie, setAuthSessionTokenCookie } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -41,7 +42,7 @@ function SignInPage() {
   const conditionalRequest = useRef(new AbortController())
 
   async function completePasskeySignin(credential: PublicKeyCredential): Promise<string | void> {
-    const result = await sendActionRequest<{ authSessionToken: string }>(
+    const result = await authClient.sendAction<{ authSessionToken: string }>(
       "verify_passkey_signin_webauthn_signature",
       {
         passkeySigninAttemptId: attempt.current.id,
@@ -86,7 +87,7 @@ function SignInPage() {
   function handlePasskeySignIn() {
     void run("passkey", async () => {
       if (Date.now() >= attempt.current.refreshAt) {
-        const result = await sendActionRequest<{
+        const result = await authClient.sendAction<{
           passkeySigninAttemptId: string
           webauthnChallenge: string
         }>("start_passkey_signin", {})
@@ -121,7 +122,7 @@ function SignInPage() {
     event.preventDefault()
     if (password === "") {
       void run("email-code", async () => {
-        const result = await sendActionRequest<{ emailCodeSigninSessionToken: string }>(
+        const result = await authClient.sendAction<{ emailCodeSigninSessionToken: string }>(
           "start_email_code_signin",
           {
             emailAddress
@@ -136,7 +137,7 @@ function SignInPage() {
       return
     }
     void run("password", async () => {
-      const result = await sendActionRequest<{ authSessionToken: string }>("sign_in", {
+      const result = await authClient.sendAction<{ authSessionToken: string }>("sign_in", {
         emailAddress,
         password
       })

@@ -3,7 +3,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../../lib/auth"
-import { deleteCookie, sendActionRequest, setAuthSessionTokenCookie } from "../../../lib/client"
+import { authClient } from "../../../lib/auth-client"
+import { deleteCookie, setAuthSessionTokenCookie } from "../../../lib/base"
 import { getErrorMessage } from "../../../lib/messages"
 import { redirectOnError, redirectTo, requireSignedOut } from "../../../lib/session"
 import { useAction } from "../../../lib/use-action"
@@ -47,7 +48,7 @@ function SignUpSetPasskeyNamePage() {
     event.preventDefault()
     const passkeyName = new FormData(event.currentTarget).get("passkey_name") as string
     void run("submit", async () => {
-      const result = await sendActionRequest<{ authSessionToken: string }>(
+      const result = await authClient.sendAction<{ authSessionToken: string }>(
         "set_signup_passkey_name",
         {
           signupSessionToken,

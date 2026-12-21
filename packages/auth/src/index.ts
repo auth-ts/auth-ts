@@ -26,7 +26,7 @@ import {
   validateRequestIdentityVerificationSessionToken,
   getIdentityVerificationSessionUserEmailAddress
 } from "./identity_verification"
-import { logInternalError } from "./logging"
+import { logRouteInternalError } from "./logging"
 import { getPasskey, getUserPasskeyCount, getUserPasskeys, type Passkey } from "./passkey"
 import {
   type PasskeyDeletionSession,
@@ -56,7 +56,8 @@ import {
   type AuthOptions,
   createServer,
   createSharedServer,
-  getRequestContext,
+  getClientIPAddress,
+  getRequestId,
   getWebauthnAuthenticatorName,
   type Server
 } from "./server"
@@ -68,7 +69,7 @@ import {
 import { getUser, type User } from "./user"
 
 export type { AuthOptions } from "./server"
-export type { DatabaseAdapter, DatabaseStatement } from "./database"
+export { type AuthDatabase, createAuthDatabase, type DatabaseStatement } from "./database"
 export type { SendEmail } from "./email"
 export type { LoggingOptions } from "./logging"
 export type { Passkey } from "./passkey"
@@ -172,12 +173,10 @@ export function createAuth(options: AuthOptions): Auth {
       if (expectedErrors.some((expectedError) => error instanceof expectedError)) {
         throw error
       }
-      const context =
-        request === undefined
-          ? { requestId: generateLongItemId(), clientIPAddress: "" }
-          : getRequestContext(shared, request)
-      logInternalError(shared, context, name, String(error))
-      throw new Error(`unexpected error (request ID: ${context.requestId})`)
+      const requestId = request === undefined ? generateLongItemId() : getRequestId(shared, request)
+      const clientIPAddress = request === undefined ? "" : getClientIPAddress(shared, request)
+      logRouteInternalError(shared, requestId, clientIPAddress, name, String(error))
+      throw new Error(`unexpected error (request ID: ${requestId})`)
     }
   }
 

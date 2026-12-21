@@ -4,7 +4,7 @@ import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
 import { generateEmailCode } from "./email_code"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
-import { generateHashingSalt, hashWithSalt } from "./hashing"
+import { generateHashingSalt, scryptKey } from "./hashing"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
@@ -28,12 +28,17 @@ function compareSecretAgainstHash(
   return constantTimeCompare(hashSessionSecret(secret), passwordResetSession.secretHash)
 }
 
-export function hashPasswordResetEmailCode(
+export async function hashPasswordResetEmailCode(
   server: Server,
   emailCode: string,
   salt: Uint8Array
 ): Promise<Uint8Array> {
-  return hashWithSalt(server, emailCode, salt)
+  await server.cpuIntensiveSemaphore.acquire()
+  try {
+    return await scryptKey(emailCode, salt)
+  } finally {
+    server.cpuIntensiveSemaphore.release()
+  }
 }
 
 export async function createPasswordResetFromUserEmailAddress(

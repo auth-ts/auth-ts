@@ -3,7 +3,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
-import { deleteCookie, sendActionRequest } from "../../lib/client"
+import { authClient } from "../../lib/auth-client"
+import { deleteCookie } from "../../lib/base"
 import { getEmailAddressUpdateErrorRedirect } from "../../lib/email-address-update"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
@@ -56,7 +57,7 @@ function UpdateEmailAddressVerifyPasswordPage() {
     event.preventDefault()
     const password = new FormData(event.currentTarget).get("password") as string
     void run("verify", async () => {
-      const result = await sendActionRequest("verify_email_address_update_user_password", {
+      const result = await authClient.sendAction("verify_email_address_update_user_password", {
         authSessionToken,
         emailAddressUpdateSessionToken,
         password
