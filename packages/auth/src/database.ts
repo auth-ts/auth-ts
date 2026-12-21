@@ -70,18 +70,13 @@ const hourlySessionTables = [
 ]
 
 export async function cleanDatabase(database: AuthDatabase): Promise<void> {
-  const now = Date.now()
-  const nowSeconds = Math.floor(now / 1000)
+  const now = Math.floor(Date.now() / 1000)
 
   await database.transaction([
     ...hourlySessionTables.map((table) => ({
       statement: `DELETE FROM ${table} WHERE createdAt <= ?`,
-      params: [nowSeconds - 60 * 60]
+      params: [now - 60 * 60]
     })),
-    { statement: "DELETE FROM auth_session WHERE expiresAt <= ?", params: [nowSeconds] },
-    {
-      statement: "DELETE FROM rate_limit WHERE lastRefilledAt <= ?",
-      params: [now - 24 * 60 * 60 * 1000]
-    }
+    { statement: "DELETE FROM auth_session WHERE expiresAt <= ?", params: [now] }
   ])
 }

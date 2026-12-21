@@ -10,7 +10,7 @@ import {
   logBackgroundJobRunCompletion
 } from "./logging"
 import { generateLongItemId } from "./random"
-import { DatabaseLimit, Limit } from "./ratelimit"
+import { Limit, type RateLimitConfig } from "./ratelimit"
 import { Semaphore } from "./semaphore"
 import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
@@ -19,6 +19,7 @@ export interface AuthOptions {
   origin?: string
   basePath?: string
   sendEmail?: SendEmail
+  rateLimit?: RateLimitConfig
   logs?: Partial<LoggingOptions>
   clientIPAddressHeader?: string
   requestIdHeader?: string
@@ -35,16 +36,15 @@ export interface SharedServer {
   webauthnAuthenticatorNames: Map<string, string>
   cpuIntensiveSemaphore: Semaphore
 
-  userEmailCodeVerificationAuthenticationRateLimit: DatabaseLimit
-  userPasswordAuthenticationRateLimit: DatabaseLimit
-  userPasswordResetCodeVerificationRateLimit: DatabaseLimit
-  emailAddressVerificationRateLimit: DatabaseLimit
-  unverifiedEmailAddressEmailRateLimit: DatabaseLimit
-  userEmailRateLimit: DatabaseLimit
-  userSetPasswordRateLimit: DatabaseLimit
+  userEmailCodeVerificationAuthenticationRateLimit: RateLimitConfig
+  userPasswordAuthenticationRateLimit: RateLimitConfig
+  userPasswordResetCodeVerificationRateLimit: RateLimitConfig
+  emailAddressVerificationRateLimit: RateLimitConfig
+  unverifiedEmailAddressEmailRateLimit: RateLimitConfig
+  userEmailRateLimit: RateLimitConfig
+  userSetPasswordRateLimit: RateLimitConfig
   requestRateLimit: Limit
-  clearDataLimit: DatabaseLimit
-  clearDataCheckLimit: Limit
+  clearDataLimit: Limit
 }
 
 export interface Server extends SharedServer {
@@ -62,10 +62,22 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     webauthnAuthenticatorNames.set(authenticatorIdKey(authenticatorId), authenticatorName)
   }
 
-  const database = options.database
+  function createLimit(
+    name: string,
+    maxTokenCount: number,
+    refillIntervalMilliseconds: number
+  ): RateLimitConfig {
+    const { rateLimit } = options
+    if (rateLimit === undefined) {
+      return new Limit(1_000, maxTokenCount, refillIntervalMilliseconds)
+    }
+    return {
+      consume: (key) => rateLimit.consume(`${name}:${key}`)
+    }
+  }
 
   return {
-    database,
+    database: options.database,
     configuredOrigin: options.origin === undefined ? null : new URL(options.origin).origin,
     basePath: options.basePath ?? "/auth",
     sendEmail: options.sendEmail ?? stdoutSendEmail,
@@ -82,41 +94,35 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     webauthnAuthenticatorNames,
     cpuIntensiveSemaphore: new Semaphore(navigator.hardwareConcurrency),
 
-    userEmailCodeVerificationAuthenticationRateLimit: new DatabaseLimit(
-      database,
+    userEmailCodeVerificationAuthenticationRateLimit: createLimit(
       "userEmailCodeVerificationAuthenticationRateLimit",
       5,
       60 * 1000
     ),
-    userPasswordAuthenticationRateLimit: new DatabaseLimit(
-      database,
+    userPasswordAuthenticationRateLimit: createLimit(
       "userPasswordAuthenticationRateLimit",
       5,
       60 * 1000
     ),
-    userPasswordResetCodeVerificationRateLimit: new DatabaseLimit(
-      database,
+    userPasswordResetCodeVerificationRateLimit: createLimit(
       "userPasswordResetCodeVerificationRateLimit",
       5,
       60 * 1000
     ),
-    emailAddressVerificationRateLimit: new DatabaseLimit(
-      database,
+    emailAddressVerificationRateLimit: createLimit(
       "emailAddressVerificationRateLimit",
       5,
       60 * 1000
     ),
-    unverifiedEmailAddressEmailRateLimit: new DatabaseLimit(
-      database,
+    unverifiedEmailAddressEmailRateLimit: createLimit(
       "unverifiedEmailAddressEmailRateLimit",
       5,
       30 * 60 * 1000
     ),
-    userEmailRateLimit: new DatabaseLimit(database, "userEmailRateLimit", 5, 60 * 1000),
-    userSetPasswordRateLimit: new DatabaseLimit(database, "userSetPasswordRateLimit", 5, 60 * 1000),
+    userEmailRateLimit: createLimit("userEmailRateLimit", 5, 60 * 1000),
+    userSetPasswordRateLimit: createLimit("userSetPasswordRateLimit", 5, 60 * 1000),
     requestRateLimit: new Limit(10_000, 100, 1000),
-    clearDataLimit: new DatabaseLimit(database, "clearDataLimit", 1, 24 * 60 * 60 * 1000),
-    clearDataCheckLimit: new Limit(1, 1, 60 * 60 * 1000)
+    clearDataLimit: new Limit(1, 1, 24 * 60 * 60 * 1000)
   }
 }
 
@@ -152,16 +158,13 @@ export function getClientIPAddress(shared: SharedServer, request: Request): stri
 }
 
 export async function clearDataBackgroundJob(shared: SharedServer): Promise<void> {
-  if (!shared.clearDataCheckLimit.consume(backgroundJobClearData)) {
+  if (!shared.clearDataLimit.consume(backgroundJobClearData)) {
     return
   }
 
   const runId = generateLongItemId()
 
   try {
-    if (!(await shared.clearDataLimit.consume(backgroundJobClearData))) {
-      return
-    }
     logBackgroundJobRun(shared, runId, backgroundJobClearData)
     await cleanDatabase(shared.database)
   } catch (error) {

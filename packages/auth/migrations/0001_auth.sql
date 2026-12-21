@@ -28,6 +28,8 @@ CREATE TABLE auth_session (
 --> statement-breakpoint
 CREATE INDEX auth_session_user_id_index ON auth_session(userId);
 --> statement-breakpoint
+CREATE INDEX auth_session_expires_at_index ON auth_session(expiresAt);
+--> statement-breakpoint
 CREATE TABLE signup_session (
     id TEXT NOT NULL PRIMARY KEY,
     secretHash BLOB NOT NULL,
@@ -141,9 +143,3 @@ CREATE TABLE password_reset_session (
 ) STRICT;
 --> statement-breakpoint
 CREATE INDEX password_reset_session_user_id_index ON password_reset_session(userId);
---> statement-breakpoint
-CREATE TABLE rate_limit (
-    key TEXT NOT NULL PRIMARY KEY,
-    tokenCount INTEGER NOT NULL,
-    lastRefilledAt INTEGER NOT NULL
-) STRICT;

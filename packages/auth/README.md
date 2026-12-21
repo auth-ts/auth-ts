@@ -63,7 +63,7 @@ If you use Drizzle, make an empty migration instead and paste the contents of `0
 pnpm drizzle-kit generate --custom --name=auth
 ```
 
-auth.ts never creates or changes tables itself. It only deletes expired auth data, once a day.
+auth.ts never creates or changes tables itself. It only deletes expired auth data.
 
 ### 2. Create the auth server
 
@@ -360,11 +360,27 @@ export const auth = createAuth({
 | `basePath`              | `/auth`                 | Where the auth route lives. Set the same value in `createAuthClient`.               |
 | `sendEmail`             | Prints to the terminal  | Sends an email.                                                                     |
 | `origin`                | The request's origin    | Your app's URL. Passkeys are tied to its domain.                                    |
+| `rateLimit`             | Counts in memory        | Your own rate limits. See [Rate limits](#rate-limits).                              |
 | `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare. |
 | `requestIdHeader`       | `X-Railway-Request-Id`  | The header with the request ID.                                                     |
 | `logs`                  | Errors and cleanup runs | Which events are logged.                                                            |
 
 `createAuthClient` takes `basePath` and `baseURL`. `baseURL` is the auth server's URL and defaults to the current site.
+
+## Rate limits
+
+auth.ts limits password attempts, code attempts and emails. It counts them in memory, so each running copy of your app has its own count. On hosts that run many copies, such as Cloudflare Workers, use `rateLimit` to count them in a shared place:
+
+```ts
+export const auth = createAuth({
+  database: authDatabase,
+  rateLimit: {
+    consume: (key) => myRateLimiter.consume(key)
+  }
+})
+```
+
+`myRateLimiter` stands for your own rate limiter. Return `true` to allow the attempt or `false` to block it. The key is the name of the limit and who it is for, such as `userPasswordAuthenticationRateLimit:<user id>`. A good limit is 5 attempts, then 1 more each minute.
 
 ## Auth server on a different domain
 
