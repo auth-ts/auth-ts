@@ -61,14 +61,16 @@ button:disabled {
   width: min(1152px, 90%);
   margin-inline: auto;
 }
-.site-header {
-  border-bottom: 1px solid var(--line);
-  position: relative;
-  z-index: 2;
-  color: var(--ink);
-  background: var(--paper);
+#nd-home-layout {
+  --fd-layout-width: min(1184px, calc(90% + 2rem));
 }
-.site-header .frame,
+#nd-nav,
+#nd-nav > nav > div:first-child {
+  height: 76px;
+}
+#nd-nav .tools {
+  margin-left: 8px;
+}
 .brand,
 .site-nav,
 .tools,
@@ -86,9 +88,7 @@ button:disabled {
   display: flex;
   align-items: center;
 }
-.site-header .frame {
-  height: 76px;
-}
+
 .brand {
   gap: 6px;
   font-size: 24px;
@@ -117,7 +117,7 @@ button:disabled {
 .foot a:hover {
   color: var(--accent);
 }
-.site-header [data-search-full] {
+#nd-nav [data-search-full] {
   height: 36px;
   border-color: var(--line);
   background: var(--wash);
@@ -702,11 +702,9 @@ button:disabled {
   }
 }
 @media (max-width: 850px) {
-  .site-header .frame {
+  #nd-nav,
+  #nd-nav > nav > div:first-child {
     height: 64px;
-  }
-  .site-nav a:last-child {
-    display: none;
   }
   .hero > .frame {
     grid-template-columns: minmax(0, 1fr);
@@ -758,27 +756,7 @@ button:disabled {
     margin-left: 6px;
   }
 }
-@media (max-width: 370px) {
-  .site-header .brand {
-    font-size: 20px;
-    gap: 3px;
-  }
-  .site-header .brand svg {
-    width: 28px;
-    height: 28px;
-  }
-  .site-header .tools {
-    gap: 0;
-    margin-left: 0;
-  }
-}
 @media (max-width: 620px) {
-  .site-nav {
-    margin-left: auto;
-  }
-  .site-nav a:not(:first-child) {
-    display: none;
-  }
   .demo-code .snippet pre {
     font-size: clamp(10px, 3vw, 13px);
     padding: 18px;

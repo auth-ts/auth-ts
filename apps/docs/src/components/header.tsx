@@ -13,6 +13,7 @@ function SearchTrigger({ className = "", full = false }: { className?: string; f
     <button
       type="button"
       aria-label="Open Search"
+      data-search-full={full ? "" : undefined}
       aria-haspopup="dialog"
       aria-expanded={open}
       className={
@@ -65,28 +66,20 @@ export function Tools() {
   )
 }
 
+export const navigation = [
+  { text: "Docs", slug: "" },
+  { text: "Configurator", slug: "configurator" },
+  { text: "Reference", slug: "reference/actions" }
+]
+
 export function SiteNav() {
   return (
     <nav className="site-nav" aria-label="Main">
-      <Link {...docsLink()}>Docs</Link>
-      <Link {...docsLink("configurator")}>Configurator</Link>
-      <Link {...docsLink("reference/actions")}>Reference</Link>
-    </nav>
-  )
-}
-
-export function SiteHeader() {
-  return (
-    <header className="site-header">
-      <div className="frame">
-        <Link to="/">
-          <Brand />
+      {navigation.map(({ slug, text }) => (
+        <Link key={slug} {...docsLink(slug)}>
+          {text}
         </Link>
-        <SiteNav />
-        <FullSearchTrigger className="ms-auto my-auto w-52 max-md:hidden" />
-        <SearchTrigger className="ms-auto md:hidden" />
-        <Tools />
-      </div>
-    </header>
+      ))}
+    </nav>
   )
 }

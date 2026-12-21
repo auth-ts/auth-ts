@@ -30,7 +30,7 @@ h2 {
 #passkeys-list,
 #oauth-accounts-list {
   border-radius: 5px;
-  border: 1px solid black;
+  border: 1px solid var(--input-border-color);
   margin-bottom: 1rem;
   flex-direction: column;
   gap: 0.5rem;
@@ -42,7 +42,7 @@ h2 {
   place-items: center;
   place-content: space-between;
   padding: 1rem;
-  border-bottom: 1px solid black;
+  border-bottom: 1px solid var(--input-border-color);
 }
 
 #passkeys-list > li:last-child,

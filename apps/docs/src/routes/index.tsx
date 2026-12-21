@@ -19,7 +19,8 @@ import {
   Smartphone,
   Sliders
 } from "@gravity-ui/icons"
-import { Brand, SiteHeader, repo } from "~/components/header"
+import { HomeLayout } from "fumadocs-ui/layouts/home"
+import { Brand, navigation, searchTrigger, Tools, repo } from "~/components/header"
 import { Code, CopyButton } from "~/components/code"
 import { Demo } from "~/components/demo"
 
@@ -129,8 +130,15 @@ if (result.ok) {
 function Home() {
   return (
     <>
-      <SiteHeader />
-      <main className="home">
+      <HomeLayout
+        className="home"
+        nav={{ title: <Brand /> }}
+        links={navigation.map(({ slug, text }) => ({
+          text,
+          url: slug ? "/docs/" + slug : "/docs"
+        }))}
+        slots={{ searchTrigger, themeSwitch: Tools }}
+      >
         <section className="hero">
           <div className="frame">
             <div className="intro">
@@ -237,7 +245,7 @@ function Home() {
             </li>
           </ul>
         </div>
-      </main>
+      </HomeLayout>
       <footer className="frame foot">
         <Brand />
         <span>

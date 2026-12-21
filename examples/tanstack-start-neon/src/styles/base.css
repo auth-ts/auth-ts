@@ -1,12 +1,31 @@
 html {
+  color-scheme: light;
+  --page-color: #ffffff;
+  --text-color: #000000;
   --button-color: #000000;
+  --button-text-color: #ffffff;
   --disabled-background-color: #e5e5e5;
   --input-border-color: #999999;
   --input-background-color: #f8f8f8;
   --disabled-color: #999999;
   --link-color: #2469eb;
 
+  background-color: var(--page-color);
+  color: var(--text-color);
   padding: 0 1rem;
+}
+
+html.dark {
+  color-scheme: dark;
+  --page-color: #111320;
+  --text-color: #f1f3ff;
+  --button-color: #e6e6ff;
+  --button-text-color: #141830;
+  --disabled-background-color: #282b3d;
+  --input-border-color: #707791;
+  --input-background-color: #1a1d30;
+  --disabled-color: #abb0c7;
+  --link-color: #b4baff;
 }
 
 body {
@@ -19,14 +38,34 @@ body {
 }
 
 header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
   padding: 1.5rem 0;
   width: 100%;
 }
 
 #home-link {
   font-weight: bold;
-  color: #000000;
   font-size: 0.85rem;
+}
+
+.theme-picker {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.theme-picker select {
+  appearance: auto;
+  background-color: var(--input-background-color);
+  border: 1px solid var(--input-border-color);
+  border-radius: 5px;
+  padding: 0.4rem;
+  cursor: pointer;
 }
 
 main {
@@ -82,7 +121,7 @@ p > a {
 
 .block-button {
   padding: 0.5rem 1rem;
-  color: white;
+  color: var(--button-text-color);
   background-color: var(--button-color);
   border-radius: 5px;
   cursor: pointer;
@@ -109,7 +148,7 @@ p > a {
 
 form button {
   padding: 0.5rem 1rem;
-  color: white;
+  color: var(--button-text-color);
   background-color: var(--button-color);
   border-radius: 5px;
   cursor: pointer;
