@@ -1236,7 +1236,7 @@ export async function cancelPasskeySigninAction(
       server,
       requestId,
       clientIPAddress,
-      actionStartPasskeySignin,
+      actionCancelPasskeySignin,
       `failed to validate passkey sign in token: ${String(error)}`
     )
 
