@@ -11,12 +11,6 @@ On Node.js, you need version 22 or newer.
 
 The examples use [TanStack Start](https://tanstack.com/start) with Drizzle on Cloudflare D1 or Neon Postgres.
 
-## Can I use another framework?
-
-Your server needs to pass a Web `Request` to `auth.handleRequest({ request })` and return its `Response` with all `Set-Cookie` headers intact. Mount the route under `/auth` for actions and provider callbacks. Supply a `setCookie` callback to renew cookies from server loaders.
-
-The file routes, `createServerFn` and `setCookie` import in these guides are specific to TanStack Start. The browser client uses `fetch`.
-
 ## Create the auth server
 
 ```ts title="src/lib/auth.ts"
@@ -82,3 +76,9 @@ export const authClient = createAuthClient<typeof auth>()
 A type-only import lets your editor suggest actions for the methods you configured. Use `createAuthClient()` for the full action list. Both call the same endpoint.
 
 Next, [create the database tables](/docs/database). To start from a different set of methods, use the [configurator](/docs/configurator).
+
+## Can I use another framework?
+
+Your server needs to pass a Web `Request` to `auth.handleRequest({ request })` and return its `Response` with all `Set-Cookie` headers intact. Mount the route under `/auth` for actions and provider callbacks. Supply a `setCookie` callback to renew cookies from server loaders.
+
+The file routes, `createServerFn` and `setCookie` import in these guides are specific to TanStack Start. The browser client uses `fetch`.

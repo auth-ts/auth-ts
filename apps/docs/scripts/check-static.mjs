@@ -51,6 +51,33 @@ for (const [url, html] of documents) {
 }
 
 assert.deepEqual(broken, [])
+
+// Check the code visitors actually receive, including content pulled in via MDX includes.
+function samples(url) {
+  return Array.from(documents.get(url).matchAll(/<pre\b[^>]*>([\s\S]*?)<\/pre>/g), ([, html]) =>
+    html.replace(/<[^>]*>/g, "").replaceAll("&quot;", '"')
+  )
+}
+
+for (const url of ["/docs/sign-up/passkey", "/docs/account/add-passkey"]) {
+  const sample = samples(url).find((code) => code.includes("navigator.credentials.create("))
+
+  assert.match(
+    sample ?? "",
+    /rp:\s*\{\s*name:\s*"My app"/,
+    "Missing placeholder for the app name on " + url
+  )
+}
+
+const firstSignIn = samples("/docs/first-sign-in")
+
+for (const path of ["/sign-up", "/sign-in", "/account"]) {
+  assert(
+    firstSignIn.some((code) => code.includes('createFileRoute("' + path + '")')),
+    "Missing route in the first sign-in guide: " + path
+  )
+}
+
 const origin = "https://authts.dev"
 
 writeFileSync(

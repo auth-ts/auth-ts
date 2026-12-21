@@ -11,6 +11,8 @@ Offer a passkey after the user verifies their email address or phone number.
 
 Enable `passkey: {}` alongside a method for creating accounts. Use `signupSession.targetUserId` as the user ID and the verified address or number as the label. A new account has no existing credentials to exclude.
 
+Replace `"My app"` in `rp.name` with the name you want people to see in their passkey manager.
+
 <include lang="ts" meta='title="webauthn.ts"'>
   ../../../src/generated/create-passkey.txt
 </include>

@@ -9,18 +9,30 @@ Show the label from `auth.getUserOAuthAccounts(user.id)` so the user can confirm
 
 ## Verify identity by email
 
-Check `result.ok` before advancing to the next step.
+Start with the selected account ID and send a code to the user’s email address.
 
 ```ts
-await authClient.sendAction("start_oauth_account_disconnection", { oauthAccountId })
+const start = await authClient.sendAction("start_oauth_account_disconnection", { oauthAccountId })
+if (!start.ok) return getErrorMessage(start.errorCode)
 
-await authClient.sendAction("issue_identity_verification_email_code")
+const sent = await authClient.sendAction("issue_identity_verification_email_code")
+if (!sent.ok) return getErrorMessage(sent.errorCode)
 ```
 
-```ts
-await authClient.sendAction("verify_identity_verification_email_code", { emailCode })
+Verify the code before showing the confirmation button.
 
-await authClient.sendAction("confirm_oauth_account_disconnection")
+```ts
+const verified = await authClient.sendAction("verify_identity_verification_email_code", {
+  emailCode
+})
+if (!verified.ok) return getErrorMessage(verified.errorCode)
+```
+
+When the user clicks **Disconnect**, remove the connection and refresh the list on success.
+
+```ts
+const result = await authClient.sendAction("confirm_oauth_account_disconnection")
+if (!result.ok) return getErrorMessage(result.errorCode)
 ```
 
 Signing in again with the same verified email address can reconnect the provider.

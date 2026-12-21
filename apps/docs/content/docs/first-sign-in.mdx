@@ -140,7 +140,56 @@ function SignInPage() {
 
 ## Add the account page
 
-Copy the [current user loader and account route](/docs/sessions/current) into `src/routes/account.tsx`. Both forms redirect there after success.
+Both forms redirect to this page after success. Its loader checks the session before showing the email address.
+
+```tsx title="src/routes/account.tsx"
+import { InvalidAuthSessionTokenError } from "@auth-ts/auth"
+import { createFileRoute, redirect } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../lib/auth"
+import { authClient } from "../lib/auth-client"
+
+const loadAccount = createServerFn().handler(async () => {
+  try {
+    const { authSession } = await auth.validateRequestAuthSessionToken(getRequest())
+    const user = await auth.getUser(authSession.userId)
+    return { userEmailAddress: user.emailAddress }
+  } catch (error) {
+    if (error instanceof InvalidAuthSessionTokenError) {
+      throw redirect({ href: "/sign-in" })
+    }
+
+    throw error
+  }
+})
+
+export const Route = createFileRoute("/account")({
+  loader: () => loadAccount(),
+  component: AccountPage
+})
+
+function AccountPage() {
+  const { userEmailAddress } = Route.useLoaderData()
+
+  async function signOut() {
+    const result = await authClient.sendAction("sign_out")
+    if (!result.ok) {
+      alert(result.errorCode)
+      return
+    }
+
+    window.location.href = "/sign-in"
+  }
+
+  return (
+    <>
+      <h1>Signed in as {userEmailAddress}</h1>
+      <button onClick={signOut}>Sign out</button>
+    </>
+  )
+}
+```
 
 ## Try it
 

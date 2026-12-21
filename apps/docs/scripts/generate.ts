@@ -56,7 +56,9 @@ const creation = ["decodeBase64", "createPasskeyCredential"].map((name) => {
   return fn.getText()
 })
 
-writeFileSync("src/generated/create-passkey.txt", creation.join("\n\n"))
+// The example app has its own display name. Give readers a placeholder to replace.
+const passkeySample = creation.join("\n\n").replace('rp: { name: "auth.ts"', 'rp: { name: "My app"')
+writeFileSync("src/generated/create-passkey.txt", passkeySample)
 
 function members(file: string, name: string) {
   const source = program.getSourceFile(resolve(base + file + ".ts"))!

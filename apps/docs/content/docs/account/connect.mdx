@@ -12,11 +12,12 @@ Connect a new provider to the current account after verifying identity.
 To connect Google, [verify identity](/docs/account/verify) with an existing GitHub account first.
 
 ```ts
-await authClient.sendAction("start_oauth_account_connection", {
+const start = await authClient.sendAction("start_oauth_account_connection", {
   provider: "google",
   redirectURL: "/account",
   errorURL: "/account"
 })
+if (!start.ok) return getErrorMessage(start.errorCode)
 
 const result = await authClient.sendAction("issue_identity_verification_oauth_authorization_url", {
   provider: "github",
@@ -24,9 +25,8 @@ const result = await authClient.sendAction("issue_identity_verification_oauth_au
   errorURL: "/account"
 })
 
-if (result.ok) {
-  window.location.href = result.values.authorizationURL
-}
+if (!result.ok) return getErrorMessage(result.errorCode)
+window.location.assign(result.values.authorizationURL)
 ```
 
 On `/connect-account`, a button sends them to Google:
@@ -34,9 +34,8 @@ On `/connect-account`, a button sends them to Google:
 ```ts
 const result = await authClient.sendAction("issue_oauth_account_connection_authorization_url")
 
-if (result.ok) {
-  window.location.href = result.values.authorizationURL
-}
+if (!result.ok) return getErrorMessage(result.errorCode)
+window.location.assign(result.values.authorizationURL)
 ```
 
 They have an hour to finish. If the account belongs to someone else, they come back with `oauth_account_already_used`.

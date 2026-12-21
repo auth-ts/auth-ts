@@ -8,7 +8,7 @@ import { useFumadocsLoader } from "fumadocs-core/source/client"
 import { DocsLayout } from "fumadocs-ui/layouts/notebook"
 import { DocsPage, DocsTitle, DocsDescription, DocsBody } from "fumadocs-ui/layouts/notebook/page"
 import defaultComponents from "fumadocs-ui/mdx"
-import { use } from "react"
+import { Fragment, use, type ComponentProps } from "react"
 import { Brand, SiteNav, Tools, searchTrigger, repo } from "~/components/header"
 import { docsClient } from "~/lib/collections"
 import { pageIndex } from "~/lib/source"
@@ -40,6 +40,30 @@ export const Route = createFileRoute("/docs/$")({
   component: Page
 })
 
+// Break long names at word boundaries without changing the text copied from the page.
+function breakAtUnderscores(text: string) {
+  return text.split("_").map((word, i) => (
+    <Fragment key={i}>
+      {i > 0 && (
+        <>
+          _<wbr />
+        </>
+      )}
+      {word}
+    </Fragment>
+  ))
+}
+
+function InlineCode({ children, ...props }: ComponentProps<"code">) {
+  return (
+    <code {...props}>
+      {typeof children === "string" && children.includes("_")
+        ? breakAtUnderscores(children)
+        : children}
+    </code>
+  )
+}
+
 function Page() {
   const data = useFumadocsLoader(Route.useLoaderData())
   const page = docsClient.getPage(data.path)
@@ -59,23 +83,13 @@ function Page() {
       slots={{ themeSwitch: Tools, searchTrigger }}
     >
       <DocsPage key={data.path} toc={contents} full={data.url === "/docs/configurator"}>
-        <DocsTitle>
-          {data.title.split("_").map((word, i) => (
-            <span key={i}>
-              {i > 0 && (
-                <>
-                  _<wbr />
-                </>
-              )}
-              {word}
-            </span>
-          ))}
-        </DocsTitle>
+        <DocsTitle>{breakAtUnderscores(data.title)}</DocsTitle>
         <DocsDescription>{data.description}</DocsDescription>
         <DocsBody>
           <MDX
             components={{
               ...defaultComponents,
+              code: InlineCode,
               Walkthrough,
               ActionList,
               Configurator

@@ -11,6 +11,8 @@ Let a signed-in user [verify identity](/docs/account/verify) and add another pas
 
 Use the signed-in user’s ID and a recognizable account label. Pass existing credential IDs to the browser so it can skip devices already registered to this account.
 
+Replace `"My app"` in `rp.name` with the name you want people to see in their passkey manager.
+
 <include lang="ts" meta='title="webauthn.ts"'>
   ../../../src/generated/create-passkey.txt
 </include>

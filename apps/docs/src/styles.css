@@ -869,8 +869,26 @@ article,
 .prose pre {
   overflow-wrap: normal;
 }
+:root:not(.dark) #nd-page .prose :is(th, :not(pre) > code) {
+  background-color: var(--wash);
+  border-color: var(--line);
+}
+#nd-page .prose td code {
+  overflow-wrap: normal;
+  word-break: normal;
+}
 .prose :is(th, td) {
   min-width: 9em;
+}
+@media (max-width: 500px) {
+  #nd-page .prose :is(td, th) {
+    min-width: 6em;
+    padding-inline: 6px;
+    overflow-wrap: normal;
+  }
+  #nd-page .prose td code {
+    font-size: 12px;
+  }
 }
 .walk,
 .examples,
