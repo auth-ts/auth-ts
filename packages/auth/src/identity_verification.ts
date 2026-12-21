@@ -18,10 +18,14 @@ export interface IdentityVerificationSession {
   passkeyVerificationChallenge: Uint8Array
   emailCodeHash: Uint8Array | null
   emailCodeSalt: Uint8Array | null
+  phoneCodeHash: Uint8Array | null
+  phoneCodeSalt: Uint8Array | null
+  phoneCodeCreatedAt: Date | null
   createdAt: Date
 }
 
 export const identityVerificationSessionVerifyingActionEmailAddressUpdate = "email_address_update"
+export const identityVerificationSessionVerifyingActionPhoneNumberUpdate = "phone_number_update"
 export const identityVerificationSessionVerifyingActionPasskeyRegistration = "passkey_registration"
 export const identityVerificationSessionVerifyingActionPasskeyDeletion = "passkey_deletion"
 export const identityVerificationSessionVerifyingActionAccountDeletion = "account_deletion"
@@ -42,7 +46,11 @@ export async function getIdentityVerificationSession(
   identityVerificationSessionId: string
 ): Promise<IdentityVerificationSession> {
   const row = await server.database.queryOne(
-    "SELECT auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, email_code_hash, email_code_salt, created_at FROM identity_verification_session WHERE id = ?",
+    `SELECT auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, email_code_hash, email_code_salt, created_at, ${
+      server.phoneNumber
+        ? "phone_code_hash, phone_code_salt, phone_code_created_at"
+        : "NULL AS phone_code_hash, NULL AS phone_code_salt, NULL AS phone_code_created_at"
+    } FROM identity_verification_session WHERE id = ?`,
     [identityVerificationSessionId]
   )
 
@@ -59,6 +67,9 @@ export async function getIdentityVerificationSession(
     passkeyVerificationChallenge: row.bytes(4),
     emailCodeHash: row.bytesNullable(5),
     emailCodeSalt: row.bytesNullable(6),
+    phoneCodeHash: row.bytesNullable(8),
+    phoneCodeSalt: row.bytesNullable(9),
+    phoneCodeCreatedAt: row.get(10) === null ? null : fromUnixSeconds(row.number(10)),
     createdAt: fromUnixSeconds(row.number(7))
   }
 
@@ -239,6 +250,22 @@ export async function completeIdentityVerification(
     return
   }
 
+  if (verifyingAction === identityVerificationSessionVerifyingActionPhoneNumberUpdate) {
+    try {
+      await completeIdentityVerificationForPhoneNumberUpdate(server, identityVerificationSessionId)
+    } catch (error) {
+      if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
+        throw error
+      }
+
+      throw new Error(
+        `failed to complete identity verification for phone number update: ${String(error)}`
+      )
+    }
+
+    return
+  }
+
   if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyRegistration) {
     try {
       await completeIdentityVerificationForPasskeyRegistration(
@@ -348,6 +375,43 @@ AND EXISTS (SELECT 1 FROM email_address_update_session WHERE email_address_updat
     }
 
     throw new Error(`failed to update email_address_update_session table: ${String(error)}`)
+  }
+
+  if (results[0] === undefined || results[0].count() < 1) {
+    throw new ItemNotFoundError()
+  }
+}
+
+async function completeIdentityVerificationForPhoneNumberUpdate(
+  server: Server,
+  identityVerificationSessionId: string
+): Promise<void> {
+  let results: Rows[]
+
+  try {
+    results = await server.database.transaction([
+      {
+        statement: `UPDATE phone_number_update_session SET identity_verified = 1 FROM identity_verification_session
+WHERE phone_number_update_session.id = identity_verification_session.verifying_action_id
+AND identity_verification_session.id = ?
+AND identity_verification_session.verifying_action = 'phone_number_update'
+RETURNING phone_number_update_session.id`,
+        params: [identityVerificationSessionId]
+      },
+      {
+        statement: `DELETE FROM identity_verification_session
+WHERE id = ?
+AND verifying_action = 'phone_number_update'
+AND EXISTS (SELECT 1 FROM phone_number_update_session WHERE phone_number_update_session.id = identity_verification_session.verifying_action_id)`,
+        params: [identityVerificationSessionId]
+      }
+    ])
+  } catch (error) {
+    if (isConstraintError(error)) {
+      throw new ItemConflictError()
+    }
+
+    throw new Error(`failed to update phone_number_update_session table: ${String(error)}`)
   }
 
   if (results[0] === undefined || results[0].count() < 1) {

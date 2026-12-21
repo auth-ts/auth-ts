@@ -58,6 +58,9 @@ export async function createAccountDeletionSession(
     passkeyVerificationChallenge: generateChallenge(),
     emailCodeHash: null,
     emailCodeSalt: null,
+    phoneCodeHash: null,
+    phoneCodeSalt: null,
+    phoneCodeCreatedAt: null,
     createdAt: now
   }
 
@@ -227,7 +230,8 @@ AND account_deletion_session.identity_verified = 1`
   const userTables = [
     ...(password ? ["password_reset_session"] : []),
     ...(passkey ? ["passkey"] : []),
-    ...(signinCode ? ["email_code_signin_session"] : []),
+    ...(signinCode && server.emailAddress ? ["email_code_signin_session"] : []),
+    ...(signinCode && server.phoneNumber ? ["phone_code_signin_session"] : []),
     ...(oauth ? ["oauth_account"] : [])
   ]
 

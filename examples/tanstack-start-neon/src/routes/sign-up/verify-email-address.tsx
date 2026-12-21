@@ -20,6 +20,10 @@ const loadPage = createServerFn().handler(async () => {
     "signup_session_token"
   )
 
+  if (signupSession.emailAddress === null) {
+    redirectTo("/sign-up/verify-phone-number")
+  }
+
   if (signupSession.emailAddressVerified) {
     redirectTo("/sign-up/register-passkey")
   }

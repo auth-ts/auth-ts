@@ -44,6 +44,19 @@ export type EmailType =
   | "sendOAuthAccountConnectedNotificationEmail"
   | "sendOAuthAccountDisconnectedNotificationEmail"
 
+export interface Text {
+  type: string
+  phoneNumber: string
+  value: string
+}
+
+export type TextType =
+  | "sendSignupPhoneNumberVerificationCode"
+  | "sendPhoneNumberUpdateNewPhoneNumberVerificationCode"
+  | "sendIdentityVerificationPhoneCode"
+  | "sendSigninPhoneCode"
+  | "sendPasswordResetPhoneCode"
+
 export interface TestAppOptions extends Pick<
   AuthOptions,
   | "basePath"
@@ -60,6 +73,10 @@ export interface TestAppOptions extends Pick<
   oauth?: Record<string, OAuthProvider>
   // Whether the app can send emails.
   emailAddress?: boolean
+  // Whether the app can send texts.
+  phoneNumber?: boolean
+  // Functions the app does not have.
+  leftOut?: (EmailType | TextType)[]
   notices?: boolean
   names?: { plural?: boolean; camelCase?: boolean }
   createDatabase?: CreateTestDatabase
@@ -86,11 +103,12 @@ export interface TestApp {
   auth: Auth
   database: TestDatabase
   emails: Email[]
+  texts: Text[]
   failingEmails: Set<EmailType>
   logs: Record<string, any>[]
   provider: ProviderServer
   openBrowser(options?: BrowserOptions): Browser
-  lastCode(type: EmailType): string
+  lastCode(type: EmailType | TextType): string
 }
 
 const allMethods: AuthMethod[] = ["password", "passkey", "signinCode"]
@@ -134,6 +152,8 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     disabledMethods = [],
     oauth,
     emailAddress = true,
+    phoneNumber = false,
+    leftOut = [],
     notices = true,
     names,
     createDatabase = createSQLiteDatabase,
@@ -150,11 +170,13 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       oauth: configured.includes("oauth")
     },
     emailAddress,
+    phoneNumber,
     rateLimitsInDatabase: (options.rateLimit ?? "database") === "database",
     ...names
   })
 
   const emails: Email[] = []
+  const texts: Text[] = []
   const failingEmails = new Set<EmailType>()
   const logs: Record<string, any>[] = []
 
@@ -166,6 +188,10 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
   stubFetch(provider)
 
   function send(type: EmailType) {
+    if (leftOut.includes(type)) {
+      return undefined
+    }
+
     return async (emailAddress: string, ...values: string[]) => {
       if (failingEmails.has(type)) {
         throw new Error("the email provider is down")
@@ -173,6 +199,14 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
 
       emails.push({ type, emailAddress, ...(values.length > 0 && { value: values.join(" ") }) })
     }
+  }
+
+  function sendText(type: TextType) {
+    return leftOut.includes(type)
+      ? undefined
+      : async (phoneNumber: string, value: string) => {
+          texts.push({ type, phoneNumber, value })
+        }
   }
 
   function getMethod<T extends object>(method: Exclude<AuthMethod, "oauth">, emailFunctions: T) {
@@ -207,8 +241,18 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
           })
         }
       : undefined,
+    phoneNumber: phoneNumber
+      ? {
+          sendSignupPhoneNumberVerificationCode: sendText("sendSignupPhoneNumberVerificationCode"),
+          sendPhoneNumberUpdateNewPhoneNumberVerificationCode: sendText(
+            "sendPhoneNumberUpdateNewPhoneNumberVerificationCode"
+          ),
+          sendIdentityVerificationPhoneCode: sendText("sendIdentityVerificationPhoneCode")
+        }
+      : undefined,
     password: getMethod("password", {
       sendPasswordResetEmailCodeEmail: send("sendPasswordResetEmailCodeEmail"),
+      sendPasswordResetPhoneCode: sendText("sendPasswordResetPhoneCode"),
       ...(notices && { sendPasswordUpdatedEmail: send("sendPasswordUpdatedEmail") })
     }),
     passkey: getMethod(
@@ -220,7 +264,10 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
           }
         : {}
     ),
-    signinCode: getMethod("signinCode", { sendSigninEmailCode: send("sendSigninEmailCode") }),
+    signinCode: getMethod("signinCode", {
+      sendSigninEmailCode: send("sendSigninEmailCode"),
+      sendSigninPhoneCode: sendText("sendSigninPhoneCode")
+    }),
     oauth: configured.includes("oauth") ? (oauth ?? { acme: provider.config }) : undefined
   } as AuthOptions)
 
@@ -287,18 +334,19 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     auth,
     database,
     emails,
+    texts,
     failingEmails,
     logs,
     provider,
     openBrowser,
     lastCode(type) {
-      const email = emails.findLast((email) => email.type === type)
+      const message = [...emails, ...texts].findLast((message) => message.type === type)
 
-      if (email?.value === undefined) {
+      if (message?.value === undefined) {
         throw new Error(`no ${type} was sent`)
       }
 
-      return email.value
+      return message.value
     }
   }
 }
@@ -339,6 +387,30 @@ export async function signUp(
 
   const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
   return authSession.userId
+}
+
+export async function verifySignupPhoneNumber(
+  app: TestApp,
+  browser: Browser,
+  phoneNumber: string
+): Promise<void> {
+  await expectOk(browser.run("start_signup", { phoneNumber }))
+
+  await expectOk(
+    browser.run("verify_signup_phone_number_verification_code", {
+      verificationCode: app.lastCode("sendSignupPhoneNumberVerificationCode")
+    })
+  )
+}
+
+export async function verifyIdentityWithPhoneCode(app: TestApp, browser: Browser): Promise<void> {
+  await expectOk(browser.run("issue_identity_verification_phone_code"))
+
+  await expectOk(
+    browser.run("verify_identity_verification_phone_code", {
+      phoneCode: app.lastCode("sendIdentityVerificationPhoneCode")
+    })
+  )
 }
 
 export async function verifyIdentityWithEmailCode(app: TestApp, browser: Browser): Promise<void> {

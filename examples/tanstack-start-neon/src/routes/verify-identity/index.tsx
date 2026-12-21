@@ -47,6 +47,7 @@ const loadPage = createServerFn().handler(async () => {
     hasPasskeys: passkeyCount > 0,
     userPasswordSet: user.passwordHash !== null,
     userEmailAddressSet: user.emailAddress !== null,
+    userPhoneNumberSet: user.phoneNumber !== null,
     oauthProviders: getEnabledOAuthProviders().filter((provider) =>
       oauthAccounts.some((oauthAccount) => oauthAccount.provider === provider)
     )
@@ -70,6 +71,7 @@ function VerifyIdentityPage() {
     hasPasskeys,
     userPasswordSet,
     userEmailAddressSet,
+    userPhoneNumberSet,
     oauthProviders
   } = Route.useLoaderData()
 
@@ -172,6 +174,18 @@ function VerifyIdentityPage() {
     })
   }
 
+  function handleVerifyWithPhoneCode() {
+    void run("phone-code", async () => {
+      const result = await authClient.sendAction("issue_identity_verification_phone_code")
+
+      if (!result.ok) {
+        return await handleError(result.errorCode)
+      }
+
+      await navigate({ to: "/verify-identity/verify-phone-code" })
+    })
+  }
+
   function handleCancel() {
     void run("cancel", async () => {
       const result = await authClient.sendAction("cancel_identity_verification")
@@ -234,6 +248,23 @@ function VerifyIdentityPage() {
             onClick={handleVerifyWithEmailCode}
           >
             Verify with email code
+          </button>
+        ) : null}
+        {userPhoneNumberSet ? (
+          <button
+            id="verify-with-phone-code-button"
+            className={
+              hasPasskeys ||
+              passwordVerificationPath !== undefined ||
+              oauthProviders.length > 0 ||
+              userEmailAddressSet
+                ? "link-button"
+                : "block-button"
+            }
+            disabled={pending !== null}
+            onClick={handleVerifyWithPhoneCode}
+          >
+            Verify with text message code
           </button>
         ) : null}
       </div>

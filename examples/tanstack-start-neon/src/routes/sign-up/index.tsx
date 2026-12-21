@@ -2,6 +2,7 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
+import { getUserIdentifier } from "../../lib/phone-number"
 import { requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/sign_up.css?url"
@@ -25,34 +26,37 @@ function SignUpPage() {
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const emailAddress = new FormData(event.currentTarget).get("email_address") as string
+
+    const userIdentifier = getUserIdentifier(
+      new FormData(event.currentTarget).get("identifier") as string
+    )
 
     void run("submit", async () => {
-      const result = await authClient.sendAction("start_signup", {
-        emailAddress
-      })
+      const result = await authClient.sendAction("start_signup", userIdentifier)
 
       if (!result.ok) {
         return getErrorMessage(result.errorCode)
       }
 
-      await navigate({ to: "/sign-up/verify-email-address" })
+      await navigate({
+        to:
+          "phoneNumber" in userIdentifier
+            ? "/sign-up/verify-phone-number"
+            : "/sign-up/verify-email-address"
+      })
     })
   }
 
   return (
     <>
       <h1>Create an account</h1>
-      <p>The email address must be lowercase and no more than 100 characters long.</p>
+      <p>
+        An email address must be lowercase and no more than 100 characters long. A phone number must
+        include your country code, such as +1 415 555 0123.
+      </p>
       <form id="sign-up-form" onSubmit={handleSubmit}>
-        <label htmlFor="sign-up-form-email-address-input">Email address</label>
-        <input
-          id="sign-up-form-email-address-input"
-          name="email_address"
-          type="email"
-          required
-          maxLength={100}
-        />
+        <label htmlFor="sign-up-form-identifier-input">Email address or phone number</label>
+        <input id="sign-up-form-identifier-input" name="identifier" required maxLength={100} />
         <button id="sign-up-form-submit-button" disabled={pending !== null}>
           Continue
         </button>

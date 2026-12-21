@@ -16,7 +16,12 @@ import {
 const emailAddress = "user@example.com"
 
 test("deletes what has expired, and keeps accounts", async () => {
-  const app = await createTestApp({ methods: allMethodsWithOAuth, rateLimit: false })
+  const app = await createTestApp({
+    methods: allMethodsWithOAuth,
+    phoneNumber: true,
+    rateLimit: false
+  })
+
   const browser = app.openBrowser()
   const userId = await signUp(app, browser)
   expect(await signInWithOAuth(app, browser)).toBe("ok")
@@ -25,6 +30,9 @@ test("deletes what has expired, and keeps accounts", async () => {
   await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
   await expectOk(browser.run("start_passkey_registration"))
   await expectOk(browser.run("start_email_address_update"))
+  await app.database.query(`UPDATE "user" SET phone_number = '+14155550123'`)
+  await expectOk(browser.run("start_phone_number_update"))
+  await expectOk(browser.run("start_phone_code_signin", { phoneNumber: "+14155550123" }))
   await expectOk(browser.run("start_account_deletion"))
   await expectOk(browser.run("start_password_update"))
   await expectOk(browser.run("start_password_reset", { emailAddress }))
@@ -40,7 +48,7 @@ test("deletes what has expired, and keeps accounts", async () => {
 
   const tables = await app.database.tables()
   const flowTables = tables.filter((table) => /_(session|attempt)$/.test(table))
-  expect(flowTables).toHaveLength(14)
+  expect(flowTables).toHaveLength(16)
   const countRows = () => Promise.all(flowTables.map((table) => app.database.count(table)))
 
   const before = await countRows()

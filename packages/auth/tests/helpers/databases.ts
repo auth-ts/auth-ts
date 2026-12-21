@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite"
-import { PGlite } from "@electric-sql/pglite"
+import { PGlite, types } from "@electric-sql/pglite"
 import { drizzle as drizzleNodeSQLite } from "drizzle-orm/node-sqlite"
 import { drizzle as drizzlePGlite } from "drizzle-orm/pglite"
 import { drizzle as drizzleSQLiteProxy } from "drizzle-orm/sqlite-proxy"
@@ -193,7 +193,8 @@ async function createPostgres(
   config: SchemaConfig,
   createDatabase: (client: PGlite) => AuthOptions["database"]
 ): Promise<TestDatabase> {
-  const client = new PGlite()
+  // Real drivers return bigint columns as strings.
+  const client = new PGlite({ parsers: { [types.INT8]: (value) => value } })
   await client.exec(generateSQL({ ...config, dialect: "postgresql" }))
 
   return createTestDatabase(

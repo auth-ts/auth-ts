@@ -1,5 +1,5 @@
 import { decodeBase64 } from "@oslojs/encoding"
-import type { AuthMethod } from "./action_definitions"
+import type { ActionOption, AuthMethod } from "./action_definitions"
 import { type AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
 import { createDrizzleAuthDatabase, type DrizzleDatabaseOptions } from "./drizzle"
 import type {
@@ -10,6 +10,13 @@ import type {
   PasswordOptions,
   SigninCodeOptions
 } from "./emails"
+import type {
+  IdentityVerificationPhoneOptions,
+  PasswordPhoneOptions,
+  PhoneMessages,
+  PhoneNumberOptions,
+  SigninPhoneCodeOptions
+} from "./phone_messages"
 import type { LoggingOptions } from "./logging"
 import {
   backgroundJobClearData,
@@ -41,6 +48,8 @@ interface BaseAuthOptions {
   clientIPAddressHeader?: string
 }
 
+type AtLeastOne<A, B> = (A & Partial<B>) | (Partial<A> & B)
+
 export type AuthOptions = BaseAuthOptions &
   (
     | {
@@ -49,6 +58,7 @@ export type AuthOptions = BaseAuthOptions &
         passkey?: PasskeyOptions
         signinCode?: SigninCodeOptions
         oauth?: Record<string, OAuthProvider>
+        phoneNumber?: undefined
       }
     | {
         emailAddress: EmailAddressOptions & Partial<IdentityVerificationEmailOptions>
@@ -56,9 +66,43 @@ export type AuthOptions = BaseAuthOptions &
         passkey?: undefined
         signinCode?: undefined
         oauth?: undefined
+        phoneNumber?: undefined
+      }
+    | {
+        phoneNumber: PhoneNumberOptions & IdentityVerificationPhoneOptions
+        password?: PasswordPhoneOptions
+        passkey?: Pick<PasskeyOptions, "enabled">
+        signinCode?: SigninPhoneCodeOptions
+        oauth?: Record<string, OAuthProvider>
+        emailAddress?: undefined
+      }
+    | {
+        phoneNumber: PhoneNumberOptions & Partial<IdentityVerificationPhoneOptions>
+        password: PasswordPhoneOptions
+        passkey?: undefined
+        signinCode?: undefined
+        oauth?: undefined
+        emailAddress?: undefined
+      }
+    | {
+        emailAddress: EmailAddressOptions & IdentityVerificationEmailOptions
+        phoneNumber: PhoneNumberOptions & IdentityVerificationPhoneOptions
+        password?: AtLeastOne<PasswordOptions, PasswordPhoneOptions>
+        passkey?: PasskeyOptions
+        signinCode?: AtLeastOne<SigninCodeOptions, SigninPhoneCodeOptions>
+        oauth?: Record<string, OAuthProvider>
+      }
+    | {
+        emailAddress: EmailAddressOptions & Partial<IdentityVerificationEmailOptions>
+        phoneNumber: PhoneNumberOptions & Partial<IdentityVerificationPhoneOptions>
+        password: AtLeastOne<PasswordOptions, PasswordPhoneOptions>
+        passkey?: undefined
+        signinCode?: undefined
+        oauth?: undefined
       }
     | {
         emailAddress?: undefined
+        phoneNumber?: undefined
         password?: undefined
         passkey?: Pick<PasskeyOptions, "enabled">
         signinCode?: undefined
@@ -66,11 +110,10 @@ export type AuthOptions = BaseAuthOptions &
       }
   )
 
-export interface SharedServer {
+export interface SharedServer extends Record<ActionOption, boolean> {
   database: AuthDatabase
   authMethods: Record<AuthMethod, boolean>
   enabledAuthMethods: Record<AuthMethod, boolean>
-  emailAddress: boolean
   identityVerification: boolean
   identityVerificationTable: boolean
   oauthProviders: Record<string, OAuthProvider>
@@ -79,6 +122,7 @@ export interface SharedServer {
   setCookie: SetCookie | null
   basePath: string
   emails: Emails
+  phoneMessages: PhoneMessages
   logging: LoggingOptions
   clientIPAddressHeader: string
   webauthnAuthenticatorNames: Map<string, string>
@@ -92,6 +136,14 @@ export interface SharedServer {
   userEmailRateLimit: RateLimiter
   userEmailCodeRateLimit: RateLimiter
   userSetPasswordRateLimit: RateLimiter
+  userPhoneCodeVerificationAuthenticationRateLimit: RateLimiter
+  phoneNumberVerificationRateLimit: RateLimiter
+  unverifiedPhoneNumberMessageRateLimit: RateLimiter
+  userPhoneCodeRateLimit: RateLimiter
+  userPhoneMessageRateLimit: RateLimiter
+  phoneMessageIntervalRateLimit: RateLimiter
+  userPhoneMessageIntervalRateLimit: RateLimiter
+  phoneMessageClientIPAddressRateLimit: RateLimiter
   requestRateLimit: RateLimiter
   memoryRateLimits: Limit[]
   rateLimitsInDatabase: boolean
@@ -132,9 +184,31 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     throw new Error("password, signinCode or an oauth provider must be turned on")
   }
 
-  if ((password || signinCode) && !options.emailAddress) {
-    throw new Error("password and signinCode need the emailAddress functions")
+  if ((password || signinCode) && !options.emailAddress && !options.phoneNumber) {
+    throw new Error("password and signinCode need the emailAddress or phoneNumber functions")
   }
+
+  const emails = (
+    options.emailAddress
+      ? { ...options.emailAddress, ...options.password, ...options.passkey, ...options.signinCode }
+      : {}
+  ) as Emails
+
+  const phoneMessages = (
+    options.phoneNumber
+      ? { ...options.phoneNumber, ...options.password, ...options.signinCode }
+      : {}
+  ) as PhoneMessages
+
+  const emailAddress = Boolean(options.emailAddress)
+  const phoneNumber = Boolean(options.phoneNumber)
+  const signinEmailCode = enabledAuthMethods.signinCode && Boolean(emails.sendSigninEmailCode)
+
+  const signinPhoneCode =
+    enabledAuthMethods.signinCode && Boolean(phoneMessages.sendSigninPhoneCode)
+
+  // Nobody can sign up with something they can't sign in with later.
+  const passwordOrPasskey = enabledAuthMethods.password || enabledAuthMethods.passkey
 
   const database = getAuthDatabase(options)
 
@@ -179,7 +253,16 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     database,
     authMethods: { password, passkey, signinCode, oauth },
     enabledAuthMethods,
-    emailAddress: Boolean(options.emailAddress),
+    emailAddress,
+    phoneNumber,
+    signupEmailAddress: emailAddress && (passwordOrPasskey || signinEmailCode),
+    signupPhoneNumber: phoneNumber && (passwordOrPasskey || signinPhoneCode),
+    signinEmailCode,
+    signinPhoneCode,
+    passwordResetEmailCode:
+      enabledAuthMethods.password && Boolean(emails.sendPasswordResetEmailCodeEmail),
+    passwordResetPhoneCode:
+      enabledAuthMethods.password && Boolean(phoneMessages.sendPasswordResetPhoneCode),
     identityVerification:
       enabledAuthMethods.passkey || enabledAuthMethods.signinCode || enabledAuthMethods.oauth,
     identityVerificationTable: passkey || signinCode || oauth,
@@ -188,19 +271,14 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     cookieDomain: options.cookieDomain ?? null,
     setCookie: options.setCookie ?? null,
     basePath: options.basePath ?? "/auth",
-    emails: (options.emailAddress
-      ? {
-          ...options.emailAddress,
-          ...options.password,
-          ...options.passkey,
-          ...options.signinCode
-        }
-      : {}) as Emails,
+    emails,
+    phoneMessages,
     logging: {
       internalError: true,
       backgroundJob: true,
       actionResult: false,
       requestEmail: false,
+      requestPhoneMessage: false,
       requestEvent: false,
       ...options.logs
     },
@@ -235,6 +313,30 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     userEmailRateLimit: createLimit("userEmailRateLimit", 5, 60 * 1000),
     userEmailCodeRateLimit: createLimit("userEmailCodeRateLimit", 5, 60 * 1000),
     userSetPasswordRateLimit: createLimit("userSetPasswordRateLimit", 5, 60 * 1000),
+    userPhoneCodeVerificationAuthenticationRateLimit: createLimit(
+      "userPhoneCodeVerificationAuthenticationRateLimit",
+      5,
+      60 * 1000
+    ),
+    phoneNumberVerificationRateLimit: createLimit("phoneNumberVerificationRateLimit", 5, 60 * 1000),
+    unverifiedPhoneNumberMessageRateLimit: createLimit(
+      "unverifiedPhoneNumberMessageRateLimit",
+      5,
+      30 * 60 * 1000
+    ),
+    userPhoneCodeRateLimit: createLimit("userPhoneCodeRateLimit", 5, 60 * 1000),
+    userPhoneMessageRateLimit: createLimit("userPhoneMessageRateLimit", 5, 60 * 1000),
+    phoneMessageIntervalRateLimit: createLimit("phoneMessageIntervalRateLimit", 1, 30 * 1000),
+    userPhoneMessageIntervalRateLimit: createLimit(
+      "userPhoneMessageIntervalRateLimit",
+      1,
+      30 * 1000
+    ),
+    phoneMessageClientIPAddressRateLimit: createLimit(
+      "phoneMessageClientIPAddressRateLimit",
+      10,
+      10 * 60 * 1000
+    ),
     requestRateLimit: options.rateLimit === false ? unlimited : new Limit(10_000, 100, 1000),
     memoryRateLimits,
     rateLimitsInDatabase: (options.rateLimit ?? "database") === "database"

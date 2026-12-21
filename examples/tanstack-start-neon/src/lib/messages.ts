@@ -4,12 +4,14 @@ const messages: Record<string, string> = {
   email_address_not_set: "Your account has no email address.",
   incorrect_email_code: "Incorrect email code.",
   incorrect_password: "Incorrect password.",
+  incorrect_phone_code: "Incorrect or expired text message code.",
   incorrect_verification_code: "Incorrect verification code.",
   invalid_email_address: "Please enter a valid email address.",
   invalid_or_unsupported_public_key: "This device is not supported.",
   invalid_passkey_name: "Please enter a valid passkey name.",
   invalid_password: "Invalid password.",
   invalid_webauthn_signature: "Please try again.",
+  invalid_phone_number: "Please enter a valid phone number, including your country code.",
   invalid_state: "Your session has expired. Please try again.",
   last_signin_method: "This is your only way to sign in. Please add another one first.",
   oauth_account_already_used: "This account is already connected to another user.",
@@ -18,9 +20,11 @@ const messages: Record<string, string> = {
   passkey_limit_reached: "Passkey limit reached.",
   passkey_not_found: "This passkey is not registered.",
   passkey_signin_attempt_not_found: "Please try again.",
+  phone_number_already_used: "This phone number is already linked to an existing account.",
+  phone_number_not_set: "Your account has no phone number.",
   rate_limited: "Too many attempts. Please try again later.",
   session_mismatch: "Your session has expired.",
-  user_not_found: "No account found with this email address.",
+  user_not_found: "No account found with this email address or phone number.",
   weak_password: "This password is too weak. Please choose a stronger password."
 }
 

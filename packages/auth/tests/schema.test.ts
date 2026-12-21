@@ -20,6 +20,7 @@ function createOptions(
       oauth: methods.includes("oauth")
     },
     emailAddress: true,
+    phoneNumber: false,
     rateLimitsInDatabase: true,
     ...options
   }
@@ -121,6 +122,41 @@ test("an app without emails has no tables for them", () => {
   )
 })
 
+test("phone numbers add their tables and columns", () => {
+  expect(generateSQL(createOptions())).not.toMatch(/phone/i)
+  const both = createOptions(undefined, { phoneNumber: true })
+  const phoneNumberTables = ["phone_code_signin_session", "phone_number_update_session"]
+  expect(getTables(both).sort()).toEqual([...everyTable, ...phoneNumberTables].sort())
+  expect(generateSQL(both)).toContain("    phone_number TEXT UNIQUE,\n")
+
+  const phoneNumberOnly = createOptions(undefined, { emailAddress: false, phoneNumber: true })
+  const emailAddressTables = ["email_code_signin_session", "email_address_update_session"]
+
+  expect(getTables(phoneNumberOnly).sort()).toEqual(
+    [...everyTable, ...phoneNumberTables]
+      .filter((table) => !emailAddressTables.includes(table))
+      .sort()
+  )
+})
+
+test("a code is only optional when there are two kinds", () => {
+  const getColumns = (options: Partial<SchemaOptions>) =>
+    /CREATE TABLE password_reset_session \([^;]*?\n\)/
+      .exec(generateSQL(createOptions(undefined, options)))![0]
+      .match(/(email|phone)_code_hash.*/g)
+
+  expect(getColumns({})).toEqual(["email_code_hash BLOB NOT NULL,"])
+
+  expect(getColumns({ emailAddress: false, phoneNumber: true })).toEqual([
+    "phone_code_hash BLOB NOT NULL,"
+  ])
+
+  expect(getColumns({ phoneNumber: true })).toEqual([
+    "email_code_hash BLOB,",
+    "phone_code_hash BLOB,"
+  ])
+})
+
 test("a user's email address is unique, but can be missing", () => {
   expect(generateSQL(createOptions())).toContain("    email_address TEXT UNIQUE,\n")
   expect(generateDrizzleSchema(createOptions())).toContain('text("email_address").unique(),')
@@ -134,7 +170,7 @@ const cases = (["sqlite", "postgresql"] as Dialect[]).flatMap((dialect) =>
 
 describe.each(cases)("$dialect, plural: $plural, camelCase: $camelCase", (names) => {
   test("the Drizzle schema describes the same tables as the SQL", async () => {
-    const options = createOptions(undefined, names)
+    const options = createOptions(undefined, { phoneNumber: true, ...names })
 
     const schema = (await createJiti(import.meta.url, { fsCache: false }).evalModule(
       generateDrizzleSchema(options),

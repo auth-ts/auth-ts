@@ -51,6 +51,7 @@ import {
 import { hashEmailCode } from "./email_code"
 import {
   EmailAddressNotSetError,
+  InvalidActionValuesError,
   ItemConflictError,
   ItemNotFoundError,
   LastSigninMethodError
@@ -65,11 +66,13 @@ import {
   identityVerificationSessionVerifyingActionOAuthAccountDisconnection,
   identityVerificationSessionVerifyingActionPasskeyDeletion,
   identityVerificationSessionVerifyingActionPasskeyRegistration,
+  identityVerificationSessionVerifyingActionPhoneNumberUpdate,
   InvalidIdentityVerificationSessionTokenError,
   issueIdentityVerificationSessionEmailCode,
   revokeIdentityVerificationSessionEmailCode,
   validateIdentityVerificationSessionToken
 } from "./identity_verification"
+import { deletePhoneNumberUpdateSession } from "./phone_number_update"
 import {
   emailTypeEmailAddressUpdatedNotification,
   emailTypeEmailAddressUpdateNewEmailAddressVerificationCode,
@@ -181,6 +184,7 @@ import { checkOtherSigninMethod } from "./signin_method"
 import { createSessionToken } from "./session"
 import {
   compareEmailAddressVerificationCode,
+  checkSignupSessionIdentifierAvailability,
   completeSignupWithoutPasskeyRegistration,
   completeSignupWithPasskeyRegistration,
   createSignupSession,
@@ -399,6 +403,10 @@ export async function sendSignupEmailAddressVerificationCodeAction(
     return { errorCode: "email_address_already_verified" }
   }
 
+  if (signupSession.emailAddress === null || signupSession.emailAddressVerificationCode === null) {
+    return { errorCode: "email_address_not_set" }
+  }
+
   if (!(await server.unverifiedEmailAddressEmailRateLimit.consume(signupSession.emailAddress))) {
     return { errorCode: "rate_limited" }
   }
@@ -461,6 +469,10 @@ export async function verifySignupEmailAddressVerificationCodeAction(
 
   if (signupSession.emailAddressVerified) {
     return { errorCode: "email_address_already_verified" }
+  }
+
+  if (signupSession.emailAddress === null) {
+    return { errorCode: "email_address_not_set" }
   }
 
   if (!(await server.emailAddressVerificationRateLimit.consume(signupSession.emailAddress))) {
@@ -531,8 +543,13 @@ export async function setSignupPasswordAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (!signupSession.emailAddressVerified) {
-    return { errorCode: "email_address_not_verified" }
+  if (!signupSession.emailAddressVerified && !signupSession.phoneNumberVerified) {
+    return {
+      errorCode:
+        signupSession.phoneNumber === null
+          ? "email_address_not_verified"
+          : "phone_number_not_verified"
+    }
   }
 
   if (signupSession.passkeyWebauthnCredentialId !== null) {
@@ -567,27 +584,29 @@ export async function setSignupPasswordAction(
     return { errorCode: "rate_limited" }
   }
 
-  let emailAddressAvailable: boolean
+  let identifierAvailable: boolean
 
   try {
-    emailAddressAvailable = await checkUserEmailAddressAvailability(
-      server,
-      signupSession.emailAddress
-    )
+    identifierAvailable = await checkSignupSessionIdentifierAvailability(server, signupSession)
   } catch (error) {
     logActionInternalError(
       server,
       requestId,
       clientIPAddress,
       actionSetSignupPassword,
-      `failed to check user email address availability: ${String(error)}`
+      `failed to check user identifier availability: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
   }
 
-  if (!emailAddressAvailable) {
-    return { errorCode: "email_address_already_used" }
+  if (!identifierAvailable) {
+    return {
+      errorCode:
+        signupSession.phoneNumber === null
+          ? "email_address_already_used"
+          : "phone_number_already_used"
+    }
   }
 
   let user
@@ -622,6 +641,7 @@ export async function setSignupPasswordAction(
     clientIPAddress,
     signupSession.id,
     signupSession.emailAddress,
+    signupSession.phoneNumber,
     user.id,
     authSession.id
   )
@@ -655,35 +675,46 @@ export async function completeSignupWithoutPasskeyRegistrationAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (!signupSession.emailAddressVerified) {
-    return { errorCode: "email_address_not_verified" }
+  if (!signupSession.emailAddressVerified && !signupSession.phoneNumberVerified) {
+    return {
+      errorCode:
+        signupSession.phoneNumber === null
+          ? "email_address_not_verified"
+          : "phone_number_not_verified"
+    }
+  }
+
+  if (!(signupSession.phoneNumber === null ? server.signinEmailCode : server.signinPhoneCode)) {
+    throw new InvalidActionValuesError()
   }
 
   if (signupSession.passkeyWebauthnCredentialId !== null) {
     return { errorCode: "passkey_webauthn_credential_set" }
   }
 
-  let emailAddressAvailable: boolean
+  let identifierAvailable: boolean
 
   try {
-    emailAddressAvailable = await checkUserEmailAddressAvailability(
-      server,
-      signupSession.emailAddress
-    )
+    identifierAvailable = await checkSignupSessionIdentifierAvailability(server, signupSession)
   } catch (error) {
     logActionInternalError(
       server,
       requestId,
       clientIPAddress,
       actionCompleteSignupWithoutPasskeyRegistration,
-      `failed to check user email address availability: ${String(error)}`
+      `failed to check user identifier availability: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
   }
 
-  if (!emailAddressAvailable) {
-    return { errorCode: "email_address_already_used" }
+  if (!identifierAvailable) {
+    return {
+      errorCode:
+        signupSession.phoneNumber === null
+          ? "email_address_already_used"
+          : "phone_number_already_used"
+    }
   }
 
   let user
@@ -718,6 +749,7 @@ export async function completeSignupWithoutPasskeyRegistrationAction(
     clientIPAddress,
     signupSession.id,
     signupSession.emailAddress,
+    signupSession.phoneNumber,
     user.id,
     authSession.id
   )
@@ -752,8 +784,13 @@ export async function setSignupPasskeyWebauthnCredentialAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (!signupSession.emailAddressVerified) {
-    return { errorCode: "email_address_not_verified" }
+  if (!signupSession.emailAddressVerified && !signupSession.phoneNumberVerified) {
+    return {
+      errorCode:
+        signupSession.phoneNumber === null
+          ? "email_address_not_verified"
+          : "phone_number_not_verified"
+    }
   }
 
   if (signupSession.passkeyWebauthnCredentialId !== null) {
@@ -881,8 +918,13 @@ export async function setSignupPasskeyNameAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (!signupSession.emailAddressVerified) {
-    return { errorCode: "email_address_not_verified" }
+  if (!signupSession.emailAddressVerified && !signupSession.phoneNumberVerified) {
+    return {
+      errorCode:
+        signupSession.phoneNumber === null
+          ? "email_address_not_verified"
+          : "phone_number_not_verified"
+    }
   }
 
   if (signupSession.passkeyWebauthnCredentialId === null) {
@@ -917,27 +959,29 @@ export async function setSignupPasskeyNameAction(
     return { errorCode: "invalid_passkey_name" }
   }
 
-  let emailAddressAvailable: boolean
+  let identifierAvailable: boolean
 
   try {
-    emailAddressAvailable = await checkUserEmailAddressAvailability(
-      server,
-      signupSession.emailAddress
-    )
+    identifierAvailable = await checkSignupSessionIdentifierAvailability(server, signupSession)
   } catch (error) {
     logActionInternalError(
       server,
       requestId,
       clientIPAddress,
       actionSetSignupPasskeyName,
-      `failed to check user email address availability: ${String(error)}`
+      `failed to check user identifier availability: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
   }
 
-  if (!emailAddressAvailable) {
-    return { errorCode: "email_address_already_used" }
+  if (!identifierAvailable) {
+    return {
+      errorCode:
+        signupSession.phoneNumber === null
+          ? "email_address_already_used"
+          : "phone_number_already_used"
+    }
   }
 
   let webauthnCredentialIdAvailable: boolean
@@ -993,6 +1037,7 @@ export async function setSignupPasskeyNameAction(
     clientIPAddress,
     signupSession.id,
     signupSession.emailAddress,
+    signupSession.phoneNumber,
     user.id,
     passkey.id,
     authSession.id
@@ -1874,6 +1919,26 @@ export async function cancelIdentityVerificationAction(
           clientIPAddress,
           actionCancelIdentityVerification,
           `failed to delete email address update session: ${String(error)}`
+        )
+
+        return { errorCode: "unexpected_error" }
+      }
+
+      break
+    case identityVerificationSessionVerifyingActionPhoneNumberUpdate:
+      try {
+        await deletePhoneNumberUpdateSession(server, identityVerificationSession.verifyingActionId)
+      } catch (error) {
+        if (error instanceof ItemNotFoundError) {
+          return { errorCode: "conflict" }
+        }
+
+        logActionInternalError(
+          server,
+          requestId,
+          clientIPAddress,
+          actionCancelIdentityVerification,
+          `failed to delete phone number update session: ${String(error)}`
         )
 
         return { errorCode: "unexpected_error" }
@@ -5143,6 +5208,10 @@ export async function verifyPasswordResetEmailCodeAction(
     return { errorCode: "user_identity_already_verified" }
   }
 
+  if (passwordResetSession.emailCodeHash === null || passwordResetSession.emailCodeSalt === null) {
+    return { errorCode: "email_code_not_issued" }
+  }
+
   let userEmailAddress: string
 
   try {
@@ -5245,10 +5314,10 @@ export async function setPasswordResetNewPasswordAction(
     return { errorCode: "verification_code_not_verified" }
   }
 
-  let userEmailAddress: string
+  let userEmailAddress: string | null
 
   try {
-    userEmailAddress = await getPasswordResetUserEmailAddress(server, passwordResetSession.id)
+    ;({ emailAddress: userEmailAddress } = await getUser(server, passwordResetSession.userId))
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -5259,7 +5328,7 @@ export async function setPasswordResetNewPasswordAction(
       requestId,
       clientIPAddress,
       actionSetPasswordResetNewPassword,
-      `failed to get password reset session user email address: ${String(error)}`
+      `failed to get user: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -5328,26 +5397,28 @@ export async function setPasswordResetNewPasswordAction(
     authSession.id
   )
 
-  try {
-    await sendPasswordUpdatedEmail(server, userEmailAddress)
+  if (userEmailAddress !== null) {
+    try {
+      await sendPasswordUpdatedEmail(server, userEmailAddress)
 
-    if (server.emails.sendPasswordUpdatedEmail) {
-      logRequestEmail(
+      if (server.emails.sendPasswordUpdatedEmail) {
+        logRequestEmail(
+          server,
+          requestId,
+          clientIPAddress,
+          userEmailAddress,
+          emailTypePasswordUpdatedNotification
+        )
+      }
+    } catch (error) {
+      logActionInternalError(
         server,
         requestId,
         clientIPAddress,
-        userEmailAddress,
-        emailTypePasswordUpdatedNotification
+        actionSetPasswordResetNewPassword,
+        `failed to send password update email: ${String(error)}`
       )
     }
-  } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSetPasswordResetNewPassword,
-      `failed to send password update email: ${String(error)}`
-    )
   }
 
   return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }

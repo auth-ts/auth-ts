@@ -6,6 +6,7 @@ import { isConstraintError } from "./database"
 import { generateEmailCode } from "./email_code"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { argon2idKey, generateHashingSalt } from "./hashing"
+import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
@@ -16,8 +17,11 @@ export interface PasswordResetSession {
   id: string
   userId: string
   secretHash: Uint8Array
-  emailCodeHash: Uint8Array
-  emailCodeSalt: Uint8Array
+  // The code was sent by email or text, so only one pair is set.
+  emailCodeHash: Uint8Array | null
+  emailCodeSalt: Uint8Array | null
+  phoneCodeHash: Uint8Array | null
+  phoneCodeSalt: Uint8Array | null
   identityVerified: boolean
   createdAt: Date
 }
@@ -89,6 +93,8 @@ RETURNING user_id`,
     secretHash,
     emailCodeHash,
     emailCodeSalt,
+    phoneCodeHash: null,
+    phoneCodeSalt: null,
     identityVerified: false,
     createdAt: now
   }
@@ -96,12 +102,74 @@ RETURNING user_id`,
   return { passwordResetSession, passwordResetSessionSecret: secret, emailCode }
 }
 
+export async function createPasswordResetFromUserPhoneNumber(
+  server: Server,
+  userPhoneNumber: string
+): Promise<{
+  passwordResetSession: PasswordResetSession
+  passwordResetSessionSecret: Uint8Array
+  phoneCode: string
+}> {
+  const now = getCurrentTimeSecondPrecision()
+
+  const id = generateItemId()
+  const secret = generateSessionSecret()
+  const secretHash = hashSessionSecret(secret)
+
+  const phoneCode = generatePhoneCode()
+  const phoneCodeSalt = generateHashingSalt()
+  const phoneCodeHash = await hashPhoneCode(server, phoneCode, phoneCodeSalt)
+
+  let row: Row | null
+
+  try {
+    row = await server.database.queryOne(
+      `INSERT INTO password_reset_session (id, user_id, secret_hash, phone_code_hash, phone_code_salt, created_at)
+SELECT ?, user.id, ?, ?, ?, ? FROM user
+WHERE user.phone_number = ?
+RETURNING user_id`,
+      [id, secretHash, phoneCodeHash, phoneCodeSalt, toUnixSeconds(now), userPhoneNumber]
+    )
+  } catch (error) {
+    if (isConstraintError(error)) {
+      throw new ItemConflictError()
+    }
+
+    throw new Error(`failed to insert into password_reset_session table: ${String(error)}`)
+  }
+
+  if (row === null) {
+    throw new ItemNotFoundError()
+  }
+
+  const passwordResetSession: PasswordResetSession = {
+    id,
+    userId: row.string(0),
+    secretHash,
+    phoneCodeHash,
+    phoneCodeSalt,
+    emailCodeHash: null,
+    emailCodeSalt: null,
+    identityVerified: false,
+    createdAt: now
+  }
+
+  return { passwordResetSession, passwordResetSessionSecret: secret, phoneCode }
+}
+
 export async function getPasswordReset(
   server: Server,
   passwordResetSessionId: string
 ): Promise<PasswordResetSession> {
   const row = await server.database.queryOne(
-    "SELECT user_id, secret_hash, email_code_hash, email_code_salt, identity_verified, created_at FROM password_reset_session WHERE id = ?",
+    `SELECT user_id, secret_hash, identity_verified, created_at, ${[
+      server.emailAddress
+        ? "email_code_hash, email_code_salt"
+        : "NULL AS email_code_hash, NULL AS email_code_salt",
+      server.phoneNumber
+        ? "phone_code_hash, phone_code_salt"
+        : "NULL AS phone_code_hash, NULL AS phone_code_salt"
+    ].join(", ")} FROM password_reset_session WHERE id = ?`,
     [passwordResetSessionId]
   )
 
@@ -113,10 +181,12 @@ export async function getPasswordReset(
     id: passwordResetSessionId,
     userId: row.string(0),
     secretHash: row.bytes(1),
-    emailCodeHash: row.bytes(2),
-    emailCodeSalt: row.bytes(3),
-    identityVerified: Boolean(row.number(4)),
-    createdAt: fromUnixSeconds(row.number(5))
+    emailCodeHash: row.bytesNullable(4),
+    emailCodeSalt: row.bytesNullable(5),
+    phoneCodeHash: row.bytesNullable(6),
+    phoneCodeSalt: row.bytesNullable(7),
+    identityVerified: Boolean(row.number(2)),
+    createdAt: fromUnixSeconds(row.number(3))
   }
 
   if (Date.now() - passwordResetSession.createdAt.getTime() >= 60 * 60 * 1000) {
@@ -135,11 +205,31 @@ export async function getPasswordResetUserEmailAddress(
     [passwordResetSessionId]
   )
 
-  if (row === null) {
+  const emailAddress = row?.stringNullable(0) ?? null
+
+  if (emailAddress === null) {
     throw new ItemNotFoundError()
   }
 
-  return row.string(0)
+  return emailAddress
+}
+
+export async function getPasswordResetUserPhoneNumber(
+  server: SharedServer,
+  passwordResetSessionId: string
+): Promise<string> {
+  const row = await server.database.queryOne(
+    "SELECT user.phone_number FROM password_reset_session INNER JOIN user ON password_reset_session.user_id = user.id WHERE password_reset_session.id = ?",
+    [passwordResetSessionId]
+  )
+
+  const phoneNumber = row?.stringNullable(0) ?? null
+
+  if (phoneNumber === null) {
+    throw new ItemNotFoundError()
+  }
+
+  return phoneNumber
 }
 
 export class InvalidPasswordResetTokenError extends Error {

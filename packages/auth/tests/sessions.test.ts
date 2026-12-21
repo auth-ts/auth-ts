@@ -16,9 +16,18 @@ import {
 
 const emailAddress = "user@example.com"
 
-async function startEveryFlow(app: TestApp, emailAddress: string): Promise<Browser> {
+async function startEveryFlow(
+  app: TestApp,
+  emailAddress: string,
+  phoneNumber = "+14155550123"
+): Promise<Browser> {
   const browser = app.openBrowser()
   const userId = await signUp(app, browser, { emailAddress })
+
+  await app.database.query(
+    `UPDATE "user" SET phone_number = '${phoneNumber}' WHERE id = '${userId}'`
+  )
+
   const oauthBrowser = app.openBrowser()
   expect(await signInWithOAuth(app, oauthBrowser, { id: emailAddress, emailAddress })).toBe("ok")
   await expectOk(oauthBrowser.run("sign_out"))
@@ -34,10 +43,12 @@ async function startEveryFlow(app: TestApp, emailAddress: string): Promise<Brows
   await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
   await expectOk(browser.run("start_passkey_registration"))
   await expectOk(browser.run("start_email_address_update"))
+  await expectOk(browser.run("start_phone_number_update"))
   await expectOk(browser.run("start_account_deletion"))
   await expectOk(browser.run("start_password_update"))
   await expectOk(browser.run("start_password_reset", { emailAddress }))
   await expectOk(browser.run("start_email_code_signin", { emailAddress }))
+  await expectOk(browser.run("start_phone_code_signin", { phoneNumber }))
   await expectOk(browser.run("start_signup", { emailAddress: `new-${emailAddress}` }))
   expect([...browser.cookies.keys()].sort()).toEqual(Object.values(sessionTokenCookieNames).sort())
   return browser
@@ -47,7 +58,7 @@ const otherToken = `a.${Buffer.alloc(32).toString("base64")}`
 
 describe.each(actions.filter(({ sessions }) => sessions.length > 0))("$name", (action) => {
   test("refuses a session that is missing or made up", async () => {
-    const app = await createTestApp({ methods: allMethodsWithOAuth })
+    const app = await createTestApp({ methods: allMethodsWithOAuth, phoneNumber: true })
     const browser = await startEveryFlow(app, emailAddress)
     const cookies = new Map(browser.cookies)
 
@@ -76,9 +87,9 @@ describe.each(actions.filter(({ sessions }) => sessions.length > 0))("$name", (a
 const flowActions = actions.filter(({ sessions }) => sessions.length === 2)
 
 test.each(flowActions)("$name refuses another user's session", async ({ sessions, run }) => {
-  const app = await createTestApp({ methods: allMethodsWithOAuth })
+  const app = await createTestApp({ methods: allMethodsWithOAuth, phoneNumber: true })
   const browser = await startEveryFlow(app, emailAddress)
-  const otherBrowser = await startEveryFlow(app, "other@example.com")
+  const otherBrowser = await startEveryFlow(app, "other@example.com", "+14155550124")
   const name = sessionTokenCookieNames[sessions[1]!]
   browser.cookies.set(name, otherBrowser.cookies.get(name)!)
   expect(await run(browser)).toBe("session_mismatch")
@@ -89,7 +100,7 @@ test.each(flowActions)("$name refuses another user's session", async ({ sessions
 test.each(actions)(
   "$name returns unexpected_error if the database fails",
   async ({ name, run }) => {
-    const app = await createTestApp({ methods: allMethodsWithOAuth })
+    const app = await createTestApp({ methods: allMethodsWithOAuth, phoneNumber: true })
     const browser = await startEveryFlow(app, emailAddress)
     const cookies = new Map(browser.cookies)
     await app.database.close()
@@ -102,6 +113,7 @@ test.each(actions)(
 
 // His basic example has no error code for these when another request gets there first.
 const withoutConflict = [
+  "verify_phone_number_update_user_password",
   "verify_email_address_update_user_password",
   "verify_account_deletion_user_password",
   "cancel_password_update",
@@ -111,7 +123,7 @@ const withoutConflict = [
 const repeatedActions = actions.filter(({ name }) => !withoutConflict.includes(name))
 
 test.each(repeatedActions)("$name can be sent four times at once", async ({ run }) => {
-  const app = await createTestApp({ methods: allMethodsWithOAuth })
+  const app = await createTestApp({ methods: allMethodsWithOAuth, phoneNumber: true })
   const browser = await startEveryFlow(app, emailAddress)
   const cookies = new Map(browser.cookies)
 
@@ -128,13 +140,15 @@ test.each(repeatedActions)("$name can be sent four times at once", async ({ run 
 })
 
 test("the functions for pages refuse a visitor without a session", async () => {
-  const app = await createTestApp({ methods: allMethodsWithOAuth })
+  const app = await createTestApp({ methods: allMethodsWithOAuth, phoneNumber: true })
   const page = new Request("https://example.com/")
 
   const names = [
     "validateRequestAuthSessionToken",
     "validateRequestSignupSessionToken",
     "validateRequestEmailCodeSigninSessionToken",
+    "validateRequestPhoneCodeSigninSessionToken",
+    "validateRequestPhoneNumberUpdateSessionToken",
     "validateRequestIdentityVerificationSessionToken",
     "validateRequestEmailAddressUpdateSessionToken",
     "validateRequestPasskeyRegistrationSessionToken",
@@ -158,12 +172,19 @@ test("the functions for pages refuse a visitor without a session", async () => {
   )
 
   await expect(app.auth.getPasswordResetUserEmailAddress("a")).rejects.toThrow(ItemNotFoundError)
+  await expect(app.auth.getPasswordResetUserPhoneNumber("a")).rejects.toThrow(ItemNotFoundError)
+
+  await expect(app.auth.getPhoneCodeSigninSessionUserPhoneNumber("a")).rejects.toThrow(
+    ItemNotFoundError
+  )
+
   await expect(app.auth.getOAuthAccount("a")).rejects.toThrow(ItemNotFoundError)
   await expect(app.auth.getOAuthAccessToken("a")).rejects.toThrow(ItemNotFoundError)
   expect(app.logs).toEqual([])
 })
 
 const lastActions = [
+  "cancel_phone_number_update",
   "cancel_email_address_update",
   "cancel_passkey_registration",
   "cancel_passkey_deletion",
@@ -183,7 +204,7 @@ const lastActions = [
 const finishingActions = actions.filter(({ name }) => lastActions.includes(name))
 
 test.each(finishingActions)("$name succeeds once when sent four times at once", async ({ run }) => {
-  const app = await createTestApp({ methods: allMethodsWithOAuth })
+  const app = await createTestApp({ methods: allMethodsWithOAuth, phoneNumber: true })
   const browser = await startEveryFlow(app, emailAddress)
   const tables = await app.database.tables()
   await app.database.query("UPDATE signup_session SET email_address_verified = 1")

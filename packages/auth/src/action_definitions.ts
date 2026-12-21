@@ -1,19 +1,26 @@
 export type VerifyingAction =
   | "email_address_update"
+  | "phone_number_update"
   | "passkey_registration"
   | "passkey_deletion"
   | "account_deletion"
   | "oauth_account_connection"
   | "oauth_account_disconnection"
 
+export type UserIdentifier =
+  | { emailAddress: string; phoneNumber?: undefined }
+  | { phoneNumber: string; emailAddress?: undefined }
+
 export interface Actions {
   start_signup: {
-    values: { emailAddress: string }
+    values: UserIdentifier
     result: { signupSessionToken: string }
     errorCode:
       | "invalid_email_address"
+      | "invalid_phone_number"
       | "unexpected_error"
       | "email_address_already_used"
+      | "phone_number_already_used"
       | "rate_limited"
   }
   cancel_signup: {
@@ -28,6 +35,7 @@ export interface Actions {
       | "invalid_signup_session_token"
       | "unexpected_error"
       | "email_address_already_verified"
+      | "email_address_not_set"
       | "rate_limited"
   }
   verify_signup_email_address_verification_code: {
@@ -37,6 +45,28 @@ export interface Actions {
       | "invalid_signup_session_token"
       | "unexpected_error"
       | "email_address_already_verified"
+      | "email_address_not_set"
+      | "rate_limited"
+      | "incorrect_verification_code"
+  }
+  send_signup_phone_number_verification_code: {
+    values: { signupSessionToken: string }
+    result: {}
+    errorCode:
+      | "invalid_signup_session_token"
+      | "unexpected_error"
+      | "phone_number_already_verified"
+      | "phone_number_not_set"
+      | "rate_limited"
+  }
+  verify_signup_phone_number_verification_code: {
+    values: { signupSessionToken: string; verificationCode: string }
+    result: {}
+    errorCode:
+      | "invalid_signup_session_token"
+      | "unexpected_error"
+      | "phone_number_already_verified"
+      | "phone_number_not_set"
       | "rate_limited"
       | "incorrect_verification_code"
   }
@@ -47,11 +77,13 @@ export interface Actions {
       | "invalid_signup_session_token"
       | "unexpected_error"
       | "email_address_not_verified"
+      | "phone_number_not_verified"
       | "passkey_webauthn_credential_set"
       | "invalid_password"
       | "weak_password"
       | "rate_limited"
       | "email_address_already_used"
+      | "phone_number_already_used"
       | "conflict"
   }
   complete_signup_without_passkey_registration: {
@@ -61,8 +93,10 @@ export interface Actions {
       | "invalid_signup_session_token"
       | "unexpected_error"
       | "email_address_not_verified"
+      | "phone_number_not_verified"
       | "passkey_webauthn_credential_set"
       | "email_address_already_used"
+      | "phone_number_already_used"
   }
   set_signup_passkey_webauthn_credential: {
     values: { signupSessionToken: string; webauthnAuthenticatorData: string }
@@ -71,6 +105,7 @@ export interface Actions {
       | "invalid_signup_session_token"
       | "unexpected_error"
       | "email_address_not_verified"
+      | "phone_number_not_verified"
       | "passkey_webauthn_credential_already_set"
       | "invalid_or_unsupported_public_key"
       | "invalid_webauthn_authenticator_data"
@@ -84,17 +119,20 @@ export interface Actions {
       | "invalid_signup_session_token"
       | "unexpected_error"
       | "email_address_not_verified"
+      | "phone_number_not_verified"
       | "passkey_webauthn_credential_not_set"
       | "invalid_passkey_name"
       | "email_address_already_used"
+      | "phone_number_already_used"
       | "webauthn_credential_id_already_used"
       | "conflict"
   }
   sign_in: {
-    values: { emailAddress: string; password: string }
+    values: UserIdentifier & { password: string }
     result: { authSessionToken: string }
     errorCode:
       | "invalid_email_address"
+      | "invalid_phone_number"
       | "user_not_found"
       | "unexpected_error"
       | "rate_limited"
@@ -134,6 +172,31 @@ export interface Actions {
       | "conflict"
       | "rate_limited"
       | "incorrect_email_code"
+  }
+  start_phone_code_signin: {
+    values: { phoneNumber: string }
+    result: { phoneCodeSigninSessionToken: string }
+    errorCode:
+      | "invalid_phone_number"
+      | "user_not_found"
+      | "unexpected_error"
+      | "rate_limited"
+      | "conflict"
+  }
+  cancel_phone_code_signin: {
+    values: { phoneCodeSigninSessionToken: string }
+    result: {}
+    errorCode: "invalid_phone_code_signin_session_token" | "unexpected_error" | "conflict"
+  }
+  verify_phone_code_signin_phone_code: {
+    values: { phoneCodeSigninSessionToken: string; phoneCode: string }
+    result: { authSessionToken: string }
+    errorCode:
+      | "invalid_phone_code_signin_session_token"
+      | "unexpected_error"
+      | "conflict"
+      | "rate_limited"
+      | "incorrect_phone_code"
   }
   start_passkey_signin: {
     values: {}
@@ -240,6 +303,46 @@ export interface Actions {
       | "rate_limited"
       | "incorrect_email_code"
   }
+  issue_identity_verification_phone_code: {
+    values: { authSessionToken: string; identityVerificationSessionToken: string }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_identity_verification_session_token"
+      | "session_mismatch"
+      | "rate_limited"
+      | "phone_number_not_set"
+      | "conflict"
+  }
+  revoke_identity_verification_phone_code: {
+    values: { authSessionToken: string; identityVerificationSessionToken: string }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_identity_verification_session_token"
+      | "session_mismatch"
+      | "phone_code_not_issued"
+      | "conflict"
+  }
+  verify_identity_verification_phone_code: {
+    values: {
+      authSessionToken: string
+      phoneCode: string
+      identityVerificationSessionToken: string
+    }
+    result: { verifiedAction: VerifyingAction }
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_identity_verification_session_token"
+      | "conflict"
+      | "session_mismatch"
+      | "phone_code_not_issued"
+      | "rate_limited"
+      | "incorrect_phone_code"
+  }
   issue_identity_verification_oauth_authorization_url: {
     values: {
       authSessionToken: string
@@ -336,6 +439,84 @@ export interface Actions {
       | "rate_limited"
       | "incorrect_verification_code"
       | "email_address_already_used"
+      | "conflict"
+  }
+  start_phone_number_update: {
+    values: { authSessionToken: string }
+    result: { phoneNumberUpdateSessionToken: string; identityVerificationSessionToken?: string }
+    errorCode: "invalid_auth_session_token" | "unexpected_error" | "conflict"
+  }
+  cancel_phone_number_update: {
+    values: { authSessionToken: string; phoneNumberUpdateSessionToken: string }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_phone_number_update_session_token"
+      | "session_mismatch"
+      | "identity_not_verified"
+      | "conflict"
+  }
+  verify_phone_number_update_user_password: {
+    values: { authSessionToken: string; password: string; phoneNumberUpdateSessionToken: string }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_phone_number_update_session_token"
+      | "session_mismatch"
+      | "user_identity_already_verified"
+      | "conflict"
+      | "rate_limited"
+      | "incorrect_password"
+  }
+  set_phone_number_update_new_phone_number: {
+    values: {
+      authSessionToken: string
+      newPhoneNumber: string
+      phoneNumberUpdateSessionToken: string
+    }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_phone_number_update_session_token"
+      | "session_mismatch"
+      | "identity_not_verified"
+      | "new_phone_number_already_set"
+      | "invalid_phone_number"
+      | "phone_number_already_used"
+      | "rate_limited"
+  }
+  send_phone_number_update_new_phone_number_verification_code: {
+    values: { authSessionToken: string; phoneNumberUpdateSessionToken: string }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_phone_number_update_session_token"
+      | "session_mismatch"
+      | "identity_not_verified"
+      | "new_phone_number_not_set"
+      | "rate_limited"
+  }
+  verify_phone_number_update_new_phone_number_verification_code: {
+    values: {
+      authSessionToken: string
+      verificationCode: string
+      phoneNumberUpdateSessionToken: string
+    }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_phone_number_update_session_token"
+      | "session_mismatch"
+      | "identity_not_verified"
+      | "new_phone_number_not_set"
+      | "rate_limited"
+      | "incorrect_verification_code"
+      | "phone_number_already_used"
       | "conflict"
   }
   start_passkey_registration: {
@@ -510,9 +691,14 @@ export interface Actions {
       | "conflict"
   }
   start_password_reset: {
-    values: { emailAddress: string }
+    values: UserIdentifier
     result: { passwordResetSessionToken: string }
-    errorCode: "invalid_email_address" | "user_not_found" | "unexpected_error" | "rate_limited"
+    errorCode:
+      | "invalid_email_address"
+      | "invalid_phone_number"
+      | "user_not_found"
+      | "unexpected_error"
+      | "rate_limited"
   }
   cancel_password_reset: {
     values: { passwordResetSessionToken: string }
@@ -526,9 +712,22 @@ export interface Actions {
       | "invalid_password_reset_session_token"
       | "unexpected_error"
       | "user_identity_already_verified"
+      | "email_code_not_issued"
       | "conflict"
       | "rate_limited"
       | "incorrect_email_code"
+  }
+  verify_password_reset_phone_code: {
+    values: { passwordResetSessionToken: string; phoneCode: string }
+    result: {}
+    errorCode:
+      | "invalid_password_reset_session_token"
+      | "unexpected_error"
+      | "user_identity_already_verified"
+      | "phone_code_not_issued"
+      | "conflict"
+      | "rate_limited"
+      | "incorrect_phone_code"
   }
   set_password_reset_new_password: {
     values: { passwordResetSessionToken: string; newPassword: string }
@@ -651,15 +850,19 @@ export type SessionTokenKey = Extract<
   `${string}SessionToken`
 >
 
-export type ActionInput<A extends ActionName> = Omit<ActionValues<A>, SessionTokenKey>
+type OmitSessionTokens<T> = T extends unknown ? Omit<T, SessionTokenKey> : never
+
+export type ActionInput<A extends ActionName> = OmitSessionTokens<ActionValues<A>>
 export type ActionOutput<A extends ActionName> = Omit<ActionResultValues<A>, SessionTokenKey>
 
 export const sessionTokenCookieNames: Record<SessionTokenKey, string> = {
   authSessionToken: "auth_session_token",
   signupSessionToken: "signup_session_token",
   emailCodeSigninSessionToken: "email_code_signin_session_token",
+  phoneCodeSigninSessionToken: "phone_code_signin_session_token",
   identityVerificationSessionToken: "identity_verification_session_token",
   emailAddressUpdateSessionToken: "email_address_update_session_token",
+  phoneNumberUpdateSessionToken: "phone_number_update_session_token",
   passkeyRegistrationSessionToken: "passkey_registration_session_token",
   passkeyDeletionSessionToken: "passkey_deletion_session_token",
   accountDeletionSessionToken: "account_deletion_session_token",
@@ -672,6 +875,7 @@ export const sessionTokenCookieNames: Record<SessionTokenKey, string> = {
 
 export const verifyingActionSessionTokenKeys: Record<VerifyingAction, SessionTokenKey> = {
   email_address_update: "emailAddressUpdateSessionToken",
+  phone_number_update: "phoneNumberUpdateSessionToken",
   passkey_registration: "passkeyRegistrationSessionToken",
   passkey_deletion: "passkeyDeletionSessionToken",
   account_deletion: "accountDeletionSessionToken",
@@ -685,7 +889,9 @@ export const actionAuthMethods: Record<ActionName, readonly AuthMethod[] | null>
   start_signup: ["password", "passkey", "signinCode"],
   cancel_signup: ["password", "passkey", "signinCode"],
   send_signup_email_address_verification_code: ["password", "passkey", "signinCode"],
+  send_signup_phone_number_verification_code: ["password", "passkey", "signinCode"],
   verify_signup_email_address_verification_code: ["password", "passkey", "signinCode"],
+  verify_signup_phone_number_verification_code: ["password", "passkey", "signinCode"],
   set_signup_password: ["password"],
   complete_signup_without_passkey_registration: ["signinCode"],
   set_signup_passkey_webauthn_credential: ["passkey"],
@@ -694,8 +900,11 @@ export const actionAuthMethods: Record<ActionName, readonly AuthMethod[] | null>
   sign_out: null,
   sign_out_all_devices: null,
   start_email_code_signin: ["signinCode"],
+  start_phone_code_signin: ["signinCode"],
   cancel_email_code_signin: ["signinCode"],
+  cancel_phone_code_signin: ["signinCode"],
   verify_email_code_signin_email_code: ["signinCode"],
+  verify_phone_code_signin_phone_code: ["signinCode"],
   start_passkey_signin: ["passkey"],
   cancel_passkey_signin: ["passkey"],
   verify_passkey_signin_webauthn_signature: ["passkey"],
@@ -703,15 +912,24 @@ export const actionAuthMethods: Record<ActionName, readonly AuthMethod[] | null>
   cancel_identity_verification: ["passkey", "signinCode", "oauth"],
   verify_identity_verification_passkey_webauthn_signature: ["passkey"],
   issue_identity_verification_email_code: ["passkey", "signinCode", "oauth"],
+  issue_identity_verification_phone_code: ["passkey", "signinCode", "oauth"],
   revoke_identity_verification_email_code: ["passkey", "signinCode", "oauth"],
+  revoke_identity_verification_phone_code: ["passkey", "signinCode", "oauth"],
   verify_identity_verification_email_code: ["passkey", "signinCode", "oauth"],
+  verify_identity_verification_phone_code: ["passkey", "signinCode", "oauth"],
   issue_identity_verification_oauth_authorization_url: ["oauth"],
   start_email_address_update: null,
+  start_phone_number_update: null,
   cancel_email_address_update: null,
+  cancel_phone_number_update: null,
   verify_email_address_update_user_password: ["password"],
+  verify_phone_number_update_user_password: ["password"],
   set_email_address_update_new_email_address: null,
+  set_phone_number_update_new_phone_number: null,
   send_email_address_update_new_email_address_verification_code: null,
+  send_phone_number_update_new_phone_number_verification_code: null,
   verify_email_address_update_new_email_address_verification_code: null,
+  verify_phone_number_update_new_phone_number_verification_code: null,
   start_passkey_registration: ["passkey"],
   cancel_passkey_registration: ["passkey"],
   set_passkey_registration_passkey_webauthn_credential: ["passkey"],
@@ -730,6 +948,7 @@ export const actionAuthMethods: Record<ActionName, readonly AuthMethod[] | null>
   start_password_reset: ["password"],
   cancel_password_reset: ["password"],
   verify_password_reset_email_code: ["password"],
+  verify_password_reset_phone_code: ["password"],
   set_password_reset_new_password: ["password"],
   start_oauth_signin: ["oauth"],
   cancel_oauth_signin: ["oauth"],
@@ -741,31 +960,67 @@ export const actionAuthMethods: Record<ActionName, readonly AuthMethod[] | null>
   confirm_oauth_account_disconnection: ["oauth"]
 }
 
-export const emailAddressActions: ReadonlySet<ActionName> = new Set<ActionName>([
-  "start_signup",
-  "cancel_signup",
-  "send_signup_email_address_verification_code",
-  "verify_signup_email_address_verification_code",
-  "set_signup_password",
-  "complete_signup_without_passkey_registration",
-  "set_signup_passkey_webauthn_credential",
-  "set_signup_passkey_name",
-  "issue_identity_verification_email_code",
-  "revoke_identity_verification_email_code",
-  "verify_identity_verification_email_code",
-  "start_email_address_update",
-  "cancel_email_address_update",
-  "verify_email_address_update_user_password",
-  "set_email_address_update_new_email_address",
-  "send_email_address_update_new_email_address_verification_code",
-  "verify_email_address_update_new_email_address_verification_code"
-])
+export type ActionOption =
+  | "emailAddress"
+  | "phoneNumber"
+  | "signupEmailAddress"
+  | "signupPhoneNumber"
+  | "signinEmailCode"
+  | "signinPhoneCode"
+  | "passwordResetEmailCode"
+  | "passwordResetPhoneCode"
+
+// An action needs one of these to be on.
+export const actionOptions: Partial<Record<ActionName, readonly ActionOption[]>> = {
+  start_signup: ["signupEmailAddress", "signupPhoneNumber"],
+  cancel_signup: ["emailAddress", "phoneNumber"],
+  send_signup_email_address_verification_code: ["emailAddress"],
+  send_signup_phone_number_verification_code: ["phoneNumber"],
+  verify_signup_email_address_verification_code: ["emailAddress"],
+  verify_signup_phone_number_verification_code: ["phoneNumber"],
+  set_signup_password: ["emailAddress", "phoneNumber"],
+  complete_signup_without_passkey_registration: ["signinEmailCode", "signinPhoneCode"],
+  set_signup_passkey_webauthn_credential: ["emailAddress", "phoneNumber"],
+  set_signup_passkey_name: ["emailAddress", "phoneNumber"],
+  sign_in: ["emailAddress", "phoneNumber"],
+  start_email_code_signin: ["signinEmailCode"],
+  start_phone_code_signin: ["signinPhoneCode"],
+  cancel_email_code_signin: ["signinEmailCode"],
+  cancel_phone_code_signin: ["signinPhoneCode"],
+  verify_email_code_signin_email_code: ["signinEmailCode"],
+  verify_phone_code_signin_phone_code: ["signinPhoneCode"],
+  issue_identity_verification_email_code: ["emailAddress"],
+  issue_identity_verification_phone_code: ["phoneNumber"],
+  revoke_identity_verification_email_code: ["emailAddress"],
+  revoke_identity_verification_phone_code: ["phoneNumber"],
+  verify_identity_verification_email_code: ["emailAddress"],
+  verify_identity_verification_phone_code: ["phoneNumber"],
+  start_email_address_update: ["emailAddress"],
+  start_phone_number_update: ["phoneNumber"],
+  cancel_email_address_update: ["emailAddress"],
+  cancel_phone_number_update: ["phoneNumber"],
+  verify_email_address_update_user_password: ["emailAddress"],
+  verify_phone_number_update_user_password: ["phoneNumber"],
+  set_email_address_update_new_email_address: ["emailAddress"],
+  set_phone_number_update_new_phone_number: ["phoneNumber"],
+  send_email_address_update_new_email_address_verification_code: ["emailAddress"],
+  send_phone_number_update_new_phone_number_verification_code: ["phoneNumber"],
+  verify_email_address_update_new_email_address_verification_code: ["emailAddress"],
+  verify_phone_number_update_new_phone_number_verification_code: ["phoneNumber"],
+  start_password_reset: ["passwordResetEmailCode", "passwordResetPhoneCode"],
+  cancel_password_reset: ["passwordResetEmailCode", "passwordResetPhoneCode"],
+  verify_password_reset_email_code: ["passwordResetEmailCode"],
+  verify_password_reset_phone_code: ["passwordResetPhoneCode"],
+  set_password_reset_new_password: ["passwordResetEmailCode", "passwordResetPhoneCode"]
+}
 
 export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey[]> = {
   start_signup: [],
   cancel_signup: ["signupSessionToken"],
   send_signup_email_address_verification_code: [],
+  send_signup_phone_number_verification_code: [],
   verify_signup_email_address_verification_code: [],
+  verify_signup_phone_number_verification_code: [],
   set_signup_password: ["signupSessionToken"],
   complete_signup_without_passkey_registration: ["signupSessionToken"],
   set_signup_passkey_webauthn_credential: [],
@@ -774,8 +1029,11 @@ export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey
   sign_out: ["authSessionToken"],
   sign_out_all_devices: ["authSessionToken"],
   start_email_code_signin: [],
+  start_phone_code_signin: [],
   cancel_email_code_signin: ["emailCodeSigninSessionToken"],
+  cancel_phone_code_signin: ["phoneCodeSigninSessionToken"],
   verify_email_code_signin_email_code: ["emailCodeSigninSessionToken"],
+  verify_phone_code_signin_phone_code: ["phoneCodeSigninSessionToken"],
   start_passkey_signin: [],
   cancel_passkey_signin: [],
   verify_passkey_signin_webauthn_signature: [],
@@ -783,17 +1041,26 @@ export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey
   cancel_identity_verification: ["identityVerificationSessionToken"],
   verify_identity_verification_passkey_webauthn_signature: ["identityVerificationSessionToken"],
   issue_identity_verification_email_code: [],
+  issue_identity_verification_phone_code: [],
   revoke_identity_verification_email_code: [],
+  revoke_identity_verification_phone_code: [],
   verify_identity_verification_email_code: ["identityVerificationSessionToken"],
+  verify_identity_verification_phone_code: ["identityVerificationSessionToken"],
   issue_identity_verification_oauth_authorization_url: [],
   start_email_address_update: [],
+  start_phone_number_update: [],
   cancel_email_address_update: ["emailAddressUpdateSessionToken"],
+  cancel_phone_number_update: ["phoneNumberUpdateSessionToken"],
   verify_email_address_update_user_password: ["identityVerificationSessionToken"],
+  verify_phone_number_update_user_password: ["identityVerificationSessionToken"],
   set_email_address_update_new_email_address: [],
+  set_phone_number_update_new_phone_number: [],
   send_email_address_update_new_email_address_verification_code: [],
+  send_phone_number_update_new_phone_number_verification_code: [],
   verify_email_address_update_new_email_address_verification_code: [
     "emailAddressUpdateSessionToken"
   ],
+  verify_phone_number_update_new_phone_number_verification_code: ["phoneNumberUpdateSessionToken"],
   start_passkey_registration: [],
   cancel_passkey_registration: ["passkeyRegistrationSessionToken"],
   set_passkey_registration_passkey_webauthn_credential: [],
@@ -812,6 +1079,7 @@ export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey
   start_password_reset: [],
   cancel_password_reset: ["passwordResetSessionToken"],
   verify_password_reset_email_code: [],
+  verify_password_reset_phone_code: [],
   set_password_reset_new_password: ["passwordResetSessionToken"],
   start_oauth_signin: [],
   cancel_oauth_signin: ["oauthSigninSessionToken"],
@@ -827,9 +1095,13 @@ export const sessionsEndedByError: {
   [A in ActionName]?: { [E in ActionErrorCode<A>]?: readonly SessionTokenKey[] }
 } = {
   complete_signup_without_passkey_registration: {
-    email_address_already_used: ["signupSessionToken"]
+    email_address_already_used: ["signupSessionToken"],
+    phone_number_already_used: ["signupSessionToken"]
   },
-  set_signup_passkey_name: { email_address_already_used: ["signupSessionToken"] },
+  set_signup_passkey_name: {
+    email_address_already_used: ["signupSessionToken"],
+    phone_number_already_used: ["signupSessionToken"]
+  },
   set_passkey_registration_passkey_name: {
     passkey_limit_reached: ["passkeyRegistrationSessionToken"]
   },

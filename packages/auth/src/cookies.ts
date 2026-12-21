@@ -45,7 +45,9 @@ export function setSessionTokenCookies(
   if (
     !server.identityVerification &&
     "values" in result &&
-    (actionName === "cancel_email_address_update" || actionName === "cancel_account_deletion")
+    (actionName === "cancel_email_address_update" ||
+      actionName === "cancel_phone_number_update" ||
+      actionName === "cancel_account_deletion")
   ) {
     sessionTokens.set("identityVerificationSessionToken", "")
   }

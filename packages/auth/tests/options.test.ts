@@ -19,6 +19,12 @@ const methodSets: AuthMethod[][] = [
   ["password", "passkey", "signinCode", "oauth"]
 ]
 
+const identifierSets = [
+  { emailAddress: true, phoneNumber: false },
+  { emailAddress: false, phoneNumber: true },
+  { emailAddress: true, phoneNumber: true }
+]
+
 describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods })))(
   "with $name",
   ({ methods }) => {
@@ -27,23 +33,34 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
       (method) => !methods.includes(method)
     )
 
-    test.each([
-      ["left out", { methods }],
-      ["turned off", { methods, disabledMethods: otherMethods }]
-    ])("refuses only the actions of methods that are %s", async (_, options) => {
-      const app = await createTestApp({ ...options, rateLimit: false })
+    describe.each(identifierSets)(
+      "email addresses: $emailAddress, phone numbers: $phoneNumber",
+      (identifiers) => {
+        test.each([
+          ["left out", { methods }],
+          ["turned off", { methods, disabledMethods: otherMethods }]
+        ])("refuses only the actions of methods that are %s", async (_, options) => {
+          const app = await createTestApp({ ...options, ...identifiers, rateLimit: false })
 
-      for (const { authMethods, run } of actions) {
-        const allowed = authMethods?.some((method) => methods.includes(method)) ?? true
-        const result = run(app.openBrowser())
+          for (const { name, authMethods, run, runWithPhoneNumber } of actions) {
+            const allowed =
+              (authMethods?.some((method) => methods.includes(method)) ?? true) &&
+              (identifiers.emailAddress || !/email/.test(name)) &&
+              (identifiers.phoneNumber || !/phone/.test(name))
 
-        if (allowed) {
-          await expect(result).resolves.not.toBe("unexpected_error")
-        } else {
-          await expect(result).rejects.toThrow("Unexpected response status code 400")
-        }
+            const result = identifiers.emailAddress
+              ? run(app.openBrowser())
+              : runWithPhoneNumber(app.openBrowser())
+
+            if (allowed) {
+              await expect(result, name).resolves.not.toBe("unexpected_error")
+            } else {
+              await expect(result, name).rejects.toThrow("Unexpected response status code 400")
+            }
+          }
+        })
       }
-    })
+    )
 
     test.each([
       ["left out", { methods }],
@@ -127,7 +144,7 @@ test("needs a way to sign in for the first time", async () => {
   await expect(createTestApp({ methods: ["oauth", "passkey"], oauth })).rejects.toThrow(message)
 
   await expect(createTestApp({ methods: ["password"], emailAddress: false })).rejects.toThrow(
-    "password and signinCode need the emailAddress functions"
+    "password and signinCode need the emailAddress or phoneNumber functions"
   )
 
   await expect(createTestApp({ methods: [], disabledMethods: ["password"] })).rejects.toThrow(
@@ -269,6 +286,50 @@ test("types which options are required", () => {
 
   // @ts-expect-error notices need the email functions
   createAuth({ database, oauth, passkey: { sendPasskeyDeletedNotificationEmail: send } })
+
+  const phoneNumber = {
+    sendSignupPhoneNumberVerificationCode: send,
+    sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send
+  }
+
+  const identityVerification = {
+    emailAddress: { ...emailAddress, sendIdentityVerificationEmailCode: send },
+    phoneNumber: { ...phoneNumber, sendIdentityVerificationPhoneCode: send }
+  }
+
+  createAuth({ database, phoneNumber, password: { sendPasswordResetPhoneCode: send } })
+
+  createAuth({
+    database,
+    phoneNumber: identityVerification.phoneNumber,
+    signinCode: { sendSigninPhoneCode: send },
+    passkey: {},
+    oauth
+  })
+
+  createAuth({
+    database,
+    ...identityVerification,
+    password: { sendPasswordResetPhoneCode: send, sendPasswordUpdatedEmail: send },
+    signinCode: { sendSigninEmailCode: send },
+    passkey: { sendPasskeyDeletedNotificationEmail: send }
+  })
+
+  // @ts-expect-error a sign-in code needs texts to confirm it's you
+  createAuth({ database, phoneNumber, signinCode: { sendSigninPhoneCode: send } })
+
+  createAuth({
+    database,
+    phoneNumber: identityVerification.phoneNumber,
+    // @ts-expect-error a sign-in code needs its text
+    signinCode: {}
+  })
+
+  // @ts-expect-error a sign-in code needs its email or text
+  createAuth({ database, ...identityVerification, signinCode: {} })
+
+  // @ts-expect-error a password needs its reset email or text
+  createAuth({ database, emailAddress, phoneNumber, password: {} })
 
   // @ts-expect-error a passkey can only be added to an account
   expect(() => createAuth({ database, passkey: {} })).toThrow()

@@ -21,3 +21,15 @@ export class EmailAddressNotSetError extends Error {
     super("email address not set")
   }
 }
+
+export class PhoneNumberNotSetError extends Error {
+  constructor() {
+    super("phone number not set")
+  }
+}
+
+export class InvalidActionValuesError extends Error {
+  constructor() {
+    super("invalid action values")
+  }
+}

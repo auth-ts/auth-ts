@@ -4,6 +4,7 @@ import { blob, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-or
 export const users = sqliteTable("users", {
   id: text("id").notNull().primaryKey(),
   emailAddress: text("emailAddress").unique(),
+  phoneNumber: text("phoneNumber").unique(),
   name: text("name"),
   image: text("image"),
   passwordHash: blob("passwordHash", { mode: "buffer" }),
@@ -48,9 +49,13 @@ export const signupSessions = sqliteTable("signupSessions", {
   id: text("id").notNull().primaryKey(),
   secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
   targetUserId: text("targetUserId").notNull(),
-  emailAddress: text("emailAddress").notNull(),
-  emailAddressVerificationCode: text("emailAddressVerificationCode").notNull(),
+  emailAddress: text("emailAddress"),
+  emailAddressVerificationCode: text("emailAddressVerificationCode"),
   emailAddressVerified: integer("emailAddressVerified").notNull().default(0),
+  phoneNumber: text("phoneNumber"),
+  phoneNumberVerificationCode: text("phoneNumberVerificationCode"),
+  phoneNumberVerificationCodeCreatedAt: integer("phoneNumberVerificationCodeCreatedAt"),
+  phoneNumberVerified: integer("phoneNumberVerified").notNull().default(0),
   passkeyWebauthnCredentialId: blob("passkeyWebauthnCredentialId", { mode: "buffer" }),
   passkeyCosePublicKey: blob("passkeyCosePublicKey", { mode: "buffer" }),
   passkeyWebauthnAuthenticatorId: blob("passkeyWebauthnAuthenticatorId", { mode: "buffer" }),
@@ -78,6 +83,21 @@ export const emailCodeSigninSessions = sqliteTable(
   (table) => [index("emailCodeSigninSessionsUserIdIndex").on(table.userId)]
 )
 
+export const phoneCodeSigninSessions = sqliteTable(
+  "phoneCodeSigninSessions",
+  {
+    id: text("id").notNull().primaryKey(),
+    userId: text("userId")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
+    phoneCodeHash: blob("phoneCodeHash", { mode: "buffer" }).notNull(),
+    phoneCodeSalt: blob("phoneCodeSalt", { mode: "buffer" }).notNull(),
+    createdAt: integer("createdAt").notNull()
+  },
+  (table) => [index("phoneCodeSigninSessionsUserIdIndex").on(table.userId)]
+)
+
 export const identityVerificationSessions = sqliteTable(
   "identityVerificationSessions",
   {
@@ -93,6 +113,9 @@ export const identityVerificationSessions = sqliteTable(
     }).notNull(),
     emailCodeHash: blob("emailCodeHash", { mode: "buffer" }),
     emailCodeSalt: blob("emailCodeSalt", { mode: "buffer" }),
+    phoneCodeHash: blob("phoneCodeHash", { mode: "buffer" }),
+    phoneCodeSalt: blob("phoneCodeSalt", { mode: "buffer" }),
+    phoneCodeCreatedAt: integer("phoneCodeCreatedAt"),
     oauthProvider: text("oauthProvider"),
     oauthState: text("oauthState"),
     oauthCodeVerifier: text("oauthCodeVerifier"),
@@ -121,6 +144,23 @@ export const emailAddressUpdateSessions = sqliteTable(
     createdAt: integer("createdAt").notNull()
   },
   (table) => [index("emailAddressUpdateSessionsAuthSessionIdIndex").on(table.authSessionId)]
+)
+
+export const phoneNumberUpdateSessions = sqliteTable(
+  "phoneNumberUpdateSessions",
+  {
+    id: text("id").notNull().primaryKey(),
+    authSessionId: text("authSessionId")
+      .notNull()
+      .references(() => authSessions.id, { onDelete: "cascade" }),
+    secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
+    identityVerified: integer("identityVerified").notNull().default(0),
+    newPhoneNumber: text("newPhoneNumber"),
+    newPhoneNumberVerificationCode: text("newPhoneNumberVerificationCode"),
+    newPhoneNumberVerificationCodeCreatedAt: integer("newPhoneNumberVerificationCodeCreatedAt"),
+    createdAt: integer("createdAt").notNull()
+  },
+  (table) => [index("phoneNumberUpdateSessionsAuthSessionIdIndex").on(table.authSessionId)]
 )
 
 export const passkeyRegistrationSessions = sqliteTable(
@@ -193,8 +233,10 @@ export const passwordResetSessions = sqliteTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
-    emailCodeHash: blob("emailCodeHash", { mode: "buffer" }).notNull(),
-    emailCodeSalt: blob("emailCodeSalt", { mode: "buffer" }).notNull(),
+    emailCodeHash: blob("emailCodeHash", { mode: "buffer" }),
+    emailCodeSalt: blob("emailCodeSalt", { mode: "buffer" }),
+    phoneCodeHash: blob("phoneCodeHash", { mode: "buffer" }),
+    phoneCodeSalt: blob("phoneCodeSalt", { mode: "buffer" }),
     identityVerified: integer("identityVerified").notNull().default(0),
     createdAt: integer("createdAt").notNull()
   },

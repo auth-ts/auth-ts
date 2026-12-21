@@ -8,7 +8,7 @@ export function createOtherSigninMethodCondition(
   userId: string,
   removedId: string
 ): { condition: string; params: unknown[] } {
-  const { password, signinCode, passkey } = server.enabledAuthMethods
+  const { password, passkey } = server.enabledAuthMethods
 
   const providers = Object.keys(server.oauthProviders).filter(
     (provider) => getOAuthProvider(server, provider) !== null
@@ -17,10 +17,29 @@ export function createOtherSigninMethodCondition(
   const conditions: string[] = []
   const params: unknown[] = []
 
-  // A password can always be reset by email.
-  if (password || signinCode) {
-    conditions.push("EXISTS (SELECT 1 FROM user WHERE id = ? AND email_address IS NOT NULL)")
-    params.push(userId)
+  for (const { column, hasCode, on } of [
+    {
+      column: "email_address",
+      hasCode: server.signinEmailCode || server.passwordResetEmailCode,
+      on: server.emailAddress
+    },
+    {
+      column: "phone_number",
+      hasCode: server.signinPhoneCode || server.passwordResetPhoneCode,
+      on: server.phoneNumber
+    }
+  ]) {
+    if (hasCode) {
+      conditions.push(`EXISTS (SELECT 1 FROM user WHERE id = ? AND ${column} IS NOT NULL)`)
+      params.push(userId)
+    } else if (on && password) {
+      // Without a code to reset it, a user needs to have a password already.
+      conditions.push(
+        `EXISTS (SELECT 1 FROM user WHERE id = ? AND ${column} IS NOT NULL AND password_hash IS NOT NULL)`
+      )
+
+      params.push(userId)
+    }
   }
 
   if (passkey) {

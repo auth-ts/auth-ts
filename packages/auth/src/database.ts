@@ -63,7 +63,11 @@ export class AuthDatabase extends AsyncDatabase<unknown> {
 
 const hourlySessionTables = ["account_deletion_session"]
 
-const emailAddressSessionTables = ["signup_session", "email_address_update_session"]
+const signupSessionTables = ["signup_session"]
+
+const emailAddressSessionTables = ["email_address_update_session"]
+
+const phoneNumberSessionTables = ["phone_number_update_session"]
 
 const passwordSessionTables = ["password_update_session", "password_reset_session"]
 
@@ -74,6 +78,8 @@ const passkeySessionTables = [
 ]
 
 const emailCodeSessionTables = ["email_code_signin_session"]
+
+const phoneCodeSessionTables = ["phone_code_signin_session"]
 
 const oauthSessionTables = [
   "oauth_signin_session",
@@ -155,10 +161,13 @@ export async function cleanDatabase(server: SharedServer): Promise<void> {
 
   const sessionTables = [
     ...hourlySessionTables,
+    ...(server.emailAddress || server.phoneNumber ? signupSessionTables : []),
     ...(server.emailAddress ? emailAddressSessionTables : []),
+    ...(server.phoneNumber ? phoneNumberSessionTables : []),
     ...(password ? passwordSessionTables : []),
     ...(passkey ? passkeySessionTables : []),
-    ...(signinCode ? emailCodeSessionTables : []),
+    ...(signinCode && server.emailAddress ? emailCodeSessionTables : []),
+    ...(signinCode && server.phoneNumber ? phoneCodeSessionTables : []),
     ...(oauth ? oauthSessionTables : []),
     ...(passkey || signinCode || oauth ? identityVerificationSessionTables : [])
   ]

@@ -24,7 +24,7 @@ const loadPage = createServerFn().handler(async () => {
     "signup_session_token"
   )
 
-  if (!signupSession.emailAddressVerified) {
+  if (!signupSession.emailAddressVerified && !signupSession.phoneNumberVerified) {
     redirectTo("/sign-up/verify-email-address")
   }
 
@@ -34,7 +34,7 @@ const loadPage = createServerFn().handler(async () => {
 
   return {
     signupTargetUserId: signupSession.targetUserId,
-    signupEmailAddress: signupSession.emailAddress
+    username: signupSession.emailAddress ?? signupSession.phoneNumber ?? ""
   }
 })
 
@@ -48,7 +48,7 @@ export const Route = createFileRoute("/sign-up/register-passkey/")({
 })
 
 function SignUpRegisterPasskeyPage() {
-  const { signupTargetUserId, signupEmailAddress } = Route.useLoaderData()
+  const { signupTargetUserId, username } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -62,7 +62,7 @@ function SignUpRegisterPasskeyPage() {
       let credential: PublicKeyCredential
 
       try {
-        credential = await createPasskeyCredential(signupTargetUserId, signupEmailAddress, [])
+        credential = await createPasskeyCredential(signupTargetUserId, username, [])
       } catch (error) {
         return getCredentialErrorMessage(error)
       }
@@ -96,6 +96,10 @@ function SignUpRegisterPasskeyPage() {
 
         if (result.errorCode === "email_address_already_used") {
           return await expire("This email address is already linked to an existing account.")
+        }
+
+        if (result.errorCode === "phone_number_already_used") {
+          return await expire("This phone number is already linked to an existing account.")
         }
 
         return getErrorMessage(result.errorCode)

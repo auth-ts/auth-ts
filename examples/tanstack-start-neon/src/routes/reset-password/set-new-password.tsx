@@ -18,7 +18,11 @@ const loadPage = createServerFn().handler(async () => {
   )
 
   if (!passwordResetSession.identityVerified) {
-    redirectTo("/reset-password/verify-email-code")
+    redirectTo(
+      passwordResetSession.emailCodeHash === null
+        ? "/reset-password/verify-phone-code"
+        : "/reset-password/verify-email-code"
+    )
   }
 
   const user = await redirectOnError(
@@ -29,7 +33,7 @@ const loadPage = createServerFn().handler(async () => {
   )
 
   return {
-    userEmailAddress: user.emailAddress ?? ""
+    username: user.emailAddress ?? user.phoneNumber ?? ""
   }
 })
 
@@ -43,7 +47,7 @@ export const Route = createFileRoute("/reset-password/set-new-password")({
 })
 
 function ResetPasswordSetNewPasswordPage() {
-  const { userEmailAddress } = Route.useLoaderData()
+  const { username } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -105,13 +109,7 @@ function ResetPasswordSetNewPasswordPage() {
         characters and cannot begin or end with a space.
       </p>
       <form id="set-new-password-form" onSubmit={handleSubmit}>
-        <input
-          name="email_address"
-          autoComplete="username"
-          value={userEmailAddress}
-          hidden
-          readOnly
-        />
+        <input name="username" autoComplete="username" value={username} hidden readOnly />
         <label htmlFor="set-new-password-form-new-password-input">New password</label>
         <input
           id="set-new-password-form-new-password-input"

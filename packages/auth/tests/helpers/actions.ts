@@ -2,6 +2,8 @@ import {
   type ActionInput,
   type ActionName,
   actionAuthMethods,
+  type ActionOption,
+  actionOptions,
   type AuthMethod,
   type SessionTokenKey
 } from "../../src/action_definitions"
@@ -11,8 +13,10 @@ import { createPasskey } from "./passkey"
 export interface TestAction {
   name: ActionName
   authMethods: readonly AuthMethod[] | null
+  options: readonly ActionOption[] | null
   sessions: SessionTokenKey[]
   run: (browser: Browser) => Promise<string>
+  runWithPhoneNumber: (browser: Browser) => Promise<string>
 }
 
 type Case = { [A in ActionName]: { sessions: SessionTokenKey[]; values: ActionInput<A> } }
@@ -25,6 +29,8 @@ const signature = passkey.sign(new Uint8Array(32))
 const emailAddress = "user@example.com"
 const passkeyName = "Laptop"
 const emailCode = "AAAAAAAA"
+const phoneNumber = "+14155550123"
+const phoneCode = "000000"
 const verificationCode = "00000000"
 const none = { sessions: [], values: {} }
 
@@ -161,6 +167,48 @@ const cases: Case = {
   confirm_oauth_account_disconnection: {
     sessions: [auth, "oauthAccountDisconnectionSessionToken"],
     values: {}
+  },
+  send_signup_phone_number_verification_code: { sessions: [signup], values: {} },
+  verify_signup_phone_number_verification_code: {
+    sessions: [signup],
+    values: { verificationCode }
+  },
+  start_phone_code_signin: { sessions: [], values: { phoneNumber } },
+  cancel_phone_code_signin: { sessions: ["phoneCodeSigninSessionToken"], values: {} },
+  verify_phone_code_signin_phone_code: {
+    sessions: ["phoneCodeSigninSessionToken"],
+    values: { phoneCode }
+  },
+  issue_identity_verification_phone_code: { sessions: [auth, identity], values: {} },
+  revoke_identity_verification_phone_code: { sessions: [auth, identity], values: {} },
+  verify_identity_verification_phone_code: {
+    sessions: [auth, identity],
+    values: { phoneCode }
+  },
+  start_phone_number_update: { sessions: [auth], values: {} },
+  cancel_phone_number_update: {
+    sessions: [auth, "phoneNumberUpdateSessionToken"],
+    values: {}
+  },
+  verify_phone_number_update_user_password: {
+    sessions: [auth, "phoneNumberUpdateSessionToken"],
+    values: { password }
+  },
+  set_phone_number_update_new_phone_number: {
+    sessions: [auth, "phoneNumberUpdateSessionToken"],
+    values: { newPhoneNumber: "+14155550199" }
+  },
+  send_phone_number_update_new_phone_number_verification_code: {
+    sessions: [auth, "phoneNumberUpdateSessionToken"],
+    values: {}
+  },
+  verify_phone_number_update_new_phone_number_verification_code: {
+    sessions: [auth, "phoneNumberUpdateSessionToken"],
+    values: { verificationCode }
+  },
+  verify_password_reset_phone_code: {
+    sessions: ["passwordResetSessionToken"],
+    values: { phoneCode }
   }
 }
 
@@ -170,7 +218,12 @@ export const actions: TestAction[] = Object.entries(cases).map(([key, { sessions
   return {
     name,
     authMethods: actionAuthMethods[name],
+    options: actionOptions[name] ?? null,
     sessions,
-    run: (browser) => browser.run(name, values as never)
+    run: (browser) => browser.run(name, values as never),
+    runWithPhoneNumber: (browser) => {
+      const { emailAddress: _, ...others } = values as { emailAddress?: string }
+      return browser.run(name, { ...others, phoneNumber } as never)
+    }
   }
 })

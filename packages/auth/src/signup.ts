@@ -7,20 +7,30 @@ import { generateEmailAddressVerificationCode } from "./email_address_verificati
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import type { Passkey } from "./passkey"
+import { generatePhoneCode } from "./phone_code"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import type { User } from "./user"
-import { hashUserPassword } from "./user"
+import {
+  checkUserEmailAddressAvailability,
+  checkUserPhoneNumberAvailability,
+  hashUserPassword
+} from "./user"
 
 export interface SignupSession {
   id: string
   secretHash: Uint8Array
   targetUserId: string
-  emailAddress: string
-  emailAddressVerificationCode: string
+  // A signup has either an email address or a phone number.
+  emailAddress: string | null
+  emailAddressVerificationCode: string | null
   emailAddressVerified: boolean
+  phoneNumber: string | null
+  phoneNumberVerificationCode: string | null
+  phoneNumberVerificationCodeCreatedAt: Date | null
+  phoneNumberVerified: boolean
   passkeyWebauthnCredentialId: Uint8Array | null
   passkeyCOSEPublicKey: Uint8Array | null
   passkeyWebauthnAuthenticatorId: Uint8Array | null
@@ -35,29 +45,54 @@ export function compareEmailAddressVerificationCode(
   signupSession: SignupSession,
   emailAddressVerificationCode: string
 ): boolean {
+  if (signupSession.emailAddressVerificationCode === null) {
+    return false
+  }
+
   return constantTimeCompareStrings(
     emailAddressVerificationCode,
     signupSession.emailAddressVerificationCode
   )
 }
 
+export function comparePhoneNumberVerificationCode(
+  signupSession: SignupSession,
+  phoneNumberVerificationCode: string
+): boolean {
+  if (signupSession.phoneNumberVerificationCode === null) {
+    return false
+  }
+
+  return constantTimeCompareStrings(
+    phoneNumberVerificationCode,
+    signupSession.phoneNumberVerificationCode
+  )
+}
+
 export async function createSignupSession(
   server: Server,
   emailAddress: string
-): Promise<{ signupSession: SignupSession; signupSessionSecret: Uint8Array }> {
+): Promise<{
+  signupSession: SignupSession & { emailAddress: string; emailAddressVerificationCode: string }
+  signupSessionSecret: Uint8Array
+}> {
   const now = getCurrentTimeSecondPrecision()
 
   const id = generateItemId()
   const secret = generateSessionSecret()
   const secretHash = hashSessionSecret(secret)
 
-  const signupSession: SignupSession = {
+  const signupSession = {
     id,
     secretHash,
     targetUserId: generateItemId(),
     emailAddress,
     emailAddressVerificationCode: generateEmailAddressVerificationCode(),
     emailAddressVerified: false,
+    phoneNumber: null,
+    phoneNumberVerificationCode: null,
+    phoneNumberVerificationCodeCreatedAt: null,
+    phoneNumberVerified: false,
     passkeyWebauthnCredentialId: null,
     passkeyCOSEPublicKey: null,
     passkeyWebauthnAuthenticatorId: null,
@@ -87,14 +122,81 @@ export async function createSignupSession(
   return { signupSession, signupSessionSecret: secret }
 }
 
+export async function createPhoneNumberSignupSession(
+  server: Server,
+  phoneNumber: string
+): Promise<{
+  signupSession: SignupSession & { phoneNumber: string; phoneNumberVerificationCode: string }
+  signupSessionSecret: Uint8Array
+}> {
+  const now = getCurrentTimeSecondPrecision()
+
+  const id = generateItemId()
+  const secret = generateSessionSecret()
+  const secretHash = hashSessionSecret(secret)
+
+  const signupSession = {
+    id,
+    secretHash,
+    targetUserId: generateItemId(),
+    emailAddress: null,
+    emailAddressVerificationCode: null,
+    emailAddressVerified: false,
+    phoneNumber,
+    phoneNumberVerificationCode: generatePhoneCode(),
+    phoneNumberVerificationCodeCreatedAt: now,
+    phoneNumberVerified: false,
+    passkeyWebauthnCredentialId: null,
+    passkeyCOSEPublicKey: null,
+    passkeyWebauthnAuthenticatorId: null,
+    createdAt: now
+  }
+
+  try {
+    await server.database.execute(
+      "INSERT INTO signup_session (id, secret_hash, target_user_id, phone_number, phone_number_verification_code, phone_number_verification_code_created_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      [
+        signupSession.id,
+        signupSession.secretHash,
+        signupSession.targetUserId,
+        signupSession.phoneNumber,
+        signupSession.phoneNumberVerificationCode,
+        toUnixSeconds(signupSession.phoneNumberVerificationCodeCreatedAt),
+        toUnixSeconds(signupSession.createdAt)
+      ]
+    )
+  } catch (error) {
+    if (isConstraintError(error)) {
+      throw new ItemConflictError()
+    }
+
+    throw new Error(`failed to insert into signup_session table: ${String(error)}`)
+  }
+
+  return { signupSession, signupSessionSecret: secret }
+}
+
+// Columns only exist for the options that are on.
+function getOptionalSignupSessionColumns(server: Server): string {
+  return [
+    server.emailAddress
+      ? "email_address, email_address_verification_code, email_address_verified"
+      : "NULL AS email_address, NULL AS email_address_verification_code, 0 AS email_address_verified",
+    server.phoneNumber
+      ? "phone_number, phone_number_verification_code, phone_number_verification_code_created_at, phone_number_verified"
+      : "NULL AS phone_number, NULL AS phone_number_verification_code, NULL AS phone_number_verification_code_created_at, 0 AS phone_number_verified",
+    server.authMethods.passkey
+      ? "passkey_webauthn_credential_id, passkey_cose_public_key, passkey_webauthn_authenticator_id"
+      : "NULL AS passkey_webauthn_credential_id, NULL AS passkey_cose_public_key, NULL AS passkey_webauthn_authenticator_id"
+  ].join(", ")
+}
+
 export async function getSignupSession(
   server: Server,
   signupSessionId: string
 ): Promise<SignupSession> {
   const row = await server.database.queryOne(
-    server.authMethods.passkey
-      ? "SELECT secret_hash, target_user_id, email_address, email_address_verification_code, email_address_verified, created_at, passkey_webauthn_credential_id, passkey_cose_public_key, passkey_webauthn_authenticator_id FROM signup_session WHERE id = ?"
-      : "SELECT secret_hash, target_user_id, email_address, email_address_verification_code, email_address_verified, created_at FROM signup_session WHERE id = ?",
+    `SELECT secret_hash, target_user_id, created_at, ${getOptionalSignupSessionColumns(server)} FROM signup_session WHERE id = ?`,
     [signupSessionId]
   )
 
@@ -106,13 +208,18 @@ export async function getSignupSession(
     id: signupSessionId,
     secretHash: row.bytes(0),
     targetUserId: row.string(1),
-    emailAddress: row.string(2),
-    emailAddressVerificationCode: row.string(3),
-    emailAddressVerified: Boolean(row.number(4)),
-    passkeyWebauthnCredentialId: server.authMethods.passkey ? row.bytesNullable(6) : null,
-    passkeyCOSEPublicKey: server.authMethods.passkey ? row.bytesNullable(7) : null,
-    passkeyWebauthnAuthenticatorId: server.authMethods.passkey ? row.bytesNullable(8) : null,
-    createdAt: fromUnixSeconds(row.number(5))
+    emailAddress: row.stringNullable(3),
+    emailAddressVerificationCode: row.stringNullable(4),
+    emailAddressVerified: Boolean(row.number(5)),
+    phoneNumber: row.stringNullable(6),
+    phoneNumberVerificationCode: row.stringNullable(7),
+    phoneNumberVerificationCodeCreatedAt:
+      row.get(8) === null ? null : fromUnixSeconds(row.number(8)),
+    phoneNumberVerified: Boolean(row.number(9)),
+    passkeyWebauthnCredentialId: row.bytesNullable(10),
+    passkeyCOSEPublicKey: row.bytesNullable(11),
+    passkeyWebauthnAuthenticatorId: row.bytesNullable(12),
+    createdAt: fromUnixSeconds(row.number(2))
   }
 
   if (Date.now() - signupSession.createdAt.getTime() >= 60 * 60 * 1000) {
@@ -191,6 +298,59 @@ export async function setSignupSessionAsEmailAddressVerified(
   }
 }
 
+export async function replaceSignupSessionPhoneNumberVerificationCode(
+  server: Server,
+  signupSessionId: string
+): Promise<string> {
+  const phoneNumberVerificationCode = generatePhoneCode()
+
+  const result = await server.database.query(
+    "UPDATE signup_session SET phone_number_verification_code = ?, phone_number_verification_code_created_at = ? WHERE id = ? AND phone_number_verified = 0 RETURNING id",
+    [phoneNumberVerificationCode, toUnixSeconds(new Date()), signupSessionId]
+  )
+
+  if (result.count() < 1) {
+    throw new ItemNotFoundError()
+  }
+
+  return phoneNumberVerificationCode
+}
+
+export async function setSignupSessionAsPhoneNumberVerified(
+  server: Server,
+  signupSessionId: string
+): Promise<void> {
+  const result = await server.database.query(
+    "UPDATE signup_session SET phone_number_verified = 1 WHERE id = ? AND phone_number_verified = 0 RETURNING id",
+    [signupSessionId]
+  )
+
+  if (result.count() < 1) {
+    throw new ItemNotFoundError()
+  }
+}
+
+// The identifiers a user gets from the signup, and whether one of them is verified.
+function createSignupSessionIdentifierQuery(server: Server): {
+  columns: string
+  returnedColumns: string
+  verified: string
+} {
+  const columns = [
+    ...(server.emailAddress ? ["email_address"] : []),
+    ...(server.phoneNumber ? ["phone_number"] : [])
+  ]
+
+  return {
+    columns: columns.join(", "),
+    returnedColumns: [
+      server.emailAddress ? "email_address" : "NULL AS email_address",
+      server.phoneNumber ? "phone_number" : "NULL AS phone_number"
+    ].join(", "),
+    verified: `(${columns.map((column) => `${column}_verified = 1`).join(" OR ")})`
+  }
+}
+
 export async function setSignupSessionPasskeyWebauthnCredential(
   server: Server,
   signupSessionId: string,
@@ -213,6 +373,18 @@ export async function setSignupSessionPasskeyWebauthnCredential(
   }
 }
 
+export async function checkSignupSessionIdentifierAvailability(
+  server: Server,
+  signupSession: SignupSession
+): Promise<boolean> {
+  const { emailAddress, phoneNumber } = signupSession
+
+  return (
+    (emailAddress === null || (await checkUserEmailAddressAvailability(server, emailAddress))) &&
+    (phoneNumber === null || (await checkUserPhoneNumberAvailability(server, phoneNumber)))
+  )
+}
+
 export async function completeSignupWithoutPasskeyRegistration(
   server: Server,
   signupSessionId: string,
@@ -231,18 +403,19 @@ export async function completeSignupWithoutPasskeyRegistration(
   const authSessionId = generateItemId()
   const authSessionSecret = generateSessionSecret()
   const authSessionSecretHash = hashSessionSecret(authSessionSecret)
+  const { columns, returnedColumns, verified } = createSignupSessionIdentifierQuery(server)
 
   let results: Rows[]
 
   try {
     results = await server.database.transaction([
       {
-        statement: `INSERT INTO user (id, email_address, created_at${server.authMethods.password ? ", password_hash, password_salt" : ""})
-SELECT target_user_id, email_address, ?${server.authMethods.password ? ", ?, ?" : ""} FROM signup_session
+        statement: `INSERT INTO user (id, ${columns}, created_at${server.authMethods.password ? ", password_hash, password_salt" : ""})
+SELECT target_user_id, ${columns}, ?${server.authMethods.password ? ", ?, ?" : ""} FROM signup_session
 WHERE id = ?
-AND email_address_verified = 1
+AND ${verified}
 ${server.authMethods.passkey ? "AND passkey_webauthn_credential_id IS NULL" : ""}
-RETURNING id, email_address`,
+RETURNING id, ${returnedColumns}`,
         params: [
           toUnixSeconds(now),
           ...(server.authMethods.password ? [userPasswordHash, userPasswordSalt] : []),
@@ -288,7 +461,8 @@ WHERE signup_session.id = ?`,
 
   const user: User = {
     id: userRow.string(0),
-    emailAddress: userRow.string(1),
+    emailAddress: userRow.stringNullable(1),
+    phoneNumber: userRow.stringNullable(2),
     name: null,
     image: null,
     passwordHash: userPasswordHash,
@@ -324,18 +498,19 @@ export async function completeSignupWithPasskeyRegistration(
   const authSessionId = generateItemId()
   const authSessionSecret = generateSessionSecret()
   const authSessionSecretHash = hashSessionSecret(authSessionSecret)
+  const { columns, returnedColumns, verified } = createSignupSessionIdentifierQuery(server)
 
   let results: Rows[]
 
   try {
     results = await server.database.transaction([
       {
-        statement: `INSERT INTO user (id, email_address, created_at)
-SELECT target_user_id, email_address, ? FROM signup_session
+        statement: `INSERT INTO user (id, ${columns}, created_at)
+SELECT target_user_id, ${columns}, ? FROM signup_session
 WHERE id = ?
-AND email_address_verified = 1
+AND ${verified}
 AND passkey_webauthn_credential_id IS NOT NULL
-RETURNING id, email_address`,
+RETURNING id, ${returnedColumns}`,
         params: [toUnixSeconds(now), signupSessionId]
       },
       {
@@ -391,7 +566,8 @@ WHERE signup_session.id = ?`,
 
   const user: User = {
     id: userRow.string(0),
-    emailAddress: userRow.string(1),
+    emailAddress: userRow.stringNullable(1),
+    phoneNumber: userRow.stringNullable(2),
     name: null,
     image: null,
     passwordHash: null,

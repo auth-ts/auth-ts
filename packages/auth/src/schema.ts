@@ -8,6 +8,8 @@ import {
   toCamelCase
 } from "./database_names"
 
+type Identifier = "emailAddress" | "phoneNumber"
+
 interface Column {
   name: string
   type: "TEXT" | "BLOB" | "INTEGER" | "TIME"
@@ -17,12 +19,14 @@ interface Column {
   references?: string
   default?: number
   authMethod?: AuthMethod
+  // Null for people who use the other one, when both are on.
+  identifier?: Identifier
 }
 
 interface Table {
   name: string
   authMethods?: AuthMethod[]
-  emailAddress?: boolean
+  identifiers?: Identifier[]
   columns: Column[]
   indexes?: { name: string; columns: string[]; unique?: boolean }[]
 }
@@ -31,6 +35,7 @@ export interface SchemaOptions extends AuthDatabaseNames {
   dialect: Dialect
   authMethods: Record<AuthMethod, boolean>
   emailAddress: boolean
+  phoneNumber: boolean
   rateLimitsInDatabase: boolean
 }
 
@@ -40,6 +45,7 @@ const tables: Table[] = [
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "email_address", type: "TEXT", unique: true },
+      { name: "phone_number", type: "TEXT", unique: true, identifier: "phoneNumber" },
       { name: "name", type: "TEXT" },
       { name: "image", type: "TEXT" },
       { name: "password_hash", type: "BLOB", authMethod: "password" },
@@ -77,14 +83,45 @@ const tables: Table[] = [
   },
   {
     name: "signup_session",
-    emailAddress: true,
+    identifiers: ["emailAddress", "phoneNumber"],
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "target_user_id", type: "TEXT", notNull: true },
-      { name: "email_address", type: "TEXT", notNull: true },
-      { name: "email_address_verification_code", type: "TEXT", notNull: true },
-      { name: "email_address_verified", type: "INTEGER", notNull: true, default: 0 },
+      { name: "email_address", type: "TEXT", notNull: true, identifier: "emailAddress" },
+      {
+        name: "email_address_verification_code",
+        type: "TEXT",
+        notNull: true,
+        identifier: "emailAddress"
+      },
+      {
+        name: "email_address_verified",
+        type: "INTEGER",
+        notNull: true,
+        default: 0,
+        identifier: "emailAddress"
+      },
+      { name: "phone_number", type: "TEXT", notNull: true, identifier: "phoneNumber" },
+      {
+        name: "phone_number_verification_code",
+        type: "TEXT",
+        notNull: true,
+        identifier: "phoneNumber"
+      },
+      {
+        name: "phone_number_verification_code_created_at",
+        type: "TIME",
+        notNull: true,
+        identifier: "phoneNumber"
+      },
+      {
+        name: "phone_number_verified",
+        type: "INTEGER",
+        notNull: true,
+        default: 0,
+        identifier: "phoneNumber"
+      },
       { name: "passkey_webauthn_credential_id", type: "BLOB", authMethod: "passkey" },
       { name: "passkey_cose_public_key", type: "BLOB", authMethod: "passkey" },
       { name: "passkey_webauthn_authenticator_id", type: "BLOB", authMethod: "passkey" },
@@ -103,6 +140,7 @@ const tables: Table[] = [
   {
     name: "email_code_signin_session",
     authMethods: ["signinCode"],
+    identifiers: ["emailAddress"],
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "user_id", type: "TEXT", notNull: true, references: "user" },
@@ -112,6 +150,20 @@ const tables: Table[] = [
       { name: "created_at", type: "TIME", notNull: true }
     ],
     indexes: [{ name: "email_code_signin_session_user_id_index", columns: ["user_id"] }]
+  },
+  {
+    name: "phone_code_signin_session",
+    authMethods: ["signinCode"],
+    identifiers: ["phoneNumber"],
+    columns: [
+      { name: "id", type: "TEXT", notNull: true, primaryKey: true },
+      { name: "user_id", type: "TEXT", notNull: true, references: "user" },
+      { name: "secret_hash", type: "BLOB", notNull: true },
+      { name: "phone_code_hash", type: "BLOB", notNull: true },
+      { name: "phone_code_salt", type: "BLOB", notNull: true },
+      { name: "created_at", type: "TIME", notNull: true }
+    ],
+    indexes: [{ name: "phone_code_signin_session_user_id_index", columns: ["user_id"] }]
   },
   {
     name: "identity_verification_session",
@@ -125,6 +177,9 @@ const tables: Table[] = [
       { name: "passkey_verification_challenge", type: "BLOB", notNull: true },
       { name: "email_code_hash", type: "BLOB" },
       { name: "email_code_salt", type: "BLOB" },
+      { name: "phone_code_hash", type: "BLOB", identifier: "phoneNumber" },
+      { name: "phone_code_salt", type: "BLOB", identifier: "phoneNumber" },
+      { name: "phone_code_created_at", type: "TIME", identifier: "phoneNumber" },
       { name: "oauth_provider", type: "TEXT", authMethod: "oauth" },
       { name: "oauth_state", type: "TEXT", authMethod: "oauth" },
       { name: "oauth_code_verifier", type: "TEXT", authMethod: "oauth" },
@@ -143,7 +198,7 @@ const tables: Table[] = [
   },
   {
     name: "email_address_update_session",
-    emailAddress: true,
+    identifiers: ["emailAddress"],
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
@@ -155,6 +210,23 @@ const tables: Table[] = [
     ],
     indexes: [
       { name: "email_address_update_session_auth_session_id_index", columns: ["auth_session_id"] }
+    ]
+  },
+  {
+    name: "phone_number_update_session",
+    identifiers: ["phoneNumber"],
+    columns: [
+      { name: "id", type: "TEXT", notNull: true, primaryKey: true },
+      { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
+      { name: "secret_hash", type: "BLOB", notNull: true },
+      { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
+      { name: "new_phone_number", type: "TEXT" },
+      { name: "new_phone_number_verification_code", type: "TEXT" },
+      { name: "new_phone_number_verification_code_created_at", type: "TIME" },
+      { name: "created_at", type: "TIME", notNull: true }
+    ],
+    indexes: [
+      { name: "phone_number_update_session_auth_session_id_index", columns: ["auth_session_id"] }
     ]
   },
   {
@@ -223,8 +295,10 @@ const tables: Table[] = [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "user_id", type: "TEXT", notNull: true, references: "user" },
       { name: "secret_hash", type: "BLOB", notNull: true },
-      { name: "email_code_hash", type: "BLOB", notNull: true },
-      { name: "email_code_salt", type: "BLOB", notNull: true },
+      { name: "email_code_hash", type: "BLOB", notNull: true, identifier: "emailAddress" },
+      { name: "email_code_salt", type: "BLOB", notNull: true, identifier: "emailAddress" },
+      { name: "phone_code_hash", type: "BLOB", notNull: true, identifier: "phoneNumber" },
+      { name: "phone_code_salt", type: "BLOB", notNull: true, identifier: "phoneNumber" },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
       { name: "created_at", type: "TIME", notNull: true }
     ],
@@ -321,18 +395,28 @@ const tables: Table[] = [
 function getTables(options: SchemaOptions): Table[] {
   return tables
     .filter(
-      ({ name, authMethods, emailAddress = false }) =>
+      ({ name, authMethods, identifiers }) =>
         (name !== "rate_limit" || options.rateLimitsInDatabase) &&
-        (!emailAddress || options.emailAddress) &&
+        (identifiers === undefined || identifiers.some((identifier) => options[identifier])) &&
         (authMethods === undefined ||
           authMethods.some((authMethod) => options.authMethods[authMethod]))
     )
     .map(({ name, columns, indexes = [] }) => ({
       name: renameTable(name, options),
       columns: columns
-        .filter(({ authMethod }) => authMethod === undefined || options.authMethods[authMethod])
+        .filter(
+          ({ authMethod, identifier }) =>
+            (authMethod === undefined || options.authMethods[authMethod]) &&
+            (identifier === undefined || options[identifier])
+        )
         .map((column) => ({
           ...column,
+          notNull:
+            column.notNull === true &&
+            (column.identifier === undefined ||
+              column.default !== undefined ||
+              !options.emailAddress ||
+              !options.phoneNumber),
           name: renameColumn(column.name, options),
           ...(column.references !== undefined && {
             references: renameTable(column.references, options)

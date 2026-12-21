@@ -9,6 +9,8 @@ export interface User {
   id: string
   // Null until the user has a verified email address.
   emailAddress: string | null
+  // Null until the user has a verified phone number.
+  phoneNumber: string | null
   name: string | null
   image: string | null
   passwordHash: Uint8Array | null
@@ -89,11 +91,30 @@ export async function checkUserEmailAddressAvailability(
   return row === null
 }
 
+export async function checkUserPhoneNumberAvailability(
+  server: Server,
+  phoneNumber: string
+): Promise<boolean> {
+  const row = await server.database.queryOne("SELECT id FROM user WHERE phone_number = ?", [
+    phoneNumber
+  ])
+
+  return row === null
+}
+
+// Columns only exist for the options that are on.
+function getOptionalUserColumns(server: SharedServer): string {
+  return [
+    server.phoneNumber ? "phone_number" : "NULL AS phone_number",
+    server.authMethods.password
+      ? "password_hash, password_salt"
+      : "NULL AS password_hash, NULL AS password_salt"
+  ].join(", ")
+}
+
 export async function getUser(server: SharedServer, userId: string): Promise<User> {
   const row = await server.database.queryOne(
-    server.authMethods.password
-      ? "SELECT email_address, created_at, name, image, password_hash, password_salt FROM user WHERE id = ?"
-      : "SELECT email_address, created_at, name, image FROM user WHERE id = ?",
+    `SELECT email_address, created_at, name, image, ${getOptionalUserColumns(server)} FROM user WHERE id = ?`,
     [userId]
   )
 
@@ -104,10 +125,11 @@ export async function getUser(server: SharedServer, userId: string): Promise<Use
   return {
     id: userId,
     emailAddress: row.stringNullable(0),
+    phoneNumber: row.stringNullable(4),
     name: row.stringNullable(2),
     image: row.stringNullable(3),
-    passwordHash: server.authMethods.password ? row.bytesNullable(4) : null,
-    passwordSalt: server.authMethods.password ? row.bytesNullable(5) : null,
+    passwordHash: row.bytesNullable(5),
+    passwordSalt: row.bytesNullable(6),
     createdAt: fromUnixSeconds(row.number(1))
   }
 }
@@ -117,9 +139,7 @@ export async function getUserByEmailAddress(
   emailAddress: string
 ): Promise<User & { emailAddress: string }> {
   const row = await server.database.queryOne(
-    server.authMethods.password
-      ? "SELECT id, created_at, name, image, password_hash, password_salt FROM user WHERE email_address = ?"
-      : "SELECT id, created_at, name, image FROM user WHERE email_address = ?",
+    `SELECT id, created_at, name, image, ${getOptionalUserColumns(server)} FROM user WHERE email_address = ?`,
     [emailAddress]
   )
 
@@ -130,10 +150,36 @@ export async function getUserByEmailAddress(
   return {
     id: row.string(0),
     emailAddress,
+    phoneNumber: row.stringNullable(4),
     name: row.stringNullable(2),
     image: row.stringNullable(3),
-    passwordHash: server.authMethods.password ? row.bytesNullable(4) : null,
-    passwordSalt: server.authMethods.password ? row.bytesNullable(5) : null,
+    passwordHash: row.bytesNullable(5),
+    passwordSalt: row.bytesNullable(6),
+    createdAt: fromUnixSeconds(row.number(1))
+  }
+}
+
+export async function getUserByPhoneNumber(
+  server: Server,
+  phoneNumber: string
+): Promise<User & { phoneNumber: string }> {
+  const row = await server.database.queryOne(
+    `SELECT id, created_at, name, image, email_address, ${getOptionalUserColumns(server)} FROM user WHERE phone_number = ?`,
+    [phoneNumber]
+  )
+
+  if (row === null) {
+    throw new ItemNotFoundError()
+  }
+
+  return {
+    id: row.string(0),
+    emailAddress: row.stringNullable(4),
+    phoneNumber,
+    name: row.stringNullable(2),
+    image: row.stringNullable(3),
+    passwordHash: row.bytesNullable(6),
+    passwordSalt: row.bytesNullable(7),
     createdAt: fromUnixSeconds(row.number(1))
   }
 }

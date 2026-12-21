@@ -129,6 +129,7 @@ async function readConfig(file: string): Promise<SchemaOptions> {
       oauth: Object.keys(config.oauth ?? {}).length > 0
     },
     emailAddress: Boolean(config.emailAddress),
+    phoneNumber: Boolean(config.phoneNumber),
     dialect,
     rateLimitsInDatabase: (config.rateLimit ?? "database") === "database",
     ...names

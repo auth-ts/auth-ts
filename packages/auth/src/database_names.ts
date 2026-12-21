@@ -14,6 +14,8 @@ const tableNames = new Set([
   "email_code_signin_session",
   "identity_verification_session",
   "email_address_update_session",
+  "phone_code_signin_session",
+  "phone_number_update_session",
   "passkey_registration_session",
   "passkey_deletion_session",
   "account_deletion_session",

@@ -1,5 +1,6 @@
 export const verifiedActionPaths: Record<string, string> = {
   email_address_update: "/update-email-address/set-new-email-address",
+  phone_number_update: "/update-phone-number/set-new-phone-number",
   passkey_registration: "/register-passkey/create-passkey",
   passkey_deletion: "/delete-passkey/confirm",
   oauth_account_connection: "/connect-account/confirm",
@@ -9,6 +10,7 @@ export const verifiedActionPaths: Record<string, string> = {
 
 export const passwordVerificationPaths: Record<string, string> = {
   email_address_update: "/update-email-address/verify-password",
+  phone_number_update: "/update-phone-number/verify-password",
   account_deletion: "/delete-account/verify-password"
 }
 

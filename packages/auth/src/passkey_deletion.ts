@@ -61,6 +61,9 @@ export async function createPasskeyDeletionSession(
     passkeyVerificationChallenge: generateChallenge(),
     emailCodeHash: null,
     emailCodeSalt: null,
+    phoneCodeHash: null,
+    phoneCodeSalt: null,
+    phoneCodeCreatedAt: null,
     createdAt: now
   }
 
