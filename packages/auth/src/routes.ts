@@ -212,11 +212,7 @@ async function actionRoute(
   requestId: string,
   clientIPAddress: string
 ): Promise<Response> {
-  // Browsers always send one of these headers. Native apps and games send neither.
-  const fromBrowser = request.headers.has("Sec-Fetch-Site") || request.headers.has("Origin")
-
   if (
-    fromBrowser &&
     request.headers.get("Sec-Fetch-Site") !== "same-origin" &&
     getTrustedOrigin(server, request) === null
   ) {

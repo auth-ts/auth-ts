@@ -602,7 +602,16 @@ Safari can sign people out after 7 days when the auth server is hosted somewhere
 
 Send requests with the platform's native HTTP client, such as `URLSession` in Swift or `CapacitorHttp` in Capacitor. It keeps the session cookie and sends it with each request. In Electron, use `net.fetch` in the main process. A web view's own `fetch` won't keep the cookie.
 
-In Tauri, pass its native fetch to the client:
+Add the header `Sec-Fetch-Site: same-origin` to each request. Browsers send it themselves, and the server answers 403 without it. In Swift:
+
+```swift
+var request = URLRequest(url: URL(string: "https://example.com/auth/action")!)
+request.httpMethod = "POST"
+request.setValue("same-origin", forHTTPHeaderField: "Sec-Fetch-Site")
+request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+```
+
+Tauri doesn't need the header. Pass its native fetch to the client:
 
 ```ts
 import { createAuthClient } from "@auth-ts/auth/client"

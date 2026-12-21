@@ -32,9 +32,8 @@ Where his apps and his book disagree, we follow the book.
 
 The book doesn't give a number of days for sessions. 7 is our choice.
 
-## Different from his apps and his book
+## Different from his book
 
-- **Requests from native apps are allowed.** He refuses any request that doesn't say which site it came from. Native apps and games don't send that, so we allow a request with neither `Origin` nor `Sec-Fetch-Site`. Browsers always send one of them, so other websites are still refused.
 - **Password hashing can run on the main thread.** His book says to move it off the main thread in JavaScript. Node versions with built-in Argon2 do that. Cloudflare Workers, Bun and older Node versions don't have it, so the hash runs in WebAssembly or JavaScript on the main thread.
 
 ## Cookies
@@ -61,7 +60,7 @@ The book doesn't give a number of days for sessions. 7 is our choice.
 ## Endpoint
 
 - **The endpoint is `POST /auth/action`.** His is `/action`. `basePath` changes the `/auth` part.
-- **`trustedOrigins`** lets apps on other subdomains call one auth server.
+- **`trustedOrigins`** lets apps on other subdomains call one auth server. His apps only accept `Sec-Fetch-Site: same-origin`. We also accept an `Origin` on that list, which is how his book says to do it.
 - **`createAuthClient`** gives you a typed `sendAction`. It only sends the request, and takes `baseURL`, `basePath` and `fetch`.
 - **Request IDs are always random.** His come from Railway's header when there is one.
 - **`clientIPAddressHeader`** changes which header has the visitor's IP address. The default is his, `X-Real-IP`.
