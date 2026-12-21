@@ -67,7 +67,7 @@ import { auth } from "../../lib/auth"
 export const Route = createFileRoute("/auth/action")({
   server: {
     handlers: {
-      POST: ({ request }) => auth.handleRequest(request)
+      ANY: auth.handleRequest
     }
   }
 })
@@ -311,15 +311,6 @@ export const auth = createAuth({
   database: authDatabase,
   origin: "https://app.example.com"
 })
-```
-
-Browsers check with the server before sending requests to another domain, so the route also needs `OPTIONS`:
-
-```ts
-handlers: {
-  POST: ({ request }) => auth.handleRequest(request),
-  OPTIONS: ({ request }) => auth.handleRequest(request)
-}
 ```
 
 In your app, set `baseURL` to the auth server's URL:

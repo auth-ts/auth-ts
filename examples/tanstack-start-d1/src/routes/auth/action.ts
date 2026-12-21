@@ -4,7 +4,7 @@ import { auth } from "../../lib/auth"
 export const Route = createFileRoute("/auth/action")({
   server: {
     handlers: {
-      POST: ({ request }) => auth.handleRequest(request)
+      ANY: auth.handleRequest
     }
   }
 })

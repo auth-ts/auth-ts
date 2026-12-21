@@ -109,7 +109,7 @@ export {
 export { type SignupSession, InvalidSignupSessionTokenError } from "./signup"
 
 export interface Auth {
-  handleRequest(request: Request): Promise<Response>
+  handleRequest(context: { request: Request }): Promise<Response>
 
   validateRequestAccountDeletionSessionToken(
     request: Request
@@ -193,7 +193,7 @@ export function createAuth(options: AuthOptions): Auth {
   }
 
   return {
-    handleRequest: (request) => handleRequest(shared, request),
+    handleRequest: ({ request }) => handleRequest(shared, request),
 
     validateRequestAccountDeletionSessionToken: validateRequest(
       "validateRequestAccountDeletionSessionToken",
