@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { ArrowRight, Check, Mail, RotateCcw, Smartphone } from "lucide-react"
+import { ArrowRight, Check, Envelope, ArrowRotateLeft, Smartphone } from "@gravity-ui/icons"
 import { createAuthClient } from "@auth-ts/auth/client"
 import { Code } from "./code"
 
@@ -76,7 +76,7 @@ export function Demo() {
     go((step + 1) % 3)
   }
 
-  const Icon = step === 2 ? Check : sms ? Smartphone : Mail
+  const Icon = step === 2 ? Check : sms ? Smartphone : Envelope
   return (
     <div className="showcase">
       <div className="demo">
@@ -88,7 +88,7 @@ export function Demo() {
         >
           <div className="demo-head">
             <div className="demo-icon">
-              <Icon size={22} />
+              <Icon width={22} height={22} />
             </div>
             {step === 0 ? (
               <div className="choices">
@@ -101,7 +101,7 @@ export function Demo() {
               </div>
             ) : (
               <button className="quiet" type="button" onClick={() => reset(sms)}>
-                <RotateCcw size={14} />
+                <ArrowRotateLeft width={14} height={14} />
                 Restart
               </button>
             )}
@@ -142,7 +142,7 @@ export function Demo() {
           )}
           <button className="primary" type="submit">
             {["Send demo code", "Verify code", "Sign out"][step]}
-            <ArrowRight size={15} />
+            <ArrowRight width={15} height={15} />
           </button>
         </form>
         <div className="demo-code">

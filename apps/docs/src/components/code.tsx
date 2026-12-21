@@ -1,4 +1,4 @@
-import { Check, Copy } from "lucide-react"
+import { Check, Copy } from "@gravity-ui/icons"
 import { useState } from "react"
 
 export function CopyButton({ text, label = "Copy code" }: { text: string; label?: string }) {

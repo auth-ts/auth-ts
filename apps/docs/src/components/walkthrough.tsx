@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { ChevronRight, ArrowUpRight, FileCode2 } from "lucide-react"
+import { ChevronRight, ArrowUpRight, FileCode } from "@gravity-ui/icons"
 import type { ActionName } from "@auth-ts/auth/client"
 import actions from "../generated/actions.json"
 import { flows, type Flow, type FlowKey } from "../lib/flows"
@@ -68,8 +68,8 @@ function SourceFiles({ files }: { files: string[] }) {
       }}
     >
       <summary>
-        <FileCode2 size={18} />
-        Complete example pages <ChevronRight size={16} />
+        <FileCode width={18} height={18} />
+        Complete example pages <ChevronRight width={16} height={16} />
       </summary>
       <div>
         <p>
@@ -95,7 +95,7 @@ function SourceFiles({ files }: { files: string[] }) {
             ".tsx"
           }
         >
-          Open on GitHub <ArrowUpRight size={14} />
+          Open on GitHub <ArrowUpRight width={14} height={14} />
         </a>
       </div>
     </details>
@@ -233,7 +233,7 @@ export function Walkthrough({ id }: { id: FlowKey }) {
         <div className="detail" aria-live="polite">
           <a className="act-link" href={actionUrl(name)}>
             {name}
-            <ArrowUpRight size={16} />
+            <ArrowUpRight width={16} height={16} />
           </a>
           <p>{data.description}</p>
           <Code code={"const result = " + call} />

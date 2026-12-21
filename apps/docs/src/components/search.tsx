@@ -1,3 +1,4 @@
+import { Magnifier } from "@gravity-ui/icons"
 import { useStaticSearch } from "fumadocs-core/search/client"
 import {
   SearchDialog,
@@ -5,7 +6,6 @@ import {
   SearchDialogContent,
   SearchDialogFooter,
   SearchDialogHeader,
-  SearchDialogIcon,
   SearchDialogInput,
   SearchDialogList,
   SearchDialogOverlay,
@@ -22,7 +22,7 @@ export default function StaticSearchDialog(props: SharedProps) {
       <SearchDialogOverlay />
       <SearchDialogContent>
         <SearchDialogHeader>
-          <SearchDialogIcon />
+          <Magnifier className="size-5 text-fd-muted-foreground" aria-hidden="true" />
           <SearchDialogInput />
           <SearchDialogClose />
         </SearchDialogHeader>

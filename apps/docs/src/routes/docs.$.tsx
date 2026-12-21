@@ -7,7 +7,7 @@ import { DocsLayout } from "fumadocs-ui/layouts/notebook"
 import { DocsPage, DocsTitle, DocsDescription, DocsBody } from "fumadocs-ui/layouts/notebook/page"
 import defaultComponents from "fumadocs-ui/mdx"
 import { use } from "react"
-import { Brand, SiteNav, Tools } from "~/components/header"
+import { Brand, SiteNav, Tools, searchTrigger } from "~/components/header"
 import { docsClient } from "~/lib/collections"
 import { pageIndex } from "~/lib/source"
 let request: Promise<typeof pageIndex> | undefined
@@ -57,7 +57,7 @@ function Page() {
       sidebar={{ defaultOpenLevel: 1, collapsible: false }}
       tree={data.pageTree}
       tabs={false}
-      slots={{ themeSwitch: Tools }}
+      slots={{ themeSwitch: Tools, searchTrigger }}
     >
       <DocsPage key={data.path} toc={toc} full={data.url === "/docs/configurator"}>
         <DocsTitle>

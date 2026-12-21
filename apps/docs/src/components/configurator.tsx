@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Check, RotateCcw } from "lucide-react"
+import { Check, ArrowRotateLeft } from "@gravity-ui/icons"
 import { configure, databases, methods, initial, type Config } from "../lib/config"
 import { flows } from "../lib/flows"
 import { Code } from "./code"
@@ -31,7 +31,7 @@ export function Configurator() {
                 }}
               />
               <span>
-                <Check size={14} />
+                <Check width={14} height={14} />
               </span>
               {methods[k]}
             </label>
@@ -68,7 +68,7 @@ export function Configurator() {
             select("src/lib/auth.ts")
           }}
         >
-          <RotateCcw size={14} />
+          <ArrowRotateLeft width={14} height={14} />
           Reset
         </button>
       </aside>

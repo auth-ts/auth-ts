@@ -4,16 +4,16 @@ import {
   ArrowRight,
   ArrowUpRight,
   Fingerprint,
-  KeyRound,
-  Mail,
+  LogoGithub,
+  Key,
+  Envelope,
   Smartphone,
-  MessagesSquare,
-  SlidersHorizontal
-} from "lucide-react"
+  Comments,
+  Sliders
+} from "@gravity-ui/icons"
 import { Brand, SiteHeader, repo } from "~/components/header"
 import { CopyButton } from "~/components/code"
 import { Demo } from "~/components/demo"
-import { GitHubIcon } from "~/components/github-icon"
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -63,7 +63,7 @@ const links = [
   {
     name: "Email codes",
     text: "Send a one-time code to an inbox.",
-    icon: Mail,
+    icon: Envelope,
     path: "email"
   },
   {
@@ -81,13 +81,13 @@ const links = [
   {
     name: "Passwords",
     text: "Set, change and reset a password.",
-    icon: KeyRound,
+    icon: Key,
     path: "password"
   },
   {
     name: "OAuth",
     text: "Connect Google, GitHub or your own provider.",
-    icon: GitHubIcon,
+    icon: LogoGithub,
     path: "oauth"
   }
 ]
@@ -111,10 +111,10 @@ function Home() {
               </p>
               <div className="hero-actions">
                 <a href="/docs" className="primary">
-                  Get started <ArrowRight size={17} />
+                  Get started <ArrowRight width={17} height={17} />
                 </a>
                 <a href="/docs/configurator" className="secondary">
-                  <SlidersHorizontal size={16} />
+                  <Sliders width={16} height={16} />
                   Configure auth
                 </a>
               </div>
@@ -138,7 +138,7 @@ function Home() {
               <a key={path} href={"/docs/sign-in/" + path}>
                 <Icon className="method-icon" />
                 <h3>
-                  {name} <ArrowUpRight size={16} />
+                  {name} <ArrowUpRight width={16} height={16} />
                 </h3>
                 <p>{text}</p>
               </a>
@@ -146,14 +146,14 @@ function Home() {
           </div>
         </section>
         <section className="built frame">
-          <MessagesSquare size={26} />
+          <Comments width={26} height={26} />
           <h2>One client for every flow</h2>
           <p>
             Follow a request from the first click to a signed-in session. See what to send, what
             comes back and how to handle errors.
           </p>
           <a href="/docs/reference/actions">
-            Explore all {count} actions <ArrowRight size={16} />
+            Explore all {count} actions <ArrowRight width={16} height={16} />
           </a>
         </section>
       </main>
