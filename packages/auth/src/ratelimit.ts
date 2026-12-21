@@ -4,7 +4,13 @@ export interface RateLimiter {
   consume(key: string): boolean | Promise<boolean>
 }
 
-export type RateLimitConfig = "memory" | "database" | RateLimiter
+export type RateLimitConfig =
+  | "memory"
+  | "database"
+  | false
+  | ((key: string) => boolean | Promise<boolean>)
+
+export const unlimited: RateLimiter = { consume: () => true }
 
 interface BucketNode {
   newerNode: BucketNode | null

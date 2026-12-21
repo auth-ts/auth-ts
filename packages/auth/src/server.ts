@@ -12,7 +12,13 @@ import {
   logBackgroundJobRunCompletion
 } from "./logging"
 import { generateLongItemId } from "./random"
-import { DatabaseLimit, Limit, type RateLimitConfig, type RateLimiter } from "./ratelimit"
+import {
+  DatabaseLimit,
+  Limit,
+  type RateLimitConfig,
+  type RateLimiter,
+  unlimited
+} from "./ratelimit"
 import { Semaphore } from "./semaphore"
 import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
@@ -48,7 +54,7 @@ export interface SharedServer {
   unverifiedEmailAddressEmailRateLimit: RateLimiter
   userEmailRateLimit: RateLimiter
   userSetPasswordRateLimit: RateLimiter
-  requestRateLimit: Limit
+  requestRateLimit: RateLimiter
   rateLimitsInDatabase: boolean
 }
 
@@ -84,6 +90,9 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     refillIntervalMilliseconds: number
   ): RateLimiter {
     const { rateLimit = "memory" } = options
+    if (rateLimit === false) {
+      return unlimited
+    }
     if (rateLimit === "database") {
       return new DatabaseLimit(database, name, maxTokenCount, refillIntervalMilliseconds)
     }
@@ -91,7 +100,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       return new Limit(1_000, maxTokenCount, refillIntervalMilliseconds)
     }
     return {
-      consume: (key) => rateLimit.consume(`${name}:${key}`)
+      consume: (key) => rateLimit(`${name}:${key}`)
     }
   }
 
@@ -141,7 +150,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     ),
     userEmailRateLimit: createLimit("userEmailRateLimit", 5, 60 * 1000),
     userSetPasswordRateLimit: createLimit("userSetPasswordRateLimit", 5, 60 * 1000),
-    requestRateLimit: new Limit(10_000, 100, 1000),
+    requestRateLimit: options.rateLimit === false ? unlimited : new Limit(10_000, 100, 1000),
     rateLimitsInDatabase: options.rateLimit === "database"
   }
 }

@@ -430,15 +430,18 @@ export const auth = createAuth({
 
 This needs one more table, so [create the tables](#2-create-the-tables) again.
 
-To use your own rate limiter, pass an object with a `consume` function. Return `true` to allow the attempt or `false` to block it:
+To use your own rate limiter, pass a function. Return `true` to allow the attempt or `false` to block it. It can be async:
 
 ```ts
-rateLimit: {
-  consume: (key) => myRateLimiter.consume(key)
+rateLimit: async (key) => {
+  const { success } = await myRateLimiter.limit(key)
+  return success
 }
 ```
 
 The key is the name of the limit and who it is for, such as `userPasswordAuthenticationRateLimit:<user id>`.
+
+To turn off every limit, such as in automated tests, set `rateLimit: false`. Don't do this on a live site: the limits stop people from guessing passwords and codes.
 
 ## Without Drizzle
 
