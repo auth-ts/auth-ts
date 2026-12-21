@@ -13,9 +13,13 @@ Use the signed-in user’s ID and a recognizable account label. Pass existing cr
 
 Replace `"My app"` in `rp.name` with the name you want people to see in their passkey manager.
 
+The passkey code uses `toBase64` and `fromBase64`. If TypeScript doesn't recognize them, add `"ESNext"` to `lib` in your `tsconfig.json`.
+
 <include lang="ts" meta='title="webauthn.ts"'>
   ../../../src/generated/create-passkey.txt
 </include>
+
+`getErrorMessage` comes from the [error messages](/docs/reference/errors#message-dictionary).
 
 ```ts
 const ids = await authClient.sendAction("get_webauthn_credential_ids")

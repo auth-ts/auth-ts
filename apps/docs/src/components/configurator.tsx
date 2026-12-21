@@ -114,7 +114,7 @@ export function Configurator() {
                   ? "Provide a DB binding and the cf CLI. Replace <DATABASE_ID> with its ID."
                   : config.database === "Custom adapter"
                     ? "Implement the three database operations in src/lib/adapter.ts. Apply the generated SQL with your migration tool."
-                    : "Use a Node runtime with node:sqlite support and a persistent filesystem."}{" "}
+                    : "Use a Node runtime with node:sqlite support and a persistent filesystem. Add auth.sqlite to .gitignore, because it holds your users' data."}{" "}
               <Link {...docsLink("database")}>Database guide</Link>
             </p>
             {config.username && (

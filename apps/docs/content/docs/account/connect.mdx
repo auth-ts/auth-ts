@@ -9,7 +9,7 @@ Connect a new provider to the current account after verifying identity.
 
 `auth.getUserOAuthAccounts(userId)` returns the accounts someone has connected. They can connect several from one provider, and `label` tells them apart. Their email address in your app never changes, even if the provider's is different.
 
-To connect Google, [verify identity](/docs/account/verify) with an existing GitHub account first.
+To connect Google, [verify identity](/docs/account/verify) with an existing GitHub account first. `getErrorMessage` comes from the [error messages](/docs/reference/errors#message-dictionary).
 
 ```ts
 const start = await authClient.sendAction("start_oauth_account_connection", {
