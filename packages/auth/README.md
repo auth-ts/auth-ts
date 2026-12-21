@@ -76,7 +76,13 @@ npx drizzle-kit generate
 npx drizzle-kit migrate
 ```
 
-On Cloudflare D1, use `cf d1 migrations apply` in place of the last one. The `migrate` script in the [D1 example](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1) has the full command.
+On Cloudflare D1, use this in place of the last one:
+
+```bash
+npx cf d1 migrations apply <DATABASE_ID> --local --dir migrations --pattern 'migrations/*/migration.sql'
+```
+
+Leave out `--local` for the deployed database. On Drizzle 0.45, leave out `--dir` and `--pattern`.
 
 Run all three again when you turn a sign-in method on or off. The first one replaces `auth-schema.ts`, so keep your own tables in another file. If your config isn't in a file named `auth.ts`, pass it with `--config`.
 
@@ -360,7 +366,7 @@ On any other host, call `auth.cleanDatabase()` from its daily scheduler.
 
 Start your app and open `/sign-up`. The code is printed in the terminal until you add an email provider.
 
-The [example app](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-neon) also has passwords, passkeys, password reset and account settings. It uses Neon.
+The [example app](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1) also has passwords, passkeys, password reset and account settings. There's a [Neon version](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-neon) too.
 
 ## Send emails
 
