@@ -333,15 +333,19 @@ RETURNING user.id`,
         params: [newUserPasswordHash, newUserPasswordSalt, passwordResetSessionId]
       },
       {
-        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, expires_at)
-SELECT ?, user_id, ?, ?, ? FROM password_reset_session
+        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
+SELECT ?, user_id, ?, ?, ?, ?, ?, ?, ? FROM password_reset_session
 WHERE id = ?
 AND identity_verified = 1`,
         params: [
           authSessionId,
           authSessionSecretHash,
           toUnixSeconds(now),
+          toUnixSeconds(now),
           toUnixSeconds(createAuthSessionExpiration(now)),
+          server.ipAddress,
+          server.ipCountry,
+          server.userAgent,
           passwordResetSessionId
         ]
       },
@@ -369,7 +373,11 @@ AND identity_verified = 1`,
     userId: row.string(0),
     secretHash: authSessionSecretHash,
     createdAt: now,
-    expiresAt: createAuthSessionExpiration(now)
+    updatedAt: now,
+    expiresAt: createAuthSessionExpiration(now),
+    ipAddress: server.ipAddress,
+    ipCountry: server.ipCountry,
+    userAgent: server.userAgent
   }
 
   return { authSession, authSessionSecret }

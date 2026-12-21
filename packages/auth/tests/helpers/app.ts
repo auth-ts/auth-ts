@@ -61,6 +61,7 @@ export interface TestAppOptions extends Pick<
   AuthOptions,
   | "basePath"
   | "clientIPAddressHeader"
+  | "clientIPCountryHeader"
   | "cookieDomain"
   | "logs"
   | "rateLimit"

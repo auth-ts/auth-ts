@@ -408,33 +408,42 @@ describe("the last way to sign in can't be removed", () => {
   })
 
   test.each([
-    ["Drizzle 1.0", createDrizzlePostgresDatabase],
-    ["Drizzle 0.45", createDrizzleStablePostgresDatabase]
-  ])("tries again when Postgres undoes a removal, with %s", async (_, createDatabase) => {
-    const app = await createApp({ createDatabase })
-    const browser = app.openBrowser()
-    expect(await signInWithOAuth(app, browser)).toBe("ok")
-    const oauthAccountId = await connect(app, browser, "other", "2")
-    await expectOk(browser.run("start_oauth_account_disconnection", { oauthAccountId }))
-    expect(await verifyIdentityWithOAuth(app, browser)).toBe("ok")
+    ["Drizzle 1.0", "40001", createDrizzlePostgresDatabase],
+    ["Drizzle 0.45", "40001", createDrizzleStablePostgresDatabase],
+    ["Drizzle 1.0", "40P01", createDrizzlePostgresDatabase],
+    ["Drizzle 0.45", "40P01", createDrizzleStablePostgresDatabase]
+  ])(
+    "tries again when Postgres undoes a removal, with %s and %s",
+    async (_, code, createDatabase) => {
+      const app = await createApp({ createDatabase })
+      const browser = app.openBrowser()
+      expect(await signInWithOAuth(app, browser)).toBe("ok")
+      const oauthAccountId = await connect(app, browser, "other", "2")
+      await expectOk(browser.run("start_oauth_account_disconnection", { oauthAccountId }))
+      expect(await verifyIdentityWithOAuth(app, browser)).toBe("ok")
 
-    // The sequence keeps its value after a rollback, so only the first two tries fail.
-    for (const statement of [
-      "CREATE SEQUENCE tries",
-      `CREATE FUNCTION fail() RETURNS trigger AS $$ BEGIN
-        IF nextval('tries') < 3 THEN RAISE EXCEPTION 'conflict' USING ERRCODE = '40001'; END IF;
+      // The sequence keeps its value after a rollback, so only the first two tries fail.
+      for (const statement of [
+        "CREATE SEQUENCE tries",
+        `CREATE FUNCTION fail() RETURNS trigger AS $$ BEGIN
+        IF nextval('tries') < 3 THEN RAISE EXCEPTION 'conflict' USING ERRCODE = '${code}'; END IF;
         RETURN NEW;
       END $$ LANGUAGE plpgsql`,
-      "CREATE TRIGGER fail BEFORE UPDATE ON user FOR EACH ROW EXECUTE FUNCTION fail()"
-    ]) {
-      await app.database.query(statement)
-    }
+        "CREATE TRIGGER fail BEFORE UPDATE ON user FOR EACH ROW EXECUTE FUNCTION fail()"
+      ]) {
+        await app.database.query(statement)
+      }
 
-    await expectOk(browser.run("confirm_oauth_account_disconnection"))
-    expect(await app.database.query("SELECT last_value FROM tries")).toEqual([{ last_value: "3" }])
-    expect(app.logs).toEqual([])
-    await app.database.close()
-  })
+      await expectOk(browser.run("confirm_oauth_account_disconnection"))
+
+      expect(await app.database.query("SELECT last_value FROM tries")).toEqual([
+        { last_value: "3" }
+      ])
+
+      expect(app.logs).toEqual([])
+      await app.database.close()
+    }
+  )
 
   test("a passkey can go when the user has an email address", async () => {
     const app = await createTestApp({ methods: ["password", "passkey"], rateLimit: false })

@@ -106,9 +106,19 @@ const phoneNumberActions = [
 // So are usernames.
 const usernameActions = ["check_username_availability", "set_username"]
 
+// And ending the sessions of other devices, which copies his account deletion.
+const authSessionDeletionActions = [
+  "start_auth_session_deletion",
+  "cancel_auth_session_deletion",
+  "verify_auth_session_deletion_user_password",
+  "confirm_auth_session_deletion"
+]
+
+const otherActions = [...phoneNumberActions, ...usernameActions, ...authSessionDeletionActions]
+
 function getActions(methods: AuthMethod[]): string[] {
   return Object.entries(actionAuthMethods)
-    .filter(([action]) => ![...phoneNumberActions, ...usernameActions].includes(action))
+    .filter(([action]) => !otherActions.includes(action))
     .filter(([, authMethods]) => authMethods?.some((method) => methods.includes(method)) ?? true)
     .map(([action]) => action)
     .sort()
@@ -127,7 +137,7 @@ test("there are no other actions", () => {
   expect(actions.size).toBe(48)
   expect(getActions(["password", "passkey", "signinCode"])).toEqual([...actions].sort())
 
-  expect(Object.keys(actionAuthMethods)).toHaveLength(74)
+  expect(Object.keys(actionAuthMethods)).toHaveLength(78)
 
   expect(getActions(["password", "passkey", "signinCode", "oauth"])).toEqual(
     [...actions, ...oauthActions].sort()

@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest"
 import { InvalidAuthSessionTokenError, type SetCookie } from "../src/index"
-import { advanceTime, createTestApp, day, hour, signUp } from "./helpers/app"
+import { advanceTime, createTestApp, day, hour, minute, signUp } from "./helpers/app"
 
 const authCookie = "auth_session_token"
 const maxAge = 400 * 24 * 60 * 60
@@ -52,7 +52,7 @@ test("ends 7 days after it was last used", async () => {
   )
 })
 
-test("is extended at most once a day, and sends the cookie again when it is", async () => {
+test("is extended at most once an hour, and sends the cookie again when it is", async () => {
   const setCookie = vi.fn<SetCookie>()
   const app = await createTestApp({ setCookie })
   const browser = app.openBrowser()
@@ -60,14 +60,14 @@ test("is extended at most once a day, and sends the cookie again when it is", as
 
   setCookie.mockClear()
   const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-  advanceTime(day - hour)
+  advanceTime(hour - minute)
   const later = await app.auth.validateRequestAuthSessionToken(browser.openPage())
   expect(later.authSession.expiresAt).toEqual(authSession.expiresAt)
   expect(setCookie).not.toHaveBeenCalled()
 
-  advanceTime(hour)
-  const nextDay = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-  expect(nextDay.authSession.expiresAt.getTime()).toBeGreaterThan(authSession.expiresAt.getTime())
+  advanceTime(minute)
+  const nextHour = await app.auth.validateRequestAuthSessionToken(browser.openPage())
+  expect(nextHour.authSession.expiresAt.getTime()).toBeGreaterThan(authSession.expiresAt.getTime())
 
   expect(setCookie).toHaveBeenCalledExactlyOnceWith(authCookie, browser.cookies.get(authCookie), {
     maxAge,
@@ -85,7 +85,7 @@ test("is extended by actions too", async () => {
   await signUp(app, browser)
   await browser.run("get_webauthn_credential_ids")
   expect(browser.setCookies).toEqual([])
-  advanceTime(day)
+  advanceTime(hour)
   await browser.run("get_webauthn_credential_ids")
   expect(browser.setCookies).toHaveLength(1)
   expect(browser.setCookies[0]).toContain(`${authCookie}=${browser.cookies.get(authCookie)}`)
@@ -99,7 +99,7 @@ test("still works when the framework can't set cookies", async () => {
   const app = await createTestApp({ setCookie })
   const browser = app.openBrowser()
   const userId = await signUp(app, browser)
-  advanceTime(day)
+  advanceTime(hour)
   const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
   expect(setCookie).toHaveBeenCalled()
   expect(authSession.userId).toBe(userId)

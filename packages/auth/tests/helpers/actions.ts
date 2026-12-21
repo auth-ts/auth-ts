@@ -120,6 +120,19 @@ const cases: Case = {
   start_passkey_deletion: { sessions: [auth], values: { passkeyId: "a" } },
   cancel_passkey_deletion: { sessions: [auth, "passkeyDeletionSessionToken"], values: {} },
   confirm_passkey_deletion: { sessions: [auth, "passkeyDeletionSessionToken"], values: {} },
+  start_auth_session_deletion: { sessions: [auth], values: { authSessionId: "a" } },
+  cancel_auth_session_deletion: {
+    sessions: [auth, "authSessionDeletionSessionToken"],
+    values: {}
+  },
+  verify_auth_session_deletion_user_password: {
+    sessions: [auth, "authSessionDeletionSessionToken"],
+    values: { password }
+  },
+  confirm_auth_session_deletion: {
+    sessions: [auth, "authSessionDeletionSessionToken"],
+    values: {}
+  },
   start_account_deletion: { sessions: [auth], values: {} },
   cancel_account_deletion: { sessions: [auth, "accountDeletionSessionToken"], values: {} },
   verify_account_deletion_user_password: {

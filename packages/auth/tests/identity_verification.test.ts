@@ -44,6 +44,12 @@ const flows: Flow[] = [
     cancel: (browser) => browser.run("cancel_passkey_deletion")
   },
   {
+    action: "auth_session_deletion",
+    cookie: "auth_session_deletion_session_token",
+    start: (_, browser) => browser.run("start_auth_session_deletion", { allOtherDevices: true }),
+    cancel: (browser) => browser.run("cancel_auth_session_deletion")
+  },
+  {
     action: "account_deletion",
     cookie: "account_deletion_session_token",
     start: (_, browser) => browser.run("start_account_deletion"),

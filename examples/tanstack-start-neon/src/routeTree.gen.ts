@@ -27,6 +27,8 @@ import { Route as ResetPasswordVerifyPhoneCodeRouteImport } from './routes/reset
 import { Route as SignInIndexRouteImport } from './routes/sign-in/index'
 import { Route as SignInVerifyEmailCodeRouteImport } from './routes/sign-in/verify-email-code'
 import { Route as SignInVerifyPhoneCodeRouteImport } from './routes/sign-in/verify-phone-code'
+import { Route as SignOutDevicesConfirmRouteImport } from './routes/sign-out-devices/confirm'
+import { Route as SignOutDevicesVerifyPasswordRouteImport } from './routes/sign-out-devices/verify-password'
 import { Route as SignUpIndexRouteImport } from './routes/sign-up/index'
 import { Route as SignUpSetPasswordRouteImport } from './routes/sign-up/set-password'
 import { Route as SignUpVerifyEmailAddressRouteImport } from './routes/sign-up/verify-email-address'
@@ -142,6 +144,17 @@ const SignInVerifyPhoneCodeRoute = SignInVerifyPhoneCodeRouteImport.update({
   path: '/sign-in/verify-phone-code',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SignOutDevicesConfirmRoute = SignOutDevicesConfirmRouteImport.update({
+  id: '/sign-out-devices/confirm',
+  path: '/sign-out-devices/confirm',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignOutDevicesVerifyPasswordRoute =
+  SignOutDevicesVerifyPasswordRouteImport.update({
+    id: '/sign-out-devices/verify-password',
+    path: '/sign-out-devices/verify-password',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const SignUpIndexRoute = SignUpIndexRouteImport.update({
   id: '/sign-up/',
   path: '/sign-up/',
@@ -258,6 +271,8 @@ export interface FileRoutesByFullPath {
   '/reset-password/verify-phone-code': typeof ResetPasswordVerifyPhoneCodeRoute
   '/sign-in/verify-email-code': typeof SignInVerifyEmailCodeRoute
   '/sign-in/verify-phone-code': typeof SignInVerifyPhoneCodeRoute
+  '/sign-out-devices/confirm': typeof SignOutDevicesConfirmRoute
+  '/sign-out-devices/verify-password': typeof SignOutDevicesVerifyPasswordRoute
   '/sign-up/set-password': typeof SignUpSetPasswordRoute
   '/sign-up/verify-email-address': typeof SignUpVerifyEmailAddressRoute
   '/sign-up/verify-phone-number': typeof SignUpVerifyPhoneNumberRoute
@@ -295,6 +310,8 @@ export interface FileRoutesByTo {
   '/reset-password/verify-phone-code': typeof ResetPasswordVerifyPhoneCodeRoute
   '/sign-in/verify-email-code': typeof SignInVerifyEmailCodeRoute
   '/sign-in/verify-phone-code': typeof SignInVerifyPhoneCodeRoute
+  '/sign-out-devices/confirm': typeof SignOutDevicesConfirmRoute
+  '/sign-out-devices/verify-password': typeof SignOutDevicesVerifyPasswordRoute
   '/sign-up/set-password': typeof SignUpSetPasswordRoute
   '/sign-up/verify-email-address': typeof SignUpVerifyEmailAddressRoute
   '/sign-up/verify-phone-number': typeof SignUpVerifyPhoneNumberRoute
@@ -333,6 +350,8 @@ export interface FileRoutesById {
   '/reset-password/verify-phone-code': typeof ResetPasswordVerifyPhoneCodeRoute
   '/sign-in/verify-email-code': typeof SignInVerifyEmailCodeRoute
   '/sign-in/verify-phone-code': typeof SignInVerifyPhoneCodeRoute
+  '/sign-out-devices/confirm': typeof SignOutDevicesConfirmRoute
+  '/sign-out-devices/verify-password': typeof SignOutDevicesVerifyPasswordRoute
   '/sign-up/set-password': typeof SignUpSetPasswordRoute
   '/sign-up/verify-email-address': typeof SignUpVerifyEmailAddressRoute
   '/sign-up/verify-phone-number': typeof SignUpVerifyPhoneNumberRoute
@@ -372,6 +391,8 @@ export interface FileRouteTypes {
     | '/reset-password/verify-phone-code'
     | '/sign-in/verify-email-code'
     | '/sign-in/verify-phone-code'
+    | '/sign-out-devices/confirm'
+    | '/sign-out-devices/verify-password'
     | '/sign-up/set-password'
     | '/sign-up/verify-email-address'
     | '/sign-up/verify-phone-number'
@@ -409,6 +430,8 @@ export interface FileRouteTypes {
     | '/reset-password/verify-phone-code'
     | '/sign-in/verify-email-code'
     | '/sign-in/verify-phone-code'
+    | '/sign-out-devices/confirm'
+    | '/sign-out-devices/verify-password'
     | '/sign-up/set-password'
     | '/sign-up/verify-email-address'
     | '/sign-up/verify-phone-number'
@@ -446,6 +469,8 @@ export interface FileRouteTypes {
     | '/reset-password/verify-phone-code'
     | '/sign-in/verify-email-code'
     | '/sign-in/verify-phone-code'
+    | '/sign-out-devices/confirm'
+    | '/sign-out-devices/verify-password'
     | '/sign-up/set-password'
     | '/sign-up/verify-email-address'
     | '/sign-up/verify-phone-number'
@@ -484,6 +509,8 @@ export interface RootRouteChildren {
   ResetPasswordVerifyPhoneCodeRoute: typeof ResetPasswordVerifyPhoneCodeRoute
   SignInVerifyEmailCodeRoute: typeof SignInVerifyEmailCodeRoute
   SignInVerifyPhoneCodeRoute: typeof SignInVerifyPhoneCodeRoute
+  SignOutDevicesConfirmRoute: typeof SignOutDevicesConfirmRoute
+  SignOutDevicesVerifyPasswordRoute: typeof SignOutDevicesVerifyPasswordRoute
   SignUpSetPasswordRoute: typeof SignUpSetPasswordRoute
   SignUpVerifyEmailAddressRoute: typeof SignUpVerifyEmailAddressRoute
   SignUpVerifyPhoneNumberRoute: typeof SignUpVerifyPhoneNumberRoute
@@ -633,6 +660,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignInVerifyPhoneCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/sign-out-devices/confirm': {
+      id: '/sign-out-devices/confirm'
+      path: '/sign-out-devices/confirm'
+      fullPath: '/sign-out-devices/confirm'
+      preLoaderRoute: typeof SignOutDevicesConfirmRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-out-devices/verify-password': {
+      id: '/sign-out-devices/verify-password'
+      path: '/sign-out-devices/verify-password'
+      fullPath: '/sign-out-devices/verify-password'
+      preLoaderRoute: typeof SignOutDevicesVerifyPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sign-up/': {
       id: '/sign-up/'
       path: '/sign-up'
@@ -772,6 +813,8 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordVerifyPhoneCodeRoute: ResetPasswordVerifyPhoneCodeRoute,
   SignInVerifyEmailCodeRoute: SignInVerifyEmailCodeRoute,
   SignInVerifyPhoneCodeRoute: SignInVerifyPhoneCodeRoute,
+  SignOutDevicesConfirmRoute: SignOutDevicesConfirmRoute,
+  SignOutDevicesVerifyPasswordRoute: SignOutDevicesVerifyPasswordRoute,
   SignUpSetPasswordRoute: SignUpSetPasswordRoute,
   SignUpVerifyEmailAddressRoute: SignUpVerifyEmailAddressRoute,
   SignUpVerifyPhoneNumberRoute: SignUpVerifyPhoneNumberRoute,

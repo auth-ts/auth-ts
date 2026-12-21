@@ -202,14 +202,18 @@ export async function completePhoneCodeSigninSession(
   try {
     results = await server.database.transaction([
       {
-        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, expires_at)
-SELECT ?, user_id, ?, ?, ? FROM phone_code_signin_session WHERE id = ?
+        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
+SELECT ?, user_id, ?, ?, ?, ?, ?, ?, ? FROM phone_code_signin_session WHERE id = ?
 RETURNING user_id`,
         params: [
           authSessionId,
           authSessionSecretHash,
           toUnixSeconds(now),
+          toUnixSeconds(now),
           toUnixSeconds(createAuthSessionExpiration(now)),
+          server.ipAddress,
+          server.ipCountry,
+          server.userAgent,
           phoneCodeSigninSessionId
         ]
       },
@@ -241,7 +245,11 @@ RETURNING user_id`,
     userId,
     secretHash: authSessionSecretHash,
     createdAt: now,
-    expiresAt: createAuthSessionExpiration(now)
+    updatedAt: now,
+    expiresAt: createAuthSessionExpiration(now),
+    ipAddress: server.ipAddress,
+    ipCountry: server.ipCountry,
+    userAgent: server.userAgent
   }
 
   return { authSession, authSessionSecret }

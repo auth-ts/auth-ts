@@ -1,5 +1,6 @@
 const messages: Record<string, string> = {
   access_denied: "Request cancelled. Please try again.",
+  auth_session_not_found: "This device is already signed out.",
   email_address_already_used: "This email address is already linked to an existing account.",
   email_address_not_set: "Your account has no email address.",
   incorrect_email_code: "Incorrect email code.",

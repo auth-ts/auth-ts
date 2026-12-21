@@ -114,6 +114,8 @@ export interface RequestEventTags {
   phoneNumberUpdateSessionId?: string
   passkeyRegistrationSessionId?: string
   passkeyDeletionSessionId?: string
+  authSessionDeletionSessionId?: string
+  targetAuthSessionId?: string
   accountDeletionSessionId?: string
   passwordUpdateSessionId?: string
   passwordResetSessionId?: string

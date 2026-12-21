@@ -329,7 +329,11 @@ async function createOAuthSigninAuthSession(
     userId,
     secretHash: hashSessionSecret(authSessionSecret),
     createdAt: now,
-    expiresAt: createAuthSessionExpiration(now)
+    updatedAt: now,
+    expiresAt: createAuthSessionExpiration(now),
+    ipAddress: server.ipAddress,
+    ipCountry: server.ipCountry,
+    userAgent: server.userAgent
   }
 
   let results: Rows[]
@@ -338,8 +342,8 @@ async function createOAuthSigninAuthSession(
     results = await server.database.transaction([
       ...accountStatements,
       {
-        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, expires_at)
-SELECT ?, user.id, ?, ?, ? FROM user
+        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
+SELECT ?, user.id, ?, ?, ?, ?, ?, ?, ? FROM user
 INNER JOIN oauth_signin_session ON oauth_signin_session.id = ?
 WHERE user.id = ?
 RETURNING id`,
@@ -347,7 +351,11 @@ RETURNING id`,
           authSession.id,
           authSession.secretHash,
           toUnixSeconds(authSession.createdAt),
+          toUnixSeconds(authSession.updatedAt),
           toUnixSeconds(authSession.expiresAt),
+          authSession.ipAddress,
+          authSession.ipCountry,
+          authSession.userAgent,
           oauthSigninSessionId,
           authSession.userId
         ]

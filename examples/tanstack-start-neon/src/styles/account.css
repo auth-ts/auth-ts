@@ -23,12 +23,14 @@ h2 {
 }
 
 #passkeys-description,
-#oauth-accounts-description {
+#oauth-accounts-description,
+#auth-sessions-description {
   margin-bottom: 1rem;
 }
 
 #passkeys-list,
-#oauth-accounts-list {
+#oauth-accounts-list,
+#auth-sessions-list {
   border-radius: 5px;
   border: 1px solid var(--input-border-color);
   margin-bottom: 1rem;
@@ -37,7 +39,8 @@ h2 {
 }
 
 #passkeys-list > li,
-#oauth-accounts-list > li {
+#oauth-accounts-list > li,
+#auth-sessions-list > li {
   display: flex;
   place-items: center;
   place-content: space-between;
@@ -46,8 +49,40 @@ h2 {
 }
 
 #passkeys-list > li:last-child,
-#oauth-accounts-list > li:last-child {
+#oauth-accounts-list > li:last-child,
+#auth-sessions-list > li:last-child {
   border-bottom: none;
+}
+
+#auth-sessions-list > li {
+  gap: 1rem;
+}
+
+#auth-sessions-list svg {
+  flex-shrink: 0;
+}
+
+#auth-sessions-list > li > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#auth-sessions-list button {
+  flex-shrink: 0;
+}
+
+.current-auth-session {
+  color: var(--link-color);
+  font-size: 0.8rem;
+  font-weight: bold;
+  margin-left: 0.25rem;
+}
+
+#auth-sessions-list .auth-session-detail {
+  color: var(--disabled-color);
+  font-size: 0.8rem;
+  margin-top: 0.25rem;
 }
 
 #sign-out-controls,

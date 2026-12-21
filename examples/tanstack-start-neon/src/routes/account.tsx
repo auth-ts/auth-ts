@@ -1,9 +1,11 @@
 import type { ActionInput } from "@auth-ts/auth/client"
+import { Display, Smartphone } from "@gravity-ui/icons"
 import { ItemNotFoundError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { auth } from "../lib/auth"
 import { authClient } from "../lib/auth-client"
+import { AuthSessionDetails, describeAuthSession } from "../lib/auth-sessions"
 import { canSendCodes } from "../lib/codes"
 import { getErrorMessage } from "../lib/messages"
 import {
@@ -28,6 +30,7 @@ const loadPage = createServerFn().handler(async () => {
 
   const passkeys = await auth.getUserPasskeys(user.id)
   const oauthAccounts = await auth.getUserOAuthAccounts(user.id)
+  const authSessions = await auth.getUserAuthSessions(user.id)
 
   return {
     userId: user.id,
@@ -38,7 +41,11 @@ const loadPage = createServerFn().handler(async () => {
     passkeys: passkeys.map((passkey) => ({ id: passkey.id, name: passkey.name })),
     passkeyRegistrationAvailable: passkeys.length < 10,
     oauthAccounts: oauthAccounts.map(({ id, provider, label }) => ({ id, provider, label })),
-    oauthProviders: getEnabledOAuthProviders()
+    oauthProviders: getEnabledOAuthProviders(),
+    authSessions: authSessions.map((userAuthSession) => ({
+      ...describeAuthSession(userAuthSession),
+      current: userAuthSession.id === authSession.id
+    }))
   }
 })
 
@@ -62,7 +69,8 @@ function AccountPage() {
     passkeys,
     passkeyRegistrationAvailable,
     oauthAccounts,
-    oauthProviders
+    oauthProviders,
+    authSessions
   } = Route.useLoaderData()
 
   const { error } = Route.useSearch()
@@ -84,6 +92,7 @@ function AccountPage() {
       | "start_passkey_deletion"
       | "start_oauth_account_connection"
       | "start_oauth_account_disconnection"
+      | "start_auth_session_deletion"
       | "start_account_deletion"
   >(name: string, action: A, values: ActionInput<A>) {
     void run(name, async () => {
@@ -273,6 +282,58 @@ function AccountPage() {
           </div>
         </section>
       ) : null}
+      <section>
+        <h2>Active sessions</h2>
+        <p id="auth-sessions-description">These are the devices signed in to your account.</p>
+        <ul id="auth-sessions-list">
+          {authSessions.map((authSession) => {
+            const Icon = authSession.mobile ? Smartphone : Display
+
+            return (
+              <li key={authSession.id}>
+                <Icon aria-hidden="true" />
+                <div>
+                  <p>
+                    {authSession.name}
+                    {authSession.current ? (
+                      <span className="current-auth-session"> This device</span>
+                    ) : null}
+                  </p>
+                  <AuthSessionDetails authSession={authSession} />
+                </div>
+                {authSession.current ? null : (
+                  <button
+                    className="link-button"
+                    aria-label={`Sign out ${authSession.name}`}
+                    disabled={pending !== null}
+                    onClick={() =>
+                      startFlow(authSession.id, "start_auth_session_deletion", {
+                        authSessionId: authSession.id
+                      })
+                    }
+                  >
+                    Sign out
+                  </button>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+        {authSessions.length > 1 ? (
+          <button
+            id="sign-out-other-devices-button"
+            className="block-button"
+            disabled={pending !== null}
+            onClick={() =>
+              startFlow("sign-out-other-devices", "start_auth_session_deletion", {
+                allOtherDevices: true
+              })
+            }
+          >
+            Sign out of all other devices
+          </button>
+        ) : null}
+      </section>
       <section>
         <h2>Sign out</h2>
         <div id="sign-out-controls">

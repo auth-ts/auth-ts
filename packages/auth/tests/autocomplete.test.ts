@@ -34,6 +34,20 @@ test("a typed client suggests only configured actions", () => {
     const client = createAuthClient<typeof auth>()
     await client.sendAction("start_phone_code_signin", { phoneNumber: "+14155550123" })
     await client.sendAction("sign_out")
+    await client.sendAction("start_auth_session_deletion", { authSessionId: "a" })
+    await client.sendAction("start_auth_session_deletion", { allOtherDevices: true })
+    await client.sendAction("confirm_auth_session_deletion")
+
+    await client.sendAction("start_auth_session_deletion", {
+      authSessionId: "a",
+      // @ts-expect-error one session or all others, not both
+      allOtherDevices: true
+    })
+
+    // @ts-expect-error choose what to sign out
+    await client.sendAction("start_auth_session_deletion", {})
+    // @ts-expect-error no password method
+    await client.sendAction("verify_auth_session_deletion_user_password", { password: "example" })
     // @ts-expect-error no email channel
     await client.sendAction("start_email_code_signin", { emailAddress: "hi@example.com" })
     // @ts-expect-error no password method

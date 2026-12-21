@@ -21,6 +21,9 @@ export const stepLabels: Partial<Record<ActionName, string>> = {
   issue_oauth_account_connection_authorization_url: "Continue to the provider",
   start_oauth_account_disconnection: "Choose a connected account",
   confirm_oauth_account_disconnection: "Disconnect the account",
+  start_auth_session_deletion: "Choose what to sign out",
+  verify_auth_session_deletion_user_password: "Confirm your password",
+  confirm_auth_session_deletion: "Sign out",
   start_account_deletion: "Start account deletion",
   confirm_account_deletion: "Delete the account",
   verify_account_deletion_user_password: "Confirm your password",
@@ -60,7 +63,10 @@ export interface Flow {
   title: string
   // Each path is one possible journey, in order.
   paths: Record<string, ActionName[]>
-  identifiers?: Record<string, "emailAddress" | "phoneNumber" | "username">
+  identifiers?: Record<
+    string,
+    "emailAddress" | "phoneNumber" | "username" | "authSessionId" | "allOtherDevices"
+  >
   related?: ActionName[]
   files: string[]
 }
@@ -144,6 +150,22 @@ const phoneReset: ActionName[] = [
   "verify_password_reset_phone_code",
   "set_password_reset_new_password"
 ]
+
+const signOutDevices = (title: string, identifier: "authSessionId" | "allOtherDevices"): Flow => {
+  const flow = change(
+    title,
+    "start_auth_session_deletion",
+    ["confirm_auth_session_deletion"],
+    ["cancel_auth_session_deletion"],
+    ["sign-out-devices/verify-password", "sign-out-devices/confirm"],
+    "verify_auth_session_deletion_user_password"
+  )
+
+  return {
+    ...flow,
+    identifiers: Object.fromEntries(Object.keys(flow.paths).map((path) => [path, identifier]))
+  }
+}
 
 export const flows = {
   "sign-up/email": signup("email"),
@@ -324,7 +346,9 @@ export const flows = {
     title: "Sign out",
     paths: { "This device": ["sign_out"], "All devices": ["sign_out_all_devices"] },
     files: ["account"]
-  }
+  },
+  "sessions/sign-out-device": signOutDevices("Sign out another device", "authSessionId"),
+  "sessions/sign-out-others": signOutDevices("Sign out all other devices", "allOtherDevices")
 } satisfies Record<string, Flow>
 
 export type FlowKey = keyof typeof flows

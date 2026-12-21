@@ -112,13 +112,19 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
   }
 )
 
-test.each(["email_address_update", "account_deletion"] as const)(
+test.each(["email_address_update", "account_deletion", "auth_session_deletion"] as const)(
   "cancelling %s deletes its identity check after the other methods are turned off",
   async (flow) => {
     const app = await createTestApp({ methods: ["password", "passkey", "signinCode", "oauth"] })
     const browser = app.openBrowser()
     await signUp(app, browser)
-    await expectOk(browser.run(`start_${flow}`))
+
+    await expectOk(
+      flow === "auth_session_deletion"
+        ? browser.run("start_auth_session_deletion", { allOtherDevices: true })
+        : browser.run(`start_${flow}`)
+    )
+
     expect(await app.database.count("identity_verification_session")).toBe(1)
 
     const laterApp = await createTestApp({

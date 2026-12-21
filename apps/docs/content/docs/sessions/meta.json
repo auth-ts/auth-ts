@@ -1,4 +1,12 @@
 {
   "title": "Sessions",
-  "pages": ["index", "current", "sign-out", "everywhere"]
+  "pages": [
+    "index",
+    "current",
+    "devices",
+    "sign-out",
+    "sign-out-device",
+    "sign-out-others",
+    "everywhere"
+  ]
 }

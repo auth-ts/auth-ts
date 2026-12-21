@@ -139,6 +139,7 @@ describe("bugs fixed", () => {
       ["cancel_email_address_update", "auth_session_token"],
       ["cancel_passkey_registration", "auth_session_token"],
       ["cancel_passkey_deletion", "auth_session_token"],
+      ["cancel_auth_session_deletion", "auth_session_token"],
       ["cancel_account_deletion", "auth_session_token"],
       ["cancel_password_update", "auth_session_token"],
       ["cancel_password_reset", "password_reset_session_token"]
@@ -344,6 +345,8 @@ test("a password-only app can cancel before you enter your password", async () =
   expect(await browser.run("cancel_email_address_update")).toBe("ok")
   await expectOk(browser.run("start_account_deletion"))
   expect(await browser.run("cancel_account_deletion")).toBe("ok")
+  await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+  expect(await browser.run("cancel_auth_session_deletion")).toBe("ok")
 })
 
 test("an app with passwords and OAuth cancels the identity check too", async () => {

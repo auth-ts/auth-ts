@@ -256,6 +256,26 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"confirm_passkey_deletion">
   ): ResultFor<"confirm_passkey_deletion">
 
+  /** Begin signing out one other session, or all of them. Verify identity before continuing. Use sign_out for the current session. */
+  start_auth_session_deletion(
+    ...args: ArgumentsFor<"start_auth_session_deletion">
+  ): ResultFor<"start_auth_session_deletion">
+
+  /** Stop signing out the chosen sessions. While still confirming identity, use cancel_identity_verification. */
+  cancel_auth_session_deletion(
+    ...args: ArgumentsFor<"cancel_auth_session_deletion">
+  ): ResultFor<"cancel_auth_session_deletion">
+
+  /** Verify identity with the current password. Next, call confirm_auth_session_deletion. */
+  verify_auth_session_deletion_user_password(
+    ...args: ArgumentsFor<"verify_auth_session_deletion_user_password">
+  ): ResultFor<"verify_auth_session_deletion_user_password">
+
+  /** Sign out the sessions chosen at the start. The current session stays signed in. */
+  confirm_auth_session_deletion(
+    ...args: ArgumentsFor<"confirm_auth_session_deletion">
+  ): ResultFor<"confirm_auth_session_deletion">
+
   /** Begin deleting the account. Verify identity before continuing. */
   start_account_deletion(
     ...args: ArgumentsFor<"start_account_deletion">

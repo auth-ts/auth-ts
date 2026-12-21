@@ -77,7 +77,11 @@ const tables: Table[] = [
       { name: "user_id", type: "TEXT", notNull: true, references: "user" },
       { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "created_at", type: "TIME", notNull: true },
-      { name: "expires_at", type: "TIME", notNull: true }
+      { name: "updated_at", type: "TIME", notNull: true },
+      { name: "expires_at", type: "TIME", notNull: true },
+      { name: "ip_address", type: "TEXT" },
+      { name: "ip_country", type: "TEXT" },
+      { name: "user_agent", type: "TEXT" }
     ],
     indexes: [
       { name: "auth_session_user_id_index", columns: ["user_id"] },
@@ -262,6 +266,25 @@ const tables: Table[] = [
     ],
     indexes: [
       { name: "passkey_deletion_session_auth_session_id_index", columns: ["auth_session_id"] }
+    ]
+  },
+  {
+    name: "auth_session_deletion_session",
+    columns: [
+      { name: "id", type: "TEXT", notNull: true, primaryKey: true },
+      { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
+      { name: "secret_hash", type: "BLOB", notNull: true },
+      { name: "target_auth_session_id", type: "TEXT", references: "auth_session" },
+      { name: "all_other_devices", type: "INTEGER", notNull: true, default: 0 },
+      { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
+      { name: "created_at", type: "TIME", notNull: true }
+    ],
+    indexes: [
+      { name: "auth_session_deletion_session_auth_session_id_index", columns: ["auth_session_id"] },
+      {
+        name: "auth_session_deletion_session_target_auth_session_id_index",
+        columns: ["target_auth_session_id"]
+      }
     ]
   },
   {

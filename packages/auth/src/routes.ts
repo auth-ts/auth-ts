@@ -109,6 +109,16 @@ import {
   verifyPasswordUpdateSessionUserPasswordAction,
   verifySignupEmailAddressVerificationCodeAction
 } from "./actions"
+import {
+  actionCancelAuthSessionDeletion,
+  actionConfirmAuthSessionDeletion,
+  actionStartAuthSessionDeletion,
+  actionVerifyAuthSessionDeletionUserPassword,
+  cancelAuthSessionDeletionAction,
+  confirmAuthSessionDeletionAction,
+  startAuthSessionDeletionAction,
+  verifyAuthSessionDeletionUserPasswordAction
+} from "./auth_session_deletion_actions"
 import { logActionErrorResult, logActionInternalError, logActionSuccessResult } from "./logging"
 import { isSessionTokenKey, setSessionTokenCookies } from "./cookies"
 import {
@@ -243,6 +253,20 @@ class ActionValues<A extends ActionName> {
       phoneNumber === undefined
     ) {
       return { username }
+    }
+
+    throw new InvalidActionValuesError()
+  }
+
+  getTargetAuthSessionId(): string | null {
+    const { authSessionId, allOtherDevices } = this.object
+
+    if (typeof authSessionId === "string" && allOtherDevices === undefined) {
+      return authSessionId
+    }
+
+    if (allOtherDevices === true && authSessionId === undefined) {
+      return null
     }
 
     throw new InvalidActionValuesError()
@@ -1044,6 +1068,62 @@ async function actionRoute(
         clientIPAddress,
         authSessionToken,
         passkeyDeletionSessionToken
+      )
+    } else if (actionName === actionStartAuthSessionDeletion) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const targetAuthSessionId = actionValues.getTargetAuthSessionId()
+
+      result = await startAuthSessionDeletionAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        targetAuthSessionId
+      )
+    } else if (actionName === actionCancelAuthSessionDeletion) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const authSessionDeletionSessionToken = actionValues.getSessionToken(
+        "authSessionDeletionSessionToken"
+      )
+
+      result = await cancelAuthSessionDeletionAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        authSessionDeletionSessionToken
+      )
+    } else if (actionName === actionVerifyAuthSessionDeletionUserPassword) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const authSessionDeletionSessionToken = actionValues.getSessionToken(
+        "authSessionDeletionSessionToken"
+      )
+
+      const password = actionValues.getString("password")
+
+      result = await verifyAuthSessionDeletionUserPasswordAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        authSessionDeletionSessionToken,
+        password
+      )
+    } else if (actionName === actionConfirmAuthSessionDeletion) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const authSessionDeletionSessionToken = actionValues.getSessionToken(
+        "authSessionDeletionSessionToken"
+      )
+
+      result = await confirmAuthSessionDeletionAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        authSessionDeletionSessionToken
       )
     } else if (actionName === actionStartAccountDeletion) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")

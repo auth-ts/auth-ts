@@ -1,0 +1,14 @@
+---
+title: "Sign out another device"
+description: "End one session from the device list."
+---
+
+Pass the ID from [the device list](/docs/sessions/devices). The user confirms it's them before the session ends.
+
+<Walkthrough id="sessions/sign-out-device" />
+
+Without that check, someone who gets hold of one signed-in browser could sign the owner out of all the others and keep them out.
+
+On the confirmation page, `auth.validateRequestAuthSessionDeletionSessionToken(request)` returns the choice. Its `targetAuthSessionId` is the session to end. Find that one in `auth.getUserAuthSessions(userId)` to show it.
+
+If the device is already signed out, the start action returns `auth_session_not_found`. It returns the same for this device, which uses [sign out](/docs/sessions/sign-out). The user has an hour to finish, and each confirmation works once.

@@ -33,6 +33,7 @@ test("deletes what has expired, and keeps accounts", async () => {
   await app.database.query(`UPDATE "user" SET phone_number = '+14155550123'`)
   await expectOk(browser.run("start_phone_number_update"))
   await expectOk(browser.run("start_phone_code_signin", { phoneNumber: "+14155550123" }))
+  await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
   await expectOk(browser.run("start_account_deletion"))
   await expectOk(browser.run("start_password_update"))
   await expectOk(browser.run("start_password_reset", { emailAddress }))
@@ -48,7 +49,7 @@ test("deletes what has expired, and keeps accounts", async () => {
 
   const tables = await app.database.tables()
   const flowTables = tables.filter((table) => /_(session|attempt)$/.test(table))
-  expect(flowTables).toHaveLength(16)
+  expect(flowTables).toHaveLength(17)
   const countRows = () => Promise.all(flowTables.map((table) => app.database.count(table)))
 
   const before = await countRows()

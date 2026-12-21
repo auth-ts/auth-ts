@@ -61,7 +61,7 @@ export class AuthDatabase extends AsyncDatabase<unknown> {
   }
 }
 
-const hourlySessionTables = ["account_deletion_session"]
+const hourlySessionTables = ["auth_session_deletion_session", "account_deletion_session"]
 
 const signupSessionTables = ["signup_session"]
 
@@ -122,13 +122,16 @@ export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
   return new AuthDatabase(adapter, dialect, names)
 }
 
-// Postgres undoes a transaction that changes the same row as another one, and expects a retry.
+// Postgres undoes a transaction that changes the same row as another one, or that waits for one
+// that is waiting for it, and expects a retry.
 async function retryConflicts<T>(run: () => Promise<T>): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await run()
     } catch (error) {
-      if (attempt === 5 || (error as { code?: unknown } | null)?.code !== "40001") {
+      const code = (error as { code?: unknown } | null)?.code
+
+      if (attempt === 5 || (code !== "40001" && code !== "40P01")) {
         throw error
       }
     }

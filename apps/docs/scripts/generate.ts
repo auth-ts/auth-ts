@@ -114,7 +114,9 @@ const optionNames: Record<ActionOption, string> = {
 const identifierLabels: Record<string, string> = {
   emailAddress: "Email",
   phoneNumber: "Phone",
-  username: "Username"
+  username: "Username",
+  authSessionId: "One device",
+  allOtherDevices: "All other devices"
 }
 
 const actions = Object.fromEntries(
@@ -176,7 +178,11 @@ const actions = Object.fromEntries(
         'await authClient.sendAction("' +
         name +
         '"' +
-        (args.length ? ", {\n  " + args.join(",\n  ") + "\n}" : "") +
+        (args.length
+          ? ", {\n  " +
+            args.map((k) => (k === "allOtherDevices" ? k + ": true" : k)).join(",\n  ") +
+            "\n}"
+          : "") +
         ")"
 
       return { id, call, args }
@@ -227,7 +233,11 @@ const actions = Object.fromEntries(
         ".\n\n## Request\n\n" +
         prerequisites.join("\n\n") +
         "\n\n" +
-        (multiple ? "Supply exactly one identifier.\n\n" : "") +
+        (multiple
+          ? name === "start_auth_session_deletion"
+            ? "Supply exactly one of these.\n\n"
+            : "Supply exactly one identifier.\n\n"
+          : "") +
         calls
           .map(
             ({ id, call }) =>
@@ -305,6 +315,8 @@ for (const m of members("index", "Auth")) {
               "Run from a daily scheduler to delete expired rows. A failed run rejects so the host can report it.",
             getUser:
               "Read a user by ID. Email, phone, username, displayUsername, name and image can be null. [Username fields](/docs/account/username) explain which spelling to display. Only return the fields the UI needs.",
+            getUserAuthSessions:
+              "List the unexpired sessions of an authenticated user, last used first. It never returns secrets. [List devices](/docs/sessions/devices)",
             getUserPasskeys:
               "List registered passkeys for an authenticated user. Return only the IDs and names to the UI.",
             getUserPasskeyCount:
@@ -339,6 +351,7 @@ for (const m of members("index", "Auth")) {
   else if (name === "cleanDatabase") group = "Maintenance"
   else if (
     name.startsWith("validateRequest") ||
+    name === "getUserAuthSessions" ||
     name.endsWith("Address") ||
     name.endsWith("PhoneNumber")
   )

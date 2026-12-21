@@ -1,0 +1,56 @@
+---
+title: "List devices"
+description: "Show where a user is signed in, and which one is this device."
+---
+
+`auth.getUserAuthSessions(userId)` returns the user's unexpired sessions, last used first. Take the user ID from the validated session, never from the browser.
+
+```tsx title="src/routes/account.tsx"
+const loadDevices = createServerFn().handler(async () => {
+  const { authSession } = await auth.validateRequestAuthSessionToken(getRequest())
+  const authSessions = await auth.getUserAuthSessions(authSession.userId)
+
+  return authSessions.map((userAuthSession) => ({
+    ...userAuthSession,
+    current: userAuthSession.id === authSession.id
+  }))
+})
+```
+
+Redirect visitors without a session as on [the current user page](/docs/sessions/current).
+
+A session is one sign-in in one browser, not a physical device. A laptop with two browsers has two. Signing in again in the same browser starts another one, and the old one stays until it expires.
+
+## What each session has
+
+| Property    | What it is                                                                                                        |
+| ----------- | ----------------------------------------------------------------------------------------------------------------- |
+| `id`        | Identifies the session. It can't be used to sign in.                                                              |
+| `createdAt` | When the user signed in.                                                                                          |
+| `updatedAt` | When the session was last extended. The user may have been active up to an hour later, so show it as approximate. |
+| `expiresAt` | When it ends if it isn't used again.                                                                              |
+| `ipAddress` | The IP address, or null.                                                                                          |
+| `ipCountry` | The two-letter country code of the IP address, or null.                                                           |
+| `userAgent` | The browser's `User-Agent`, cut to 512 characters, or null.                                                       |
+
+The IP address, country and browser are recorded at sign-in. They are recorded again when the session is extended, which is at most once an hour. Listing sessions doesn't extend them.
+
+Set [the header for each one](/docs/production/proxy) your host provides. The country is off until you set `clientIPCountryHeader`.
+
+## Show the country
+
+```ts
+const countryNames = new Intl.DisplayNames("en", { type: "region" })
+
+const country = ipCountry === null ? null : countryNames.of(ipCountry)
+```
+
+The [example app](https://github.com/auth-ts/auth-ts/blob/main/examples/tanstack-start-d1/src/lib/auth-sessions.tsx) also turns the `User-Agent` into a name such as "Safari on iPhone".
+
+## Limits and privacy
+
+Browsers can send any `User-Agent`, and VPNs change the IP address and country. Use them to help the user recognize a device, never to decide who gets in. auth.ts doesn't tie a session to any of them, because they change for real users too.
+
+They can be personal data. Mention them in your privacy policy. They are deleted with the session, which [nightly cleanup](/docs/production/cleanup) does after it expires.
+
+Next, let the user [sign out one device](/docs/sessions/sign-out-device) or [all others](/docs/sessions/sign-out-others).

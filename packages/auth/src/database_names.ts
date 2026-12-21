@@ -18,6 +18,7 @@ const tableNames = new Set([
   "phone_number_update_session",
   "passkey_registration_session",
   "passkey_deletion_session",
+  "auth_session_deletion_session",
   "account_deletion_session",
   "password_update_session",
   "password_reset_session",
