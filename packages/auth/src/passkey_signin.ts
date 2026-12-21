@@ -1,5 +1,6 @@
 import type { AuthSession } from "./auth_session";
-import { isConstraintError, toBytes } from "./database";
+import type { Rows } from "@pilcrowjs/db-query";
+import { isConstraintError } from "./database";
 import { ItemConflictError, ItemNotFoundError } from "./errors";
 import { generateItemId } from "./random";
 import type { Server } from "./server";
@@ -23,14 +24,14 @@ export async function createPasskeySigninAttempt(server: Server): Promise<Passke
   };
 
   try {
-    await server.database
-      .prepare("INSERT INTO passkey_signin_attempt (id, challenge, createdAt) VALUES (?, ?, ?)")
-      .bind(
+    await server.database.execute(
+      "INSERT INTO passkey_signin_attempt (id, challenge, createdAt) VALUES (?, ?, ?)",
+      [
         passkeySigninAttempt.id,
         passkeySigninAttempt.challenge,
         toUnixSeconds(passkeySigninAttempt.createdAt),
-      )
-      .run();
+      ],
+    );
   } catch (error) {
     if (isConstraintError(error)) {
       throw new ItemConflictError();
@@ -45,18 +46,17 @@ export async function getPasskeySigninAttempt(
   server: Server,
   passkeySigninAttemptId: string,
 ): Promise<PasskeySigninAttempt> {
-  const { results } = await server.database
-    .prepare("SELECT challenge, createdAt FROM passkey_signin_attempt WHERE id = ?")
-    .bind(passkeySigninAttemptId)
-    .all();
-  const row = results[0];
-  if (row === undefined) {
+  const row = await server.database.queryOne(
+    "SELECT challenge, createdAt FROM passkey_signin_attempt WHERE id = ?",
+    [passkeySigninAttemptId],
+  );
+  if (row === null) {
     throw new ItemNotFoundError();
   }
   const passkeySigninAttempt: PasskeySigninAttempt = {
     id: passkeySigninAttemptId,
-    challenge: toBytes(row.challenge),
-    createdAt: fromUnixSeconds(row.createdAt as number),
+    challenge: row.bytes(0),
+    createdAt: fromUnixSeconds(row.number(1)),
   };
 
   if (Date.now() - passkeySigninAttempt.createdAt.getTime() >= 60 * 60 * 1000) {
@@ -70,11 +70,11 @@ export async function deletePasskeySigninAttempt(
   server: Server,
   passkeySigninAttemptId: string,
 ): Promise<void> {
-  const result = await server.database
-    .prepare("DELETE FROM passkey_signin_attempt WHERE id = ?")
-    .bind(passkeySigninAttemptId)
-    .run();
-  if (result.meta.changes < 1) {
+  const result = await server.database.query(
+    "DELETE FROM passkey_signin_attempt WHERE id = ? RETURNING id",
+    [passkeySigninAttemptId],
+  );
+  if (result.count() < 1) {
     throw new ItemNotFoundError();
   }
 }
@@ -90,26 +90,25 @@ export async function completePasskeySignin(
   const authSessionSecret = generateSessionSecret();
   const authSessionSecretHash = hashSessionSecret(authSessionSecret);
 
-  let results: { results: Record<string, unknown>[] }[];
+  let results: Rows[];
   try {
-    results = await server.database.batch([
-      server.database
-        .prepare(
-          `INSERT INTO auth_session (id, userId, secretHash, tokenLastVerifiedAt, createdAt)
-SELECT ?, ?, ?, ?, ? FROM passkey_signin_attempt WHERE id = ?
+    results = await server.database.transaction([
+      {
+        statement: `INSERT INTO auth_session (id, userId, secretHash, createdAt)
+SELECT ?, ?, ?, ? FROM passkey_signin_attempt WHERE id = ?
 RETURNING id`,
-        )
-        .bind(
+        params: [
           authSessionId,
           userId,
           authSessionSecretHash,
           toUnixSeconds(now),
-          toUnixSeconds(now),
           passkeySigninAttemptId,
-        ),
-      server.database
-        .prepare("DELETE FROM passkey_signin_attempt WHERE id = ?")
-        .bind(passkeySigninAttemptId),
+        ],
+      },
+      {
+        statement: "DELETE FROM passkey_signin_attempt WHERE id = ?",
+        params: [passkeySigninAttemptId],
+      },
     ]);
   } catch (error) {
     if (isConstraintError(error)) {
@@ -118,7 +117,7 @@ RETURNING id`,
     throw new Error(`failed to complete passkey signin: ${String(error)}`);
   }
 
-  if (results[0]?.results[0] === undefined) {
+  if (results[0] === undefined || results[0].count() < 1) {
     throw new ItemNotFoundError();
   }
 
@@ -126,7 +125,6 @@ RETURNING id`,
     id: authSessionId,
     userId,
     secretHash: authSessionSecretHash,
-    tokenLastVerifiedAt: now,
     createdAt: now,
   };
 

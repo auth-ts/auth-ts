@@ -2,7 +2,7 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { auth } from "../../../lib/auth";
-import { deleteCookie, sendActionRequest } from "../../../lib/client";
+import { deleteCookie, sendActionRequest, setCookie } from "../../../lib/client";
 import { getErrorMessage } from "../../../lib/messages";
 import { resolvePage } from "../../../lib/page";
 import { useAction } from "../../../lib/use-action";
@@ -62,9 +62,12 @@ function SignUpRegisterPasskeyPage() {
 
   function handleSkip() {
     void run("skip", async () => {
-      const result = await sendActionRequest("complete_signup_without_passkey_registration", {
-        signupSessionToken,
-      });
+      const result = await sendActionRequest<{ authSessionToken: string }>(
+        "complete_signup_without_passkey_registration",
+        {
+          signupSessionToken,
+        },
+      );
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
           return await expire("Your session has expired.");
@@ -74,6 +77,7 @@ function SignUpRegisterPasskeyPage() {
         }
         return getErrorMessage(result.errorCode);
       }
+      setCookie("auth_session_token", result.values.authSessionToken);
       deleteCookie("signup_session_token");
       await navigate({ to: "/account" });
     });

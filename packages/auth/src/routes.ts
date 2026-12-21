@@ -7,7 +7,6 @@ import {
 import { type Action, type ActionResult, ActionValues, InvalidActionValuesError } from "./actions";
 import {
   type AuthSession,
-  createAuthSessionTokenCookie,
   createBlankAuthSessionTokenCookie,
   InvalidAuthSessionTokenError,
   validateRequestAuthSessionToken,
@@ -32,11 +31,9 @@ import {
   InvalidIdentityVerificationSessionTokenError,
   validateRequestIdentityVerificationSessionToken,
 } from "./identity_verification";
-import { createAccessToken, getJSONWebKeySet } from "./jwt";
 import {
   logActionErrorResult,
   logActionSuccessResult,
-  logRouteInternalError,
   type RequestContext,
 } from "./logging";
 import { getPasskey, getUserPasskeyCount, getUserPasskeys } from "./passkey";
@@ -162,10 +159,6 @@ export async function handleRequest(
   let route: (server: Server, request: Request, context: RequestContext) => Promise<Response>;
   if (path === "/action" && request.method === "POST") {
     route = actionRoute;
-  } else if (path === "/token" && request.method === "POST") {
-    route = tokenRoute;
-  } else if (path === "/.well-known/jwks.json" && request.method === "GET") {
-    route = jwksRoute;
   } else {
     return null;
   }
@@ -247,9 +240,6 @@ async function actionRoute(
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-cache, no-store, must-revalidate",
   });
-  for (const cookie of result.cookies ?? []) {
-    headers.append("Set-Cookie", cookie);
-  }
 
   if ("errorCode" in result) {
     logActionErrorResult(server, context, actionName, result.errorCode);
@@ -270,69 +260,6 @@ async function actionRoute(
       headers,
     },
   );
-}
-
-async function tokenRoute(
-  server: Server,
-  request: Request,
-  context: RequestContext,
-): Promise<Response> {
-  if (request.headers.get("Sec-Fetch-Site") !== "same-origin") {
-    return new Response(null, { status: 403 });
-  }
-
-  const headers = new Headers({
-    "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-cache, no-store, must-revalidate",
-  });
-
-  let authSession;
-  let authSessionToken: string;
-  try {
-    [authSession, authSessionToken] = await validateRequestAuthSessionToken(server, request);
-  } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      headers.append("Set-Cookie", createBlankAuthSessionTokenCookie(server));
-      return new Response(
-        JSON.stringify({
-          ok: false,
-          requestId: context.requestId,
-          errorCode: "invalid_auth_session_token",
-        }),
-        {
-          status: 401,
-          headers,
-        },
-      );
-    }
-    logRouteInternalError(
-      server,
-      context,
-      "token",
-      `failed to validate request auth session token: ${String(error)}`,
-    );
-    return new Response(null, { status: 500 });
-  }
-
-  const accessToken = await createAccessToken(server, authSession);
-  headers.append("Set-Cookie", createAuthSessionTokenCookie(server, authSessionToken));
-  return new Response(
-    JSON.stringify({ ok: true, requestId: context.requestId, values: { accessToken } }),
-    {
-      status: 200,
-      headers,
-    },
-  );
-}
-
-async function jwksRoute(server: Server): Promise<Response> {
-  return new Response(JSON.stringify(await getJSONWebKeySet(server)), {
-    status: 200,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "public, max-age=3600",
-    },
-  });
 }
 
 export type PageResult<T> =
@@ -491,6 +418,7 @@ export async function accountPage(
   request: Request,
 ): Promise<
   PageResult<{
+    authSessionToken: string;
     userId: string;
     userEmailAddress: string;
     userPasswordSet: boolean;
@@ -498,10 +426,11 @@ export async function accountPage(
     passkeyRegistrationAvailable: boolean;
   }>
 > {
-  const authSession = await getRequestAuthSession(server, request);
-  if (authSession === null) {
+  const requestAuthSession = await getRequestAuthSession(server, request);
+  if (requestAuthSession === null) {
     return { redirect: "/sign-in", cookies: [createBlankAuthSessionTokenCookie(server)] };
   }
+  const [authSession, authSessionToken] = requestAuthSession;
   let user;
   try {
     user = await getUser(server, authSession.userId);
@@ -514,6 +443,7 @@ export async function accountPage(
   const passkeys = await getUserPasskeys(server, user.id);
   return {
     data: {
+      authSessionToken,
       userId: user.id,
       userEmailAddress: user.emailAddress,
       userPasswordSet: user.passwordHash !== null,
@@ -595,10 +525,9 @@ export async function signInVerifyEmailCodePage(
 async function getRequestAuthSession(
   server: Server,
   request: Request,
-): Promise<AuthSession | null> {
+): Promise<[AuthSession, string] | null> {
   try {
-    const [authSession] = await validateRequestAuthSessionToken(server, request);
-    return authSession;
+    return await validateRequestAuthSessionToken(server, request);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return null;
@@ -644,6 +573,7 @@ export async function verifyIdentityPage(
   request: Request,
 ): Promise<
   PageResult<{
+    authSessionToken: string;
     identityVerificationSessionToken: string;
     identityVerificationPasskeyVerificationChallenge: string;
     verifyingAction: string;
@@ -651,10 +581,11 @@ export async function verifyIdentityPage(
     userPasswordSet: boolean;
   }>
 > {
-  const authSession = await getRequestAuthSession(server, request);
-  if (authSession === null) {
+  const requestAuthSession = await getRequestAuthSession(server, request);
+  if (requestAuthSession === null) {
     return { redirect: "/sign-in", cookies: [createBlankAuthSessionTokenCookie(server)] };
   }
+  const [authSession, authSessionToken] = requestAuthSession;
   const result = await getRequestIdentityVerificationSession(server, request);
   if (result === null) {
     return {
@@ -677,6 +608,7 @@ export async function verifyIdentityPage(
   const passkeyCount = await getUserPasskeyCount(server, authSession.userId);
   return {
     data: {
+      authSessionToken,
       identityVerificationSessionToken,
       identityVerificationPasskeyVerificationChallenge: encodeBase64(
         identityVerificationSession.passkeyVerificationChallenge,
@@ -692,11 +624,18 @@ export async function verifyIdentityPage(
 export async function verifyIdentityVerifyEmailCodePage(
   server: Server,
   request: Request,
-): Promise<PageResult<{ identityVerificationSessionToken: string; userEmailAddress: string }>> {
-  const authSession = await getRequestAuthSession(server, request);
-  if (authSession === null) {
+): Promise<
+  PageResult<{
+    authSessionToken: string;
+    identityVerificationSessionToken: string;
+    userEmailAddress: string;
+  }>
+> {
+  const requestAuthSession = await getRequestAuthSession(server, request);
+  if (requestAuthSession === null) {
     return { redirect: "/sign-in", cookies: [createBlankAuthSessionTokenCookie(server)] };
   }
+  const [authSession, authSessionToken] = requestAuthSession;
   const result = await getRequestIdentityVerificationSession(server, request);
   if (result === null) {
     return {
@@ -740,17 +679,27 @@ export async function verifyIdentityVerifyEmailCodePage(
       `failed to get identity verification session user email address: ${String(error)}`,
     );
   }
-  return { data: { identityVerificationSessionToken, userEmailAddress }, cookies: [] };
+  return {
+    data: { authSessionToken, identityVerificationSessionToken, userEmailAddress },
+    cookies: [],
+  };
 }
 
 export async function updateEmailAddressVerifyPasswordPage(
   server: Server,
   request: Request,
-): Promise<PageResult<{ emailAddressUpdateSessionToken: string; userEmailAddress: string }>> {
-  const authSession = await getRequestAuthSession(server, request);
-  if (authSession === null) {
+): Promise<
+  PageResult<{
+    authSessionToken: string;
+    emailAddressUpdateSessionToken: string;
+    userEmailAddress: string;
+  }>
+> {
+  const requestAuthSession = await getRequestAuthSession(server, request);
+  if (requestAuthSession === null) {
     return { redirect: "/sign-in", cookies: [createBlankAuthSessionTokenCookie(server)] };
   }
+  const [authSession, authSessionToken] = requestAuthSession;
   const result = await getRequestEmailAddressUpdateSession(server, request);
   if (result === null) {
     return {
@@ -782,7 +731,7 @@ export async function updateEmailAddressVerifyPasswordPage(
     throw new Error(`failed to get user: ${String(error)}`);
   }
   return {
-    data: { emailAddressUpdateSessionToken, userEmailAddress: user.emailAddress },
+    data: { authSessionToken, emailAddressUpdateSessionToken, userEmailAddress: user.emailAddress },
     cookies: [],
   };
 }
@@ -790,11 +739,12 @@ export async function updateEmailAddressVerifyPasswordPage(
 export async function updateEmailAddressSetNewEmailAddressPage(
   server: Server,
   request: Request,
-): Promise<PageResult<{ emailAddressUpdateSessionToken: string }>> {
-  const authSession = await getRequestAuthSession(server, request);
-  if (authSession === null) {
+): Promise<PageResult<{ authSessionToken: string; emailAddressUpdateSessionToken: string }>> {
+  const requestAuthSession = await getRequestAuthSession(server, request);
+  if (requestAuthSession === null) {
     return { redirect: "/sign-in", cookies: [createBlankAuthSessionTokenCookie(server)] };
   }
+  const [authSession, authSessionToken] = requestAuthSession;
   const result = await getRequestEmailAddressUpdateSession(server, request);
   if (result === null) {
     return {
@@ -819,17 +769,24 @@ export async function updateEmailAddressSetNewEmailAddressPage(
   if (emailAddressUpdateSession.newEmailAddress !== null) {
     return { redirect: "/update-email-address/verify-new-email-address", cookies: [] };
   }
-  return { data: { emailAddressUpdateSessionToken }, cookies: [] };
+  return { data: { authSessionToken, emailAddressUpdateSessionToken }, cookies: [] };
 }
 
 export async function updateEmailAddressVerifyNewEmailAddressPage(
   server: Server,
   request: Request,
-): Promise<PageResult<{ emailAddressUpdateSessionToken: string; newEmailAddress: string }>> {
-  const authSession = await getRequestAuthSession(server, request);
-  if (authSession === null) {
+): Promise<
+  PageResult<{
+    authSessionToken: string;
+    emailAddressUpdateSessionToken: string;
+    newEmailAddress: string;
+  }>
+> {
+  const requestAuthSession = await getRequestAuthSession(server, request);
+  if (requestAuthSession === null) {
     return { redirect: "/sign-in", cookies: [createBlankAuthSessionTokenCookie(server)] };
   }
+  const [authSession, authSessionToken] = requestAuthSession;
   const result = await getRequestEmailAddressUpdateSession(server, request);
   if (result === null) {
     return {
@@ -859,6 +816,7 @@ export async function updateEmailAddressVerifyNewEmailAddressPage(
   }
   return {
     data: {
+      authSessionToken,
       emailAddressUpdateSessionToken,
       newEmailAddress: emailAddressUpdateSession.newEmailAddress,
     },
@@ -914,12 +872,18 @@ export async function registerPasskeyCreatePasskeyPage(
   server: Server,
   request: Request,
 ): Promise<
-  PageResult<{ passkeyRegistrationSessionToken: string; userId: string; userEmailAddress: string }>
+  PageResult<{
+    authSessionToken: string;
+    passkeyRegistrationSessionToken: string;
+    userId: string;
+    userEmailAddress: string;
+  }>
 > {
-  const authSession = await getRequestAuthSession(server, request);
-  if (authSession === null) {
+  const requestAuthSession = await getRequestAuthSession(server, request);
+  if (requestAuthSession === null) {
     return { redirect: "/sign-in", cookies: [createBlankAuthSessionTokenCookie(server)] };
   }
+  const [authSession, authSessionToken] = requestAuthSession;
   const blankPasskeyRegistrationSessionTokenCookie = createBlankSessionTokenCookie(
     passkeyRegistrationSessionTokenCookieName,
     server.https(),
@@ -962,7 +926,12 @@ export async function registerPasskeyCreatePasskeyPage(
   }
 
   return {
-    data: { passkeyRegistrationSessionToken, userId: user.id, userEmailAddress: user.emailAddress },
+    data: {
+      authSessionToken,
+      passkeyRegistrationSessionToken,
+      userId: user.id,
+      userEmailAddress: user.emailAddress,
+    },
     cookies: [],
   };
 }
@@ -970,11 +939,18 @@ export async function registerPasskeyCreatePasskeyPage(
 export async function registerPasskeySetPasskeyNamePage(
   server: Server,
   request: Request,
-): Promise<PageResult<{ passkeyRegistrationSessionToken: string; passkeyNameSuggestion: string }>> {
-  const authSession = await getRequestAuthSession(server, request);
-  if (authSession === null) {
+): Promise<
+  PageResult<{
+    authSessionToken: string;
+    passkeyRegistrationSessionToken: string;
+    passkeyNameSuggestion: string;
+  }>
+> {
+  const requestAuthSession = await getRequestAuthSession(server, request);
+  if (requestAuthSession === null) {
     return { redirect: "/sign-in", cookies: [createBlankAuthSessionTokenCookie(server)] };
   }
+  const [authSession, authSessionToken] = requestAuthSession;
   const blankPasskeyRegistrationSessionTokenCookie = createBlankSessionTokenCookie(
     passkeyRegistrationSessionTokenCookieName,
     server.https(),
@@ -1006,17 +982,23 @@ export async function registerPasskeySetPasskeyNamePage(
       passkeyRegistrationSession.passkeyWebauthnAuthenticatorId,
     ) ?? "";
 
-  return { data: { passkeyRegistrationSessionToken, passkeyNameSuggestion }, cookies: [] };
+  return {
+    data: { authSessionToken, passkeyRegistrationSessionToken, passkeyNameSuggestion },
+    cookies: [],
+  };
 }
 
 export async function deletePasskeyConfirmPage(
   server: Server,
   request: Request,
-): Promise<PageResult<{ passkeyDeletionSessionToken: string; passkeyName: string }>> {
-  const authSession = await getRequestAuthSession(server, request);
-  if (authSession === null) {
+): Promise<
+  PageResult<{ authSessionToken: string; passkeyDeletionSessionToken: string; passkeyName: string }>
+> {
+  const requestAuthSession = await getRequestAuthSession(server, request);
+  if (requestAuthSession === null) {
     return { redirect: "/sign-in", cookies: [createBlankAuthSessionTokenCookie(server)] };
   }
+  const [authSession, authSessionToken] = requestAuthSession;
   const blankPasskeyDeletionSessionTokenCookie = createBlankSessionTokenCookie(
     passkeyDeletionSessionTokenCookieName,
     server.https(),
@@ -1043,17 +1025,27 @@ export async function deletePasskeyConfirmPage(
     throw new Error(`failed to get passkey: ${String(error)}`);
   }
 
-  return { data: { passkeyDeletionSessionToken, passkeyName: passkey.name }, cookies: [] };
+  return {
+    data: { authSessionToken, passkeyDeletionSessionToken, passkeyName: passkey.name },
+    cookies: [],
+  };
 }
 
 export async function deleteAccountVerifyPasswordPage(
   server: Server,
   request: Request,
-): Promise<PageResult<{ accountDeletionSessionToken: string; userEmailAddress: string }>> {
-  const authSession = await getRequestAuthSession(server, request);
-  if (authSession === null) {
+): Promise<
+  PageResult<{
+    authSessionToken: string;
+    accountDeletionSessionToken: string;
+    userEmailAddress: string;
+  }>
+> {
+  const requestAuthSession = await getRequestAuthSession(server, request);
+  if (requestAuthSession === null) {
     return { redirect: "/sign-in", cookies: [createBlankAuthSessionTokenCookie(server)] };
   }
+  const [authSession, authSessionToken] = requestAuthSession;
   const blankAccountDeletionSessionTokenCookie = createBlankSessionTokenCookie(
     accountDeletionSessionTokenCookieName,
     server.https(),
@@ -1087,7 +1079,7 @@ export async function deleteAccountVerifyPasswordPage(
   }
 
   return {
-    data: { accountDeletionSessionToken, userEmailAddress: user.emailAddress },
+    data: { authSessionToken, accountDeletionSessionToken, userEmailAddress: user.emailAddress },
     cookies: [],
   };
 }
@@ -1095,11 +1087,12 @@ export async function deleteAccountVerifyPasswordPage(
 export async function deleteAccountConfirmPage(
   server: Server,
   request: Request,
-): Promise<PageResult<{ accountDeletionSessionToken: string }>> {
-  const authSession = await getRequestAuthSession(server, request);
-  if (authSession === null) {
+): Promise<PageResult<{ authSessionToken: string; accountDeletionSessionToken: string }>> {
+  const requestAuthSession = await getRequestAuthSession(server, request);
+  if (requestAuthSession === null) {
     return { redirect: "/sign-in", cookies: [createBlankAuthSessionTokenCookie(server)] };
   }
+  const [authSession, authSessionToken] = requestAuthSession;
   const blankAccountDeletionSessionTokenCookie = createBlankSessionTokenCookie(
     accountDeletionSessionTokenCookieName,
     server.https(),
@@ -1116,7 +1109,7 @@ export async function deleteAccountConfirmPage(
     return { redirect: "/verify-identity", cookies: [] };
   }
 
-  return { data: { accountDeletionSessionToken }, cookies: [] };
+  return { data: { authSessionToken, accountDeletionSessionToken }, cookies: [] };
 }
 
 async function getRequestPasswordUpdateSession(server: Server, request: Request) {
@@ -1144,11 +1137,18 @@ async function getRequestPasswordResetSession(server: Server, request: Request) 
 export async function updatePasswordVerifyPasswordPage(
   server: Server,
   request: Request,
-): Promise<PageResult<{ passwordUpdateSessionToken: string; userEmailAddress: string }>> {
-  const authSession = await getRequestAuthSession(server, request);
-  if (authSession === null) {
+): Promise<
+  PageResult<{
+    authSessionToken: string;
+    passwordUpdateSessionToken: string;
+    userEmailAddress: string;
+  }>
+> {
+  const requestAuthSession = await getRequestAuthSession(server, request);
+  if (requestAuthSession === null) {
     return { redirect: "/sign-in", cookies: [createBlankAuthSessionTokenCookie(server)] };
   }
+  const [authSession, authSessionToken] = requestAuthSession;
 
   const result = await getRequestPasswordUpdateSession(server, request);
   if (result === null) {
@@ -1190,17 +1190,21 @@ export async function updatePasswordVerifyPasswordPage(
     throw new Error(`failed to get user: ${String(error)}`);
   }
 
-  return { data: { passwordUpdateSessionToken, userEmailAddress: user.emailAddress }, cookies: [] };
+  return {
+    data: { authSessionToken, passwordUpdateSessionToken, userEmailAddress: user.emailAddress },
+    cookies: [],
+  };
 }
 
 export async function updatePasswordSetNewPasswordPage(
   server: Server,
   request: Request,
-): Promise<PageResult<{ passwordUpdateSessionToken: string }>> {
-  const authSession = await getRequestAuthSession(server, request);
-  if (authSession === null) {
+): Promise<PageResult<{ authSessionToken: string; passwordUpdateSessionToken: string }>> {
+  const requestAuthSession = await getRequestAuthSession(server, request);
+  if (requestAuthSession === null) {
     return { redirect: "/sign-in", cookies: [createBlankAuthSessionTokenCookie(server)] };
   }
+  const [authSession, authSessionToken] = requestAuthSession;
 
   const result = await getRequestPasswordUpdateSession(server, request);
   if (result === null) {
@@ -1226,7 +1230,7 @@ export async function updatePasswordSetNewPasswordPage(
     return { redirect: "/update-password/verify-password", cookies: [] };
   }
 
-  return { data: { passwordUpdateSessionToken }, cookies: [] };
+  return { data: { authSessionToken, passwordUpdateSessionToken }, cookies: [] };
 }
 
 export async function resetPasswordPage(): Promise<PageResult<{}>> {

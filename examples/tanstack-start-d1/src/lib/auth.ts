@@ -1,8 +1,8 @@
 import { createAuth } from "@auth-ts/auth";
-import { env } from "cloudflare:workers";
+import { database } from "./database";
 
 export const auth = createAuth({
-  database: env.DB,
+  database,
   clientIPAddressHeader: "CF-Connecting-IP",
   requestIdHeader: "CF-Ray",
 });

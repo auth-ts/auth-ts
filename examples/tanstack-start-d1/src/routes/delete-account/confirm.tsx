@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { auth } from "../../lib/auth";
-import { clearAccessToken, deleteCookie, sendAuthActionRequest } from "../../lib/client";
+import { deleteCookie, sendActionRequest } from "../../lib/client";
 import { getErrorMessage } from "../../lib/messages";
 import { resolvePage } from "../../lib/page";
 import { useAction } from "../../lib/use-action";
@@ -22,16 +22,19 @@ export const Route = createFileRoute("/delete-account/confirm")({
 });
 
 function DeleteAccountConfirmPage() {
-  const { accountDeletionSessionToken } = Route.useLoaderData();
+  const { authSessionToken, accountDeletionSessionToken } = Route.useLoaderData();
   const navigate = useNavigate();
   const { pending, run } = useAction();
 
   function send(action: "confirm_account_deletion" | "cancel_account_deletion") {
     void run(action, async () => {
-      const result = await sendAuthActionRequest(action, { accountDeletionSessionToken });
+      const result = await sendActionRequest(action, {
+        authSessionToken,
+        accountDeletionSessionToken,
+      });
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
-          clearAccessToken();
+          deleteCookie("auth_session_token");
           deleteCookie("account_deletion_session_token");
           alert("Your session has expired.");
           await navigate({ to: "/sign-in" });
@@ -50,7 +53,7 @@ function DeleteAccountConfirmPage() {
       }
       deleteCookie("account_deletion_session_token");
       if (action === "confirm_account_deletion") {
-        clearAccessToken();
+        deleteCookie("auth_session_token");
         await navigate({ to: "/" });
         return;
       }

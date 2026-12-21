@@ -1,4 +1,4 @@
-import { sha256 } from "@oslojs/crypto/sha2";
+import { sha256 } from "./crypto";
 import { decodeBase64, encodeBase64 } from "@oslojs/encoding";
 
 export function generateSessionSecret(): Uint8Array {
@@ -31,25 +31,12 @@ export function parseSessionToken(sessionToken: string): [string, Uint8Array] {
   return [sessionId, sessionSecret];
 }
 
-export interface CookieAttributes {
-  maxAge: number;
-  secure: boolean;
-  httpOnly?: boolean;
-}
-
-export function serializeCookie(name: string, value: string, attributes: CookieAttributes): string {
-  let cookie = `${name}=${value}; Max-Age=${attributes.maxAge}; Path=/; SameSite=Lax`;
-  if (attributes.httpOnly === true) {
-    cookie += "; HttpOnly";
-  }
-  if (attributes.secure) {
+export function createBlankSessionTokenCookie(cookieName: string, secure: boolean): string {
+  let cookie = `${cookieName}=; Max-Age=0; Path=/; SameSite=Lax`;
+  if (secure) {
     cookie += "; Secure";
   }
   return cookie;
-}
-
-export function createBlankSessionTokenCookie(cookieName: string, secure: boolean): string {
-  return serializeCookie(cookieName, "", { maxAge: 0, secure });
 }
 
 export function getCookie(request: Request, name: string): string | null {

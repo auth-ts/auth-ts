@@ -37,13 +37,17 @@ function SignInPage() {
   const conditionalRequest = useRef(new AbortController());
 
   async function completePasskeySignin(credential: PublicKeyCredential): Promise<string | void> {
-    const result = await sendActionRequest("verify_passkey_signin_webauthn_signature", {
-      passkeySigninAttemptId: attempt.current.id,
-      ...getAssertionValues(credential),
-    });
+    const result = await sendActionRequest<{ authSessionToken: string }>(
+      "verify_passkey_signin_webauthn_signature",
+      {
+        passkeySigninAttemptId: attempt.current.id,
+        ...getAssertionValues(credential),
+      },
+    );
     if (!result.ok) {
       return getErrorMessage(result.errorCode);
     }
+    setCookie("auth_session_token", result.values.authSessionToken);
     await navigate({ to: "/account" });
   }
 
@@ -128,10 +132,14 @@ function SignInPage() {
       return;
     }
     void run("password", async () => {
-      const result = await sendActionRequest("sign_in", { emailAddress, password });
+      const result = await sendActionRequest<{ authSessionToken: string }>("sign_in", {
+        emailAddress,
+        password,
+      });
       if (!result.ok) {
         return getErrorMessage(result.errorCode);
       }
+      setCookie("auth_session_token", result.values.authSessionToken);
       await navigate({ to: "/account" });
     });
   }

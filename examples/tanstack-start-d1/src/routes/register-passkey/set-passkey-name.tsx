@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { auth } from "../../lib/auth";
-import { clearAccessToken, deleteCookie, sendAuthActionRequest } from "../../lib/client";
+import { deleteCookie, sendActionRequest } from "../../lib/client";
 import { getErrorMessage } from "../../lib/messages";
 import { resolvePage } from "../../lib/page";
 import { useAction } from "../../lib/use-action";
@@ -20,7 +20,8 @@ export const Route = createFileRoute("/register-passkey/set-passkey-name")({
 });
 
 function RegisterPasskeySetPasskeyNamePage() {
-  const { passkeyRegistrationSessionToken, passkeyNameSuggestion } = Route.useLoaderData();
+  const { authSessionToken, passkeyRegistrationSessionToken, passkeyNameSuggestion } =
+    Route.useLoaderData();
   const navigate = useNavigate();
   const { pending, run } = useAction();
 
@@ -28,13 +29,14 @@ function RegisterPasskeySetPasskeyNamePage() {
     event.preventDefault();
     const passkeyName = (new FormData(event.currentTarget).get("passkey_name") as string).trim();
     void run("submit", async () => {
-      const result = await sendAuthActionRequest("set_passkey_registration_passkey_name", {
+      const result = await sendActionRequest("set_passkey_registration_passkey_name", {
+        authSessionToken,
         passkeyRegistrationSessionToken,
         passkeyName,
       });
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
-          clearAccessToken();
+          deleteCookie("auth_session_token");
           deleteCookie("passkey_registration_session_token");
           alert("Your session has expired.");
           await navigate({ to: "/sign-in" });

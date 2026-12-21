@@ -1,8 +1,8 @@
-import { clearAccessToken, deleteCookie } from "./client";
+import { deleteCookie } from "./client";
 
 export function getEmailAddressUpdateErrorRedirect(errorCode: string): string | null {
   if (errorCode === "invalid_auth_session_token") {
-    clearAccessToken();
+    deleteCookie("auth_session_token");
     deleteCookie("email_address_update_session_token");
     alert("Your session has expired.");
     return "/sign-in";

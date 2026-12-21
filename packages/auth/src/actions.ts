@@ -9,12 +9,10 @@ import {
 import {
   type AuthSession,
   createAuthSession,
-  createAuthSessionTokenCookie,
-  createBlankAuthSessionTokenCookie,
   deleteAuthSession,
   deleteUserAuthSessions,
   InvalidAuthSessionTokenError,
-  validateAuthSessionAccessToken,
+  validateAuthSessionToken,
 } from "./auth_session";
 import { constantTimeCompare } from "./crypto";
 import { verifyAccountIdentifierEmailAddressPattern } from "./email_address";
@@ -65,7 +63,6 @@ import {
   revokeIdentityVerificationSessionEmailCode,
   validateIdentityVerificationSessionToken,
 } from "./identity_verification";
-import { createAccessToken } from "./jwt";
 import {
   emailTypeEmailAddressUpdatedNotification,
   emailTypeEmailAddressUpdateNewEmailAddressVerificationCode,
@@ -222,9 +219,7 @@ export const actionSignIn = "sign_in";
 export const actionSignOut = "sign_out";
 export const actionSignOutAllDevices = "sign_out_all_devices";
 
-export type ActionResult =
-  | { values: Record<string, unknown>; cookies?: string[] }
-  | { errorCode: string; cookies?: string[] };
+export type ActionResult = { values: Record<string, unknown> } | { errorCode: string };
 
 export type Action = (
   server: Server,
@@ -260,18 +255,6 @@ export class ActionValues {
       throw new InvalidActionValuesError();
     }
   }
-}
-
-async function createSignedInResult(
-  server: Server,
-  authSession: AuthSession,
-  authSessionToken: string,
-): Promise<ActionResult> {
-  const accessToken = await createAccessToken(server, authSession);
-  return {
-    values: { accessToken },
-    cookies: [createAuthSessionTokenCookie(server, authSessionToken)],
-  };
 }
 
 export async function startSignupAction(
@@ -609,11 +592,7 @@ export async function setSignupPasswordAction(
     authSessionId: authSession.id,
   });
 
-  return await createSignedInResult(
-    server,
-    authSession,
-    createSessionToken(authSession.id, authSessionSecret),
-  );
+  return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } };
 }
 
 export async function completeSignupWithoutPasskeyRegistrationAction(
@@ -694,11 +673,7 @@ export async function completeSignupWithoutPasskeyRegistrationAction(
     authSessionId: authSession.id,
   });
 
-  return await createSignedInResult(
-    server,
-    authSession,
-    createSessionToken(authSession.id, authSessionSecret),
-  );
+  return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } };
 }
 
 export async function setSignupPasskeyWebauthnCredentialAction(
@@ -934,11 +909,7 @@ export async function setSignupPasskeyNameAction(
     authSessionId: authSession.id,
   });
 
-  return await createSignedInResult(
-    server,
-    authSession,
-    createSessionToken(authSession.id, authSessionSecret),
-  );
+  return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } };
 }
 
 export async function signInAction(
@@ -1020,7 +991,7 @@ export async function signInAction(
 
   logRequestEmail(server, context, user.emailAddress, emailTypeSignedInNotification);
 
-  return await createSignedInResult(server, authSession, authSessionToken);
+  return { values: { authSessionToken } };
 }
 
 export async function signOutAction(
@@ -1028,11 +999,11 @@ export async function signOutAction(
   context: RequestContext,
   values: ActionValues,
 ): Promise<ActionResult> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
 
   let authSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -1061,7 +1032,7 @@ export async function signOutAction(
     return { errorCode: "unexpected_error" };
   }
 
-  return { values: {}, cookies: [createBlankAuthSessionTokenCookie(server)] };
+  return { values: {} };
 }
 
 export async function signOutAllDevicesAction(
@@ -1069,11 +1040,11 @@ export async function signOutAllDevicesAction(
   context: RequestContext,
   values: ActionValues,
 ): Promise<ActionResult> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
 
   let authSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -1102,7 +1073,7 @@ export async function signOutAllDevicesAction(
     return { errorCode: "unexpected_error" };
   }
 
-  return { values: {}, cookies: [createBlankAuthSessionTokenCookie(server)] };
+  return { values: {} };
 }
 
 export const actionStartEmailCodeSignin = "start_email_code_signin";
@@ -1335,11 +1306,7 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
 
   logRequestEmail(server, context, user.emailAddress, emailTypeSignedInNotification);
 
-  return await createSignedInResult(
-    server,
-    authSession,
-    createSessionToken(authSession.id, authSessionSecret),
-  );
+  return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } };
 }
 
 export async function startEmailCodeSigninAction(
@@ -1567,11 +1534,7 @@ export async function verifyEmailCodeSigninEmailCodeAction(
 
   logRequestEmail(server, context, userEmailAddress, emailTypeSignedInNotification);
 
-  return await createSignedInResult(
-    server,
-    authSession,
-    createSessionToken(authSession.id, authSessionSecret),
-  );
+  return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } };
 }
 
 export async function getWebauthnCredentialIdsAction(
@@ -1579,11 +1542,11 @@ export async function getWebauthnCredentialIdsAction(
   context: RequestContext,
   values: ActionValues,
 ): Promise<ActionResult> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
 
   let authSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -1663,12 +1626,12 @@ async function validateAuthSessionAndIdentityVerificationSession(
   actionName: string,
   values: ActionValues,
 ): Promise<{ errorCode: string } | [AuthSession, IdentityVerificationSession]> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
   const identityVerificationSessionToken = values.getString("identityVerificationSessionToken");
 
   let authSession: AuthSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -2109,12 +2072,12 @@ async function validateAuthSessionAndEmailAddressUpdateSession(
   actionName: string,
   values: ActionValues,
 ): Promise<{ errorCode: string } | [AuthSession, EmailAddressUpdateSession]> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
   const emailAddressUpdateSessionToken = values.getString("emailAddressUpdateSessionToken");
 
   let authSession: AuthSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -2159,11 +2122,11 @@ export async function startEmailAddressUpdateAction(
   context: RequestContext,
   values: ActionValues,
 ): Promise<ActionResult> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
 
   let authSession: AuthSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -2642,11 +2605,11 @@ export async function startPasskeyRegistrationAction(
   context: RequestContext,
   values: ActionValues,
 ): Promise<ActionResult> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
 
   let authSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -2724,12 +2687,12 @@ export async function cancelPasskeyRegistrationAction(
   context: RequestContext,
   values: ActionValues,
 ): Promise<ActionResult> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
   const passkeyRegistrationSessionToken = values.getString("passkeyRegistrationSessionToken");
 
   let authSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -2792,13 +2755,13 @@ export async function setPasskeyRegistrationPasskeyWebauthnCredentialAction(
   context: RequestContext,
   values: ActionValues,
 ): Promise<ActionResult> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
   const passkeyRegistrationSessionToken = values.getString("passkeyRegistrationSessionToken");
   const webauthnAuthenticatorData = values.getBase64("webauthnAuthenticatorData");
 
   let authSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -2906,13 +2869,13 @@ export async function setPasskeyRegistrationPasskeyNameAction(
   context: RequestContext,
   values: ActionValues,
 ): Promise<ActionResult> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
   const passkeyRegistrationSessionToken = values.getString("passkeyRegistrationSessionToken");
   const passkeyName = values.getString("passkeyName");
 
   let authSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -3074,12 +3037,12 @@ export async function startPasskeyDeletionAction(
   context: RequestContext,
   values: ActionValues,
 ): Promise<ActionResult> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
   const passkeyId = values.getString("passkeyId");
 
   let authSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -3161,12 +3124,12 @@ export async function cancelPasskeyDeletionAction(
   context: RequestContext,
   values: ActionValues,
 ): Promise<ActionResult> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
   const passkeyDeletionSessionToken = values.getString("passkeyDeletionSessionToken");
 
   let authSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -3229,12 +3192,12 @@ export async function confirmPasskeyDeletionAction(
   context: RequestContext,
   values: ActionValues,
 ): Promise<ActionResult> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
   const passkeyDeletionSessionToken = values.getString("passkeyDeletionSessionToken");
 
   let authSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -3335,11 +3298,11 @@ export async function startAccountDeletionAction(
   context: RequestContext,
   values: ActionValues,
 ): Promise<ActionResult> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
 
   let authSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -3401,12 +3364,12 @@ export async function cancelAccountDeletionAction(
   context: RequestContext,
   values: ActionValues,
 ): Promise<ActionResult> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
   const accountDeletionSessionToken = values.getString("accountDeletionSessionToken");
 
   let authSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -3469,13 +3432,13 @@ export async function verifyAccountDeletionUserPasswordAction(
   context: RequestContext,
   values: ActionValues,
 ): Promise<ActionResult> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
   const accountDeletionSessionToken = values.getString("accountDeletionSessionToken");
   const password = values.getString("password");
 
   let authSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -3579,12 +3542,12 @@ export async function confirmAccountDeletionAction(
   context: RequestContext,
   values: ActionValues,
 ): Promise<ActionResult> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
   const accountDeletionSessionToken = values.getString("accountDeletionSessionToken");
 
   let authSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -3645,7 +3608,7 @@ export async function confirmAccountDeletionAction(
     accountDeletionSessionId: accountDeletionSession.id,
   });
 
-  return { values: {}, cookies: [createBlankAuthSessionTokenCookie(server)] };
+  return { values: {} };
 }
 
 export const actionStartPasswordUpdate = "start_password_update";
@@ -3663,11 +3626,11 @@ export async function startPasswordUpdateAction(
   context: RequestContext,
   values: ActionValues,
 ): Promise<ActionResult> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
 
   let authSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -3717,12 +3680,12 @@ export async function cancelPasswordUpdateAction(
   context: RequestContext,
   values: ActionValues,
 ): Promise<ActionResult> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
   const passwordUpdateSessionToken = values.getString("passwordUpdateSessionToken");
 
   let authSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -3779,13 +3742,13 @@ export async function verifyPasswordUpdateUserPasswordAction(
   context: RequestContext,
   values: ActionValues,
 ): Promise<ActionResult> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
   const passwordUpdateSessionToken = values.getString("passwordUpdateSessionToken");
   const password = values.getString("password");
 
   let authSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -3886,13 +3849,13 @@ export async function setPasswordUpdateNewPasswordAction(
   context: RequestContext,
   values: ActionValues,
 ): Promise<ActionResult> {
-  const accessToken = values.getString("accessToken");
+  const authSessionToken = values.getString("authSessionToken");
   const passwordUpdateSessionToken = values.getString("passwordUpdateSessionToken");
   const newPassword = values.getString("newPassword");
 
   let authSession;
   try {
-    authSession = await validateAuthSessionAccessToken(server, accessToken);
+    authSession = await validateAuthSessionToken(server, authSessionToken);
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return { errorCode: "invalid_auth_session_token" };
@@ -4305,9 +4268,5 @@ export async function setPasswordResetNewPasswordAction(
 
   logRequestEmail(server, context, userEmailAddress, emailTypePasswordUpdatedNotification);
 
-  return await createSignedInResult(
-    server,
-    authSession,
-    createSessionToken(authSession.id, authSessionSecret),
-  );
+  return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } };
 }

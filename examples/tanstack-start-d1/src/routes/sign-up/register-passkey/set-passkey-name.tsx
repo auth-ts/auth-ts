@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { auth } from "../../../lib/auth";
-import { deleteCookie, sendActionRequest } from "../../../lib/client";
+import { deleteCookie, sendActionRequest, setCookie } from "../../../lib/client";
 import { getErrorMessage } from "../../../lib/messages";
 import { resolvePage } from "../../../lib/page";
 import { useAction } from "../../../lib/use-action";
@@ -28,10 +28,13 @@ function SignUpSetPasskeyNamePage() {
     event.preventDefault();
     const passkeyName = new FormData(event.currentTarget).get("passkey_name") as string;
     void run("submit", async () => {
-      const result = await sendActionRequest("set_signup_passkey_name", {
-        signupSessionToken,
-        passkeyName,
-      });
+      const result = await sendActionRequest<{ authSessionToken: string }>(
+        "set_signup_passkey_name",
+        {
+          signupSessionToken,
+          passkeyName,
+        },
+      );
       if (!result.ok) {
         if (
           result.errorCode === "invalid_signup_session_token" ||
@@ -48,6 +51,7 @@ function SignUpSetPasskeyNamePage() {
         }
         return getErrorMessage(result.errorCode);
       }
+      setCookie("auth_session_token", result.values.authSessionToken);
       deleteCookie("signup_session_token");
       await navigate({ to: "/account" });
     });

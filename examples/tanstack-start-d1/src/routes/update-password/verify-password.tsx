@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { auth } from "../../lib/auth";
-import { clearAccessToken, deleteCookie, sendAuthActionRequest } from "../../lib/client";
+import { deleteCookie, sendActionRequest } from "../../lib/client";
 import { getErrorMessage } from "../../lib/messages";
 import { resolvePage } from "../../lib/page";
 import { useAction } from "../../lib/use-action";
@@ -22,13 +22,13 @@ export const Route = createFileRoute("/update-password/verify-password")({
 });
 
 function UpdatePasswordVerifyPasswordPage() {
-  const { passwordUpdateSessionToken, userEmailAddress } = Route.useLoaderData();
+  const { authSessionToken, passwordUpdateSessionToken, userEmailAddress } = Route.useLoaderData();
   const navigate = useNavigate();
   const { pending, run } = useAction();
 
   async function handleErrorCode(errorCode: string): Promise<string | void> {
     if (errorCode === "invalid_auth_session_token") {
-      clearAccessToken();
+      deleteCookie("auth_session_token");
       deleteCookie("password_update_session_token");
       alert("Your session has expired.");
       await navigate({ to: "/sign-in" });
@@ -47,7 +47,8 @@ function UpdatePasswordVerifyPasswordPage() {
     event.preventDefault();
     const password = new FormData(event.currentTarget).get("password") as string;
     void run("submit", async () => {
-      const result = await sendAuthActionRequest("verify_password_update_user_password", {
+      const result = await sendActionRequest("verify_password_update_user_password", {
+        authSessionToken,
         passwordUpdateSessionToken,
         password,
       });
@@ -60,7 +61,8 @@ function UpdatePasswordVerifyPasswordPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await sendAuthActionRequest("cancel_password_update", {
+      const result = await sendActionRequest("cancel_password_update", {
+        authSessionToken,
         passwordUpdateSessionToken,
       });
       if (!result.ok) {

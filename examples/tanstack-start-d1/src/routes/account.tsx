@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { auth } from "../lib/auth";
-import { clearAccessToken, sendAuthActionRequest, setCookie } from "../lib/client";
+import { deleteCookie, sendActionRequest, setCookie } from "../lib/client";
 import { getErrorMessage } from "../lib/messages";
 import { resolvePage } from "../lib/page";
 import { useAction } from "../lib/use-action";
@@ -24,13 +24,19 @@ export const Route = createFileRoute("/account")({
 type FlowTokens = { identityVerificationSessionToken: string } & Record<string, string>;
 
 function AccountPage() {
-  const { userId, userEmailAddress, userPasswordSet, passkeys, passkeyRegistrationAvailable } =
-    Route.useLoaderData();
+  const {
+    authSessionToken,
+    userId,
+    userEmailAddress,
+    userPasswordSet,
+    passkeys,
+    passkeyRegistrationAvailable,
+  } = Route.useLoaderData();
   const navigate = useNavigate();
   const { pending, run } = useAction();
 
   async function expire() {
-    clearAccessToken();
+    deleteCookie("auth_session_token");
     alert("Your session has expired.");
     await navigate({ to: "/sign-in" });
   }
@@ -43,7 +49,7 @@ function AccountPage() {
     tokenKey: string,
   ) {
     void run(name, async () => {
-      const result = await sendAuthActionRequest<FlowTokens>(action, values);
+      const result = await sendActionRequest<FlowTokens>(action, { authSessionToken, ...values });
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
           return await expire();
@@ -61,9 +67,9 @@ function AccountPage() {
 
   function handleUpdatePassword() {
     void run("update-password", async () => {
-      const result = await sendAuthActionRequest<{ passwordUpdateSessionToken: string }>(
+      const result = await sendActionRequest<{ passwordUpdateSessionToken: string }>(
         "start_password_update",
-        {},
+        { authSessionToken },
       );
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
@@ -81,11 +87,14 @@ function AccountPage() {
       return;
     }
     void run(name, async () => {
-      const result = await sendAuthActionRequest(action, {});
-      if (!result.ok && result.errorCode !== "invalid_auth_session_token") {
+      const result = await sendActionRequest(action, { authSessionToken });
+      if (!result.ok) {
+        if (result.errorCode === "invalid_auth_session_token") {
+          return await expire();
+        }
         return getErrorMessage(result.errorCode);
       }
-      clearAccessToken();
+      deleteCookie("auth_session_token");
       await navigate({ to: "/sign-in" });
     });
   }

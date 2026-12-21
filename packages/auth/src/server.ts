@@ -1,6 +1,5 @@
 import { decodeBase64 } from "@oslojs/encoding";
-import type { Database } from "./database";
-import { cleanDatabase, setUpDatabase } from "./database";
+import { cleanDatabase, Database, type DatabaseAdapter } from "./database";
 import type { SendEmail } from "./email";
 import { stdoutSendEmail } from "./email";
 import type { LoggingOptions, RequestContext } from "./logging";
@@ -15,7 +14,7 @@ import { Limit } from "./ratelimit";
 import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators";
 
 export interface AuthOptions {
-  database: Database;
+  database: DatabaseAdapter;
   origin?: string;
   sendEmail?: SendEmail;
   logs?: Partial<LoggingOptions>;
@@ -31,8 +30,6 @@ export interface SharedServer {
   clientIPAddressHeader: string;
   requestIdHeader: string;
   webauthnAuthenticatorNames: Map<string, string>;
-  signingKeys: Server["signingKeys"];
-  databaseSetUp: Promise<void> | null;
 
   userEmailCodeVerificationAuthenticationRateLimit: Limit;
   userPasswordAuthenticationRateLimit: Limit;
@@ -46,12 +43,6 @@ export interface SharedServer {
 export interface Server extends SharedServer {
   origin: string;
   webauthnRelyingPartyId: string;
-  signingKeys: {
-    id: string;
-    privateKey: CryptoKey;
-    publicKey: CryptoKey;
-    publicJWK: JsonWebKey;
-  }[];
   https(): boolean;
 }
 
@@ -65,7 +56,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
   }
 
   return {
-    database: options.database,
+    database: new Database(options.database),
     configuredOrigin: options.origin ?? null,
     sendEmail: options.sendEmail ?? stdoutSendEmail,
     logging: {
@@ -79,8 +70,6 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     clientIPAddressHeader: options.clientIPAddressHeader ?? "X-Real-IP",
     requestIdHeader: options.requestIdHeader ?? "X-Railway-Request-Id",
     webauthnAuthenticatorNames,
-    signingKeys: [],
-    databaseSetUp: null,
 
     userEmailCodeVerificationAuthenticationRateLimit: new Limit(1_000, 5, 60 * 1000),
     userPasswordAuthenticationRateLimit: new Limit(1_000, 5, 60 * 1000),
@@ -104,14 +93,6 @@ export function getWebauthnAuthenticatorName(
 }
 
 export async function createServer(shared: SharedServer, request: Request): Promise<Server> {
-  if (shared.databaseSetUp === null) {
-    shared.databaseSetUp = setUpDatabase(shared.database).catch((error: unknown) => {
-      shared.databaseSetUp = null;
-      throw error;
-    });
-  }
-  await shared.databaseSetUp;
-
   const origin = shared.configuredOrigin ?? new URL(request.url).origin;
   return Object.assign(Object.create(shared) as SharedServer, {
     origin,

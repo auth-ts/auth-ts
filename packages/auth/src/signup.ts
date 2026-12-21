@@ -1,6 +1,7 @@
+import type { Row, Rows } from "@pilcrowjs/db-query";
 import type { AuthSession } from "./auth_session";
 import { constantTimeCompare, constantTimeCompareStrings } from "./crypto";
-import { isConstraintError, toBytes, toNullableBytes } from "./database";
+import { isConstraintError } from "./database";
 import { generateEmailAddressVerificationCode } from "./email_address_verification";
 import { ItemConflictError, ItemNotFoundError } from "./errors";
 import { generateHashingSalt } from "./hashing";
@@ -66,19 +67,17 @@ export async function createSignupSession(
   };
 
   try {
-    await server.database
-      .prepare(
-        "INSERT INTO signup_session (id, secretHash, targetUserId, emailAddress, emailAddressVerificationCode, createdAt) VALUES (?, ?, ?, ?, ?, ?)",
-      )
-      .bind(
+    await server.database.execute(
+      "INSERT INTO signup_session (id, secretHash, targetUserId, emailAddress, emailAddressVerificationCode, createdAt) VALUES (?, ?, ?, ?, ?, ?)",
+      [
         signupSession.id,
         signupSession.secretHash,
         signupSession.targetUserId,
         signupSession.emailAddress,
         signupSession.emailAddressVerificationCode,
         toUnixSeconds(signupSession.createdAt),
-      )
-      .run();
+      ],
+    );
   } catch (error) {
     if (isConstraintError(error)) {
       throw new ItemConflictError();
@@ -93,27 +92,24 @@ export async function getSignupSession(
   server: Server,
   signupSessionId: string,
 ): Promise<SignupSession> {
-  const { results } = await server.database
-    .prepare(
-      "SELECT secretHash, targetUserId, emailAddress, emailAddressVerificationCode, emailAddressVerified, passkeyWebauthnCredentialId, passkeyCosePublicKey, passkeyWebauthnAuthenticatorId, createdAt FROM signup_session WHERE id = ?",
-    )
-    .bind(signupSessionId)
-    .all();
-  const row = results[0];
-  if (row === undefined) {
+  const row = await server.database.queryOne(
+    "SELECT secretHash, targetUserId, emailAddress, emailAddressVerificationCode, emailAddressVerified, passkeyWebauthnCredentialId, passkeyCosePublicKey, passkeyWebauthnAuthenticatorId, createdAt FROM signup_session WHERE id = ?",
+    [signupSessionId],
+  );
+  if (row === null) {
     throw new ItemNotFoundError();
   }
   const signupSession: SignupSession = {
     id: signupSessionId,
-    secretHash: toBytes(row.secretHash),
-    targetUserId: row.targetUserId as string,
-    emailAddress: row.emailAddress as string,
-    emailAddressVerificationCode: row.emailAddressVerificationCode as string,
-    emailAddressVerified: row.emailAddressVerified === 1,
-    passkeyWebauthnCredentialId: toNullableBytes(row.passkeyWebauthnCredentialId),
-    passkeyCOSEPublicKey: toNullableBytes(row.passkeyCosePublicKey),
-    passkeyWebauthnAuthenticatorId: toNullableBytes(row.passkeyWebauthnAuthenticatorId),
-    createdAt: fromUnixSeconds(row.createdAt as number),
+    secretHash: row.bytes(0),
+    targetUserId: row.string(1),
+    emailAddress: row.string(2),
+    emailAddressVerificationCode: row.string(3),
+    emailAddressVerified: Boolean(row.number(4)),
+    passkeyWebauthnCredentialId: row.bytesNullable(5),
+    passkeyCOSEPublicKey: row.bytesNullable(6),
+    passkeyWebauthnAuthenticatorId: row.bytesNullable(7),
+    createdAt: fromUnixSeconds(row.number(8)),
   };
 
   if (Date.now() - signupSession.createdAt.getTime() >= 24 * 60 * 60 * 1000) {
@@ -176,13 +172,11 @@ export async function setSignupSessionAsEmailAddressVerified(
   server: Server,
   signupSessionId: string,
 ): Promise<void> {
-  const result = await server.database
-    .prepare(
-      "UPDATE signup_session SET emailAddressVerified = 1 WHERE id = ? AND emailAddressVerified = 0",
-    )
-    .bind(signupSessionId)
-    .run();
-  if (result.meta.changes < 1) {
+  const result = await server.database.query(
+    "UPDATE signup_session SET emailAddressVerified = 1 WHERE id = ? AND emailAddressVerified = 0 RETURNING id",
+    [signupSessionId],
+  );
+  if (result.count() < 1) {
     throw new ItemNotFoundError();
   }
 }
@@ -194,18 +188,16 @@ export async function setSignupSessionPasskeyWebauthnCredential(
   passkeyCOSEPublicKey: Uint8Array,
   passkeyWebauthnAuthenticatorId: Uint8Array,
 ): Promise<void> {
-  const result = await server.database
-    .prepare(
-      "UPDATE signup_session SET passkeyWebauthnCredentialId = ?, passkeyCosePublicKey = ?, passkeyWebauthnAuthenticatorId = ? WHERE id = ? AND passkeyWebauthnCredentialId IS NULL",
-    )
-    .bind(
+  const result = await server.database.query(
+    "UPDATE signup_session SET passkeyWebauthnCredentialId = ?, passkeyCosePublicKey = ?, passkeyWebauthnAuthenticatorId = ? WHERE id = ? AND passkeyWebauthnCredentialId IS NULL RETURNING id",
+    [
       passkeyWebauthnCredentialId,
       passkeyCOSEPublicKey,
       passkeyWebauthnAuthenticatorId,
       signupSessionId,
-    )
-    .run();
-  if (result.meta.changes < 1) {
+    ],
+  );
+  if (result.count() < 1) {
     throw new ItemNotFoundError();
   }
 }
@@ -228,38 +220,30 @@ export async function completeSignupWithoutPasskeyRegistration(
   const authSessionSecret = generateSessionSecret();
   const authSessionSecretHash = hashSessionSecret(authSessionSecret);
 
-  let results: { results: Record<string, unknown>[] }[];
+  let results: Rows[];
   try {
-    results = await server.database.batch([
-      server.database
-        .prepare(
-          `INSERT INTO user (id, emailAddress, passwordHash, passwordSalt, createdAt)
+    results = await server.database.transaction([
+      {
+        statement: `INSERT INTO user (id, emailAddress, passwordHash, passwordSalt, createdAt)
 SELECT targetUserId, emailAddress, ?, ?, ? FROM signup_session
 WHERE id = ?
 AND emailAddressVerified = 1
 AND passkeyWebauthnCredentialId IS NULL
 RETURNING id, emailAddress`,
-        )
-        .bind(userPasswordHash, userPasswordSalt, toUnixSeconds(now), signupSessionId),
-      server.database
-        .prepare(
-          `INSERT INTO auth_session (id, userId, secretHash, tokenLastVerifiedAt, createdAt)
-SELECT ?, user.id, ?, ?, ? FROM user
+        params: [userPasswordHash, userPasswordSalt, toUnixSeconds(now), signupSessionId],
+      },
+      {
+        statement: `INSERT INTO auth_session (id, userId, secretHash, createdAt)
+SELECT ?, user.id, ?, ? FROM user
 INNER JOIN signup_session ON signup_session.targetUserId = user.id
 WHERE signup_session.id = ?`,
-        )
-        .bind(
-          authSessionId,
-          authSessionSecretHash,
-          toUnixSeconds(now),
-          toUnixSeconds(now),
-          signupSessionId,
-        ),
-      server.database
-        .prepare(
+        params: [authSessionId, authSessionSecretHash, toUnixSeconds(now), signupSessionId],
+      },
+      {
+        statement:
           "DELETE FROM signup_session WHERE id = ? AND EXISTS (SELECT 1 FROM user WHERE user.id = signup_session.targetUserId)",
-        )
-        .bind(signupSessionId),
+        params: [signupSessionId],
+      },
     ]);
   } catch (error) {
     if (isConstraintError(error)) {
@@ -268,14 +252,17 @@ WHERE signup_session.id = ?`,
     throw new Error(`failed to complete signup: ${String(error)}`);
   }
 
-  const row = results[0]?.results[0];
-  if (row === undefined) {
+  let userRow: Row | null = null;
+  for (const row of results[0] ?? []) {
+    userRow = row;
+  }
+  if (userRow === null) {
     throw new ItemNotFoundError();
   }
 
   const user: User = {
-    id: row.id as string,
-    emailAddress: row.emailAddress as string,
+    id: userRow.string(0),
+    emailAddress: userRow.string(1),
     passwordHash: userPasswordHash,
     passwordSalt: userPasswordSalt,
     createdAt: now,
@@ -284,7 +271,6 @@ WHERE signup_session.id = ?`,
     id: authSessionId,
     userId: user.id,
     secretHash: authSessionSecretHash,
-    tokenLastVerifiedAt: now,
     createdAt: now,
   };
 
@@ -304,47 +290,38 @@ export async function completeSignupWithPasskeyRegistration(
   const authSessionSecret = generateSessionSecret();
   const authSessionSecretHash = hashSessionSecret(authSessionSecret);
 
-  let results: { results: Record<string, unknown>[] }[];
+  let results: Rows[];
   try {
-    results = await server.database.batch([
-      server.database
-        .prepare(
-          `INSERT INTO user (id, emailAddress, createdAt)
+    results = await server.database.transaction([
+      {
+        statement: `INSERT INTO user (id, emailAddress, createdAt)
 SELECT targetUserId, emailAddress, ? FROM signup_session
 WHERE id = ?
 AND emailAddressVerified = 1
 AND passkeyWebauthnCredentialId IS NOT NULL
 RETURNING id, emailAddress`,
-        )
-        .bind(toUnixSeconds(now), signupSessionId),
-      server.database
-        .prepare(
-          `INSERT INTO passkey (id, userId, webauthnCredentialId, cosePublicKey, webauthnAuthenticatorId, name, createdAt)
+        params: [toUnixSeconds(now), signupSessionId],
+      },
+      {
+        statement: `INSERT INTO passkey (id, userId, webauthnCredentialId, cosePublicKey, webauthnAuthenticatorId, name, createdAt)
 SELECT ?, user.id, signup_session.passkeyWebauthnCredentialId, signup_session.passkeyCosePublicKey, signup_session.passkeyWebauthnAuthenticatorId, ?, ? FROM signup_session
 INNER JOIN user ON user.id = signup_session.targetUserId
 WHERE signup_session.id = ?
 RETURNING webauthnCredentialId, cosePublicKey, webauthnAuthenticatorId, name`,
-        )
-        .bind(passkeyId, passkeyName, toUnixSeconds(now), signupSessionId),
-      server.database
-        .prepare(
-          `INSERT INTO auth_session (id, userId, secretHash, tokenLastVerifiedAt, createdAt)
-SELECT ?, user.id, ?, ?, ? FROM user
+        params: [passkeyId, passkeyName, toUnixSeconds(now), signupSessionId],
+      },
+      {
+        statement: `INSERT INTO auth_session (id, userId, secretHash, createdAt)
+SELECT ?, user.id, ?, ? FROM user
 INNER JOIN signup_session ON signup_session.targetUserId = user.id
 WHERE signup_session.id = ?`,
-        )
-        .bind(
-          authSessionId,
-          authSessionSecretHash,
-          toUnixSeconds(now),
-          toUnixSeconds(now),
-          signupSessionId,
-        ),
-      server.database
-        .prepare(
+        params: [authSessionId, authSessionSecretHash, toUnixSeconds(now), signupSessionId],
+      },
+      {
+        statement:
           "DELETE FROM signup_session WHERE id = ? AND EXISTS (SELECT 1 FROM user WHERE user.id = signup_session.targetUserId)",
-        )
-        .bind(signupSessionId),
+        params: [signupSessionId],
+      },
     ]);
   } catch (error) {
     if (isConstraintError(error)) {
@@ -353,15 +330,21 @@ WHERE signup_session.id = ?`,
     throw new Error(`failed to complete signup with passkey registration: ${String(error)}`);
   }
 
-  const userRow = results[0]?.results[0];
-  const passkeyRow = results[1]?.results[0];
-  if (userRow === undefined || passkeyRow === undefined) {
+  let userRow: Row | null = null;
+  for (const row of results[0] ?? []) {
+    userRow = row;
+  }
+  let passkeyRow: Row | null = null;
+  for (const row of results[1] ?? []) {
+    passkeyRow = row;
+  }
+  if (userRow === null || passkeyRow === null) {
     throw new ItemNotFoundError();
   }
 
   const user: User = {
-    id: userRow.id as string,
-    emailAddress: userRow.emailAddress as string,
+    id: userRow.string(0),
+    emailAddress: userRow.string(1),
     passwordHash: null,
     passwordSalt: null,
     createdAt: now,
@@ -369,17 +352,16 @@ WHERE signup_session.id = ?`,
   const passkey: Passkey = {
     id: passkeyId,
     userId: user.id,
-    webauthnCredentialId: toBytes(passkeyRow.webauthnCredentialId),
-    cosePublicKey: toBytes(passkeyRow.cosePublicKey),
-    webauthnAuthenticatorId: toBytes(passkeyRow.webauthnAuthenticatorId),
-    name: passkeyRow.name as string,
+    webauthnCredentialId: passkeyRow.bytes(0),
+    cosePublicKey: passkeyRow.bytes(1),
+    webauthnAuthenticatorId: passkeyRow.bytes(2),
+    name: passkeyRow.string(3),
     createdAt: now,
   };
   const authSession: AuthSession = {
     id: authSessionId,
     userId: user.id,
     secretHash: authSessionSecretHash,
-    tokenLastVerifiedAt: now,
     createdAt: now,
   };
 
@@ -387,11 +369,11 @@ WHERE signup_session.id = ?`,
 }
 
 export async function deleteSignupSession(server: Server, signupSessionId: string): Promise<void> {
-  const result = await server.database
-    .prepare("DELETE FROM signup_session WHERE id = ?")
-    .bind(signupSessionId)
-    .run();
-  if (result.meta.changes < 1) {
+  const result = await server.database.query(
+    "DELETE FROM signup_session WHERE id = ? RETURNING id",
+    [signupSessionId],
+  );
+  if (result.count() < 1) {
     throw new ItemNotFoundError();
   }
 }

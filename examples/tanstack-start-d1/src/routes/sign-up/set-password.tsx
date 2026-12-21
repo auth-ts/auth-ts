@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { auth } from "../../lib/auth";
-import { deleteCookie, sendActionRequest } from "../../lib/client";
+import { deleteCookie, sendActionRequest, setCookie } from "../../lib/client";
 import { getErrorMessage } from "../../lib/messages";
 import { resolvePage } from "../../lib/page";
 import { useAction } from "../../lib/use-action";
@@ -36,7 +36,7 @@ function SignUpSetPasswordPage() {
     event.preventDefault();
     const password = new FormData(event.currentTarget).get("password") as string;
     void run("submit", async () => {
-      const result = await sendActionRequest("set_signup_password", {
+      const result = await sendActionRequest<{ authSessionToken: string }>("set_signup_password", {
         signupSessionToken,
         password,
       });
@@ -46,6 +46,7 @@ function SignUpSetPasswordPage() {
         }
         return getErrorMessage(result.errorCode);
       }
+      setCookie("auth_session_token", result.values.authSessionToken);
       deleteCookie("signup_session_token");
       await navigate({ to: "/account" });
     });

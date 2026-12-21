@@ -2,7 +2,7 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { auth } from "../../lib/auth";
-import { deleteCookie, sendAuthActionRequest } from "../../lib/client";
+import { deleteCookie, sendActionRequest } from "../../lib/client";
 import {
   getIdentityErrorRedirect,
   passwordVerificationPaths,
@@ -30,6 +30,7 @@ export const Route = createFileRoute("/verify-identity/")({
 
 function VerifyIdentityPage() {
   const {
+    authSessionToken,
     identityVerificationSessionToken,
     identityVerificationPasskeyVerificationChallenge,
     verifyingAction,
@@ -56,9 +57,9 @@ function VerifyIdentityPage() {
 
   function handleVerifyWithPasskey() {
     void run("passkey", async () => {
-      const idsResult = await sendAuthActionRequest<{ webauthnCredentialIds: string[] }>(
+      const idsResult = await sendActionRequest<{ webauthnCredentialIds: string[] }>(
         "get_webauthn_credential_ids",
-        {},
+        { authSessionToken },
       );
       if (!idsResult.ok) {
         return await handleError(idsResult.errorCode);
@@ -76,9 +77,9 @@ function VerifyIdentityPage() {
       if (credential === null) {
         return;
       }
-      const result = await sendAuthActionRequest<{ verifiedAction: string }>(
+      const result = await sendActionRequest<{ verifiedAction: string }>(
         "verify_identity_verification_passkey_webauthn_signature",
-        { identityVerificationSessionToken, ...getAssertionValues(credential) },
+        { authSessionToken, identityVerificationSessionToken, ...getAssertionValues(credential) },
       );
       if (!result.ok) {
         return await handleError(result.errorCode);
@@ -94,7 +95,8 @@ function VerifyIdentityPage() {
 
   function handleVerifyWithEmailCode() {
     void run("email-code", async () => {
-      const result = await sendAuthActionRequest("issue_identity_verification_email_code", {
+      const result = await sendActionRequest("issue_identity_verification_email_code", {
+        authSessionToken,
         identityVerificationSessionToken,
       });
       if (!result.ok) {
@@ -106,11 +108,9 @@ function VerifyIdentityPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await sendAuthActionRequest<{ cancelledAction: string }>(
+      const result = await sendActionRequest<{ cancelledAction: string }>(
         "cancel_identity_verification",
-        {
-          identityVerificationSessionToken,
-        },
+        { authSessionToken, identityVerificationSessionToken },
       );
       if (!result.ok) {
         return await handleError(result.errorCode);

@@ -1,5 +1,6 @@
+import type { Rows } from "@pilcrowjs/db-query";
 import { constantTimeCompare } from "./crypto";
-import { isConstraintError, toBytes } from "./database";
+import { isConstraintError } from "./database";
 import { ItemConflictError, ItemNotFoundError } from "./errors";
 import { generateHashingSalt } from "./hashing";
 import { generateItemId } from "./random";
@@ -42,17 +43,15 @@ export async function createPasswordUpdateSession(
   };
 
   try {
-    await server.database
-      .prepare(
-        "INSERT INTO password_update_session (id, authSessionId, secretHash, createdAt) VALUES (?, ?, ?, ?)",
-      )
-      .bind(
+    await server.database.execute(
+      "INSERT INTO password_update_session (id, authSessionId, secretHash, createdAt) VALUES (?, ?, ?, ?)",
+      [
         passwordUpdateSession.id,
         passwordUpdateSession.authSessionId,
         passwordUpdateSession.secretHash,
         toUnixSeconds(passwordUpdateSession.createdAt),
-      )
-      .run();
+      ],
+    );
   } catch (error) {
     if (isConstraintError(error)) {
       throw new ItemConflictError();
@@ -67,22 +66,19 @@ export async function getPasswordUpdateSession(
   server: Server,
   passwordUpdateSessionId: string,
 ): Promise<PasswordUpdateSession> {
-  const { results } = await server.database
-    .prepare(
-      "SELECT authSessionId, secretHash, userIdentityVerified, createdAt FROM password_update_session WHERE id = ?",
-    )
-    .bind(passwordUpdateSessionId)
-    .all();
-  const row = results[0];
-  if (row === undefined) {
+  const row = await server.database.queryOne(
+    "SELECT authSessionId, secretHash, userIdentityVerified, createdAt FROM password_update_session WHERE id = ?",
+    [passwordUpdateSessionId],
+  );
+  if (row === null) {
     throw new ItemNotFoundError();
   }
   const passwordUpdateSession: PasswordUpdateSession = {
     id: passwordUpdateSessionId,
-    authSessionId: row.authSessionId as string,
-    secretHash: toBytes(row.secretHash),
-    userIdentityVerified: row.userIdentityVerified === 1,
-    createdAt: fromUnixSeconds(row.createdAt as number),
+    authSessionId: row.string(0),
+    secretHash: row.bytes(1),
+    userIdentityVerified: Boolean(row.number(2)),
+    createdAt: fromUnixSeconds(row.number(3)),
   };
 
   if (Date.now() - passwordUpdateSession.createdAt.getTime() >= 60 * 60 * 1000) {
@@ -155,12 +151,10 @@ export async function setPasswordUpdateSessionAsUserIdentityVerified(
   server: Server,
   passwordUpdateSessionId: string,
 ): Promise<void> {
-  await server.database
-    .prepare(
-      "UPDATE password_update_session SET userIdentityVerified = 1 WHERE id = ? AND userIdentityVerified = 0",
-    )
-    .bind(passwordUpdateSessionId)
-    .run();
+  await server.database.execute(
+    "UPDATE password_update_session SET userIdentityVerified = 1 WHERE id = ? AND userIdentityVerified = 0",
+    [passwordUpdateSessionId],
+  );
 }
 
 export async function completePasswordUpdateSession(
@@ -171,29 +165,29 @@ export async function completePasswordUpdateSession(
   const newUserPasswordSalt = generateHashingSalt();
   const newUserPasswordHash = await hashUserPassword(newUserPassword, newUserPasswordSalt);
 
-  let results: { results: Record<string, unknown>[] }[];
+  let results: Rows[];
   try {
-    results = await server.database.batch([
-      server.database
-        .prepare(
-          `UPDATE user SET passwordHash = ?, passwordSalt = ?
+    results = await server.database.transaction([
+      {
+        statement: `UPDATE user SET passwordHash = ?, passwordSalt = ?
 FROM auth_session
 JOIN password_update_session ON password_update_session.authSessionId = auth_session.id
 WHERE user.id = auth_session.userId
 AND password_update_session.id = ?
 AND password_update_session.userIdentityVerified = 1
 RETURNING id`,
-        )
-        .bind(newUserPasswordHash, newUserPasswordSalt, passwordUpdateSessionId),
-      server.database
-        .prepare("DELETE FROM password_update_session WHERE id = ? AND userIdentityVerified = 1")
-        .bind(passwordUpdateSessionId),
+        params: [newUserPasswordHash, newUserPasswordSalt, passwordUpdateSessionId],
+      },
+      {
+        statement: "DELETE FROM password_update_session WHERE id = ? AND userIdentityVerified = 1",
+        params: [passwordUpdateSessionId],
+      },
     ]);
   } catch (error) {
     throw new Error(`failed to complete password update: ${String(error)}`);
   }
 
-  if (results[0]?.results[0] === undefined) {
+  if (results[0] === undefined || results[0].count() < 1) {
     throw new ItemNotFoundError();
   }
 }
@@ -202,11 +196,11 @@ export async function deletePasswordUpdateSession(
   server: Server,
   passwordUpdateSessionId: string,
 ): Promise<void> {
-  const result = await server.database
-    .prepare("DELETE FROM password_update_session WHERE id = ?")
-    .bind(passwordUpdateSessionId)
-    .run();
-  if (result.meta.changes < 1) {
+  const result = await server.database.query(
+    "DELETE FROM password_update_session WHERE id = ? RETURNING id",
+    [passwordUpdateSessionId],
+  );
+  if (result.count() < 1) {
     throw new ItemNotFoundError();
   }
 }

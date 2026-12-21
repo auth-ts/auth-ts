@@ -1,4 +1,4 @@
-export const schemaSQLScript = `CREATE TABLE IF NOT EXISTS user (
+CREATE TABLE IF NOT EXISTS user (
     id TEXT NOT NULL PRIMARY KEY,
     emailAddress TEXT NOT NULL UNIQUE,
     passwordHash BLOB,
@@ -22,7 +22,6 @@ CREATE TABLE IF NOT EXISTS auth_session (
     id TEXT NOT NULL PRIMARY KEY,
     userId TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
     secretHash BLOB NOT NULL,
-    tokenLastVerifiedAt INTEGER NOT NULL,
     createdAt INTEGER NOT NULL
 ) STRICT;
 
@@ -140,11 +139,3 @@ CREATE TABLE IF NOT EXISTS password_reset_session (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS password_reset_session_user_id_index ON password_reset_session(userId);
-
-CREATE TABLE IF NOT EXISTS jwt_signing_key (
-    id TEXT NOT NULL PRIMARY KEY,
-    privateKey TEXT NOT NULL,
-    publicKey TEXT NOT NULL,
-    createdAt INTEGER NOT NULL
-) STRICT;
-`;

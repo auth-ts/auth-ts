@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { auth } from "../../lib/auth";
-import { deleteCookie, sendActionRequest } from "../../lib/client";
+import { deleteCookie, sendActionRequest, setCookie } from "../../lib/client";
 import { getErrorMessage } from "../../lib/messages";
 import { resolvePage } from "../../lib/page";
 import { useAction } from "../../lib/use-action";
@@ -40,13 +40,17 @@ function ResetPasswordSetNewPasswordPage() {
     event.preventDefault();
     const newPassword = new FormData(event.currentTarget).get("new_password") as string;
     void run("submit", async () => {
-      const result = await sendActionRequest("set_password_reset_new_password", {
-        passwordResetSessionToken,
-        newPassword,
-      });
+      const result = await sendActionRequest<{ authSessionToken: string }>(
+        "set_password_reset_new_password",
+        {
+          passwordResetSessionToken,
+          newPassword,
+        },
+      );
       if (!result.ok) {
         return await handleErrorCode(result.errorCode);
       }
+      setCookie("auth_session_token", result.values.authSessionToken);
       deleteCookie("password_reset_session_token");
       await navigate({ to: "/account" });
     });

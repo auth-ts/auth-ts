@@ -1,7 +1,5 @@
 export type ActionResult<T> = { ok: true; values: T } | { ok: false; errorCode: string };
 
-let accessToken: string | null = null;
-
 export function setCookie(name: string, value: string): void {
   setCookieWithExpiration(name, value, 86400);
 }
@@ -15,59 +13,26 @@ function setCookieWithExpiration(name: string, value: string, maxAge: number): v
   document.cookie = `${name}=${value}; Max-Age=${maxAge}; SameSite=Lax; Path=/${secure}`;
 }
 
-async function sendRequest<T>(path: string, body?: object): Promise<ActionResult<T>> {
-  const response = await fetch(path, {
-    method: "POST",
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (!response.ok && response.status !== 401) {
-    await response.body?.cancel();
-    throw new Error(`Unexpected response status code ${response.status}`);
-  }
-  const result = (await response.json()) as { ok: boolean; values?: T; errorCode?: string };
-  if (!result.ok) {
-    return { ok: false, errorCode: result.errorCode! };
-  }
-  return { ok: true, values: result.values! };
-}
-
 export async function sendActionRequest<T = {}>(
   action: string,
   values: object,
 ): Promise<ActionResult<T>> {
-  const result = await sendRequest<T & { accessToken?: string }>("/action", { action, values });
-  if (result.ok && result.values.accessToken !== undefined) {
-    accessToken = result.values.accessToken;
+  const response = await fetch("/action", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, values }),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`Unexpected response status code ${response.status}`);
   }
-  return result;
-}
-
-async function refreshAccessToken(): Promise<boolean> {
-  const result = await sendRequest<{ accessToken: string }>("/token");
-  accessToken = result.ok ? result.values.accessToken : null;
-  return result.ok;
-}
-
-export async function sendAuthActionRequest<T = {}>(
-  action: string,
-  values: object,
-): Promise<ActionResult<T>> {
-  if (accessToken === null && !(await refreshAccessToken())) {
-    return { ok: false, errorCode: "invalid_auth_session_token" };
+  const result = (await response.json()) as
+    | { ok: true; values: T }
+    | { ok: false; errorCode: string };
+  if (!result.ok) {
+    return { ok: false, errorCode: result.errorCode };
   }
-  const result = await sendActionRequest<T>(action, { ...values, accessToken });
-  if (result.ok || result.errorCode !== "invalid_auth_session_token") {
-    return result;
-  }
-  if (!(await refreshAccessToken())) {
-    return result;
-  }
-  return await sendActionRequest<T>(action, { ...values, accessToken });
-}
-
-export function clearAccessToken(): void {
-  accessToken = null;
+  return { ok: true, values: result.values };
 }
 
 export function normalizeVerificationCode(value: string): string {

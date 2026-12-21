@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { auth } from "../../lib/auth";
-import { clearAccessToken, deleteCookie, sendAuthActionRequest } from "../../lib/client";
+import { deleteCookie, sendActionRequest } from "../../lib/client";
 import { getErrorMessage } from "../../lib/messages";
 import { resolvePage } from "../../lib/page";
 import { useAction } from "../../lib/use-action";
@@ -22,13 +22,13 @@ export const Route = createFileRoute("/update-password/set-new-password")({
 });
 
 function UpdatePasswordSetNewPasswordPage() {
-  const { passwordUpdateSessionToken } = Route.useLoaderData();
+  const { authSessionToken, passwordUpdateSessionToken } = Route.useLoaderData();
   const navigate = useNavigate();
   const { pending, run } = useAction();
 
   async function handleErrorCode(errorCode: string): Promise<string | void> {
     if (errorCode === "invalid_auth_session_token") {
-      clearAccessToken();
+      deleteCookie("auth_session_token");
       deleteCookie("password_update_session_token");
       alert("Your session has expired.");
       await navigate({ to: "/sign-in" });
@@ -47,7 +47,8 @@ function UpdatePasswordSetNewPasswordPage() {
     event.preventDefault();
     const newPassword = new FormData(event.currentTarget).get("new_password") as string;
     void run("submit", async () => {
-      const result = await sendAuthActionRequest("set_password_update_new_password", {
+      const result = await sendActionRequest("set_password_update_new_password", {
+        authSessionToken,
         passwordUpdateSessionToken,
         newPassword,
       });
@@ -61,7 +62,8 @@ function UpdatePasswordSetNewPasswordPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await sendAuthActionRequest("cancel_password_update", {
+      const result = await sendActionRequest("cancel_password_update", {
+        authSessionToken,
         passwordUpdateSessionToken,
       });
       if (!result.ok) {

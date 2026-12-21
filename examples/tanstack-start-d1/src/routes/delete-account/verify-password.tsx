@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { auth } from "../../lib/auth";
-import { clearAccessToken, deleteCookie, sendAuthActionRequest } from "../../lib/client";
+import { deleteCookie, sendActionRequest } from "../../lib/client";
 import { getErrorMessage } from "../../lib/messages";
 import { resolvePage } from "../../lib/page";
 import { useAction } from "../../lib/use-action";
@@ -22,7 +22,7 @@ export const Route = createFileRoute("/delete-account/verify-password")({
 });
 
 function DeleteAccountVerifyPasswordPage() {
-  const { accountDeletionSessionToken, userEmailAddress } = Route.useLoaderData();
+  const { authSessionToken, accountDeletionSessionToken, userEmailAddress } = Route.useLoaderData();
   const navigate = useNavigate();
   const { pending, run } = useAction();
 
@@ -33,7 +33,7 @@ function DeleteAccountVerifyPasswordPage() {
 
   async function handleErrorCode(errorCode: string): Promise<string | void> {
     if (errorCode === "invalid_auth_session_token") {
-      clearAccessToken();
+      deleteCookie("auth_session_token");
       deleteFlowCookies();
       alert("Your session has expired.");
       await navigate({ to: "/sign-in" });
@@ -55,7 +55,8 @@ function DeleteAccountVerifyPasswordPage() {
     event.preventDefault();
     const password = new FormData(event.currentTarget).get("password") as string;
     void run("submit", async () => {
-      const result = await sendAuthActionRequest("verify_account_deletion_user_password", {
+      const result = await sendActionRequest("verify_account_deletion_user_password", {
+        authSessionToken,
         accountDeletionSessionToken,
         password,
       });

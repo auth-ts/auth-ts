@@ -1,5 +1,5 @@
 import { constantTimeCompare } from "./crypto";
-import { isConstraintError, toBytes } from "./database";
+import { isConstraintError } from "./database";
 import { ItemNotFoundError } from "./errors";
 import type { IdentityVerificationSession } from "./identity_verification";
 import { identityVerificationSessionVerifyingActionAccountDeletion } from "./identity_verification";
@@ -53,22 +53,21 @@ export async function createAccountDeletionSession(
   };
 
   try {
-    await server.database.batch([
-      server.database
-        .prepare(
+    await server.database.transaction([
+      {
+        statement:
           "INSERT INTO account_deletion_session (id, authSessionId, secretHash, createdAt) VALUES (?, ?, ?, ?)",
-        )
-        .bind(
+        params: [
           accountDeletionSession.id,
           accountDeletionSession.authSessionId,
           accountDeletionSession.secretHash,
           toUnixSeconds(accountDeletionSession.createdAt),
-        ),
-      server.database
-        .prepare(
+        ],
+      },
+      {
+        statement:
           "INSERT INTO identity_verification_session (id, authSessionId, secretHash, verifyingAction, verifyingActionId, passkeyVerificationChallenge, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(
+        params: [
           identityVerificationSession.id,
           identityVerificationSession.authSessionId,
           identityVerificationSession.secretHash,
@@ -76,7 +75,8 @@ export async function createAccountDeletionSession(
           identityVerificationSession.verifyingActionId,
           identityVerificationSession.passkeyVerificationChallenge,
           toUnixSeconds(identityVerificationSession.createdAt),
-        ),
+        ],
+      },
     ]);
   } catch (error) {
     if (isConstraintError(error)) {
@@ -97,22 +97,19 @@ export async function getAccountDeletionSession(
   server: Server,
   accountDeletionSessionId: string,
 ): Promise<AccountDeletionSession> {
-  const { results } = await server.database
-    .prepare(
-      "SELECT authSessionId, secretHash, identityVerified, createdAt FROM account_deletion_session WHERE id = ?",
-    )
-    .bind(accountDeletionSessionId)
-    .all();
-  const row = results[0];
-  if (row === undefined) {
+  const row = await server.database.queryOne(
+    "SELECT authSessionId, secretHash, identityVerified, createdAt FROM account_deletion_session WHERE id = ?",
+    [accountDeletionSessionId],
+  );
+  if (row === null) {
     throw new ItemNotFoundError();
   }
   const accountDeletionSession: AccountDeletionSession = {
     id: accountDeletionSessionId,
-    authSessionId: row.authSessionId as string,
-    secretHash: toBytes(row.secretHash),
-    identityVerified: row.identityVerified === 1,
-    createdAt: fromUnixSeconds(row.createdAt as number),
+    authSessionId: row.string(0),
+    secretHash: row.bytes(1),
+    identityVerified: Boolean(row.number(2)),
+    createdAt: fromUnixSeconds(row.number(3)),
   };
 
   if (Date.now() - accountDeletionSession.createdAt.getTime() >= 60 * 60 * 1000) {
@@ -185,13 +182,11 @@ export async function setAccountDeletionSessionAsIdentityVerified(
   server: Server,
   accountDeletionSessionId: string,
 ): Promise<void> {
-  const result = await server.database
-    .prepare(
-      "UPDATE account_deletion_session SET identityVerified = 1 WHERE id = ? AND identityVerified = 0",
-    )
-    .bind(accountDeletionSessionId)
-    .run();
-  if (result.meta.changes < 1) {
+  const result = await server.database.query(
+    "UPDATE account_deletion_session SET identityVerified = 1 WHERE id = ? AND identityVerified = 0 RETURNING id",
+    [accountDeletionSessionId],
+  );
+  if (result.count() < 1) {
     throw new ItemNotFoundError();
   }
 }
@@ -200,18 +195,16 @@ export async function completeAccountDeletion(
   server: Server,
   accountDeletionSessionId: string,
 ): Promise<void> {
-  const result = await server.database
-    .prepare(
-      `DELETE FROM user WHERE id IN (
+  const result = await server.database.query(
+    `DELETE FROM user WHERE id IN (
 SELECT auth_session.userId FROM account_deletion_session
 INNER JOIN auth_session ON account_deletion_session.authSessionId = auth_session.id
 WHERE account_deletion_session.id = ?
 AND account_deletion_session.identityVerified = 1
-)`,
-    )
-    .bind(accountDeletionSessionId)
-    .run();
-  if (result.meta.changes < 1) {
+) RETURNING id`,
+    [accountDeletionSessionId],
+  );
+  if (result.count() < 1) {
     throw new ItemNotFoundError();
   }
 }
@@ -220,17 +213,18 @@ export async function deleteAccountDeletionSession(
   server: Server,
   accountDeletionSessionId: string,
 ): Promise<void> {
-  const results = await server.database.batch([
-    server.database
-      .prepare(
+  const results = await server.database.transaction([
+    {
+      statement:
         "DELETE FROM identity_verification_session WHERE verifyingAction = 'account_deletion' AND verifyingActionId = ? AND EXISTS (SELECT 1 FROM account_deletion_session WHERE id = ?)",
-      )
-      .bind(accountDeletionSessionId, accountDeletionSessionId),
-    server.database
-      .prepare("DELETE FROM account_deletion_session WHERE id = ? RETURNING id")
-      .bind(accountDeletionSessionId),
+      params: [accountDeletionSessionId, accountDeletionSessionId],
+    },
+    {
+      statement: "DELETE FROM account_deletion_session WHERE id = ? RETURNING id",
+      params: [accountDeletionSessionId],
+    },
   ]);
-  if (results[1]?.results[0] === undefined) {
+  if (results[1] === undefined || results[1].count() < 1) {
     throw new ItemNotFoundError();
   }
 }

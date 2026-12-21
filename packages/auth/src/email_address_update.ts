@@ -1,5 +1,6 @@
+import type { Rows } from "@pilcrowjs/db-query";
 import { constantTimeCompare, constantTimeCompareStrings } from "./crypto";
-import { isConstraintError, toBytes } from "./database";
+import { isConstraintError } from "./database";
 import { generateEmailAddressVerificationCode } from "./email_address_verification";
 import { ItemConflictError, ItemNotFoundError } from "./errors";
 import type { IdentityVerificationSession } from "./identity_verification";
@@ -71,17 +72,17 @@ export async function createEmailAddressUpdateSession(
   );
 
   try {
-    await server.database.batch([
-      server.database
-        .prepare(
+    await server.database.transaction([
+      {
+        statement:
           "INSERT INTO email_address_update_session (id, authSessionId, secretHash, createdAt) VALUES (?, ?, ?, ?)",
-        )
-        .bind(
+        params: [
           emailAddressUpdateSession.id,
           emailAddressUpdateSession.authSessionId,
           emailAddressUpdateSession.secretHash,
           toUnixSeconds(emailAddressUpdateSession.createdAt),
-        ),
+        ],
+      },
       identityVerificationSessionStatement,
     ]);
   } catch (error) {
@@ -103,24 +104,21 @@ export async function getEmailAddressUpdateSession(
   server: Server,
   emailAddressUpdateSessionId: string,
 ): Promise<EmailAddressUpdateSession> {
-  const { results } = await server.database
-    .prepare(
-      "SELECT authSessionId, secretHash, identityVerified, newEmailAddress, newEmailAddressVerificationCode, createdAt FROM email_address_update_session WHERE id = ?",
-    )
-    .bind(emailAddressUpdateSessionId)
-    .all();
-  const row = results[0];
-  if (row === undefined) {
+  const row = await server.database.queryOne(
+    "SELECT authSessionId, secretHash, identityVerified, newEmailAddress, newEmailAddressVerificationCode, createdAt FROM email_address_update_session WHERE id = ?",
+    [emailAddressUpdateSessionId],
+  );
+  if (row === null) {
     throw new ItemNotFoundError();
   }
   const emailAddressUpdateSession: EmailAddressUpdateSession = {
     id: emailAddressUpdateSessionId,
-    authSessionId: row.authSessionId as string,
-    secretHash: toBytes(row.secretHash),
-    identityVerified: row.identityVerified === 1,
-    newEmailAddress: (row.newEmailAddress as string | null) ?? null,
-    newEmailAddressVerificationCode: (row.newEmailAddressVerificationCode as string | null) ?? null,
-    createdAt: fromUnixSeconds(row.createdAt as number),
+    authSessionId: row.string(0),
+    secretHash: row.bytes(1),
+    identityVerified: Boolean(row.number(2)),
+    newEmailAddress: row.stringNullable(3),
+    newEmailAddressVerificationCode: row.stringNullable(4),
+    createdAt: fromUnixSeconds(row.number(5)),
   };
 
   if (Date.now() - emailAddressUpdateSession.createdAt.getTime() >= 60 * 60 * 1000) {
@@ -199,19 +197,19 @@ export async function setEmailAddressUpdateSessionAsIdentityVerified(
   server: Server,
   emailAddressUpdateSessionId: string,
 ): Promise<void> {
-  const results = await server.database.batch([
-    server.database
-      .prepare(
+  const results = await server.database.transaction([
+    {
+      statement:
         "UPDATE email_address_update_session SET identityVerified = 1 WHERE id = ? AND identityVerified = 0 RETURNING id",
-      )
-      .bind(emailAddressUpdateSessionId),
-    server.database
-      .prepare(
+      params: [emailAddressUpdateSessionId],
+    },
+    {
+      statement:
         "DELETE FROM identity_verification_session WHERE verifyingAction = 'email_address_update' AND verifyingActionId = ? AND EXISTS (SELECT 1 FROM email_address_update_session WHERE email_address_update_session.id = ? AND email_address_update_session.identityVerified = 1)",
-      )
-      .bind(emailAddressUpdateSessionId, emailAddressUpdateSessionId),
+      params: [emailAddressUpdateSessionId, emailAddressUpdateSessionId],
+    },
   ]);
-  if (results[0] === undefined || results[0].results.length < 1) {
+  if (results[0] === undefined || results[0].count() < 1) {
     throw new ItemNotFoundError();
   }
 }
@@ -222,13 +220,11 @@ export async function setEmailAddressUpdateSessionNewEmailAddress(
   newEmailAddress: string,
 ): Promise<string> {
   const newEmailAddressVerificationCode = generateEmailAddressVerificationCode();
-  const result = await server.database
-    .prepare(
-      "UPDATE email_address_update_session SET newEmailAddress = ?, newEmailAddressVerificationCode = ? WHERE id = ? AND newEmailAddress IS NULL",
-    )
-    .bind(newEmailAddress, newEmailAddressVerificationCode, emailAddressUpdateSessionId)
-    .run();
-  if (result.meta.changes < 1) {
+  const result = await server.database.query(
+    "UPDATE email_address_update_session SET newEmailAddress = ?, newEmailAddressVerificationCode = ? WHERE id = ? AND newEmailAddress IS NULL RETURNING id",
+    [newEmailAddress, newEmailAddressVerificationCode, emailAddressUpdateSessionId],
+  );
+  if (result.count() < 1) {
     throw new ItemNotFoundError();
   }
   return newEmailAddressVerificationCode;
@@ -244,49 +240,44 @@ export async function completeEmailAddressUpdate(
   server: Server,
   emailAddressUpdateSessionId: string,
 ): Promise<string> {
-  let results: { results: Record<string, unknown>[] }[];
+  let results: Rows[];
   try {
-    results = await server.database.batch([
-      server.database
-        .prepare(
-          `SELECT user.emailAddress FROM email_address_update_session
+    results = await server.database.transaction([
+      {
+        statement: `SELECT user.emailAddress FROM email_address_update_session
 INNER JOIN auth_session ON email_address_update_session.authSessionId = auth_session.id
 INNER JOIN user ON auth_session.userId = user.id
 WHERE email_address_update_session.id = ?`,
-        )
-        .bind(emailAddressUpdateSessionId),
-      server.database
-        .prepare(
-          `UPDATE user SET emailAddress = email_address_update_session.newEmailAddress FROM auth_session
+        params: [emailAddressUpdateSessionId],
+      },
+      {
+        statement: `UPDATE user SET emailAddress = email_address_update_session.newEmailAddress FROM auth_session
 INNER JOIN email_address_update_session ON auth_session.id = email_address_update_session.authSessionId
 WHERE user.id = auth_session.userId
 AND email_address_update_session.id = ?
 AND email_address_update_session.newEmailAddress IS NOT NULL
 AND email_address_update_session.identityVerified = 1
 RETURNING user.id`,
-        )
-        .bind(emailAddressUpdateSessionId),
-      server.database
-        .prepare(
-          `UPDATE identity_verification_session SET emailCodeHash = NULL, emailCodeSalt = NULL
+        params: [emailAddressUpdateSessionId],
+      },
+      {
+        statement: `UPDATE identity_verification_session SET emailCodeHash = NULL, emailCodeSalt = NULL
 WHERE authSessionId IN (SELECT id FROM auth_session WHERE userId = (${completableEmailAddressUpdateSessionUserIdQuery}))`,
-        )
-        .bind(emailAddressUpdateSessionId),
-      server.database
-        .prepare(
-          `DELETE FROM email_code_signin_session WHERE userId = (${completableEmailAddressUpdateSessionUserIdQuery})`,
-        )
-        .bind(emailAddressUpdateSessionId),
-      server.database
-        .prepare(
-          `DELETE FROM password_reset_session WHERE userId = (${completableEmailAddressUpdateSessionUserIdQuery}) AND userIdentityVerified = 0`,
-        )
-        .bind(emailAddressUpdateSessionId),
-      server.database
-        .prepare(
+        params: [emailAddressUpdateSessionId],
+      },
+      {
+        statement: `DELETE FROM email_code_signin_session WHERE userId = (${completableEmailAddressUpdateSessionUserIdQuery})`,
+        params: [emailAddressUpdateSessionId],
+      },
+      {
+        statement: `DELETE FROM password_reset_session WHERE userId = (${completableEmailAddressUpdateSessionUserIdQuery}) AND userIdentityVerified = 0`,
+        params: [emailAddressUpdateSessionId],
+      },
+      {
+        statement:
           "DELETE FROM email_address_update_session WHERE id = ? AND newEmailAddress IS NOT NULL AND identityVerified = 1",
-        )
-        .bind(emailAddressUpdateSessionId),
+        params: [emailAddressUpdateSessionId],
+      },
     ]);
   } catch (error) {
     if (isConstraintError(error)) {
@@ -295,32 +286,33 @@ WHERE authSessionId IN (SELECT id FROM auth_session WHERE userId = (${completabl
     throw new Error(`failed to complete email address update: ${String(error)}`);
   }
 
-  const oldEmailAddressRow = results[0]?.results[0];
+  const [oldEmailAddressRow] = results[0] ?? [];
   if (oldEmailAddressRow === undefined) {
     throw new ItemNotFoundError();
   }
-  if (results[1] === undefined || results[1].results.length < 1) {
+  if (results[1] === undefined || results[1].count() < 1) {
     throw new ItemNotFoundError();
   }
 
-  return oldEmailAddressRow.emailAddress as string;
+  return oldEmailAddressRow.string(0);
 }
 
 export async function deleteEmailAddressUpdateSession(
   server: Server,
   emailAddressUpdateSessionId: string,
 ): Promise<void> {
-  const results = await server.database.batch([
-    server.database
-      .prepare("DELETE FROM email_address_update_session WHERE id = ? RETURNING id")
-      .bind(emailAddressUpdateSessionId),
-    server.database
-      .prepare(
+  const results = await server.database.transaction([
+    {
+      statement: "DELETE FROM email_address_update_session WHERE id = ? RETURNING id",
+      params: [emailAddressUpdateSessionId],
+    },
+    {
+      statement:
         "DELETE FROM identity_verification_session WHERE verifyingAction = 'email_address_update' AND verifyingActionId = ?",
-      )
-      .bind(emailAddressUpdateSessionId),
+      params: [emailAddressUpdateSessionId],
+    },
   ]);
-  if (results[0] === undefined || results[0].results.length < 1) {
+  if (results[0] === undefined || results[0].count() < 1) {
     throw new ItemNotFoundError();
   }
 }

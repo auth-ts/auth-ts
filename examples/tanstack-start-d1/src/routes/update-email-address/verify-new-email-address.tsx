@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { auth } from "../../lib/auth";
-import { deleteCookie, normalizeVerificationCode, sendAuthActionRequest } from "../../lib/client";
+import { deleteCookie, normalizeVerificationCode, sendActionRequest } from "../../lib/client";
 import { getEmailAddressUpdateErrorRedirect } from "../../lib/email-address-update";
 import { getErrorMessage } from "../../lib/messages";
 import { resolvePage } from "../../lib/page";
@@ -23,7 +23,8 @@ export const Route = createFileRoute("/update-email-address/verify-new-email-add
 });
 
 function UpdateEmailAddressVerifyNewEmailAddressPage() {
-  const { emailAddressUpdateSessionToken, newEmailAddress } = Route.useLoaderData();
+  const { authSessionToken, emailAddressUpdateSessionToken, newEmailAddress } =
+    Route.useLoaderData();
   const navigate = useNavigate();
   const { pending, run } = useAction();
 
@@ -42,12 +43,9 @@ function UpdateEmailAddressVerifyNewEmailAddressPage() {
       new FormData(event.currentTarget).get("verification_code") as string,
     );
     void run("verify", async () => {
-      const result = await sendAuthActionRequest(
+      const result = await sendActionRequest(
         "verify_email_address_update_new_email_address_verification_code",
-        {
-          emailAddressUpdateSessionToken,
-          verificationCode,
-        },
+        { authSessionToken, emailAddressUpdateSessionToken, verificationCode },
       );
       if (!result.ok) {
         return await handleError(result.errorCode);
@@ -59,11 +57,9 @@ function UpdateEmailAddressVerifyNewEmailAddressPage() {
 
   function handleResend() {
     void run("resend", async () => {
-      const result = await sendAuthActionRequest(
+      const result = await sendActionRequest(
         "send_email_address_update_new_email_address_verification_code",
-        {
-          emailAddressUpdateSessionToken,
-        },
+        { authSessionToken, emailAddressUpdateSessionToken },
       );
       if (!result.ok) {
         return await handleError(result.errorCode);
@@ -74,7 +70,8 @@ function UpdateEmailAddressVerifyNewEmailAddressPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await sendAuthActionRequest("cancel_email_address_update", {
+      const result = await sendActionRequest("cancel_email_address_update", {
+        authSessionToken,
         emailAddressUpdateSessionToken,
       });
       if (!result.ok) {

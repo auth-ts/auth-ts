@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { auth } from "../../lib/auth";
-import { clearAccessToken, deleteCookie, sendAuthActionRequest } from "../../lib/client";
+import { deleteCookie, sendActionRequest } from "../../lib/client";
 import { getErrorMessage } from "../../lib/messages";
 import { resolvePage } from "../../lib/page";
 import { useAction } from "../../lib/use-action";
@@ -27,13 +27,14 @@ export const Route = createFileRoute("/register-passkey/create-passkey")({
 });
 
 function RegisterPasskeyCreatePasskeyPage() {
-  const { passkeyRegistrationSessionToken, userId, userEmailAddress } = Route.useLoaderData();
+  const { authSessionToken, passkeyRegistrationSessionToken, userId, userEmailAddress } =
+    Route.useLoaderData();
   const navigate = useNavigate();
   const { pending, run } = useAction();
 
   async function handleErrorCode(errorCode: string): Promise<string | void> {
     if (errorCode === "invalid_auth_session_token") {
-      clearAccessToken();
+      deleteCookie("auth_session_token");
       deleteCookie("passkey_registration_session_token");
       alert("Your session has expired.");
       await navigate({ to: "/sign-in" });
@@ -53,9 +54,9 @@ function RegisterPasskeyCreatePasskeyPage() {
 
   function handleCreatePasskey() {
     void run("create", async () => {
-      const idsResult = await sendAuthActionRequest<{ webauthnCredentialIds: string[] }>(
+      const idsResult = await sendActionRequest<{ webauthnCredentialIds: string[] }>(
         "get_webauthn_credential_ids",
-        {},
+        { authSessionToken },
       );
       if (!idsResult.ok) {
         return await handleErrorCode(idsResult.errorCode);
@@ -74,9 +75,10 @@ function RegisterPasskeyCreatePasskeyPage() {
         return getCredentialErrorMessage(error);
       }
       const response = credential.response as AuthenticatorAttestationResponse;
-      const result = await sendAuthActionRequest(
+      const result = await sendActionRequest(
         "set_passkey_registration_passkey_webauthn_credential",
         {
+          authSessionToken,
           passkeyRegistrationSessionToken,
           webauthnAuthenticatorData: encodeBase64(response.getAuthenticatorData()),
         },
@@ -90,7 +92,8 @@ function RegisterPasskeyCreatePasskeyPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await sendAuthActionRequest("cancel_passkey_registration", {
+      const result = await sendActionRequest("cancel_passkey_registration", {
+        authSessionToken,
         passkeyRegistrationSessionToken,
       });
       if (!result.ok) {

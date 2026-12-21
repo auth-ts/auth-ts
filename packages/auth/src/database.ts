@@ -1,14 +1,26 @@
-import { schemaSQLScript } from "./schema";
-
-export interface Database {
-  prepare(query: string): DatabaseStatement;
-  batch<T = Record<string, unknown>>(statements: DatabaseStatement[]): Promise<{ results: T[] }[]>;
-}
+import { type AsyncAdapter, AsyncDatabase, Rows } from "@pilcrowjs/db-query";
 
 export interface DatabaseStatement {
-  bind(...values: unknown[]): DatabaseStatement;
-  all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
-  run(): Promise<{ meta: { changes: number } }>;
+  statement: string;
+  params: unknown[];
+}
+
+export interface DatabaseAdapter extends AsyncAdapter<unknown> {
+  transaction(statements: DatabaseStatement[]): Promise<unknown[][][]>;
+}
+
+export class Database extends AsyncDatabase<unknown> {
+  private transactionAdapter: DatabaseAdapter;
+
+  constructor(adapter: DatabaseAdapter) {
+    super(adapter);
+    this.transactionAdapter = adapter;
+  }
+
+  public async transaction(statements: DatabaseStatement[]): Promise<Rows[]> {
+    const results = await this.transactionAdapter.transaction(statements);
+    return results.map((result) => new Rows(result));
+  }
 }
 
 export function isConstraintError(error: unknown): boolean {
@@ -18,46 +30,19 @@ export function isConstraintError(error: unknown): boolean {
   );
 }
 
-export function toBytes(value: unknown): Uint8Array {
-  if (value instanceof Uint8Array) {
-    return value;
-  }
-  if (value instanceof ArrayBuffer) {
-    return new Uint8Array(value);
-  }
-  if (Array.isArray(value)) {
-    return Uint8Array.from(value as number[]);
-  }
-  throw new Error("value is not binary data");
-}
-
-export function toNullableBytes(value: unknown): Uint8Array | null {
-  if (value === null || value === undefined) {
-    return null;
-  }
-  return toBytes(value);
-}
-
-export async function setUpDatabase(database: Database): Promise<void> {
-  const statements = schemaSQLScript
-    .split(";")
-    .map((statement) => statement.trim())
-    .filter((statement) => statement !== "")
-    .map((statement) => database.prepare(statement));
-  await database.batch(statements);
-}
-
 export async function cleanDatabase(database: Database): Promise<void> {
   const now = Math.floor(Date.now() / 1000);
   const signupCreationThreshold = now - 60 * 60;
   const passkeySigninAttemptCreationThreshold = now - 60 * 60;
 
-  await database.batch([
-    database
-      .prepare("DELETE FROM signup_session WHERE createdAt <= ?")
-      .bind(signupCreationThreshold),
-    database
-      .prepare("DELETE FROM passkey_signin_attempt WHERE createdAt <= ?")
-      .bind(passkeySigninAttemptCreationThreshold),
+  await database.transaction([
+    {
+      statement: "DELETE FROM signup_session WHERE createdAt <= ?",
+      params: [signupCreationThreshold],
+    },
+    {
+      statement: "DELETE FROM passkey_signin_attempt WHERE createdAt <= ?",
+      params: [passkeySigninAttemptCreationThreshold],
+    },
   ]);
 }

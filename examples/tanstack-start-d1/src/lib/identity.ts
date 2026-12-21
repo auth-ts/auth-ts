@@ -1,4 +1,4 @@
-import { clearAccessToken, deleteCookie } from "./client";
+import { deleteCookie } from "./client";
 
 export const verifiedActionPaths: Record<string, string> = {
   email_address_update: "/update-email-address/set-new-email-address",
@@ -21,7 +21,7 @@ export const verifyingActionCookieNames: Record<string, string> = {
 
 export function getIdentityErrorRedirect(errorCode: string): string | null {
   if (errorCode === "invalid_auth_session_token") {
-    clearAccessToken();
+    deleteCookie("auth_session_token");
     deleteCookie("identity_verification_session_token");
     alert("Your session has expired.");
     return "/sign-in";

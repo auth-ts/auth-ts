@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { auth } from "../../lib/auth";
-import { deleteCookie, sendAuthActionRequest } from "../../lib/client";
+import { deleteCookie, sendActionRequest } from "../../lib/client";
 import { getEmailAddressUpdateErrorRedirect } from "../../lib/email-address-update";
 import { getErrorMessage } from "../../lib/messages";
 import { resolvePage } from "../../lib/page";
@@ -23,7 +23,8 @@ export const Route = createFileRoute("/update-email-address/verify-password")({
 });
 
 function UpdateEmailAddressVerifyPasswordPage() {
-  const { emailAddressUpdateSessionToken, userEmailAddress } = Route.useLoaderData();
+  const { authSessionToken, emailAddressUpdateSessionToken, userEmailAddress } =
+    Route.useLoaderData();
   const navigate = useNavigate();
   const { pending, run } = useAction();
 
@@ -31,7 +32,8 @@ function UpdateEmailAddressVerifyPasswordPage() {
     event.preventDefault();
     const password = new FormData(event.currentTarget).get("password") as string;
     void run("verify", async () => {
-      const result = await sendAuthActionRequest("verify_email_address_update_user_password", {
+      const result = await sendActionRequest("verify_email_address_update_user_password", {
+        authSessionToken,
         emailAddressUpdateSessionToken,
         password,
       });

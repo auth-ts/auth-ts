@@ -9,19 +9,22 @@
     "directory": "packages/auth"
   },
   "files": [
-    "dist"
+    "dist",
+    "schema.sql"
   ],
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./schema.sql": "./schema.sql"
   },
   "publishConfig": {
     "exports": {
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
-      }
+      },
+      "./schema.sql": "./schema.sql"
     }
   },
   "scripts": {
@@ -29,10 +32,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@oslojs/binary": "1.0.0",
-    "@oslojs/crypto": "1.0.1",
     "@oslojs/encoding": "1.1.0",
-    "@oslojs/jwt": "0.3.0"
+    "@pilcrowjs/db-query": "0.0.2"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

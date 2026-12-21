@@ -1,5 +1,5 @@
 import { constantTimeCompare } from "./crypto";
-import { isConstraintError, toBytes } from "./database";
+import { isConstraintError } from "./database";
 import { ItemNotFoundError } from "./errors";
 import type { IdentityVerificationSession } from "./identity_verification";
 import { identityVerificationSessionVerifyingActionPasskeyDeletion } from "./identity_verification";
@@ -56,23 +56,22 @@ export async function createPasskeyDeletionSession(
   };
 
   try {
-    await server.database.batch([
-      server.database
-        .prepare(
+    await server.database.transaction([
+      {
+        statement:
           "INSERT INTO passkey_deletion_session (id, authSessionId, secretHash, passkeyId, createdAt) VALUES (?, ?, ?, ?, ?)",
-        )
-        .bind(
+        params: [
           passkeyDeletionSession.id,
           passkeyDeletionSession.authSessionId,
           passkeyDeletionSession.secretHash,
           passkeyDeletionSession.passkeyId,
           toUnixSeconds(passkeyDeletionSession.createdAt),
-        ),
-      server.database
-        .prepare(
+        ],
+      },
+      {
+        statement:
           "INSERT INTO identity_verification_session (id, authSessionId, secretHash, verifyingAction, verifyingActionId, passkeyVerificationChallenge, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(
+        params: [
           identityVerificationSession.id,
           identityVerificationSession.authSessionId,
           identityVerificationSession.secretHash,
@@ -80,7 +79,8 @@ export async function createPasskeyDeletionSession(
           identityVerificationSession.verifyingActionId,
           identityVerificationSession.passkeyVerificationChallenge,
           toUnixSeconds(identityVerificationSession.createdAt),
-        ),
+        ],
+      },
     ]);
   } catch (error) {
     if (isConstraintError(error)) {
@@ -101,23 +101,20 @@ export async function getPasskeyDeletionSession(
   server: Server,
   passkeyDeletionSessionId: string,
 ): Promise<PasskeyDeletionSession> {
-  const { results } = await server.database
-    .prepare(
-      "SELECT authSessionId, secretHash, passkeyId, identityVerified, createdAt FROM passkey_deletion_session WHERE id = ?",
-    )
-    .bind(passkeyDeletionSessionId)
-    .all();
-  const row = results[0];
-  if (row === undefined) {
+  const row = await server.database.queryOne(
+    "SELECT authSessionId, secretHash, passkeyId, identityVerified, createdAt FROM passkey_deletion_session WHERE id = ?",
+    [passkeyDeletionSessionId],
+  );
+  if (row === null) {
     throw new ItemNotFoundError();
   }
   const passkeyDeletionSession: PasskeyDeletionSession = {
     id: passkeyDeletionSessionId,
-    authSessionId: row.authSessionId as string,
-    secretHash: toBytes(row.secretHash),
-    passkeyId: row.passkeyId as string,
-    identityVerified: row.identityVerified === 1,
-    createdAt: fromUnixSeconds(row.createdAt as number),
+    authSessionId: row.string(0),
+    secretHash: row.bytes(1),
+    passkeyId: row.string(2),
+    identityVerified: Boolean(row.number(3)),
+    createdAt: fromUnixSeconds(row.number(4)),
   };
 
   if (Date.now() - passkeyDeletionSession.createdAt.getTime() >= 60 * 60 * 1000) {
@@ -190,38 +187,40 @@ export async function completePasskeyDeletion(
   server: Server,
   passkeyDeletionSessionId: string,
 ): Promise<string> {
-  const results = await server.database.batch([
-    server.database
-      .prepare(
+  const results = await server.database.transaction([
+    {
+      statement:
         "DELETE FROM passkey WHERE id = (SELECT passkeyId FROM passkey_deletion_session WHERE id = ?) RETURNING name",
-      )
-      .bind(passkeyDeletionSessionId),
-    server.database
-      .prepare("DELETE FROM passkey_deletion_session WHERE id = ?")
-      .bind(passkeyDeletionSessionId),
+      params: [passkeyDeletionSessionId],
+    },
+    {
+      statement: "DELETE FROM passkey_deletion_session WHERE id = ?",
+      params: [passkeyDeletionSessionId],
+    },
   ]);
-  const row = results[0]?.results[0];
+  const [row] = results[0] ?? [];
   if (row === undefined) {
     throw new ItemNotFoundError();
   }
-  return row.name as string;
+  return row.string(0);
 }
 
 export async function deletePasskeyDeletionSession(
   server: Server,
   passkeyDeletionSessionId: string,
 ): Promise<void> {
-  const results = await server.database.batch([
-    server.database
-      .prepare(
+  const results = await server.database.transaction([
+    {
+      statement:
         "DELETE FROM identity_verification_session WHERE verifyingAction = 'passkey_deletion' AND verifyingActionId = ? AND EXISTS (SELECT 1 FROM passkey_deletion_session WHERE id = ?)",
-      )
-      .bind(passkeyDeletionSessionId, passkeyDeletionSessionId),
-    server.database
-      .prepare("DELETE FROM passkey_deletion_session WHERE id = ? RETURNING id")
-      .bind(passkeyDeletionSessionId),
+      params: [passkeyDeletionSessionId, passkeyDeletionSessionId],
+    },
+    {
+      statement: "DELETE FROM passkey_deletion_session WHERE id = ? RETURNING id",
+      params: [passkeyDeletionSessionId],
+    },
   ]);
-  if (results[1]?.results[0] === undefined) {
+  if (results[1] === undefined || results[1].count() < 1) {
     throw new ItemNotFoundError();
   }
 }

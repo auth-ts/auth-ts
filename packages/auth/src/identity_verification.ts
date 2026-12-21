@@ -1,6 +1,7 @@
+import type { Rows } from "@pilcrowjs/db-query";
 import { constantTimeCompare } from "./crypto";
 import type { DatabaseStatement } from "./database";
-import { isConstraintError, toBytes, toNullableBytes } from "./database";
+import { isConstraintError } from "./database";
 import { generateEmailCode } from "./email_code";
 import { ItemConflictError, ItemNotFoundError } from "./errors";
 import { generateHashingSalt, hashWithSalt } from "./hashing";
@@ -60,11 +61,10 @@ export function createIdentityVerificationSession(
     emailCodeSalt: null,
     createdAt: now,
   };
-  const statement = server.database
-    .prepare(
+  const statement: DatabaseStatement = {
+    statement:
       "INSERT INTO identity_verification_session (id, authSessionId, secretHash, verifyingAction, verifyingActionId, passkeyVerificationChallenge, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    )
-    .bind(
+    params: [
       identityVerificationSession.id,
       identityVerificationSession.authSessionId,
       identityVerificationSession.secretHash,
@@ -72,7 +72,8 @@ export function createIdentityVerificationSession(
       identityVerificationSession.verifyingActionId,
       identityVerificationSession.passkeyVerificationChallenge,
       toUnixSeconds(identityVerificationSession.createdAt),
-    );
+    ],
+  };
   return [identityVerificationSession, secret, statement];
 }
 
@@ -80,26 +81,23 @@ export async function getIdentityVerificationSession(
   server: Server,
   identityVerificationSessionId: string,
 ): Promise<IdentityVerificationSession> {
-  const { results } = await server.database
-    .prepare(
-      "SELECT authSessionId, secretHash, verifyingAction, verifyingActionId, passkeyVerificationChallenge, emailCodeHash, emailCodeSalt, createdAt FROM identity_verification_session WHERE id = ?",
-    )
-    .bind(identityVerificationSessionId)
-    .all();
-  const row = results[0];
-  if (row === undefined) {
+  const row = await server.database.queryOne(
+    "SELECT authSessionId, secretHash, verifyingAction, verifyingActionId, passkeyVerificationChallenge, emailCodeHash, emailCodeSalt, createdAt FROM identity_verification_session WHERE id = ?",
+    [identityVerificationSessionId],
+  );
+  if (row === null) {
     throw new ItemNotFoundError();
   }
   const identityVerificationSession: IdentityVerificationSession = {
     id: identityVerificationSessionId,
-    authSessionId: row.authSessionId as string,
-    secretHash: toBytes(row.secretHash),
-    verifyingAction: row.verifyingAction as string,
-    verifyingActionId: row.verifyingActionId as string,
-    passkeyVerificationChallenge: toBytes(row.passkeyVerificationChallenge),
-    emailCodeHash: toNullableBytes(row.emailCodeHash),
-    emailCodeSalt: toNullableBytes(row.emailCodeSalt),
-    createdAt: fromUnixSeconds(row.createdAt as number),
+    authSessionId: row.string(0),
+    secretHash: row.bytes(1),
+    verifyingAction: row.string(2),
+    verifyingActionId: row.string(3),
+    passkeyVerificationChallenge: row.bytes(4),
+    emailCodeHash: row.bytesNullable(5),
+    emailCodeSalt: row.bytesNullable(6),
+    createdAt: fromUnixSeconds(row.number(7)),
   };
 
   if (Date.now() - identityVerificationSession.createdAt.getTime() >= 60 * 60 * 1000) {
@@ -118,15 +116,13 @@ export async function getIdentityVerificationSessionUserEmailAddress(
   server: Server,
   identityVerificationSessionId: string,
 ): Promise<string> {
-  const { results } = await server.database
-    .prepare(identityVerificationSessionUserEmailAddressQuery)
-    .bind(identityVerificationSessionId)
-    .all();
-  const row = results[0];
-  if (row === undefined) {
+  const row = await server.database.queryOne(identityVerificationSessionUserEmailAddressQuery, [
+    identityVerificationSessionId,
+  ]);
+  if (row === null) {
     throw new ItemNotFoundError();
   }
-  return row.emailAddress as string;
+  return row.string(0);
 }
 
 export class InvalidIdentityVerificationSessionTokenError extends Error {
@@ -206,43 +202,44 @@ export async function issueIdentityVerificationSessionEmailCode(
   const emailCodeSalt = generateHashingSalt();
   const emailCodeHash = await hashEmailCode(emailCode, emailCodeSalt);
 
-  let results: { results: Record<string, unknown>[] }[];
+  let results: Rows[];
   try {
-    results = await server.database.batch([
-      server.database
-        .prepare(identityVerificationSessionUserEmailAddressQuery)
-        .bind(identityVerificationSessionId),
-      server.database
-        .prepare(
-          `UPDATE identity_verification_session SET emailCodeHash = ?, emailCodeSalt = ?
+    results = await server.database.transaction([
+      {
+        statement: identityVerificationSessionUserEmailAddressQuery,
+        params: [identityVerificationSessionId],
+      },
+      {
+        statement: `UPDATE identity_verification_session SET emailCodeHash = ?, emailCodeSalt = ?
 WHERE id = ?
 AND EXISTS (SELECT 1 FROM auth_session INNER JOIN user ON auth_session.userId = user.id WHERE auth_session.id = identity_verification_session.authSessionId)`,
-        )
-        .bind(emailCodeHash, emailCodeSalt, identityVerificationSessionId),
+        params: [emailCodeHash, emailCodeSalt, identityVerificationSessionId],
+      },
     ]);
   } catch (error) {
     throw new Error(`failed to update identity_verification_session table: ${String(error)}`);
   }
 
-  const row = results[0]?.results[0];
-  if (row === undefined) {
+  let emailAddress: string | null = null;
+  for (const row of results[0] ?? []) {
+    emailAddress = row.string(0);
+  }
+  if (emailAddress === null) {
     throw new ItemNotFoundError();
   }
 
-  return [emailCode, row.emailAddress as string];
+  return [emailCode, emailAddress];
 }
 
 export async function revokeIdentityVerificationSessionEmailCode(
   server: Server,
   identityVerificationSessionId: string,
 ): Promise<void> {
-  const result = await server.database
-    .prepare(
-      "UPDATE identity_verification_session SET emailCodeHash = NULL, emailCodeSalt = NULL WHERE id = ?",
-    )
-    .bind(identityVerificationSessionId)
-    .run();
-  if (result.meta.changes < 1) {
+  const result = await server.database.query(
+    "UPDATE identity_verification_session SET emailCodeHash = NULL, emailCodeSalt = NULL WHERE id = ? RETURNING id",
+    [identityVerificationSessionId],
+  );
+  if (result.count() < 1) {
     throw new ItemNotFoundError();
   }
 }
@@ -259,26 +256,24 @@ export async function completeIdentityVerification(
     throw new Error(`unknown identity verification session verifying action '${verifyingAction}'`);
   }
 
-  let results: { results: Record<string, unknown>[] }[];
+  let results: Rows[];
   try {
-    results = await server.database.batch([
-      server.database
-        .prepare(
-          `UPDATE ${tableName} SET identityVerified = 1 FROM identity_verification_session
+    results = await server.database.transaction([
+      {
+        statement: `UPDATE ${tableName} SET identityVerified = 1 FROM identity_verification_session
 WHERE ${tableName}.id = identity_verification_session.verifyingActionId
 AND identity_verification_session.id = ?
 AND identity_verification_session.verifyingAction = ?
 RETURNING ${tableName}.id`,
-        )
-        .bind(identityVerificationSessionId, verifyingAction),
-      server.database
-        .prepare(
-          `DELETE FROM identity_verification_session
+        params: [identityVerificationSessionId, verifyingAction],
+      },
+      {
+        statement: `DELETE FROM identity_verification_session
 WHERE id = ?
 AND verifyingAction = ?
 AND EXISTS (SELECT 1 FROM ${tableName} WHERE ${tableName}.id = identity_verification_session.verifyingActionId)`,
-        )
-        .bind(identityVerificationSessionId, verifyingAction),
+        params: [identityVerificationSessionId, verifyingAction],
+      },
     ]);
   } catch (error) {
     if (isConstraintError(error)) {
@@ -289,7 +284,7 @@ AND EXISTS (SELECT 1 FROM ${tableName} WHERE ${tableName}.id = identity_verifica
     );
   }
 
-  if (results[0] === undefined || results[0].results.length < 1) {
+  if (results[0] === undefined || results[0].count() < 1) {
     throw new ItemNotFoundError();
   }
 }

@@ -1,16 +1,6 @@
-import { bigEndian, bigIntFromBytes } from "@oslojs/binary";
-import {
-  decodePKIXECDSASignature,
-  ECDSAPublicKey,
-  p256,
-  verifyECDSASignature,
-} from "@oslojs/crypto/ecdsa";
-import {
-  RSAPublicKey,
-  sha256ObjectIdentifier,
-  verifyRSASSAPKCS1v15Signature,
-} from "@oslojs/crypto/rsa";
-import { sha256 } from "@oslojs/crypto/sha2";
+import { createPublicKey, verify } from "node:crypto";
+import { encodeBase64urlNoPadding } from "@oslojs/encoding";
+import { sha256 } from "./crypto";
 import { decodeBase64urlIgnorePadding } from "@oslojs/encoding";
 import { constantTimeCompare } from "./crypto";
 import type { Server } from "./server";
@@ -102,12 +92,12 @@ function verifyCOSEPublicKey(cosePublicKey: Uint8Array): number {
     if (cosePublicKey[7] !== 0x21 || cosePublicKey[8] !== 0x58 || cosePublicKey[9] !== 32) {
       throw new Error("expected x to be a 32-byte binary string");
     }
-    const x = bigIntFromBytes(cosePublicKey.slice(10, 42));
     if (cosePublicKey[42] !== 0x22 || cosePublicKey[43] !== 0x58 || cosePublicKey[44] !== 32) {
       throw new Error("expected y to be a 32-byte binary string");
     }
-    const y = bigIntFromBytes(cosePublicKey.slice(45, 77));
-    if (!p256.isOnCurve({ x, y })) {
+    try {
+      createES256PublicKey(cosePublicKey);
+    } catch {
       throw new Error("invalid public key");
     }
     return 77;
@@ -152,6 +142,18 @@ function verifyCOSEPublicKey(cosePublicKey: Uint8Array): number {
     return 272;
   }
   throw new Error("unknown key type");
+}
+
+function createES256PublicKey(cosePublicKey: Uint8Array) {
+  return createPublicKey({
+    key: {
+      kty: "EC",
+      crv: "P-256",
+      x: encodeBase64urlNoPadding(cosePublicKey.slice(10, 42)),
+      y: encodeBase64urlNoPadding(cosePublicKey.slice(45, 77)),
+    },
+    format: "jwk",
+  });
 }
 
 export async function verifyAssertionSignatureWithCOSEPublicKey(
@@ -222,19 +224,15 @@ export async function verifyAssertionSignatureWithCOSEPublicKey(
     if (cosePublicKey[7] !== 0x21 || cosePublicKey[8] !== 0x58 || cosePublicKey[9] !== 32) {
       throw new Error("expected x to be a 32-byte binary string");
     }
-    const x = bigIntFromBytes(cosePublicKey.slice(10, 42));
     if (cosePublicKey[42] !== 0x22 || cosePublicKey[43] !== 0x58 || cosePublicKey[44] !== 32) {
       throw new Error("expected y to be a 32-byte binary string");
     }
-    const y = bigIntFromBytes(cosePublicKey.slice(45, 77));
-    const publicKey = new ECDSAPublicKey(p256, x, y);
-    let decodedSignature;
+    const publicKey = createES256PublicKey(cosePublicKey);
     try {
-      decodedSignature = decodePKIXECDSASignature(signature);
+      return verify("sha256", message, publicKey, signature);
     } catch {
       return false;
     }
-    return verifyECDSASignature(publicKey, sha256(message), decodedSignature);
   }
   if (cosePublicKey.length > 2 && cosePublicKey[1] === 0x01 && cosePublicKey[2] === 0x03) {
     if (
@@ -261,8 +259,8 @@ export async function verifyAssertionSignatureWithCOSEPublicKey(
     ) {
       throw new Error("expected n to be a 256-byte binary string");
     }
-    const n = bigIntFromBytes(cosePublicKey.slice(11, 267));
-    if (n.toString(2).length !== 2048) {
+    const n = cosePublicKey.slice(11, 267);
+    if ((n[0]! & 0x80) === 0) {
       throw new Error("expected n to be 2048 bits");
     }
     if (
@@ -274,14 +272,12 @@ export async function verifyAssertionSignatureWithCOSEPublicKey(
     ) {
       throw new Error("expected e of 65537");
     }
-    const publicKey = new RSAPublicKey(n, 65537n);
+    const publicKey = createPublicKey({
+      key: { kty: "RSA", n: encodeBase64urlNoPadding(n), e: "AQAB" },
+      format: "jwk",
+    });
     try {
-      return verifyRSASSAPKCS1v15Signature(
-        publicKey,
-        sha256ObjectIdentifier,
-        sha256(message),
-        signature,
-      );
+      return verify("sha256", message, publicKey, signature);
     } catch {
       return false;
     }
@@ -309,7 +305,10 @@ export function parseAuthenticatorData(authenticatorDataBytes: Uint8Array): Auth
   if (authenticatorDataBytes.length < 37) {
     throw new Error("invalid sign count");
   }
-  const signCount = bigEndian.uint32(authenticatorDataBytes, 33);
+  const signCount = new DataView(
+    authenticatorDataBytes.buffer,
+    authenticatorDataBytes.byteOffset,
+  ).getUint32(33);
 
   let attestedCredentialData: AttestedCredential | null = null;
   let attestedCredentialDataSize = 0;
@@ -321,7 +320,10 @@ export function parseAuthenticatorData(authenticatorDataBytes: Uint8Array): Auth
     if (authenticatorDataBytes.length < 55) {
       throw new Error("invalid credential id length");
     }
-    const credentialIdLength = bigEndian.uint16(authenticatorDataBytes, 53);
+    const credentialIdLength = new DataView(
+      authenticatorDataBytes.buffer,
+      authenticatorDataBytes.byteOffset,
+    ).getUint16(53);
     if (authenticatorDataBytes.length < 55 + credentialIdLength) {
       throw new Error("invalid credential id");
     }

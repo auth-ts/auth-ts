@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { auth } from "../../lib/auth";
-import { deleteCookie, sendAuthActionRequest } from "../../lib/client";
+import { deleteCookie, sendActionRequest } from "../../lib/client";
 import { getEmailAddressUpdateErrorRedirect } from "../../lib/email-address-update";
 import { getErrorMessage } from "../../lib/messages";
 import { resolvePage } from "../../lib/page";
@@ -23,7 +23,7 @@ export const Route = createFileRoute("/update-email-address/set-new-email-addres
 });
 
 function UpdateEmailAddressSetNewEmailAddressPage() {
-  const { emailAddressUpdateSessionToken } = Route.useLoaderData();
+  const { authSessionToken, emailAddressUpdateSessionToken } = Route.useLoaderData();
   const navigate = useNavigate();
   const { pending, run } = useAction();
 
@@ -40,7 +40,8 @@ function UpdateEmailAddressSetNewEmailAddressPage() {
     event.preventDefault();
     const newEmailAddress = new FormData(event.currentTarget).get("new_email_address") as string;
     void run("submit", async () => {
-      const result = await sendAuthActionRequest("set_email_address_update_new_email_address", {
+      const result = await sendActionRequest("set_email_address_update_new_email_address", {
+        authSessionToken,
         emailAddressUpdateSessionToken,
         newEmailAddress,
       });
@@ -53,7 +54,8 @@ function UpdateEmailAddressSetNewEmailAddressPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await sendAuthActionRequest("cancel_email_address_update", {
+      const result = await sendActionRequest("cancel_email_address_update", {
+        authSessionToken,
         emailAddressUpdateSessionToken,
       });
       if (!result.ok) {

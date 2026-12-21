@@ -1,4 +1,4 @@
-import { toBytes } from "./database";
+import type { Row } from "@pilcrowjs/db-query";
 import { ItemNotFoundError } from "./errors";
 import type { Server } from "./server";
 import { fromUnixSeconds } from "./time";
@@ -31,15 +31,15 @@ export function verifyPasskeyNamePattern(passkeyName: string): boolean {
   return true;
 }
 
-function mapPasskey(row: Record<string, unknown>): Passkey {
+function mapPasskey(row: Row): Passkey {
   return {
-    id: row.id as string,
-    userId: row.userId as string,
-    webauthnCredentialId: toBytes(row.webauthnCredentialId),
-    cosePublicKey: toBytes(row.cosePublicKey),
-    webauthnAuthenticatorId: toBytes(row.webauthnAuthenticatorId),
-    name: row.name as string,
-    createdAt: fromUnixSeconds(row.createdAt as number),
+    id: row.string(0),
+    userId: row.string(1),
+    webauthnCredentialId: row.bytes(2),
+    cosePublicKey: row.bytes(3),
+    webauthnAuthenticatorId: row.bytes(4),
+    name: row.string(5),
+    createdAt: fromUnixSeconds(row.number(6)),
   };
 }
 
@@ -47,12 +47,10 @@ const passkeyColumns =
   "id, userId, webauthnCredentialId, cosePublicKey, webauthnAuthenticatorId, name, createdAt";
 
 export async function getPasskey(server: Server, passkeyId: string): Promise<Passkey> {
-  const { results } = await server.database
-    .prepare(`SELECT ${passkeyColumns} FROM passkey WHERE id = ?`)
-    .bind(passkeyId)
-    .all();
-  const row = results[0];
-  if (row === undefined) {
+  const row = await server.database.queryOne(`SELECT ${passkeyColumns} FROM passkey WHERE id = ?`, [
+    passkeyId,
+  ]);
+  if (row === null) {
     throw new ItemNotFoundError();
   }
   return mapPasskey(row);
@@ -62,51 +60,58 @@ export async function getPasskeyByWebauthnCredentialId(
   server: Server,
   webauthnCredentialId: Uint8Array,
 ): Promise<Passkey> {
-  const { results } = await server.database
-    .prepare(`SELECT ${passkeyColumns} FROM passkey WHERE webauthnCredentialId = ?`)
-    .bind(webauthnCredentialId)
-    .all();
-  const row = results[0];
-  if (row === undefined) {
+  const row = await server.database.queryOne(
+    `SELECT ${passkeyColumns} FROM passkey WHERE webauthnCredentialId = ?`,
+    [webauthnCredentialId],
+  );
+  if (row === null) {
     throw new ItemNotFoundError();
   }
   return mapPasskey(row);
 }
 
 export async function getUserPasskeys(server: Server, userId: string): Promise<Passkey[]> {
-  const { results } = await server.database
-    .prepare(`SELECT ${passkeyColumns} FROM passkey WHERE userId = ?`)
-    .bind(userId)
-    .all();
-  return results.map(mapPasskey);
+  const rows = await server.database.query(
+    `SELECT ${passkeyColumns} FROM passkey WHERE userId = ?`,
+    [userId],
+  );
+  const passkeys: Passkey[] = [];
+  for (const row of rows) {
+    passkeys.push(mapPasskey(row));
+  }
+  return passkeys;
 }
 
 export async function getUserPasskeyWebauthnCredentialIds(
   server: Server,
   userId: string,
 ): Promise<Uint8Array[]> {
-  const { results } = await server.database
-    .prepare("SELECT webauthnCredentialId FROM passkey WHERE userId = ?")
-    .bind(userId)
-    .all();
-  return results.map((row) => toBytes(row.webauthnCredentialId));
+  const rows = await server.database.query(
+    "SELECT webauthnCredentialId FROM passkey WHERE userId = ?",
+    [userId],
+  );
+  const webauthnCredentialIds: Uint8Array[] = [];
+  for (const row of rows) {
+    webauthnCredentialIds.push(row.bytes(0));
+  }
+  return webauthnCredentialIds;
 }
 
 export async function checkPasskeyWebauthnCredentialIdAvailability(
   server: Server,
   webauthnCredentialId: Uint8Array,
 ): Promise<boolean> {
-  const { results } = await server.database
-    .prepare("SELECT count(*) AS count FROM passkey WHERE webauthnCredentialId = ?")
-    .bind(webauthnCredentialId)
-    .all();
-  return (results[0]?.count as number) < 1;
+  const row = await server.database.queryOneOrThrow(
+    "SELECT count(*) FROM passkey WHERE webauthnCredentialId = ?",
+    [webauthnCredentialId],
+  );
+  return row.number(0) < 1;
 }
 
 export async function getUserPasskeyCount(server: Server, userId: string): Promise<number> {
-  const { results } = await server.database
-    .prepare("SELECT count(*) AS count FROM passkey WHERE userId = ?")
-    .bind(userId)
-    .all();
-  return results[0]?.count as number;
+  const row = await server.database.queryOneOrThrow(
+    "SELECT count(*) FROM passkey WHERE userId = ?",
+    [userId],
+  );
+  return row.number(0);
 }

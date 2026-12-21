@@ -4,7 +4,7 @@ import type { AuthOptions, Server } from "./server";
 import { clearDataBackgroundJob, createServer, createSharedServer } from "./server";
 
 export type { AuthOptions } from "./server";
-export type { Database, DatabaseStatement } from "./database";
+export type { DatabaseAdapter, DatabaseStatement } from "./database";
 export type { SendEmail } from "./email";
 export type { LoggingOptions } from "./logging";
 export type { PageResult } from "./routes";

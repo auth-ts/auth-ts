@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { auth } from "../../lib/auth";
-import { clearAccessToken, deleteCookie, sendAuthActionRequest } from "../../lib/client";
+import { deleteCookie, sendActionRequest } from "../../lib/client";
 import { getErrorMessage } from "../../lib/messages";
 import { resolvePage } from "../../lib/page";
 import { useAction } from "../../lib/use-action";
@@ -22,16 +22,19 @@ export const Route = createFileRoute("/delete-passkey/confirm")({
 });
 
 function DeletePasskeyConfirmPage() {
-  const { passkeyDeletionSessionToken, passkeyName } = Route.useLoaderData();
+  const { authSessionToken, passkeyDeletionSessionToken, passkeyName } = Route.useLoaderData();
   const navigate = useNavigate();
   const { pending, run } = useAction();
 
   function send(action: "confirm_passkey_deletion" | "cancel_passkey_deletion") {
     void run(action, async () => {
-      const result = await sendAuthActionRequest(action, { passkeyDeletionSessionToken });
+      const result = await sendActionRequest(action, {
+        authSessionToken,
+        passkeyDeletionSessionToken,
+      });
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
-          clearAccessToken();
+          deleteCookie("auth_session_token");
           deleteCookie("passkey_deletion_session_token");
           alert("Your session has expired.");
           await navigate({ to: "/sign-in" });

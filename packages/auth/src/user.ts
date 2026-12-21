@@ -1,6 +1,6 @@
-import { sha1 } from "@oslojs/crypto/sha1";
+import { sha1 } from "./crypto";
 import { encodeHexLowerCase } from "@oslojs/encoding";
-import { toNullableBytes } from "./database";
+import type { Row } from "@pilcrowjs/db-query";
 import { ItemNotFoundError } from "./errors";
 import { hashWithSalt } from "./hashing";
 import { fromUnixSeconds } from "./time";
@@ -61,46 +61,39 @@ export async function checkUserEmailAddressAvailability(
   server: Server,
   emailAddress: string,
 ): Promise<boolean> {
-  const { results } = await server.database
-    .prepare("SELECT id FROM user WHERE emailAddress = ?")
-    .bind(emailAddress)
-    .all();
-  return results.length < 1;
+  const row = await server.database.queryOne("SELECT id FROM user WHERE emailAddress = ?", [
+    emailAddress,
+  ]);
+  return row === null;
 }
 
-function mapUser(row: Record<string, unknown>): User {
+function mapUser(row: Row): User {
   return {
-    id: row.id as string,
-    emailAddress: row.emailAddress as string,
-    passwordHash: toNullableBytes(row.passwordHash),
-    passwordSalt: toNullableBytes(row.passwordSalt),
-    createdAt: fromUnixSeconds(row.createdAt as number),
+    id: row.string(0),
+    emailAddress: row.string(1),
+    passwordHash: row.bytesNullable(2),
+    passwordSalt: row.bytesNullable(3),
+    createdAt: fromUnixSeconds(row.number(4)),
   };
 }
 
 export async function getUser(server: Server, userId: string): Promise<User> {
-  const { results } = await server.database
-    .prepare(
-      "SELECT id, emailAddress, passwordHash, passwordSalt, createdAt FROM user WHERE id = ?",
-    )
-    .bind(userId)
-    .all();
-  const row = results[0];
-  if (row === undefined) {
+  const row = await server.database.queryOne(
+    "SELECT id, emailAddress, passwordHash, passwordSalt, createdAt FROM user WHERE id = ?",
+    [userId],
+  );
+  if (row === null) {
     throw new ItemNotFoundError();
   }
   return mapUser(row);
 }
 
 export async function getUserByEmailAddress(server: Server, emailAddress: string): Promise<User> {
-  const { results } = await server.database
-    .prepare(
-      "SELECT id, emailAddress, passwordHash, passwordSalt, createdAt FROM user WHERE emailAddress = ?",
-    )
-    .bind(emailAddress)
-    .all();
-  const row = results[0];
-  if (row === undefined) {
+  const row = await server.database.queryOne(
+    "SELECT id, emailAddress, passwordHash, passwordSalt, createdAt FROM user WHERE emailAddress = ?",
+    [emailAddress],
+  );
+  if (row === null) {
     throw new ItemNotFoundError();
   }
   return mapUser(row);
