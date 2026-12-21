@@ -78,10 +78,9 @@ function VerifyIdentityPage() {
 
   function handleVerifyWithPasskey() {
     void run("passkey", async () => {
-      const idsResult = await authClient.sendAction<{ webauthnCredentialIds: string[] }>(
-        "get_webauthn_credential_ids",
-        { authSessionToken }
-      )
+      const idsResult = await authClient.sendAction("get_webauthn_credential_ids", {
+        authSessionToken
+      })
       if (!idsResult.ok) {
         return await handleError(idsResult.errorCode)
       }
@@ -98,7 +97,7 @@ function VerifyIdentityPage() {
       if (credential === null) {
         return
       }
-      const result = await authClient.sendAction<{ verifiedAction: string }>(
+      const result = await authClient.sendAction(
         "verify_identity_verification_passkey_webauthn_signature",
         { authSessionToken, identityVerificationSessionToken, ...getAssertionValues(credential) }
       )

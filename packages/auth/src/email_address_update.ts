@@ -1,4 +1,5 @@
 import type { Rows } from "@pilcrowjs/db-query"
+import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare, constantTimeCompareStrings } from "./crypto"
 import { isConstraintError } from "./database"
 import { generateEmailAddressVerificationCode } from "./email_address_verification"
@@ -180,7 +181,8 @@ export async function validateEmailAddressUpdateSessionToken(
   return emailAddressUpdateSession
 }
 
-export const emailAddressUpdateSessionTokenCookieName = "email_address_update_session_token"
+export const emailAddressUpdateSessionTokenCookieName: string =
+  sessionTokenCookieNames.emailAddressUpdateSessionToken
 
 export async function validateRequestEmailAddressUpdateSessionToken(
   server: Server,

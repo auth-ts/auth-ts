@@ -83,7 +83,7 @@ import { createAuthClient } from "@auth-ts/auth/client"
 export const authClient = createAuthClient()
 ```
 
-`authClient.sendAction()` calls the server. The client also looks after the session cookie: it saves it at sign-in, renews it on each visit and deletes it at sign-out.
+`authClient.sendAction()` calls the server. Action names, values and error codes are all typed. The client also looks after the session cookie: it saves it at sign-in, renews it on each visit and deletes it at sign-out.
 
 ### 4. Add sign-up
 
@@ -101,8 +101,8 @@ function SignUpPage() {
 
   async function sendCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const emailAddress = new FormData(event.currentTarget).get("email")
-    const result = await authClient.sendAction<{ signupSessionToken: string }>("start_signup", {
+    const emailAddress = String(new FormData(event.currentTarget).get("email"))
+    const result = await authClient.sendAction("start_signup", {
       emailAddress
     })
     if (!result.ok) {
@@ -168,11 +168,8 @@ function SignInPage() {
 
   async function sendCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const emailAddress = new FormData(event.currentTarget).get("email")
-    const result = await authClient.sendAction<{ emailCodeSigninSessionToken: string }>(
-      "start_email_code_signin",
-      { emailAddress }
-    )
+    const emailAddress = String(new FormData(event.currentTarget).get("email"))
+    const result = await authClient.sendAction("start_email_code_signin", { emailAddress })
     if (!result.ok) {
       alert(result.errorCode)
       return

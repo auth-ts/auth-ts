@@ -6,7 +6,8 @@
     "dev": "vite dev",
     "build": "vite build",
     "preview": "vite preview",
-    "deploy": "cf deploy"
+    "deploy": "cf deploy",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@auth-ts/auth": "workspace:*",

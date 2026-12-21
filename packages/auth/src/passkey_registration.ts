@@ -1,4 +1,5 @@
 import type { Rows } from "@pilcrowjs/db-query"
+import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
@@ -170,7 +171,8 @@ export async function validatePasskeyRegistrationSessionToken(
   return passkeyRegistrationSession
 }
 
-export const passkeyRegistrationSessionTokenCookieName = "passkey_registration_session_token"
+export const passkeyRegistrationSessionTokenCookieName: string =
+  sessionTokenCookieNames.passkeyRegistrationSessionToken
 
 export async function validateRequestPasskeyRegistrationSessionToken(
   server: Server,

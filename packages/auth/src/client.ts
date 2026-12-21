@@ -1,7 +1,23 @@
-export type ActionResult<T> = { ok: true; values: T } | { ok: false; errorCode: string }
+import {
+  type ActionErrorCode,
+  type ActionInput,
+  type ActionName,
+  type ActionOutput,
+  type SessionTokenKey,
+  sessionTokenCookieNames,
+  sessionsEndedByError,
+  sessionsEndedBySuccess,
+  verifyingActionSessionTokenKeys
+} from "./action_definitions"
+
+export type { ActionErrorCode, ActionInput, ActionName, ActionOutput } from "./action_definitions"
+
+export type ActionResult<A extends ActionName> =
+  | { ok: true; values: ActionOutput<A> }
+  | { ok: false; errorCode: ActionErrorCode<A> }
 
 export interface AuthClient {
-  sendAction<T extends object = {}>(action: string, values: object): Promise<ActionResult<T>>
+  sendAction<A extends ActionName>(action: A, values: ActionInput<A>): Promise<ActionResult<A>>
 }
 
 export interface AuthClientOptions {
@@ -10,51 +26,6 @@ export interface AuthClientOptions {
 }
 
 const authSessionTokenCookieMaxAge = 60 * 60 * 24 * 30
-
-const sessionTokenCookieNames: Record<string, string> = {
-  authSessionToken: "auth_session_token",
-  signupSessionToken: "signup_session_token",
-  emailCodeSigninSessionToken: "email_code_signin_session_token",
-  identityVerificationSessionToken: "identity_verification_session_token",
-  emailAddressUpdateSessionToken: "email_address_update_session_token",
-  passkeyRegistrationSessionToken: "passkey_registration_session_token",
-  passkeyDeletionSessionToken: "passkey_deletion_session_token",
-  accountDeletionSessionToken: "account_deletion_session_token",
-  passwordUpdateSessionToken: "password_update_session_token",
-  passwordResetSessionToken: "password_reset_session_token"
-}
-
-const signOutActions = ["sign_out", "sign_out_all_devices", "confirm_account_deletion"]
-
-const sessionEndingActions = [
-  "cancel_signup",
-  "set_signup_password",
-  "complete_signup_without_passkey_registration",
-  "set_signup_passkey_name",
-  "cancel_email_code_signin",
-  "verify_email_code_signin_email_code",
-  "cancel_identity_verification",
-  "verify_identity_verification_passkey_webauthn_signature",
-  "verify_identity_verification_email_code",
-  "cancel_email_address_update",
-  "verify_email_address_update_new_email_address_verification_code",
-  "cancel_passkey_registration",
-  "set_passkey_registration_passkey_name",
-  "cancel_passkey_deletion",
-  "confirm_passkey_deletion",
-  "cancel_account_deletion",
-  "confirm_account_deletion",
-  "cancel_password_update",
-  "set_password_update_new_password",
-  "cancel_password_reset",
-  "set_password_reset_new_password"
-]
-
-const sessionEndingErrors: Record<string, string[]> = {
-  complete_signup_without_passkey_registration: ["email_address_already_used"],
-  set_signup_passkey_name: ["email_address_already_used"],
-  set_passkey_registration_passkey_name: ["passkey_limit_reached"]
-}
 
 export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
   const { baseURL = "", basePath = "/auth" } = options
@@ -66,7 +37,10 @@ export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
   const actionURL = `${baseURL.replace(/\/$/, "")}${basePath}/action`
 
   return {
-    async sendAction<T extends object>(action: string, values: object): Promise<ActionResult<T>> {
+    async sendAction<A extends ActionName>(
+      action: A,
+      values: ActionInput<A>
+    ): Promise<ActionResult<A>> {
       const response = await fetch(actionURL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -75,47 +49,40 @@ export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
       if (!response.ok) {
         throw new Error(`Unexpected response status code ${response.status}`)
       }
-      const result = (await response.json()) as ActionResult<T>
+      const result = (await response.json()) as ActionResult<A>
       updateSessionTokenCookies(action, values, result)
       return result
     }
   }
 }
 
-function updateSessionTokenCookies(
-  action: string,
-  values: object,
-  result: ActionResult<object>
+function updateSessionTokenCookies<A extends ActionName>(
+  action: A,
+  values: ActionInput<A>,
+  result: ActionResult<A>
 ): void {
   if (!result.ok) {
-    const authSessionEnded = result.errorCode === "invalid_auth_session_token"
-    if (
-      /^invalid_\w+_session_token$/.test(result.errorCode) ||
+    const sentSessionTokenKeys = Object.keys(values).filter(isSessionTokenKey)
+    if (result.errorCode === "invalid_auth_session_token") {
+      deleteSessionTokenCookies(sentSessionTokenKeys)
+    } else if (
       result.errorCode === "session_mismatch" ||
-      sessionEndingErrors[action]?.includes(result.errorCode)
+      /^invalid_\w+_session_token$/.test(result.errorCode)
     ) {
-      deleteSessionTokenCookies(values, authSessionEnded)
+      deleteSessionTokenCookies(sentSessionTokenKeys.filter((key) => key !== "authSessionToken"))
     }
+    deleteSessionTokenCookies(sessionsEndedByError[action]?.[result.errorCode] ?? [])
     return
   }
 
-  if (signOutActions.includes(action) || sessionEndingActions.includes(action)) {
-    deleteSessionTokenCookies(values, signOutActions.includes(action))
-  }
-  if (
-    action === "verify_email_address_update_user_password" ||
-    action === "verify_account_deletion_user_password"
-  ) {
-    setCookieWithExpiration("identity_verification_session_token", "", 0)
-  }
+  deleteSessionTokenCookies(sessionsEndedBySuccess[action])
   if ("cancelledAction" in result.values) {
-    setCookieWithExpiration(`${result.values.cancelledAction}_session_token`, "", 0)
+    deleteSessionTokenCookies([verifyingActionSessionTokenKeys[result.values.cancelledAction]])
   }
   for (const [key, value] of Object.entries(result.values)) {
-    const cookieName = sessionTokenCookieNames[key]
-    if (cookieName !== undefined) {
+    if (isSessionTokenKey(key)) {
       setCookieWithExpiration(
-        cookieName,
+        sessionTokenCookieNames[key],
         value,
         key === "authSessionToken" ? authSessionTokenCookieMaxAge : 60 * 60 * 24
       )
@@ -123,19 +90,24 @@ function updateSessionTokenCookies(
   }
 }
 
-function deleteSessionTokenCookies(values: object, authSessionEnded: boolean): void {
-  for (const key of Object.keys(values)) {
-    const cookieName = sessionTokenCookieNames[key]
-    if (cookieName !== undefined && (key !== "authSessionToken" || authSessionEnded)) {
-      setCookieWithExpiration(cookieName, "", 0)
-    }
+function isSessionTokenKey(key: string): key is SessionTokenKey {
+  return key in sessionTokenCookieNames
+}
+
+function deleteSessionTokenCookies(keys: readonly SessionTokenKey[]): void {
+  for (const key of keys) {
+    setCookieWithExpiration(sessionTokenCookieNames[key], "", 0)
   }
 }
 
 function renewAuthSessionTokenCookie(): void {
   const authSessionToken = /(?:^|; )auth_session_token=([^;]+)/.exec(document.cookie)?.[1]
   if (authSessionToken !== undefined) {
-    setCookieWithExpiration("auth_session_token", authSessionToken, authSessionTokenCookieMaxAge)
+    setCookieWithExpiration(
+      sessionTokenCookieNames.authSessionToken,
+      authSessionToken,
+      authSessionTokenCookieMaxAge
+    )
   }
 }
 

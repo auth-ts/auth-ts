@@ -80,10 +80,9 @@ function RegisterPasskeyCreatePasskeyPage() {
 
   function handleCreatePasskey() {
     void run("create", async () => {
-      const idsResult = await authClient.sendAction<{ webauthnCredentialIds: string[] }>(
-        "get_webauthn_credential_ids",
-        { authSessionToken }
-      )
+      const idsResult = await authClient.sendAction("get_webauthn_credential_ids", {
+        authSessionToken
+      })
       if (!idsResult.ok) {
         return await handleErrorCode(idsResult.errorCode)
       }

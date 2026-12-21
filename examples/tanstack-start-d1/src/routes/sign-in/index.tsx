@@ -41,13 +41,10 @@ function SignInPage() {
   const conditionalRequest = useRef(new AbortController())
 
   async function completePasskeySignin(credential: PublicKeyCredential): Promise<string | void> {
-    const result = await authClient.sendAction<{ authSessionToken: string }>(
-      "verify_passkey_signin_webauthn_signature",
-      {
-        passkeySigninAttemptId: attempt.current.id,
-        ...getAssertionValues(credential)
-      }
-    )
+    const result = await authClient.sendAction("verify_passkey_signin_webauthn_signature", {
+      passkeySigninAttemptId: attempt.current.id,
+      ...getAssertionValues(credential)
+    })
     if (!result.ok) {
       return getErrorMessage(result.errorCode)
     }
@@ -85,10 +82,7 @@ function SignInPage() {
   function handlePasskeySignIn() {
     void run("passkey", async () => {
       if (Date.now() >= attempt.current.refreshAt) {
-        const result = await authClient.sendAction<{
-          passkeySigninAttemptId: string
-          webauthnChallenge: string
-        }>("start_passkey_signin", {})
+        const result = await authClient.sendAction("start_passkey_signin", {})
         if (!result.ok) {
           return getErrorMessage(result.errorCode)
         }
@@ -120,12 +114,9 @@ function SignInPage() {
     event.preventDefault()
     if (password === "") {
       void run("email-code", async () => {
-        const result = await authClient.sendAction<{ emailCodeSigninSessionToken: string }>(
-          "start_email_code_signin",
-          {
-            emailAddress
-          }
-        )
+        const result = await authClient.sendAction("start_email_code_signin", {
+          emailAddress
+        })
         if (!result.ok) {
           return getErrorMessage(result.errorCode)
         }
@@ -134,7 +125,7 @@ function SignInPage() {
       return
     }
     void run("password", async () => {
-      const result = await authClient.sendAction<{ authSessionToken: string }>("sign_in", {
+      const result = await authClient.sendAction("sign_in", {
         emailAddress,
         password
       })

@@ -1,4 +1,5 @@
 import type { Row, Rows } from "@pilcrowjs/db-query"
+import { sessionTokenCookieNames } from "./action_definitions"
 import { type AuthSession, createAuthSessionExpiration } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
@@ -165,7 +166,8 @@ export async function validatePasswordResetToken(
   return passwordResetSession
 }
 
-export const passwordResetSessionTokenCookieName = "password_reset_session_token"
+export const passwordResetSessionTokenCookieName: string =
+  sessionTokenCookieNames.passwordResetSessionToken
 
 export async function validateRequestPasswordResetToken(
   server: Server,

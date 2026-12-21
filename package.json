@@ -5,6 +5,7 @@
   "scripts": {
     "format": "oxfmt",
     "lint": "oxlint --type-aware --no-error-on-unmatched-pattern",
+    "typecheck": "pnpm -r --if-present build && pnpm -r --if-present typecheck",
     "changeset": "changeset",
     "release": "pnpm -r --if-present build && changeset publish"
   },

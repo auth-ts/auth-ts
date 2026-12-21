@@ -6,6 +6,7 @@ import {
   setAccountDeletionSessionAsUserIdentityVerified,
   validateAccountDeletionSessionToken
 } from "./account_deletion"
+import type { ActionErrorCode, ActionName, ActionOutput } from "./action_definitions"
 import {
   type AuthSession,
   createAuthSession,
@@ -217,14 +218,16 @@ export const actionSignIn = "sign_in"
 export const actionSignOut = "sign_out"
 export const actionSignOutAllDevices = "sign_out_all_devices"
 
-export type ActionResult = { values: Record<string, unknown> } | { errorCode: string }
+export type ActionResult<A extends ActionName = ActionName> =
+  | { values: ActionOutput<A> }
+  | { errorCode: ActionErrorCode<A> }
 
 export async function startSignupAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
   emailAddress: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"start_signup">> {
   if (!verifyAccountIdentifierEmailAddressPattern(emailAddress)) {
     return { errorCode: "invalid_email_address" }
   }
@@ -308,7 +311,7 @@ export async function cancelSignupAction(
   requestId: string,
   clientIPAddress: string,
   signupSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"cancel_signup">> {
   let signupSession
   try {
     signupSession = await validateSignupSessionToken(server, signupSessionToken)
@@ -350,7 +353,7 @@ export async function sendSignupEmailAddressVerificationCodeAction(
   requestId: string,
   clientIPAddress: string,
   signupSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"send_signup_email_address_verification_code">> {
   let signupSession
   try {
     signupSession = await validateSignupSessionToken(server, signupSessionToken)
@@ -410,7 +413,7 @@ export async function verifySignupEmailAddressVerificationCodeAction(
   clientIPAddress: string,
   signupSessionToken: string,
   verificationCode: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"verify_signup_email_address_verification_code">> {
   let signupSession
   try {
     signupSession = await validateSignupSessionToken(server, signupSessionToken)
@@ -477,7 +480,7 @@ export async function setSignupPasswordAction(
   clientIPAddress: string,
   signupSessionToken: string,
   password: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"set_signup_password">> {
   let signupSession
   try {
     signupSession = await validateSignupSessionToken(server, signupSessionToken)
@@ -588,7 +591,7 @@ export async function completeSignupWithoutPasskeyRegistrationAction(
   requestId: string,
   clientIPAddress: string,
   signupSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"complete_signup_without_passkey_registration">> {
   let signupSession
   try {
     signupSession = await validateSignupSessionToken(server, signupSessionToken)
@@ -675,7 +678,7 @@ export async function setSignupPasskeyWebauthnCredentialAction(
   clientIPAddress: string,
   signupSessionToken: string,
   webauthnAuthenticatorData: Uint8Array
-): Promise<ActionResult> {
+): Promise<ActionResult<"set_signup_passkey_webauthn_credential">> {
   let signupSession
   try {
     signupSession = await validateSignupSessionToken(server, signupSessionToken)
@@ -789,7 +792,7 @@ export async function setSignupPasskeyNameAction(
   clientIPAddress: string,
   signupSessionToken: string,
   passkeyName: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"set_signup_passkey_name">> {
   let signupSession
   try {
     signupSession = await validateSignupSessionToken(server, signupSessionToken)
@@ -923,7 +926,7 @@ export async function signInAction(
   clientIPAddress: string,
   emailAddress: string,
   password: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"sign_in">> {
   if (!verifyAccountIdentifierEmailAddressPattern(emailAddress)) {
     return { errorCode: "invalid_email_address" }
   }
@@ -1005,7 +1008,7 @@ export async function signOutAction(
   requestId: string,
   clientIPAddress: string,
   authSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"sign_out">> {
   let authSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -1047,7 +1050,7 @@ export async function signOutAllDevicesAction(
   requestId: string,
   clientIPAddress: string,
   authSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"sign_out_all_devices">> {
   let authSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -1098,7 +1101,7 @@ export async function startPasskeySigninAction(
   server: Server,
   requestId: string,
   clientIPAddress: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"start_passkey_signin">> {
   let passkeySigninAttempt
   try {
     passkeySigninAttempt = await createPasskeySigninAttempt(server)
@@ -1128,7 +1131,7 @@ export async function cancelPasskeySigninAction(
   requestId: string,
   clientIPAddress: string,
   passkeySigninAttemptId: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"cancel_passkey_signin">> {
   let passkeySigninAttempt
   try {
     passkeySigninAttempt = await getPasskeySigninAttempt(server, passkeySigninAttemptId)
@@ -1174,7 +1177,7 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
   webauthnAuthenticatorData: Uint8Array,
   webauthnClientDataJSON: Uint8Array,
   webauthnSignature: Uint8Array
-): Promise<ActionResult> {
+): Promise<ActionResult<"verify_passkey_signin_webauthn_signature">> {
   let passkeySigninAttempt
   try {
     passkeySigninAttempt = await getPasskeySigninAttempt(server, passkeySigninAttemptId)
@@ -1338,7 +1341,7 @@ export async function startEmailCodeSigninAction(
   requestId: string,
   clientIPAddress: string,
   emailAddress: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"start_email_code_signin">> {
   if (!verifyAccountIdentifierEmailAddressPattern(emailAddress)) {
     return { errorCode: "invalid_email_address" }
   }
@@ -1421,7 +1424,7 @@ export async function cancelEmailCodeSigninAction(
   requestId: string,
   clientIPAddress: string,
   emailCodeSigninSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"cancel_email_code_signin">> {
   let emailCodeSigninSession
   try {
     emailCodeSigninSession = await validateEmailCodeSigninSessionToken(
@@ -1467,7 +1470,7 @@ export async function verifyEmailCodeSigninEmailCodeAction(
   clientIPAddress: string,
   emailCodeSigninSessionToken: string,
   emailCode: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"verify_email_code_signin_email_code">> {
   let emailCodeSigninSession
   try {
     emailCodeSigninSession = await validateEmailCodeSigninSessionToken(
@@ -1589,7 +1592,7 @@ export async function getWebauthnCredentialIdsAction(
   requestId: string,
   clientIPAddress: string,
   authSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"get_webauthn_credential_ids">> {
   let authSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -1652,7 +1655,7 @@ export async function cancelIdentityVerificationAction(
   clientIPAddress: string,
   authSessionToken: string,
   identityVerificationSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"cancel_identity_verification">> {
   let authSession: AuthSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -1772,7 +1775,7 @@ export async function cancelIdentityVerificationAction(
         requestId,
         clientIPAddress,
         actionCancelIdentityVerification,
-        `unknown identity verification session verifying action '${identityVerificationSession.verifyingAction}'`
+        `unknown identity verification session verifying action '${String(identityVerificationSession.verifyingAction)}'`
       )
       return { errorCode: "unexpected_error" }
   }
@@ -1790,7 +1793,7 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
   webauthnAuthenticatorData: Uint8Array,
   webauthnClientDataJSON: Uint8Array,
   webauthnSignature: Uint8Array
-): Promise<ActionResult> {
+): Promise<ActionResult<"verify_identity_verification_passkey_webauthn_signature">> {
   let authSession: AuthSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -1955,7 +1958,7 @@ export async function issueIdentityVerificationEmailCodeAction(
   clientIPAddress: string,
   authSessionToken: string,
   identityVerificationSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"issue_identity_verification_email_code">> {
   let authSession: AuthSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -2064,7 +2067,7 @@ export async function revokeIdentityVerificationEmailCodeAction(
   clientIPAddress: string,
   authSessionToken: string,
   identityVerificationSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"revoke_identity_verification_email_code">> {
   let authSession: AuthSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -2136,7 +2139,7 @@ export async function verifyIdentityVerificationEmailCodeAction(
   authSessionToken: string,
   identityVerificationSessionToken: string,
   emailCode: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"verify_identity_verification_email_code">> {
   let authSession: AuthSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -2278,7 +2281,7 @@ export async function startEmailAddressUpdateAction(
   requestId: string,
   clientIPAddress: string,
   authSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"start_email_address_update">> {
   let authSession: AuthSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -2351,7 +2354,7 @@ export async function cancelEmailAddressUpdateAction(
   clientIPAddress: string,
   authSessionToken: string,
   emailAddressUpdateSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"cancel_email_address_update">> {
   let authSession: AuthSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -2423,7 +2426,7 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
   authSessionToken: string,
   emailAddressUpdateSessionToken: string,
   password: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"verify_email_address_update_user_password">> {
   let authSession: AuthSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -2546,7 +2549,7 @@ export async function setEmailAddressUpdateNewEmailAddressAction(
   authSessionToken: string,
   emailAddressUpdateSessionToken: string,
   newEmailAddress: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"set_email_address_update_new_email_address">> {
   let authSession: AuthSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -2672,7 +2675,7 @@ export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeActio
   clientIPAddress: string,
   authSessionToken: string,
   emailAddressUpdateSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"send_email_address_update_new_email_address_verification_code">> {
   let authSession: AuthSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -2774,7 +2777,7 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
   authSessionToken: string,
   emailAddressUpdateSessionToken: string,
   verificationCode: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"verify_email_address_update_new_email_address_verification_code">> {
   let authSession: AuthSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -2945,7 +2948,7 @@ export async function startPasskeyRegistrationAction(
   requestId: string,
   clientIPAddress: string,
   authSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"start_passkey_registration">> {
   let authSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -3033,7 +3036,7 @@ export async function cancelPasskeyRegistrationAction(
   clientIPAddress: string,
   authSessionToken: string,
   passkeyRegistrationSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"cancel_passkey_registration">> {
   let authSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -3104,7 +3107,7 @@ export async function setPasskeyRegistrationPasskeyWebauthnCredentialAction(
   authSessionToken: string,
   passkeyRegistrationSessionToken: string,
   webauthnAuthenticatorData: Uint8Array
-): Promise<ActionResult> {
+): Promise<ActionResult<"set_passkey_registration_passkey_webauthn_credential">> {
   let authSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -3221,7 +3224,7 @@ export async function setPasskeyRegistrationPasskeyNameAction(
   authSessionToken: string,
   passkeyRegistrationSessionToken: string,
   passkeyName: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"set_passkey_registration_passkey_name">> {
   let authSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -3405,7 +3408,7 @@ export async function startPasskeyDeletionAction(
   clientIPAddress: string,
   authSessionToken: string,
   passkeyId: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"start_passkey_deletion">> {
   let authSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -3497,7 +3500,7 @@ export async function cancelPasskeyDeletionAction(
   clientIPAddress: string,
   authSessionToken: string,
   passkeyDeletionSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"cancel_passkey_deletion">> {
   let authSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -3567,7 +3570,7 @@ export async function confirmPasskeyDeletionAction(
   clientIPAddress: string,
   authSessionToken: string,
   passkeyDeletionSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"confirm_passkey_deletion">> {
   let authSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -3685,7 +3688,7 @@ export async function startAccountDeletionAction(
   requestId: string,
   clientIPAddress: string,
   authSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"start_account_deletion">> {
   let authSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -3756,7 +3759,7 @@ export async function cancelAccountDeletionAction(
   clientIPAddress: string,
   authSessionToken: string,
   accountDeletionSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"cancel_account_deletion">> {
   let authSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -3827,7 +3830,7 @@ export async function verifyAccountDeletionUserPasswordAction(
   authSessionToken: string,
   accountDeletionSessionToken: string,
   password: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"verify_account_deletion_user_password">> {
   let authSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -3948,7 +3951,7 @@ export async function confirmAccountDeletionAction(
   clientIPAddress: string,
   authSessionToken: string,
   accountDeletionSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"confirm_account_deletion">> {
   let authSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -4036,7 +4039,7 @@ export async function startPasswordUpdateSessionAction(
   requestId: string,
   clientIPAddress: string,
   authSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"start_password_update">> {
   let authSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -4095,7 +4098,7 @@ export async function cancelPasswordUpdateSessionAction(
   clientIPAddress: string,
   authSessionToken: string,
   passwordUpdateSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"cancel_password_update">> {
   let authSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -4160,7 +4163,7 @@ export async function verifyPasswordUpdateSessionUserPasswordAction(
   authSessionToken: string,
   passwordUpdateSessionToken: string,
   password: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"verify_password_update_user_password">> {
   let authSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -4276,7 +4279,7 @@ export async function setPasswordUpdateSessionNewPasswordAction(
   authSessionToken: string,
   passwordUpdateSessionToken: string,
   newPassword: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"set_password_update_new_password">> {
   let authSession
   try {
     authSession = await validateAuthSessionToken(server, authSessionToken)
@@ -4415,7 +4418,7 @@ export async function startPasswordResetAction(
   requestId: string,
   clientIPAddress: string,
   emailAddress: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"start_password_reset">> {
   if (!verifyAccountIdentifierEmailAddressPattern(emailAddress)) {
     return { errorCode: "invalid_email_address" }
   }
@@ -4501,7 +4504,7 @@ export async function cancelPasswordResetAction(
   requestId: string,
   clientIPAddress: string,
   passwordResetSessionToken: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"cancel_password_reset">> {
   let passwordResetSession
   try {
     passwordResetSession = await validatePasswordResetToken(server, passwordResetSessionToken)
@@ -4541,7 +4544,7 @@ export async function verifyPasswordResetEmailCodeAction(
   clientIPAddress: string,
   passwordResetSessionToken: string,
   emailCode: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"verify_password_reset_email_code">> {
   let passwordResetSession
   try {
     passwordResetSession = await validatePasswordResetToken(server, passwordResetSessionToken)
@@ -4634,7 +4637,7 @@ export async function setPasswordResetNewPasswordAction(
   clientIPAddress: string,
   passwordResetSessionToken: string,
   newPassword: string
-): Promise<ActionResult> {
+): Promise<ActionResult<"set_password_reset_new_password">> {
   let passwordResetSession
   try {
     passwordResetSession = await validatePasswordResetToken(server, passwordResetSessionToken)

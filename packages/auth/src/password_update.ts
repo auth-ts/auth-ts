@@ -1,4 +1,5 @@
 import type { Rows } from "@pilcrowjs/db-query"
+import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
@@ -125,7 +126,8 @@ export async function validatePasswordUpdateSessionToken(
   return passwordUpdateSession
 }
 
-export const passwordUpdateSessionTokenCookieName = "password_update_session_token"
+export const passwordUpdateSessionTokenCookieName: string =
+  sessionTokenCookieNames.passwordUpdateSessionToken
 
 export async function validateRequestPasswordUpdateSessionToken(
   server: Server,

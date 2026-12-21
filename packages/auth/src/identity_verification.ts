@@ -1,4 +1,5 @@
 import type { Rows } from "@pilcrowjs/db-query"
+import { sessionTokenCookieNames, type VerifyingAction } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
 import { generateEmailCode, hashEmailCode } from "./email_code"
@@ -12,7 +13,7 @@ export interface IdentityVerificationSession {
   id: string
   authSessionId: string
   secretHash: Uint8Array
-  verifyingAction: string
+  verifyingAction: VerifyingAction
   verifyingActionId: string
   passkeyVerificationChallenge: Uint8Array
   emailCodeHash: Uint8Array | null
@@ -47,7 +48,7 @@ export async function getIdentityVerificationSession(
     id: identityVerificationSessionId,
     authSessionId: row.string(0),
     secretHash: row.bytes(1),
-    verifyingAction: row.string(2),
+    verifyingAction: row.string(2) as VerifyingAction,
     verifyingActionId: row.string(3),
     passkeyVerificationChallenge: row.bytes(4),
     emailCodeHash: row.bytesNullable(5),
@@ -120,7 +121,8 @@ export async function validateIdentityVerificationSessionToken(
   return identityVerificationSession
 }
 
-export const identityVerificationSessionTokenCookieName = "identity_verification_session_token"
+export const identityVerificationSessionTokenCookieName: string =
+  sessionTokenCookieNames.identityVerificationSessionToken
 
 export async function validateRequestIdentityVerificationSessionToken(
   server: Server,
@@ -193,7 +195,7 @@ export async function revokeIdentityVerificationSessionEmailCode(
 export async function completeIdentityVerification(
   server: Server,
   identityVerificationSessionId: string,
-  verifyingAction: string
+  verifyingAction: VerifyingAction
 ): Promise<void> {
   if (verifyingAction === identityVerificationSessionVerifyingActionEmailAddressUpdate) {
     try {
@@ -250,7 +252,9 @@ export async function completeIdentityVerification(
     }
     return
   }
-  throw new Error(`unknown identity verification session verifying action '${verifyingAction}'`)
+  throw new Error(
+    `unknown identity verification session verifying action '${String(verifyingAction)}'`
+  )
 }
 
 async function completeIdentityVerificationForEmailAddressUpdate(

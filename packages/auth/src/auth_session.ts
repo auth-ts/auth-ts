@@ -1,3 +1,4 @@
+import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
@@ -21,7 +22,7 @@ export function createAuthSessionExpiration(now: Date): Date {
   return new Date(now.getTime() + authSessionDurationSeconds * 1000)
 }
 
-export const authSessionTokenCookieName = "auth_session_token"
+export const authSessionTokenCookieName: string = sessionTokenCookieNames.authSessionToken
 
 function compareSecretAgainstHash(authSession: AuthSession, secret: Uint8Array): boolean {
   return constantTimeCompare(hashSessionSecret(secret), authSession.secretHash)

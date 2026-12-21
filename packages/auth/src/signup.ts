@@ -1,4 +1,5 @@
 import type { Row, Rows } from "@pilcrowjs/db-query"
+import { sessionTokenCookieNames } from "./action_definitions"
 import { type AuthSession, createAuthSessionExpiration } from "./auth_session"
 import { constantTimeCompare, constantTimeCompareStrings } from "./crypto"
 import { isConstraintError } from "./database"
@@ -151,7 +152,7 @@ export async function validateSignupSessionToken(
   return signupSession
 }
 
-export const signupSessionTokenCookieName = "signup_session_token"
+export const signupSessionTokenCookieName: string = sessionTokenCookieNames.signupSessionToken
 
 export async function validateRequestSignupSessionToken(
   server: Server,

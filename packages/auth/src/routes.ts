@@ -1,4 +1,5 @@
 import { decodeBase64 } from "@oslojs/encoding"
+import type { ActionInput, ActionName } from "./action_definitions"
 import {
   type ActionResult,
   actionCancelAccountDeletion,
@@ -114,14 +115,14 @@ class InvalidActionValuesError extends Error {
   }
 }
 
-class ActionValues {
+class ActionValues<A extends ActionName> {
   private object: Record<string, unknown>
 
   constructor(object: Record<string, unknown>) {
     this.object = object
   }
 
-  getString(key: string): string {
+  getString(key: keyof ActionInput<A> & string): string {
     const value = this.object[key]
     if (typeof value !== "string") {
       throw new InvalidActionValuesError()
@@ -129,7 +130,7 @@ class ActionValues {
     return value
   }
 
-  getBase64(key: string): Uint8Array {
+  getBase64(key: keyof ActionInput<A> & string): Uint8Array {
     try {
       return decodeBase64(this.getString(key))
     } catch {
@@ -137,6 +138,10 @@ class ActionValues {
     }
   }
 }
+
+type ActionRequest = {
+  [A in ActionName]: { actionName: A; actionValues: ActionValues<A> }
+}[ActionName]
 
 const maxBodySize = 1024 * 16
 
@@ -214,9 +219,9 @@ async function actionRoute(
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return new Response(null, { status: 400 })
   }
-  const { action: actionName, values } = body as { action?: unknown; values?: unknown }
+  const { action, values } = body as { action?: unknown; values?: unknown }
   if (
-    typeof actionName !== "string" ||
+    typeof action !== "string" ||
     typeof values !== "object" ||
     values === null ||
     Array.isArray(values)
@@ -224,7 +229,10 @@ async function actionRoute(
     return new Response(null, { status: 400 })
   }
 
-  const actionValues = new ActionValues(values as Record<string, unknown>)
+  const { actionName, actionValues } = {
+    actionName: action,
+    actionValues: new ActionValues(values as Record<string, unknown>)
+  } as ActionRequest
 
   let result: ActionResult
   try {
@@ -691,6 +699,7 @@ async function actionRoute(
         newPassword
       )
     } else {
+      actionName satisfies never
       return new Response(null, { status: 400 })
     }
   } catch (error) {

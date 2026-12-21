@@ -1,3 +1,4 @@
+import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
 import { ItemNotFoundError } from "./errors"
@@ -156,7 +157,8 @@ export async function validateAccountDeletionSessionToken(
   return accountDeletionSession
 }
 
-export const accountDeletionSessionTokenCookieName = "account_deletion_session_token"
+export const accountDeletionSessionTokenCookieName: string =
+  sessionTokenCookieNames.accountDeletionSessionToken
 
 export async function validateRequestAccountDeletionSessionToken(
   server: Server,

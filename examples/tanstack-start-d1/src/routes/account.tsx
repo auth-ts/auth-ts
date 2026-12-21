@@ -1,3 +1,4 @@
+import type { ActionInput } from "@auth-ts/auth/client"
 import { ItemNotFoundError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
@@ -53,12 +54,15 @@ function AccountPage() {
     await navigate({ to: "/sign-in" })
   }
 
-  function startFlow(name: string, action: string, values: object) {
+  function startFlow<
+    A extends
+      | "start_email_address_update"
+      | "start_passkey_registration"
+      | "start_passkey_deletion"
+      | "start_account_deletion"
+  >(name: string, action: A, values: ActionInput<A>) {
     void run(name, async () => {
-      const result = await authClient.sendAction(action, {
-        authSessionToken,
-        ...values
-      })
+      const result = await authClient.sendAction(action, values)
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
           return await expire()
@@ -82,7 +86,7 @@ function AccountPage() {
     })
   }
 
-  function signOut(name: string, action: string) {
+  function signOut(name: string, action: "sign_out" | "sign_out_all_devices") {
     if (name === "sign-out-all" && !confirm("Do you want to sign out of all devices?")) {
       return
     }
@@ -109,7 +113,9 @@ function AccountPage() {
           id="update-email-address-button"
           className="block-button"
           disabled={pending !== null}
-          onClick={() => startFlow("update-email-address", "start_email_address_update", {})}
+          onClick={() =>
+            startFlow("update-email-address", "start_email_address_update", { authSessionToken })
+          }
         >
           Update email address
         </button>
@@ -142,7 +148,10 @@ function AccountPage() {
                   className="delete-passkey-button link-button"
                   disabled={pending !== null}
                   onClick={() =>
-                    startFlow(passkey.id, "start_passkey_deletion", { passkeyId: passkey.id })
+                    startFlow(passkey.id, "start_passkey_deletion", {
+                      authSessionToken,
+                      passkeyId: passkey.id
+                    })
                   }
                 >
                   Delete
@@ -156,7 +165,9 @@ function AccountPage() {
             id="register-passkey-button"
             className="block-button"
             disabled={pending !== null}
-            onClick={() => startFlow("register-passkey", "start_passkey_registration", {})}
+            onClick={() =>
+              startFlow("register-passkey", "start_passkey_registration", { authSessionToken })
+            }
           >
             Register passkey
           </button>
@@ -193,7 +204,9 @@ function AccountPage() {
           id="delete-account-button"
           className="block-button"
           disabled={pending !== null}
-          onClick={() => startFlow("delete-account", "start_account_deletion", {})}
+          onClick={() =>
+            startFlow("delete-account", "start_account_deletion", { authSessionToken })
+          }
         >
           Delete account
         </button>

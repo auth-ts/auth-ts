@@ -58,13 +58,10 @@ function ResetPasswordSetNewPasswordPage() {
     event.preventDefault()
     const newPassword = new FormData(event.currentTarget).get("new_password") as string
     void run("submit", async () => {
-      const result = await authClient.sendAction<{ authSessionToken: string }>(
-        "set_password_reset_new_password",
-        {
-          passwordResetSessionToken,
-          newPassword
-        }
-      )
+      const result = await authClient.sendAction("set_password_reset_new_password", {
+        passwordResetSessionToken,
+        newPassword
+      })
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
       }

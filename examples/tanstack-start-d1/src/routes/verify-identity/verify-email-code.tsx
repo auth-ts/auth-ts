@@ -73,10 +73,11 @@ function VerifyIdentityVerifyEmailCodePage() {
       new FormData(event.currentTarget).get("email_code") as string
     )
     void run("verify", async () => {
-      const result = await authClient.sendAction<{ verifiedAction: string }>(
-        "verify_identity_verification_email_code",
-        { authSessionToken, identityVerificationSessionToken, emailCode }
-      )
+      const result = await authClient.sendAction("verify_identity_verification_email_code", {
+        authSessionToken,
+        identityVerificationSessionToken,
+        emailCode
+      })
       if (!result.ok) {
         return await handleError(result.errorCode)
       }
