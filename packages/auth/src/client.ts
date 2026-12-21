@@ -25,7 +25,7 @@ export interface AuthClientOptions {
   basePath?: string
 }
 
-const authSessionTokenCookieMaxAge = 60 * 60 * 24 * 30
+const authSessionTokenCookieMaxAge = 60 * 60 * 24 * 7
 
 export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
   const { baseURL = "", basePath = "/auth" } = options

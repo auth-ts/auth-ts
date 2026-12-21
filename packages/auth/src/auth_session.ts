@@ -15,7 +15,7 @@ export interface AuthSession {
   expiresAt: Date
 }
 
-export const authSessionDurationSeconds: number = 60 * 60 * 24 * 30
+export const authSessionDurationSeconds: number = 60 * 60 * 24 * 7
 const authSessionRefreshIntervalSeconds: number = 60 * 60 * 24
 
 export function createAuthSessionExpiration(now: Date): Date {
