@@ -280,7 +280,7 @@ import { authClient } from "../lib/auth-client"
 
 const loadAccount = createServerFn().handler(async () => {
   try {
-    const { authSession } = await auth.validateRequest(getRequest())
+    const { authSession } = await auth.validateRequestAuthSessionToken(getRequest())
     const user = await auth.getUser(authSession.userId)
     return { userEmailAddress: user.emailAddress }
   } catch (error) {

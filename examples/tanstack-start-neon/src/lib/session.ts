@@ -33,7 +33,7 @@ export async function requireAuthSession(): Promise<{
   authSessionToken: string
 }> {
   return await redirectOnError(
-    auth.validateRequest(getRequest()),
+    auth.validateRequestAuthSessionToken(getRequest()),
     InvalidAuthSessionTokenError,
     "/sign-in",
     "auth_session_token"
@@ -42,7 +42,7 @@ export async function requireAuthSession(): Promise<{
 
 export async function requireSignedOut(): Promise<void> {
   try {
-    await auth.validateRequest(getRequest())
+    await auth.validateRequestAuthSessionToken(getRequest())
   } catch (error) {
     if (error instanceof InvalidAuthSessionTokenError) {
       return
