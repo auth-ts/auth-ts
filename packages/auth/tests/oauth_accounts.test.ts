@@ -20,7 +20,7 @@ import {
   type TestAppOptions,
   verifyIdentityWithEmailCode
 } from "./helpers/app"
-import { createProviderServer, providerUser } from "./helpers/provider"
+import { createProviderServer, holdProfileResponse, providerUser } from "./helpers/provider"
 
 const emailAddress = "user@example.com"
 
@@ -210,28 +210,6 @@ async function expectNoRefreshLock(app: TestApp): Promise<void> {
   expect({ ...row }).toEqual({ refresh_lock_expires_at: null })
 }
 
-// Holds back the next response with the provider's user.
-function holdProfileResponse(app: TestApp) {
-  const fetch = app.provider.fetch.bind(app.provider)
-  const { promise: started, resolve: start } = Promise.withResolvers<void>()
-  const { promise: finished, resolve: finish } = Promise.withResolvers<void>()
-  let held = false
-
-  app.provider.fetch = async (url, init) => {
-    const response = await fetch(url, init)
-
-    if (url.endsWith("/user") && !held) {
-      held = true
-      start()
-      await finished
-    }
-
-    return response
-  }
-
-  return { started, finish }
-}
-
 describe("cancelling while the provider answers", () => {
   const profile = { name: "Ada", image: "https://acme.test/1.png" }
 
@@ -244,7 +222,7 @@ describe("cancelling while the provider answers", () => {
 
     const oauthAccounts = await app.auth.getUserOAuthAccounts(userId)
     const authorizationURL = await startOAuthAccountConnection(app, browser)
-    const held = holdProfileResponse(app)
+    const held = holdProfileResponse(app.provider)
 
     const callback = openCallback(
       browser,
@@ -271,7 +249,7 @@ describe("cancelling while the provider answers", () => {
     const storedTokens = await getTokens()
     const browser = app.openBrowser()
     const authorizationURL = await startOAuthSignin(browser)
-    const held = holdProfileResponse(app)
+    const held = holdProfileResponse(app.provider)
 
     const callback = openCallback(
       browser,
@@ -749,7 +727,7 @@ describe("getOAuthUser", () => {
     const { app, browser, userId } = await createSignedInApp()
     expect(await connectOAuthAccount(app, browser)).toBe("ok")
     const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
-    const held = holdProfileResponse(app)
+    const held = holdProfileResponse(app.provider)
     const oauthUser = app.auth.getOAuthUser(oauthAccount!.id)
     await held.started
     expect(await signInWithOAuth(app, app.openBrowser(), { label: "hubot" })).toBe("ok")

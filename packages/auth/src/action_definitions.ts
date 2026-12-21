@@ -682,10 +682,10 @@ export const verifyingActionSessionTokenKeys: Record<VerifyingAction, SessionTok
 export type AuthMethod = "password" | "passkey" | "signinCode" | "oauth"
 
 export const actionAuthMethods: Record<ActionName, readonly AuthMethod[] | null> = {
-  start_signup: null,
-  cancel_signup: null,
-  send_signup_email_address_verification_code: null,
-  verify_signup_email_address_verification_code: null,
+  start_signup: ["password", "passkey", "signinCode"],
+  cancel_signup: ["password", "passkey", "signinCode"],
+  send_signup_email_address_verification_code: ["password", "passkey", "signinCode"],
+  verify_signup_email_address_verification_code: ["password", "passkey", "signinCode"],
   set_signup_password: ["password"],
   complete_signup_without_passkey_registration: ["signinCode"],
   set_signup_passkey_webauthn_credential: ["passkey"],

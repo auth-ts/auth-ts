@@ -16,7 +16,11 @@ import {
   type TestAppOptions,
   verifyIdentityWithOAuth
 } from "./helpers/app"
-import { createDrizzlePostgresDatabase, createSQLiteDatabase } from "./helpers/databases"
+import {
+  createDrizzlePostgresDatabase,
+  createDrizzleStablePostgresDatabase,
+  createSQLiteDatabase
+} from "./helpers/databases"
 import { createPasskey, type TestPasskey } from "./helpers/passkey"
 import { createProviderServer } from "./helpers/provider"
 
@@ -132,6 +136,17 @@ describe("an app that sends no emails", () => {
     await expectOk(phone.run("confirm_account_deletion"))
   })
 
+  test("sends no passkey notices, even when they are configured", async () => {
+    const app = await createApp({ notices: true })
+    const browser = app.openBrowser()
+    expect(await signInWithOAuth(app, browser)).toBe("ok")
+    const passkeyId = await addPasskey(app, browser)
+    await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
+    expect(await verifyIdentityWithOAuth(app, browser)).toBe("ok")
+    await expectOk(browser.run("confirm_passkey_deletion"))
+    expect(app.emails).toEqual([])
+  })
+
   test("signs out everywhere", async () => {
     const app = await createApp()
     const browser = app.openBrowser()
@@ -155,6 +170,34 @@ describe("an app that sends no emails", () => {
       await expect(action()).rejects.toThrow("Unexpected response status code 400")
     }
   })
+})
+
+test("an app without passwords, passkeys and codes has no sign-up by email", async () => {
+  const app = await createApp({ methods: ["oauth"], emailAddress: true })
+  const browser = app.openBrowser()
+
+  await expect(browser.run("start_signup", { emailAddress: "user@example.com" })).rejects.toThrow(
+    "Unexpected response status code 400"
+  )
+
+  expect(await signInWithOAuth(app, browser, { emailAddress: null })).toBe("ok")
+  await expectOk(browser.run("start_email_address_update"))
+  expect(await verifyIdentityWithOAuth(app, browser)).toBe("ok")
+
+  await expectOk(
+    browser.run("set_email_address_update_new_email_address", {
+      newEmailAddress: "user@example.com"
+    })
+  )
+
+  await expectOk(
+    browser.run("verify_email_address_update_new_email_address_verification_code", {
+      verificationCode: app.lastCode("sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail")
+    })
+  )
+
+  const { emailAddress } = await app.auth.getUser(await getUserId(app, browser))
+  expect(emailAddress).toBe("user@example.com")
 })
 
 describe("a user without an email address", () => {
@@ -360,6 +403,35 @@ describe("the last way to sign in can't be removed", () => {
     expect(left).toBe(1)
     expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
     expect([...phone.cookies.keys()]).toEqual(["auth_session_token"])
+    expect(app.logs).toEqual([])
+    await app.database.close()
+  })
+
+  test.each([
+    ["Drizzle 1.0", createDrizzlePostgresDatabase],
+    ["Drizzle 0.45", createDrizzleStablePostgresDatabase]
+  ])("tries again when Postgres undoes a removal, with %s", async (_, createDatabase) => {
+    const app = await createApp({ createDatabase })
+    const browser = app.openBrowser()
+    expect(await signInWithOAuth(app, browser)).toBe("ok")
+    const oauthAccountId = await connect(app, browser, "other", "2")
+    await expectOk(browser.run("start_oauth_account_disconnection", { oauthAccountId }))
+    expect(await verifyIdentityWithOAuth(app, browser)).toBe("ok")
+
+    // The sequence keeps its value after a rollback, so only the first two tries fail.
+    for (const statement of [
+      "CREATE SEQUENCE tries",
+      `CREATE FUNCTION fail() RETURNS trigger AS $$ BEGIN
+        IF nextval('tries') < 3 THEN RAISE EXCEPTION 'conflict' USING ERRCODE = '40001'; END IF;
+        RETURN NEW;
+      END $$ LANGUAGE plpgsql`,
+      "CREATE TRIGGER fail BEFORE UPDATE ON user FOR EACH ROW EXECUTE FUNCTION fail()"
+    ]) {
+      await app.database.query(statement)
+    }
+
+    await expectOk(browser.run("confirm_oauth_account_disconnection"))
+    expect(await app.database.query("SELECT last_value FROM tries")).toEqual([{ last_value: 3 }])
     expect(app.logs).toEqual([])
     await app.database.close()
   })

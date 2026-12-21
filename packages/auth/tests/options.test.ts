@@ -267,6 +267,9 @@ test("types which options are required", () => {
     createAuth({ database, oauth, signinCode: { sendSigninEmailCode: send } })
   ).toThrow()
 
+  // @ts-expect-error notices need the email functions
+  createAuth({ database, oauth, passkey: { sendPasskeyDeletedNotificationEmail: send } })
+
   // @ts-expect-error a passkey can only be added to an account
   expect(() => createAuth({ database, passkey: {} })).toThrow()
 })

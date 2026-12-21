@@ -132,3 +132,28 @@ export function createProviderServer(): ProviderServer {
 
   return provider
 }
+
+// Holds back the next response with the provider's user.
+export function holdProfileResponse(provider: ProviderServer): {
+  started: Promise<void>
+  finish: () => void
+} {
+  const fetch = provider.fetch.bind(provider)
+  const { promise: started, resolve: start } = Promise.withResolvers<void>()
+  const { promise: finished, resolve: finish } = Promise.withResolvers<void>()
+  let held = false
+
+  provider.fetch = async (url, init) => {
+    const response = await fetch(url, init)
+
+    if (url.endsWith("/user") && !held) {
+      held = true
+      start()
+      await finished
+    }
+
+    return response
+  }
+
+  return { started, finish }
+}

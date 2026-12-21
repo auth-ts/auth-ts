@@ -100,11 +100,13 @@ export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
       return await options.execute(toDialectStatement(statement, dialect, names), params)
     },
     async transaction(statements) {
-      const results = await options.transaction(
-        statements.map(({ statement, params }) => ({
-          statement: toDialectStatement(statement, dialect, names),
-          params
-        }))
+      const results = await retryConflicts(() =>
+        options.transaction(
+          statements.map(({ statement, params }) => ({
+            statement: toDialectStatement(statement, dialect, names),
+            params
+          }))
+        )
       )
 
       return results.map((rows) => rows.map((row) => row.map(toValue)))
@@ -112,6 +114,19 @@ export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
   }
 
   return new AuthDatabase(adapter, dialect, names)
+}
+
+// Postgres undoes a transaction that changes the same row as another one, and expects a retry.
+async function retryConflicts<T>(run: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await run()
+    } catch (error) {
+      if (attempt === 5 || (error as { code?: unknown } | null)?.code !== "40001") {
+        throw error
+      }
+    }
+  }
 }
 
 function toValue(value: unknown): unknown {

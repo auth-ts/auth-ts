@@ -124,7 +124,7 @@ These are ours, in the style of his apps:
 ## Database
 
 - **You choose the database.** His apps use SQLite. Ours takes Drizzle on SQLite or Postgres, or your own functions through `createAuthDatabase`.
-- **Fixed lists of statements** replace his open transactions, because some databases, such as Cloudflare D1, don't have open ones.
+- **Fixed lists of statements** replace his open transactions, because some databases, such as Cloudflare D1, don't have open ones. If Postgres refuses a list because of another one at the same time, it's tried up to 5 times.
 - **Deleting an account or signing out also deletes everything tied to it directly.** His apps turn on foreign keys for each connection and rely on those. Your database might not have them on.
 - **You create the tables.** `npx @auth-ts/auth generate` writes them for the methods you use. His apps create them on startup, and delete everything when the tables change.
 - **Table and column names are his.** `plural` and `camelCase` change them.

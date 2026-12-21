@@ -755,7 +755,7 @@ Check `result.ok` after each one, as on the other pages. If they sign in with th
 
 ### Add an email address later
 
-Someone without an email address can add one if you've set `emailAddress`. It's the same flow as changing it. First [confirm it's them](#confirm-its-them), starting with `start_email_address_update`. Then ask for the address, which gets a code:
+Someone without an email address can add one if you've set `emailAddress`. You don't need `password` or `signinCode` for this. Signing up by email stays off until you add one of those or `passkey`. It's the same flow as changing it. First [confirm it's them](#confirm-its-them), starting with `start_email_address_update`. Then ask for the address, which gets a code:
 
 ```ts
 await authClient.sendAction("set_email_address_update_new_email_address", { newEmailAddress })
@@ -1136,7 +1136,7 @@ export const authDatabase = createAuthDatabase({
 })
 ```
 
-Pass it to `createAuth` as `database: authDatabase`. It also takes `plural`, `camelCase` and `dialect`, which is `"sqlite"` unless you set it to `"postgresql"`. On Postgres, run `transaction` with repeatable read isolation, so a one-time code can't be used twice at the same moment.
+Pass it to `createAuth` as `database: authDatabase`. It also takes `plural`, `camelCase` and `dialect`, which is `"sqlite"` unless you set it to `"postgresql"`. On Postgres, run `transaction` with repeatable read isolation, so a one-time code can't be used twice at the same moment. Postgres then sometimes refuses a transaction with the error code `40001`. Throw that error as it is, and auth.ts tries again.
 
 To get the tables as SQL:
 

@@ -60,7 +60,7 @@ export type AuthOptions = BaseAuthOptions &
     | {
         emailAddress?: undefined
         password?: undefined
-        passkey?: PasskeyOptions
+        passkey?: Pick<PasskeyOptions, "enabled">
         signinCode?: undefined
         oauth: Record<string, OAuthProvider>
       }
@@ -188,12 +188,14 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     cookieDomain: options.cookieDomain ?? null,
     setCookie: options.setCookie ?? null,
     basePath: options.basePath ?? "/auth",
-    emails: {
-      ...options.emailAddress,
-      ...options.password,
-      ...options.passkey,
-      ...options.signinCode
-    } as Emails,
+    emails: (options.emailAddress
+      ? {
+          ...options.emailAddress,
+          ...options.password,
+          ...options.passkey,
+          ...options.signinCode
+        }
+      : {}) as Emails,
     logging: {
       internalError: true,
       backgroundJob: true,

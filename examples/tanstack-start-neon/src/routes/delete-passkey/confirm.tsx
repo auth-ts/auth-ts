@@ -73,6 +73,12 @@ function DeletePasskeyConfirmPage() {
           return
         }
 
+        if (result.errorCode === "last_signin_method") {
+          alert(getErrorMessage(result.errorCode))
+          await navigate({ to: "/account" })
+          return
+        }
+
         return getErrorMessage(result.errorCode)
       }
 

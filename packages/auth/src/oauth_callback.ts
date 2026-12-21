@@ -535,13 +535,13 @@ async function completeOAuthIdentityVerification(
       throw new OAuthCallbackError("oauth_account_not_connected")
     }
 
-    await updateOAuthAccount(server, oauthAccount, oauthUser, tokens)
-
     await completeIdentityVerification(
       server,
       identityVerificationSession.id,
       identityVerificationSession.verifyingAction
     )
+
+    await updateOAuthAccount(server, oauthAccount, oauthUser, tokens)
 
     logIdentityVerificationOAuthVerificationCompletedRequestEvent(
       server,
