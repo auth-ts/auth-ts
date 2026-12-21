@@ -206,6 +206,32 @@ async function route(shared: SharedServer, request: Request): Promise<Response> 
   return new Response(null, { status: 404 })
 }
 
+async function readBody(request: Request): Promise<string> {
+  const decoder = new TextDecoder("utf-8", { fatal: true })
+  const reader = request.body?.getReader()
+  let text = ""
+  let size = 0
+
+  while (reader) {
+    const { done, value } = await reader.read()
+
+    if (done) {
+      break
+    }
+
+    size += value.byteLength
+
+    if (size > maxBodySize) {
+      await reader.cancel()
+      throw new Error("request body too large")
+    }
+
+    text += decoder.decode(value, { stream: true })
+  }
+
+  return text + decoder.decode()
+}
+
 async function actionRoute(
   server: Server,
   request: Request,
@@ -241,16 +267,10 @@ async function actionRoute(
     }
   }
 
-  const bodyBytes = new Uint8Array(await request.arrayBuffer())
-
-  if (bodyBytes.byteLength > maxBodySize) {
-    return new Response(null, { status: 400 })
-  }
-
   let body: unknown
 
   try {
-    body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bodyBytes))
+    body = JSON.parse(await readBody(request))
   } catch {
     return new Response(null, { status: 400 })
   }

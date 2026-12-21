@@ -226,9 +226,17 @@ AND account_deletion_session.identity_verified = 1`
   const userTables = [
     ...(password ? ["password_reset_session"] : []),
     ...(passkey ? ["passkey"] : []),
-    ...(signinCode ? ["email_code_signin_session"] : []),
-    "auth_session"
+    ...(signinCode ? ["email_code_signin_session"] : [])
   ]
+
+  const authSessionTables = [
+    "email_address_update_session",
+    ...(password ? ["password_update_session"] : []),
+    ...(passkey ? ["passkey_registration_session", "passkey_deletion_session"] : []),
+    ...(passkey || signinCode ? ["identity_verification_session"] : [])
+  ]
+
+  const authSessionIdsQuery = `SELECT id FROM auth_session WHERE user_id IN (${userIdQuery})`
 
   const [userRows] = await server.database.transaction([
     {
@@ -238,7 +246,24 @@ AND account_deletion_session.identity_verified = 1`
     ...userTables.map((table) => ({
       statement: `DELETE FROM ${table} WHERE user_id IN (${userIdQuery})`,
       params: [accountDeletionSessionId]
-    }))
+    })),
+    ...authSessionTables.map((table) => ({
+      statement: `DELETE FROM ${table} WHERE auth_session_id IN (${authSessionIdsQuery})`,
+      params: [accountDeletionSessionId]
+    })),
+    // The queries above read this account deletion session, so it is deleted last.
+    {
+      statement: `DELETE FROM account_deletion_session WHERE auth_session_id IN (${authSessionIdsQuery}) AND id <> ?`,
+      params: [accountDeletionSessionId, accountDeletionSessionId]
+    },
+    {
+      statement: `DELETE FROM auth_session WHERE user_id IN (${userIdQuery})`,
+      params: [accountDeletionSessionId]
+    },
+    {
+      statement: "DELETE FROM account_deletion_session WHERE id = ? AND identity_verified = 1",
+      params: [accountDeletionSessionId]
+    }
   ])
 
   if (userRows === undefined || userRows.count() < 1) {

@@ -138,7 +138,7 @@ export async function cleanDatabase(server: SharedServer): Promise<void> {
     ...(password ? passwordSessionTables : []),
     ...(passkey ? passkeySessionTables : []),
     ...(signinCode ? emailCodeSessionTables : []),
-    ...(server.identityVerification ? identityVerificationSessionTables : [])
+    ...(passkey || signinCode ? identityVerificationSessionTables : [])
   ]
 
   const now = Math.floor(Date.now() / 1000)

@@ -26,6 +26,8 @@ Where his apps and his book disagree, we follow the book.
 | Seven page scripts called a function that doesn't exist when your session had expired, so nothing happened.                   | You are sent to sign in, in the example.                                     |
 | The passkey button broke once the sign-in page had been open for 50 minutes.                                                  | It works, in the example.                                                    |
 | Cancelling an expired email address update signed you out.                                                                    | You stay signed in, in the example.                                          |
+| If a notice such as "new sign-in" couldn't be sent, the action returned `unexpected_error` even though it had worked.         | The failure is logged and the action succeeds.                               |
+| If the code for a new email address couldn't be sent, trying again always failed.                                             | Trying again takes you to the page that can resend it, in the example.       |
 | A button on the email address update page stayed disabled when the address was already used.                                  | You can try again, in the example.                                           |
 
 ## Changed to follow his book
@@ -46,6 +48,8 @@ The book doesn't give a number of days for sessions. 7 is our choice.
 ## Different from his book
 
 - **Password hashing can run on the main thread.** His book says to move it off the main thread in JavaScript. Node versions with built-in Argon2 do that. Cloudflare Workers, Bun and older Node versions don't have it, so the hash runs in WebAssembly or JavaScript on the main thread.
+- **Resetting a password only takes an email code,** as in his basic app. His book says to generally ask for a second factor too.
+- **People can't make their account passkey-only.** His book suggests considering it. His apps don't have it either.
 
 ## Cookies
 
@@ -78,12 +82,14 @@ The book doesn't give a number of days for sessions. 7 is our choice.
 - **The site's address comes from the request.** His passwordless app reads it from an `ORIGIN` setting. It is used to check passkeys.
 - **Request IDs are always random.** His come from Railway's header when there is one.
 - **`clientIPAddressHeader`** changes which header has the visitor's IP address. The default is his, `X-Real-IP`.
+- **Your host limits header size and slow requests.** His servers allow 16 KiB of headers and 30 seconds to send a request. The 16 KiB limit on the request body is in the library.
+- **Failed actions are logged as `action_internal_error`,** as in his basic app, and failed page functions as `request_error`, as in his passwordless app.
 
 ## Database
 
 - **You choose the database.** His apps use SQLite. Ours takes Drizzle on SQLite or Postgres, or your own functions through `createAuthDatabase`.
 - **Fixed lists of statements** replace his open transactions, because some databases, such as Cloudflare D1, don't have open ones.
-- **Deleting an account also deletes its sessions, passkeys and codes directly.** His apps turn on foreign keys for each connection and rely on those. Your database might not have them on.
+- **Deleting an account also deletes everything tied to it directly.** His apps turn on foreign keys for each connection and rely on those. Your database might not have them on.
 - **You create the tables.** `npx @auth-ts/auth generate` writes them for the methods you use. His apps create them on startup, and delete everything when the tables change.
 - **Table and column names are his.** `plural` and `camelCase` change them.
 - **`identity_verified` is the name everywhere.** His basic app calls it `user_identity_verified` and his passwordless app `identity_verified`. We also added the missing `_index` to `identity_verification_session_auth_session_id`.
@@ -103,11 +109,11 @@ His `_database` table is left out. It only tracked when to delete and recreate t
 
 The limits use his numbers, except for the emails below, but he counts attempts in memory. We count them in the database by default, because each running copy of a serverless app would keep its own count. `rateLimit` can also be `"memory"`, your own function or `false`. The limit per IP address is counted in memory, unless `rateLimit` is `false`. It covers the auth endpoint, where his covers every page too.
 
-Sign-in and password reset codes have their own limit: 5 emails, then 1 a minute per user. His apps allow 1 every 30 minutes, so a stranger could use up the limit and keep you from signing in. His book says not to limit them at all for that reason, but then anyone could flood your inbox. Sign-up and new email address codes keep his 30 minutes.
+Sign-in and password reset codes have their own limit: 5 emails, then 1 a minute per user. Both kinds of code share it. His apps allow 5, then 1 every 30 minutes, so a stranger could use up the limit and keep you from signing in for a long time. For that reason, his book says not to limit how many codes or attempts an account can have at once. It says nothing about limiting emails, and without a limit anyone could flood your inbox. Codes to confirm it's you have a separate limit with the same numbers. Sign-up and new email address codes keep his 5, then 1 every 30 minutes.
 
 ## Cleanup
 
-Expired data is deleted by `auth.cleanDatabase()`, which your host runs every night. His apps have a timer that does it. His also deletes every account after 24 hours, because they are demos. Ours doesn't.
+Expired data is deleted by `auth.cleanDatabase()`, which your host runs every night. His apps have a timer that does it. Ours throws an error if it fails, so your host can tell. It deletes the expired rows of every flow, where his passwordless app deletes old users, sign-ups and passkey sign-in attempts and leaves the rest to foreign keys. His also deletes every account after 24 hours, because they are demos. Ours doesn't.
 
 ## Example pages
 

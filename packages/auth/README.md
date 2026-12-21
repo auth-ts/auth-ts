@@ -55,7 +55,7 @@ export const auth = createAuth({
 
 This prints the codes in the terminal. [Send emails](#send-emails) shows how to send them.
 
-`db` is your Drizzle database, on SQLite or Postgres. Drizzle 0.45 and 1.0 both work. `setCookie` lets auth.ts renew the session cookie, so people who keep using your app stay signed in.
+`db` is your Drizzle database, on SQLite or Postgres. Drizzle 0.45 and 1.0 both work. `setCookie` lets auth.ts renew the session cookie, so people who keep using your app stay signed in. Drizzle's SQLite proxy needs its `batch` function, and its Postgres proxy doesn't work.
 
 Every sign-in method is off until you add it:
 
@@ -506,7 +506,11 @@ const credential = await navigator.credentials.create({
       { type: "public-key", alg: -7 },
       { type: "public-key", alg: -257 }
     ],
-    authenticatorSelection: { residentKey: "required", userVerification: "required" }
+    authenticatorSelection: { residentKey: "required", userVerification: "required" },
+    extensions: {
+      credentialProtectionPolicy: "userVerificationRequired",
+      enforceCredentialProtectionPolicy: false
+    }
   }
 })
 ```

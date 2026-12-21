@@ -66,6 +66,11 @@ function UpdateEmailAddressSetNewEmailAddressPage() {
         newEmailAddress
       })
 
+      if (!result.ok && result.errorCode === "new_email_address_already_set") {
+        await navigate({ to: "/update-email-address/verify-new-email-address" })
+        return
+      }
+
       if (!result.ok) {
         return await handleError(result.errorCode)
       }

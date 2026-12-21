@@ -152,7 +152,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     database,
     authMethods: { password, passkey, signinCode },
     enabledAuthMethods,
-    identityVerification: passkey || signinCode,
+    identityVerification: enabledAuthMethods.passkey || enabledAuthMethods.signinCode,
     trustedOrigins: (options.trustedOrigins ?? []).map(parseOrigin),
     cookieDomain: options.cookieDomain ?? null,
     setCookie: options.setCookie ?? null,
@@ -260,9 +260,13 @@ export function getClientIPAddress(shared: SharedServer, request: Request): stri
 
 export async function clearDataBackgroundJob(shared: SharedServer): Promise<void> {
   const runId = generateLongItemId()
+  logBackgroundJobRun(shared, runId, backgroundJobClearData)
+
+  for (const rateLimit of shared.memoryRateLimits) {
+    rateLimit.clear()
+  }
 
   try {
-    logBackgroundJobRun(shared, runId, backgroundJobClearData)
     await cleanDatabase(shared)
 
     if (shared.rateLimitsInDatabase) {
@@ -275,10 +279,8 @@ export async function clearDataBackgroundJob(shared: SharedServer): Promise<void
       backgroundJobClearData,
       `failed to clean database: ${String(error)}`
     )
-  }
 
-  for (const rateLimit of shared.memoryRateLimits) {
-    rateLimit.clear()
+    throw error
   }
 
   logBackgroundJobRunCompletion(shared, runId, backgroundJobClearData)

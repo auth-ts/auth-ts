@@ -1059,6 +1059,16 @@ export async function signInAction(
 
   try {
     await sendSignedInNotificationEmail(server, user.emailAddress)
+
+    if (server.emails.sendSignedInNotificationEmail) {
+      logRequestEmail(
+        server,
+        requestId,
+        clientIPAddress,
+        user.emailAddress,
+        emailTypeSignedInNotification
+      )
+    }
   } catch (error) {
     logActionInternalError(
       server,
@@ -1066,18 +1076,6 @@ export async function signInAction(
       clientIPAddress,
       actionSignIn,
       `failed to send signed in email: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (server.emails.sendSignedInNotificationEmail) {
-    logRequestEmail(
-      server,
-      requestId,
-      clientIPAddress,
-      user.emailAddress,
-      emailTypeSignedInNotification
     )
   }
 
@@ -1430,6 +1428,16 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
 
   try {
     await sendSignedInNotificationEmail(server, user.emailAddress)
+
+    if (server.emails.sendSignedInNotificationEmail) {
+      logRequestEmail(
+        server,
+        requestId,
+        clientIPAddress,
+        user.emailAddress,
+        emailTypeSignedInNotification
+      )
+    }
   } catch (error) {
     logActionInternalError(
       server,
@@ -1437,18 +1445,6 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
       clientIPAddress,
       actionVerifyPasskeySigninWebauthnSignature,
       `failed to send signed in email: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (server.emails.sendSignedInNotificationEmail) {
-    logRequestEmail(
-      server,
-      requestId,
-      clientIPAddress,
-      user.emailAddress,
-      emailTypeSignedInNotification
     )
   }
 
@@ -1707,6 +1703,16 @@ export async function verifyEmailCodeSigninEmailCodeAction(
 
   try {
     await sendSignedInNotificationEmail(server, userEmailAddress)
+
+    if (server.emails.sendSignedInNotificationEmail) {
+      logRequestEmail(
+        server,
+        requestId,
+        clientIPAddress,
+        userEmailAddress,
+        emailTypeSignedInNotification
+      )
+    }
   } catch (error) {
     logActionInternalError(
       server,
@@ -1714,18 +1720,6 @@ export async function verifyEmailCodeSigninEmailCodeAction(
       clientIPAddress,
       actionVerifyEmailCodeSigninEmailCode,
       `failed to send signed in email: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (server.emails.sendSignedInNotificationEmail) {
-    logRequestEmail(
-      server,
-      requestId,
-      clientIPAddress,
-      userEmailAddress,
-      emailTypeSignedInNotification
     )
   }
 
@@ -3199,6 +3193,16 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
 
   try {
     await sendEmailAddressUpdatedNotificationEmail(server, oldUserEmailAddress)
+
+    if (server.emails.sendEmailAddressUpdatedNotificationEmail) {
+      logRequestEmail(
+        server,
+        requestId,
+        clientIPAddress,
+        oldUserEmailAddress,
+        emailTypeEmailAddressUpdatedNotification
+      )
+    }
   } catch (error) {
     logActionInternalError(
       server,
@@ -3206,18 +3210,6 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
       clientIPAddress,
       actionVerifyEmailAddressUpdateNewEmailAddressVerificationCode,
       `failed to send email address update email: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (server.emails.sendEmailAddressUpdatedNotificationEmail) {
-    logRequestEmail(
-      server,
-      requestId,
-      clientIPAddress,
-      oldUserEmailAddress,
-      emailTypeEmailAddressUpdatedNotification
     )
   }
 
@@ -3734,6 +3726,16 @@ export async function setPasskeyRegistrationPasskeyNameAction(
 
   try {
     await sendPasskeyRegisteredNotificationEmail(server, user.emailAddress, passkey.name)
+
+    if (server.emails.sendPasskeyRegisteredNotificationEmail) {
+      logRequestEmail(
+        server,
+        requestId,
+        clientIPAddress,
+        user.emailAddress,
+        emailTypePasskeyRegisteredNotification
+      )
+    }
   } catch (error) {
     logActionInternalError(
       server,
@@ -3741,18 +3743,6 @@ export async function setPasskeyRegistrationPasskeyNameAction(
       clientIPAddress,
       actionSetPasskeyRegistrationPasskeyName,
       `failed to send passkey registered notification email: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (server.emails.sendPasskeyRegisteredNotificationEmail) {
-    logRequestEmail(
-      server,
-      requestId,
-      clientIPAddress,
-      user.emailAddress,
-      emailTypePasskeyRegisteredNotification
     )
   }
 
@@ -4051,6 +4041,16 @@ export async function confirmPasskeyDeletionAction(
 
   try {
     await sendPasskeyDeletedNotificationEmail(server, user.emailAddress, passkeyName)
+
+    if (server.emails.sendPasskeyDeletedNotificationEmail) {
+      logRequestEmail(
+        server,
+        requestId,
+        clientIPAddress,
+        user.emailAddress,
+        emailTypePasskeyDeletedNotification
+      )
+    }
   } catch (error) {
     logActionInternalError(
       server,
@@ -4058,18 +4058,6 @@ export async function confirmPasskeyDeletionAction(
       clientIPAddress,
       actionConfirmPasskeyDeletion,
       `failed to send passkey deleted notification email: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (server.emails.sendPasskeyDeletedNotificationEmail) {
-    logRequestEmail(
-      server,
-      requestId,
-      clientIPAddress,
-      user.emailAddress,
-      emailTypePasskeyDeletedNotification
     )
   }
 
@@ -4869,6 +4857,16 @@ export async function setPasswordUpdateSessionNewPasswordAction(
 
   try {
     await sendPasswordUpdatedEmail(server, user.emailAddress)
+
+    if (server.emails.sendPasswordUpdatedEmail) {
+      logRequestEmail(
+        server,
+        requestId,
+        clientIPAddress,
+        user.emailAddress,
+        emailTypePasswordUpdatedNotification
+      )
+    }
   } catch (error) {
     logActionInternalError(
       server,
@@ -4876,18 +4874,6 @@ export async function setPasswordUpdateSessionNewPasswordAction(
       clientIPAddress,
       actionSetPasswordUpdateNewPassword,
       `failed to send password update email: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (server.emails.sendPasswordUpdatedEmail) {
-    logRequestEmail(
-      server,
-      requestId,
-      clientIPAddress,
-      user.emailAddress,
-      emailTypePasswordUpdatedNotification
     )
   }
 
@@ -5247,6 +5233,16 @@ export async function setPasswordResetNewPasswordAction(
 
   try {
     await sendPasswordUpdatedEmail(server, userEmailAddress)
+
+    if (server.emails.sendPasswordUpdatedEmail) {
+      logRequestEmail(
+        server,
+        requestId,
+        clientIPAddress,
+        userEmailAddress,
+        emailTypePasswordUpdatedNotification
+      )
+    }
   } catch (error) {
     logActionInternalError(
       server,
@@ -5254,18 +5250,6 @@ export async function setPasswordResetNewPasswordAction(
       clientIPAddress,
       actionSetPasswordResetNewPassword,
       `failed to send password update email: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (server.emails.sendPasswordUpdatedEmail) {
-    logRequestEmail(
-      server,
-      requestId,
-      clientIPAddress,
-      userEmailAddress,
-      emailTypePasswordUpdatedNotification
     )
   }
 
