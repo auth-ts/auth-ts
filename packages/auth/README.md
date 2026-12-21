@@ -431,8 +431,6 @@ npx @auth-ts/auth generate --sql --output migrations/0001_auth.sql
 
 It writes every table each time, so add new ones to a later migration yourself.
 
-The [D1 example](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1) is a full app that works this way.
-
 ## Auth server on a different domain
 
 On the auth server, set `origin` to your app's URL. Only that site can then call it from another domain:
