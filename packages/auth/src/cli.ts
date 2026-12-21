@@ -117,7 +117,7 @@ async function readConfig(file: string): Promise<SchemaOptions> {
       emailCode: config.emailCode ?? false
     },
     dialect,
-    rateLimitsInDatabase: config.rateLimit === "database",
+    rateLimitsInDatabase: (config.rateLimit ?? "database") === "database",
     ...names
   }
 }

@@ -301,7 +301,7 @@ export const startInstance = createStart(() => ({
 }))
 ```
 
-TanStack Start turns off its own CSRF check when you add this file, so `csrfMiddleware` puts it back.
+TanStack Start protects your server functions from requests made by other websites (CSRF), but only while you don't have a `src/start.ts`. Now that you do, `csrfMiddleware` adds the same protection back.
 
 `src/router.tsx`
 
@@ -390,7 +390,7 @@ export const auth = createAuth({
 | `basePath`              | `/auth`                 | Where the auth route lives. Set the same value in `createAuthClient`.               |
 | `sendEmail`             | Prints to the terminal  | Sends an email.                                                                     |
 | `trustedOrigins`        | `[]`                    | The URLs of apps on other domains that can use this auth server.                    |
-| `rateLimit`             | `"memory"`              | Where attempts are counted. See [Rate limits](#rate-limits).                        |
+| `rateLimit`             | `"database"`            | Where attempts are counted. See [Rate limits](#rate-limits).                        |
 | `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare. |
 | `logs`                  | Errors and cleanup runs | Which events are logged.                                                            |
 
@@ -418,17 +418,15 @@ If you change these, [create the tables](#2-create-the-tables) again.
 
 ## Rate limits
 
-auth.ts limits password attempts, code attempts and emails. By default it counts them in memory, so each running copy of your app has its own count. On hosts that run many copies, such as Cloudflare Workers, count them in your database instead:
+auth.ts limits password attempts, code attempts and emails. It counts them in your database, so every running copy of your app shares the same count.
+
+If your app runs as a single server, you can count them in memory instead. That saves a table and a database call per attempt, but the counts are lost on restart:
 
 ```ts
-export const auth = createAuth({
-  database: { db },
-  emailCode: true,
-  rateLimit: "database"
-})
+rateLimit: "memory"
 ```
 
-This needs one more table, so [create the tables](#2-create-the-tables) again.
+If you switch between the two later, [create the tables](#2-create-the-tables) again.
 
 To use your own rate limiter, pass a function. Return `true` to allow the attempt or `false` to block it. It can be async:
 

@@ -92,7 +92,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     maxTokenCount: number,
     refillIntervalMilliseconds: number
   ): RateLimiter {
-    const { rateLimit = "memory" } = options
+    const { rateLimit = "database" } = options
     if (rateLimit === false) {
       return unlimited
     }
@@ -157,7 +157,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     userSetPasswordRateLimit: createLimit("userSetPasswordRateLimit", 5, 60 * 1000),
     requestRateLimit: options.rateLimit === false ? unlimited : new Limit(10_000, 100, 1000),
     memoryRateLimits,
-    rateLimitsInDatabase: options.rateLimit === "database"
+    rateLimitsInDatabase: (options.rateLimit ?? "database") === "database"
   }
 }
 
