@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start"
 import { auth } from "../../lib/auth"
 import { useEffect, useRef, useState } from "react"
 import { authClient } from "../../lib/auth-client"
+import { canSendCodes } from "../../lib/codes"
 import { getErrorMessage } from "../../lib/messages"
 import { getEnabledOAuthProviders, useErrorAlert, validateErrorSearch } from "../../lib/oauth"
 import { OAuthButtons } from "../../lib/oauth-buttons"
@@ -185,32 +186,36 @@ function SignInPage() {
   return (
     <>
       <h1>Sign in</h1>
-      <form id="sign-in-form" onSubmit={handleSubmit}>
-        <label htmlFor="sign-in-form-identifier-input">
-          Email address (lowercase), phone number (with country code) or username
-        </label>
-        <input
-          id="sign-in-form-identifier-input"
-          name="identifier"
-          autoComplete="username webauthn"
-          required
-          maxLength={100}
-          value={identifier}
-          onChange={(event) => setIdentifier(event.target.value)}
-        />
-        <label htmlFor="sign-in-form-password-input">Password</label>
-        <input
-          id="sign-in-form-password-input"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-        />
-        <button id="sign-in-form-submit-button" disabled={pending !== null}>
-          Continue
-        </button>
-      </form>
+      {canSendCodes ? (
+        <form id="sign-in-form" onSubmit={handleSubmit}>
+          <label htmlFor="sign-in-form-identifier-input">
+            Email address (lowercase), phone number (with country code) or username
+          </label>
+          <input
+            id="sign-in-form-identifier-input"
+            name="identifier"
+            autoComplete="username webauthn"
+            required
+            maxLength={100}
+            value={identifier}
+            onChange={(event) => setIdentifier(event.target.value)}
+          />
+          <label htmlFor="sign-in-form-password-input">Password</label>
+          <input
+            id="sign-in-form-password-input"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+          <button id="sign-in-form-submit-button" disabled={pending !== null}>
+            Continue
+          </button>
+        </form>
+      ) : (
+        <p>This demo doesn't send emails or texts. Sign in with GitHub to create an account.</p>
+      )}
       <button
         id="sign-in-with-passkey-button"
         className="link-button"
@@ -220,14 +225,16 @@ function SignInPage() {
         Sign in with passkeys
       </button>
       <OAuthButtons providers={data.oauthProviders} />
-      <div id="links">
-        <Link id="create-account-link" to="/sign-up" className="link-button">
-          Create a new account
-        </Link>
-        <Link id="forgot-password-link" to="/reset-password" className="link-button">
-          Forgot password
-        </Link>
-      </div>
+      {canSendCodes ? (
+        <div id="links">
+          <Link id="create-account-link" to="/sign-up" className="link-button">
+            Create a new account
+          </Link>
+          <Link id="forgot-password-link" to="/reset-password" className="link-button">
+            Forgot password
+          </Link>
+        </div>
+      ) : null}
     </>
   )
 }

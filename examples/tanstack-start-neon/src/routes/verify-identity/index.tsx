@@ -4,6 +4,7 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
+import { canSendCodes } from "../../lib/codes"
 import {
   getIdentityErrorRedirect,
   passwordVerificationPaths,
@@ -46,8 +47,8 @@ const loadPage = createServerFn().handler(async () => {
     verifyingAction: identityVerificationSession.verifyingAction,
     hasPasskeys: passkeyCount > 0,
     userPasswordSet: user.passwordHash !== null,
-    userEmailAddressSet: user.emailAddress !== null,
-    userPhoneNumberSet: user.phoneNumber !== null,
+    userEmailAddressSet: canSendCodes && user.emailAddress !== null,
+    userPhoneNumberSet: canSendCodes && user.phoneNumber !== null,
     oauthProviders: getEnabledOAuthProviders().filter((provider) =>
       oauthAccounts.some((oauthAccount) => oauthAccount.provider === provider)
     )

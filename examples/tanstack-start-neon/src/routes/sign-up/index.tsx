@@ -1,14 +1,19 @@
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { authClient } from "../../lib/auth-client"
+import { canSendCodes } from "../../lib/codes"
 import { getErrorMessage } from "../../lib/messages"
 import { getUserIdentifier } from "../../lib/phone-number"
-import { requireSignedOut } from "../../lib/session"
+import { redirectTo, requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/sign_up.css?url"
 
 const loadPage = createServerFn().handler(async () => {
   await requireSignedOut()
+
+  if (!canSendCodes) {
+    redirectTo("/sign-in")
+  }
 })
 
 export const Route = createFileRoute("/sign-up/")({

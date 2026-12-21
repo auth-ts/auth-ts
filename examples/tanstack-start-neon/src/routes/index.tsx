@@ -1,5 +1,6 @@
 import { Link, createFileRoute } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
+import { canSendCodes } from "../lib/codes"
 import { useErrorAlert, validateErrorSearch } from "../lib/oauth"
 import { requireSignedOut } from "../lib/session"
 import stylesheet from "../styles/home.css?url"
@@ -29,9 +30,11 @@ function HomePage() {
         <Link to="/sign-in" className="block-button">
           Sign in
         </Link>
-        <Link to="/sign-up" className="block-button">
-          Create an account
-        </Link>
+        {canSendCodes ? (
+          <Link to="/sign-up" className="block-button">
+            Create an account
+          </Link>
+        ) : null}
       </div>
     </>
   )
