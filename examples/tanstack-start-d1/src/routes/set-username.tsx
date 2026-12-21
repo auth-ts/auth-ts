@@ -115,7 +115,10 @@ function SetUsernamePage() {
           spellCheck={false}
           maxLength={31}
           value={username}
-          onChange={(event) => setUsername(event.target.value)}
+          onChange={(event) => {
+            setUsername(event.target.value)
+            setTakenUsername("")
+          }}
         />
         <p id="set-username-form-message" aria-live="polite">
           {message}
