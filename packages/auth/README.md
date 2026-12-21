@@ -38,21 +38,21 @@ export const auth = createAuth({
   database: { db },
   emailAddress: {
     sendSignupEmailAddressVerificationCodeEmail: async (emailAddress, verificationCode) => {
-      console.log(`Your email address verification code is: ${verificationCode}`)
+      console.log(emailAddress, `Your email address verification code is: ${verificationCode}`)
     },
     sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: async (
       emailAddress,
       verificationCode
     ) => {
-      console.log(`Your email address verification code is: ${verificationCode}`)
+      console.log(emailAddress, `Your email address verification code is: ${verificationCode}`)
     },
     sendIdentityVerificationEmailCode: async (emailAddress, emailCode) => {
-      console.log(`Your sign-in code is: ${emailCode}`)
+      console.log(emailAddress, `Your sign-in code is: ${emailCode}`)
     }
   },
   signinCode: {
     sendSigninEmailCode: async (emailAddress, emailCode) => {
-      console.log(`Your sign-in code is: ${emailCode}`)
+      console.log(emailAddress, `Your sign-in code is: ${emailCode}`)
     }
   },
   setCookie
@@ -393,23 +393,23 @@ export const auth = createAuth({
   database: { db },
   phoneNumber: {
     sendSignupPhoneNumberVerificationCode: async (phoneNumber, verificationCode) => {
-      console.log(`Your phone number verification code is: ${verificationCode}`)
+      console.log(phoneNumber, `Your phone number verification code is: ${verificationCode}`)
     },
     sendPhoneNumberUpdateNewPhoneNumberVerificationCode: async (phoneNumber, verificationCode) => {
-      console.log(`Your phone number verification code is: ${verificationCode}`)
+      console.log(phoneNumber, `Your phone number verification code is: ${verificationCode}`)
     },
     sendIdentityVerificationPhoneCode: async (phoneNumber, phoneCode) => {
-      console.log(`Your sign-in code is: ${phoneCode}`)
+      console.log(phoneNumber, `Your sign-in code is: ${phoneCode}`)
     }
   },
   signinCode: {
     sendSigninPhoneCode: async (phoneNumber, phoneCode) => {
-      console.log(`Your sign-in code is: ${phoneCode}`)
+      console.log(phoneNumber, `Your sign-in code is: ${phoneCode}`)
     }
   },
   password: {
     sendPasswordResetPhoneCode: async (phoneNumber, phoneCode) => {
-      console.log(`Your password reset code is: ${phoneCode}`)
+      console.log(phoneNumber, `Your password reset code is: ${phoneCode}`)
     }
   },
   setCookie
@@ -425,10 +425,10 @@ Set both `emailAddress` and `phoneNumber`. `signinCode` and `password` then take
 ```ts
 signinCode: {
   sendSigninEmailCode: async (emailAddress, emailCode) => {
-    console.log(`Your sign-in code is: ${emailCode}`)
+    console.log(emailAddress, `Your sign-in code is: ${emailCode}`)
   },
   sendSigninPhoneCode: async (phoneNumber, phoneCode) => {
-    console.log(`Your sign-in code is: ${phoneCode}`)
+    console.log(phoneNumber, `Your sign-in code is: ${phoneCode}`)
   }
 }
 ```
@@ -867,26 +867,26 @@ export const auth = createAuth({
   database: { db },
   emailAddress: {
     sendSignupEmailAddressVerificationCodeEmail: async (emailAddress, verificationCode) => {
-      console.log(`Your email address verification code is: ${verificationCode}`)
+      console.log(emailAddress, `Your email address verification code is: ${verificationCode}`)
     },
     sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: async (
       emailAddress,
       verificationCode
     ) => {
-      console.log(`Your email address verification code is: ${verificationCode}`)
+      console.log(emailAddress, `Your email address verification code is: ${verificationCode}`)
     },
     sendIdentityVerificationEmailCode: async (emailAddress, emailCode) => {
-      console.log(`Your sign-in code is: ${emailCode}`)
+      console.log(emailAddress, `Your sign-in code is: ${emailCode}`)
     }
   },
   password: {
     sendPasswordResetEmailCodeEmail: async (emailAddress, emailCode) => {
-      console.log(`Your password reset code is: ${emailCode}`)
+      console.log(emailAddress, `Your password reset code is: ${emailCode}`)
     }
   },
   signinCode: {
     sendSigninEmailCode: async (emailAddress, emailCode) => {
-      console.log(`Your sign-in code is: ${emailCode}`)
+      console.log(emailAddress, `Your sign-in code is: ${emailCode}`)
     }
   },
   passkey: {},

@@ -9,7 +9,7 @@ Ask the user to verify identity before showing the final deletion button.
 
 ## Verify with Google
 
-For an account connected to Google, start the change and redirect for verification.
+For an account connected to Google, start the change and redirect for verification. `getErrorMessage` comes from the [error messages](/docs/reference/errors#message-dictionary).
 
 ```ts
 const start = await authClient.sendAction("start_account_deletion")

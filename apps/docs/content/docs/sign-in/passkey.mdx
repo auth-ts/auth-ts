@@ -9,7 +9,9 @@ Open the device prompt and send the signed challenge back to the server.
 
 ## Request a saved credential
 
-Run this from the sign-in button. Keep the attempt ID with its challenge and use standard Base64 for the response fields.
+Run this from the sign-in button. Keep the attempt ID with its challenge and use standard Base64 for the response fields. `getErrorMessage` comes from the [error messages](/docs/reference/errors#message-dictionary).
+
+The passkey code uses `toBase64` and `fromBase64`. If TypeScript doesn't recognize them, add `"ESNext"` to `lib` in your `tsconfig.json`.
 
 ```ts
 const attempt = await authClient.sendAction("start_passkey_signin")

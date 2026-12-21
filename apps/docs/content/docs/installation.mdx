@@ -11,6 +11,28 @@ On Node.js, you need version 22 or newer.
 
 The examples use [TanStack Start](https://tanstack.com/start) with Drizzle on Cloudflare D1 or Neon Postgres.
 
+## Connect your database
+
+If your app already uses Drizzle, export its connection as `db` from `src/lib/database.ts`. Otherwise, install Drizzle:
+
+```bash
+pnpm add drizzle-orm@1.0.0-rc.6
+```
+
+```bash
+pnpm add -D drizzle-kit@1.0.0-rc.6
+```
+
+Then connect to a SQLite file:
+
+```ts title="src/lib/database.ts"
+import { drizzle } from "drizzle-orm/node-sqlite"
+
+export const db = drizzle("auth.sqlite")
+```
+
+Add `auth.sqlite` to `.gitignore`, because it holds your users' data. For Postgres or Cloudflare D1, copy the connection from the [configurator](/docs/configurator).
+
 ## Create the auth server
 
 ```ts title="src/lib/auth.ts"
@@ -22,21 +44,21 @@ export const auth = createAuth({
   database: { db },
   emailAddress: {
     sendSignupEmailAddressVerificationCodeEmail: async (emailAddress, verificationCode) => {
-      console.log(`Your email address verification code is: ${verificationCode}`)
+      console.log(emailAddress, `Your email address verification code is: ${verificationCode}`)
     },
     sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: async (
       emailAddress,
       verificationCode
     ) => {
-      console.log(`Your email address verification code is: ${verificationCode}`)
+      console.log(emailAddress, `Your email address verification code is: ${verificationCode}`)
     },
     sendIdentityVerificationEmailCode: async (emailAddress, emailCode) => {
-      console.log(`Your sign-in code is: ${emailCode}`)
+      console.log(emailAddress, `Your sign-in code is: ${emailCode}`)
     }
   },
   signinCode: {
     sendSigninEmailCode: async (emailAddress, emailCode) => {
-      console.log(`Your sign-in code is: ${emailCode}`)
+      console.log(emailAddress, `Your sign-in code is: ${emailCode}`)
     }
   },
   setCookie

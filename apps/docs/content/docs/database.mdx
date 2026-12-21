@@ -3,7 +3,7 @@ title: "Database"
 description: "Generate tables for your configuration and apply your first migration."
 ---
 
-Start with a Drizzle connection exported as `db` from `src/lib/database.ts`. The [configurator](/docs/configurator) includes connection and migration files for SQLite, Postgres and Cloudflare D1.
+Start with a [Drizzle connection](/docs/installation#connect-your-database) exported as `db` from `src/lib/database.ts`. The [configurator](/docs/configurator) includes connection and migration files for SQLite, Postgres and Cloudflare D1.
 
 ## Generate your schema
 
@@ -13,7 +13,20 @@ This finds your `auth.ts` and writes the tables it needs to `auth-schema.ts`, ne
 pnpm exec auth-ts generate
 ```
 
-Add that file to `schema` in your Drizzle config. Then create and apply a migration as usual:
+Add that file to `schema` in your Drizzle config. If you don't have one yet, use this for SQLite:
+
+```ts title="drizzle.config.ts"
+import { defineConfig } from "drizzle-kit"
+
+export default defineConfig({
+  dialect: "sqlite",
+  schema: "./src/lib/auth-schema.ts",
+  out: "./migrations",
+  dbCredentials: { url: "auth.sqlite" }
+})
+```
+
+Then create and apply a migration as usual:
 
 ```bash
 pnpm exec drizzle-kit generate

@@ -9,7 +9,7 @@ Show the label from `auth.getUserOAuthAccounts(user.id)` so the user can confirm
 
 ## Verify identity by email
 
-Start with the selected account ID and send a code to the user’s email address.
+Start with the selected account ID and send a code to the user’s email address. `getErrorMessage` comes from the [error messages](/docs/reference/errors#message-dictionary).
 
 ```ts
 const start = await authClient.sendAction("start_oauth_account_disconnection", { oauthAccountId })
