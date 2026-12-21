@@ -6,6 +6,7 @@ export function getRouter() {
   return createRouter({
     routeTree,
     scrollRestoration: true,
+    defaultGcTime: 0,
     ssr: { nonce: getGlobalStartContext()?.nonce },
     defaultErrorComponent: () => (
       <>
@@ -13,7 +14,7 @@ export function getRouter() {
         <p>Something went wrong. Please refresh the page or try again later.</p>
       </>
     ),
-    defaultNotFoundComponent: () => <p>404 page not found</p>
+    defaultNotFoundComponent: () => <p>The page you're looking for doesn't exist.</p>
   })
 }
 

@@ -451,6 +451,14 @@ password: {
 }
 ```
 
+After someone changes or resets their password, ask if they want to sign out everywhere, in case someone else knows the old one:
+
+```ts
+if (confirm("Do you want to sign out of all devices?")) {
+  await authClient.sendAction("sign_out_all_devices")
+}
+```
+
 ### Passkeys
 
 Passkeys also need `sendIdentityVerificationEmailCode` from [Email codes](#email-codes).
@@ -473,6 +481,26 @@ passkey: {
   }
 }
 ```
+
+Your page creates the passkey in the browser. The server expects these settings:
+
+```ts
+const credential = await navigator.credentials.create({
+  publicKey: {
+    challenge: new Uint8Array(0),
+    rp: { name: "My app", id: window.location.hostname },
+    user: { id: new TextEncoder().encode(userId), name: emailAddress, displayName: emailAddress },
+    pubKeyCredParams: [
+      { type: "public-key", alg: -8 },
+      { type: "public-key", alg: -7 },
+      { type: "public-key", alg: -257 }
+    ],
+    authenticatorSelection: { residentKey: "required", userVerification: "required" }
+  }
+})
+```
+
+Set `userVerification: "required"` in `navigator.credentials.get()` too.
 
 ## Options
 
@@ -530,7 +558,7 @@ rateLimit: async (key) => {
 }
 ```
 
-The key is the name of the limit and who it is for, such as `userPasswordAuthenticationRateLimit:<user id>`.
+The key is the name of the limit and who it is for, such as `userPasswordAuthenticationRateLimit:<user id>`. Allow 5 attempts, then 1 more each minute. For keys that start with `unverifiedEmailAddressEmailRateLimit`, allow 1 more every 30 minutes.
 
 To turn off every limit, such as in automated tests, set `rateLimit: false`. Don't do this on a live site: the limits stop people from guessing passwords and codes.
 
@@ -597,6 +625,16 @@ export const authClient = createAuthClient({ baseURL: "https://auth.example.com"
 ```
 
 Safari can sign people out after 7 days when the auth server is hosted somewhere else than the app, so prefer a route in each app. An app on a completely different domain always needs its own route, because browsers block cookies from other sites.
+
+## Behind a proxy
+
+If your proxy handles HTTPS, it has to tell your app the real address, or passkeys won't work. Most hosts already do this. In nginx:
+
+```nginx
+proxy_set_header Host $host;
+proxy_set_header X-Forwarded-Proto $scheme;
+proxy_set_header X-Real-IP $remote_addr;
+```
 
 ## Native apps and games
 

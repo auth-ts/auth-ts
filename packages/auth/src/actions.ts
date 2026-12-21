@@ -1071,13 +1071,15 @@ export async function signInAction(
     return { errorCode: "unexpected_error" }
   }
 
-  logRequestEmail(
-    server,
-    requestId,
-    clientIPAddress,
-    user.emailAddress,
-    emailTypeSignedInNotification
-  )
+  if (server.emails.sendSignedInNotificationEmail) {
+    logRequestEmail(
+      server,
+      requestId,
+      clientIPAddress,
+      user.emailAddress,
+      emailTypeSignedInNotification
+    )
+  }
 
   return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
 }
@@ -1440,13 +1442,15 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
     return { errorCode: "unexpected_error" }
   }
 
-  logRequestEmail(
-    server,
-    requestId,
-    clientIPAddress,
-    user.emailAddress,
-    emailTypeSignedInNotification
-  )
+  if (server.emails.sendSignedInNotificationEmail) {
+    logRequestEmail(
+      server,
+      requestId,
+      clientIPAddress,
+      user.emailAddress,
+      emailTypeSignedInNotification
+    )
+  }
 
   return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
 }
@@ -1715,13 +1719,15 @@ export async function verifyEmailCodeSigninEmailCodeAction(
     return { errorCode: "unexpected_error" }
   }
 
-  logRequestEmail(
-    server,
-    requestId,
-    clientIPAddress,
-    userEmailAddress,
-    emailTypeSignedInNotification
-  )
+  if (server.emails.sendSignedInNotificationEmail) {
+    logRequestEmail(
+      server,
+      requestId,
+      clientIPAddress,
+      userEmailAddress,
+      emailTypeSignedInNotification
+    )
+  }
 
   return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
 }
@@ -2625,7 +2631,10 @@ export async function cancelEmailAddressUpdateAction(
     return { errorCode: "session_mismatch" }
   }
 
-  if (!emailAddressUpdateSession.identityVerified) {
+  if (
+    !emailAddressUpdateSession.identityVerified &&
+    (server.enabledAuthMethods.passkey || server.enabledAuthMethods.emailCode)
+  ) {
     return { errorCode: "identity_not_verified" }
   }
 
@@ -3202,13 +3211,15 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
     return { errorCode: "unexpected_error" }
   }
 
-  logRequestEmail(
-    server,
-    requestId,
-    clientIPAddress,
-    oldUserEmailAddress,
-    emailTypeEmailAddressUpdatedNotification
-  )
+  if (server.emails.sendEmailAddressUpdatedNotificationEmail) {
+    logRequestEmail(
+      server,
+      requestId,
+      clientIPAddress,
+      oldUserEmailAddress,
+      emailTypeEmailAddressUpdatedNotification
+    )
+  }
 
   return { values: {} }
 }
@@ -3735,13 +3746,15 @@ export async function setPasskeyRegistrationPasskeyNameAction(
     return { errorCode: "unexpected_error" }
   }
 
-  logRequestEmail(
-    server,
-    requestId,
-    clientIPAddress,
-    user.emailAddress,
-    emailTypePasskeyRegisteredNotification
-  )
+  if (server.emails.sendPasskeyRegisteredNotificationEmail) {
+    logRequestEmail(
+      server,
+      requestId,
+      clientIPAddress,
+      user.emailAddress,
+      emailTypePasskeyRegisteredNotification
+    )
+  }
 
   return { values: {} }
 }
@@ -4050,13 +4063,15 @@ export async function confirmPasskeyDeletionAction(
     return { errorCode: "unexpected_error" }
   }
 
-  logRequestEmail(
-    server,
-    requestId,
-    clientIPAddress,
-    user.emailAddress,
-    emailTypePasskeyDeletedNotification
-  )
+  if (server.emails.sendPasskeyDeletedNotificationEmail) {
+    logRequestEmail(
+      server,
+      requestId,
+      clientIPAddress,
+      user.emailAddress,
+      emailTypePasskeyDeletedNotification
+    )
+  }
 
   return { values: {} }
 }
@@ -4196,7 +4211,10 @@ export async function cancelAccountDeletionAction(
     return { errorCode: "session_mismatch" }
   }
 
-  if (!accountDeletionSession.identityVerified) {
+  if (
+    !accountDeletionSession.identityVerified &&
+    (server.enabledAuthMethods.passkey || server.enabledAuthMethods.emailCode)
+  ) {
     return { errorCode: "identity_not_verified" }
   }
 
@@ -4863,13 +4881,15 @@ export async function setPasswordUpdateSessionNewPasswordAction(
     return { errorCode: "unexpected_error" }
   }
 
-  logRequestEmail(
-    server,
-    requestId,
-    clientIPAddress,
-    user.emailAddress,
-    emailTypePasswordUpdatedNotification
-  )
+  if (server.emails.sendPasswordUpdatedEmail) {
+    logRequestEmail(
+      server,
+      requestId,
+      clientIPAddress,
+      user.emailAddress,
+      emailTypePasswordUpdatedNotification
+    )
+  }
 
   return { values: {} }
 }
@@ -5239,13 +5259,15 @@ export async function setPasswordResetNewPasswordAction(
     return { errorCode: "unexpected_error" }
   }
 
-  logRequestEmail(
-    server,
-    requestId,
-    clientIPAddress,
-    userEmailAddress,
-    emailTypePasswordUpdatedNotification
-  )
+  if (server.emails.sendPasswordUpdatedEmail) {
+    logRequestEmail(
+      server,
+      requestId,
+      clientIPAddress,
+      userEmailAddress,
+      emailTypePasswordUpdatedNotification
+    )
+  }
 
   return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
 }

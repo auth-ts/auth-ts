@@ -40,7 +40,7 @@ function SignInPage() {
     refreshAt: Date.now() + 50 * 60 * 1000
   })
 
-  const conditionalRequest = useRef(new AbortController())
+  const conditionalRequest = useRef<AbortController>(null)
 
   async function completePasskeySignin(credential: PublicKeyCredential): Promise<string | void> {
     const result = await authClient.sendAction("verify_passkey_signin_webauthn_signature", {
@@ -56,7 +56,8 @@ function SignInPage() {
   }
 
   useEffect(() => {
-    const controller = conditionalRequest.current
+    const controller = new AbortController()
+    conditionalRequest.current = controller
     const timeout = setTimeout(() => controller.abort(), 60 * 60 * 1000)
 
     void (async () => {
@@ -104,7 +105,7 @@ function SignInPage() {
         }
       }
 
-      conditionalRequest.current.abort()
+      conditionalRequest.current?.abort()
       let credential: PublicKeyCredential
 
       try {

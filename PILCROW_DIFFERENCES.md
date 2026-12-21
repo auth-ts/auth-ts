@@ -6,16 +6,27 @@ Where his apps and his book disagree, we follow the book.
 
 ## Bugs fixed
 
-| His apps                                                                                                              | Ours                                                   |
-| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| A signed-in user could delete another user's passkey.                                                                 | Only your own passkeys can be deleted.                 |
-| The passkey `crossOrigin` check looked for `cross_origin`, a key browsers never send.                                 | It looks for `crossOrigin`.                            |
-| The length checks for passwords (10 to 100) and passkey names (1 to 50) used `&&` instead of `\|\|`, so never failed. | Both limits work.                                      |
-| Password update actions returned `invalid_auth_session_token` for an invalid password update session.                 | They return `invalid_password_update_session_token`.   |
-| A correct password reset code was logged as a wrong one.                                                              | It is logged as correct.                               |
-| Logs of identity checks for adding a passkey left out the passkey registration's ID.                                  | They include it.                                       |
-| `/update-email-address` pages redirected to `verify-user-password`, which doesn't exist.                              | They go to `verify-password`, in the example.          |
-| The page that confirms deleting a passkey cleared the passkey registration cookie.                                    | It clears the passkey deletion cookie, in the example. |
+| His apps                                                                                                                      | Ours                                                                         |
+| ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| A signed-in user could delete another user's passkey.                                                                         | Only your own passkeys can be deleted.                                       |
+| The passkey `crossOrigin` check looked for `cross_origin`, a key browsers never send.                                         | It looks for `crossOrigin`.                                                  |
+| The length checks for passwords (10 to 100) and passkey names (1 to 50) used `&&` instead of `\|\|`, so never failed.         | Both limits work.                                                            |
+| Password update actions returned `invalid_auth_session_token` for an invalid password update session.                         | They return `invalid_password_update_session_token`.                         |
+| A correct password reset code was logged as a wrong one.                                                                      | It is logged as correct.                                                     |
+| Logs of identity checks for adding a passkey left out the passkey registration's ID.                                          | They include it.                                                             |
+| `/update-email-address` pages redirected to `verify-user-password`, which doesn't exist.                                      | They go to `verify-password`, in the example.                                |
+| The page that confirms deleting a passkey cleared the passkey registration cookie.                                            | It clears the passkey deletion cookie, in the example.                       |
+| An invalid account deletion session returned `invalid_auth_session_token`, and the page then signed you out.                  | It returns `invalid_account_deletion_session_token`, and you stay signed in. |
+| An empty password or passkey name crashed the whole server.                                                                   | It is refused.                                                               |
+| The basic app's nightly cleanup always failed, because it used the wrong name for the sign-up table.                          | It works.                                                                    |
+| Two requests creating the same thing at once returned `unexpected_error`, because the check for `conflict` could never match. | The second gets `conflict`.                                                  |
+| Several cancel actions were logged as the start action. Some errors were logged under the wrong action too.                   | They are logged under their own name.                                        |
+| The log for starting a passkey registration had two session IDs swapped.                                                      | They are in the right place.                                                 |
+| `/update-email-address/verify-new-email-address` redirected to `/update-email-address`, which doesn't exist.                  | It goes to `set-new-email-address`, in the example.                          |
+| Seven page scripts called a function that doesn't exist when your session had expired, so nothing happened.                   | You are sent to sign in, in the example.                                     |
+| The passkey button broke once the sign-in page had been open for 50 minutes.                                                  | It works, in the example.                                                    |
+| Cancelling an expired email address update signed you out.                                                                    | You stay signed in, in the example.                                          |
+| A button on the email address update page stayed disabled when the address was already used.                                  | You can try again, in the example.                                           |
 
 ## Changed to follow his book
 
@@ -46,9 +57,11 @@ The book doesn't give a number of days for sessions. 7 is our choice.
 ## Two apps in one library
 
 - **Sign-in methods are options.** `password`, `passkey` and `emailCode` are off until you add them, and `enabled: false` turns one off for a while. `password` or `emailCode` has to be on. His apps each have a fixed set.
-- **The flows are combined.** After verifying your email address you can add a passkey, set a password or skip both. You can confirm it's you with a passkey, an email code or your password.
+- **The flows are combined.** After verifying your email address you can add a passkey, set a password or skip both. You can confirm it's you with a passkey or an email code. Your password also works for changing your email address and deleting your account.
 - **The passwordless app's names win** where the two apps use different names or error codes for the same thing.
-- **Emails are functions you pass in,** with his names. His apps have the text built in and send it with Amazon SES. His text is in our examples and README.
+- **Emails are functions you pass in,** with his names. His apps have the text built in and send it with Amazon SES. His text is in our examples and README. The notices, such as "new sign-in", are optional. His apps always send them.
+- **Accounts can have no password.** Signing in to one with a password returns `incorrect_password`, because he has no error code for it. "Forgot password" adds one.
+- **A password-only app can cancel at any time.** `cancel_email_address_update` and `cancel_account_deletion` work before you enter your password, as in his basic app. With passkeys or email codes on, they return `identity_not_verified` until then, as in his passwordless app.
 - **No pages.** His server also renders HTML and redirects. The library exposes the functions his pages call, such as `validateRequestAuthSessionToken` and `getUser`, and your app does the rest. If something unexpected fails, they log it and throw an error with a request ID.
 
 ## Go to TypeScript
@@ -62,6 +75,7 @@ The book doesn't give a number of days for sessions. 7 is our choice.
 - **The endpoint is `POST /auth/action`.** His is `/action`. `basePath` changes the `/auth` part.
 - **`trustedOrigins`** lets apps on other subdomains call one auth server. His apps only accept `Sec-Fetch-Site: same-origin`. We also accept an `Origin` on that list, which is how his book says to do it.
 - **`createAuthClient`** gives you a typed `sendAction`. It only sends the request, and takes `baseURL`, `basePath` and `fetch`.
+- **The site's address comes from the request.** His passwordless app reads it from an `ORIGIN` setting. It is used to check passkeys.
 - **Request IDs are always random.** His come from Railway's header when there is one.
 - **`clientIPAddressHeader`** changes which header has the visitor's IP address. The default is his, `X-Real-IP`.
 
@@ -69,22 +83,33 @@ The book doesn't give a number of days for sessions. 7 is our choice.
 
 - **You choose the database.** His apps use SQLite. Ours takes Drizzle on SQLite or Postgres, or your own functions through `createAuthDatabase`.
 - **Fixed lists of statements** replace his open transactions, because some databases, such as Cloudflare D1, don't have open ones.
+- **Deleting an account also deletes its sessions, passkeys and codes directly.** His apps turn on foreign keys for each connection and rely on those. Your database might not have them on.
 - **You create the tables.** `npx @auth-ts/auth generate` writes them for the methods you use. His apps create them on startup, and delete everything when the tables change.
 - **Table and column names are his.** `plural` and `camelCase` change them.
 
-Two things are in our tables but not in his:
+These are in our tables but not in his:
 
 | Added                     | Why                                                         |
 | ------------------------- | ----------------------------------------------------------- |
-| `auth_session.expires_at` | Sessions expire.                                            |
+| `auth_session.expires_at` | Sessions expire. It also has an index.                      |
 | `rate_limit` table        | Attempts are counted in the database. See the next section. |
+
+`password_hash` and `password_salt` can be empty, for accounts without a password.
 
 His `_database` table is left out. It only tracked when to delete and recreate the others.
 
 ## Rate limits
 
-The limits use his numbers, but he counts attempts in memory. We count them in the database by default, because each running copy of a serverless app would keep its own count. `rateLimit` can also be `"memory"`, your own function or `false`. The limit per IP address is always counted in memory.
+The limits use his numbers, but he counts attempts in memory. We count them in the database by default, because each running copy of a serverless app would keep its own count. `rateLimit` can also be `"memory"`, your own function or `false`. The limit per IP address is counted in memory, unless `rateLimit` is `false`. It covers the auth endpoint, where his covers every page too.
+
+His book advises against limiting email codes per account, because a stranger can use up the limit and block you from signing in. His passwordless app has that limit anyway, and we keep it, because it also stops people from flooding your inbox. Sign-in codes and password resets share it.
 
 ## Cleanup
 
 Expired data is deleted by `auth.cleanDatabase()`, which your host runs every night. His apps have a timer that does it. His also deletes every account after 24 hours, because they are demos. Ours doesn't.
+
+## Example pages
+
+- **Signing in:** leaving the password empty sends an email code.
+- **Entering your password to confirm it's you:** "Cancel" goes back to the other ways to confirm.
+- **Left out:** the footer, the notices about his demos, and the request ID on the error page.

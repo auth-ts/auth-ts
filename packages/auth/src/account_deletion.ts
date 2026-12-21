@@ -215,17 +215,33 @@ export async function completeAccountDeletion(
   server: Server,
   accountDeletionSessionId: string
 ): Promise<void> {
-  const result = await server.database.query(
-    `DELETE FROM user WHERE id IN (
-SELECT auth_session.user_id FROM account_deletion_session
+  const { password, passkey, emailCode } = server.authMethods
+
+  const userIdQuery = `SELECT auth_session.user_id FROM account_deletion_session
 INNER JOIN auth_session ON account_deletion_session.auth_session_id = auth_session.id
 WHERE account_deletion_session.id = ?
-AND account_deletion_session.identity_verified = 1
-) RETURNING id`,
-    [accountDeletionSessionId]
-  )
+AND account_deletion_session.identity_verified = 1`
 
-  if (result.count() < 1) {
+  // Some databases don't enforce foreign keys, so the user's rows are deleted here too.
+  const userTables = [
+    ...(password ? ["password_reset_session"] : []),
+    ...(passkey ? ["passkey"] : []),
+    ...(emailCode ? ["email_code_signin_session"] : []),
+    "auth_session"
+  ]
+
+  const [userRows] = await server.database.transaction([
+    {
+      statement: `DELETE FROM user WHERE id IN (${userIdQuery}) RETURNING id`,
+      params: [accountDeletionSessionId]
+    },
+    ...userTables.map((table) => ({
+      statement: `DELETE FROM ${table} WHERE user_id IN (${userIdQuery})`,
+      params: [accountDeletionSessionId]
+    }))
+  ])
+
+  if (userRows === undefined || userRows.count() < 1) {
     throw new ItemNotFoundError()
   }
 }

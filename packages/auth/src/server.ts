@@ -213,19 +213,27 @@ export function getWebauthnAuthenticatorName(
 }
 
 export async function createServer(shared: SharedServer, request: Request): Promise<Server> {
-  const origin = getTrustedOrigin(shared, request) ?? new URL(request.url).origin
+  const origin = getTrustedOrigin(shared, request) ?? getRequestOrigin(request)
   return Object.assign(Object.create(shared) as SharedServer, {
     origin,
     webauthnRelyingPartyId: new URL(origin).hostname,
     extendedAuthSessionToken: null,
     https(): boolean {
-      // Behind a proxy, only the browser's Origin header shows that the site uses HTTPS.
+      // Behind a proxy, only these headers show that the site uses HTTPS.
       return (
         request.url.startsWith("https://") ||
-        request.headers.get("Origin")?.startsWith("https://") === true
+        request.headers.get("Origin")?.startsWith("https://") === true ||
+        request.headers.get("X-Forwarded-Proto") === "https"
       )
     }
   }) as Server
+}
+
+function getRequestOrigin(request: Request): string {
+  const { host, origin } = new URL(request.url)
+  const httpsOrigin = `https://${host}`
+  // Behind a proxy, the URL can start with http:// when the browser uses https://.
+  return request.headers.get("Origin") === httpsOrigin ? httpsOrigin : origin
 }
 
 function parseOrigin(value: string): string {

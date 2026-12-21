@@ -49,7 +49,7 @@ function SignUpSetPasskeyNamePage() {
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const passkeyName = new FormData(event.currentTarget).get("passkey_name") as string
+    const passkeyName = (new FormData(event.currentTarget).get("passkey_name") as string).trim()
 
     void run("submit", async () => {
       const result = await authClient.sendAction("set_signup_passkey_name", {
