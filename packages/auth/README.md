@@ -13,8 +13,6 @@ Sign-up, sign-in and account management for TypeScript apps, running on your own
 pnpm add @auth-ts/auth
 ```
 
-Passwords and email sign-in codes are hashed with Argon2id. On Cloudflare Workers, that needs the paid plan.
-
 ## Get started with TanStack Start
 
 This guide adds sign-up and sign-in with email codes to a [TanStack Start](https://tanstack.com/start) app. It uses a Cloudflare D1 database.

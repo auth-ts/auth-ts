@@ -1,7 +1,7 @@
 import { sha1 } from "./crypto"
 import { encodeHexLowerCase } from "@oslojs/encoding"
 import { ItemNotFoundError } from "./errors"
-import { argon2idKey } from "./hashing"
+import { scryptKey } from "./hashing"
 import { fromUnixSeconds } from "./time"
 import type { Server, SharedServer } from "./server"
 
@@ -20,7 +20,7 @@ export async function hashUserPassword(
 ): Promise<Uint8Array> {
   await server.cpuIntensiveSemaphore.acquire()
   try {
-    return await argon2idKey(password, salt)
+    return await scryptKey(password, salt)
   } finally {
     server.cpuIntensiveSemaphore.release()
   }
