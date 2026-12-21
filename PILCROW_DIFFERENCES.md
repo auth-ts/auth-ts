@@ -50,12 +50,13 @@ The book doesn't give a number of days for sessions. 7 is our choice.
 - **The flows are combined.** After verifying your email address you can add a passkey, set a password or skip both. You can confirm it's you with a passkey, an email code or your password.
 - **The passwordless app's names win** where the two apps use different names or error codes for the same thing.
 - **Emails are functions you pass in,** with his names. His apps have the text built in and send it with Amazon SES. His text is in our examples and README.
-- **No pages.** His server also renders HTML and redirects. The library exposes the functions his pages call, such as `validateRequestAuthSessionToken` and `getUser`, and your app does the rest. If something unexpected fails, they log it and throw an error with a request ID.
+- **No pages.** His server also renders HTML and redirects. The library exposes the functions his pages call, such as `getUser`, and your app does the rest. If something unexpected fails, they log it and throw an error with a request ID.
 
 ## Go to TypeScript
 
 - **Errors are thrown** instead of returned.
 - **Several return values become an object:** `const { authSession, authSessionToken } = …`
+- **`auth.validateRequest`** is his `validateRequestAuthSessionToken`, because apps call it on every signed-in page. The short name is from his Lucia v3 tutorial. Every other function keeps his name.
 - **JSON keys are camelCase,** such as `authSessionToken` instead of `auth_session_token`. Action names, error codes and cookie names are unchanged.
 
 ## Endpoint

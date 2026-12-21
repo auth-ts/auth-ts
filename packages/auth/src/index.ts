@@ -130,9 +130,7 @@ export interface Auth {
     accountDeletionSession: AccountDeletionSession
     accountDeletionSessionToken: string
   }>
-  validateRequestAuthSessionToken(
-    request: Request
-  ): Promise<{ authSession: AuthSession; authSessionToken: string }>
+  validateRequest(request: Request): Promise<{ authSession: AuthSession; authSessionToken: string }>
   validateRequestEmailAddressUpdateSessionToken(request: Request): Promise<{
     emailAddressUpdateSession: EmailAddressUpdateSession
     emailAddressUpdateSessionToken: string
@@ -227,10 +225,7 @@ export function createAuth(options: AuthOptions): Auth {
       "validateRequestAccountDeletionSessionToken",
       validateRequestAccountDeletionSessionToken
     ),
-    validateRequestAuthSessionToken: validateRequest(
-      "validateRequestAuthSessionToken",
-      validateRequestAuthSessionToken
-    ),
+    validateRequest: validateRequest("validateRequest", validateRequestAuthSessionToken),
     validateRequestEmailAddressUpdateSessionToken: validateRequest(
       "validateRequestEmailAddressUpdateSessionToken",
       validateRequestEmailAddressUpdateSessionToken
