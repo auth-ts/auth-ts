@@ -1,77 +1,77 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
-import { auth } from "../../lib/auth";
-import { deleteCookie, sendActionRequest } from "../../lib/client";
-import { getErrorMessage } from "../../lib/messages";
-import { resolvePage } from "../../lib/page";
-import { useAction } from "../../lib/use-action";
-import stylesheet from "../../styles/update_password_set_new_password.css?url";
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../../lib/auth"
+import { deleteCookie, sendActionRequest } from "../../lib/client"
+import { getErrorMessage } from "../../lib/messages"
+import { resolvePage } from "../../lib/page"
+import { useAction } from "../../lib/use-action"
+import stylesheet from "../../styles/update_password_set_new_password.css?url"
 
 const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.updatePasswordSetNewPassword(getRequest())),
-);
+  resolvePage(await auth.pages.updatePasswordSetNewPassword(getRequest()))
+)
 
 export const Route = createFileRoute("/update-password/set-new-password")({
   head: () => ({
     meta: [{ title: "Set your new password | auth.ts example" }],
-    links: [{ rel: "stylesheet", href: stylesheet }],
+    links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),
-  component: UpdatePasswordSetNewPasswordPage,
-});
+  component: UpdatePasswordSetNewPasswordPage
+})
 
 function UpdatePasswordSetNewPasswordPage() {
-  const { authSessionToken, passwordUpdateSessionToken } = Route.useLoaderData();
-  const navigate = useNavigate();
-  const { pending, run } = useAction();
+  const { authSessionToken, passwordUpdateSessionToken } = Route.useLoaderData()
+  const navigate = useNavigate()
+  const { pending, run } = useAction()
 
   async function handleErrorCode(errorCode: string): Promise<string | void> {
     if (errorCode === "invalid_auth_session_token") {
-      deleteCookie("auth_session_token");
-      deleteCookie("password_update_session_token");
-      alert("Your session has expired.");
-      await navigate({ to: "/sign-in" });
-      return;
+      deleteCookie("auth_session_token")
+      deleteCookie("password_update_session_token")
+      alert("Your session has expired.")
+      await navigate({ to: "/sign-in" })
+      return
     }
     if (errorCode === "invalid_password_update_session_token") {
-      deleteCookie("password_update_session_token");
-      alert("Your session has expired.");
-      await navigate({ to: "/account" });
-      return;
+      deleteCookie("password_update_session_token")
+      alert("Your session has expired.")
+      await navigate({ to: "/account" })
+      return
     }
-    return getErrorMessage(errorCode);
+    return getErrorMessage(errorCode)
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const newPassword = new FormData(event.currentTarget).get("new_password") as string;
+    event.preventDefault()
+    const newPassword = new FormData(event.currentTarget).get("new_password") as string
     void run("submit", async () => {
       const result = await sendActionRequest("set_password_update_new_password", {
         authSessionToken,
         passwordUpdateSessionToken,
-        newPassword,
-      });
+        newPassword
+      })
       if (!result.ok) {
-        return await handleErrorCode(result.errorCode);
+        return await handleErrorCode(result.errorCode)
       }
-      deleteCookie("password_update_session_token");
-      await navigate({ to: "/account" });
-    });
+      deleteCookie("password_update_session_token")
+      await navigate({ to: "/account" })
+    })
   }
 
   function handleCancel() {
     void run("cancel", async () => {
       const result = await sendActionRequest("cancel_password_update", {
         authSessionToken,
-        passwordUpdateSessionToken,
-      });
+        passwordUpdateSessionToken
+      })
       if (!result.ok) {
-        return await handleErrorCode(result.errorCode);
+        return await handleErrorCode(result.errorCode)
       }
-      deleteCookie("password_update_session_token");
-      await navigate({ to: "/account" });
-    });
+      deleteCookie("password_update_session_token")
+      await navigate({ to: "/account" })
+    })
   }
 
   return (
@@ -104,5 +104,5 @@ function UpdatePasswordSetNewPasswordPage() {
         Cancel
       </button>
     </>
-  );
+  )
 }

@@ -1,53 +1,53 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
-import { auth } from "../../lib/auth";
-import { deleteCookie, sendActionRequest } from "../../lib/client";
-import { getEmailAddressUpdateErrorRedirect } from "../../lib/email-address-update";
-import { getErrorMessage } from "../../lib/messages";
-import { resolvePage } from "../../lib/page";
-import { useAction } from "../../lib/use-action";
-import stylesheet from "../../styles/update_email_address_verify_password.css?url";
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../../lib/auth"
+import { deleteCookie, sendActionRequest } from "../../lib/client"
+import { getEmailAddressUpdateErrorRedirect } from "../../lib/email-address-update"
+import { getErrorMessage } from "../../lib/messages"
+import { resolvePage } from "../../lib/page"
+import { useAction } from "../../lib/use-action"
+import stylesheet from "../../styles/update_email_address_verify_password.css?url"
 
 const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.updateEmailAddressVerifyPassword(getRequest())),
-);
+  resolvePage(await auth.pages.updateEmailAddressVerifyPassword(getRequest()))
+)
 
 export const Route = createFileRoute("/update-email-address/verify-password")({
   head: () => ({
     meta: [{ title: "Verify your password | auth.ts example" }],
-    links: [{ rel: "stylesheet", href: stylesheet }],
+    links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),
-  component: UpdateEmailAddressVerifyPasswordPage,
-});
+  component: UpdateEmailAddressVerifyPasswordPage
+})
 
 function UpdateEmailAddressVerifyPasswordPage() {
   const { authSessionToken, emailAddressUpdateSessionToken, userEmailAddress } =
-    Route.useLoaderData();
-  const navigate = useNavigate();
-  const { pending, run } = useAction();
+    Route.useLoaderData()
+  const navigate = useNavigate()
+  const { pending, run } = useAction()
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const password = new FormData(event.currentTarget).get("password") as string;
+    event.preventDefault()
+    const password = new FormData(event.currentTarget).get("password") as string
     void run("verify", async () => {
       const result = await sendActionRequest("verify_email_address_update_user_password", {
         authSessionToken,
         emailAddressUpdateSessionToken,
-        password,
-      });
+        password
+      })
       if (!result.ok) {
-        const redirect = getEmailAddressUpdateErrorRedirect(result.errorCode);
+        const redirect = getEmailAddressUpdateErrorRedirect(result.errorCode)
         if (redirect !== null) {
-          await navigate({ to: redirect });
-          return;
+          await navigate({ to: redirect })
+          return
         }
-        return getErrorMessage(result.errorCode);
+        return getErrorMessage(result.errorCode)
       }
-      deleteCookie("identity_verification_session_token");
-      await navigate({ to: "/update-email-address/set-new-email-address" });
-    });
+      deleteCookie("identity_verification_session_token")
+      await navigate({ to: "/update-email-address/set-new-email-address" })
+    })
   }
 
   return (
@@ -82,5 +82,5 @@ function UpdateEmailAddressVerifyPasswordPage() {
         Cancel
       </button>
     </>
-  );
+  )
 }

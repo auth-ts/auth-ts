@@ -1,27 +1,27 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
-import { auth } from "../lib/auth";
-import { deleteCookie, sendActionRequest, setCookie } from "../lib/client";
-import { getErrorMessage } from "../lib/messages";
-import { resolvePage } from "../lib/page";
-import { useAction } from "../lib/use-action";
-import stylesheet from "../styles/account.css?url";
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../lib/auth"
+import { deleteCookie, sendActionRequest, setCookie } from "../lib/client"
+import { getErrorMessage } from "../lib/messages"
+import { resolvePage } from "../lib/page"
+import { useAction } from "../lib/use-action"
+import stylesheet from "../styles/account.css?url"
 
 const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.account(getRequest())),
-);
+  resolvePage(await auth.pages.account(getRequest()))
+)
 
 export const Route = createFileRoute("/account")({
   head: () => ({
     meta: [{ title: "My account | auth.ts example" }],
-    links: [{ rel: "stylesheet", href: stylesheet }],
+    links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),
-  component: AccountPage,
-});
+  component: AccountPage
+})
 
-type FlowTokens = { identityVerificationSessionToken: string } & Record<string, string>;
+type FlowTokens = { identityVerificationSessionToken: string } & Record<string, string>
 
 function AccountPage() {
   const {
@@ -30,15 +30,15 @@ function AccountPage() {
     userEmailAddress,
     userPasswordSet,
     passkeys,
-    passkeyRegistrationAvailable,
-  } = Route.useLoaderData();
-  const navigate = useNavigate();
-  const { pending, run } = useAction();
+    passkeyRegistrationAvailable
+  } = Route.useLoaderData()
+  const navigate = useNavigate()
+  const { pending, run } = useAction()
 
   async function expire() {
-    deleteCookie("auth_session_token");
-    alert("Your session has expired.");
-    await navigate({ to: "/sign-in" });
+    deleteCookie("auth_session_token")
+    alert("Your session has expired.")
+    await navigate({ to: "/sign-in" })
   }
 
   function startFlow(
@@ -46,57 +46,57 @@ function AccountPage() {
     action: string,
     values: object,
     cookieName: string,
-    tokenKey: string,
+    tokenKey: string
   ) {
     void run(name, async () => {
-      const result = await sendActionRequest<FlowTokens>(action, { authSessionToken, ...values });
+      const result = await sendActionRequest<FlowTokens>(action, { authSessionToken, ...values })
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
-          return await expire();
+          return await expire()
         }
-        return getErrorMessage(result.errorCode);
+        return getErrorMessage(result.errorCode)
       }
-      setCookie(cookieName, result.values[tokenKey]!);
+      setCookie(cookieName, result.values[tokenKey]!)
       setCookie(
         "identity_verification_session_token",
-        result.values.identityVerificationSessionToken,
-      );
-      await navigate({ to: "/verify-identity" });
-    });
+        result.values.identityVerificationSessionToken
+      )
+      await navigate({ to: "/verify-identity" })
+    })
   }
 
   function handleUpdatePassword() {
     void run("update-password", async () => {
       const result = await sendActionRequest<{ passwordUpdateSessionToken: string }>(
         "start_password_update",
-        { authSessionToken },
-      );
+        { authSessionToken }
+      )
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
-          return await expire();
+          return await expire()
         }
-        return getErrorMessage(result.errorCode);
+        return getErrorMessage(result.errorCode)
       }
-      setCookie("password_update_session_token", result.values.passwordUpdateSessionToken);
-      await navigate({ to: "/update-password/verify-password" });
-    });
+      setCookie("password_update_session_token", result.values.passwordUpdateSessionToken)
+      await navigate({ to: "/update-password/verify-password" })
+    })
   }
 
   function signOut(name: string, action: string) {
     if (name === "sign-out-all" && !confirm("Do you want to sign out of all devices?")) {
-      return;
+      return
     }
     void run(name, async () => {
-      const result = await sendActionRequest(action, { authSessionToken });
+      const result = await sendActionRequest(action, { authSessionToken })
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
-          return await expire();
+          return await expire()
         }
-        return getErrorMessage(result.errorCode);
+        return getErrorMessage(result.errorCode)
       }
-      deleteCookie("auth_session_token");
-      await navigate({ to: "/sign-in" });
-    });
+      deleteCookie("auth_session_token")
+      await navigate({ to: "/sign-in" })
+    })
   }
 
   return (
@@ -116,7 +116,7 @@ function AccountPage() {
               "start_email_address_update",
               {},
               "email_address_update_session_token",
-              "emailAddressUpdateSessionToken",
+              "emailAddressUpdateSessionToken"
             )
           }
         >
@@ -156,7 +156,7 @@ function AccountPage() {
                       "start_passkey_deletion",
                       { passkeyId: passkey.id },
                       "passkey_deletion_session_token",
-                      "passkeyDeletionSessionToken",
+                      "passkeyDeletionSessionToken"
                     )
                   }
                 >
@@ -177,7 +177,7 @@ function AccountPage() {
                 "start_passkey_registration",
                 {},
                 "passkey_registration_session_token",
-                "passkeyRegistrationSessionToken",
+                "passkeyRegistrationSessionToken"
               )
             }
           >
@@ -222,7 +222,7 @@ function AccountPage() {
               "start_account_deletion",
               {},
               "account_deletion_session_token",
-              "accountDeletionSessionToken",
+              "accountDeletionSessionToken"
             )
           }
         >
@@ -230,5 +230,5 @@ function AccountPage() {
         </button>
       </section>
     </>
-  );
+  )
 }

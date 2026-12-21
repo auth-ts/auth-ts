@@ -1,4 +1,4 @@
-import { bindings, defineConfig, triggers } from "cf/config";
+import { bindings, defineConfig, triggers } from "cf/config"
 
 export default defineConfig({
   worker: {
@@ -7,8 +7,8 @@ export default defineConfig({
     compatibilityDate: "2026-12-16",
     compatibilityFlags: ["nodejs_compat"],
     env: {
-      DB: bindings.d1({ name: "tanstack-start-d1" }),
+      DB: bindings.d1({ name: "tanstack-start-d1" })
     },
-    triggers: [triggers.scheduled({ schedule: "0 0 * * *" })],
-  },
-});
+    triggers: [triggers.scheduled({ schedule: "0 0 * * *" })]
+  }
+})

@@ -13,11 +13,11 @@ const messages: Record<string, string> = {
   passkey_signin_attempt_not_found: "Please try again.",
   rate_limited: "Too many attempts. Please try again later.",
   user_not_found: "No account found with this email address.",
-  weak_password: "This password is too weak. Please choose a stronger password.",
-};
+  weak_password: "This password is too weak. Please choose a stronger password."
+}
 
-export const unexpectedErrorMessage = "An unexpected error occurred. Please try again.";
+export const unexpectedErrorMessage = "An unexpected error occurred. Please try again."
 
 export function getErrorMessage(errorCode: string): string {
-  return messages[errorCode] ?? unexpectedErrorMessage;
+  return messages[errorCode] ?? unexpectedErrorMessage
 }

@@ -1,66 +1,66 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
-import { auth } from "../../lib/auth";
-import { deleteCookie, sendActionRequest } from "../../lib/client";
-import { getErrorMessage } from "../../lib/messages";
-import { resolvePage } from "../../lib/page";
-import { useAction } from "../../lib/use-action";
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../../lib/auth"
+import { deleteCookie, sendActionRequest } from "../../lib/client"
+import { getErrorMessage } from "../../lib/messages"
+import { resolvePage } from "../../lib/page"
+import { useAction } from "../../lib/use-action"
 
 const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.registerPasskeySetPasskeyName(getRequest())),
-);
+  resolvePage(await auth.pages.registerPasskeySetPasskeyName(getRequest()))
+)
 
 export const Route = createFileRoute("/register-passkey/set-passkey-name")({
   head: () => ({
-    meta: [{ title: "Name your passkey | auth.ts example" }],
+    meta: [{ title: "Name your passkey | auth.ts example" }]
   }),
   loader: () => loadPage(),
-  component: RegisterPasskeySetPasskeyNamePage,
-});
+  component: RegisterPasskeySetPasskeyNamePage
+})
 
 function RegisterPasskeySetPasskeyNamePage() {
   const { authSessionToken, passkeyRegistrationSessionToken, passkeyNameSuggestion } =
-    Route.useLoaderData();
-  const navigate = useNavigate();
-  const { pending, run } = useAction();
+    Route.useLoaderData()
+  const navigate = useNavigate()
+  const { pending, run } = useAction()
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const passkeyName = (new FormData(event.currentTarget).get("passkey_name") as string).trim();
+    event.preventDefault()
+    const passkeyName = (new FormData(event.currentTarget).get("passkey_name") as string).trim()
     void run("submit", async () => {
       const result = await sendActionRequest("set_passkey_registration_passkey_name", {
         authSessionToken,
         passkeyRegistrationSessionToken,
-        passkeyName,
-      });
+        passkeyName
+      })
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
-          deleteCookie("auth_session_token");
-          deleteCookie("passkey_registration_session_token");
-          alert("Your session has expired.");
-          await navigate({ to: "/sign-in" });
-          return;
+          deleteCookie("auth_session_token")
+          deleteCookie("passkey_registration_session_token")
+          alert("Your session has expired.")
+          await navigate({ to: "/sign-in" })
+          return
         }
         if (
           result.errorCode === "invalid_passkey_registration_session_token" ||
           result.errorCode === "session_mismatch" ||
           result.errorCode === "passkey_limit_reached"
         ) {
-          deleteCookie("passkey_registration_session_token");
+          deleteCookie("passkey_registration_session_token")
           alert(
             result.errorCode === "passkey_limit_reached"
               ? "Passkey limit reached."
-              : "Your session has expired.",
-          );
-          await navigate({ to: "/account" });
-          return;
+              : "Your session has expired."
+          )
+          await navigate({ to: "/account" })
+          return
         }
-        return getErrorMessage(result.errorCode);
+        return getErrorMessage(result.errorCode)
       }
-      deleteCookie("passkey_registration_session_token");
-      await navigate({ to: "/account" });
-    });
+      deleteCookie("passkey_registration_session_token")
+      await navigate({ to: "/account" })
+    })
   }
 
   return (
@@ -84,5 +84,5 @@ function RegisterPasskeySetPasskeyNamePage() {
         </button>
       </form>
     </>
-  );
+  )
 }

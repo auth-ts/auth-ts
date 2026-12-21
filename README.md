@@ -26,7 +26,7 @@ pnpm add -D cf @cloudflare/vite-plugin
 `cloudflare.config.ts`
 
 ```ts
-import { bindings, defineConfig, triggers } from "cf/config";
+import { bindings, defineConfig, triggers } from "cf/config"
 
 export default defineConfig({
   worker: {
@@ -35,24 +35,24 @@ export default defineConfig({
     compatibilityDate: "2026-12-16",
     compatibilityFlags: ["nodejs_compat"],
     env: {
-      DB: bindings.d1({ name: "my-app" }),
+      DB: bindings.d1({ name: "my-app" })
     },
-    triggers: [triggers.scheduled({ schedule: "0 0 * * *" })],
-  },
-});
+    triggers: [triggers.scheduled({ schedule: "0 0 * * *" })]
+  }
+})
 ```
 
 `vite.config.ts`
 
 ```ts
-import { cloudflare } from "@cloudflare/vite-plugin";
-import { tanstackStart } from "@tanstack/react-start/plugin/vite";
-import viteReact from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { cloudflare } from "@cloudflare/vite-plugin"
+import { tanstackStart } from "@tanstack/react-start/plugin/vite"
+import viteReact from "@vitejs/plugin-react"
+import { defineConfig } from "vite"
 
 export default defineConfig({
-  plugins: [cloudflare({ viteEnvironment: { name: "ssr" } }), tanstackStart(), viteReact()],
-});
+  plugins: [cloudflare({ viteEnvironment: { name: "ssr" } }), tanstackStart(), viteReact()]
+})
 ```
 
 In `tsconfig.json`, add `.cloudflare/types` to `include`, and `vite/client` to `types`.
@@ -66,14 +66,14 @@ Copy [`src/lib/database.ts`](examples/tanstack-start-d1/src/lib/database.ts) fro
 `src/lib/auth.ts`
 
 ```ts
-import { createAuth } from "@auth-ts/auth";
-import { database } from "./database";
+import { createAuth } from "@auth-ts/auth"
+import { database } from "./database"
 
 export const auth = createAuth({
   database,
   clientIPAddressHeader: "CF-Connecting-IP",
-  requestIdHeader: "CF-Ray",
-});
+  requestIdHeader: "CF-Ray"
+})
 ```
 
 ### 4. Handle requests
@@ -81,17 +81,17 @@ export const auth = createAuth({
 `src/server.ts`
 
 ```ts
-import handler from "@tanstack/react-start/server-entry";
-import { auth } from "./lib/auth";
+import handler from "@tanstack/react-start/server-entry"
+import { auth } from "./lib/auth"
 
 export default {
   async fetch(request: Request): Promise<Response> {
-    return (await auth.handleRequest(request)) ?? handler.fetch(request);
+    return (await auth.handleRequest(request)) ?? handler.fetch(request)
   },
   async scheduled(): Promise<void> {
-    await auth.clearData();
-  },
-};
+    await auth.clearData()
+  }
+}
 ```
 
 `handleRequest` answers `POST /action` and returns `null` for everything else. `clearData` deletes expired rows once a day.
@@ -124,8 +124,8 @@ export const auth = createAuth({
   database,
   sendEmail: async (toEmailAddress, subject, body) => {
     // Call your email provider here.
-  },
-});
+  }
+})
 ```
 
 ## Get the signed-in user
@@ -133,24 +133,24 @@ export const auth = createAuth({
 `auth.pages.account` returns the user, or redirects to `/sign-in`:
 
 ```tsx
-import { createFileRoute } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
-import { auth } from "../lib/auth";
-import { resolvePage } from "../lib/page";
+import { createFileRoute } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../lib/auth"
+import { resolvePage } from "../lib/page"
 
 const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.account(getRequest())),
-);
+  resolvePage(await auth.pages.account(getRequest()))
+)
 
 export const Route = createFileRoute("/dashboard")({
   loader: () => loadPage(),
-  component: DashboardPage,
-});
+  component: DashboardPage
+})
 
 function DashboardPage() {
-  const { userEmailAddress } = Route.useLoaderData();
-  return <h1>Signed in as {userEmailAddress}</h1>;
+  const { userEmailAddress } = Route.useLoaderData()
+  return <h1>Signed in as {userEmailAddress}</h1>
 }
 ```
 

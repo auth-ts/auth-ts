@@ -1,84 +1,84 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
-import { auth } from "../../lib/auth";
-import { deleteCookie, normalizeVerificationCode, sendActionRequest } from "../../lib/client";
-import { getErrorMessage } from "../../lib/messages";
-import { resolvePage } from "../../lib/page";
-import { useAction } from "../../lib/use-action";
-import stylesheet from "../../styles/sign_up_verify_email_address.css?url";
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../../lib/auth"
+import { deleteCookie, normalizeVerificationCode, sendActionRequest } from "../../lib/client"
+import { getErrorMessage } from "../../lib/messages"
+import { resolvePage } from "../../lib/page"
+import { useAction } from "../../lib/use-action"
+import stylesheet from "../../styles/sign_up_verify_email_address.css?url"
 
 const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.signUpVerifyEmailAddress(getRequest())),
-);
+  resolvePage(await auth.pages.signUpVerifyEmailAddress(getRequest()))
+)
 
 export const Route = createFileRoute("/sign-up/verify-email-address")({
   head: () => ({
     meta: [{ title: "Verify your email address | auth.ts example" }],
-    links: [{ rel: "stylesheet", href: stylesheet }],
+    links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),
-  component: SignUpVerifyEmailAddressPage,
-});
+  component: SignUpVerifyEmailAddressPage
+})
 
 function SignUpVerifyEmailAddressPage() {
-  const { signupSessionToken, signupEmailAddress } = Route.useLoaderData();
-  const navigate = useNavigate();
-  const { pending, run } = useAction();
+  const { signupSessionToken, signupEmailAddress } = Route.useLoaderData()
+  const navigate = useNavigate()
+  const { pending, run } = useAction()
 
   async function expire() {
-    deleteCookie("signup_session_token");
-    alert("Your session has expired.");
-    await navigate({ to: "/sign-up" });
+    deleteCookie("signup_session_token")
+    alert("Your session has expired.")
+    await navigate({ to: "/sign-up" })
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+    event.preventDefault()
     const verificationCode = normalizeVerificationCode(
-      new FormData(event.currentTarget).get("verification_code") as string,
-    );
+      new FormData(event.currentTarget).get("verification_code") as string
+    )
     void run("verify", async () => {
       const result = await sendActionRequest("verify_signup_email_address_verification_code", {
         signupSessionToken,
-        verificationCode,
-      });
+        verificationCode
+      })
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
-          return await expire();
+          return await expire()
         }
-        return getErrorMessage(result.errorCode);
+        return getErrorMessage(result.errorCode)
       }
-      await navigate({ to: "/sign-up/register-passkey" });
-    });
+      await navigate({ to: "/sign-up/register-passkey" })
+    })
   }
 
   function handleResend() {
     void run("resend", async () => {
       const result = await sendActionRequest("send_signup_email_address_verification_code", {
-        signupSessionToken,
-      });
+        signupSessionToken
+      })
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
-          return await expire();
+          return await expire()
         }
-        return getErrorMessage(result.errorCode);
+        return getErrorMessage(result.errorCode)
       }
-      alert("We've sent another email to your inbox.");
-    });
+      alert("We've sent another email to your inbox.")
+    })
   }
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await sendActionRequest("cancel_signup", { signupSessionToken });
+      const result = await sendActionRequest("cancel_signup", { signupSessionToken })
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
-          return await expire();
+          return await expire()
         }
-        return getErrorMessage(result.errorCode);
+        return getErrorMessage(result.errorCode)
       }
-      deleteCookie("signup_session_token");
-      await navigate({ to: "/sign-up" });
-    });
+      deleteCookie("signup_session_token")
+      await navigate({ to: "/sign-up" })
+    })
   }
 
   return (
@@ -121,5 +121,5 @@ function SignUpVerifyEmailAddressPage() {
         </button>
       </div>
     </>
-  );
+  )
 }

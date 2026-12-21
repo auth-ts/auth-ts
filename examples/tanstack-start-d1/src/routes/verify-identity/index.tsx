@@ -1,32 +1,32 @@
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
-import { auth } from "../../lib/auth";
-import { deleteCookie, sendActionRequest } from "../../lib/client";
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../../lib/auth"
+import { deleteCookie, sendActionRequest } from "../../lib/client"
 import {
   getIdentityErrorRedirect,
   passwordVerificationPaths,
   verifiedActionPaths,
-  verifyingActionCookieNames,
-} from "../../lib/identity";
-import { getErrorMessage } from "../../lib/messages";
-import { resolvePage } from "../../lib/page";
-import { useAction } from "../../lib/use-action";
-import stylesheet from "../../styles/verify_identity.css?url";
-import { getAssertionValues, getPasskeyCredential } from "../../lib/webauthn";
+  verifyingActionCookieNames
+} from "../../lib/identity"
+import { getErrorMessage } from "../../lib/messages"
+import { resolvePage } from "../../lib/page"
+import { useAction } from "../../lib/use-action"
+import stylesheet from "../../styles/verify_identity.css?url"
+import { getAssertionValues, getPasskeyCredential } from "../../lib/webauthn"
 
 const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.verifyIdentity(getRequest())),
-);
+  resolvePage(await auth.pages.verifyIdentity(getRequest()))
+)
 
 export const Route = createFileRoute("/verify-identity/")({
   head: () => ({
     meta: [{ title: "Verify your identity | auth.ts example" }],
-    links: [{ rel: "stylesheet", href: stylesheet }],
+    links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),
-  component: VerifyIdentityPage,
-});
+  component: VerifyIdentityPage
+})
 
 function VerifyIdentityPage() {
   const {
@@ -35,93 +35,93 @@ function VerifyIdentityPage() {
     identityVerificationPasskeyVerificationChallenge,
     verifyingAction,
     hasPasskeys,
-    userPasswordSet,
-  } = Route.useLoaderData();
-  const navigate = useNavigate();
-  const { pending, run } = useAction();
+    userPasswordSet
+  } = Route.useLoaderData()
+  const navigate = useNavigate()
+  const { pending, run } = useAction()
   const passwordVerificationPath = userPasswordSet
     ? passwordVerificationPaths[verifyingAction]
-    : undefined;
+    : undefined
 
   async function handleError(errorCode: string): Promise<string | void> {
-    const redirect = getIdentityErrorRedirect(errorCode);
+    const redirect = getIdentityErrorRedirect(errorCode)
     if (redirect !== null) {
-      await navigate({ to: redirect });
-      return;
+      await navigate({ to: redirect })
+      return
     }
     if (errorCode === "passkey_not_found") {
-      return "This passkey has been deleted.";
+      return "This passkey has been deleted."
     }
-    return getErrorMessage(errorCode);
+    return getErrorMessage(errorCode)
   }
 
   function handleVerifyWithPasskey() {
     void run("passkey", async () => {
       const idsResult = await sendActionRequest<{ webauthnCredentialIds: string[] }>(
         "get_webauthn_credential_ids",
-        { authSessionToken },
-      );
+        { authSessionToken }
+      )
       if (!idsResult.ok) {
-        return await handleError(idsResult.errorCode);
+        return await handleError(idsResult.errorCode)
       }
-      let credential: PublicKeyCredential | null;
+      let credential: PublicKeyCredential | null
       try {
         credential = await getPasskeyCredential(
           identityVerificationPasskeyVerificationChallenge,
-          idsResult.values.webauthnCredentialIds,
-        );
+          idsResult.values.webauthnCredentialIds
+        )
       } catch (error) {
-        console.error(error);
-        return;
+        console.error(error)
+        return
       }
       if (credential === null) {
-        return;
+        return
       }
       const result = await sendActionRequest<{ verifiedAction: string }>(
         "verify_identity_verification_passkey_webauthn_signature",
-        { authSessionToken, identityVerificationSessionToken, ...getAssertionValues(credential) },
-      );
+        { authSessionToken, identityVerificationSessionToken, ...getAssertionValues(credential) }
+      )
       if (!result.ok) {
-        return await handleError(result.errorCode);
+        return await handleError(result.errorCode)
       }
-      deleteCookie("identity_verification_session_token");
-      const path = verifiedActionPaths[result.values.verifiedAction];
+      deleteCookie("identity_verification_session_token")
+      const path = verifiedActionPaths[result.values.verifiedAction]
       if (path === undefined) {
-        return getErrorMessage("unexpected_error");
+        return getErrorMessage("unexpected_error")
       }
-      await navigate({ to: path });
-    });
+      await navigate({ to: path })
+    })
   }
 
   function handleVerifyWithEmailCode() {
     void run("email-code", async () => {
       const result = await sendActionRequest("issue_identity_verification_email_code", {
         authSessionToken,
-        identityVerificationSessionToken,
-      });
+        identityVerificationSessionToken
+      })
       if (!result.ok) {
-        return await handleError(result.errorCode);
+        return await handleError(result.errorCode)
       }
-      await navigate({ to: "/verify-identity/verify-email-code" });
-    });
+      await navigate({ to: "/verify-identity/verify-email-code" })
+    })
   }
 
   function handleCancel() {
     void run("cancel", async () => {
       const result = await sendActionRequest<{ cancelledAction: string }>(
         "cancel_identity_verification",
-        { authSessionToken, identityVerificationSessionToken },
-      );
+        { authSessionToken, identityVerificationSessionToken }
+      )
       if (!result.ok) {
-        return await handleError(result.errorCode);
+        return await handleError(result.errorCode)
       }
-      deleteCookie("identity_verification_session_token");
-      const cookieName = verifyingActionCookieNames[result.values.cancelledAction];
+      deleteCookie("identity_verification_session_token")
+      const cookieName = verifyingActionCookieNames[result.values.cancelledAction]
       if (cookieName !== undefined) {
-        deleteCookie(cookieName);
+        deleteCookie(cookieName)
       }
-      await navigate({ to: "/account" });
-    });
+      await navigate({ to: "/account" })
+    })
   }
 
   return (
@@ -168,5 +168,5 @@ function VerifyIdentityPage() {
         Cancel
       </button>
     </>
-  );
+  )
 }

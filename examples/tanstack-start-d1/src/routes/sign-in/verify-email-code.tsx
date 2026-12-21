@@ -1,76 +1,76 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
-import { auth } from "../../lib/auth";
-import { deleteCookie, normalizeEmailCode, sendActionRequest, setCookie } from "../../lib/client";
-import { getErrorMessage } from "../../lib/messages";
-import { resolvePage } from "../../lib/page";
-import { useAction } from "../../lib/use-action";
-import stylesheet from "../../styles/sign_in_verify_email_code.css?url";
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../../lib/auth"
+import { deleteCookie, normalizeEmailCode, sendActionRequest, setCookie } from "../../lib/client"
+import { getErrorMessage } from "../../lib/messages"
+import { resolvePage } from "../../lib/page"
+import { useAction } from "../../lib/use-action"
+import stylesheet from "../../styles/sign_in_verify_email_code.css?url"
 
 const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.signInVerifyEmailCode(getRequest())),
-);
+  resolvePage(await auth.pages.signInVerifyEmailCode(getRequest()))
+)
 
 export const Route = createFileRoute("/sign-in/verify-email-code")({
   head: () => ({
     meta: [{ title: "Sign in with email code | auth.ts example" }],
-    links: [{ rel: "stylesheet", href: stylesheet }],
+    links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),
-  component: SignInVerifyEmailCodePage,
-});
+  component: SignInVerifyEmailCodePage
+})
 
 function SignInVerifyEmailCodePage() {
-  const { emailCodeSigninSessionToken, userEmailAddress } = Route.useLoaderData();
-  const navigate = useNavigate();
-  const { pending, run } = useAction();
+  const { emailCodeSigninSessionToken, userEmailAddress } = Route.useLoaderData()
+  const navigate = useNavigate()
+  const { pending, run } = useAction()
 
   async function expire() {
-    deleteCookie("email_code_signin_session_token");
-    alert("Your session has expired.");
-    await navigate({ to: "/sign-in" });
+    deleteCookie("email_code_signin_session_token")
+    alert("Your session has expired.")
+    await navigate({ to: "/sign-in" })
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+    event.preventDefault()
     const emailCode = normalizeEmailCode(
-      new FormData(event.currentTarget).get("email_code") as string,
-    );
+      new FormData(event.currentTarget).get("email_code") as string
+    )
     void run("verify", async () => {
       const result = await sendActionRequest<{ authSessionToken: string }>(
         "verify_email_code_signin_email_code",
         {
           emailCodeSigninSessionToken,
-          emailCode,
-        },
-      );
+          emailCode
+        }
+      )
       if (!result.ok) {
         if (result.errorCode === "invalid_email_code_signin_session_token") {
-          return await expire();
+          return await expire()
         }
-        return getErrorMessage(result.errorCode);
+        return getErrorMessage(result.errorCode)
       }
-      setCookie("auth_session_token", result.values.authSessionToken);
-      deleteCookie("email_code_signin_session_token");
-      await navigate({ to: "/account" });
-    });
+      setCookie("auth_session_token", result.values.authSessionToken)
+      deleteCookie("email_code_signin_session_token")
+      await navigate({ to: "/account" })
+    })
   }
 
   function handleCancel() {
     void run("cancel", async () => {
       const result = await sendActionRequest("cancel_email_code_signin", {
-        emailCodeSigninSessionToken,
-      });
+        emailCodeSigninSessionToken
+      })
       if (!result.ok) {
         if (result.errorCode === "invalid_email_code_signin_session_token") {
-          return await expire();
+          return await expire()
         }
-        return getErrorMessage(result.errorCode);
+        return getErrorMessage(result.errorCode)
       }
-      deleteCookie("email_code_signin_session_token");
-      await navigate({ to: "/sign-in" });
-    });
+      deleteCookie("email_code_signin_session_token")
+      await navigate({ to: "/sign-in" })
+    })
   }
 
   return (
@@ -98,5 +98,5 @@ function SignInVerifyEmailCodePage() {
         Cancel
       </button>
     </>
-  );
+  )
 }

@@ -1,44 +1,44 @@
-export type ActionResult<T> = { ok: true; values: T } | { ok: false; errorCode: string };
+export type ActionResult<T> = { ok: true; values: T } | { ok: false; errorCode: string }
 
 export function setCookie(name: string, value: string): void {
-  setCookieWithExpiration(name, value, 86400);
+  setCookieWithExpiration(name, value, 86400)
 }
 
 export function deleteCookie(name: string): void {
-  setCookieWithExpiration(name, "", 0);
+  setCookieWithExpiration(name, "", 0)
 }
 
 function setCookieWithExpiration(name: string, value: string, maxAge: number): void {
-  const secure = window.location.protocol === "https:" ? "; Secure" : "";
-  document.cookie = `${name}=${value}; Max-Age=${maxAge}; SameSite=Lax; Path=/${secure}`;
+  const secure = window.location.protocol === "https:" ? "; Secure" : ""
+  document.cookie = `${name}=${value}; Max-Age=${maxAge}; SameSite=Lax; Path=/${secure}`
 }
 
 export async function sendActionRequest<T = {}>(
   action: string,
-  values: object,
+  values: object
 ): Promise<ActionResult<T>> {
   const response = await fetch("/action", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action, values }),
-  });
+    body: JSON.stringify({ action, values })
+  })
   if (!response.ok) {
-    await response.body?.cancel();
-    throw new Error(`Unexpected response status code ${response.status}`);
+    await response.body?.cancel()
+    throw new Error(`Unexpected response status code ${response.status}`)
   }
   const result = (await response.json()) as
     | { ok: true; values: T }
-    | { ok: false; errorCode: string };
+    | { ok: false; errorCode: string }
   if (!result.ok) {
-    return { ok: false, errorCode: result.errorCode };
+    return { ok: false, errorCode: result.errorCode }
   }
-  return { ok: true, values: result.values };
+  return { ok: true, values: result.values }
 }
 
 export function normalizeVerificationCode(value: string): string {
-  return value.replaceAll(" ", "").replaceAll("-", "");
+  return value.replaceAll(" ", "").replaceAll("-", "")
 }
 
 export function normalizeEmailCode(value: string): string {
-  return normalizeVerificationCode(value).toUpperCase();
+  return normalizeVerificationCode(value).toUpperCase()
 }

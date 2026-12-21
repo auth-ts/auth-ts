@@ -1,81 +1,81 @@
-import { logRouteInternalError } from "./logging";
-import type { PageResult } from "./routes";
-import * as routes from "./routes";
-import type { AuthOptions, Server } from "./server";
+import { logRouteInternalError } from "./logging"
+import type { PageResult } from "./routes"
+import * as routes from "./routes"
+import type { AuthOptions, Server } from "./server"
 import {
   clearDataBackgroundJob,
   createServer,
   createSharedServer,
-  getRequestContext,
-} from "./server";
+  getRequestContext
+} from "./server"
 
-export type { AuthOptions } from "./server";
-export type { DatabaseAdapter, DatabaseStatement } from "./database";
-export type { SendEmail } from "./email";
-export type { LoggingOptions } from "./logging";
-export type { PageResult } from "./routes";
+export type { AuthOptions } from "./server"
+export type { DatabaseAdapter, DatabaseStatement } from "./database"
+export type { SendEmail } from "./email"
+export type { LoggingOptions } from "./logging"
+export type { PageResult } from "./routes"
 
-type PageLoader<T> = (request: Request) => Promise<PageResult<T>>;
+type PageLoader<T> = (request: Request) => Promise<PageResult<T>>
 
 type PageLoaderOf<F> = F extends (server: Server, request: Request) => Promise<PageResult<infer T>>
   ? PageLoader<T>
-  : never;
+  : never
 
 export interface Auth {
-  handleRequest(request: Request): Promise<Response | null>;
-  clearData(): Promise<void>;
+  handleRequest(request: Request): Promise<Response | null>
+  clearData(): Promise<void>
   pages: {
-    home: PageLoaderOf<typeof routes.homePage>;
-    signUp: PageLoaderOf<typeof routes.signUpPage>;
-    signUpVerifyEmailAddress: PageLoaderOf<typeof routes.signUpVerifyEmailAddressPage>;
-    signUpRegisterPasskey: PageLoaderOf<typeof routes.signUpRegisterPasskeyPage>;
+    home: PageLoaderOf<typeof routes.homePage>
+    signUp: PageLoaderOf<typeof routes.signUpPage>
+    signUpVerifyEmailAddress: PageLoaderOf<typeof routes.signUpVerifyEmailAddressPage>
+    signUpRegisterPasskey: PageLoaderOf<typeof routes.signUpRegisterPasskeyPage>
     signUpRegisterPasskeySetPasskeyName: PageLoaderOf<
       typeof routes.signUpRegisterPasskeySetPasskeyNamePage
-    >;
-    signUpSetPassword: PageLoaderOf<typeof routes.signUpSetPasswordPage>;
-    account: PageLoaderOf<typeof routes.accountPage>;
-    signIn: PageLoaderOf<typeof routes.signInPage>;
-    signInVerifyEmailCode: PageLoaderOf<typeof routes.signInVerifyEmailCodePage>;
-    verifyIdentity: PageLoaderOf<typeof routes.verifyIdentityPage>;
-    verifyIdentityVerifyEmailCode: PageLoaderOf<typeof routes.verifyIdentityVerifyEmailCodePage>;
+    >
+    signUpSetPassword: PageLoaderOf<typeof routes.signUpSetPasswordPage>
+    account: PageLoaderOf<typeof routes.accountPage>
+    signIn: PageLoaderOf<typeof routes.signInPage>
+    signInVerifyEmailCode: PageLoaderOf<typeof routes.signInVerifyEmailCodePage>
+    verifyIdentity: PageLoaderOf<typeof routes.verifyIdentityPage>
+    verifyIdentityVerifyEmailCode: PageLoaderOf<typeof routes.verifyIdentityVerifyEmailCodePage>
     updateEmailAddressVerifyPassword: PageLoaderOf<
       typeof routes.updateEmailAddressVerifyPasswordPage
-    >;
+    >
     updateEmailAddressSetNewEmailAddress: PageLoaderOf<
       typeof routes.updateEmailAddressSetNewEmailAddressPage
-    >;
+    >
     updateEmailAddressVerifyNewEmailAddress: PageLoaderOf<
       typeof routes.updateEmailAddressVerifyNewEmailAddressPage
-    >;
-    registerPasskeyCreatePasskey: PageLoaderOf<typeof routes.registerPasskeyCreatePasskeyPage>;
-    registerPasskeySetPasskeyName: PageLoaderOf<typeof routes.registerPasskeySetPasskeyNamePage>;
-    deletePasskeyConfirm: PageLoaderOf<typeof routes.deletePasskeyConfirmPage>;
-    deleteAccountVerifyPassword: PageLoaderOf<typeof routes.deleteAccountVerifyPasswordPage>;
-    deleteAccountConfirm: PageLoaderOf<typeof routes.deleteAccountConfirmPage>;
-    updatePasswordVerifyPassword: PageLoaderOf<typeof routes.updatePasswordVerifyPasswordPage>;
-    updatePasswordSetNewPassword: PageLoaderOf<typeof routes.updatePasswordSetNewPasswordPage>;
-    resetPassword: PageLoaderOf<typeof routes.resetPasswordPage>;
-    resetPasswordVerifyEmailCode: PageLoaderOf<typeof routes.resetPasswordVerifyEmailCodePage>;
-    resetPasswordSetNewPassword: PageLoaderOf<typeof routes.resetPasswordSetNewPasswordPage>;
-  };
+    >
+    registerPasskeyCreatePasskey: PageLoaderOf<typeof routes.registerPasskeyCreatePasskeyPage>
+    registerPasskeySetPasskeyName: PageLoaderOf<typeof routes.registerPasskeySetPasskeyNamePage>
+    deletePasskeyConfirm: PageLoaderOf<typeof routes.deletePasskeyConfirmPage>
+    deleteAccountVerifyPassword: PageLoaderOf<typeof routes.deleteAccountVerifyPasswordPage>
+    deleteAccountConfirm: PageLoaderOf<typeof routes.deleteAccountConfirmPage>
+    updatePasswordVerifyPassword: PageLoaderOf<typeof routes.updatePasswordVerifyPasswordPage>
+    updatePasswordSetNewPassword: PageLoaderOf<typeof routes.updatePasswordSetNewPasswordPage>
+    resetPassword: PageLoaderOf<typeof routes.resetPasswordPage>
+    resetPasswordVerifyEmailCode: PageLoaderOf<typeof routes.resetPasswordVerifyEmailCodePage>
+    resetPasswordSetNewPassword: PageLoaderOf<typeof routes.resetPasswordSetNewPasswordPage>
+  }
 }
 
 export function createAuth(options: AuthOptions): Auth {
-  const shared = createSharedServer(options);
+  const shared = createSharedServer(options)
 
   function page<T>(
     routeName: string,
-    loader: (server: Server, request: Request) => Promise<PageResult<T>>,
+    loader: (server: Server, request: Request) => Promise<PageResult<T>>
   ): PageLoader<T> {
     return async (request) => {
       try {
-        return await loader(await createServer(shared, request), request);
+        return await loader(await createServer(shared, request), request)
       } catch (error) {
-        const context = getRequestContext(shared, request);
-        logRouteInternalError(shared, context, routeName, String(error));
-        throw new Error(`unexpected error (request ID: ${context.requestId})`);
+        const context = getRequestContext(shared, request)
+        logRouteInternalError(shared, context, routeName, String(error))
+        throw new Error(`unexpected error (request ID: ${context.requestId})`)
       }
-    };
+    }
   }
 
   return {
@@ -86,71 +86,71 @@ export function createAuth(options: AuthOptions): Auth {
       signUp: page("sign_up_page", routes.signUpPage),
       signUpVerifyEmailAddress: page(
         "sign_up_verify_email_address_page",
-        routes.signUpVerifyEmailAddressPage,
+        routes.signUpVerifyEmailAddressPage
       ),
       signUpRegisterPasskey: page(
         "sign_up_register_passkey_page",
-        routes.signUpRegisterPasskeyPage,
+        routes.signUpRegisterPasskeyPage
       ),
       signUpRegisterPasskeySetPasskeyName: page(
         "sign_up_register_passkey_set_passkey_name_page",
-        routes.signUpRegisterPasskeySetPasskeyNamePage,
+        routes.signUpRegisterPasskeySetPasskeyNamePage
       ),
       signUpSetPassword: page("sign_up_set_password_page", routes.signUpSetPasswordPage),
       account: page("account_page", routes.accountPage),
       signIn: page("sign_in_page", routes.signInPage),
       signInVerifyEmailCode: page(
         "sign_in_verify_email_code_page",
-        routes.signInVerifyEmailCodePage,
+        routes.signInVerifyEmailCodePage
       ),
       verifyIdentity: page("verify_identity_page", routes.verifyIdentityPage),
       verifyIdentityVerifyEmailCode: page(
         "verify_identity_verify_email_code_page",
-        routes.verifyIdentityVerifyEmailCodePage,
+        routes.verifyIdentityVerifyEmailCodePage
       ),
       updateEmailAddressVerifyPassword: page(
         "update_email_address_verify_password_page",
-        routes.updateEmailAddressVerifyPasswordPage,
+        routes.updateEmailAddressVerifyPasswordPage
       ),
       updateEmailAddressSetNewEmailAddress: page(
         "update_email_address_set_new_email_address_page",
-        routes.updateEmailAddressSetNewEmailAddressPage,
+        routes.updateEmailAddressSetNewEmailAddressPage
       ),
       updateEmailAddressVerifyNewEmailAddress: page(
         "update_email_address_verify_new_email_address_page",
-        routes.updateEmailAddressVerifyNewEmailAddressPage,
+        routes.updateEmailAddressVerifyNewEmailAddressPage
       ),
       registerPasskeyCreatePasskey: page(
         "register_passkey_create_passkey_page",
-        routes.registerPasskeyCreatePasskeyPage,
+        routes.registerPasskeyCreatePasskeyPage
       ),
       registerPasskeySetPasskeyName: page(
         "register_passkey_set_passkey_name_page",
-        routes.registerPasskeySetPasskeyNamePage,
+        routes.registerPasskeySetPasskeyNamePage
       ),
       deletePasskeyConfirm: page("delete_passkey_confirm_page", routes.deletePasskeyConfirmPage),
       deleteAccountVerifyPassword: page(
         "delete_account_verify_password_page",
-        routes.deleteAccountVerifyPasswordPage,
+        routes.deleteAccountVerifyPasswordPage
       ),
       deleteAccountConfirm: page("delete_account_confirm_page", routes.deleteAccountConfirmPage),
       updatePasswordVerifyPassword: page(
         "update_password_verify_password_page",
-        routes.updatePasswordVerifyPasswordPage,
+        routes.updatePasswordVerifyPasswordPage
       ),
       updatePasswordSetNewPassword: page(
         "update_password_set_new_password_page",
-        routes.updatePasswordSetNewPasswordPage,
+        routes.updatePasswordSetNewPasswordPage
       ),
       resetPassword: page("reset_password_page", routes.resetPasswordPage),
       resetPasswordVerifyEmailCode: page(
         "reset_password_verify_email_code_page",
-        routes.resetPasswordVerifyEmailCodePage,
+        routes.resetPasswordVerifyEmailCodePage
       ),
       resetPasswordSetNewPassword: page(
         "reset_password_set_new_password_page",
-        routes.resetPasswordSetNewPasswordPage,
-      ),
-    },
-  };
+        routes.resetPasswordSetNewPasswordPage
+      )
+    }
+  }
 }

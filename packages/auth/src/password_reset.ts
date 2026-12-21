@@ -1,72 +1,72 @@
-import type { Row, Rows } from "@pilcrowjs/db-query";
-import type { AuthSession } from "./auth_session";
-import { constantTimeCompare } from "./crypto";
-import { isConstraintError } from "./database";
-import { generateEmailCode } from "./email_code";
-import { ItemConflictError, ItemNotFoundError } from "./errors";
-import { generateHashingSalt, hashWithSalt } from "./hashing";
-import { generateItemId } from "./random";
-import type { Server } from "./server";
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session";
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time";
-import { hashUserPassword } from "./user";
+import type { Row, Rows } from "@pilcrowjs/db-query"
+import type { AuthSession } from "./auth_session"
+import { constantTimeCompare } from "./crypto"
+import { isConstraintError } from "./database"
+import { generateEmailCode } from "./email_code"
+import { ItemConflictError, ItemNotFoundError } from "./errors"
+import { generateHashingSalt, hashWithSalt } from "./hashing"
+import { generateItemId } from "./random"
+import type { Server } from "./server"
+import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import { hashUserPassword } from "./user"
 
 export interface PasswordResetSession {
-  id: string;
-  userId: string;
-  secretHash: Uint8Array;
-  emailCodeHash: Uint8Array;
-  emailCodeSalt: Uint8Array;
-  userIdentityVerified: boolean;
-  createdAt: Date;
+  id: string
+  userId: string
+  secretHash: Uint8Array
+  emailCodeHash: Uint8Array
+  emailCodeSalt: Uint8Array
+  userIdentityVerified: boolean
+  createdAt: Date
 }
 
 export function comparePasswordResetSessionSecretAgainstHash(
   passwordResetSession: PasswordResetSession,
-  secret: Uint8Array,
+  secret: Uint8Array
 ): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), passwordResetSession.secretHash);
+  return constantTimeCompare(hashSessionSecret(secret), passwordResetSession.secretHash)
 }
 
 export function hashPasswordResetEmailCode(
   server: Server,
   emailCode: string,
-  salt: Uint8Array,
+  salt: Uint8Array
 ): Promise<Uint8Array> {
-  return hashWithSalt(server, emailCode, salt);
+  return hashWithSalt(server, emailCode, salt)
 }
 
 export async function createPasswordResetFromUserEmailAddress(
   server: Server,
-  userEmailAddress: string,
+  userEmailAddress: string
 ): Promise<[PasswordResetSession, Uint8Array, string]> {
-  const now = getCurrentTimeSecondPrecision();
+  const now = getCurrentTimeSecondPrecision()
 
-  const id = generateItemId();
-  const secret = generateSessionSecret();
-  const secretHash = hashSessionSecret(secret);
+  const id = generateItemId()
+  const secret = generateSessionSecret()
+  const secretHash = hashSessionSecret(secret)
 
-  const emailCode = generateEmailCode();
-  const emailCodeSalt = generateHashingSalt();
-  const emailCodeHash = await hashPasswordResetEmailCode(server, emailCode, emailCodeSalt);
+  const emailCode = generateEmailCode()
+  const emailCodeSalt = generateHashingSalt()
+  const emailCodeHash = await hashPasswordResetEmailCode(server, emailCode, emailCodeSalt)
 
-  let row: Row | null;
+  let row: Row | null
   try {
     row = await server.database.queryOne(
       `INSERT INTO password_reset_session (id, userId, secretHash, emailCodeHash, emailCodeSalt, createdAt)
 SELECT ?, user.id, ?, ?, ?, ? FROM user
 WHERE user.emailAddress = ?
 RETURNING userId`,
-      [id, secretHash, emailCodeHash, emailCodeSalt, toUnixSeconds(now), userEmailAddress],
-    );
+      [id, secretHash, emailCodeHash, emailCodeSalt, toUnixSeconds(now), userEmailAddress]
+    )
   } catch (error) {
     if (isConstraintError(error)) {
-      throw new ItemConflictError();
+      throw new ItemConflictError()
     }
-    throw new Error(`failed to insert into password_reset_session table: ${String(error)}`);
+    throw new Error(`failed to insert into password_reset_session table: ${String(error)}`)
   }
   if (row === null) {
-    throw new ItemNotFoundError();
+    throw new ItemNotFoundError()
   }
 
   const passwordResetSession: PasswordResetSession = {
@@ -76,22 +76,22 @@ RETURNING userId`,
     emailCodeHash,
     emailCodeSalt,
     userIdentityVerified: false,
-    createdAt: now,
-  };
+    createdAt: now
+  }
 
-  return [passwordResetSession, secret, emailCode];
+  return [passwordResetSession, secret, emailCode]
 }
 
 export async function getPasswordReset(
   server: Server,
-  passwordResetSessionId: string,
+  passwordResetSessionId: string
 ): Promise<PasswordResetSession> {
   const row = await server.database.queryOne(
     "SELECT userId, secretHash, emailCodeHash, emailCodeSalt, userIdentityVerified, createdAt FROM password_reset_session WHERE id = ?",
-    [passwordResetSessionId],
-  );
+    [passwordResetSessionId]
+  )
   if (row === null) {
-    throw new ItemNotFoundError();
+    throw new ItemNotFoundError()
   }
   const passwordResetSession: PasswordResetSession = {
     id: passwordResetSessionId,
@@ -100,107 +100,107 @@ export async function getPasswordReset(
     emailCodeHash: row.bytes(2),
     emailCodeSalt: row.bytes(3),
     userIdentityVerified: Boolean(row.number(4)),
-    createdAt: fromUnixSeconds(row.number(5)),
-  };
-
-  if (Date.now() - passwordResetSession.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError();
+    createdAt: fromUnixSeconds(row.number(5))
   }
 
-  return passwordResetSession;
+  if (Date.now() - passwordResetSession.createdAt.getTime() >= 60 * 60 * 1000) {
+    throw new ItemNotFoundError()
+  }
+
+  return passwordResetSession
 }
 
 export async function getPasswordResetUserEmailAddress(
   server: Server,
-  passwordResetSessionId: string,
+  passwordResetSessionId: string
 ): Promise<string> {
   const row = await server.database.queryOne(
     "SELECT user.emailAddress FROM password_reset_session INNER JOIN user ON password_reset_session.userId = user.id WHERE password_reset_session.id = ?",
-    [passwordResetSessionId],
-  );
+    [passwordResetSessionId]
+  )
   if (row === null) {
-    throw new ItemNotFoundError();
+    throw new ItemNotFoundError()
   }
-  return row.string(0);
+  return row.string(0)
 }
 
 export class InvalidPasswordResetTokenError extends Error {
   constructor() {
-    super("invalid password reset session token");
+    super("invalid password reset session token")
   }
 }
 
 export async function validatePasswordResetToken(
   server: Server,
-  passwordResetSessionToken: string,
+  passwordResetSessionToken: string
 ): Promise<PasswordResetSession> {
-  let passwordResetSessionId: string;
-  let passwordResetSessionSecret: Uint8Array;
+  let passwordResetSessionId: string
+  let passwordResetSessionSecret: Uint8Array
   try {
-    [passwordResetSessionId, passwordResetSessionSecret] =
-      parseSessionToken(passwordResetSessionToken);
+    ;[passwordResetSessionId, passwordResetSessionSecret] =
+      parseSessionToken(passwordResetSessionToken)
   } catch {
-    throw new InvalidPasswordResetTokenError();
+    throw new InvalidPasswordResetTokenError()
   }
 
-  let passwordResetSession: PasswordResetSession;
+  let passwordResetSession: PasswordResetSession
   try {
-    passwordResetSession = await getPasswordReset(server, passwordResetSessionId);
+    passwordResetSession = await getPasswordReset(server, passwordResetSessionId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
-      throw new InvalidPasswordResetTokenError();
+      throw new InvalidPasswordResetTokenError()
     }
-    throw new Error(`failed to get password reset session: ${String(error)}`);
+    throw new Error(`failed to get password reset session: ${String(error)}`)
   }
 
   if (
     !comparePasswordResetSessionSecretAgainstHash(passwordResetSession, passwordResetSessionSecret)
   ) {
-    throw new InvalidPasswordResetTokenError();
+    throw new InvalidPasswordResetTokenError()
   }
 
-  return passwordResetSession;
+  return passwordResetSession
 }
 
-export const passwordResetSessionTokenCookieName = "password_reset_session_token";
+export const passwordResetSessionTokenCookieName = "password_reset_session_token"
 
 export async function validateRequestPasswordResetToken(
   server: Server,
-  request: Request,
+  request: Request
 ): Promise<[PasswordResetSession, string]> {
-  const passwordResetSessionToken = getCookie(request, passwordResetSessionTokenCookieName);
+  const passwordResetSessionToken = getCookie(request, passwordResetSessionTokenCookieName)
   if (passwordResetSessionToken === null) {
-    throw new InvalidPasswordResetTokenError();
+    throw new InvalidPasswordResetTokenError()
   }
-  const passwordResetSession = await validatePasswordResetToken(server, passwordResetSessionToken);
-  return [passwordResetSession, passwordResetSessionToken];
+  const passwordResetSession = await validatePasswordResetToken(server, passwordResetSessionToken)
+  return [passwordResetSession, passwordResetSessionToken]
 }
 
 export async function setPasswordResetSessionAsUserIdentityVerified(
   server: Server,
-  passwordResetSessionId: string,
+  passwordResetSessionId: string
 ): Promise<void> {
   await server.database.execute(
     "UPDATE password_reset_session SET userIdentityVerified = 1 WHERE id = ? AND userIdentityVerified = 0",
-    [passwordResetSessionId],
-  );
+    [passwordResetSessionId]
+  )
 }
 
 export async function completePasswordReset(
   server: Server,
   passwordResetSessionId: string,
-  newUserPassword: string,
+  newUserPassword: string
 ): Promise<[AuthSession, Uint8Array]> {
-  const now = getCurrentTimeSecondPrecision();
+  const now = getCurrentTimeSecondPrecision()
 
-  const newUserPasswordSalt = generateHashingSalt();
-  const newUserPasswordHash = await hashUserPassword(server, newUserPassword, newUserPasswordSalt);
+  const newUserPasswordSalt = generateHashingSalt()
+  const newUserPasswordHash = await hashUserPassword(server, newUserPassword, newUserPasswordSalt)
 
-  const authSessionId = generateItemId();
-  const authSessionSecret = generateSessionSecret();
-  const authSessionSecretHash = hashSessionSecret(authSessionSecret);
+  const authSessionId = generateItemId()
+  const authSessionSecret = generateSessionSecret()
+  const authSessionSecretHash = hashSessionSecret(authSessionSecret)
 
-  let results: Rows[];
+  let results: Rows[]
   try {
     results = await server.database.transaction([
       {
@@ -209,47 +209,47 @@ WHERE user.id = password_reset_session.userId
 AND password_reset_session.id = ?
 AND password_reset_session.userIdentityVerified = 1
 RETURNING id`,
-        params: [newUserPasswordHash, newUserPasswordSalt, passwordResetSessionId],
+        params: [newUserPasswordHash, newUserPasswordSalt, passwordResetSessionId]
       },
       {
         statement: `INSERT INTO auth_session (id, userId, secretHash, createdAt)
 SELECT ?, userId, ?, ? FROM password_reset_session
 WHERE id = ?
 AND userIdentityVerified = 1`,
-        params: [authSessionId, authSessionSecretHash, toUnixSeconds(now), passwordResetSessionId],
-      },
-    ]);
+        params: [authSessionId, authSessionSecretHash, toUnixSeconds(now), passwordResetSessionId]
+      }
+    ])
   } catch (error) {
     if (isConstraintError(error)) {
-      throw new ItemConflictError();
+      throw new ItemConflictError()
     }
-    throw new Error(`failed to complete password reset: ${String(error)}`);
+    throw new Error(`failed to complete password reset: ${String(error)}`)
   }
 
-  const [row] = results[0] ?? [];
+  const [row] = results[0] ?? []
   if (row === undefined) {
-    throw new ItemNotFoundError();
+    throw new ItemNotFoundError()
   }
 
   const authSession: AuthSession = {
     id: authSessionId,
     userId: row.string(0),
     secretHash: authSessionSecretHash,
-    createdAt: now,
-  };
+    createdAt: now
+  }
 
-  return [authSession, authSessionSecret];
+  return [authSession, authSessionSecret]
 }
 
 export async function deletePasswordResetSession(
   server: Server,
-  passwordResetSessionId: string,
+  passwordResetSessionId: string
 ): Promise<void> {
   const result = await server.database.query(
     "DELETE FROM password_reset_session WHERE id = ? RETURNING id",
-    [passwordResetSessionId],
-  );
+    [passwordResetSessionId]
+  )
   if (result.count() < 1) {
-    throw new ItemNotFoundError();
+    throw new ItemNotFoundError()
   }
 }

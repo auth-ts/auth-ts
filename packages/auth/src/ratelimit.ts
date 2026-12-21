@@ -1,135 +1,135 @@
 interface BucketNode {
-  newerNode: BucketNode | null;
-  olderNode: BucketNode | null;
-  key: string;
-  tokenCount: number;
-  lastRefilledAt: number;
+  newerNode: BucketNode | null
+  olderNode: BucketNode | null
+  key: string
+  tokenCount: number
+  lastRefilledAt: number
 }
 
 export class Limit {
-  private nodes = new Map<string, BucketNode>();
-  private newestNode: BucketNode | null = null;
-  private oldestNode: BucketNode | null = null;
-  private maxItemCount: number;
-  private maxTokenCount: number;
-  private refillIntervalMilliseconds: number;
+  private nodes = new Map<string, BucketNode>()
+  private newestNode: BucketNode | null = null
+  private oldestNode: BucketNode | null = null
+  private maxItemCount: number
+  private maxTokenCount: number
+  private refillIntervalMilliseconds: number
 
   constructor(maxItemCount: number, maxTokenCount: number, refillIntervalMilliseconds: number) {
     if (maxItemCount < 1) {
-      throw new Error("maxItemCount must be greater than 0");
+      throw new Error("maxItemCount must be greater than 0")
     }
     if (maxTokenCount < 1) {
-      throw new Error("maxTokenCount must be greater than 0");
+      throw new Error("maxTokenCount must be greater than 0")
     }
     if (refillIntervalMilliseconds <= 0) {
-      throw new Error("refillInterval must be positive");
+      throw new Error("refillInterval must be positive")
     }
-    this.maxItemCount = maxItemCount;
-    this.maxTokenCount = maxTokenCount;
-    this.refillIntervalMilliseconds = refillIntervalMilliseconds;
+    this.maxItemCount = maxItemCount
+    this.maxTokenCount = maxTokenCount
+    this.refillIntervalMilliseconds = refillIntervalMilliseconds
   }
 
   consume(key: string): boolean {
-    const now = Date.now();
+    const now = Date.now()
 
-    const node = this.nodes.get(key);
+    const node = this.nodes.get(key)
     if (node === undefined) {
       const newNode: BucketNode = {
         newerNode: null,
         olderNode: null,
         key,
         tokenCount: this.maxTokenCount - 1,
-        lastRefilledAt: now,
-      };
+        lastRefilledAt: now
+      }
 
       if (this.nodes.size === this.maxItemCount && this.oldestNode !== null) {
         if (this.newestNode === this.oldestNode) {
-          this.nodes.delete(this.oldestNode.key);
-          this.newestNode = null;
-          this.oldestNode = null;
+          this.nodes.delete(this.oldestNode.key)
+          this.newestNode = null
+          this.oldestNode = null
         } else {
-          this.nodes.delete(this.oldestNode.key);
-          this.oldestNode.newerNode!.olderNode = null;
-          this.oldestNode = this.oldestNode.newerNode;
+          this.nodes.delete(this.oldestNode.key)
+          this.oldestNode.newerNode!.olderNode = null
+          this.oldestNode = this.oldestNode.newerNode
         }
       }
 
       if (this.newestNode !== null) {
-        this.newestNode.newerNode = newNode;
-        newNode.olderNode = this.newestNode;
+        this.newestNode.newerNode = newNode
+        newNode.olderNode = this.newestNode
       }
 
-      this.nodes.set(key, newNode);
-      this.newestNode = newNode;
+      this.nodes.set(key, newNode)
+      this.newestNode = newNode
       if (this.oldestNode === null) {
-        this.oldestNode = newNode;
+        this.oldestNode = newNode
       }
 
-      return true;
+      return true
     }
 
     const tokenRefillCount = Math.floor(
-      (now - node.lastRefilledAt) / this.refillIntervalMilliseconds,
-    );
-    node.tokenCount += tokenRefillCount;
+      (now - node.lastRefilledAt) / this.refillIntervalMilliseconds
+    )
+    node.tokenCount += tokenRefillCount
     if (node.tokenCount > this.maxTokenCount) {
-      node.tokenCount = this.maxTokenCount;
+      node.tokenCount = this.maxTokenCount
     }
-    node.lastRefilledAt += this.refillIntervalMilliseconds * tokenRefillCount;
+    node.lastRefilledAt += this.refillIntervalMilliseconds * tokenRefillCount
 
     if (node !== this.newestNode) {
       if (node === this.oldestNode) {
-        node.newerNode!.olderNode = null;
-        this.oldestNode = node.newerNode;
+        node.newerNode!.olderNode = null
+        this.oldestNode = node.newerNode
       } else {
-        node.newerNode!.olderNode = node.olderNode;
-        node.olderNode!.newerNode = node.newerNode;
+        node.newerNode!.olderNode = node.olderNode
+        node.olderNode!.newerNode = node.newerNode
       }
-      node.newerNode = null;
-      this.newestNode!.newerNode = node;
-      node.olderNode = this.newestNode;
-      this.newestNode = node;
+      node.newerNode = null
+      this.newestNode!.newerNode = node
+      node.olderNode = this.newestNode
+      this.newestNode = node
       if (this.oldestNode === null) {
-        this.oldestNode = node;
+        this.oldestNode = node
       }
     }
 
     if (node.tokenCount < 1) {
-      return false;
+      return false
     }
 
-    node.tokenCount--;
-    return true;
+    node.tokenCount--
+    return true
   }
 
   delete(key: string): boolean {
-    const node = this.nodes.get(key);
+    const node = this.nodes.get(key)
     if (node === undefined) {
-      return false;
+      return false
     }
 
     if (node.newerNode !== null) {
-      node.newerNode.olderNode = node.olderNode;
+      node.newerNode.olderNode = node.olderNode
     }
     if (node.olderNode !== null) {
-      node.olderNode.newerNode = node.newerNode;
+      node.olderNode.newerNode = node.newerNode
     }
 
-    this.nodes.delete(node.key);
+    this.nodes.delete(node.key)
 
     if (node === this.newestNode) {
-      this.newestNode = node.olderNode;
+      this.newestNode = node.olderNode
     }
     if (node === this.oldestNode) {
-      this.oldestNode = node.newerNode;
+      this.oldestNode = node.newerNode
     }
 
-    return true;
+    return true
   }
 
   clear(): void {
-    this.nodes = new Map();
-    this.newestNode = null;
-    this.oldestNode = null;
+    this.nodes = new Map()
+    this.newestNode = null
+    this.oldestNode = null
   }
 }

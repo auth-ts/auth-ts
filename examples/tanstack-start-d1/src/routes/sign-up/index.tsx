@@ -1,43 +1,43 @@
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
-import { auth } from "../../lib/auth";
-import { sendActionRequest, setCookie } from "../../lib/client";
-import { getErrorMessage } from "../../lib/messages";
-import { resolvePage } from "../../lib/page";
-import { useAction } from "../../lib/use-action";
-import stylesheet from "../../styles/sign_up.css?url";
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../../lib/auth"
+import { sendActionRequest, setCookie } from "../../lib/client"
+import { getErrorMessage } from "../../lib/messages"
+import { resolvePage } from "../../lib/page"
+import { useAction } from "../../lib/use-action"
+import stylesheet from "../../styles/sign_up.css?url"
 
 const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.signUp(getRequest())),
-);
+  resolvePage(await auth.pages.signUp(getRequest()))
+)
 
 export const Route = createFileRoute("/sign-up/")({
   head: () => ({
     meta: [{ title: "Create an account | auth.ts example" }],
-    links: [{ rel: "stylesheet", href: stylesheet }],
+    links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),
-  component: SignUpPage,
-});
+  component: SignUpPage
+})
 
 function SignUpPage() {
-  const navigate = useNavigate();
-  const { pending, run } = useAction();
+  const navigate = useNavigate()
+  const { pending, run } = useAction()
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const emailAddress = new FormData(event.currentTarget).get("email_address") as string;
+    event.preventDefault()
+    const emailAddress = new FormData(event.currentTarget).get("email_address") as string
     void run("submit", async () => {
       const result = await sendActionRequest<{ signupSessionToken: string }>("start_signup", {
-        emailAddress,
-      });
+        emailAddress
+      })
       if (!result.ok) {
-        return getErrorMessage(result.errorCode);
+        return getErrorMessage(result.errorCode)
       }
-      setCookie("signup_session_token", result.values.signupSessionToken);
-      await navigate({ to: "/sign-up/verify-email-address" });
-    });
+      setCookie("signup_session_token", result.values.signupSessionToken)
+      await navigate({ to: "/sign-up/verify-email-address" })
+    })
   }
 
   return (
@@ -61,5 +61,5 @@ function SignUpPage() {
         Sign in with an existing account
       </Link>
     </>
-  );
+  )
 }

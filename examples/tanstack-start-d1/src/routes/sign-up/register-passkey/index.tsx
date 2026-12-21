@@ -1,63 +1,63 @@
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
-import { auth } from "../../../lib/auth";
-import { deleteCookie, sendActionRequest, setCookie } from "../../../lib/client";
-import { getErrorMessage } from "../../../lib/messages";
-import { resolvePage } from "../../../lib/page";
-import { useAction } from "../../../lib/use-action";
-import stylesheet from "../../../styles/sign_up_register_passkey.css?url";
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../../../lib/auth"
+import { deleteCookie, sendActionRequest, setCookie } from "../../../lib/client"
+import { getErrorMessage } from "../../../lib/messages"
+import { resolvePage } from "../../../lib/page"
+import { useAction } from "../../../lib/use-action"
+import stylesheet from "../../../styles/sign_up_register_passkey.css?url"
 import {
   createPasskeyCredential,
   encodeBase64,
-  getCredentialErrorMessage,
-} from "../../../lib/webauthn";
+  getCredentialErrorMessage
+} from "../../../lib/webauthn"
 
 const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.signUpRegisterPasskey(getRequest())),
-);
+  resolvePage(await auth.pages.signUpRegisterPasskey(getRequest()))
+)
 
 export const Route = createFileRoute("/sign-up/register-passkey/")({
   head: () => ({
     meta: [{ title: "Register a passkey | auth.ts example" }],
-    links: [{ rel: "stylesheet", href: stylesheet }],
+    links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),
-  component: SignUpRegisterPasskeyPage,
-});
+  component: SignUpRegisterPasskeyPage
+})
 
 function SignUpRegisterPasskeyPage() {
-  const { signupSessionToken, signupTargetUserId, signupEmailAddress } = Route.useLoaderData();
-  const navigate = useNavigate();
-  const { pending, run } = useAction();
+  const { signupSessionToken, signupTargetUserId, signupEmailAddress } = Route.useLoaderData()
+  const navigate = useNavigate()
+  const { pending, run } = useAction()
 
   async function expire(text: string) {
-    deleteCookie("signup_session_token");
-    alert(text);
-    await navigate({ to: "/sign-up" });
+    deleteCookie("signup_session_token")
+    alert(text)
+    await navigate({ to: "/sign-up" })
   }
 
   function handleCreatePasskey() {
     void run("create", async () => {
-      let credential: PublicKeyCredential;
+      let credential: PublicKeyCredential
       try {
-        credential = await createPasskeyCredential(signupTargetUserId, signupEmailAddress, []);
+        credential = await createPasskeyCredential(signupTargetUserId, signupEmailAddress, [])
       } catch (error) {
-        return getCredentialErrorMessage(error);
+        return getCredentialErrorMessage(error)
       }
-      const response = credential.response as AuthenticatorAttestationResponse;
+      const response = credential.response as AuthenticatorAttestationResponse
       const result = await sendActionRequest("set_signup_passkey_webauthn_credential", {
         signupSessionToken,
-        webauthnAuthenticatorData: encodeBase64(response.getAuthenticatorData()),
-      });
+        webauthnAuthenticatorData: encodeBase64(response.getAuthenticatorData())
+      })
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
-          return await expire("Your session has expired.");
+          return await expire("Your session has expired.")
         }
-        return getErrorMessage(result.errorCode);
+        return getErrorMessage(result.errorCode)
       }
-      await navigate({ to: "/sign-up/register-passkey/set-passkey-name" });
-    });
+      await navigate({ to: "/sign-up/register-passkey/set-passkey-name" })
+    })
   }
 
   function handleSkip() {
@@ -65,22 +65,22 @@ function SignUpRegisterPasskeyPage() {
       const result = await sendActionRequest<{ authSessionToken: string }>(
         "complete_signup_without_passkey_registration",
         {
-          signupSessionToken,
-        },
-      );
+          signupSessionToken
+        }
+      )
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
-          return await expire("Your session has expired.");
+          return await expire("Your session has expired.")
         }
         if (result.errorCode === "email_address_already_used") {
-          return await expire("This email address is already linked to an existing account.");
+          return await expire("This email address is already linked to an existing account.")
         }
-        return getErrorMessage(result.errorCode);
+        return getErrorMessage(result.errorCode)
       }
-      setCookie("auth_session_token", result.values.authSessionToken);
-      deleteCookie("signup_session_token");
-      await navigate({ to: "/account" });
-    });
+      setCookie("auth_session_token", result.values.authSessionToken)
+      deleteCookie("signup_session_token")
+      await navigate({ to: "/account" })
+    })
   }
 
   return (
@@ -112,5 +112,5 @@ function SignUpRegisterPasskeyPage() {
         </button>
       </div>
     </>
-  );
+  )
 }

@@ -1,27 +1,27 @@
 export class Semaphore {
-  private available: number;
-  private waiting: (() => void)[] = [];
+  private available: number
+  private waiting: (() => void)[] = []
 
   constructor(size: number) {
-    this.available = size;
+    this.available = size
   }
 
   async acquire(): Promise<void> {
     if (this.available > 0) {
-      this.available--;
-      return;
+      this.available--
+      return
     }
     await new Promise<void>((resolve) => {
-      this.waiting.push(resolve);
-    });
+      this.waiting.push(resolve)
+    })
   }
 
   release(): void {
-    const next = this.waiting.shift();
+    const next = this.waiting.shift()
     if (next === undefined) {
-      this.available++;
-      return;
+      this.available++
+      return
     }
-    next();
+    next()
   }
 }

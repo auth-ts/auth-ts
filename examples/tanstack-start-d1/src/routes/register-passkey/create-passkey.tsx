@@ -1,107 +1,107 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
-import { auth } from "../../lib/auth";
-import { deleteCookie, sendActionRequest } from "../../lib/client";
-import { getErrorMessage } from "../../lib/messages";
-import { resolvePage } from "../../lib/page";
-import { useAction } from "../../lib/use-action";
-import stylesheet from "../../styles/register_passkey_create_passkey.css?url";
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../../lib/auth"
+import { deleteCookie, sendActionRequest } from "../../lib/client"
+import { getErrorMessage } from "../../lib/messages"
+import { resolvePage } from "../../lib/page"
+import { useAction } from "../../lib/use-action"
+import stylesheet from "../../styles/register_passkey_create_passkey.css?url"
 import {
   createPasskeyCredential,
   encodeBase64,
-  getCredentialErrorMessage,
-} from "../../lib/webauthn";
+  getCredentialErrorMessage
+} from "../../lib/webauthn"
 
 const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.registerPasskeyCreatePasskey(getRequest())),
-);
+  resolvePage(await auth.pages.registerPasskeyCreatePasskey(getRequest()))
+)
 
 export const Route = createFileRoute("/register-passkey/create-passkey")({
   head: () => ({
     meta: [{ title: "Create a passkey | auth.ts example" }],
-    links: [{ rel: "stylesheet", href: stylesheet }],
+    links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),
-  component: RegisterPasskeyCreatePasskeyPage,
-});
+  component: RegisterPasskeyCreatePasskeyPage
+})
 
 function RegisterPasskeyCreatePasskeyPage() {
   const { authSessionToken, passkeyRegistrationSessionToken, userId, userEmailAddress } =
-    Route.useLoaderData();
-  const navigate = useNavigate();
-  const { pending, run } = useAction();
+    Route.useLoaderData()
+  const navigate = useNavigate()
+  const { pending, run } = useAction()
 
   async function handleErrorCode(errorCode: string): Promise<string | void> {
     if (errorCode === "invalid_auth_session_token") {
-      deleteCookie("auth_session_token");
-      deleteCookie("passkey_registration_session_token");
-      alert("Your session has expired.");
-      await navigate({ to: "/sign-in" });
-      return;
+      deleteCookie("auth_session_token")
+      deleteCookie("passkey_registration_session_token")
+      alert("Your session has expired.")
+      await navigate({ to: "/sign-in" })
+      return
     }
     if (
       errorCode === "invalid_passkey_registration_session_token" ||
       errorCode === "session_mismatch"
     ) {
-      deleteCookie("passkey_registration_session_token");
-      alert("Your session has expired.");
-      await navigate({ to: "/account" });
-      return;
+      deleteCookie("passkey_registration_session_token")
+      alert("Your session has expired.")
+      await navigate({ to: "/account" })
+      return
     }
-    return getErrorMessage(errorCode);
+    return getErrorMessage(errorCode)
   }
 
   function handleCreatePasskey() {
     void run("create", async () => {
       const idsResult = await sendActionRequest<{ webauthnCredentialIds: string[] }>(
         "get_webauthn_credential_ids",
-        { authSessionToken },
-      );
+        { authSessionToken }
+      )
       if (!idsResult.ok) {
-        return await handleErrorCode(idsResult.errorCode);
+        return await handleErrorCode(idsResult.errorCode)
       }
-      let credential: PublicKeyCredential;
+      let credential: PublicKeyCredential
       try {
         credential = await createPasskeyCredential(
           userId,
           userEmailAddress,
-          idsResult.values.webauthnCredentialIds,
-        );
+          idsResult.values.webauthnCredentialIds
+        )
       } catch (error) {
         if (error instanceof DOMException && error.name === "InvalidStateError") {
-          return "A passkey is already saved using your device, password manager, or security key.";
+          return "A passkey is already saved using your device, password manager, or security key."
         }
-        return getCredentialErrorMessage(error);
+        return getCredentialErrorMessage(error)
       }
-      const response = credential.response as AuthenticatorAttestationResponse;
+      const response = credential.response as AuthenticatorAttestationResponse
       const result = await sendActionRequest(
         "set_passkey_registration_passkey_webauthn_credential",
         {
           authSessionToken,
           passkeyRegistrationSessionToken,
-          webauthnAuthenticatorData: encodeBase64(response.getAuthenticatorData()),
-        },
-      );
+          webauthnAuthenticatorData: encodeBase64(response.getAuthenticatorData())
+        }
+      )
       if (!result.ok) {
-        return await handleErrorCode(result.errorCode);
+        return await handleErrorCode(result.errorCode)
       }
-      await navigate({ to: "/register-passkey/set-passkey-name" });
-    });
+      await navigate({ to: "/register-passkey/set-passkey-name" })
+    })
   }
 
   function handleCancel() {
     void run("cancel", async () => {
       const result = await sendActionRequest("cancel_passkey_registration", {
         authSessionToken,
-        passkeyRegistrationSessionToken,
-      });
+        passkeyRegistrationSessionToken
+      })
       if (!result.ok) {
-        return await handleErrorCode(result.errorCode);
+        return await handleErrorCode(result.errorCode)
       }
-      deleteCookie("passkey_registration_session_token");
-      await navigate({ to: "/account" });
-    });
+      deleteCookie("passkey_registration_session_token")
+      await navigate({ to: "/account" })
+    })
   }
 
   return (
@@ -125,5 +125,5 @@ function RegisterPasskeyCreatePasskeyPage() {
         Cancel
       </button>
     </>
-  );
+  )
 }

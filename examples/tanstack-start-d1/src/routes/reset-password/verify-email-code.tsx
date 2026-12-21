@@ -1,69 +1,69 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
-import { auth } from "../../lib/auth";
-import { deleteCookie, normalizeEmailCode, sendActionRequest } from "../../lib/client";
-import { getErrorMessage } from "../../lib/messages";
-import { resolvePage } from "../../lib/page";
-import { useAction } from "../../lib/use-action";
-import stylesheet from "../../styles/reset_password_verify_email_code.css?url";
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../../lib/auth"
+import { deleteCookie, normalizeEmailCode, sendActionRequest } from "../../lib/client"
+import { getErrorMessage } from "../../lib/messages"
+import { resolvePage } from "../../lib/page"
+import { useAction } from "../../lib/use-action"
+import stylesheet from "../../styles/reset_password_verify_email_code.css?url"
 
 const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.resetPasswordVerifyEmailCode(getRequest())),
-);
+  resolvePage(await auth.pages.resetPasswordVerifyEmailCode(getRequest()))
+)
 
 export const Route = createFileRoute("/reset-password/verify-email-code")({
   head: () => ({
     meta: [{ title: "Verify email code | auth.ts example" }],
-    links: [{ rel: "stylesheet", href: stylesheet }],
+    links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),
-  component: ResetPasswordVerifyEmailCodePage,
-});
+  component: ResetPasswordVerifyEmailCodePage
+})
 
 function ResetPasswordVerifyEmailCodePage() {
-  const { passwordResetSessionToken, userEmailAddress } = Route.useLoaderData();
-  const navigate = useNavigate();
-  const { pending, run } = useAction();
+  const { passwordResetSessionToken, userEmailAddress } = Route.useLoaderData()
+  const navigate = useNavigate()
+  const { pending, run } = useAction()
 
   async function handleErrorCode(errorCode: string): Promise<string | void> {
     if (errorCode === "invalid_password_reset_session_token") {
-      deleteCookie("password_reset_session_token");
-      alert("Your session has expired.");
-      await navigate({ to: "/reset-password" });
-      return;
+      deleteCookie("password_reset_session_token")
+      alert("Your session has expired.")
+      await navigate({ to: "/reset-password" })
+      return
     }
-    return getErrorMessage(errorCode);
+    return getErrorMessage(errorCode)
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+    event.preventDefault()
     const emailCode = normalizeEmailCode(
-      new FormData(event.currentTarget).get("email_code") as string,
-    );
+      new FormData(event.currentTarget).get("email_code") as string
+    )
     void run("submit", async () => {
       const result = await sendActionRequest("verify_password_reset_email_code", {
         passwordResetSessionToken,
-        emailCode,
-      });
+        emailCode
+      })
       if (!result.ok) {
-        return await handleErrorCode(result.errorCode);
+        return await handleErrorCode(result.errorCode)
       }
-      await navigate({ to: "/reset-password/set-new-password" });
-    });
+      await navigate({ to: "/reset-password/set-new-password" })
+    })
   }
 
   function handleCancel() {
     void run("cancel", async () => {
       const result = await sendActionRequest("cancel_password_reset", {
-        passwordResetSessionToken,
-      });
+        passwordResetSessionToken
+      })
       if (!result.ok) {
-        return await handleErrorCode(result.errorCode);
+        return await handleErrorCode(result.errorCode)
       }
-      deleteCookie("password_reset_session_token");
-      await navigate({ to: "/reset-password" });
-    });
+      deleteCookie("password_reset_session_token")
+      await navigate({ to: "/reset-password" })
+    })
   }
 
   return (
@@ -96,5 +96,5 @@ function ResetPasswordVerifyEmailCodePage() {
         Cancel
       </button>
     </>
-  );
+  )
 }

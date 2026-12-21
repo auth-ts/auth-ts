@@ -1,23 +1,23 @@
-import { useState } from "react";
-import { unexpectedErrorMessage } from "./messages";
+import { useState } from "react"
+import { unexpectedErrorMessage } from "./messages"
 
 export function useAction() {
-  const [pending, setPending] = useState<string | null>(null);
+  const [pending, setPending] = useState<string | null>(null)
 
   async function run(name: string, task: () => Promise<string | void>): Promise<void> {
-    setPending(name);
+    setPending(name)
     try {
-      const message = await task();
+      const message = await task()
       if (typeof message === "string") {
-        alert(message);
+        alert(message)
       }
     } catch (error) {
-      console.error(error);
-      alert(unexpectedErrorMessage);
+      console.error(error)
+      alert(unexpectedErrorMessage)
     } finally {
-      setPending(null);
+      setPending(null)
     }
   }
 
-  return { pending, run };
+  return { pending, run }
 }

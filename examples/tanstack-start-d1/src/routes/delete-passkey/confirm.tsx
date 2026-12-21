@@ -1,59 +1,59 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
-import { auth } from "../../lib/auth";
-import { deleteCookie, sendActionRequest } from "../../lib/client";
-import { getErrorMessage } from "../../lib/messages";
-import { resolvePage } from "../../lib/page";
-import { useAction } from "../../lib/use-action";
-import stylesheet from "../../styles/delete_passkey_confirm.css?url";
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../../lib/auth"
+import { deleteCookie, sendActionRequest } from "../../lib/client"
+import { getErrorMessage } from "../../lib/messages"
+import { resolvePage } from "../../lib/page"
+import { useAction } from "../../lib/use-action"
+import stylesheet from "../../styles/delete_passkey_confirm.css?url"
 
 const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.deletePasskeyConfirm(getRequest())),
-);
+  resolvePage(await auth.pages.deletePasskeyConfirm(getRequest()))
+)
 
 export const Route = createFileRoute("/delete-passkey/confirm")({
   head: () => ({
     meta: [{ title: "Delete a passkey | auth.ts example" }],
-    links: [{ rel: "stylesheet", href: stylesheet }],
+    links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),
-  component: DeletePasskeyConfirmPage,
-});
+  component: DeletePasskeyConfirmPage
+})
 
 function DeletePasskeyConfirmPage() {
-  const { authSessionToken, passkeyDeletionSessionToken, passkeyName } = Route.useLoaderData();
-  const navigate = useNavigate();
-  const { pending, run } = useAction();
+  const { authSessionToken, passkeyDeletionSessionToken, passkeyName } = Route.useLoaderData()
+  const navigate = useNavigate()
+  const { pending, run } = useAction()
 
   function send(action: "confirm_passkey_deletion" | "cancel_passkey_deletion") {
     void run(action, async () => {
       const result = await sendActionRequest(action, {
         authSessionToken,
-        passkeyDeletionSessionToken,
-      });
+        passkeyDeletionSessionToken
+      })
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
-          deleteCookie("auth_session_token");
-          deleteCookie("passkey_deletion_session_token");
-          alert("Your session has expired.");
-          await navigate({ to: "/sign-in" });
-          return;
+          deleteCookie("auth_session_token")
+          deleteCookie("passkey_deletion_session_token")
+          alert("Your session has expired.")
+          await navigate({ to: "/sign-in" })
+          return
         }
         if (
           result.errorCode === "invalid_passkey_deletion_session_token" ||
           result.errorCode === "session_mismatch"
         ) {
-          deleteCookie("passkey_deletion_session_token");
-          alert("Your session has expired.");
-          await navigate({ to: "/account" });
-          return;
+          deleteCookie("passkey_deletion_session_token")
+          alert("Your session has expired.")
+          await navigate({ to: "/account" })
+          return
         }
-        return getErrorMessage(result.errorCode);
+        return getErrorMessage(result.errorCode)
       }
-      deleteCookie("passkey_deletion_session_token");
-      await navigate({ to: "/account" });
-    });
+      deleteCookie("passkey_deletion_session_token")
+      await navigate({ to: "/account" })
+    })
   }
 
   return (
@@ -82,5 +82,5 @@ function DeletePasskeyConfirmPage() {
         </button>
       </div>
     </>
-  );
+  )
 }

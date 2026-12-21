@@ -1,60 +1,60 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
-import { auth } from "../../../lib/auth";
-import { deleteCookie, sendActionRequest, setCookie } from "../../../lib/client";
-import { getErrorMessage } from "../../../lib/messages";
-import { resolvePage } from "../../../lib/page";
-import { useAction } from "../../../lib/use-action";
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../../../lib/auth"
+import { deleteCookie, sendActionRequest, setCookie } from "../../../lib/client"
+import { getErrorMessage } from "../../../lib/messages"
+import { resolvePage } from "../../../lib/page"
+import { useAction } from "../../../lib/use-action"
 
 const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.signUpRegisterPasskeySetPasskeyName(getRequest())),
-);
+  resolvePage(await auth.pages.signUpRegisterPasskeySetPasskeyName(getRequest()))
+)
 
 export const Route = createFileRoute("/sign-up/register-passkey/set-passkey-name")({
   head: () => ({
-    meta: [{ title: "Name your passkey | auth.ts example" }],
+    meta: [{ title: "Name your passkey | auth.ts example" }]
   }),
   loader: () => loadPage(),
-  component: SignUpSetPasskeyNamePage,
-});
+  component: SignUpSetPasskeyNamePage
+})
 
 function SignUpSetPasskeyNamePage() {
-  const { signupSessionToken, passkeyNameSuggestion } = Route.useLoaderData();
-  const navigate = useNavigate();
-  const { pending, run } = useAction();
+  const { signupSessionToken, passkeyNameSuggestion } = Route.useLoaderData()
+  const navigate = useNavigate()
+  const { pending, run } = useAction()
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const passkeyName = new FormData(event.currentTarget).get("passkey_name") as string;
+    event.preventDefault()
+    const passkeyName = new FormData(event.currentTarget).get("passkey_name") as string
     void run("submit", async () => {
       const result = await sendActionRequest<{ authSessionToken: string }>(
         "set_signup_passkey_name",
         {
           signupSessionToken,
-          passkeyName,
-        },
-      );
+          passkeyName
+        }
+      )
       if (!result.ok) {
         if (
           result.errorCode === "invalid_signup_session_token" ||
           result.errorCode === "email_address_already_used"
         ) {
-          deleteCookie("signup_session_token");
+          deleteCookie("signup_session_token")
           alert(
             result.errorCode === "invalid_signup_session_token"
               ? "Your session has expired."
-              : "This email address is already linked to an existing account.",
-          );
-          await navigate({ to: "/sign-up" });
-          return;
+              : "This email address is already linked to an existing account."
+          )
+          await navigate({ to: "/sign-up" })
+          return
         }
-        return getErrorMessage(result.errorCode);
+        return getErrorMessage(result.errorCode)
       }
-      setCookie("auth_session_token", result.values.authSessionToken);
-      deleteCookie("signup_session_token");
-      await navigate({ to: "/account" });
-    });
+      setCookie("auth_session_token", result.values.authSessionToken)
+      deleteCookie("signup_session_token")
+      await navigate({ to: "/account" })
+    })
   }
 
   return (
@@ -78,5 +78,5 @@ function SignUpSetPasskeyNamePage() {
         </button>
       </form>
     </>
-  );
+  )
 }

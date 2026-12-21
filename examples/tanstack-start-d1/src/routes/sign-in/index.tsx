@@ -1,147 +1,147 @@
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
-import { useEffect, useRef, useState } from "react";
-import { auth } from "../../lib/auth";
-import { sendActionRequest, setCookie } from "../../lib/client";
-import { getErrorMessage } from "../../lib/messages";
-import { resolvePage } from "../../lib/page";
-import { useAction } from "../../lib/use-action";
-import stylesheet from "../../styles/sign_in.css?url";
-import { decodeBase64, getAssertionValues } from "../../lib/webauthn";
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { useEffect, useRef, useState } from "react"
+import { auth } from "../../lib/auth"
+import { sendActionRequest, setCookie } from "../../lib/client"
+import { getErrorMessage } from "../../lib/messages"
+import { resolvePage } from "../../lib/page"
+import { useAction } from "../../lib/use-action"
+import stylesheet from "../../styles/sign_in.css?url"
+import { decodeBase64, getAssertionValues } from "../../lib/webauthn"
 
 const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.signIn(getRequest())),
-);
+  resolvePage(await auth.pages.signIn(getRequest()))
+)
 
 export const Route = createFileRoute("/sign-in/")({
   head: () => ({
     meta: [{ title: "Sign in | auth.ts example" }],
-    links: [{ rel: "stylesheet", href: stylesheet }],
+    links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),
-  component: SignInPage,
-});
+  component: SignInPage
+})
 
 function SignInPage() {
-  const data = Route.useLoaderData();
-  const navigate = useNavigate();
-  const { pending, run } = useAction();
-  const [emailAddress, setEmailAddress] = useState("");
-  const [password, setPassword] = useState("");
+  const data = Route.useLoaderData()
+  const navigate = useNavigate()
+  const { pending, run } = useAction()
+  const [emailAddress, setEmailAddress] = useState("")
+  const [password, setPassword] = useState("")
   const attempt = useRef({
     id: data.passkeySigninAttemptId,
     challenge: data.passkeySigninWebauthnChallenge,
-    refreshAt: Date.now() + 50 * 60 * 1000,
-  });
-  const conditionalRequest = useRef(new AbortController());
+    refreshAt: Date.now() + 50 * 60 * 1000
+  })
+  const conditionalRequest = useRef(new AbortController())
 
   async function completePasskeySignin(credential: PublicKeyCredential): Promise<string | void> {
     const result = await sendActionRequest<{ authSessionToken: string }>(
       "verify_passkey_signin_webauthn_signature",
       {
         passkeySigninAttemptId: attempt.current.id,
-        ...getAssertionValues(credential),
-      },
-    );
+        ...getAssertionValues(credential)
+      }
+    )
     if (!result.ok) {
-      return getErrorMessage(result.errorCode);
+      return getErrorMessage(result.errorCode)
     }
-    setCookie("auth_session_token", result.values.authSessionToken);
-    await navigate({ to: "/account" });
+    setCookie("auth_session_token", result.values.authSessionToken)
+    await navigate({ to: "/account" })
   }
 
   useEffect(() => {
-    const controller = conditionalRequest.current;
-    const timeout = setTimeout(() => controller.abort(), 60 * 60 * 1000);
+    const controller = conditionalRequest.current
+    const timeout = setTimeout(() => controller.abort(), 60 * 60 * 1000)
     void (async () => {
       if (!(await PublicKeyCredential.isConditionalMediationAvailable())) {
-        return;
+        return
       }
-      let credential: PublicKeyCredential;
+      let credential: PublicKeyCredential
       try {
         credential = (await navigator.credentials.get({
           publicKey: {
             challenge: decodeBase64(attempt.current.challenge),
-            userVerification: "required",
+            userVerification: "required"
           },
           mediation: "conditional",
-          signal: controller.signal,
-        })) as PublicKeyCredential;
+          signal: controller.signal
+        })) as PublicKeyCredential
       } catch {
-        return;
+        return
       }
-      await run("passkey", () => completePasskeySignin(credential));
-    })();
+      await run("passkey", () => completePasskeySignin(credential))
+    })()
     return () => {
-      clearTimeout(timeout);
-      controller.abort();
-    };
-  }, []);
+      clearTimeout(timeout)
+      controller.abort()
+    }
+  }, [])
 
   function handlePasskeySignIn() {
     void run("passkey", async () => {
       if (Date.now() >= attempt.current.refreshAt) {
         const result = await sendActionRequest<{
-          passkeySigninAttemptId: string;
-          webauthnChallenge: string;
-        }>("start_passkey_signin", {});
+          passkeySigninAttemptId: string
+          webauthnChallenge: string
+        }>("start_passkey_signin", {})
         if (!result.ok) {
-          return getErrorMessage(result.errorCode);
+          return getErrorMessage(result.errorCode)
         }
         attempt.current = {
           id: result.values.passkeySigninAttemptId,
           challenge: result.values.webauthnChallenge,
-          refreshAt: Date.now() + 50 * 60 * 1000,
-        };
+          refreshAt: Date.now() + 50 * 60 * 1000
+        }
       }
-      conditionalRequest.current.abort();
-      let credential: PublicKeyCredential;
+      conditionalRequest.current.abort()
+      let credential: PublicKeyCredential
       try {
         credential = (await navigator.credentials.get({
           publicKey: {
             challenge: decodeBase64(attempt.current.challenge),
             userVerification: "required",
-            timeout: 5 * 60 * 1000,
-          },
-        })) as PublicKeyCredential;
+            timeout: 5 * 60 * 1000
+          }
+        })) as PublicKeyCredential
       } catch (error) {
-        console.error(error);
-        return;
+        console.error(error)
+        return
       }
-      return await completePasskeySignin(credential);
-    });
+      return await completePasskeySignin(credential)
+    })
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+    event.preventDefault()
     if (password === "") {
       void run("email-code", async () => {
         const result = await sendActionRequest<{ emailCodeSigninSessionToken: string }>(
           "start_email_code_signin",
           {
-            emailAddress,
-          },
-        );
+            emailAddress
+          }
+        )
         if (!result.ok) {
-          return getErrorMessage(result.errorCode);
+          return getErrorMessage(result.errorCode)
         }
-        setCookie("email_code_signin_session_token", result.values.emailCodeSigninSessionToken);
-        await navigate({ to: "/sign-in/verify-email-code" });
-      });
-      return;
+        setCookie("email_code_signin_session_token", result.values.emailCodeSigninSessionToken)
+        await navigate({ to: "/sign-in/verify-email-code" })
+      })
+      return
     }
     void run("password", async () => {
       const result = await sendActionRequest<{ authSessionToken: string }>("sign_in", {
         emailAddress,
-        password,
-      });
+        password
+      })
       if (!result.ok) {
-        return getErrorMessage(result.errorCode);
+        return getErrorMessage(result.errorCode)
       }
-      setCookie("auth_session_token", result.values.authSessionToken);
-      await navigate({ to: "/account" });
-    });
+      setCookie("auth_session_token", result.values.authSessionToken)
+      await navigate({ to: "/account" })
+    })
   }
 
   return (
@@ -189,5 +189,5 @@ function SignInPage() {
         </Link>
       </div>
     </>
-  );
+  )
 }

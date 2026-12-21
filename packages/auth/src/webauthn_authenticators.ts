@@ -19,5 +19,5 @@ export const webauthnAuthenticatorsJSON: Record<string, string> = {
   "s1omso9uRperHdRNtNooxg==": "Zoho Vault",
   "t4oKVW740kagQroPbVUFDA==": "LastPass",
   "oQxt2UZeQiaBmMfES5HFVQ==": "Kaspersky Password Manager",
-  "00UmaAH9TBKSbIOkIEhTqg==": "Microsoft Password Manager",
-};
+  "00UmaAH9TBKSbIOkIEhTqg==": "Microsoft Password Manager"
+}

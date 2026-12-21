@@ -1,85 +1,85 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
-import { auth } from "../../lib/auth";
-import { deleteCookie, normalizeVerificationCode, sendActionRequest } from "../../lib/client";
-import { getEmailAddressUpdateErrorRedirect } from "../../lib/email-address-update";
-import { getErrorMessage } from "../../lib/messages";
-import { resolvePage } from "../../lib/page";
-import { useAction } from "../../lib/use-action";
-import stylesheet from "../../styles/update_email_address_verify_new_email_address.css?url";
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../../lib/auth"
+import { deleteCookie, normalizeVerificationCode, sendActionRequest } from "../../lib/client"
+import { getEmailAddressUpdateErrorRedirect } from "../../lib/email-address-update"
+import { getErrorMessage } from "../../lib/messages"
+import { resolvePage } from "../../lib/page"
+import { useAction } from "../../lib/use-action"
+import stylesheet from "../../styles/update_email_address_verify_new_email_address.css?url"
 
 const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.updateEmailAddressVerifyNewEmailAddress(getRequest())),
-);
+  resolvePage(await auth.pages.updateEmailAddressVerifyNewEmailAddress(getRequest()))
+)
 
 export const Route = createFileRoute("/update-email-address/verify-new-email-address")({
   head: () => ({
     meta: [{ title: "Verify your new email address | auth.ts example" }],
-    links: [{ rel: "stylesheet", href: stylesheet }],
+    links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),
-  component: UpdateEmailAddressVerifyNewEmailAddressPage,
-});
+  component: UpdateEmailAddressVerifyNewEmailAddressPage
+})
 
 function UpdateEmailAddressVerifyNewEmailAddressPage() {
   const { authSessionToken, emailAddressUpdateSessionToken, newEmailAddress } =
-    Route.useLoaderData();
-  const navigate = useNavigate();
-  const { pending, run } = useAction();
+    Route.useLoaderData()
+  const navigate = useNavigate()
+  const { pending, run } = useAction()
 
   async function handleError(errorCode: string): Promise<string | void> {
-    const redirect = getEmailAddressUpdateErrorRedirect(errorCode);
+    const redirect = getEmailAddressUpdateErrorRedirect(errorCode)
     if (redirect !== null) {
-      await navigate({ to: redirect });
-      return;
+      await navigate({ to: redirect })
+      return
     }
-    return getErrorMessage(errorCode);
+    return getErrorMessage(errorCode)
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+    event.preventDefault()
     const verificationCode = normalizeVerificationCode(
-      new FormData(event.currentTarget).get("verification_code") as string,
-    );
+      new FormData(event.currentTarget).get("verification_code") as string
+    )
     void run("verify", async () => {
       const result = await sendActionRequest(
         "verify_email_address_update_new_email_address_verification_code",
-        { authSessionToken, emailAddressUpdateSessionToken, verificationCode },
-      );
+        { authSessionToken, emailAddressUpdateSessionToken, verificationCode }
+      )
       if (!result.ok) {
-        return await handleError(result.errorCode);
+        return await handleError(result.errorCode)
       }
-      deleteCookie("email_address_update_session_token");
-      await navigate({ to: "/account" });
-    });
+      deleteCookie("email_address_update_session_token")
+      await navigate({ to: "/account" })
+    })
   }
 
   function handleResend() {
     void run("resend", async () => {
       const result = await sendActionRequest(
         "send_email_address_update_new_email_address_verification_code",
-        { authSessionToken, emailAddressUpdateSessionToken },
-      );
+        { authSessionToken, emailAddressUpdateSessionToken }
+      )
       if (!result.ok) {
-        return await handleError(result.errorCode);
+        return await handleError(result.errorCode)
       }
-      alert("We've sent another email to your inbox.");
-    });
+      alert("We've sent another email to your inbox.")
+    })
   }
 
   function handleCancel() {
     void run("cancel", async () => {
       const result = await sendActionRequest("cancel_email_address_update", {
         authSessionToken,
-        emailAddressUpdateSessionToken,
-      });
+        emailAddressUpdateSessionToken
+      })
       if (!result.ok) {
-        return await handleError(result.errorCode);
+        return await handleError(result.errorCode)
       }
-      deleteCookie("email_address_update_session_token");
-      await navigate({ to: "/account" });
-    });
+      deleteCookie("email_address_update_session_token")
+      await navigate({ to: "/account" })
+    })
   }
 
   return (
@@ -122,5 +122,5 @@ function UpdateEmailAddressVerifyNewEmailAddressPage() {
         </button>
       </div>
     </>
-  );
+  )
 }

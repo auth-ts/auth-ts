@@ -1,72 +1,72 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
-import { auth } from "../../lib/auth";
-import { deleteCookie, sendActionRequest, setCookie } from "../../lib/client";
-import { getErrorMessage } from "../../lib/messages";
-import { resolvePage } from "../../lib/page";
-import { useAction } from "../../lib/use-action";
-import stylesheet from "../../styles/reset_password_set_new_password.css?url";
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../../lib/auth"
+import { deleteCookie, sendActionRequest, setCookie } from "../../lib/client"
+import { getErrorMessage } from "../../lib/messages"
+import { resolvePage } from "../../lib/page"
+import { useAction } from "../../lib/use-action"
+import stylesheet from "../../styles/reset_password_set_new_password.css?url"
 
 const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.resetPasswordSetNewPassword(getRequest())),
-);
+  resolvePage(await auth.pages.resetPasswordSetNewPassword(getRequest()))
+)
 
 export const Route = createFileRoute("/reset-password/set-new-password")({
   head: () => ({
     meta: [{ title: "Set your new password | auth.ts example" }],
-    links: [{ rel: "stylesheet", href: stylesheet }],
+    links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),
-  component: ResetPasswordSetNewPasswordPage,
-});
+  component: ResetPasswordSetNewPasswordPage
+})
 
 function ResetPasswordSetNewPasswordPage() {
-  const { passwordResetSessionToken, userEmailAddress } = Route.useLoaderData();
-  const navigate = useNavigate();
-  const { pending, run } = useAction();
+  const { passwordResetSessionToken, userEmailAddress } = Route.useLoaderData()
+  const navigate = useNavigate()
+  const { pending, run } = useAction()
 
   async function handleErrorCode(errorCode: string): Promise<string | void> {
     if (errorCode === "invalid_password_reset_session_token") {
-      deleteCookie("password_reset_session_token");
-      alert("Your session has expired.");
-      await navigate({ to: "/reset-password" });
-      return;
+      deleteCookie("password_reset_session_token")
+      alert("Your session has expired.")
+      await navigate({ to: "/reset-password" })
+      return
     }
-    return getErrorMessage(errorCode);
+    return getErrorMessage(errorCode)
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const newPassword = new FormData(event.currentTarget).get("new_password") as string;
+    event.preventDefault()
+    const newPassword = new FormData(event.currentTarget).get("new_password") as string
     void run("submit", async () => {
       const result = await sendActionRequest<{ authSessionToken: string }>(
         "set_password_reset_new_password",
         {
           passwordResetSessionToken,
-          newPassword,
-        },
-      );
+          newPassword
+        }
+      )
       if (!result.ok) {
-        return await handleErrorCode(result.errorCode);
+        return await handleErrorCode(result.errorCode)
       }
-      setCookie("auth_session_token", result.values.authSessionToken);
-      deleteCookie("password_reset_session_token");
-      await navigate({ to: "/account" });
-    });
+      setCookie("auth_session_token", result.values.authSessionToken)
+      deleteCookie("password_reset_session_token")
+      await navigate({ to: "/account" })
+    })
   }
 
   function handleCancel() {
     void run("cancel", async () => {
       const result = await sendActionRequest("cancel_password_reset", {
-        passwordResetSessionToken,
-      });
+        passwordResetSessionToken
+      })
       if (!result.ok) {
-        return await handleErrorCode(result.errorCode);
+        return await handleErrorCode(result.errorCode)
       }
-      deleteCookie("password_reset_session_token");
-      await navigate({ to: "/reset-password" });
-    });
+      deleteCookie("password_reset_session_token")
+      await navigate({ to: "/reset-password" })
+    })
   }
 
   return (
@@ -106,5 +106,5 @@ function ResetPasswordSetNewPasswordPage() {
         Cancel
       </button>
     </>
-  );
+  )
 }

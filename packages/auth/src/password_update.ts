@@ -1,46 +1,46 @@
-import type { Rows } from "@pilcrowjs/db-query";
-import { constantTimeCompare } from "./crypto";
-import { isConstraintError } from "./database";
-import { ItemConflictError, ItemNotFoundError } from "./errors";
-import { generateHashingSalt } from "./hashing";
-import { generateItemId } from "./random";
-import type { Server } from "./server";
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session";
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time";
-import { hashUserPassword } from "./user";
+import type { Rows } from "@pilcrowjs/db-query"
+import { constantTimeCompare } from "./crypto"
+import { isConstraintError } from "./database"
+import { ItemConflictError, ItemNotFoundError } from "./errors"
+import { generateHashingSalt } from "./hashing"
+import { generateItemId } from "./random"
+import type { Server } from "./server"
+import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import { hashUserPassword } from "./user"
 
 export interface PasswordUpdateSession {
-  id: string;
-  authSessionId: string;
-  secretHash: Uint8Array;
-  userIdentityVerified: boolean;
-  createdAt: Date;
+  id: string
+  authSessionId: string
+  secretHash: Uint8Array
+  userIdentityVerified: boolean
+  createdAt: Date
 }
 
 export function comparePasswordUpdateSessionSecretAgainstHash(
   passwordUpdateSession: PasswordUpdateSession,
-  secret: Uint8Array,
+  secret: Uint8Array
 ): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), passwordUpdateSession.secretHash);
+  return constantTimeCompare(hashSessionSecret(secret), passwordUpdateSession.secretHash)
 }
 
 export async function createPasswordUpdateSession(
   server: Server,
-  authSessionId: string,
+  authSessionId: string
 ): Promise<[PasswordUpdateSession, Uint8Array]> {
-  const now = getCurrentTimeSecondPrecision();
+  const now = getCurrentTimeSecondPrecision()
 
-  const id = generateItemId();
-  const secret = generateSessionSecret();
-  const secretHash = hashSessionSecret(secret);
+  const id = generateItemId()
+  const secret = generateSessionSecret()
+  const secretHash = hashSessionSecret(secret)
 
   const passwordUpdateSession: PasswordUpdateSession = {
     id,
     authSessionId,
     secretHash,
     userIdentityVerified: false,
-    createdAt: now,
-  };
+    createdAt: now
+  }
 
   try {
     await server.database.execute(
@@ -49,123 +49,123 @@ export async function createPasswordUpdateSession(
         passwordUpdateSession.id,
         passwordUpdateSession.authSessionId,
         passwordUpdateSession.secretHash,
-        toUnixSeconds(passwordUpdateSession.createdAt),
-      ],
-    );
+        toUnixSeconds(passwordUpdateSession.createdAt)
+      ]
+    )
   } catch (error) {
     if (isConstraintError(error)) {
-      throw new ItemConflictError();
+      throw new ItemConflictError()
     }
-    throw new Error(`failed to insert into password_update_session table: ${String(error)}`);
+    throw new Error(`failed to insert into password_update_session table: ${String(error)}`)
   }
 
-  return [passwordUpdateSession, secret];
+  return [passwordUpdateSession, secret]
 }
 
 export async function getPasswordUpdateSession(
   server: Server,
-  passwordUpdateSessionId: string,
+  passwordUpdateSessionId: string
 ): Promise<PasswordUpdateSession> {
   const row = await server.database.queryOne(
     "SELECT authSessionId, secretHash, userIdentityVerified, createdAt FROM password_update_session WHERE id = ?",
-    [passwordUpdateSessionId],
-  );
+    [passwordUpdateSessionId]
+  )
   if (row === null) {
-    throw new ItemNotFoundError();
+    throw new ItemNotFoundError()
   }
   const passwordUpdateSession: PasswordUpdateSession = {
     id: passwordUpdateSessionId,
     authSessionId: row.string(0),
     secretHash: row.bytes(1),
     userIdentityVerified: Boolean(row.number(2)),
-    createdAt: fromUnixSeconds(row.number(3)),
-  };
-
-  if (Date.now() - passwordUpdateSession.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError();
+    createdAt: fromUnixSeconds(row.number(3))
   }
 
-  return passwordUpdateSession;
+  if (Date.now() - passwordUpdateSession.createdAt.getTime() >= 60 * 60 * 1000) {
+    throw new ItemNotFoundError()
+  }
+
+  return passwordUpdateSession
 }
 
 export class InvalidPasswordUpdateSessionTokenError extends Error {
   constructor() {
-    super("invalid password update session token");
+    super("invalid password update session token")
   }
 }
 
 export async function validatePasswordUpdateSessionToken(
   server: Server,
-  passwordUpdateSessionToken: string,
+  passwordUpdateSessionToken: string
 ): Promise<PasswordUpdateSession> {
-  let passwordUpdateSessionId: string;
-  let passwordUpdateSessionSecret: Uint8Array;
+  let passwordUpdateSessionId: string
+  let passwordUpdateSessionSecret: Uint8Array
   try {
-    [passwordUpdateSessionId, passwordUpdateSessionSecret] = parseSessionToken(
-      passwordUpdateSessionToken,
-    );
+    ;[passwordUpdateSessionId, passwordUpdateSessionSecret] = parseSessionToken(
+      passwordUpdateSessionToken
+    )
   } catch {
-    throw new InvalidPasswordUpdateSessionTokenError();
+    throw new InvalidPasswordUpdateSessionTokenError()
   }
 
-  let passwordUpdateSession: PasswordUpdateSession;
+  let passwordUpdateSession: PasswordUpdateSession
   try {
-    passwordUpdateSession = await getPasswordUpdateSession(server, passwordUpdateSessionId);
+    passwordUpdateSession = await getPasswordUpdateSession(server, passwordUpdateSessionId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
-      throw new InvalidPasswordUpdateSessionTokenError();
+      throw new InvalidPasswordUpdateSessionTokenError()
     }
-    throw new Error(`failed to get password update session: ${String(error)}`);
+    throw new Error(`failed to get password update session: ${String(error)}`)
   }
 
   if (
     !comparePasswordUpdateSessionSecretAgainstHash(
       passwordUpdateSession,
-      passwordUpdateSessionSecret,
+      passwordUpdateSessionSecret
     )
   ) {
-    throw new InvalidPasswordUpdateSessionTokenError();
+    throw new InvalidPasswordUpdateSessionTokenError()
   }
 
-  return passwordUpdateSession;
+  return passwordUpdateSession
 }
 
-export const passwordUpdateSessionTokenCookieName = "password_update_session_token";
+export const passwordUpdateSessionTokenCookieName = "password_update_session_token"
 
 export async function validateRequestPasswordUpdateSessionToken(
   server: Server,
-  request: Request,
+  request: Request
 ): Promise<[PasswordUpdateSession, string]> {
-  const passwordUpdateSessionToken = getCookie(request, passwordUpdateSessionTokenCookieName);
+  const passwordUpdateSessionToken = getCookie(request, passwordUpdateSessionTokenCookieName)
   if (passwordUpdateSessionToken === null) {
-    throw new InvalidPasswordUpdateSessionTokenError();
+    throw new InvalidPasswordUpdateSessionTokenError()
   }
   const passwordUpdateSession = await validatePasswordUpdateSessionToken(
     server,
-    passwordUpdateSessionToken,
-  );
-  return [passwordUpdateSession, passwordUpdateSessionToken];
+    passwordUpdateSessionToken
+  )
+  return [passwordUpdateSession, passwordUpdateSessionToken]
 }
 
 export async function setPasswordUpdateSessionAsUserIdentityVerified(
   server: Server,
-  passwordUpdateSessionId: string,
+  passwordUpdateSessionId: string
 ): Promise<void> {
   await server.database.execute(
     "UPDATE password_update_session SET userIdentityVerified = 1 WHERE id = ? AND userIdentityVerified = 0",
-    [passwordUpdateSessionId],
-  );
+    [passwordUpdateSessionId]
+  )
 }
 
 export async function completePasswordUpdateSession(
   server: Server,
   passwordUpdateSessionId: string,
-  newUserPassword: string,
+  newUserPassword: string
 ): Promise<void> {
-  const newUserPasswordSalt = generateHashingSalt();
-  const newUserPasswordHash = await hashUserPassword(server, newUserPassword, newUserPasswordSalt);
+  const newUserPasswordSalt = generateHashingSalt()
+  const newUserPasswordHash = await hashUserPassword(server, newUserPassword, newUserPasswordSalt)
 
-  let results: Rows[];
+  let results: Rows[]
   try {
     results = await server.database.transaction([
       {
@@ -176,31 +176,31 @@ WHERE user.id = auth_session.userId
 AND password_update_session.id = ?
 AND password_update_session.userIdentityVerified = 1
 RETURNING id`,
-        params: [newUserPasswordHash, newUserPasswordSalt, passwordUpdateSessionId],
+        params: [newUserPasswordHash, newUserPasswordSalt, passwordUpdateSessionId]
       },
       {
         statement: "DELETE FROM password_update_session WHERE id = ? AND userIdentityVerified = 1",
-        params: [passwordUpdateSessionId],
-      },
-    ]);
+        params: [passwordUpdateSessionId]
+      }
+    ])
   } catch (error) {
-    throw new Error(`failed to complete password update: ${String(error)}`);
+    throw new Error(`failed to complete password update: ${String(error)}`)
   }
 
   if (results[0] === undefined || results[0].count() < 1) {
-    throw new ItemNotFoundError();
+    throw new ItemNotFoundError()
   }
 }
 
 export async function deletePasswordUpdateSession(
   server: Server,
-  passwordUpdateSessionId: string,
+  passwordUpdateSessionId: string
 ): Promise<void> {
   const result = await server.database.query(
     "DELETE FROM password_update_session WHERE id = ? RETURNING id",
-    [passwordUpdateSessionId],
-  );
+    [passwordUpdateSessionId]
+  )
   if (result.count() < 1) {
-    throw new ItemNotFoundError();
+    throw new ItemNotFoundError()
   }
 }

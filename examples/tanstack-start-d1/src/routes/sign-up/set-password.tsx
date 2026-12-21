@@ -1,69 +1,69 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
-import { auth } from "../../lib/auth";
-import { deleteCookie, sendActionRequest, setCookie } from "../../lib/client";
-import { getErrorMessage } from "../../lib/messages";
-import { resolvePage } from "../../lib/page";
-import { useAction } from "../../lib/use-action";
-import stylesheet from "../../styles/sign_up_set_password.css?url";
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../../lib/auth"
+import { deleteCookie, sendActionRequest, setCookie } from "../../lib/client"
+import { getErrorMessage } from "../../lib/messages"
+import { resolvePage } from "../../lib/page"
+import { useAction } from "../../lib/use-action"
+import stylesheet from "../../styles/sign_up_set_password.css?url"
 
 const loadPage = createServerFn().handler(async () =>
-  resolvePage(await auth.pages.signUpSetPassword(getRequest())),
-);
+  resolvePage(await auth.pages.signUpSetPassword(getRequest()))
+)
 
 export const Route = createFileRoute("/sign-up/set-password")({
   head: () => ({
     meta: [{ title: "Set your password | auth.ts example" }],
-    links: [{ rel: "stylesheet", href: stylesheet }],
+    links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),
-  component: SignUpSetPasswordPage,
-});
+  component: SignUpSetPasswordPage
+})
 
 function SignUpSetPasswordPage() {
-  const { signupSessionToken, signupEmailAddress } = Route.useLoaderData();
-  const navigate = useNavigate();
-  const { pending, run } = useAction();
+  const { signupSessionToken, signupEmailAddress } = Route.useLoaderData()
+  const navigate = useNavigate()
+  const { pending, run } = useAction()
 
   async function expire() {
-    deleteCookie("signup_session_token");
-    alert("Your session has expired.");
-    await navigate({ to: "/sign-up" });
+    deleteCookie("signup_session_token")
+    alert("Your session has expired.")
+    await navigate({ to: "/sign-up" })
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const password = new FormData(event.currentTarget).get("password") as string;
+    event.preventDefault()
+    const password = new FormData(event.currentTarget).get("password") as string
     void run("submit", async () => {
       const result = await sendActionRequest<{ authSessionToken: string }>("set_signup_password", {
         signupSessionToken,
-        password,
-      });
+        password
+      })
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
-          return await expire();
+          return await expire()
         }
-        return getErrorMessage(result.errorCode);
+        return getErrorMessage(result.errorCode)
       }
-      setCookie("auth_session_token", result.values.authSessionToken);
-      deleteCookie("signup_session_token");
-      await navigate({ to: "/account" });
-    });
+      setCookie("auth_session_token", result.values.authSessionToken)
+      deleteCookie("signup_session_token")
+      await navigate({ to: "/account" })
+    })
   }
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await sendActionRequest("cancel_signup", { signupSessionToken });
+      const result = await sendActionRequest("cancel_signup", { signupSessionToken })
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
-          return await expire();
+          return await expire()
         }
-        return getErrorMessage(result.errorCode);
+        return getErrorMessage(result.errorCode)
       }
-      deleteCookie("signup_session_token");
-      await navigate({ to: "/sign-up" });
-    });
+      deleteCookie("signup_session_token")
+      await navigate({ to: "/sign-up" })
+    })
   }
 
   return (
@@ -103,5 +103,5 @@ function SignUpSetPasswordPage() {
         Cancel
       </button>
     </>
-  );
+  )
 }
