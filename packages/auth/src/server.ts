@@ -2,8 +2,13 @@ import { decodeBase64 } from "@oslojs/encoding"
 import type { AuthMethod } from "./action_definitions"
 import { type AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
 import { createDrizzleAuthDatabase, type DrizzleDatabaseOptions } from "./drizzle"
-import type { SendEmail } from "./email"
-import { stdoutSendEmail } from "./email"
+import type {
+  EmailCodeOptions,
+  EmailOptions,
+  Emails,
+  PasskeyOptions,
+  PasswordOptions
+} from "./emails"
 import type { LoggingOptions } from "./logging"
 import {
   backgroundJobClearData,
@@ -23,16 +28,15 @@ import type { SetCookie } from "./cookies"
 import { Semaphore } from "./semaphore"
 import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
-export interface AuthOptions {
+export interface AuthOptions extends EmailOptions {
   database: DrizzleDatabaseOptions | AuthDatabase
-  password?: boolean
-  passkey?: boolean
-  emailCode?: boolean
+  password?: PasswordOptions
+  passkey?: PasskeyOptions
+  emailCode?: EmailCodeOptions
   trustedOrigins?: string[]
   cookieDomain?: string
   setCookie?: SetCookie
   basePath?: string
-  sendEmail?: SendEmail
   rateLimit?: RateLimitConfig
   logs?: Partial<LoggingOptions>
   clientIPAddressHeader?: string
@@ -46,7 +50,7 @@ export interface SharedServer {
   cookieDomain: string | null
   setCookie: SetCookie | null
   basePath: string
-  sendEmail: SendEmail
+  emails: Emails
   logging: LoggingOptions
   clientIPAddressHeader: string
   webauthnAuthenticatorNames: Map<string, string>
@@ -76,7 +80,9 @@ export function getAuthDatabase({ database }: AuthOptions): AuthDatabase {
 }
 
 export function createSharedServer(options: AuthOptions): SharedServer {
-  const { password = false, passkey = false, emailCode = false } = options
+  const password = Boolean(options.password)
+  const passkey = Boolean(options.passkey)
+  const emailCode = Boolean(options.emailCode)
 
   if (!password && !emailCode) {
     throw new Error("password or emailCode must be turned on")
@@ -129,7 +135,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     cookieDomain: options.cookieDomain ?? null,
     setCookie: options.setCookie ?? null,
     basePath: options.basePath ?? "/auth",
-    sendEmail: options.sendEmail ?? stdoutSendEmail,
+    emails: { ...options, ...options.password, ...options.passkey, ...options.emailCode },
     logging: {
       internalError: true,
       backgroundJob: true,
@@ -141,7 +147,6 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     clientIPAddressHeader: options.clientIPAddressHeader ?? "X-Real-IP",
     webauthnAuthenticatorNames,
     cpuIntensiveSemaphore: new Semaphore(navigator.hardwareConcurrency),
-
     userEmailCodeVerificationAuthenticationRateLimit: createLimit(
       "userEmailCodeVerificationAuthenticationRateLimit",
       5,

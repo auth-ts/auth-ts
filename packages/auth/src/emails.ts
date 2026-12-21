@@ -2,18 +2,54 @@ import { formatEmailAddressVerificationCode } from "./email_address_verification
 import { formatEmailCode } from "./email_code"
 import type { Server } from "./server"
 
+type SendCodeEmail = (emailAddress: string, code: string) => Promise<void>
+
+export interface EmailCodeOptions {
+  sendSigninEmailCode?: (emailAddress: string, emailCode: string) => Promise<void>
+}
+
+export interface PasswordOptions {
+  sendPasswordResetEmailCodeEmail?: (emailAddress: string, emailCode: string) => Promise<void>
+  sendPasswordUpdatedEmail?: (emailAddress: string) => Promise<void>
+}
+
+export interface PasskeyOptions {
+  sendPasskeyRegisteredNotificationEmail?: (
+    emailAddress: string,
+    passkeyName: string
+  ) => Promise<void>
+  sendPasskeyDeletedNotificationEmail?: (emailAddress: string, passkeyName: string) => Promise<void>
+}
+
+export interface EmailOptions {
+  sendSignupEmailAddressVerificationCodeEmail?: (
+    emailAddress: string,
+    emailAddressVerificationCode: string
+  ) => Promise<void>
+  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail?: (
+    emailAddress: string,
+    emailAddressVerificationCode: string
+  ) => Promise<void>
+  sendIdentityVerificationEmailCode?: (emailAddress: string, emailCode: string) => Promise<void>
+  sendSignedInNotificationEmail?: (emailAddress: string) => Promise<void>
+  sendEmailAddressUpdatedNotificationEmail?: (emailAddress: string) => Promise<void>
+}
+
+export type Emails = EmailOptions & EmailCodeOptions & PasswordOptions & PasskeyOptions
+
+const stdoutSendCode: SendCodeEmail = async (emailAddress, code) => {
+  console.log(`[Email] To: ${emailAddress}
+Code: ${code}
+`)
+}
+
 export async function sendSignupEmailAddressVerificationCodeEmail(
   server: Server,
   emailAddress: string,
   emailAddressVerificationCode: string
 ): Promise<void> {
-  const subject = "Verify your account email address"
-
-  const body = `Your email address verification code is: ${formatEmailAddressVerificationCode(emailAddressVerificationCode)}
-
-Do not share this code with anyone. If you didn't request this, you can safely ignore this email.`
-
-  await server.sendEmail(emailAddress, subject, body)
+  const send = server.emails.sendSignupEmailAddressVerificationCodeEmail ?? stdoutSendCode
+  await send(emailAddress, formatEmailAddressVerificationCode(emailAddressVerificationCode))
 }
 
 export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail(
@@ -21,13 +57,10 @@ export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail
   emailAddress: string,
   emailAddressVerificationCode: string
 ): Promise<void> {
-  const subject = "Verify your new account email address"
+  const send =
+    server.emails.sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail ?? stdoutSendCode
 
-  const body = `Your email address verification code is: ${formatEmailAddressVerificationCode(emailAddressVerificationCode)}
-
-Do not share this code with anyone. If you didn't request this, you can safely ignore this email.`
-
-  await server.sendEmail(emailAddress, subject, body)
+  await send(emailAddress, formatEmailAddressVerificationCode(emailAddressVerificationCode))
 }
 
 export async function sendSigninEmailCode(
@@ -35,22 +68,15 @@ export async function sendSigninEmailCode(
   emailAddress: string,
   emailCode: string
 ): Promise<void> {
-  const subject = "Sign in to your account"
-
-  const body = `Your sign-in code is: ${formatEmailCode(emailCode)}
-
-Do not share this code with anyone. If you didn't request this, you can safely ignore this email.`
-
-  await server.sendEmail(emailAddress, subject, body)
+  const send = server.emails.sendSigninEmailCode ?? stdoutSendCode
+  await send(emailAddress, formatEmailCode(emailCode))
 }
 
 export async function sendSignedInNotificationEmail(
   server: Server,
   emailAddress: string
 ): Promise<void> {
-  const subject = "New sign-in to your account"
-  const body = `We detected a recent login to your account. If this wasn't you, please secure your account by resetting your password immediately.`
-  await server.sendEmail(emailAddress, subject, body)
+  await server.emails.sendSignedInNotificationEmail?.(emailAddress)
 }
 
 export async function sendIdentityVerificationEmailCode(
@@ -58,22 +84,15 @@ export async function sendIdentityVerificationEmailCode(
   emailAddress: string,
   emailCode: string
 ): Promise<void> {
-  const subject = "Sign in to your account"
-
-  const body = `Your sign-in code is: ${formatEmailCode(emailCode)}
-
-Do not share this code with anyone. If you didn't request this, you can safely ignore this email.`
-
-  await server.sendEmail(emailAddress, subject, body)
+  const send = server.emails.sendIdentityVerificationEmailCode ?? stdoutSendCode
+  await send(emailAddress, formatEmailCode(emailCode))
 }
 
 export async function sendEmailAddressUpdatedNotificationEmail(
   server: Server,
   emailAddress: string
 ): Promise<void> {
-  const subject = "Your account email address was recently updated"
-  const body = `This email address is no longer tied to your account.`
-  await server.sendEmail(emailAddress, subject, body)
+  await server.emails.sendEmailAddressUpdatedNotificationEmail?.(emailAddress)
 }
 
 export async function sendPasskeyRegisteredNotificationEmail(
@@ -81,9 +100,7 @@ export async function sendPasskeyRegisteredNotificationEmail(
   emailAddress: string,
   passkeyName: string
 ): Promise<void> {
-  const subject = "A new passkey was registered to your account"
-  const body = `A new passkey "${passkeyName}" was registered to your account. If you did not make this change, please secure your account by signing in to your account immediately.`
-  await server.sendEmail(emailAddress, subject, body)
+  await server.emails.sendPasskeyRegisteredNotificationEmail?.(emailAddress, passkeyName)
 }
 
 export async function sendPasskeyDeletedNotificationEmail(
@@ -91,9 +108,7 @@ export async function sendPasskeyDeletedNotificationEmail(
   emailAddress: string,
   passkeyName: string
 ): Promise<void> {
-  const subject = "A passkey was deleted from your account"
-  const body = `Your passkey "${passkeyName}" was deleted from your account. If you did not make this change, please secure your account by signing in to your account immediately.`
-  await server.sendEmail(emailAddress, subject, body)
+  await server.emails.sendPasskeyDeletedNotificationEmail?.(emailAddress, passkeyName)
 }
 
 export async function sendPasswordResetEmailCodeEmail(
@@ -101,20 +116,13 @@ export async function sendPasswordResetEmailCodeEmail(
   emailAddress: string,
   emailCode: string
 ): Promise<void> {
-  const subject = "Reset your account password"
-
-  const body = `Your password reset code is: ${formatEmailCode(emailCode)}
-
-Do not share this code with anyone. If you didn't request this, you can safely ignore this email.`
-
-  await server.sendEmail(emailAddress, subject, body)
+  const send = server.emails.sendPasswordResetEmailCodeEmail ?? stdoutSendCode
+  await send(emailAddress, formatEmailCode(emailCode))
 }
 
 export async function sendPasswordUpdatedEmail(
   server: Server,
   emailAddress: string
 ): Promise<void> {
-  const subject = "Your account password was recently updated"
-  const body = `Your account password was recently updated. If you did not make this change, please secure your account by resetting your password immediately.`
-  await server.sendEmail(emailAddress, subject, body)
+  await server.emails.sendPasswordUpdatedEmail?.(emailAddress)
 }

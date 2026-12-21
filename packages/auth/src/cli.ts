@@ -123,9 +123,9 @@ async function readConfig(file: string): Promise<SchemaOptions> {
   const { dialect, names } = getAuthDatabase(config)
   return {
     authMethods: {
-      password: config.password ?? false,
-      passkey: config.passkey ?? false,
-      emailCode: config.emailCode ?? false
+      password: Boolean(config.password),
+      passkey: Boolean(config.passkey),
+      emailCode: Boolean(config.emailCode)
     },
     dialect,
     rateLimitsInDatabase: (config.rateLimit ?? "database") === "database",

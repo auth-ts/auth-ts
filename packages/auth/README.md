@@ -28,14 +28,26 @@ import { db } from "./database"
 
 export const auth = createAuth({
   database: { db },
-  emailCode: true,
+  emailCode: {
+    sendSigninEmailCode: async (emailAddress, emailCode) => {
+      console.log(`Your sign-in code is: ${emailCode}`)
+    }
+  },
+  sendSignupEmailAddressVerificationCodeEmail: async (
+    emailAddress,
+    emailAddressVerificationCode
+  ) => {
+    console.log(`Your email address verification code is: ${emailAddressVerificationCode}`)
+  },
   setCookie
 })
 ```
 
+This prints the codes in the terminal. [Send emails](#send-emails) shows how to send them.
+
 `db` is your Drizzle database, on SQLite or Postgres. Drizzle 0.45 and 1.0 both work. `setCookie` lets auth.ts renew the session cookie, so people who keep using your app stay signed in.
 
-Every sign-in method is off until you turn it on:
+Every sign-in method is off until you add it:
 
 | Option      | What it adds                                                                             |
 | ----------- | ---------------------------------------------------------------------------------------- |
@@ -323,22 +335,126 @@ On any other host, call `auth.cleanDatabase()` from its daily scheduler.
 
 ### 8. Try it
 
-Start your app and open `/sign-up`. The code is printed in the terminal until you add an email provider.
+Start your app and open `/sign-up`. The code is printed in the terminal.
 
 The [example app](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1) also has passwords, passkeys, password reset and account settings. There's a [Neon version](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-neon) too.
 
 ## Send emails
 
-Pass `sendEmail` to send real emails with any provider:
+auth.ts tells you when to send an email, and you write it. These examples call a `sendEmail` function that you write with your email provider:
+
+`src/lib/email.ts`
 
 ```ts
-export const auth = createAuth({
-  database: { db },
-  emailCode: true,
-  sendEmail: async (toEmailAddress, subject, body) => {
-    // Call your email provider here.
+export async function sendEmail(
+  toEmailAddress: string,
+  subject: string,
+  body: string
+): Promise<void> {
+  // Call your email provider here.
+}
+```
+
+Import it in `src/lib/auth.ts`, then add the emails below to `createAuth`. If you leave out an email with a code, the code is printed in the terminal. If you leave out any other email, it isn't sent.
+
+### Every app
+
+```ts
+sendSignupEmailAddressVerificationCodeEmail: async (emailAddress, emailAddressVerificationCode) => {
+  await sendEmail(
+    emailAddress,
+    "Verify your account email address",
+    `Your email address verification code is: ${emailAddressVerificationCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
+  )
+},
+sendSignedInNotificationEmail: async (emailAddress) => {
+  await sendEmail(
+    emailAddress,
+    "New sign-in to your account",
+    `We detected a recent login to your account. If this wasn't you, please secure your account by resetting your password immediately.`
+  )
+},
+sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: async (emailAddress, emailAddressVerificationCode) => {
+  await sendEmail(
+    emailAddress,
+    "Verify your new account email address",
+    `Your email address verification code is: ${emailAddressVerificationCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
+  )
+},
+sendEmailAddressUpdatedNotificationEmail: async (emailAddress) => {
+  await sendEmail(
+    emailAddress,
+    "Your account email address was recently updated",
+    `This email address is no longer tied to your account.`
+  )
+}
+```
+
+### Email codes
+
+```ts
+emailCode: {
+  sendSigninEmailCode: async (emailAddress, emailCode) => {
+    await sendEmail(
+      emailAddress,
+      "Sign in to your account",
+      `Your sign-in code is: ${emailCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
+    )
   }
-})
+},
+sendIdentityVerificationEmailCode: async (emailAddress, emailCode) => {
+  await sendEmail(
+    emailAddress,
+    "Sign in to your account",
+    `Your sign-in code is: ${emailCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
+  )
+}
+```
+
+`sendIdentityVerificationEmailCode` confirms it's them before a sensitive change, such as deleting their account.
+
+### Passwords
+
+```ts
+password: {
+  sendPasswordResetEmailCodeEmail: async (emailAddress, emailCode) => {
+    await sendEmail(
+      emailAddress,
+      "Reset your account password",
+      `Your password reset code is: ${emailCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
+    )
+  },
+  sendPasswordUpdatedEmail: async (emailAddress) => {
+    await sendEmail(
+      emailAddress,
+      "Your account password was recently updated",
+      `Your account password was recently updated. If you did not make this change, please secure your account by resetting your password immediately.`
+    )
+  }
+}
+```
+
+### Passkeys
+
+Passkeys also use `sendIdentityVerificationEmailCode` from [Email codes](#email-codes).
+
+```ts
+passkey: {
+  sendPasskeyRegisteredNotificationEmail: async (emailAddress, passkeyName) => {
+    await sendEmail(
+      emailAddress,
+      "A new passkey was registered to your account",
+      `A new passkey "${passkeyName}" was registered to your account. If you did not make this change, please secure your account by signing in to your account immediately.`
+    )
+  },
+  sendPasskeyDeletedNotificationEmail: async (emailAddress, passkeyName) => {
+    await sendEmail(
+      emailAddress,
+      "A passkey was deleted from your account",
+      `Your passkey "${passkeyName}" was deleted from your account. If you did not make this change, please secure your account by signing in to your account immediately.`
+    )
+  }
+}
 ```
 
 ## Options
@@ -347,7 +463,6 @@ export const auth = createAuth({
 | ----------------------- | ----------------------- | ----------------------------------------------------------------------------------- |
 | `database`              | Required                | Your Drizzle database, as `{ db }`.                                                 |
 | `basePath`              | `/auth`                 | Where the auth route lives. Set the same value in `createAuthClient`.               |
-| `sendEmail`             | Prints to the terminal  | Sends an email.                                                                     |
 | `trustedOrigins`        | `[]`                    | The addresses of other apps that can call this auth server.                         |
 | `setCookie`             | None                    | Your framework's function for setting a cookie. Renews the session cookie.          |
 | `cookieDomain`          | The current domain      | Shares the cookies between subdomains, such as `example.com`.                       |
@@ -363,8 +478,8 @@ Names are singular and in snake_case by default, such as `auth_session` and `ema
 
 ```ts
 export const auth = createAuth({
-  database: { db, plural: true, camelCase: true },
-  emailCode: true
+  database: { db, plural: true, camelCase: true }
+  // your other settings
 })
 ```
 
@@ -449,9 +564,8 @@ To sign in once for every subdomain, set `cookieDomain` to the domain they share
 
 ```ts
 export const auth = createAuth({
-  database: { db },
-  emailCode: true,
   cookieDomain: "example.com"
+  // your other settings
 })
 ```
 

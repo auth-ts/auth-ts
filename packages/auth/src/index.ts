@@ -77,7 +77,7 @@ export {
   type DatabaseStatement
 } from "./database"
 export type { DrizzleDatabaseOptions } from "./drizzle"
-export type { SendEmail } from "./email"
+export type { EmailCodeOptions, EmailOptions, PasskeyOptions, PasswordOptions } from "./emails"
 export type { LoggingOptions } from "./logging"
 export type { Passkey } from "./passkey"
 export type { PasskeySigninAttempt } from "./passkey_signin"
@@ -217,7 +217,6 @@ export function createAuth(options: AuthOptions): Auth {
   return {
     handleRequest: ({ request }) => handleRequest(shared, request),
     cleanDatabase: () => clearDataBackgroundJob(shared),
-
     validateRequestAccountDeletionSessionToken: validateRequest(
       "validateRequestAccountDeletionSessionToken",
       validateRequestAccountDeletionSessionToken
@@ -258,7 +257,6 @@ export function createAuth(options: AuthOptions): Auth {
       "validateRequestSignupSessionToken",
       validateRequestSignupSessionToken
     ),
-
     getUser: (userId) => run("getUser", getUser(shared, userId)),
     getUserPasskeys: (userId) => run("getUserPasskeys", getUserPasskeys(shared, userId)),
     getUserPasskeyCount: (userId) =>
