@@ -206,47 +206,68 @@ Turning it on or off and generating codes take three actions each, and recoverin
 
 ## Two-step verification
 
-His book recommends a second step for passwords, but not how to build it. His two current apps don't have it. It is an optional extension, off unless the app sets `password: { twoFactor }`. Without that, its 21 actions, tables and columns don't exist.
+His book recommends a second step for passwords, but doesn't show how to build one, and neither of his current apps has it. It is an optional extension, off unless the app sets `password: { twoFactor }`. Without that, its 21 actions, tables and columns don't exist.
 
-From his book:
+### What his book recommends
 
-- **A password reset needs the second step too.**
-- **Passkeys are enough by themselves,** so they never lead to a second step.
-- **Email is a weak second step if it also resets the password.** He would avoid it. We allow it.
+From [authentication methods](https://auth.pilcrowonpaper.com/authentication-methods) and [passkeys](https://auth.pilcrowonpaper.com/passkeys):
 
-From his apps, and his older Lucia example with authenticator apps:
+- **A second step next to the password,** such as a texted code or a code from an authenticator app.
+- **A password reset should need the second step too.** Ours does, with the exception below.
+- **No emailed codes as the second step if email also resets the password,** because the inbox alone is then enough. We allow them, and the docs mention his advice.
+- **Someone who signs in with a passkey needs nothing else.** Passkeys never lead to a second step.
 
-- **The flows have his shape:** a session for each one, an identity check tied to it, and an hour to finish.
-- **Authenticator apps** use SHA-1, 6 digits and 30 seconds, with a 20-byte key in `totp_credential`.
-- **There are recovery codes** for when someone loses their app.
+**The exception:** if the second code would go to the same email address or phone number as the reset code, the reset code is enough. Most people have one email address, so they would need a recovery code for every reset. This means someone in that inbox, or with that phone number, can reset the password, as they can without two-step verification. Authenticator apps don't have this exception, and neither does a method that uses the other channel. Signing in still takes both steps.
 
-From [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238.html) and [OWASP](https://cheatsheetseries.owasp.org):
+### What comes from his current apps
 
-- **A code from an app works once,** and for up to 30 seconds after the app stops showing it.
-- **The keys are encrypted** with AES-256-GCM and your `encryptionKey`. A list of keys lets you change it.
+The [passwordless app](https://github.com/pilcrowonpaper/passwordless-example.auth.pilcrowonpaper.com) has the structure we extended:
 
-Ours:
+- **Each flow has its own session,** with a hashed secret and an hour to finish.
+- **Changes need an identity check** that is tied to that one change. Setting two-step verification up and turning it off are two more changes of this kind.
+- **The names of the actions** start with `start_`, `issue_`, `verify_`, `confirm_` and `cancel_`, as his do.
+- **`verifying_action`** says what a session is for, as it does in his `identity_verification_session`.
+- **Emailed codes** are the ones he uses for signing in.
+
+### What comes from his older examples
+
+His older Lucia examples have two-step verification with authenticator apps: [one with only those](https://github.com/lucia-auth/example-nextjs-email-password-2fa) and [one with passkeys](https://github.com/lucia-auth/example-sveltekit-email-password-webauthn). They don't have emailed or texted codes as the second step.
+
+- **`totp_credential`** is a table in the one with passkeys, with one key for each user. We added `created_at` and `last_used_time_step`.
+- **`password_reset_session.two_factor_verified`** is a column in both.
+- **Codes from an app** use SHA-1, 6 digits, 30 seconds and a 20-byte key.
+- **The keys are encrypted** with AES-GCM. His key has 128 bits and ours has 256.
+- **Guessing codes from an app is limited.** His allows 5 tries in 30 minutes. Ours allows 5, then one more every 30 minutes. A correct code resets both.
+- **There is a recovery code.** His is a single code that turns two-step verification off and is then replaced. Ours are ten codes. Each works once, replaces only the second step, and leaves two-step verification on.
+- **Signing in works differently.** His creates the signed-in session after the password, with `two_factor_verified` set to 0, and every page has to check it. Ours creates it after both steps.
+
+### What we decided
 
 - **It only protects the password.** Signing in with a passkey, a code or a provider never asks for a second step. Accounts that only allow passkeys aren't asked either.
-- **`sign_in` and the reset code actions return `two_factor_required`** as an error, so an app that doesn't know about it can't take it for a finished sign-in. A cookie holds the pending session. Sign-in and reset share the same seven actions.
+- **There are three new session tables,** for the second step, for setting it up and for turning it off. He has none of them.
+- **A pending sign-in has its own session,** so an app can't take it for a finished one. `sign_in` and the reset code actions return `two_factor_required` as an error, and a cookie holds the pending session. Sign-in and reset share the same seven actions.
+- **`verifying_action` stays on that session,** even though `password_reset_session_id` is only empty for a sign-in. A reset never checked the password. If its ID were ever lost, for example because an app changed the foreign key to `SET NULL`, the reset is refused instead of becoming a sign-in.
 - **One method for each account:** an app, email or text. A new one replaces the old one only after a code from it worked.
 - **Setting it up needs an identity check.** A password alone isn't enough, so a stolen one can't lock the owner out.
 - **Identity checks take the password and the second step, or a passkey.** Without this, someone in your inbox could turn it off. Changing or removing the password always takes both steps.
 - **The email address or phone number that gets the codes can't be removed,** only changed. It returns `used_for_two_factor`. Removing the password turns two-step verification off.
-- **If the second code would go where the reset code went,** the reset code is enough. Most people have one email address, and would need a recovery code otherwise. Someone in that inbox can reset the password, as they can without two-step verification.
-- **The recovery codes are the ones above.** One replaces the second step once and leaves two-step verification on. In his older example it turns it off. The first set comes with setting it up, if there are none left.
-- **Guessing is limited to 5 tries, then one every 30 minutes,** for texted codes and codes from an app. At his usual one a minute, someone with the password could guess 6 digits if they kept trying for a year. A correct code resets it. Email codes are longer and keep one a minute.
+- **The recovery codes are the ones for passkey-only accounts.** The first set comes with setting it up, if there are none left.
+- **A code from an app works once,** as [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238.html) says, and for up to 30 seconds after the app stops showing it.
+- **`encryptionKey` can be a list,** so you can change it.
+- **Texted codes have the same limit as codes from an app:** 5 tries, then one every 30 minutes. At one a minute, someone with the password could guess 6 digits if they kept trying for a year. Email codes are longer and keep one a minute.
 - **`enabled: false`** stops new setups and nothing else. If a method is left out, its users need a recovery code. If `twoFactor` is missing while someone still uses it, every action is refused and the reason is logged. `generate` doesn't drop the columns and tables unless you pass `--allow-removal`.
 
-| Added                                                  | What it's for                             |
-| ------------------------------------------------------ | ----------------------------------------- |
-| `user.two_factor_method`                               | The method, or empty.                     |
-| `totp_credential`                                      | The encrypted keys of authenticator apps. |
-| `two_factor_verification_session`                      | The second step of a sign-in or reset.    |
-| `two_factor_registration_session`                      | Setting it up or changing the method.     |
-| `two_factor_deletion_session`                          | Turning it off.                           |
-| `password_reset_session.two_factor_verified`           | Whether the second step is done.          |
-| `identity_verification_session.user_password_verified` | Whether the password is done.             |
+| Added                                                  | What it's for                             | Where it comes from |
+| ------------------------------------------------------ | ----------------------------------------- | ------------------- |
+| `totp_credential`                                      | The encrypted keys of authenticator apps. | His older example   |
+| `password_reset_session.two_factor_verified`           | Whether the second step is done.          | His older examples  |
+| `user.two_factor_method`                               | The method, or empty.                     | Ours                |
+| `two_factor_verification_session`                      | The second step of a sign-in or reset.    | Ours                |
+| `two_factor_registration_session`                      | Setting it up or changing the method.     | Ours                |
+| `two_factor_deletion_session`                          | Turning it off.                           | Ours                |
+| `identity_verification_session.user_password_verified` | Whether the password is done.             | Ours                |
+
+Only the columns and tables of the methods an app offers exist. Without authenticator apps there is no `totp_credential`, and the sessions only have the columns of the codes the app sends.
 
 ## Devices
 
