@@ -276,9 +276,6 @@ describe.each([
       expectOk(resetBrowser.run("set_password_reset_new_password", { newPassword: password }))
     )
 
-    // The reset signed them out everywhere else.
-    await expectOk(browser.run("sign_in", { emailAddress, password }))
-
     await expectChanged(userId, async () => {
       await startVerified(browser, "start_password_update")
       await expectOk(browser.run("set_password_update_new_password", { newPassword: null }))
@@ -632,9 +629,6 @@ describe.each([
         await expectLaterTime(userId, () =>
           expectOk(resetBrowser.run("set_password_reset_new_password", { newPassword: password }))
         )
-
-        // The reset signed them out everywhere else.
-        await expectOk(browser.run("sign_in", { emailAddress, password }))
       }
     }
 
