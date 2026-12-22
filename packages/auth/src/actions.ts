@@ -3500,6 +3500,10 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
   try {
     await setEmailAddressUpdateAsUserIdentityVerified(server, emailAddressUpdateSession.id)
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -5221,6 +5225,10 @@ export async function verifyAccountDeletionUserPasswordAction(
   try {
     await setAccountDeletionSessionAsUserIdentityVerified(server, accountDeletionSession.id)
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,

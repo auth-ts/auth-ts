@@ -332,7 +332,7 @@ If `setCookie` throws, starting fails and you can start again. Finishing doesn't
 
 ## Expiry and cancelling
 
-A request lasts an hour from when it started, and confirming it's them doesn't extend it. It also ends when they sign out, are signed out from another device, turn on [passkey-only sign-in](/docs/account/passkey-only) or delete their account. `auth.cleanDatabase()` deletes the expired ones.
+A request lasts an hour from when it started, and confirming it's them doesn't extend it. It also ends when they sign out, are signed out from another device, turn on [passkey-only sign-in](/docs/account/passkey-only), [change something they can verify with](/docs/account/verify) or delete their account. `auth.cleanDatabase()` deletes the expired ones.
 
 Each browser has one request at a time, and starting another ends the one before. An old tab can't cancel or finish the new one. It can still open the identity page, which then confirms the new one, so always show what will happen on the last page.
 

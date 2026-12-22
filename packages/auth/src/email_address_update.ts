@@ -20,6 +20,7 @@ import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from ".
 import { createUserTwoFactorMethodCondition } from "./two_factor"
 import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
+  anyUserActionCondition,
   createUserIdentityVerifiedStatements,
   createUserVerificationInsertStatement,
   createVerificationDeletionStatement,
@@ -298,11 +299,12 @@ AND verification.code_hash = ?`
     createVerificationDeletionStatement(
       `verification.user_id = (SELECT verification.user_id FROM verification
 INNER JOIN user ON user.id = verification.user_id
-WHERE ${completable} AND (user.email_address IS NULL OR user.email_address <> verification.identifier))
-AND (verification.action IN ('identity_verification_email_code', 'two_factor_verification_email_code', 'two_factor_registration_email_code', 'email_code_signin')
-OR (verification.action IN ('password_reset', 'username_password_reset') AND verification.identity_verified = 0)
+WHERE ${completable} AND user.email_address <> verification.identifier)
+AND verification.id <> ?
+AND (${anyUserActionCondition}
+OR verification.action IN ('two_factor_verification_email_code', 'email_code_signin', 'password_reset', 'username_password_reset')
 ${server.twoFactor ? "OR (verification.action = 'remembered_device' AND EXISTS (SELECT 1 FROM two_factor WHERE two_factor.user_id = verification.user_id AND two_factor.method = 'email_code'))" : ""})`,
-      params
+      [...params, emailAddressUpdateSessionId]
     ),
     {
       statement: `UPDATE user SET email_address = verification.identifier,
@@ -374,7 +376,12 @@ export async function completeEmailAddressRemoval(
 
   const updatedAt = createUserUpdatedAtAssignment(new Date())
 
-  const removedCondition = "EXISTS (SELECT 1 FROM user WHERE id = ? AND email_address IS NULL)"
+  const removable = `EXISTS (SELECT 1 FROM user WHERE id = ? AND email_address IS NOT NULL
+${server.twoFactor ? `AND NOT ${createUserTwoFactorMethodCondition("email_code")}` : ""})
+AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'email_address_update' AND identity_verified = 1 AND identifier IS NULL)
+AND ${condition}`
+
+  const removableParams = [userId, emailAddressUpdateSessionId, ...params]
 
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
@@ -382,28 +389,25 @@ export async function completeEmailAddressRemoval(
       statement: "SELECT email_address FROM user WHERE id = ? AND email_address IS NOT NULL",
       params: [userId]
     },
+    // Before the update, while this still shows whether anything will be removed.
+    createVerificationDeletionStatement(
+      `verification.user_id = ? AND verification.id <> ? AND (${anyUserActionCondition} OR verification.action IN ('email_code_signin', 'password_reset', 'username_password_reset')) AND ${removable}`,
+      [userId, emailAddressUpdateSessionId, ...removableParams]
+    ),
     {
-      statement: `UPDATE user SET email_address = NULL, ${updatedAt.assignment} WHERE id = ? AND email_address IS NOT NULL
-${server.twoFactor ? `AND NOT ${createUserTwoFactorMethodCondition("email_code")}` : ""}
-AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'email_address_update' AND identity_verified = 1 AND identifier IS NULL)
-AND ${condition}
-RETURNING id`,
-      params: [...updatedAt.params, userId, emailAddressUpdateSessionId, ...params]
+      statement: `UPDATE user SET email_address = NULL, ${updatedAt.assignment} WHERE id = ? AND ${removable} RETURNING id`,
+      params: [...updatedAt.params, userId, ...removableParams]
     },
     createVerificationDeletionStatement(
       "verification.id = ? AND verification.action = 'email_address_update' AND verification.identity_verified = 1 AND verification.identifier IS NULL",
       [emailAddressUpdateSessionId],
       "RETURNING id"
-    ),
-    createVerificationDeletionStatement(
-      `verification.user_id = ? AND verification.action IN ('identity_verification_email_code', 'two_factor_registration_email_code', 'email_code_signin', 'password_reset', 'username_password_reset') AND ${removedCondition}`,
-      [userId, userId]
     )
   ])
 
   const [row] = results[1] ?? []
-  const [updatedRow] = results[2] ?? []
-  const [sessionRow] = results[3] ?? []
+  const [updatedRow] = results[3] ?? []
+  const [sessionRow] = results[4] ?? []
 
   if (row === undefined || sessionRow === undefined) {
     throw new ItemNotFoundError()

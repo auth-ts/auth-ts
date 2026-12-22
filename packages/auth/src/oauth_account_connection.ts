@@ -15,6 +15,7 @@ import type { EncryptedOAuthTokens } from "./oauth_token_encryption"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   createVerificationDeletionStatement,
@@ -247,6 +248,7 @@ export async function consumeOAuthAccountConnectionSessionState(
 export async function completeOAuthAccountConnection(
   server: Server,
   oauthAccountConnectionSessionId: string,
+  userId: string,
   oauthUser: OAuthUser,
   tokens: EncryptedOAuthTokens
 ): Promise<OAuthAccount> {
@@ -258,11 +260,15 @@ export async function completeOAuthAccountConnection(
 
   try {
     results = await server.database.transaction([
+      // A change that ends this connection locks the user first and then waits for the verification.
+      // Filling in the name and picture last would wait for that change.
+      createSigninMethodLockStatement(userId),
       {
         statement: `INSERT INTO oauth_account (id, user_id, provider, provider_user_id, label, access_token, refresh_token, access_token_expires_at, created_at)
 SELECT ?, user_id, identifier, ?, ?, ?, ?, ?, ? FROM verification
 WHERE id = ?
 AND action = 'oauth_account_connection'
+AND user_id = ?
 AND identity_verified = 1
 RETURNING user_id, provider`,
         params: [
@@ -273,7 +279,8 @@ RETURNING user_id, provider`,
           tokens.refreshToken,
           tokens.accessTokenExpiresAt,
           toUnixSeconds(now),
-          oauthAccountConnectionSessionId
+          oauthAccountConnectionSessionId,
+          userId
         ]
       },
       createVerificationDeletionStatement(
@@ -290,7 +297,7 @@ RETURNING user_id, provider`,
     throw new Error(`failed to complete oauth account connection: ${String(error)}`)
   }
 
-  const [row] = results[0] ?? []
+  const [row] = results[1] ?? []
 
   if (row === undefined) {
     throw new ItemNotFoundError()

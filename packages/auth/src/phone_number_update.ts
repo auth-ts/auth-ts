@@ -19,6 +19,7 @@ import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from ".
 import { createUserTwoFactorMethodCondition } from "./two_factor"
 import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
+  anyUserActionCondition,
   createPhoneNumberVerificationCodeInsertStatement,
   createUserIdentityVerifiedStatements,
   createUserVerificationInsertStatement,
@@ -304,11 +305,12 @@ AND ${phoneNumberVerificationCodeCondition}`
     createVerificationDeletionStatement(
       `verification.user_id = (SELECT verification.user_id FROM verification
 INNER JOIN user ON user.id = verification.user_id
-WHERE ${completable} AND (user.phone_number IS NULL OR user.phone_number <> verification.identifier))
-AND (verification.action IN ('identity_verification_phone_code', 'two_factor_verification_phone_code', 'two_factor_registration_phone_code', 'phone_code_signin')
-OR (verification.action IN ('phone_number_password_reset', 'username_phone_number_password_reset') AND verification.identity_verified = 0)
+WHERE ${completable} AND user.phone_number <> verification.identifier)
+AND verification.id <> ?
+AND (${anyUserActionCondition}
+OR verification.action IN ('two_factor_verification_phone_code', 'phone_code_signin', 'phone_number_password_reset', 'username_phone_number_password_reset')
 ${server.twoFactor ? "OR (verification.action = 'remembered_device' AND EXISTS (SELECT 1 FROM two_factor WHERE two_factor.user_id = verification.user_id AND two_factor.method = 'phone_code'))" : ""})`,
-      params
+      [...params, phoneNumberUpdateSessionId]
     ),
     {
       statement: `UPDATE user SET phone_number = verification.identifier,
@@ -366,7 +368,12 @@ export async function completePhoneNumberRemoval(
 
   const updatedAt = createUserUpdatedAtAssignment(new Date())
 
-  const removedCondition = "EXISTS (SELECT 1 FROM user WHERE id = ? AND phone_number IS NULL)"
+  const removable = `EXISTS (SELECT 1 FROM user WHERE id = ? AND phone_number IS NOT NULL
+${server.twoFactor ? `AND NOT ${createUserTwoFactorMethodCondition("phone_code")}` : ""})
+AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'phone_number_update' AND identity_verified = 1 AND identifier IS NULL)
+AND ${condition}`
+
+  const removableParams = [userId, phoneNumberUpdateSessionId, ...params]
 
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
@@ -374,28 +381,25 @@ export async function completePhoneNumberRemoval(
       statement: "SELECT phone_number FROM user WHERE id = ? AND phone_number IS NOT NULL",
       params: [userId]
     },
+    // Before the update, while this still shows whether anything will be removed.
+    createVerificationDeletionStatement(
+      `verification.user_id = ? AND verification.id <> ? AND (${anyUserActionCondition} OR verification.action IN ('phone_code_signin', 'phone_number_password_reset', 'username_phone_number_password_reset')) AND ${removable}`,
+      [userId, phoneNumberUpdateSessionId, ...removableParams]
+    ),
     {
-      statement: `UPDATE user SET phone_number = NULL, ${updatedAt.assignment} WHERE id = ? AND phone_number IS NOT NULL
-${server.twoFactor ? `AND NOT ${createUserTwoFactorMethodCondition("phone_code")}` : ""}
-AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'phone_number_update' AND identity_verified = 1 AND identifier IS NULL)
-AND ${condition}
-RETURNING id`,
-      params: [...updatedAt.params, userId, phoneNumberUpdateSessionId, ...params]
+      statement: `UPDATE user SET phone_number = NULL, ${updatedAt.assignment} WHERE id = ? AND ${removable} RETURNING id`,
+      params: [...updatedAt.params, userId, ...removableParams]
     },
     createVerificationDeletionStatement(
       "verification.id = ? AND verification.action = 'phone_number_update' AND verification.identity_verified = 1 AND verification.identifier IS NULL",
       [phoneNumberUpdateSessionId],
       "RETURNING id"
-    ),
-    createVerificationDeletionStatement(
-      `verification.user_id = ? AND verification.action IN ('identity_verification_phone_code', 'two_factor_registration_phone_code', 'phone_code_signin', 'phone_number_password_reset', 'username_phone_number_password_reset') AND ${removedCondition}`,
-      [userId, userId]
     )
   ])
 
   const [row] = results[1] ?? []
-  const [updatedRow] = results[2] ?? []
-  const [sessionRow] = results[3] ?? []
+  const [updatedRow] = results[3] ?? []
+  const [sessionRow] = results[4] ?? []
 
   if (row === undefined || sessionRow === undefined) {
     throw new ItemNotFoundError()

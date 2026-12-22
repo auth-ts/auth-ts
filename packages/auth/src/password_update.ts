@@ -19,12 +19,13 @@ import {
 } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
-  createTwoFactorCleanupStatements,
+  createPasswordRemovalCleanupStatements,
   createTwoFactorVerificationSessionsDeletionStatements
 } from "./two_factor"
 import { hashUserPassword } from "./user"
 import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
+  createUserActionsDeletionStatement,
   createUserIdentityVerifiedStatements,
   createUserVerificationInsertStatement,
   createVerificationDeletionStatement,
@@ -237,6 +238,13 @@ ${createNotPasskeyOnlyCondition(server)})`
         condition,
         conditionParams
       ),
+      // A first password replaces nothing.
+      createUserActionsDeletionStatement(
+        userId,
+        passwordUpdateSessionId,
+        `EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NOT NULL) AND ${condition}`,
+        [userId, ...conditionParams]
+      ),
       {
         statement: `UPDATE user SET password_hash = ?, password_salt = ?, ${updatedAt.assignment} WHERE id = ? AND ${condition} RETURNING id`,
         params: [
@@ -283,7 +291,13 @@ AND ${otherSigninMethod.condition}`
       statement: `SELECT id FROM user WHERE id = ? AND password_hash IS NOT NULL ${createNotPasskeyOnlyCondition(server)}`,
       params: [userId]
     },
-    ...createTwoFactorCleanupStatements(server, userId, condition, params),
+    ...createPasswordRemovalCleanupStatements(
+      server,
+      userId,
+      passwordUpdateSessionId,
+      condition,
+      params
+    ),
     {
       statement: `UPDATE user SET password_hash = NULL, password_salt = NULL${server.twoFactor ? ", two_factor_enabled = 0" : ""}, ${updatedAt.assignment} WHERE id = ? AND ${condition} RETURNING id`,
       params: [...updatedAt.params, userId, ...params]
