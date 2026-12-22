@@ -7,8 +7,13 @@
     "username",
     "password",
     "reset",
+    "remove",
     "add-passkey",
+    "rename-passkey",
     "delete-passkey",
+    "recovery-codes",
+    "passkey-only",
+    "recover",
     "connect",
     "disconnect",
     "delete"

@@ -1,0 +1,38 @@
+---
+title: "Remove a sign-in method"
+description: "Remove an email address, phone number, username or password, without locking anyone out."
+---
+
+Start the same change as when updating it, with `removal: true`. After the identity check, ask the user to confirm.
+
+<Walkthrough id="account/remove" />
+
+```ts
+const result = await authClient.sendAction("start_email_address_update", { removal: true })
+if (!result.ok) return getErrorMessage(result.errorCode)
+```
+
+A change started for a removal can only remove, and the other way around. Your confirmation page can check `removal` on the session, such as `emailAddressUpdateSession.removal`.
+
+To remove a passkey, [delete it](/docs/account/delete-passkey). To remove a provider, [disconnect the account](/docs/account/disconnect).
+
+## Last sign-in method
+
+People can't remove their last way to sign in. They get `last_signin_method` when they start, and again when they confirm if something else was removed in the meantime. These count as another way:
+
+- A passkey, if `passkey` is on.
+- A connected account, if its provider is turned on.
+- Their email address or phone number, if they can get a sign-in code there.
+- Their email address or phone number, if they can get a password reset there. This doesn't count when they remove their password.
+- Their password, together with their email address, phone number or username.
+
+If the account [only allows passkeys](/docs/account/passkey-only), only a passkey counts.
+
+## What else changes
+
+- **Email address:** codes already sent to it stop working. Set `sendEmailAddressRemovedNotificationEmail` to tell the old address.
+- **Phone number:** codes already sent to it stop working.
+- **Username:** someone else can take it.
+- **Password:** someone who can get a reset code can still set a new one with "Forgot password". Set `sendPasswordRemovedEmail` to send a notice.
+
+Removing one person's password isn't the same as turning passwords off for your app. For that, set [`enabled: false`](/docs/options#turn-a-method-off).

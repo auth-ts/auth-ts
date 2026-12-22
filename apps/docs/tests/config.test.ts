@@ -61,6 +61,12 @@ test("sign-up is open unless it is turned off", () => {
   expect(guides).toEqual(["sign-in/email"])
 })
 
+test("passkeys come with recovery codes and passkey-only sign-in", () => {
+  const guides = ["account/recovery-codes", "account/passkey-only", "account/recover"]
+  expect(configure(initial).guides).not.toEqual(expect.arrayContaining([guides[0]]))
+  expect(configure({ ...initial, passkey: true }).guides).toEqual(expect.arrayContaining(guides))
+})
+
 test("each generated call sends only the identifier chosen in the guide", () => {
   expect(actions.start_signup.calls.map((sample) => sample.args)).toEqual([
     ["emailAddress"],
@@ -87,6 +93,16 @@ test("each generated call sends only the identifier chosen in the guide", () => 
     ["authSessionId"],
     ["allOtherDevices"]
   ])
+
+  for (const name of [
+    "start_email_address_update",
+    "start_phone_number_update",
+    "start_username_update",
+    "start_password_update"
+  ] as const) {
+    expect(actions[name].calls.map((sample) => sample.args)).toEqual([[], ["removal"]])
+    expect(actions[name].calls[1].call).toContain("removal: true")
+  }
 
   expect(actions.check_username_availability.outputs).toEqual(["available: boolean"])
 })
@@ -181,6 +197,9 @@ test("generated server and client compile and filter editor suggestions", () => 
       expect(items?.includes("start_password_reset")).toBe(config.password)
       expect(items?.includes("set_username")).toBe(config.username)
       expect(items?.includes("check_username_availability")).toBe(config.username)
+      expect(items?.includes("start_username_update")).toBe(config.username)
+      expect(items?.includes("start_passkey_only_update")).toBe(config.passkey)
+      expect(items?.includes("start_recovery_code_generation")).toBe(config.passkey)
     })
   } finally {
     api.close()

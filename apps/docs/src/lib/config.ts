@@ -101,7 +101,14 @@ export function configure(c: Config) {
   if (c.passkey) {
     parts.push("passkey: {}")
     if (email || phone) guides.push("sign-up/passkey")
-    guides.push("sign-in/passkey", "account/add-passkey")
+
+    guides.push(
+      "sign-in/passkey",
+      "account/add-passkey",
+      "account/recovery-codes",
+      "account/passkey-only",
+      "account/recover"
+    )
   }
 
   if (oauth) {

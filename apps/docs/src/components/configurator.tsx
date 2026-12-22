@@ -145,6 +145,17 @@ export function Configurator() {
                 )}
               </p>
             )}
+            {config.passkey && (
+              <p>
+                Passkeys also add{" "}
+                <Link {...docsLink("account/recovery-codes")}>recovery codes</Link> and let people{" "}
+                <Link {...docsLink("account/passkey-only")}>allow only passkeys</Link>. Read{" "}
+                <Link {...docsLink("database")} hash="stop-using-passkeys">
+                  how to stop using passkeys
+                </Link>{" "}
+                before you remove them later.
+              </p>
+            )}
             {!config.allowSignup && (
               <p>
                 Only people who already have an account can sign in. You can also{" "}

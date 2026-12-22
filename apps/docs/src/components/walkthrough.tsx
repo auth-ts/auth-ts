@@ -75,6 +75,10 @@ function SourceFiles({ files }: { files: string[] }) {
 
 const samples: Record<string, string | boolean> = {
   username: "Ada_Lovelace",
+  newUsername: "Ada_L",
+  removal: true,
+  passkeyOnly: true,
+  recoveryCode: "K7QWM3XPV9RTB2HNJ6DFY8GC",
   emailAddress: "ada@example.com",
   newEmailAddress: "ada@example.org",
   phoneNumber: "+14155550123",
@@ -121,7 +125,8 @@ function Simulation({
     available: !taken,
     verifiedAction: pending,
     authorizationURL: "https://provider.example/authorize",
-    webauthnCredentialIds: ["example"]
+    webauthnCredentialIds: ["example"],
+    recoveryCodes: ["K7QWM3XPV9RTB2HNJ6DFY8GC", "…"]
   }
 
   const response = error

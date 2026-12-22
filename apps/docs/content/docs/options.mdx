@@ -14,6 +14,8 @@ Every sign-in method is off until you add it:
 
 The server refuses the actions of a method that is off.
 
+## Turn a method off
+
 To turn a method off for a while, set `enabled: false`. Its tables stay, so no accounts lose their password or passkeys:
 
 ```ts
@@ -24,6 +26,17 @@ signinCode: {
   }
 }
 ```
+
+| `passkey`            | Tables                                                               | Passkeys and recovery codes | People who [only allow passkeys](/docs/account/passkey-only) |
+| -------------------- | -------------------------------------------------------------------- | --------------------------- | ------------------------------------------------------------ |
+| Never set            | None                                                                 | None                        | None                                                         |
+| `{}`                 | Generated                                                            | Work                        | Sign in with a passkey                                       |
+| `{ enabled: false }` | Kept                                                                 | Kept, but don't work        | Can't sign in until it's back on                             |
+| Removed later        | See [how to stop using passkeys](/docs/database#stop-using-passkeys) | Deleted by your migration   | Have to be dealt with first                                  |
+
+If passkeys are the only way into some accounts, turning them off keeps those people out. It never lets them in another way.
+
+## Other options
 
 | Option                               | Default                 | What it does                                                                                                          |
 | ------------------------------------ | ----------------------- | --------------------------------------------------------------------------------------------------------------------- |
