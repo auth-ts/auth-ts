@@ -3,8 +3,12 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
-import type { IdentityVerificationSession } from "./identity_verification"
-import { identityVerificationSessionVerifyingActionOAuthAccountConnection } from "./identity_verification"
+import {
+  createIdentityVerificationSession,
+  createIdentityVerificationSessionInsertStatement,
+  type IdentityVerificationSession,
+  identityVerificationSessionVerifyingActionOAuthAccountConnection
+} from "./identity_verification"
 import { generateOAuthSecret, type OAuthUser } from "./oauth"
 import { createUserNameAndImageStatement, type OAuthAccount } from "./oauth_account"
 import type { EncryptedOAuthTokens } from "./oauth_token_encryption"
@@ -12,7 +16,6 @@ import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
-import { generateChallenge } from "./webauthn/parse"
 
 export interface OAuthAccountConnectionSession {
   id: string
@@ -63,22 +66,13 @@ export async function createOAuthAccountConnectionSession(
     createdAt: now
   }
 
-  const identityVerificationSessionSecret = generateSessionSecret()
-
-  const identityVerificationSession: IdentityVerificationSession = {
-    id: generateItemId(),
-    authSessionId,
-    secretHash: hashSessionSecret(identityVerificationSessionSecret),
-    verifyingAction: identityVerificationSessionVerifyingActionOAuthAccountConnection,
-    verifyingActionId: oauthAccountConnectionSession.id,
-    passkeyVerificationChallenge: generateChallenge(),
-    emailCodeHash: null,
-    emailCodeSalt: null,
-    phoneCodeHash: null,
-    phoneCodeSalt: null,
-    phoneCodeCreatedAt: null,
-    createdAt: now
-  }
+  const { identityVerificationSession, identityVerificationSessionSecret } =
+    createIdentityVerificationSession(
+      authSessionId,
+      identityVerificationSessionVerifyingActionOAuthAccountConnection,
+      oauthAccountConnectionSession.id,
+      now
+    )
 
   try {
     await server.database.transaction([
@@ -95,19 +89,7 @@ export async function createOAuthAccountConnectionSession(
           toUnixSeconds(oauthAccountConnectionSession.createdAt)
         ]
       },
-      {
-        statement:
-          "INSERT INTO identity_verification_session (id, auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        params: [
-          identityVerificationSession.id,
-          identityVerificationSession.authSessionId,
-          identityVerificationSession.secretHash,
-          identityVerificationSession.verifyingAction,
-          identityVerificationSession.verifyingActionId,
-          identityVerificationSession.passkeyVerificationChallenge,
-          toUnixSeconds(identityVerificationSession.createdAt)
-        ]
-      }
+      createIdentityVerificationSessionInsertStatement(identityVerificationSession)
     ])
   } catch (error) {
     if (isConstraintError(error)) {

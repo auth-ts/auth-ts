@@ -3,13 +3,16 @@ import { getAuthSessionTables } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
 import { ItemNotFoundError } from "./errors"
-import type { IdentityVerificationSession } from "./identity_verification"
-import { identityVerificationSessionVerifyingActionAccountDeletion } from "./identity_verification"
+import {
+  createIdentityVerificationSession,
+  createIdentityVerificationSessionInsertStatement,
+  type IdentityVerificationSession,
+  identityVerificationSessionVerifyingActionAccountDeletion
+} from "./identity_verification"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
-import { generateChallenge } from "./webauthn/parse"
 
 export interface AccountDeletionSession {
   id: string
@@ -47,22 +50,13 @@ export async function createAccountDeletionSession(
     createdAt: now
   }
 
-  const identityVerificationSessionSecret = generateSessionSecret()
-
-  const identityVerificationSession: IdentityVerificationSession = {
-    id: generateItemId(),
-    authSessionId,
-    secretHash: hashSessionSecret(identityVerificationSessionSecret),
-    verifyingAction: identityVerificationSessionVerifyingActionAccountDeletion,
-    verifyingActionId: accountDeletionSession.id,
-    passkeyVerificationChallenge: generateChallenge(),
-    emailCodeHash: null,
-    emailCodeSalt: null,
-    phoneCodeHash: null,
-    phoneCodeSalt: null,
-    phoneCodeCreatedAt: null,
-    createdAt: now
-  }
+  const { identityVerificationSession, identityVerificationSessionSecret } =
+    createIdentityVerificationSession(
+      authSessionId,
+      identityVerificationSessionVerifyingActionAccountDeletion,
+      accountDeletionSession.id,
+      now
+    )
 
   try {
     await server.database.transaction([
@@ -77,21 +71,7 @@ export async function createAccountDeletionSession(
         ]
       },
       ...(server.identityVerification
-        ? [
-            {
-              statement:
-                "INSERT INTO identity_verification_session (id, auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-              params: [
-                identityVerificationSession.id,
-                identityVerificationSession.authSessionId,
-                identityVerificationSession.secretHash,
-                identityVerificationSession.verifyingAction,
-                identityVerificationSession.verifyingActionId,
-                identityVerificationSession.passkeyVerificationChallenge,
-                toUnixSeconds(identityVerificationSession.createdAt)
-              ]
-            }
-          ]
+        ? [createIdentityVerificationSessionInsertStatement(identityVerificationSession)]
         : [])
     ])
   } catch (error) {

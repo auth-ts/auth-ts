@@ -5,6 +5,8 @@ import { isConstraintError } from "./database"
 import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import {
+  createIdentityVerificationSession,
+  createIdentityVerificationSessionInsertStatement,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionPasswordUpdate
 } from "./identity_verification"
@@ -18,7 +20,6 @@ import {
 } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { hashUserPassword } from "./user"
-import { generateChallenge } from "./webauthn/parse"
 
 export interface PasswordUpdateSession {
   id: string
@@ -63,25 +64,15 @@ export async function createPasswordUpdateSession(
     createdAt: now
   }
 
-  const identityVerificationSessionSecret = generateSessionSecret()
+  const { identityVerificationSession, identityVerificationSessionSecret } =
+    createIdentityVerificationSession(
+      authSessionId,
+      identityVerificationSessionVerifyingActionPasswordUpdate,
+      passwordUpdateSession.id,
+      now
+    )
 
-  const identityVerificationSession: IdentityVerificationSession | null =
-    server.identityVerification && initialPassword
-      ? {
-          id: generateItemId(),
-          authSessionId,
-          secretHash: hashSessionSecret(identityVerificationSessionSecret),
-          verifyingAction: identityVerificationSessionVerifyingActionPasswordUpdate,
-          verifyingActionId: passwordUpdateSession.id,
-          passkeyVerificationChallenge: generateChallenge(),
-          emailCodeHash: null,
-          emailCodeSalt: null,
-          phoneCodeHash: null,
-          phoneCodeSalt: null,
-          phoneCodeCreatedAt: null,
-          createdAt: now
-        }
-      : null
+  const identityVerificationRequired = server.identityVerification && initialPassword
 
   try {
     await server.database.transaction([
@@ -96,22 +87,8 @@ export async function createPasswordUpdateSession(
           toUnixSeconds(passwordUpdateSession.createdAt)
         ]
       },
-      ...(identityVerificationSession !== null
-        ? [
-            {
-              statement:
-                "INSERT INTO identity_verification_session (id, auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-              params: [
-                identityVerificationSession.id,
-                identityVerificationSession.authSessionId,
-                identityVerificationSession.secretHash,
-                identityVerificationSession.verifyingAction,
-                identityVerificationSession.verifyingActionId,
-                identityVerificationSession.passkeyVerificationChallenge,
-                toUnixSeconds(identityVerificationSession.createdAt)
-              ]
-            }
-          ]
+      ...(identityVerificationRequired
+        ? [createIdentityVerificationSessionInsertStatement(identityVerificationSession)]
         : [])
     ])
   } catch (error) {
@@ -125,7 +102,7 @@ export async function createPasswordUpdateSession(
   return {
     passwordUpdateSession,
     passwordUpdateSessionSecret: secret,
-    identityVerificationSession,
+    identityVerificationSession: identityVerificationRequired ? identityVerificationSession : null,
     identityVerificationSessionSecret
   }
 }

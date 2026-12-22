@@ -3,15 +3,18 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare, constantTimeCompareStrings } from "./crypto"
 import { isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
-import type { IdentityVerificationSession } from "./identity_verification"
-import { identityVerificationSessionVerifyingActionPhoneNumberUpdate } from "./identity_verification"
+import {
+  createIdentityVerificationSession,
+  createIdentityVerificationSessionInsertStatement,
+  type IdentityVerificationSession,
+  identityVerificationSessionVerifyingActionPhoneNumberUpdate
+} from "./identity_verification"
 import { generatePhoneCode } from "./phone_code"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { createOtherSigninMethodCondition, createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
-import { generateChallenge } from "./webauthn/parse"
 
 export interface PhoneNumberUpdateSession {
   id: string
@@ -69,22 +72,13 @@ export async function createPhoneNumberUpdateSession(
     createdAt: now
   }
 
-  const identityVerificationSessionSecret = generateSessionSecret()
-
-  const identityVerificationSession: IdentityVerificationSession = {
-    id: generateItemId(),
-    authSessionId,
-    secretHash: hashSessionSecret(identityVerificationSessionSecret),
-    verifyingAction: identityVerificationSessionVerifyingActionPhoneNumberUpdate,
-    verifyingActionId: phoneNumberUpdateSession.id,
-    passkeyVerificationChallenge: generateChallenge(),
-    emailCodeHash: null,
-    emailCodeSalt: null,
-    phoneCodeHash: null,
-    phoneCodeSalt: null,
-    phoneCodeCreatedAt: null,
-    createdAt: now
-  }
+  const { identityVerificationSession, identityVerificationSessionSecret } =
+    createIdentityVerificationSession(
+      authSessionId,
+      identityVerificationSessionVerifyingActionPhoneNumberUpdate,
+      phoneNumberUpdateSession.id,
+      now
+    )
 
   try {
     await server.database.transaction([
@@ -99,21 +93,7 @@ export async function createPhoneNumberUpdateSession(
         ]
       },
       ...(server.identityVerification
-        ? [
-            {
-              statement:
-                "INSERT INTO identity_verification_session (id, auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-              params: [
-                identityVerificationSession.id,
-                identityVerificationSession.authSessionId,
-                identityVerificationSession.secretHash,
-                identityVerificationSession.verifyingAction,
-                identityVerificationSession.verifyingActionId,
-                identityVerificationSession.passkeyVerificationChallenge,
-                toUnixSeconds(identityVerificationSession.createdAt)
-              ]
-            }
-          ]
+        ? [createIdentityVerificationSessionInsertStatement(identityVerificationSession)]
         : [])
     ])
   } catch (error) {

@@ -1,14 +1,16 @@
 import type { Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames, type VerifyingAction } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-import { isConstraintError } from "./database"
+import { type DatabaseStatement, isConstraintError } from "./database"
 import { generateEmailCode, hashEmailCode } from "./email_code"
 import { EmailAddressNotSetError, ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
+import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
-import { getCookie, hashSessionSecret, parseSessionToken } from "./session"
-import { fromUnixSeconds } from "./time"
+import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { fromUnixSeconds, toUnixSeconds } from "./time"
 import type { User } from "./user"
+import { generateChallenge } from "./webauthn/parse"
 
 export interface IdentityVerificationSession {
   id: string
@@ -66,6 +68,53 @@ function compareSecretAgainstHash(
   secret: Uint8Array
 ): boolean {
   return constantTimeCompare(hashSessionSecret(secret), identityVerificationSession.secretHash)
+}
+
+export function createIdentityVerificationSession(
+  authSessionId: string,
+  verifyingAction: VerifyingAction,
+  verifyingActionId: string,
+  createdAt: Date
+): {
+  identityVerificationSession: IdentityVerificationSession
+  identityVerificationSessionSecret: Uint8Array
+} {
+  const identityVerificationSessionSecret = generateSessionSecret()
+
+  const identityVerificationSession: IdentityVerificationSession = {
+    id: generateItemId(),
+    authSessionId,
+    secretHash: hashSessionSecret(identityVerificationSessionSecret),
+    verifyingAction,
+    verifyingActionId,
+    passkeyVerificationChallenge: generateChallenge(),
+    emailCodeHash: null,
+    emailCodeSalt: null,
+    phoneCodeHash: null,
+    phoneCodeSalt: null,
+    phoneCodeCreatedAt: null,
+    createdAt
+  }
+
+  return { identityVerificationSession, identityVerificationSessionSecret }
+}
+
+export function createIdentityVerificationSessionInsertStatement(
+  identityVerificationSession: IdentityVerificationSession
+): DatabaseStatement {
+  return {
+    statement:
+      "INSERT INTO identity_verification_session (id, auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    params: [
+      identityVerificationSession.id,
+      identityVerificationSession.authSessionId,
+      identityVerificationSession.secretHash,
+      identityVerificationSession.verifyingAction,
+      identityVerificationSession.verifyingActionId,
+      identityVerificationSession.passkeyVerificationChallenge,
+      toUnixSeconds(identityVerificationSession.createdAt)
+    ]
+  }
 }
 
 export async function getIdentityVerificationSession(

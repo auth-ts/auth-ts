@@ -4,14 +4,17 @@ import { constantTimeCompare, constantTimeCompareStrings } from "./crypto"
 import { isConstraintError } from "./database"
 import { generateEmailAddressVerificationCode } from "./email_address_verification"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
-import type { IdentityVerificationSession } from "./identity_verification"
-import { identityVerificationSessionVerifyingActionEmailAddressUpdate } from "./identity_verification"
+import {
+  createIdentityVerificationSession,
+  createIdentityVerificationSessionInsertStatement,
+  type IdentityVerificationSession,
+  identityVerificationSessionVerifyingActionEmailAddressUpdate
+} from "./identity_verification"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { createOtherSigninMethodCondition, createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
-import { generateChallenge } from "./webauthn/parse"
 
 export interface EmailAddressUpdateSession {
   id: string
@@ -67,22 +70,13 @@ export async function createEmailAddressUpdateSession(
     createdAt: now
   }
 
-  const identityVerificationSessionSecret = generateSessionSecret()
-
-  const identityVerificationSession: IdentityVerificationSession = {
-    id: generateItemId(),
-    authSessionId,
-    secretHash: hashSessionSecret(identityVerificationSessionSecret),
-    verifyingAction: identityVerificationSessionVerifyingActionEmailAddressUpdate,
-    verifyingActionId: emailAddressUpdateSession.id,
-    passkeyVerificationChallenge: generateChallenge(),
-    emailCodeHash: null,
-    emailCodeSalt: null,
-    phoneCodeHash: null,
-    phoneCodeSalt: null,
-    phoneCodeCreatedAt: null,
-    createdAt: now
-  }
+  const { identityVerificationSession, identityVerificationSessionSecret } =
+    createIdentityVerificationSession(
+      authSessionId,
+      identityVerificationSessionVerifyingActionEmailAddressUpdate,
+      emailAddressUpdateSession.id,
+      now
+    )
 
   try {
     await server.database.transaction([
@@ -97,21 +91,7 @@ export async function createEmailAddressUpdateSession(
         ]
       },
       ...(server.identityVerification
-        ? [
-            {
-              statement:
-                "INSERT INTO identity_verification_session (id, auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-              params: [
-                identityVerificationSession.id,
-                identityVerificationSession.authSessionId,
-                identityVerificationSession.secretHash,
-                identityVerificationSession.verifyingAction,
-                identityVerificationSession.verifyingActionId,
-                identityVerificationSession.passkeyVerificationChallenge,
-                toUnixSeconds(identityVerificationSession.createdAt)
-              ]
-            }
-          ]
+        ? [createIdentityVerificationSessionInsertStatement(identityVerificationSession)]
         : [])
     ])
   } catch (error) {

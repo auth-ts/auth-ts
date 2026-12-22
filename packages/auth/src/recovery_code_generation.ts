@@ -2,15 +2,18 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
 import { ItemNotFoundError } from "./errors"
-import type { IdentityVerificationSession } from "./identity_verification"
-import { identityVerificationSessionVerifyingActionRecoveryCodeGeneration } from "./identity_verification"
+import {
+  createIdentityVerificationSession,
+  createIdentityVerificationSessionInsertStatement,
+  type IdentityVerificationSession,
+  identityVerificationSessionVerifyingActionRecoveryCodeGeneration
+} from "./identity_verification"
 import { generateItemId } from "./random"
 import { createRecoveryCodes } from "./recovery_code"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
-import { generateChallenge } from "./webauthn/parse"
 
 export interface RecoveryCodeGenerationSession {
   id: string
@@ -48,22 +51,13 @@ export async function createRecoveryCodeGenerationSession(
     createdAt: now
   }
 
-  const identityVerificationSessionSecret = generateSessionSecret()
-
-  const identityVerificationSession: IdentityVerificationSession = {
-    id: generateItemId(),
-    authSessionId,
-    secretHash: hashSessionSecret(identityVerificationSessionSecret),
-    verifyingAction: identityVerificationSessionVerifyingActionRecoveryCodeGeneration,
-    verifyingActionId: recoveryCodeGenerationSession.id,
-    passkeyVerificationChallenge: generateChallenge(),
-    emailCodeHash: null,
-    emailCodeSalt: null,
-    phoneCodeHash: null,
-    phoneCodeSalt: null,
-    phoneCodeCreatedAt: null,
-    createdAt: now
-  }
+  const { identityVerificationSession, identityVerificationSessionSecret } =
+    createIdentityVerificationSession(
+      authSessionId,
+      identityVerificationSessionVerifyingActionRecoveryCodeGeneration,
+      recoveryCodeGenerationSession.id,
+      now
+    )
 
   try {
     await server.database.transaction([
@@ -77,19 +71,7 @@ export async function createRecoveryCodeGenerationSession(
           toUnixSeconds(recoveryCodeGenerationSession.createdAt)
         ]
       },
-      {
-        statement:
-          "INSERT INTO identity_verification_session (id, auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        params: [
-          identityVerificationSession.id,
-          identityVerificationSession.authSessionId,
-          identityVerificationSession.secretHash,
-          identityVerificationSession.verifyingAction,
-          identityVerificationSession.verifyingActionId,
-          identityVerificationSession.passkeyVerificationChallenge,
-          toUnixSeconds(identityVerificationSession.createdAt)
-        ]
-      }
+      createIdentityVerificationSessionInsertStatement(identityVerificationSession)
     ])
   } catch (error) {
     if (isConstraintError(error)) {
