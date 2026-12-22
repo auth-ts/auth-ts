@@ -4,6 +4,8 @@ export interface RateLimiter {
   // Missing for custom functions, which can't check a limit without counting.
   check?(key: string): boolean | Promise<boolean>
   consume(key: string): boolean | Promise<boolean>
+  // Missing for custom functions too.
+  reset?(key: string): void | Promise<void>
 }
 
 export type RateLimitConfig =
@@ -143,6 +145,14 @@ export class Limit {
     return true
   }
 
+  reset(key: string): void {
+    const node = this.nodes.get(key)
+
+    if (node !== undefined) {
+      node.tokenCount = this.maxTokenCount
+    }
+  }
+
   clear(): void {
     this.nodes = new Map()
     this.newestNode = null
@@ -199,6 +209,10 @@ RETURNING token_count`,
     )
 
     return row !== null
+  }
+
+  async reset(key: string): Promise<void> {
+    await this.database.execute("DELETE FROM rate_limit WHERE key = ?", [`${this.name}:${key}`])
   }
 }
 

@@ -83,7 +83,9 @@ import {
   identityVerificationSessionVerifyingActionPasswordUpdate,
   identityVerificationSessionVerifyingActionPasskeyOnlyUpdate,
   identityVerificationSessionVerifyingActionRecoveryCodeGeneration,
-  isIdentityVerificationMethodAllowed
+  identityVerificationSessionVerifyingActionTwoFactorDeletion,
+  identityVerificationSessionVerifyingActionTwoFactorRegistration,
+  getIdentityVerificationMethodErrorCode
 } from "./identity_verification"
 import { deletePhoneNumberUpdateSession } from "./phone_number_update"
 import {
@@ -233,6 +235,9 @@ import {
   parseClientDataJSON
 } from "./webauthn/parse"
 import { encodeBase64 } from "@oslojs/encoding"
+import { deleteTwoFactorDeletionSession } from "./two_factor_deletion"
+import { deleteTwoFactorRegistrationSession } from "./two_factor_registration"
+import { startTwoFactorVerification } from "./two_factor_verification_actions"
 
 export const actionStartSignup = "start_signup"
 export const actionCancelSignup = "cancel_signup"
@@ -253,7 +258,8 @@ export const actionSignOutAllDevices = "sign_out_all_devices"
 
 export type ActionResult<A extends ActionName = ActionName> =
   | { values: ActionResultValues<A> }
-  | { errorCode: ActionErrorCode<A> }
+  // Only set when a second step has to follow.
+  | { errorCode: ActionErrorCode<A>; twoFactorVerificationSessionToken?: string }
 
 export async function startSignupAction(
   server: Server,
@@ -1214,6 +1220,17 @@ export async function signInAction(
   if (!constantTimeCompare(user.passwordHash, passwordHash)) {
     logSigninPasswordVerificationFailedRequestEvent(server, requestId, clientIPAddress, user.id)
     return { errorCode: "incorrect_password" }
+  }
+
+  if (user.twoFactorMethod !== null) {
+    return await startTwoFactorVerification(
+      server,
+      requestId,
+      clientIPAddress,
+      actionSignIn,
+      user.id,
+      null
+    )
   }
 
   let authSession
@@ -2293,6 +2310,51 @@ export async function cancelIdentityVerificationAction(
       }
 
       break
+
+    case identityVerificationSessionVerifyingActionTwoFactorRegistration:
+      try {
+        await deleteTwoFactorRegistrationSession(
+          server,
+          identityVerificationSession.verifyingActionId
+        )
+      } catch (error) {
+        if (error instanceof ItemNotFoundError) {
+          return { errorCode: "conflict" }
+        }
+
+        logActionInternalError(
+          server,
+          requestId,
+          clientIPAddress,
+          actionCancelIdentityVerification,
+          `failed to delete two factor registration session: ${String(error)}`
+        )
+
+        return { errorCode: "unexpected_error" }
+      }
+
+      break
+
+    case identityVerificationSessionVerifyingActionTwoFactorDeletion:
+      try {
+        await deleteTwoFactorDeletionSession(server, identityVerificationSession.verifyingActionId)
+      } catch (error) {
+        if (error instanceof ItemNotFoundError) {
+          return { errorCode: "conflict" }
+        }
+
+        logActionInternalError(
+          server,
+          requestId,
+          clientIPAddress,
+          actionCancelIdentityVerification,
+          `failed to delete two factor deletion session: ${String(error)}`
+        )
+
+        return { errorCode: "unexpected_error" }
+      }
+
+      break
     default:
       logActionInternalError(
         server,
@@ -2364,6 +2426,36 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
 
   if (identityVerificationSession.authSessionId !== authSession.id) {
     return { errorCode: "session_mismatch" }
+  }
+
+  let user
+
+  try {
+    user = await getUser(server, authSession.userId)
+  } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionVerifyIdentityVerificationPasskeyWebauthnSignature,
+      `failed to get user: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  const methodErrorCode = getIdentityVerificationMethodErrorCode(
+    user,
+    identityVerificationSession.verifyingAction,
+    "passkey"
+  )
+
+  if (methodErrorCode !== null) {
+    return { errorCode: methodErrorCode }
   }
 
   let passkey
@@ -2570,14 +2662,15 @@ export async function issueIdentityVerificationEmailCodeAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (
-    !isIdentityVerificationMethodAllowed(
-      user,
-      identityVerificationSession.verifyingAction,
-      "email_code"
-    )
-  ) {
-    return { errorCode: "passkey_required" }
+  const methodErrorCode = getIdentityVerificationMethodErrorCode(
+    user,
+    identityVerificationSession.verifyingAction,
+    "email_code",
+    identityVerificationSession.userPasswordVerified
+  )
+
+  if (methodErrorCode !== null) {
+    return { errorCode: methodErrorCode }
   }
 
   if (!(await server.userEmailRateLimit.consume(authSession.userId))) {
@@ -2804,6 +2897,37 @@ export async function verifyIdentityVerificationEmailCodeAction(
 
   if (identityVerificationSession.authSessionId !== authSession.id) {
     return { errorCode: "session_mismatch" }
+  }
+
+  let user
+
+  try {
+    user = await getUser(server, authSession.userId)
+  } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionVerifyIdentityVerificationEmailCode,
+      `failed to get user: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  const methodErrorCode = getIdentityVerificationMethodErrorCode(
+    user,
+    identityVerificationSession.verifyingAction,
+    "email_code",
+    identityVerificationSession.userPasswordVerified
+  )
+
+  if (methodErrorCode !== null) {
+    return { errorCode: methodErrorCode }
   }
 
   if (identityVerificationSession.emailCodeHash === null) {
@@ -3125,14 +3249,14 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (
-    !isIdentityVerificationMethodAllowed(
-      user,
-      identityVerificationSessionVerifyingActionEmailAddressUpdate,
-      "password"
-    )
-  ) {
-    return { errorCode: "passkey_required" }
+  const methodErrorCode = getIdentityVerificationMethodErrorCode(
+    user,
+    identityVerificationSessionVerifyingActionEmailAddressUpdate,
+    "password"
+  )
+
+  if (methodErrorCode !== null) {
+    return { errorCode: methodErrorCode }
   }
 
   if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
@@ -3279,6 +3403,10 @@ export async function setEmailAddressUpdateNewEmailAddressAction(
 
     if (user.emailAddress === null) {
       return { errorCode: "email_address_not_set" }
+    }
+
+    if (user.twoFactorMethod === "email_code") {
+      return { errorCode: "used_for_two_factor" }
     }
 
     let emailAddress: string
@@ -4819,14 +4947,14 @@ export async function verifyAccountDeletionUserPasswordAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (
-    !isIdentityVerificationMethodAllowed(
-      user,
-      identityVerificationSessionVerifyingActionAccountDeletion,
-      "password"
-    )
-  ) {
-    return { errorCode: "passkey_required" }
+  const methodErrorCode = getIdentityVerificationMethodErrorCode(
+    user,
+    identityVerificationSessionVerifyingActionAccountDeletion,
+    "password"
+  )
+
+  if (methodErrorCode !== null) {
+    return { errorCode: methodErrorCode }
   }
 
   if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
@@ -5038,7 +5166,7 @@ export async function startPasswordUpdateSessionAction(
   const initialPassword = user.passwordHash === null
 
   // Without identity verification, a first password is set by resetting it.
-  if (initialPassword && !server.identityVerification) {
+  if (initialPassword && !server.passwordlessIdentityVerification) {
     return { errorCode: "password_not_set" }
   }
 
@@ -5053,7 +5181,12 @@ export async function startPasswordUpdateSessionAction(
       passwordUpdateSessionSecret,
       identityVerificationSession,
       identityVerificationSessionSecret
-    } = await createPasswordUpdateSession(server, authSession.id, initialPassword))
+    } = await createPasswordUpdateSession(
+      server,
+      authSession.id,
+      initialPassword,
+      user.twoFactorMethod !== null
+    ))
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -5245,6 +5378,10 @@ export async function verifyPasswordUpdateSessionUserPasswordAction(
     )
 
     return { errorCode: "unexpected_error" }
+  }
+
+  if (user.twoFactorMethod !== null) {
+    return { errorCode: "two_factor_required" }
   }
 
   if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
@@ -5470,7 +5607,12 @@ export async function setPasswordUpdateSessionNewPasswordAction(
   }
 
   try {
-    await completePasswordUpdateSession(server, passwordUpdateSession.id, newPassword)
+    await completePasswordUpdateSession(
+      server,
+      passwordUpdateSession.id,
+      authSession.userId,
+      newPassword
+    )
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
       return { errorCode: "conflict" }
@@ -5766,6 +5908,37 @@ export async function verifyPasswordResetEmailCodeAction(
     return { errorCode: "unexpected_error" }
   }
 
+  let user
+
+  try {
+    user = await getUser(server, passwordResetSession.userId)
+  } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionVerifyPasswordResetEmailCode,
+      `failed to get user: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (user.twoFactorMethod !== null) {
+    return await startTwoFactorVerification(
+      server,
+      requestId,
+      clientIPAddress,
+      actionVerifyPasswordResetEmailCode,
+      user.id,
+      passwordResetSession.id
+    )
+  }
+
   return { values: {} }
 }
 
@@ -5800,10 +5973,10 @@ export async function setPasswordResetNewPasswordAction(
     return { errorCode: "verification_code_not_verified" }
   }
 
-  let userEmailAddress: string | null
+  let user
 
   try {
-    ;({ emailAddress: userEmailAddress } = await getUser(server, passwordResetSession.userId))
+    user = await getUser(server, passwordResetSession.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -5818,6 +5991,10 @@ export async function setPasswordResetNewPasswordAction(
     )
 
     return { errorCode: "unexpected_error" }
+  }
+
+  if (user.twoFactorMethod !== null && !passwordResetSession.twoFactorVerified) {
+    return { errorCode: "two_factor_not_verified" }
   }
 
   if (!verifyUserPasswordPattern(newPassword)) {
@@ -5855,6 +6032,7 @@ export async function setPasswordResetNewPasswordAction(
     ;({ authSession, authSessionSecret } = await completePasswordReset(
       server,
       passwordResetSession.id,
+      passwordResetSession.userId,
       newPassword
     ))
   } catch (error) {
@@ -5879,20 +6057,20 @@ export async function setPasswordResetNewPasswordAction(
     clientIPAddress,
     passwordResetSession.id,
     passwordResetSession.userId,
-    userEmailAddress,
+    user.emailAddress,
     authSession.id
   )
 
-  if (userEmailAddress !== null) {
+  if (user.emailAddress !== null) {
     try {
-      await sendPasswordUpdatedEmail(server, userEmailAddress)
+      await sendPasswordUpdatedEmail(server, user.emailAddress)
 
       if (server.emails.sendPasswordUpdatedEmail) {
         logRequestEmail(
           server,
           requestId,
           clientIPAddress,
-          userEmailAddress,
+          user.emailAddress,
           emailTypePasswordUpdatedNotification
         )
       }

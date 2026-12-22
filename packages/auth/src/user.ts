@@ -6,6 +6,7 @@ import { ItemConflictError, ItemNotFoundError, UsernameAlreadySetError } from ".
 import { argon2idKey } from "./hashing"
 import { fromUnixSeconds } from "./time"
 import type { Server, SharedServer } from "./server"
+import type { TwoFactorMethod } from "./two_factor_options"
 
 export interface User {
   id: string
@@ -23,6 +24,8 @@ export interface User {
   passwordSalt: Uint8Array | null
   // Only a passkey can sign in or verify identity.
   passkeyOnly: boolean
+  // What the user needs after their password. Null while two-step verification is off.
+  twoFactorMethod: TwoFactorMethod | null
   createdAt: Date
 }
 
@@ -118,7 +121,8 @@ function getOptionalUserColumns(server: SharedServer): string {
       ? "password_hash, password_salt"
       : "NULL AS password_hash, NULL AS password_salt",
     server.username ? "username, display_username" : "NULL AS username, NULL AS display_username",
-    server.passkeyOnlyTables ? "passkey_only" : "0 AS passkey_only"
+    server.passkeyOnlyTables ? "passkey_only" : "0 AS passkey_only",
+    server.twoFactor ? "two_factor_method" : "NULL AS two_factor_method"
   ].join(", ")
 }
 
@@ -143,6 +147,7 @@ export async function getUser(server: SharedServer, userId: string): Promise<Use
     username: row.stringNullable(7),
     displayUsername: row.stringNullable(8),
     passkeyOnly: Boolean(row.number(9)),
+    twoFactorMethod: row.stringNullable(10) as TwoFactorMethod | null,
     createdAt: fromUnixSeconds(row.number(1))
   }
 }
@@ -171,6 +176,7 @@ export async function getUserByEmailAddress(
     username: row.stringNullable(7),
     displayUsername: row.stringNullable(8),
     passkeyOnly: Boolean(row.number(9)),
+    twoFactorMethod: row.stringNullable(10) as TwoFactorMethod | null,
     createdAt: fromUnixSeconds(row.number(1))
   }
 }
@@ -199,6 +205,7 @@ export async function getUserByPhoneNumber(
     username: row.stringNullable(8),
     displayUsername: row.stringNullable(9),
     passkeyOnly: Boolean(row.number(10)),
+    twoFactorMethod: row.stringNullable(11) as TwoFactorMethod | null,
     createdAt: fromUnixSeconds(row.number(1))
   }
 }
@@ -224,6 +231,7 @@ export async function getUserByUsername(server: Server, username: string): Promi
     username: row.stringNullable(8),
     displayUsername: row.stringNullable(9),
     passkeyOnly: Boolean(row.number(10)),
+    twoFactorMethod: row.stringNullable(11) as TwoFactorMethod | null,
     createdAt: fromUnixSeconds(row.number(1))
   }
 }

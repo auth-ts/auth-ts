@@ -10,7 +10,10 @@ import {
   identityVerificationSessionVerifyingActionPasswordUpdate,
   identityVerificationSessionVerifyingActionPhoneNumberUpdate,
   identityVerificationSessionVerifyingActionRecoveryCodeGeneration,
-  identityVerificationSessionVerifyingActionUsernameUpdate
+  identityVerificationSessionVerifyingActionTwoFactorDeletion,
+  identityVerificationSessionVerifyingActionTwoFactorRegistration,
+  identityVerificationSessionVerifyingActionUsernameUpdate,
+  type IdentityVerificationSession
 } from "./identity_verification"
 import { type Logger, logRequestEvent, type RequestEventTags } from "./logging"
 
@@ -135,6 +138,27 @@ export const requestEventAccountRecoveryRecoveryCodeVerificationFailed =
 export const requestEventAccountRecoveryPasskeyWebauthnSignatureVerificationFailed =
   "account_recovery_passkey_webauthn_signature_verification_failed"
 export const requestEventAccountRecoveryCompleted = "account_recovery_completed"
+export const requestEventTwoFactorVerificationStarted = "two_factor_verification_started"
+export const requestEventTwoFactorVerificationCompleted = "two_factor_verification_completed"
+export const requestEventTwoFactorVerificationFailed = "two_factor_verification_failed"
+export const requestEventTwoFactorRegistrationStarted = "two_factor_registration_started"
+export const requestEventTwoFactorRegistrationCompleted = "two_factor_registration_completed"
+export const requestEventTwoFactorRegistrationVerificationFailed =
+  "two_factor_registration_verification_failed"
+export const requestEventTwoFactorDeletionStarted = "two_factor_deletion_started"
+export const requestEventTwoFactorDeletionCompleted = "two_factor_deletion_completed"
+export const requestEventIdentityVerificationUserPasswordVerified =
+  "identity_verification_user_password_verified"
+export const requestEventIdentityVerificationUserPasswordVerificationFailed =
+  "identity_verification_user_password_verification_failed"
+export const requestEventIdentityVerificationTOTPVerificationCompleted =
+  "identity_verification_totp_verification_completed"
+export const requestEventIdentityVerificationTOTPVerificationFailed =
+  "identity_verification_totp_verification_failed"
+export const requestEventIdentityVerificationRecoveryCodeVerificationCompleted =
+  "identity_verification_recovery_code_verification_completed"
+export const requestEventIdentityVerificationRecoveryCodeVerificationFailed =
+  "identity_verification_recovery_code_verification_failed"
 
 export function logSignupStartedRequestEvent(
   server: Logger,
@@ -1053,7 +1077,25 @@ function setVerifyingActionTag(
     tags.passkeyOnlyUpdateSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionRecoveryCodeGeneration) {
     tags.recoveryCodeGenerationSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionTwoFactorRegistration) {
+    tags.twoFactorRegistrationSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionTwoFactorDeletion) {
+    tags.twoFactorDeletionSessionId = verifyingActionId
   }
+}
+
+export function logIdentityVerificationTwoFactorRequestEvent(
+  server: Logger,
+  eventName: string,
+  requestId: string,
+  clientIPAddress: string,
+  userId: string,
+  identityVerificationSession: IdentityVerificationSession
+): void {
+  const { id, authSessionId, verifyingAction, verifyingActionId } = identityVerificationSession
+  const tags: RequestEventTags = { authSessionId, userId, identityVerificationSessionId: id }
+  setVerifyingActionTag(tags, verifyingAction, verifyingActionId)
+  logRequestEvent(server, eventName, requestId, clientIPAddress, tags)
 }
 
 export function logIdentityVerificationOAuthVerificationCompletedRequestEvent(

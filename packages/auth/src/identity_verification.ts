@@ -19,6 +19,8 @@ export interface IdentityVerificationSession {
   verifyingAction: VerifyingAction
   verifyingActionId: string
   passkeyVerificationChallenge: Uint8Array
+  // Users with two-step verification still need their second step.
+  userPasswordVerified: boolean
   emailCodeHash: Uint8Array | null
   emailCodeSalt: Uint8Array | null
   phoneCodeHash: Uint8Array | null
@@ -43,6 +45,9 @@ export const identityVerificationSessionVerifyingActionPasswordUpdate = "passwor
 export const identityVerificationSessionVerifyingActionPasskeyOnlyUpdate = "passkey_only_update"
 export const identityVerificationSessionVerifyingActionRecoveryCodeGeneration =
   "recovery_code_generation"
+export const identityVerificationSessionVerifyingActionTwoFactorRegistration =
+  "two_factor_registration"
+export const identityVerificationSessionVerifyingActionTwoFactorDeletion = "two_factor_deletion"
 
 export type IdentityVerificationMethod =
   | "password"
@@ -50,17 +55,38 @@ export type IdentityVerificationMethod =
   | "email_code"
   | "phone_code"
   | "oauth"
+  | "totp"
+  | "recovery_code"
 
-export function isIdentityVerificationMethodAllowed(
+// Returns null when the method can verify the user for the action.
+export function getIdentityVerificationMethodErrorCode(
   user: User,
   verifyingAction: VerifyingAction,
-  method: IdentityVerificationMethod
-): boolean {
-  return (
-    method === "passkey" ||
-    (!user.passkeyOnly &&
-      verifyingAction !== identityVerificationSessionVerifyingActionPasskeyOnlyUpdate)
-  )
+  method: IdentityVerificationMethod,
+  userPasswordVerified = false
+): "passkey_required" | "two_factor_required" | null {
+  if (method === "passkey") {
+    // Changing a password always needs the current one.
+    return verifyingAction === identityVerificationSessionVerifyingActionPasswordUpdate &&
+      user.passwordHash !== null
+      ? "two_factor_required"
+      : null
+  }
+
+  if (
+    user.passkeyOnly ||
+    verifyingAction === identityVerificationSessionVerifyingActionPasskeyOnlyUpdate
+  ) {
+    return "passkey_required"
+  }
+
+  if (user.twoFactorMethod === null) {
+    return method === "totp" || method === "recovery_code" ? "two_factor_required" : null
+  }
+
+  return userPasswordVerified && (method === user.twoFactorMethod || method === "recovery_code")
+    ? null
+    : "two_factor_required"
 }
 
 function compareSecretAgainstHash(
@@ -88,6 +114,7 @@ export function createIdentityVerificationSession(
     verifyingAction,
     verifyingActionId,
     passkeyVerificationChallenge: generateChallenge(),
+    userPasswordVerified: false,
     emailCodeHash: null,
     emailCodeSalt: null,
     phoneCodeHash: null,
@@ -126,6 +153,8 @@ export async function getIdentityVerificationSession(
       server.phoneNumber
         ? "phone_code_hash, phone_code_salt, phone_code_created_at"
         : "NULL AS phone_code_hash, NULL AS phone_code_salt, NULL AS phone_code_created_at"
+    }, ${
+      server.twoFactor ? "user_password_verified" : "0 AS user_password_verified"
     } FROM identity_verification_session WHERE id = ?`,
     [identityVerificationSessionId]
   )
@@ -141,6 +170,7 @@ export async function getIdentityVerificationSession(
     verifyingAction: row.string(2) as VerifyingAction,
     verifyingActionId: row.string(3),
     passkeyVerificationChallenge: row.bytes(4),
+    userPasswordVerified: Boolean(row.number(11)),
     emailCodeHash: row.bytesNullable(5),
     emailCodeSalt: row.bytesNullable(6),
     phoneCodeHash: row.bytesNullable(8),
@@ -305,6 +335,20 @@ export async function revokeIdentityVerificationSessionEmailCode(
   }
 }
 
+export async function setIdentityVerificationSessionUserPasswordAsVerified(
+  server: Server,
+  identityVerificationSessionId: string
+): Promise<void> {
+  const result = await server.database.query(
+    "UPDATE identity_verification_session SET user_password_verified = 1 WHERE id = ? RETURNING id",
+    [identityVerificationSessionId]
+  )
+
+  if (result.count() < 1) {
+    throw new ItemNotFoundError()
+  }
+}
+
 export async function completeIdentityVerification(
   server: Server,
   identityVerificationSessionId: string,
@@ -418,7 +462,9 @@ export async function completeIdentityVerification(
     verifyingAction === identityVerificationSessionVerifyingActionUsernameUpdate ||
     verifyingAction === identityVerificationSessionVerifyingActionPasswordUpdate ||
     verifyingAction === identityVerificationSessionVerifyingActionPasskeyOnlyUpdate ||
-    verifyingAction === identityVerificationSessionVerifyingActionRecoveryCodeGeneration
+    verifyingAction === identityVerificationSessionVerifyingActionRecoveryCodeGeneration ||
+    verifyingAction === identityVerificationSessionVerifyingActionTwoFactorRegistration ||
+    verifyingAction === identityVerificationSessionVerifyingActionTwoFactorDeletion
   ) {
     try {
       await completeIdentityVerificationForSession(

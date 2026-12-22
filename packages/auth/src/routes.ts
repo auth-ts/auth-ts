@@ -159,6 +159,56 @@ import {
   startAccountRecoveryAction,
   verifyAccountRecoveryPasskeyWebauthnSignatureAction
 } from "./account_recovery_actions"
+import {
+  actionCancelTwoFactorVerification,
+  actionIssueTwoFactorVerificationEmailCode,
+  actionIssueTwoFactorVerificationPhoneCode,
+  actionVerifyTwoFactorVerificationEmailCode,
+  actionVerifyTwoFactorVerificationPhoneCode,
+  actionVerifyTwoFactorVerificationTOTP,
+  actionVerifyTwoFactorVerificationRecoveryCode,
+  cancelTwoFactorVerificationAction,
+  issueTwoFactorVerificationEmailCodeAction,
+  issueTwoFactorVerificationPhoneCodeAction,
+  verifyTwoFactorVerificationEmailCodeAction,
+  verifyTwoFactorVerificationPhoneCodeAction,
+  verifyTwoFactorVerificationTOTPAction,
+  verifyTwoFactorVerificationRecoveryCodeAction
+} from "./two_factor_verification_actions"
+import {
+  actionVerifyIdentityVerificationUserPassword,
+  actionVerifyIdentityVerificationTOTP,
+  actionVerifyIdentityVerificationRecoveryCode,
+  verifyIdentityVerificationUserPasswordAction,
+  verifyIdentityVerificationTOTPAction,
+  verifyIdentityVerificationRecoveryCodeAction
+} from "./two_factor_identity_verification_actions"
+import {
+  actionStartTwoFactorRegistration,
+  actionCancelTwoFactorRegistration,
+  actionIssueTwoFactorRegistrationTOTPKey,
+  actionIssueTwoFactorRegistrationEmailCode,
+  actionIssueTwoFactorRegistrationPhoneCode,
+  actionVerifyTwoFactorRegistrationTOTP,
+  actionVerifyTwoFactorRegistrationEmailCode,
+  actionVerifyTwoFactorRegistrationPhoneCode,
+  startTwoFactorRegistrationAction,
+  cancelTwoFactorRegistrationAction,
+  issueTwoFactorRegistrationTOTPKeyAction,
+  issueTwoFactorRegistrationEmailCodeAction,
+  issueTwoFactorRegistrationPhoneCodeAction,
+  verifyTwoFactorRegistrationTOTPAction,
+  verifyTwoFactorRegistrationEmailCodeAction,
+  verifyTwoFactorRegistrationPhoneCodeAction
+} from "./two_factor_registration_actions"
+import {
+  actionStartTwoFactorDeletion,
+  actionCancelTwoFactorDeletion,
+  actionConfirmTwoFactorDeletion,
+  startTwoFactorDeletionAction,
+  cancelTwoFactorDeletionAction,
+  confirmTwoFactorDeletionAction
+} from "./two_factor_deletion_actions"
 import { logActionErrorResult, logActionInternalError, logActionSuccessResult } from "./logging"
 import { isSessionTokenKey, setSessionTokenCookies } from "./cookies"
 import {
@@ -1678,6 +1728,299 @@ async function actionRoute(
         clientIPAddress,
         accountRecoverySessionToken,
         passkeyName
+      )
+    } else if (actionName === actionCancelTwoFactorVerification) {
+      const twoFactorVerificationSessionToken = actionValues.getSessionToken(
+        "twoFactorVerificationSessionToken"
+      )
+
+      result = await cancelTwoFactorVerificationAction(
+        server,
+        requestId,
+        clientIPAddress,
+        twoFactorVerificationSessionToken
+      )
+    } else if (actionName === actionIssueTwoFactorVerificationEmailCode) {
+      const twoFactorVerificationSessionToken = actionValues.getSessionToken(
+        "twoFactorVerificationSessionToken"
+      )
+
+      result = await issueTwoFactorVerificationEmailCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        twoFactorVerificationSessionToken
+      )
+    } else if (actionName === actionIssueTwoFactorVerificationPhoneCode) {
+      const twoFactorVerificationSessionToken = actionValues.getSessionToken(
+        "twoFactorVerificationSessionToken"
+      )
+
+      result = await issueTwoFactorVerificationPhoneCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        twoFactorVerificationSessionToken
+      )
+    } else if (actionName === actionVerifyTwoFactorVerificationEmailCode) {
+      const twoFactorVerificationSessionToken = actionValues.getSessionToken(
+        "twoFactorVerificationSessionToken"
+      )
+
+      const emailCode = actionValues.getString("emailCode")
+
+      result = await verifyTwoFactorVerificationEmailCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        twoFactorVerificationSessionToken,
+        emailCode
+      )
+    } else if (actionName === actionVerifyTwoFactorVerificationPhoneCode) {
+      const twoFactorVerificationSessionToken = actionValues.getSessionToken(
+        "twoFactorVerificationSessionToken"
+      )
+
+      const phoneCode = actionValues.getString("phoneCode")
+
+      result = await verifyTwoFactorVerificationPhoneCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        twoFactorVerificationSessionToken,
+        phoneCode
+      )
+    } else if (actionName === actionVerifyTwoFactorVerificationTOTP) {
+      const twoFactorVerificationSessionToken = actionValues.getSessionToken(
+        "twoFactorVerificationSessionToken"
+      )
+
+      const totp = actionValues.getString("totp")
+
+      result = await verifyTwoFactorVerificationTOTPAction(
+        server,
+        requestId,
+        clientIPAddress,
+        twoFactorVerificationSessionToken,
+        totp
+      )
+    } else if (actionName === actionVerifyTwoFactorVerificationRecoveryCode) {
+      const twoFactorVerificationSessionToken = actionValues.getSessionToken(
+        "twoFactorVerificationSessionToken"
+      )
+
+      const recoveryCode = actionValues.getString("recoveryCode")
+
+      result = await verifyTwoFactorVerificationRecoveryCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        twoFactorVerificationSessionToken,
+        recoveryCode
+      )
+    } else if (actionName === actionVerifyIdentityVerificationUserPassword) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const identityVerificationSessionToken = actionValues.getSessionToken(
+        "identityVerificationSessionToken"
+      )
+
+      const password = actionValues.getString("password")
+
+      result = await verifyIdentityVerificationUserPasswordAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        identityVerificationSessionToken,
+        password
+      )
+    } else if (actionName === actionVerifyIdentityVerificationTOTP) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const identityVerificationSessionToken = actionValues.getSessionToken(
+        "identityVerificationSessionToken"
+      )
+
+      const totp = actionValues.getString("totp")
+
+      result = await verifyIdentityVerificationTOTPAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        identityVerificationSessionToken,
+        totp
+      )
+    } else if (actionName === actionVerifyIdentityVerificationRecoveryCode) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const identityVerificationSessionToken = actionValues.getSessionToken(
+        "identityVerificationSessionToken"
+      )
+
+      const recoveryCode = actionValues.getString("recoveryCode")
+
+      result = await verifyIdentityVerificationRecoveryCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        identityVerificationSessionToken,
+        recoveryCode
+      )
+    } else if (actionName === actionStartTwoFactorRegistration) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      result = await startTwoFactorRegistrationAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken
+      )
+    } else if (actionName === actionCancelTwoFactorRegistration) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const twoFactorRegistrationSessionToken = actionValues.getSessionToken(
+        "twoFactorRegistrationSessionToken"
+      )
+
+      result = await cancelTwoFactorRegistrationAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        twoFactorRegistrationSessionToken
+      )
+    } else if (actionName === actionIssueTwoFactorRegistrationTOTPKey) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const twoFactorRegistrationSessionToken = actionValues.getSessionToken(
+        "twoFactorRegistrationSessionToken"
+      )
+
+      result = await issueTwoFactorRegistrationTOTPKeyAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        twoFactorRegistrationSessionToken
+      )
+    } else if (actionName === actionIssueTwoFactorRegistrationEmailCode) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const twoFactorRegistrationSessionToken = actionValues.getSessionToken(
+        "twoFactorRegistrationSessionToken"
+      )
+
+      result = await issueTwoFactorRegistrationEmailCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        twoFactorRegistrationSessionToken
+      )
+    } else if (actionName === actionIssueTwoFactorRegistrationPhoneCode) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const twoFactorRegistrationSessionToken = actionValues.getSessionToken(
+        "twoFactorRegistrationSessionToken"
+      )
+
+      result = await issueTwoFactorRegistrationPhoneCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        twoFactorRegistrationSessionToken
+      )
+    } else if (actionName === actionVerifyTwoFactorRegistrationTOTP) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const twoFactorRegistrationSessionToken = actionValues.getSessionToken(
+        "twoFactorRegistrationSessionToken"
+      )
+
+      const totp = actionValues.getString("totp")
+
+      result = await verifyTwoFactorRegistrationTOTPAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        twoFactorRegistrationSessionToken,
+        totp
+      )
+    } else if (actionName === actionVerifyTwoFactorRegistrationEmailCode) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const twoFactorRegistrationSessionToken = actionValues.getSessionToken(
+        "twoFactorRegistrationSessionToken"
+      )
+
+      const emailCode = actionValues.getString("emailCode")
+
+      result = await verifyTwoFactorRegistrationEmailCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        twoFactorRegistrationSessionToken,
+        emailCode
+      )
+    } else if (actionName === actionVerifyTwoFactorRegistrationPhoneCode) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const twoFactorRegistrationSessionToken = actionValues.getSessionToken(
+        "twoFactorRegistrationSessionToken"
+      )
+
+      const phoneCode = actionValues.getString("phoneCode")
+
+      result = await verifyTwoFactorRegistrationPhoneCodeAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        twoFactorRegistrationSessionToken,
+        phoneCode
+      )
+    } else if (actionName === actionStartTwoFactorDeletion) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      result = await startTwoFactorDeletionAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken
+      )
+    } else if (actionName === actionCancelTwoFactorDeletion) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const twoFactorDeletionSessionToken = actionValues.getSessionToken(
+        "twoFactorDeletionSessionToken"
+      )
+
+      result = await cancelTwoFactorDeletionAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        twoFactorDeletionSessionToken
+      )
+    } else if (actionName === actionConfirmTwoFactorDeletion) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const twoFactorDeletionSessionToken = actionValues.getSessionToken(
+        "twoFactorDeletionSessionToken"
+      )
+
+      result = await confirmTwoFactorDeletionAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        twoFactorDeletionSessionToken
       )
     } else {
       actionName satisfies never

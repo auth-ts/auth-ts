@@ -308,6 +308,14 @@ WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = (${complet
             }
           ]
         : []),
+      ...(server.twoFactor
+        ? [
+            {
+              statement: `UPDATE two_factor_verification_session SET phone_code_hash = NULL, phone_code_salt = NULL, phone_code_created_at = NULL WHERE user_id = (${completablePhoneNumberUpdateSessionUserIdQuery})`,
+              params: [phoneNumberUpdateSessionId]
+            }
+          ]
+        : []),
       ...(server.authMethods.signinCode
         ? [
             {
@@ -362,6 +370,7 @@ export async function completePhoneNumberRemoval(
     },
     {
       statement: `UPDATE user SET phone_number = NULL WHERE id = ? AND phone_number IS NOT NULL
+${server.twoFactor ? "AND (two_factor_method IS NULL OR two_factor_method <> 'phone_code')" : ""}
 AND EXISTS (SELECT 1 FROM phone_number_update_session WHERE id = ? AND identity_verified = 1 AND new_phone_number IS NULL)
 AND ${condition}
 RETURNING id`,

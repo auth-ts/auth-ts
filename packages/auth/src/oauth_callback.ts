@@ -12,6 +12,7 @@ import { notifySignedIn, sendOAuthAccountConnectedNotificationEmail } from "./em
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import {
   completeIdentityVerification,
+  getIdentityVerificationMethodErrorCode,
   type IdentityVerificationSession,
   InvalidIdentityVerificationSessionTokenError,
   validateRequestIdentityVerificationSessionToken
@@ -537,6 +538,16 @@ async function completeOAuthIdentityVerification(
 
     if (identityVerificationSession.authSessionId !== authSession.id) {
       throw new OAuthCallbackError("session_mismatch")
+    }
+
+    const methodErrorCode = getIdentityVerificationMethodErrorCode(
+      await getUser(server, authSession.userId),
+      identityVerificationSession.verifyingAction,
+      "oauth"
+    )
+
+    if (methodErrorCode !== null) {
+      throw new OAuthCallbackError(methodErrorCode)
     }
 
     const { oauthUser, tokens } = await getProviderAccount(

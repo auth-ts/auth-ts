@@ -116,6 +116,21 @@ import {
   InvalidRecoveryCodeGenerationSessionTokenError,
   validateRequestRecoveryCodeGenerationSessionToken
 } from "./recovery_code_generation"
+import {
+  type TwoFactorVerificationSession,
+  InvalidTwoFactorVerificationSessionTokenError,
+  validateRequestTwoFactorVerificationSessionToken
+} from "./two_factor_verification"
+import {
+  type TwoFactorRegistrationSession,
+  InvalidTwoFactorRegistrationSessionTokenError,
+  validateRequestTwoFactorRegistrationSessionToken
+} from "./two_factor_registration"
+import {
+  type TwoFactorDeletionSession,
+  InvalidTwoFactorDeletionSessionTokenError,
+  validateRequestTwoFactorDeletionSessionToken
+} from "./two_factor_deletion"
 import { generateLongItemId } from "./random"
 import { getUserRecoveryCodeCount } from "./recovery_code"
 import { handleRequest } from "./routes"
@@ -165,6 +180,7 @@ export { InvalidOAuthAccessTokenError, type OAuthAccount } from "./oauth_account
 export type { Passkey } from "./passkey"
 export type { PasskeySigninAttempt } from "./passkey_signin"
 export type { RateLimitConfig } from "./ratelimit"
+export type { TOTPOptions, TwoFactorMethod } from "./two_factor_options"
 export type { User } from "./user"
 export { ItemNotFoundError } from "./errors"
 export {
@@ -239,6 +255,18 @@ export {
   type RecoveryCodeGenerationSession,
   InvalidRecoveryCodeGenerationSessionTokenError
 } from "./recovery_code_generation"
+export {
+  type TwoFactorVerificationSession,
+  InvalidTwoFactorVerificationSessionTokenError
+} from "./two_factor_verification"
+export {
+  type TwoFactorRegistrationSession,
+  InvalidTwoFactorRegistrationSessionTokenError
+} from "./two_factor_registration"
+export {
+  type TwoFactorDeletionSession,
+  InvalidTwoFactorDeletionSessionTokenError
+} from "./two_factor_deletion"
 export { type SignupInfo, type SignupSession, InvalidSignupSessionTokenError } from "./signup"
 
 export interface Auth<TOAuthUser extends OAuthUser = OAuthUser> {
@@ -320,6 +348,18 @@ export interface Auth<TOAuthUser extends OAuthUser = OAuthUser> {
     recoveryCodeGenerationSession: RecoveryCodeGenerationSession
     recoveryCodeGenerationSessionToken: string
   }>
+  validateRequestTwoFactorVerificationSessionToken(request: Request): Promise<{
+    twoFactorVerificationSession: TwoFactorVerificationSession
+    twoFactorVerificationSessionToken: string
+  }>
+  validateRequestTwoFactorRegistrationSessionToken(request: Request): Promise<{
+    twoFactorRegistrationSession: TwoFactorRegistrationSession
+    twoFactorRegistrationSessionToken: string
+  }>
+  validateRequestTwoFactorDeletionSessionToken(request: Request): Promise<{
+    twoFactorDeletionSession: TwoFactorDeletionSession
+    twoFactorDeletionSessionToken: string
+  }>
 
   getUser(userId: string): Promise<User>
   getUserAuthSessions(userId: string): Promise<AuthSessionInfo[]>
@@ -369,6 +409,9 @@ const expectedErrors = [
   InvalidUsernameUpdateSessionTokenError,
   InvalidPasskeyOnlyUpdateSessionTokenError,
   InvalidRecoveryCodeGenerationSessionTokenError,
+  InvalidTwoFactorVerificationSessionTokenError,
+  InvalidTwoFactorRegistrationSessionTokenError,
+  InvalidTwoFactorDeletionSessionTokenError,
   InvalidSignupSessionTokenError
 ]
 
@@ -502,6 +545,18 @@ export function createAuth(options: AuthOptions): Auth {
     validateRequestRecoveryCodeGenerationSessionToken: validateRequest(
       "validateRequestRecoveryCodeGenerationSessionToken",
       validateRequestRecoveryCodeGenerationSessionToken
+    ),
+    validateRequestTwoFactorVerificationSessionToken: validateRequest(
+      "validateRequestTwoFactorVerificationSessionToken",
+      validateRequestTwoFactorVerificationSessionToken
+    ),
+    validateRequestTwoFactorRegistrationSessionToken: validateRequest(
+      "validateRequestTwoFactorRegistrationSessionToken",
+      validateRequestTwoFactorRegistrationSessionToken
+    ),
+    validateRequestTwoFactorDeletionSessionToken: validateRequest(
+      "validateRequestTwoFactorDeletionSessionToken",
+      validateRequestTwoFactorDeletionSessionToken
     ),
     getUser: (userId) => run("getUser", getUser(shared, userId)),
     getUserAuthSessions: (userId) =>

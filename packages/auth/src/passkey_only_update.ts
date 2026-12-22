@@ -262,6 +262,7 @@ AND passkey_only_update_session.passkey_only = 1)`
   const userTables = [
     ...(signinCode && server.emailAddress ? ["email_code_signin_session"] : []),
     ...(signinCode && server.phoneNumber ? ["phone_code_signin_session"] : []),
+    ...(server.twoFactor ? ["two_factor_verification_session"] : []),
     ...(password ? ["password_reset_session"] : []),
     "account_recovery_session"
   ]

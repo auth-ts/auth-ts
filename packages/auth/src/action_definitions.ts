@@ -11,6 +11,11 @@ export type VerifyingAction =
   | "password_update"
   | "passkey_only_update"
   | "recovery_code_generation"
+  | "two_factor_registration"
+  | "two_factor_deletion"
+
+// What a second step is for.
+export type TwoFactorVerifyingAction = "signin" | "password_reset"
 
 export type UserIdentifier =
   | { emailAddress: string; phoneNumber?: undefined }
@@ -154,6 +159,7 @@ export interface Actions {
       | "unexpected_error"
       | "rate_limited"
       | "incorrect_password"
+      | "two_factor_required"
   }
   sign_out: {
     values: { authSessionToken: string }
@@ -207,6 +213,7 @@ export interface Actions {
       | "session_mismatch"
       | "user_identity_already_verified"
       | "passkey_required"
+      | "two_factor_required"
       | "conflict"
       | "rate_limited"
       | "incorrect_password"
@@ -341,6 +348,8 @@ export interface Actions {
       | "unexpected_error"
       | "invalid_identity_verification_session_token"
       | "session_mismatch"
+      | "passkey_required"
+      | "two_factor_required"
       | "passkey_not_found"
       | "user_mismatch"
       | "invalid_webauthn_authenticator_data"
@@ -357,6 +366,7 @@ export interface Actions {
       | "invalid_identity_verification_session_token"
       | "session_mismatch"
       | "passkey_required"
+      | "two_factor_required"
       | "rate_limited"
       | "email_address_not_set"
       | "conflict"
@@ -385,6 +395,8 @@ export interface Actions {
       | "invalid_identity_verification_session_token"
       | "conflict"
       | "session_mismatch"
+      | "passkey_required"
+      | "two_factor_required"
       | "email_code_not_issued"
       | "rate_limited"
       | "incorrect_email_code"
@@ -398,6 +410,7 @@ export interface Actions {
       | "invalid_identity_verification_session_token"
       | "session_mismatch"
       | "passkey_required"
+      | "two_factor_required"
       | "rate_limited"
       | "phone_number_not_set"
       | "conflict"
@@ -426,6 +439,8 @@ export interface Actions {
       | "invalid_identity_verification_session_token"
       | "conflict"
       | "session_mismatch"
+      | "passkey_required"
+      | "two_factor_required"
       | "phone_code_not_issued"
       | "rate_limited"
       | "incorrect_phone_code"
@@ -445,6 +460,7 @@ export interface Actions {
       | "invalid_identity_verification_session_token"
       | "session_mismatch"
       | "passkey_required"
+      | "two_factor_required"
       | "oauth_provider_not_found"
       | "oauth_account_not_found"
       | "invalid_redirect_url"
@@ -477,6 +493,7 @@ export interface Actions {
       | "session_mismatch"
       | "user_identity_already_verified"
       | "passkey_required"
+      | "two_factor_required"
       | "conflict"
       | "rate_limited"
       | "incorrect_password"
@@ -497,6 +514,7 @@ export interface Actions {
       | "identity_not_verified"
       | "new_email_address_already_set"
       | "email_address_not_set"
+      | "used_for_two_factor"
       | "last_signin_method"
       | "invalid_email_address"
       | "email_address_already_used"
@@ -560,6 +578,7 @@ export interface Actions {
       | "session_mismatch"
       | "user_identity_already_verified"
       | "passkey_required"
+      | "two_factor_required"
       | "conflict"
       | "rate_limited"
       | "incorrect_password"
@@ -579,6 +598,7 @@ export interface Actions {
       | "identity_not_verified"
       | "new_phone_number_already_set"
       | "phone_number_not_set"
+      | "used_for_two_factor"
       | "last_signin_method"
       | "invalid_phone_number"
       | "phone_number_already_used"
@@ -753,7 +773,7 @@ export interface Actions {
   start_recovery_code_generation: {
     values: { authSessionToken: string }
     result: { recoveryCodeGenerationSessionToken: string; identityVerificationSessionToken: string }
-    errorCode: "invalid_auth_session_token" | "unexpected_error" | "conflict"
+    errorCode: "invalid_auth_session_token" | "unexpected_error" | "conflict" | "two_factor_not_set"
   }
   cancel_recovery_code_generation: {
     values: { authSessionToken: string; recoveryCodeGenerationSessionToken: string }
@@ -869,6 +889,7 @@ export interface Actions {
       | "session_mismatch"
       | "user_identity_already_verified"
       | "passkey_required"
+      | "two_factor_required"
       | "conflict"
       | "rate_limited"
       | "incorrect_password"
@@ -914,6 +935,7 @@ export interface Actions {
       | "session_mismatch"
       | "user_identity_already_verified"
       | "passkey_required"
+      | "two_factor_required"
       | "conflict"
       | "rate_limited"
       | "incorrect_password"
@@ -957,6 +979,7 @@ export interface Actions {
       | "invalid_password_update_session_token"
       | "session_mismatch"
       | "user_identity_already_verified"
+      | "two_factor_required"
       | "rate_limited"
       | "incorrect_password"
   }
@@ -1008,6 +1031,7 @@ export interface Actions {
       | "conflict"
       | "rate_limited"
       | "incorrect_email_code"
+      | "two_factor_required"
   }
   verify_password_reset_phone_code: {
     values: { passwordResetSessionToken: string; phoneCode: string }
@@ -1020,6 +1044,7 @@ export interface Actions {
       | "conflict"
       | "rate_limited"
       | "incorrect_phone_code"
+      | "two_factor_required"
   }
   set_password_reset_new_password: {
     values: { passwordResetSessionToken: string; newPassword: string }
@@ -1028,6 +1053,7 @@ export interface Actions {
       | "invalid_password_reset_session_token"
       | "unexpected_error"
       | "verification_code_not_verified"
+      | "two_factor_not_verified"
       | "conflict"
       | "invalid_password"
       | "weak_password"
@@ -1117,6 +1143,263 @@ export interface Actions {
       | "identity_not_verified"
       | "conflict"
   }
+  cancel_two_factor_verification: {
+    values: { twoFactorVerificationSessionToken: string }
+    result: { cancelledAction: TwoFactorVerifyingAction }
+    errorCode: "invalid_two_factor_verification_session_token" | "unexpected_error" | "conflict"
+  }
+  issue_two_factor_verification_email_code: {
+    values: { twoFactorVerificationSessionToken: string }
+    result: {}
+    errorCode:
+      | "invalid_two_factor_verification_session_token"
+      | "unexpected_error"
+      | "recovery_code_required"
+      | "two_factor_method_mismatch"
+      | "rate_limited"
+      | "conflict"
+  }
+  issue_two_factor_verification_phone_code: {
+    values: { twoFactorVerificationSessionToken: string }
+    result: {}
+    errorCode:
+      | "invalid_two_factor_verification_session_token"
+      | "unexpected_error"
+      | "recovery_code_required"
+      | "two_factor_method_mismatch"
+      | "rate_limited"
+      | "conflict"
+  }
+  verify_two_factor_verification_email_code: {
+    values: { twoFactorVerificationSessionToken: string; emailCode: string }
+    result: { verifiedAction: TwoFactorVerifyingAction; authSessionToken?: string }
+    errorCode:
+      | "invalid_two_factor_verification_session_token"
+      | "unexpected_error"
+      | "recovery_code_required"
+      | "two_factor_method_mismatch"
+      | "email_code_not_issued"
+      | "rate_limited"
+      | "incorrect_email_code"
+      | "conflict"
+  }
+  verify_two_factor_verification_phone_code: {
+    values: { twoFactorVerificationSessionToken: string; phoneCode: string }
+    result: { verifiedAction: TwoFactorVerifyingAction; authSessionToken?: string }
+    errorCode:
+      | "invalid_two_factor_verification_session_token"
+      | "unexpected_error"
+      | "recovery_code_required"
+      | "two_factor_method_mismatch"
+      | "phone_code_not_issued"
+      | "rate_limited"
+      | "incorrect_phone_code"
+      | "conflict"
+  }
+  verify_two_factor_verification_totp: {
+    values: { twoFactorVerificationSessionToken: string; totp: string }
+    result: { verifiedAction: TwoFactorVerifyingAction; authSessionToken?: string }
+    errorCode:
+      | "invalid_two_factor_verification_session_token"
+      | "unexpected_error"
+      | "recovery_code_required"
+      | "two_factor_method_mismatch"
+      | "rate_limited"
+      | "incorrect_totp"
+      | "conflict"
+  }
+  verify_two_factor_verification_recovery_code: {
+    values: { twoFactorVerificationSessionToken: string; recoveryCode: string }
+    result: { verifiedAction: TwoFactorVerifyingAction; authSessionToken?: string }
+    errorCode:
+      | "invalid_two_factor_verification_session_token"
+      | "unexpected_error"
+      | "rate_limited"
+      | "incorrect_recovery_code"
+      | "conflict"
+  }
+  verify_identity_verification_user_password: {
+    values: { authSessionToken: string; identityVerificationSessionToken: string; password: string }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_identity_verification_session_token"
+      | "session_mismatch"
+      | "passkey_required"
+      | "two_factor_not_set"
+      | "rate_limited"
+      | "incorrect_password"
+      | "conflict"
+  }
+  verify_identity_verification_totp: {
+    values: { authSessionToken: string; identityVerificationSessionToken: string; totp: string }
+    result: { verifiedAction: VerifyingAction }
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_identity_verification_session_token"
+      | "session_mismatch"
+      | "passkey_required"
+      | "two_factor_required"
+      | "rate_limited"
+      | "incorrect_totp"
+      | "conflict"
+  }
+  verify_identity_verification_recovery_code: {
+    values: {
+      authSessionToken: string
+      identityVerificationSessionToken: string
+      recoveryCode: string
+    }
+    result: { verifiedAction: VerifyingAction }
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_identity_verification_session_token"
+      | "session_mismatch"
+      | "passkey_required"
+      | "two_factor_required"
+      | "rate_limited"
+      | "incorrect_recovery_code"
+      | "conflict"
+  }
+  start_two_factor_registration: {
+    values: { authSessionToken: string }
+    result: { twoFactorRegistrationSessionToken: string; identityVerificationSessionToken: string }
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "passkey_required"
+      | "password_not_set"
+      | "conflict"
+  }
+  cancel_two_factor_registration: {
+    values: { authSessionToken: string; twoFactorRegistrationSessionToken: string }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_two_factor_registration_session_token"
+      | "session_mismatch"
+      | "identity_not_verified"
+      | "conflict"
+  }
+  issue_two_factor_registration_totp_key: {
+    values: { authSessionToken: string; twoFactorRegistrationSessionToken: string }
+    result: { totpKey: string; totpKeyURI: string }
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_two_factor_registration_session_token"
+      | "session_mismatch"
+      | "identity_not_verified"
+      | "conflict"
+  }
+  issue_two_factor_registration_email_code: {
+    values: { authSessionToken: string; twoFactorRegistrationSessionToken: string }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_two_factor_registration_session_token"
+      | "session_mismatch"
+      | "identity_not_verified"
+      | "email_address_not_set"
+      | "rate_limited"
+      | "conflict"
+  }
+  issue_two_factor_registration_phone_code: {
+    values: { authSessionToken: string; twoFactorRegistrationSessionToken: string }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_two_factor_registration_session_token"
+      | "session_mismatch"
+      | "identity_not_verified"
+      | "phone_number_not_set"
+      | "rate_limited"
+      | "conflict"
+  }
+  verify_two_factor_registration_totp: {
+    values: { authSessionToken: string; twoFactorRegistrationSessionToken: string; totp: string }
+    // Only when the user had no recovery codes left.
+    result: { recoveryCodes?: string[] }
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_two_factor_registration_session_token"
+      | "session_mismatch"
+      | "identity_not_verified"
+      | "totp_key_not_issued"
+      | "rate_limited"
+      | "incorrect_totp"
+      | "conflict"
+  }
+  verify_two_factor_registration_email_code: {
+    values: {
+      authSessionToken: string
+      twoFactorRegistrationSessionToken: string
+      emailCode: string
+    }
+    result: { recoveryCodes?: string[] }
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_two_factor_registration_session_token"
+      | "session_mismatch"
+      | "identity_not_verified"
+      | "email_code_not_issued"
+      | "rate_limited"
+      | "incorrect_email_code"
+      | "conflict"
+  }
+  verify_two_factor_registration_phone_code: {
+    values: {
+      authSessionToken: string
+      twoFactorRegistrationSessionToken: string
+      phoneCode: string
+    }
+    result: { recoveryCodes?: string[] }
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_two_factor_registration_session_token"
+      | "session_mismatch"
+      | "identity_not_verified"
+      | "phone_code_not_issued"
+      | "rate_limited"
+      | "incorrect_phone_code"
+      | "conflict"
+  }
+  start_two_factor_deletion: {
+    values: { authSessionToken: string }
+    result: { twoFactorDeletionSessionToken: string; identityVerificationSessionToken: string }
+    errorCode: "invalid_auth_session_token" | "unexpected_error" | "two_factor_not_set" | "conflict"
+  }
+  cancel_two_factor_deletion: {
+    values: { authSessionToken: string; twoFactorDeletionSessionToken: string }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_two_factor_deletion_session_token"
+      | "session_mismatch"
+      | "identity_not_verified"
+      | "conflict"
+  }
+  confirm_two_factor_deletion: {
+    values: { authSessionToken: string; twoFactorDeletionSessionToken: string }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_two_factor_deletion_session_token"
+      | "session_mismatch"
+      | "identity_not_verified"
+      | "conflict"
+  }
 }
 
 // The callback has no JSON response, so it adds one of these to the errorURL as ?error=.
@@ -1132,6 +1415,7 @@ export type OAuthCallbackErrorCode =
   | "oauth_account_already_used"
   | "oauth_account_not_connected"
   | "passkey_required"
+  | "two_factor_required"
 
 export type ActionName = keyof Actions
 export type ActionValues<A extends ActionName> = Actions[A]["values"]
@@ -1169,7 +1453,10 @@ export const sessionTokenCookieNames: Record<SessionTokenKey, string> = {
   passwordResetSessionToken: "password_reset_session_token",
   oauthSigninSessionToken: "oauth_signin_session_token",
   oauthAccountConnectionSessionToken: "oauth_account_connection_session_token",
-  oauthAccountDisconnectionSessionToken: "oauth_account_disconnection_session_token"
+  oauthAccountDisconnectionSessionToken: "oauth_account_disconnection_session_token",
+  twoFactorVerificationSessionToken: "two_factor_verification_session_token",
+  twoFactorRegistrationSessionToken: "two_factor_registration_session_token",
+  twoFactorDeletionSessionToken: "two_factor_deletion_session_token"
 }
 
 export const verifyingActionSessionTokenKeys: Record<VerifyingAction, SessionTokenKey> = {
@@ -1184,7 +1471,9 @@ export const verifyingActionSessionTokenKeys: Record<VerifyingAction, SessionTok
   username_update: "usernameUpdateSessionToken",
   password_update: "passwordUpdateSessionToken",
   passkey_only_update: "passkeyOnlyUpdateSessionToken",
-  recovery_code_generation: "recoveryCodeGenerationSessionToken"
+  recovery_code_generation: "recoveryCodeGenerationSessionToken",
+  two_factor_registration: "twoFactorRegistrationSessionToken",
+  two_factor_deletion: "twoFactorDeletionSessionToken"
 }
 
 export type AuthMethod = "password" | "passkey" | "signinCode" | "oauth"
@@ -1219,14 +1508,14 @@ const actionAuthMethodsByName = {
   cancel_passkey_signin: ["passkey"],
   verify_passkey_signin_webauthn_signature: ["passkey"],
   get_webauthn_credential_ids: ["passkey"],
-  cancel_identity_verification: ["passkey", "signinCode", "oauth"],
+  cancel_identity_verification: null,
   verify_identity_verification_passkey_webauthn_signature: ["passkey"],
-  issue_identity_verification_email_code: ["passkey", "signinCode", "oauth"],
-  issue_identity_verification_phone_code: ["passkey", "signinCode", "oauth"],
-  revoke_identity_verification_email_code: ["passkey", "signinCode", "oauth"],
-  revoke_identity_verification_phone_code: ["passkey", "signinCode", "oauth"],
-  verify_identity_verification_email_code: ["passkey", "signinCode", "oauth"],
-  verify_identity_verification_phone_code: ["passkey", "signinCode", "oauth"],
+  issue_identity_verification_email_code: null,
+  issue_identity_verification_phone_code: null,
+  revoke_identity_verification_email_code: null,
+  revoke_identity_verification_phone_code: null,
+  verify_identity_verification_email_code: null,
+  verify_identity_verification_phone_code: null,
   issue_identity_verification_oauth_authorization_url: ["oauth"],
   start_email_address_update: null,
   start_phone_number_update: null,
@@ -1283,7 +1572,28 @@ const actionAuthMethodsByName = {
   issue_oauth_account_connection_authorization_url: ["oauth"],
   start_oauth_account_disconnection: ["oauth"],
   cancel_oauth_account_disconnection: ["oauth"],
-  confirm_oauth_account_disconnection: ["oauth"]
+  confirm_oauth_account_disconnection: ["oauth"],
+  cancel_two_factor_verification: ["password"],
+  issue_two_factor_verification_email_code: ["password"],
+  issue_two_factor_verification_phone_code: ["password"],
+  verify_two_factor_verification_email_code: ["password"],
+  verify_two_factor_verification_phone_code: ["password"],
+  verify_two_factor_verification_totp: ["password"],
+  verify_two_factor_verification_recovery_code: ["password"],
+  verify_identity_verification_user_password: null,
+  verify_identity_verification_totp: null,
+  verify_identity_verification_recovery_code: null,
+  start_two_factor_registration: null,
+  cancel_two_factor_registration: null,
+  issue_two_factor_registration_totp_key: null,
+  issue_two_factor_registration_email_code: null,
+  issue_two_factor_registration_phone_code: null,
+  verify_two_factor_registration_totp: null,
+  verify_two_factor_registration_email_code: null,
+  verify_two_factor_registration_phone_code: null,
+  start_two_factor_deletion: null,
+  cancel_two_factor_deletion: null,
+  confirm_two_factor_deletion: null
 } as const
 
 export const actionAuthMethods: Record<ActionName, readonly AuthMethod[] | null> =
@@ -1301,6 +1611,17 @@ export type ActionOption =
   | "signinPhoneCode"
   | "passwordResetEmailCode"
   | "passwordResetPhoneCode"
+  | "identityVerification"
+  | "identityVerificationEmailCode"
+  | "identityVerificationPhoneCode"
+  | "twoFactor"
+  | "twoFactorEmailCode"
+  | "twoFactorPhoneCode"
+  | "twoFactorTOTP"
+  | "twoFactorRegistration"
+  | "twoFactorRegistrationEmailCode"
+  | "twoFactorRegistrationPhoneCode"
+  | "twoFactorRegistrationTOTP"
 
 // An action needs one of these to be on.
 const actionOptionsByName = {
@@ -1327,12 +1648,13 @@ const actionOptionsByName = {
   cancel_phone_code_signin: ["signinPhoneCode"],
   verify_email_code_signin_email_code: ["signinEmailCode"],
   verify_phone_code_signin_phone_code: ["signinPhoneCode"],
-  issue_identity_verification_email_code: ["emailAddress"],
-  issue_identity_verification_phone_code: ["phoneNumber"],
-  revoke_identity_verification_email_code: ["emailAddress"],
-  revoke_identity_verification_phone_code: ["phoneNumber"],
-  verify_identity_verification_email_code: ["emailAddress"],
-  verify_identity_verification_phone_code: ["phoneNumber"],
+  cancel_identity_verification: ["identityVerification"],
+  issue_identity_verification_email_code: ["identityVerificationEmailCode"],
+  issue_identity_verification_phone_code: ["identityVerificationPhoneCode"],
+  revoke_identity_verification_email_code: ["identityVerificationEmailCode"],
+  revoke_identity_verification_phone_code: ["identityVerificationPhoneCode"],
+  verify_identity_verification_email_code: ["identityVerificationEmailCode"],
+  verify_identity_verification_phone_code: ["identityVerificationPhoneCode"],
   start_email_address_update: ["emailAddress"],
   start_phone_number_update: ["phoneNumber"],
   cancel_email_address_update: ["emailAddress"],
@@ -1360,7 +1682,28 @@ const actionOptionsByName = {
   cancel_password_reset: ["passwordResetEmailCode", "passwordResetPhoneCode"],
   verify_password_reset_email_code: ["passwordResetEmailCode"],
   verify_password_reset_phone_code: ["passwordResetPhoneCode"],
-  set_password_reset_new_password: ["passwordResetEmailCode", "passwordResetPhoneCode"]
+  set_password_reset_new_password: ["passwordResetEmailCode", "passwordResetPhoneCode"],
+  cancel_two_factor_verification: ["twoFactor"],
+  issue_two_factor_verification_email_code: ["twoFactorEmailCode"],
+  issue_two_factor_verification_phone_code: ["twoFactorPhoneCode"],
+  verify_two_factor_verification_email_code: ["twoFactorEmailCode"],
+  verify_two_factor_verification_phone_code: ["twoFactorPhoneCode"],
+  verify_two_factor_verification_totp: ["twoFactorTOTP"],
+  verify_two_factor_verification_recovery_code: ["twoFactor"],
+  verify_identity_verification_user_password: ["twoFactor"],
+  verify_identity_verification_totp: ["twoFactorTOTP"],
+  verify_identity_verification_recovery_code: ["twoFactor"],
+  start_two_factor_registration: ["twoFactorRegistration"],
+  cancel_two_factor_registration: ["twoFactorRegistration"],
+  issue_two_factor_registration_totp_key: ["twoFactorRegistrationTOTP"],
+  issue_two_factor_registration_email_code: ["twoFactorRegistrationEmailCode"],
+  issue_two_factor_registration_phone_code: ["twoFactorRegistrationPhoneCode"],
+  verify_two_factor_registration_totp: ["twoFactorRegistrationTOTP"],
+  verify_two_factor_registration_email_code: ["twoFactorRegistrationEmailCode"],
+  verify_two_factor_registration_phone_code: ["twoFactorRegistrationPhoneCode"],
+  start_two_factor_deletion: ["twoFactor"],
+  cancel_two_factor_deletion: ["twoFactor"],
+  confirm_two_factor_deletion: ["twoFactor"]
 } as const
 
 export const actionOptions: Partial<Record<ActionName, readonly ActionOption[]>> =
@@ -1462,7 +1805,28 @@ export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey
   issue_oauth_account_connection_authorization_url: [],
   start_oauth_account_disconnection: [],
   cancel_oauth_account_disconnection: ["oauthAccountDisconnectionSessionToken"],
-  confirm_oauth_account_disconnection: ["oauthAccountDisconnectionSessionToken"]
+  confirm_oauth_account_disconnection: ["oauthAccountDisconnectionSessionToken"],
+  cancel_two_factor_verification: ["twoFactorVerificationSessionToken"],
+  issue_two_factor_verification_email_code: [],
+  issue_two_factor_verification_phone_code: [],
+  verify_two_factor_verification_email_code: ["twoFactorVerificationSessionToken"],
+  verify_two_factor_verification_phone_code: ["twoFactorVerificationSessionToken"],
+  verify_two_factor_verification_totp: ["twoFactorVerificationSessionToken"],
+  verify_two_factor_verification_recovery_code: ["twoFactorVerificationSessionToken"],
+  verify_identity_verification_user_password: [],
+  verify_identity_verification_totp: ["identityVerificationSessionToken"],
+  verify_identity_verification_recovery_code: ["identityVerificationSessionToken"],
+  start_two_factor_registration: [],
+  cancel_two_factor_registration: ["twoFactorRegistrationSessionToken"],
+  issue_two_factor_registration_totp_key: [],
+  issue_two_factor_registration_email_code: [],
+  issue_two_factor_registration_phone_code: [],
+  verify_two_factor_registration_totp: ["twoFactorRegistrationSessionToken"],
+  verify_two_factor_registration_email_code: ["twoFactorRegistrationSessionToken"],
+  verify_two_factor_registration_phone_code: ["twoFactorRegistrationSessionToken"],
+  start_two_factor_deletion: [],
+  cancel_two_factor_deletion: ["twoFactorDeletionSessionToken"],
+  confirm_two_factor_deletion: ["twoFactorDeletionSessionToken"]
 }
 
 export const sessionsEndedByError: {
@@ -1481,10 +1845,12 @@ export const sessionsEndedByError: {
   },
   confirm_passkey_deletion: { last_signin_method: ["passkeyDeletionSessionToken"] },
   set_email_address_update_new_email_address: {
-    last_signin_method: ["emailAddressUpdateSessionToken"]
+    last_signin_method: ["emailAddressUpdateSessionToken"],
+    used_for_two_factor: ["emailAddressUpdateSessionToken"]
   },
   set_phone_number_update_new_phone_number: {
-    last_signin_method: ["phoneNumberUpdateSessionToken"]
+    last_signin_method: ["phoneNumberUpdateSessionToken"],
+    used_for_two_factor: ["phoneNumberUpdateSessionToken"]
   },
   set_username_update_new_username: { last_signin_method: ["usernameUpdateSessionToken"] },
   set_password_update_new_password: { last_signin_method: ["passwordUpdateSessionToken"] },

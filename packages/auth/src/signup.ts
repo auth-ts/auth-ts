@@ -502,6 +502,7 @@ WHERE signup_session.id = ?`,
     passwordHash: userPasswordHash,
     passwordSalt: userPasswordSalt,
     passkeyOnly: false,
+    twoFactorMethod: null,
     createdAt: now
   }
 
@@ -618,6 +619,7 @@ WHERE signup_session.id = ?`,
     passwordHash: null,
     passwordSalt: null,
     passkeyOnly: false,
+    twoFactorMethod: null,
     createdAt: now
   }
 

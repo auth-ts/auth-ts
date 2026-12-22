@@ -30,15 +30,59 @@ type AllowsPasskeyOnly<C> = [On<C, "passkey">] extends [never]
     ? never
     : "passkeyOnly" | "recoveryCodes"
 
+type TwoFactorMethods<T> =
+  | ([Has<T, "sendTwoFactorEmailCode">] extends [never] ? never : "EmailCode")
+  | ([Has<T, "sendTwoFactorPhoneCode">] extends [never] ? never : "PhoneCode")
+  | ([Has<T, "totp">] extends [never] ? never : "TOTP")
+
+type TwoFactor<C, T = Field<Field<C, "password">, "twoFactor">> = [T] extends [never]
+  ? never
+  : | "twoFactor"
+    | "recoveryCodes"
+    | `twoFactor${TwoFactorMethods<T>}`
+    | ([On<C, "password">] extends [never]
+        ? never
+        : [T] extends [{ enabled: false }]
+          ? never
+          : "twoFactorRegistration" | `twoFactorRegistration${TwoFactorMethods<T>}`)
+
+type OAuth<C> = [keyof Field<C, "oauth">] extends [never] ? never : Has<C, "oauth">
+
+type IdentityCode<
+  C,
+  Identifier extends "emailAddress" | "phoneNumber",
+  Send extends string,
+  Method extends string
+> = [Has<C, Identifier>] extends [never]
+  ? never
+  : [On<C, "passkey"> | On<C, "signinCode"> | OAuth<C>] extends [never]
+    ? [TwoFactor<C>] extends [never]
+      ? never
+      : [Has<Field<C, Identifier>, Send> | Extract<TwoFactor<C>, `twoFactor${Method}`>] extends [
+            never
+          ]
+        ? never
+        : `identityVerification${Method}`
+    : `identityVerification${Method}`
+
+type IdentityVerification<C> =
+  | ([On<C, "passkey"> | On<C, "signinCode"> | OAuth<C> | TwoFactor<C>] extends [never]
+      ? never
+      : "identityVerification")
+  | IdentityCode<C, "emailAddress", "sendIdentityVerificationEmailCode", "EmailCode">
+  | IdentityCode<C, "phoneNumber", "sendIdentityVerificationPhoneCode", "PhoneCode">
+
 type Enabled<C> =
   | On<C, "password">
   | On<C, "passkey">
   | On<C, "signinCode">
-  | ([keyof Field<C, "oauth">] extends [never] ? never : Has<C, "oauth">)
+  | OAuth<C>
   | Has<C, "emailAddress">
   | Has<C, "phoneNumber">
   | Has<C, "username">
   | AllowsPasskeyOnly<C>
+  | TwoFactor<C>
+  | IdentityVerification<C>
   | Sends<C, "signinCode", "sendSigninEmailCode", "signinEmailCode">
   | Sends<C, "signinCode", "sendSigninPhoneCode", "signinPhoneCode">
   | Sends<C, "password", "sendPasswordResetEmailCodeEmail", "passwordResetEmailCode">

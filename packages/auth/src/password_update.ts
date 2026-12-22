@@ -19,6 +19,10 @@ import {
   createSigninMethodLockStatement
 } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import {
+  createTwoFactorCleanupStatements,
+  createTwoFactorVerificationSessionsDeletionStatements
+} from "./two_factor"
 import { hashUserPassword } from "./user"
 
 export interface PasswordUpdateSession {
@@ -41,11 +45,12 @@ function compareSecretAgainstHash(
 export async function createPasswordUpdateSession(
   server: Server,
   authSessionId: string,
-  initialPassword: boolean
+  initialPassword: boolean,
+  twoFactor: boolean
 ): Promise<{
   passwordUpdateSession: PasswordUpdateSession
   passwordUpdateSessionSecret: Uint8Array
-  // Null when changing a password, which needs the current one.
+  // Null when only the current password is needed.
   identityVerificationSession: IdentityVerificationSession | null
   identityVerificationSessionSecret: Uint8Array
 }> {
@@ -72,7 +77,8 @@ export async function createPasswordUpdateSession(
       now
     )
 
-  const identityVerificationRequired = server.identityVerification && initialPassword
+  const identityVerificationRequired =
+    twoFactor || (server.passwordlessIdentityVerification && initialPassword)
 
   try {
     await server.database.transaction([
@@ -209,6 +215,7 @@ export async function setPasswordUpdateSessionAsUserIdentityVerified(
 export async function completePasswordUpdateSession(
   server: Server,
   passwordUpdateSessionId: string,
+  userId: string,
   newUserPassword: string
 ): Promise<void> {
   const newUserPasswordSalt = generateHashingSalt()
@@ -230,6 +237,12 @@ ${createNotPasskeyOnlyCondition(server)}
 RETURNING user.id`,
         params: [newUserPasswordHash, newUserPasswordSalt, passwordUpdateSessionId]
       },
+      ...createTwoFactorVerificationSessionsDeletionStatements(
+        server,
+        userId,
+        "EXISTS (SELECT 1 FROM password_update_session WHERE id = ? AND identity_verified = 1)",
+        [passwordUpdateSessionId]
+      ),
       {
         statement: "DELETE FROM password_update_session WHERE id = ? AND identity_verified = 1",
         params: [passwordUpdateSessionId]
@@ -258,12 +271,18 @@ export async function completePasswordRemoval(
       params: [userId]
     },
     {
-      statement: `UPDATE user SET password_hash = NULL, password_salt = NULL WHERE id = ? AND password_hash IS NOT NULL ${createNotPasskeyOnlyCondition(server)}
+      statement: `UPDATE user SET password_hash = NULL, password_salt = NULL${server.twoFactor ? ", two_factor_method = NULL" : ""} WHERE id = ? AND password_hash IS NOT NULL ${createNotPasskeyOnlyCondition(server)}
 AND EXISTS (SELECT 1 FROM password_update_session WHERE id = ? AND identity_verified = 1 AND initial_password = 0)
 AND ${condition}
 RETURNING id`,
       params: [userId, passwordUpdateSessionId, ...params]
     },
+    ...createTwoFactorCleanupStatements(
+      server,
+      userId,
+      "EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NULL)",
+      [userId]
+    ),
     {
       statement:
         "DELETE FROM password_update_session WHERE id = ? AND identity_verified = 1 AND initial_password = 0 RETURNING id",
@@ -273,7 +292,7 @@ RETURNING id`,
 
   const [row] = results[1] ?? []
   const [updatedRow] = results[2] ?? []
-  const [sessionRow] = results[3] ?? []
+  const [sessionRow] = results.at(-1) ?? []
 
   if (row === undefined || sessionRow === undefined) {
     throw new ItemNotFoundError()

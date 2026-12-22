@@ -137,6 +137,8 @@ async function readConfig(file: string): Promise<SchemaOptions> {
       oauth: Object.keys(config.oauth ?? {}).length > 0
     },
     passkeyOnly: config.passkey?.allowPasskeyOnly === true,
+    twoFactor: Boolean(config.password?.twoFactor),
+    twoFactorTOTP: Boolean(config.password?.twoFactor?.totp),
     emailAddress: Boolean(config.emailAddress),
     phoneNumber: Boolean(config.phoneNumber),
     username: Boolean(config.username),

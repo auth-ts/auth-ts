@@ -314,6 +314,7 @@ export function getAuthSessionTables(server: SharedServer): string[] {
     ...(server.passkeyOnlyTables ? ["passkey_only_update_session"] : []),
     ...(server.recoveryCodeTables ? ["recovery_code_generation_session"] : []),
     ...(oauth ? ["oauth_account_connection_session", "oauth_account_disconnection_session"] : []),
+    ...(server.twoFactor ? ["two_factor_registration_session", "two_factor_deletion_session"] : []),
     ...(server.identityVerificationTable ? ["identity_verification_session"] : [])
   ]
 }

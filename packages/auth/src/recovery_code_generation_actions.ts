@@ -110,6 +110,33 @@ export async function startRecoveryCodeGenerationAction(
 
   const { authSession } = validated
 
+  // The codes have nothing to replace yet.
+  if (!server.passkeyOnly) {
+    let user
+
+    try {
+      user = await getUser(server, authSession.userId)
+    } catch (error) {
+      if (error instanceof ItemNotFoundError) {
+        return { errorCode: "conflict" }
+      }
+
+      logActionInternalError(
+        server,
+        requestId,
+        clientIPAddress,
+        actionStartRecoveryCodeGeneration,
+        `failed to get user: ${String(error)}`
+      )
+
+      return { errorCode: "unexpected_error" }
+    }
+
+    if (user.twoFactorMethod === null) {
+      return { errorCode: "two_factor_not_set" }
+    }
+  }
+
   let recoveryCodeGenerationSession
   let recoveryCodeGenerationSessionSecret: Uint8Array
   let identityVerificationSession
