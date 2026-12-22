@@ -141,7 +141,7 @@ Removing an option for good also deletes what your users saved with it, and they
 | [`allowPasskeyOnly`](#stop-allowing-passkey-only-accounts) | `user.passkey_only`, `recovery_code`                         | `enabled: false` in `passkey`    |
 | [`twoFactor`](#stop-using-two-step-verification)           | `user.two_factor_method`, `totp_credential`, `recovery_code` | `enabled: false`                 |
 
-Check that everyone has another way to sign in first, and that nobody still gets their [second step](#stop-using-two-step-verification) by the email address or phone number you're removing. `--sql` never replaces a file, so it doesn't check this.
+Check that everyone has another way to sign in first, and that nobody still gets their [second step](#remove-only-one-method) by the email address or phone number you're removing. `--sql` never replaces a file, so it doesn't check this.
 
 ## Stop allowing passkey-only accounts
 
@@ -213,7 +213,17 @@ To pause it, set `enabled: false` in `twoFactor`. That stops new setups, and peo
 
 If you skip a step, every action returns `unexpected_error` while someone still has two-step verification, and the log says why. Without `--allow-removal`, `generate` refuses to drop `two_factor_method` and `totp_credential`. Neither can help if you write migrations by hand and drop the column first. Then nothing knows who had it, and their password is enough.
 
-Removing only one method works the same way, with its name in the query: `WHERE two_factor_method = 'totp'` for authenticator apps, `'email_code'` for email and `'phone_code'` for text messages. Removing `emailAddress` or `phoneNumber` removes its method too. Until those people choose another method, they need a recovery code.
+### Remove only one method
+
+You don't need the steps above. Removing one method lets nobody in with only a password: the people who use it need a recovery code until they choose another method. Removing `emailAddress` or `phoneNumber` removes its method too.
+
+Find them first, and ask them to choose another method while they still can. The names are `totp` for authenticator apps, `email_code` for email and `phone_code` for text messages:
+
+```sql
+SELECT id FROM "user" WHERE two_factor_method = 'totp'
+```
+
+Don't change `two_factor_method` for anyone left. Without it, their password is enough to get in.
 
 ## Upgrade from Drizzle 0.45 to 1.0
 
