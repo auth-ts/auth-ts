@@ -35,7 +35,7 @@ A session is one sign-in in one browser, not a physical device. A laptop with tw
 
 The IP address, country and browser are recorded at sign-in. They are recorded again when the session is extended, which is at most once an hour by default. Listing sessions doesn't extend them.
 
-Set [the header for each one](/docs/production/proxy) your host provides. The country is off until you set `clientIPCountryHeader`.
+Set [the header for each one](/docs/production/proxy) your host provides. The country is off until you set `clientIPCountryHeader`, which adds `session.ip_country`. [Update your tables](/docs/database#add-a-method-later) when you add or remove it. Removing it deletes the countries you've saved.
 
 ## Show the country
 

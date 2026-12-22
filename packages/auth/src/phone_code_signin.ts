@@ -213,8 +213,8 @@ export async function completePhoneCodeSigninSession(
     results = await server.database.transaction([
       ...createPasskeyOnlyLockStatements(server, userId),
       {
-        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
-SELECT ?, user_id, ?, ?, ?, ?, ?, ?, ? FROM verification WHERE id = ? AND action = 'phone_code_signin'
+        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})
+SELECT ?, user_id, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} FROM verification WHERE id = ? AND action = 'phone_code_signin'
 ${createUserIdNotPasskeyOnlyCondition(server)}
 RETURNING id`,
         params: [
@@ -224,8 +224,8 @@ RETURNING id`,
           toUnixSeconds(authSession.updatedAt),
           toUnixSeconds(authSession.expiresAt),
           authSession.ipAddress,
-          authSession.ipCountry,
           authSession.userAgent,
+          ...(server.clientIPCountryHeader ? [authSession.ipCountry] : []),
           phoneCodeSigninSessionId
         ]
       },

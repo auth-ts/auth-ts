@@ -58,6 +58,7 @@ export async function createRecoveryCodeGenerationSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionRecoveryCodeGeneration,
       recoveryCodeGenerationSession.id,
@@ -72,7 +73,7 @@ export async function createRecoveryCodeGenerationSession(
       secretHash: recoveryCodeGenerationSession.secretHash,
       createdAt: now
     }),
-    createIdentityVerificationSessionInsertStatement(identityVerificationSession)
+    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
   ])
 
   return {

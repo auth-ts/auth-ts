@@ -149,6 +149,7 @@ export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOp
   enabledAuthMethods: Record<AuthMethod, boolean>
   identityVerification: boolean
   // What the database has, even while a method is turned off.
+  emailAddressColumn: boolean
   passkeyOnlyTables: boolean
   recoveryCodeTables: boolean
   // Whether people without a password can verify their identity.
@@ -357,6 +358,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     authMethods: { password, passkey, signinCode, oauth },
     enabledAuthMethods,
     emailAddress,
+    emailAddressColumn: emailAddress || oauth,
     phoneNumber,
     username: Boolean(options.username),
     applicationActions: (options.applicationActions ?? []).length > 0,
@@ -411,7 +413,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       ...options.logs
     },
     clientIPAddressHeader: options.clientIPAddressHeader ?? "X-Real-IP",
-    clientIPCountryHeader: options.clientIPCountryHeader ?? null,
+    clientIPCountryHeader: options.clientIPCountryHeader || null,
     cpuIntensiveSemaphore: new Semaphore(navigator.hardwareConcurrency),
     userEmailCodeVerificationAuthenticationRateLimit: createLimit(
       "userEmailCodeVerificationAuthenticationRateLimit",

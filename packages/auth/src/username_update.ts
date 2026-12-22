@@ -60,6 +60,7 @@ export async function createUsernameUpdateSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionUsernameUpdate,
       usernameUpdateSession.id,
@@ -75,7 +76,7 @@ export async function createUsernameUpdateSession(
       createdAt: now
     }),
     ...(server.identityVerification
-      ? [createIdentityVerificationSessionInsertStatement(identityVerificationSession)]
+      ? [createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)]
       : [])
   ])
 

@@ -45,6 +45,7 @@ export async function createTwoFactorDeletionSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionTwoFactorDeletion,
       twoFactorDeletionSessionId,
@@ -59,7 +60,7 @@ export async function createTwoFactorDeletionSession(
       secretHash: hashSessionSecret(twoFactorDeletionSessionSecret),
       createdAt: now
     }),
-    createIdentityVerificationSessionInsertStatement(identityVerificationSession)
+    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
   ])
 
   return {

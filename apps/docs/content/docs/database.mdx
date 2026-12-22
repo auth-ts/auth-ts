@@ -69,20 +69,24 @@ Use the [server functions](/docs/reference/server) to read an operation instead 
 
 Regenerate the schema and apply the migration before serving the new configuration. If nothing changed, there is nothing to apply. This is what each option adds:
 
-| Option                                | Tables            | Columns                                           |
-| ------------------------------------- | ----------------- | ------------------------------------------------- |
-| `phoneNumber`                         |                   | `user.phone_number`                               |
-| `username`                            |                   | `user.username`, `user.display_username`          |
-| `password`                            |                   | `user.password_hash`, `user.password_salt`        |
-| `password: { twoFactor }`             | `recovery_code`   | `user.two_factor_method`                          |
-| `password: { twoFactor: { totp } }`   | `totp_credential` | `verification.totp_key`                           |
-| `passkey`                             | `passkey`         | The new passkey in `verification`                 |
-| `passkey: { allowPasskeyOnly: true }` | `recovery_code`   | `user.passkey_only`                               |
-| `oauth`                               | `oauth_account`   | The state, PKCE secret and URLs in `verification` |
+| Option                                            | Tables            | Columns                                             |
+| ------------------------------------------------- | ----------------- | --------------------------------------------------- |
+| `emailAddress`, or a provider in `oauth`          |                   | `user.email_address`                                |
+| `phoneNumber`                                     |                   | `user.phone_number`                                 |
+| `username`                                        |                   | `user.username`, `user.display_username`            |
+| `password`                                        |                   | `user.password_hash`, `user.password_salt`          |
+| `password: { twoFactor }`                         | `recovery_code`   | `user.two_factor_method`                            |
+| `password: { twoFactor: { totp } }`               | `totp_credential` | `verification.totp_key`                             |
+| `passkey`                                         | `passkey`         | The new passkey and the challenge in `verification` |
+| `passkey: { allowPasskeyOnly: true }`             | `recovery_code`   | `user.passkey_only`                                 |
+| `oauth`                                           | `oauth_account`   | The state, PKCE secret and URLs in `verification`   |
+| [`clientIPCountryHeader`](/docs/sessions/devices) |                   | `session.ip_country`                                |
 
-`verification` also gets columns for codes and a passkey challenge if one of your methods uses them. New columns of `user` are empty for existing accounts, and `passkey_only` is `0`.
+`verification` also gets columns for codes if one of your methods uses them. `user.name` and `user.image` are always there. New columns of `user` are empty for existing accounts, and `passkey_only` is `0`.
 
 `enabled: false` keeps every table and column. Names in [`applicationActions`](/docs/account/application-actions) need no migration.
+
+When you remove an option, deploy the new configuration first and apply the migration after it. The old one still uses the column.
 
 ## Stop allowing passkey-only accounts
 
@@ -112,6 +116,18 @@ To pause passkeys, set `enabled: false` in `passkey` and keep the table. To remo
 2. **Check that everyone has another way to sign in.** Someone who only has a passkey can't sign in without it.
 3. **Remove `passkey` from `createAuth` and deploy.**
 4. **Delete the table** with `--allow-removal` as above. This deletes every passkey.
+
+## Stop using email addresses
+
+`user.email_address` stays while you set `emailAddress` or have any provider in `oauth`, even one with `enabled: false`. Providers need it to save verified addresses and connect accounts.
+
+Removing the last of these deletes the email address of every user, and you can't get them back from the database. Anyone who only signs in by email is locked out.
+
+1. **Check that everyone has another way to sign in,** and export the addresses if you need them.
+2. **Remove `emailAddress` and `oauth` from `createAuth` and deploy.**
+3. **Delete the column** with `--allow-removal` as above. Without it, `generate` refuses to drop `email_address` from your Drizzle schema.
+
+If you add one of them again later, the column comes back empty.
 
 ## Stop using two-step verification
 

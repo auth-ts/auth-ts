@@ -60,6 +60,7 @@ export async function createOAuthAccountDisconnectionSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionOAuthAccountDisconnection,
       oauthAccountDisconnectionSession.id,
@@ -75,7 +76,7 @@ export async function createOAuthAccountDisconnectionSession(
       target: { table: "oauth_account", id: oauthAccountId },
       createdAt: now
     }),
-    createIdentityVerificationSessionInsertStatement(identityVerificationSession)
+    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
   ])
 
   return {

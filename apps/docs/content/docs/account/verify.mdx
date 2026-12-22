@@ -32,6 +32,8 @@ Allowing only passkeys needs [`allowPasskeyOnly`](/docs/account/passkey-only). R
 
 Three changes need no check: choosing a first username, [renaming a passkey](/docs/account/rename-passkey) and signing out. Changing or removing a password always takes the current one.
 
+A passkey signs the `passkeyVerificationChallenge` of the identity check. It's null if passkeys were off when the check started. Then hide that option, or have the user start again.
+
 Turning passkey-only sign-in on or off takes a passkey. If the account [only allows passkeys](/docs/account/passkey-only), so does everything else here, and the other methods return `passkey_required`.
 
 With [two-step verification](/docs/account/two-factor), people use a passkey, or their password and then their second step. Send the password with `verify_identity_verification_user_password` instead of the action of each change. Everything else returns `two_factor_required`. Changing or removing the password takes both steps, even with a passkey. The session has `userPasswordVerified`, so your page knows which step is next.

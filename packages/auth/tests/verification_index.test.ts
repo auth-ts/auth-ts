@@ -23,6 +23,7 @@ function createOptions(dialect: Dialect, plural: boolean, camelCase: boolean): S
     emailAddress: true,
     phoneNumber: true,
     username: true,
+    ipCountry: true,
     rateLimitsInDatabase: true
   }
 }

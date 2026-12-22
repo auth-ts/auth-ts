@@ -211,6 +211,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     emailAddress,
     phoneNumber,
     username,
+    ipCountry: options.clientIPCountryHeader !== undefined,
     rateLimitsInDatabase: (options.rateLimit ?? "database") === "database",
     ...names
   })
@@ -548,7 +549,7 @@ export async function signIdentityVerification(
   const { identityVerificationSession } =
     await app.auth.validateRequestIdentityVerificationSessionToken(browser.openPage())
 
-  return passkey.sign(identityVerificationSession.passkeyVerificationChallenge)
+  return passkey.sign(identityVerificationSession.passkeyVerificationChallenge!)
 }
 
 export async function registerPasskey(

@@ -74,6 +74,7 @@ export async function createOAuthAccountConnectionSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionOAuthAccountConnection,
       oauthAccountConnectionSession.id,
@@ -96,7 +97,7 @@ RETURNING id`,
         authSessionId
       ]
     },
-    createIdentityVerificationSessionInsertStatement(identityVerificationSession)
+    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
   ])
 
   return {

@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "6e81311a-9147-4f5f-afcd-e82b34a80ebb",
+  "id": "056b086f-e600-402e-9e9c-1845ddebc128",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -668,7 +668,7 @@
     },
     {
       "table": "verifications",
-      "name": "challenge",
+      "name": "passkeyVerificationChallenge",
       "type": "blob",
       "notNull": false,
       "autoincrement": false,

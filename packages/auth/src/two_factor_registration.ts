@@ -61,6 +61,7 @@ export async function createTwoFactorRegistrationSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionTwoFactorRegistration,
       twoFactorRegistrationSessionId,
@@ -75,7 +76,7 @@ export async function createTwoFactorRegistrationSession(
       secretHash: hashSessionSecret(twoFactorRegistrationSessionSecret),
       createdAt: now
     }),
-    createIdentityVerificationSessionInsertStatement(identityVerificationSession)
+    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
   ])
 
   return {

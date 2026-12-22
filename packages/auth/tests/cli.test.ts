@@ -120,7 +120,13 @@ test("keeps the columns of a method that is turned off", async () => {
   await run("generate")
   const schema = await read("auth-schema.ts")
 
-  for (const column of ["code", "code_hash", "code_salt", "challenge", "cose_public_key"]) {
+  for (const column of [
+    "code",
+    "code_hash",
+    "code_salt",
+    "passkey_verification_challenge",
+    "cose_public_key"
+  ]) {
     expect(schema).toContain(`"${column}"`)
   }
 
@@ -205,6 +211,62 @@ test("only removes passkeys and recovery codes when asked", async () => {
   expect((await run("generate")).code).toBe(1)
   expect((await run("generate", "--allow-removal")).code).toBe(0)
   expect(await read("auth-schema.ts")).not.toMatch(/passkey_only|"recovery_code"/)
+})
+
+test("only removes email addresses when asked", async () => {
+  const phoneConfig = config
+    .replace(/emailAddress: \{[^}]*\}/, (text) =>
+      text
+        .replace("emailAddress", "phoneNumber")
+        .replace(
+          "sendSignupEmailAddressVerificationCodeEmail",
+          "sendSignupPhoneNumberVerificationCode"
+        )
+        .replace(
+          "sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail",
+          "sendPhoneNumberUpdateNewPhoneNumberVerificationCode"
+        )
+    )
+    .replace("sendPasswordResetEmailCodeEmail", "sendPasswordResetPhoneCode")
+
+  await write("auth.ts", config)
+  await run("generate")
+  const schema = await read("auth-schema.ts")
+  expect(schema).toContain('"email_address"')
+
+  await write("auth.ts", phoneConfig)
+  const { code, output } = await run("generate")
+  expect(code).toBe(1)
+  expect(output).toContain("Your config no longer needs email_address,")
+  expect(output).toContain("add emailAddress or an oauth provider back. To delete it")
+  expect(await read("auth-schema.ts")).toBe(schema)
+
+  // A provider that is turned off still keeps them.
+  await write(
+    "auth.ts",
+    phoneConfig.replace("rateLimit:", "oauth: { acme: { enabled: false } }, rateLimit:")
+  )
+
+  expect((await run("generate")).code).toBe(0)
+  expect(await read("auth-schema.ts")).toContain('"email_address"')
+
+  await write("auth.ts", phoneConfig)
+  expect((await run("generate", "--allow-removal")).code).toBe(0)
+  expect(await read("auth-schema.ts")).not.toContain('"email_address"')
+})
+
+test("only stores the country with a header for it", async () => {
+  await write("auth.ts", config)
+  await run("generate")
+  expect(await read("auth-schema.ts")).not.toContain("ip_country")
+
+  await write(
+    "auth.ts",
+    config.replace("rateLimit:", 'clientIPCountryHeader: "CF-IPCountry", rateLimit:')
+  )
+
+  await run("generate")
+  expect(await read("auth-schema.ts")).toContain('text("ip_country")')
 })
 
 test("only removes two-step verification when asked", async () => {

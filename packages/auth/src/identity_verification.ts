@@ -24,7 +24,8 @@ export interface IdentityVerificationSession {
   secretHash: Uint8Array
   verifyingAction: VerifyingAction
   verifyingActionId: string
-  passkeyVerificationChallenge: Uint8Array
+  // Null if passkeys were off when it started. Then only a new session can be verified with one.
+  passkeyVerificationChallenge: Uint8Array | null
   // Users with two-step verification still need their second step.
   userPasswordVerified: boolean
   emailCodeHash: Uint8Array | null
@@ -104,6 +105,7 @@ function compareSecretAgainstHash(
 }
 
 export function createIdentityVerificationSession(
+  server: Server,
   authSessionId: string,
   verifyingAction: VerifyingAction,
   verifyingActionId: string,
@@ -120,7 +122,7 @@ export function createIdentityVerificationSession(
     secretHash: hashSessionSecret(identityVerificationSessionSecret),
     verifyingAction,
     verifyingActionId,
-    passkeyVerificationChallenge: generateChallenge(),
+    passkeyVerificationChallenge: server.enabledAuthMethods.passkey ? generateChallenge() : null,
     userPasswordVerified: false,
     emailCodeHash: null,
     emailCodeSalt: null,
@@ -135,16 +137,19 @@ export function createIdentityVerificationSession(
 
 // Belongs to the change that was inserted before it, and ends with it.
 export function createIdentityVerificationSessionInsertStatement(
+  server: Server,
   identityVerificationSession: IdentityVerificationSession
 ): DatabaseStatement {
   return {
-    statement: `INSERT INTO verification (id, action, target_id, user_id, session_id, secret_hash, identifier, challenge, created_at, expires_at)
-SELECT ?, 'identity_verification', id, user_id, session_id, ?, ?, ?, created_at, expires_at FROM verification WHERE id = ?`,
+    statement: `INSERT INTO verification (id, action, target_id, user_id, session_id, secret_hash, identifier${server.authMethods.passkey ? ", passkey_verification_challenge" : ""}, created_at, expires_at)
+SELECT ?, 'identity_verification', id, user_id, session_id, ?, ?${server.authMethods.passkey ? ", ?" : ""}, created_at, expires_at FROM verification WHERE id = ?`,
     params: [
       identityVerificationSession.id,
       identityVerificationSession.secretHash,
       identityVerificationSession.verifyingAction,
-      identityVerificationSession.passkeyVerificationChallenge,
+      ...(server.authMethods.passkey
+        ? [identityVerificationSession.passkeyVerificationChallenge]
+        : []),
       identityVerificationSession.verifyingActionId
     ]
   }
@@ -157,7 +162,7 @@ export async function getIdentityVerificationSession(
   const codes = createCodeQuery("identity_verification", server.emailAddress, server.phoneNumber)
 
   const row = await server.database.queryOne(
-    `SELECT verification.session_id, verification.secret_hash, verification.identifier, verification.target_id, verification.challenge, verification.created_at, ${codes.columns},
+    `SELECT verification.session_id, verification.secret_hash, verification.identifier, verification.target_id, ${server.authMethods.passkey ? "verification.passkey_verification_challenge" : "NULL AS passkey_verification_challenge"}, verification.created_at, ${codes.columns},
 CASE WHEN EXISTS (SELECT 1 FROM verification AS user_password WHERE user_password.target_id = verification.id AND user_password.action = 'identity_verification_user_password' AND user_password.identity_verified = 1) THEN 1 ELSE 0 END AS user_password_verified
 FROM verification
 ${codes.joins}
@@ -175,7 +180,7 @@ WHERE verification.id = ? AND verification.action = 'identity_verification' AND 
     secretHash: row.bytes(1),
     verifyingAction: row.string(2) as VerifyingAction,
     verifyingActionId: row.string(3),
-    passkeyVerificationChallenge: row.bytes(4),
+    passkeyVerificationChallenge: row.bytesNullable(4),
     userPasswordVerified: Boolean(row.number(11)),
     emailCodeHash: row.bytesNullable(6),
     emailCodeSalt: row.bytesNullable(7),
@@ -188,17 +193,20 @@ WHERE verification.id = ? AND verification.action = 'identity_verification' AND 
   return identityVerificationSession
 }
 
-const identityVerificationSessionUserEmailAddressQuery = `SELECT user.email_address FROM verification
+function createIdentityVerificationSessionUserEmailAddressQuery(server: SharedServer): string {
+  return `SELECT ${server.emailAddressColumn ? "user.email_address" : "NULL AS email_address"} FROM verification
 INNER JOIN user ON verification.user_id = user.id
 WHERE verification.id = ? AND verification.action = 'identity_verification'`
+}
 
 export async function getIdentityVerificationSessionUserEmailAddress(
   server: SharedServer,
   identityVerificationSessionId: string
 ): Promise<string> {
-  const row = await server.database.queryOne(identityVerificationSessionUserEmailAddressQuery, [
-    identityVerificationSessionId
-  ])
+  const row = await server.database.queryOne(
+    createIdentityVerificationSessionUserEmailAddressQuery(server),
+    [identityVerificationSessionId]
+  )
 
   const emailAddress = row?.stringNullable(0) ?? null
 
@@ -293,7 +301,7 @@ export async function issueIdentityVerificationSessionEmailCode(
   try {
     results = await server.database.transaction([
       {
-        statement: identityVerificationSessionUserEmailAddressQuery,
+        statement: createIdentityVerificationSessionUserEmailAddressQuery(server),
         params: [identityVerificationSessionId]
       },
       createCodeInsertStatement(

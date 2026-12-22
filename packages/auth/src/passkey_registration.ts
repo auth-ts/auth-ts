@@ -65,6 +65,7 @@ export async function createPasskeyRegistrationSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionPasskeyRegistration,
       passkeyRegistrationSession.id,
@@ -79,7 +80,7 @@ export async function createPasskeyRegistrationSession(
       secretHash: passkeyRegistrationSession.secretHash,
       createdAt: now
     }),
-    createIdentityVerificationSessionInsertStatement(identityVerificationSession)
+    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
   ])
 
   return {

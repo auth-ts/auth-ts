@@ -60,6 +60,7 @@ export async function createPasskeyDeletionSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionPasskeyDeletion,
       passkeyDeletionSession.id,
@@ -75,7 +76,7 @@ export async function createPasskeyDeletionSession(
       target: { table: "passkey", id: passkeyId },
       createdAt: now
     }),
-    createIdentityVerificationSessionInsertStatement(identityVerificationSession)
+    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
   ])
 
   return {

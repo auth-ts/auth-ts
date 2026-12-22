@@ -25,6 +25,7 @@ function createOptions(
     emailAddress: true,
     phoneNumber: false,
     username: false,
+    ipCountry: false,
     rateLimitsInDatabase: true,
     twoFactor: false,
     twoFactorTOTP: false,
@@ -47,6 +48,7 @@ function getColumns(options: SchemaOptions, table = "verification"): string[] {
 const everyFeature: Partial<SchemaOptions> = {
   phoneNumber: true,
   username: true,
+  ipCountry: true,
   twoFactor: true,
   twoFactorTOTP: true
 }
@@ -90,7 +92,7 @@ test("the verification table has every column with everything on", () => {
   expect(getColumns(createOptions(undefined, everyFeature))).toEqual([
     ...alwaysNeeded,
     ...codeColumns,
-    "challenge",
+    "passkey_verification_challenge",
     ...passkeyColumns,
     "totp_key",
     ...oauthColumns
@@ -103,14 +105,18 @@ test.each<[AuthMethod[], string[], string[]]>([
   [
     ["password", "passkey", "signinCode", "oauth"],
     [...passkeyTables, "oauth_account"],
-    ["challenge", ...passkeyColumns, ...oauthColumns]
+    ["passkey_verification_challenge", ...passkeyColumns, ...oauthColumns]
   ],
-  [["password", "passkey", "signinCode"], passkeyTables, ["challenge", ...passkeyColumns]],
+  [
+    ["password", "passkey", "signinCode"],
+    passkeyTables,
+    ["passkey_verification_challenge", ...passkeyColumns]
+  ],
   [["password"], [], []],
-  [["signinCode"], [], ["challenge"]],
-  [["passkey", "signinCode"], passkeyTables, ["challenge", ...passkeyColumns]],
-  [["password", "passkey"], passkeyTables, ["challenge", ...passkeyColumns]],
-  [["password", "oauth"], ["oauth_account"], ["challenge", ...oauthColumns]]
+  [["signinCode"], [], []],
+  [["passkey", "signinCode"], passkeyTables, ["passkey_verification_challenge", ...passkeyColumns]],
+  [["password", "passkey"], passkeyTables, ["passkey_verification_challenge", ...passkeyColumns]],
+  [["password", "oauth"], ["oauth_account"], oauthColumns]
 ])("%j has the tables and columns it needs", (methods, tables, columns) => {
   const options = createOptions(methods)
 
@@ -329,7 +335,7 @@ describe.each<Dialect>(["sqlite", "postgresql"])("passkeys in the %s schema", (d
       phoneNumber: true
     })
 
-    const passkey = /passkey|recovery|webauthn|cose_?public_?key/i
+    const passkey = /passkey|challenge|recovery|webauthn|cose_?public_?key/i
     expect(generateSQL(options)).not.toMatch(passkey)
     expect(generateDrizzleSchema(options)).not.toMatch(passkey)
   })
@@ -368,7 +374,7 @@ describe.each<Dialect>(["sqlite", "postgresql"])(
         two_factor_method: options.twoFactor,
         totp_key: options.twoFactorTOTP,
         passkey_only: options.passkeyOnly,
-        challenge: options.twoFactor || authMethods.length > 1
+        passkey_verification_challenge: options.authMethods.passkey
       }
 
       for (const [column, needed] of Object.entries(columns)) {

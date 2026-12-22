@@ -379,11 +379,24 @@ export async function setSignupSessionAsPhoneNumberVerified(
 }
 
 // A user gets the email address or phone number that was verified.
-function createSignupUserColumns(server: Server): { columns: string; values: string } {
+function createSignupUserColumns(server: Server): {
+  columns: string
+  values: string
+  returning: string
+} {
   return {
-    columns: server.phoneNumber ? "email_address, phone_number" : "email_address",
-    values: `CASE WHEN action = 'signup' THEN identifier END${
-      server.phoneNumber ? ", CASE WHEN action = 'phone_number_signup' THEN identifier END" : ""
+    columns: [
+      ...(server.emailAddressColumn ? ["email_address"] : []),
+      ...(server.phoneNumber ? ["phone_number"] : [])
+    ].join(", "),
+    values: [
+      ...(server.emailAddressColumn ? ["CASE WHEN action = 'signup' THEN identifier END"] : []),
+      ...(server.phoneNumber
+        ? ["CASE WHEN action = 'phone_number_signup' THEN identifier END"]
+        : [])
+    ].join(", "),
+    returning: `${server.emailAddressColumn ? "email_address" : "NULL AS email_address"}, ${
+      server.phoneNumber ? "phone_number" : "NULL AS phone_number"
     }`
   }
 }
@@ -440,7 +453,7 @@ export async function completeSignupWithoutPasskeyRegistration(
   const authSessionId = generateItemId()
   const authSessionSecret = generateSessionSecret()
   const authSessionSecretHash = hashSessionSecret(authSessionSecret)
-  const { columns, values } = createSignupUserColumns(server)
+  const { columns, values, returning } = createSignupUserColumns(server)
 
   let results: Rows[]
 
@@ -453,7 +466,7 @@ WHERE id = ?
 AND ${createSignupActionCondition(server)}
 AND identity_verified = 1
 ${server.authMethods.passkey ? "AND webauthn_credential_id IS NULL" : ""}
-RETURNING id, ${server.phoneNumber ? columns : `${columns}, NULL AS phone_number`}`,
+RETURNING id, ${returning}`,
         params: [
           toUnixSeconds(now),
           ...(server.authMethods.password ? [userPasswordHash, userPasswordSalt] : []),
@@ -461,8 +474,8 @@ RETURNING id, ${server.phoneNumber ? columns : `${columns}, NULL AS phone_number
         ]
       },
       {
-        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
-SELECT ?, user.id, ?, ?, ?, ?, ?, ?, ? FROM user
+        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})
+SELECT ?, user.id, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} FROM user
 INNER JOIN verification ON verification.target_id = user.id
 WHERE verification.id = ?
 AND ${createSignupActionCondition(server)}`,
@@ -473,8 +486,8 @@ AND ${createSignupActionCondition(server)}`,
           toUnixSeconds(now),
           toUnixSeconds(createAuthSessionExpiration(server, now)),
           server.ipAddress,
-          server.ipCountry,
           server.userAgent,
+          ...(server.clientIPCountryHeader ? [server.ipCountry] : []),
           signupSessionId
         ]
       },
@@ -548,7 +561,7 @@ export async function completeSignupWithPasskeyRegistration(
   const authSessionId = generateItemId()
   const authSessionSecret = generateSessionSecret()
   const authSessionSecretHash = hashSessionSecret(authSessionSecret)
-  const { columns, values } = createSignupUserColumns(server)
+  const { columns, values, returning } = createSignupUserColumns(server)
 
   let results: Rows[]
 
@@ -561,7 +574,7 @@ WHERE id = ?
 AND ${createSignupActionCondition(server)}
 AND identity_verified = 1
 AND webauthn_credential_id IS NOT NULL
-RETURNING id, ${server.phoneNumber ? columns : `${columns}, NULL AS phone_number`}`,
+RETURNING id, ${returning}`,
         params: [toUnixSeconds(now), signupSessionId]
       },
       {
@@ -574,8 +587,8 @@ RETURNING webauthn_credential_id, cose_public_key, webauthn_authenticator_id, na
         params: [passkeyId, passkeyName, toUnixSeconds(now), signupSessionId]
       },
       {
-        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
-SELECT ?, user.id, ?, ?, ?, ?, ?, ?, ? FROM user
+        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})
+SELECT ?, user.id, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} FROM user
 INNER JOIN verification ON verification.target_id = user.id
 WHERE verification.id = ?
 AND ${createSignupActionCondition(server)}`,
@@ -586,8 +599,8 @@ AND ${createSignupActionCondition(server)}`,
           toUnixSeconds(now),
           toUnixSeconds(createAuthSessionExpiration(server, now)),
           server.ipAddress,
-          server.ipCountry,
           server.userAgent,
+          ...(server.clientIPCountryHeader ? [server.ipCountry] : []),
           signupSessionId
         ]
       },

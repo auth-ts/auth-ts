@@ -87,6 +87,7 @@ export async function createApplicationActionSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionApplicationAction,
       applicationActionSession.id,
@@ -118,7 +119,7 @@ SELECT ?, 'application', ?, user_id, id, ?, ?, ?, ? FROM session WHERE id = ?`,
       ]
     },
     ...(server.identityVerification
-      ? [createIdentityVerificationSessionInsertStatement(identityVerificationSession)]
+      ? [createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)]
       : [])
   ])
 

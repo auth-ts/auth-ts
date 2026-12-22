@@ -252,7 +252,7 @@ export async function getPasswordResetUserEmailAddress(
   passwordResetSessionId: string
 ): Promise<string> {
   const row = await server.database.queryOne(
-    `SELECT user.email_address FROM verification INNER JOIN user ON verification.user_id = user.id WHERE verification.id = ? AND ${createActionCondition(passwordResetActions)}`,
+    `SELECT ${server.emailAddressColumn ? "user.email_address" : "NULL AS email_address"} FROM verification INNER JOIN user ON verification.user_id = user.id WHERE verification.id = ? AND ${createActionCondition(passwordResetActions)}`,
     [passwordResetSessionId]
   )
 
@@ -398,8 +398,8 @@ RETURNING user.id`,
         params: [newUserPasswordHash, newUserPasswordSalt, passwordResetSessionId]
       },
       {
-        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
-SELECT ?, user_id, ?, ?, ?, ?, ?, ?, ? FROM verification
+        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})
+SELECT ?, user_id, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} FROM verification
 WHERE id = ?
 AND ${createActionCondition(passwordResetActions)}
 AND identity_verified = 1
@@ -412,8 +412,8 @@ ${createUserIdNotPasskeyOnlyCondition(server)}`,
           toUnixSeconds(authSession.updatedAt),
           toUnixSeconds(authSession.expiresAt),
           authSession.ipAddress,
-          authSession.ipCountry,
           authSession.userAgent,
+          ...(server.clientIPCountryHeader ? [authSession.ipCountry] : []),
           passwordResetSessionId
         ]
       },

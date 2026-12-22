@@ -37,6 +37,7 @@ export interface SchemaOptions extends AuthDatabaseNames {
   emailAddress: boolean
   phoneNumber: boolean
   username: boolean
+  ipCountry: boolean
   rateLimitsInDatabase: boolean
 }
 
@@ -64,7 +65,13 @@ const tables: Table[] = [
     name: "user",
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
-      { name: "email_address", type: "TEXT", unique: true },
+      {
+        name: "email_address",
+        type: "TEXT",
+        unique: true,
+        // Providers have email addresses too.
+        isNeeded: ({ emailAddress, authMethods }) => emailAddress || authMethods.oauth
+      },
       {
         name: "phone_number",
         type: "TEXT",
@@ -98,7 +105,7 @@ const tables: Table[] = [
       { name: "updated_at", type: "TIME", notNull: true },
       { name: "expires_at", type: "TIME", notNull: true },
       { name: "ip_address", type: "TEXT" },
-      { name: "ip_country", type: "TEXT" },
+      { name: "ip_country", type: "TEXT", isNeeded: ({ ipCountry }) => ipCountry },
       { name: "user_agent", type: "TEXT" }
     ],
     indexes: [
@@ -124,7 +131,7 @@ const tables: Table[] = [
       { name: "code", type: "TEXT", isNeeded: hasCode },
       { name: "code_hash", type: "BLOB", isNeeded: hasCodeHash },
       { name: "code_salt", type: "BLOB", isNeeded: hasCodeHash },
-      { name: "challenge", type: "BLOB", isNeeded: hasIdentityVerification },
+      { name: "passkey_verification_challenge", type: "BLOB", isNeeded: hasPasskey },
       { name: "webauthn_credential_id", type: "BLOB", isNeeded: hasPasskey },
       { name: "webauthn_authenticator_id", type: "BLOB", isNeeded: hasPasskey },
       { name: "cose_public_key", type: "BLOB", isNeeded: hasPasskey },

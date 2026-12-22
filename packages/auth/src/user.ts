@@ -116,7 +116,9 @@ export async function checkUserPhoneNumberAvailability(
 // Columns only exist for the options that are on.
 function getUserColumns(server: SharedServer): string {
   return [
-    "id, email_address, name, image, created_at",
+    "id",
+    server.emailAddressColumn ? "email_address" : "NULL AS email_address",
+    "name, image, created_at",
     server.phoneNumber ? "phone_number" : "NULL AS phone_number",
     server.username ? "username, display_username" : "NULL AS username, NULL AS display_username",
     server.authMethods.password

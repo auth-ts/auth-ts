@@ -27,7 +27,7 @@ export async function createPasskeySigninAttempt(
 
   try {
     await server.database.execute(
-      "INSERT INTO verification (id, action, challenge, created_at, expires_at) VALUES (?, 'passkey_signin', ?, ?, ?)",
+      "INSERT INTO verification (id, action, passkey_verification_challenge, created_at, expires_at) VALUES (?, 'passkey_signin', ?, ?, ?)",
       [
         passkeySigninAttempt.id,
         passkeySigninAttempt.challenge,
@@ -51,7 +51,7 @@ export async function getPasskeySigninAttempt(
   passkeySigninAttemptId: string
 ): Promise<PasskeySigninAttempt> {
   const row = await server.database.queryOne(
-    "SELECT challenge, created_at FROM verification WHERE id = ? AND action = 'passkey_signin' AND expires_at > ?",
+    "SELECT passkey_verification_challenge, created_at FROM verification WHERE id = ? AND action = 'passkey_signin' AND expires_at > ?",
     [passkeySigninAttemptId, toUnixSeconds(new Date())]
   )
 
@@ -90,8 +90,8 @@ export async function completePasskeySignin(
   try {
     results = await server.database.transaction([
       {
-        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
-SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? FROM verification WHERE id = ? AND action = 'passkey_signin'
+        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})
+SELECT ?, ?, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} FROM verification WHERE id = ? AND action = 'passkey_signin'
 AND EXISTS (SELECT 1 FROM passkey WHERE passkey.id = ?)
 RETURNING id`,
         params: [
@@ -102,8 +102,8 @@ RETURNING id`,
           toUnixSeconds(authSession.updatedAt),
           toUnixSeconds(authSession.expiresAt),
           authSession.ipAddress,
-          authSession.ipCountry,
           authSession.userAgent,
+          ...(server.clientIPCountryHeader ? [authSession.ipCountry] : []),
           passkeySigninAttemptId,
           passkeyId
         ]

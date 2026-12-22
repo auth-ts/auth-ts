@@ -122,8 +122,8 @@ export async function createAuthSession(
   const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
 
   const insertStatement: DatabaseStatement = {
-    statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
-SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM user WHERE id = ? ${createNotPasskeyOnlyCondition(server)}
+    statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})
+SELECT ?, id, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} FROM user WHERE id = ? ${createNotPasskeyOnlyCondition(server)}
 RETURNING id`,
     params: [
       authSession.id,
@@ -132,8 +132,8 @@ RETURNING id`,
       toUnixSeconds(authSession.updatedAt),
       toUnixSeconds(authSession.expiresAt),
       authSession.ipAddress,
-      authSession.ipCountry,
       authSession.userAgent,
+      ...(server.clientIPCountryHeader ? [authSession.ipCountry] : []),
       authSession.userId
     ]
   }
@@ -173,7 +173,7 @@ RETURNING id`,
 
 export async function getAuthSession(server: Server, authSessionId: string): Promise<AuthSession> {
   const row = await server.database.queryOne(
-    "SELECT user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent FROM session WHERE id = ?",
+    `SELECT user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ${server.clientIPCountryHeader ? "ip_country" : "NULL AS ip_country"}, user_agent FROM session WHERE id = ?`,
     [authSessionId]
   )
 
@@ -205,7 +205,7 @@ export async function getUserAuthSessions(
   userId: string
 ): Promise<AuthSessionInfo[]> {
   const rows = await server.database.query(
-    "SELECT id, created_at, updated_at, expires_at, ip_address, ip_country, user_agent FROM session WHERE user_id = ? AND expires_at > ? ORDER BY updated_at DESC, created_at DESC, id",
+    `SELECT id, created_at, updated_at, expires_at, ip_address, ${server.clientIPCountryHeader ? "ip_country" : "NULL AS ip_country"}, user_agent FROM session WHERE user_id = ? AND expires_at > ? ORDER BY updated_at DESC, created_at DESC, id`,
     [userId, toUnixSeconds(new Date())]
   )
 
@@ -273,13 +273,13 @@ export async function validateAuthSessionToken(
     authSession.userAgent = server.userAgent
 
     const result = await server.database.query(
-      "UPDATE session SET updated_at = ?, expires_at = ?, ip_address = ?, ip_country = ?, user_agent = ? WHERE id = ? AND updated_at = ? RETURNING id",
+      `UPDATE session SET updated_at = ?, expires_at = ?, ip_address = ?, user_agent = ?${server.clientIPCountryHeader ? ", ip_country = ?" : ""} WHERE id = ? AND updated_at = ? RETURNING id`,
       [
         toUnixSeconds(authSession.updatedAt),
         toUnixSeconds(authSession.expiresAt),
         authSession.ipAddress,
-        authSession.ipCountry,
         authSession.userAgent,
+        ...(server.clientIPCountryHeader ? [authSession.ipCountry] : []),
         authSession.id,
         toUnixSeconds(previouslyUpdatedAt)
       ]

@@ -85,7 +85,9 @@ async function validateDeviceAuthSessionTokens(
   }
 
   const rows = await server.database.query(
-    `SELECT session.id, session.user_id, session.secret_hash, user.email_address, user.name, user.image, ${
+    `SELECT session.id, session.user_id, session.secret_hash, ${
+      server.emailAddressColumn ? "user.email_address" : "NULL AS email_address"
+    }, user.name, user.image, ${
       server.phoneNumber ? "user.phone_number" : "NULL AS phone_number"
     }, ${server.username ? "user.display_username" : "NULL AS display_username"}
 FROM session

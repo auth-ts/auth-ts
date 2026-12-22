@@ -340,8 +340,8 @@ async function createOAuthSigninAuthSession(
         : []),
       ...accountStatements,
       {
-        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
-SELECT ?, user.id, ?, ?, ?, ?, ?, ?, ? FROM user
+        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})
+SELECT ?, user.id, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} FROM user
 INNER JOIN verification ON verification.id = ? AND verification.action = 'oauth_signin'
 WHERE user.id = ?
 RETURNING id`,
@@ -352,8 +352,8 @@ RETURNING id`,
           toUnixSeconds(authSession.updatedAt),
           toUnixSeconds(authSession.expiresAt),
           authSession.ipAddress,
-          authSession.ipCountry,
           authSession.userAgent,
+          ...(server.clientIPCountryHeader ? [authSession.ipCountry] : []),
           oauthSigninSessionId,
           authSession.userId
         ]

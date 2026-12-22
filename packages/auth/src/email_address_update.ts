@@ -79,6 +79,7 @@ export async function createEmailAddressUpdateSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionEmailAddressUpdate,
       emailAddressUpdateSession.id,
@@ -94,7 +95,7 @@ export async function createEmailAddressUpdateSession(
       createdAt: now
     }),
     ...(server.identityVerification
-      ? [createIdentityVerificationSessionInsertStatement(identityVerificationSession)]
+      ? [createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)]
       : [])
   ])
 

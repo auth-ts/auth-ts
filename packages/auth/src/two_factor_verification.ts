@@ -287,8 +287,8 @@ export async function completeTwoFactorVerificationForSignin(
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
     {
-      statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
-SELECT ?, user_id, ?, ?, ?, ?, ?, ?, ? FROM verification
+      statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})
+SELECT ?, user_id, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} FROM verification
 WHERE id = ?
 AND action = 'two_factor_verification'
 AND user_id = ?
@@ -303,8 +303,8 @@ RETURNING id`,
         toUnixSeconds(authSession.updatedAt),
         toUnixSeconds(authSession.expiresAt),
         authSession.ipAddress,
-        authSession.ipCountry,
         authSession.userAgent,
+        ...(server.clientIPCountryHeader ? [authSession.ipCountry] : []),
         twoFactorVerificationSessionId,
         userId,
         ...proof.params

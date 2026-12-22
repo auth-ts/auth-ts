@@ -82,6 +82,7 @@ export async function createPhoneNumberUpdateSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionPhoneNumberUpdate,
       phoneNumberUpdateSession.id,
@@ -97,7 +98,7 @@ export async function createPhoneNumberUpdateSession(
       createdAt: now
     }),
     ...(server.identityVerification
-      ? [createIdentityVerificationSessionInsertStatement(identityVerificationSession)]
+      ? [createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)]
       : [])
   ])
 

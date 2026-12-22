@@ -61,7 +61,7 @@ export async function createAccountRecoverySession(
 
   const results = await server.database.transaction([
     {
-      statement: `INSERT INTO verification (id, action, user_id, secret_hash, challenge, created_at, expires_at)
+      statement: `INSERT INTO verification (id, action, user_id, secret_hash, passkey_verification_challenge, created_at, expires_at)
 SELECT ?, 'account_recovery', user.id, ?, ?, ?, ? FROM user
 INNER JOIN recovery_code ON recovery_code.user_id = user.id
 WHERE user.id = ?
@@ -93,7 +93,7 @@ export async function getAccountRecoverySession(
   accountRecoverySessionId: string
 ): Promise<AccountRecoverySession> {
   const row = await server.database.queryOne(
-    "SELECT user_id, secret_hash, challenge, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, identity_verified, created_at FROM verification WHERE id = ? AND action = 'account_recovery' AND expires_at > ?",
+    "SELECT user_id, secret_hash, passkey_verification_challenge, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, identity_verified, created_at FROM verification WHERE id = ? AND action = 'account_recovery' AND expires_at > ?",
     [accountRecoverySessionId, toUnixSeconds(new Date())]
   )
 
@@ -265,8 +265,8 @@ RETURNING id`,
       },
       ...statements,
       {
-        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
-SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM user WHERE id = ? AND ${condition}`,
+        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})
+SELECT ?, id, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} FROM user WHERE id = ? AND ${condition}`,
         params: [
           authSession.id,
           authSession.secretHash,
@@ -274,8 +274,8 @@ SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM user WHERE id = ? AND ${condition}`,
           toUnixSeconds(authSession.updatedAt),
           toUnixSeconds(authSession.expiresAt),
           authSession.ipAddress,
-          authSession.ipCountry,
           authSession.userAgent,
+          ...(server.clientIPCountryHeader ? [authSession.ipCountry] : []),
           authSession.userId,
           passkeyId
         ]

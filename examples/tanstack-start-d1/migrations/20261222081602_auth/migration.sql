@@ -88,7 +88,7 @@ CREATE TABLE `verifications` (
 	`code` text,
 	`codeHash` blob,
 	`codeSalt` blob,
-	`challenge` blob,
+	`passkeyVerificationChallenge` blob,
 	`webauthnCredentialId` blob,
 	`webauthnAuthenticatorId` blob,
 	`cosePublicKey` blob,

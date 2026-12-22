@@ -473,6 +473,7 @@ const sql = generateSQL({
   emailAddress: true,
   phoneNumber: true,
   username: true,
+  ipCountry: true,
   passwordResetEmailCode: true,
   passwordResetPhoneCode: true,
   passkeyOnly: true,
@@ -485,7 +486,7 @@ const sql = generateSQL({
 mdx(
   "database",
   "Database tables",
-  "The full SQLite schema with every method enabled and database rate limits.",
+  "The full SQLite schema with every method, a country header and database rate limits.",
   "Generate your own [database schema](/docs/database) for your selected methods, dialect and naming options. This reference uses the defaults. Times are stored as Unix seconds except for the millisecond rate-limit refill clock.\n\n" +
     sql
       .split(/(?=CREATE TABLE )/)

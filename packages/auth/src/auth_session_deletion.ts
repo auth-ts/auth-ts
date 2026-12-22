@@ -65,6 +65,7 @@ export async function createAuthSessionDeletionSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionAuthSessionDeletion,
       authSessionDeletionSession.id,
@@ -82,7 +83,7 @@ export async function createAuthSessionDeletionSession(
       createdAt: now
     }),
     ...(server.identityVerification
-      ? [createIdentityVerificationSessionInsertStatement(identityVerificationSession)]
+      ? [createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)]
       : [])
   ])
 

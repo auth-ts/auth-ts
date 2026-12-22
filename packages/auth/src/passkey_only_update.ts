@@ -62,6 +62,7 @@ export async function createPasskeyOnlyUpdateSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionPasskeyOnlyUpdate,
       passkeyOnlyUpdateSession.id,
@@ -76,7 +77,7 @@ export async function createPasskeyOnlyUpdateSession(
       secretHash: passkeyOnlyUpdateSession.secretHash,
       createdAt: now
     }),
-    createIdentityVerificationSessionInsertStatement(identityVerificationSession)
+    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
   ])
 
   return {

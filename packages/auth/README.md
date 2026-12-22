@@ -1368,6 +1368,8 @@ The country needs a header from your host. On Cloudflare, turn on **IP Geolocati
 clientIPCountryHeader: "CF-IPCountry"
 ```
 
+This adds an `ip_country` column to `session`, so [create the tables](#2-create-the-tables) again when you add or remove it.
+
 Only set headers that your proxy always sets or removes itself, or visitors can send their own. Browsers can send any `userAgent`, and a VPN changes the country, so use these to help people recognize a device and not to decide who gets in. They can be personal data, so mention them in your privacy policy. They're deleted with the session.
 
 ### Change how long sessions last
@@ -1805,7 +1807,7 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 | `applicationActions`    | None                    | Your own actions that need an identity check. See [Confirm your own actions](#confirm-your-own-actions).                                                                             |
 | `rateLimit`             | `"database"`            | Where attempts are counted. See [Rate limits](#rate-limits).                                                                                                                         |
 | `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare.                                                                                                  |
-| `clientIPCountryHeader` | None                    | The header with the visitor's country, such as `CF-IPCountry` on Cloudflare. See [Devices](#devices).                                                                                |
+| `clientIPCountryHeader` | None                    | The header with the visitor's country, such as `CF-IPCountry` on Cloudflare. Adds a column. See [Devices](#devices).                                                                 |
 | `username`              | Off                     | Pass `{}` to turn on [usernames](#usernames).                                                                                                                                        |
 | `logs`                  | Errors and cleanup runs | Which events are logged.                                                                                                                                                             |
 

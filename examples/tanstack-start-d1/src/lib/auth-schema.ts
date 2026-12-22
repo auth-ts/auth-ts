@@ -54,7 +54,7 @@ export const verifications = sqliteTable(
     code: text("code"),
     codeHash: blob("codeHash", { mode: "buffer" }),
     codeSalt: blob("codeSalt", { mode: "buffer" }),
-    challenge: blob("challenge", { mode: "buffer" }),
+    passkeyVerificationChallenge: blob("passkeyVerificationChallenge", { mode: "buffer" }),
     webauthnCredentialId: blob("webauthnCredentialId", { mode: "buffer" }),
     webauthnAuthenticatorId: blob("webauthnAuthenticatorId", { mode: "buffer" }),
     cosePublicKey: blob("cosePublicKey", { mode: "buffer" }),

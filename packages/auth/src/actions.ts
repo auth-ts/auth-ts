@@ -2558,6 +2558,13 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
     return { errorCode: "session_mismatch" }
   }
 
+  const { passkeyVerificationChallenge } = identityVerificationSession
+
+  // It started before passkeys were turned on.
+  if (passkeyVerificationChallenge === null) {
+    return { errorCode: "invalid_identity_verification_session_token" }
+  }
+
   let user
 
   try {
@@ -2635,11 +2642,7 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
   }
 
   try {
-    validatePasskeyVerificationWebauthnClient(
-      server,
-      webauthnClient,
-      identityVerificationSession.passkeyVerificationChallenge
-    )
+    validatePasskeyVerificationWebauthnClient(server, webauthnClient, passkeyVerificationChallenge)
   } catch {
     return { errorCode: "invalid_webauthn_authenticator_data" }
   }

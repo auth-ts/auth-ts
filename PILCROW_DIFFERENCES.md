@@ -298,7 +298,7 @@ From his book:
 
 Ours:
 
-- **`session` records `updated_at`, `ip_address`, `ip_country` and `user_agent`** when it's created and when it's extended, in the same write. The columns are ours. Lucia v3 has none of them built in, but its docs use `ip_country` as [an example of one you can add](https://v3.lucia-auth.com/basics/sessions). `updated_at` decides when to extend it next.
+- **`session` records `updated_at`, `ip_address`, `ip_country` and `user_agent`** when it's created and when it's extended, in the same write. `ip_country` only exists if you set `clientIPCountryHeader`. The columns are ours. Lucia v3 has none of them built in, but its docs use `ip_country` as [an example of one you can add](https://v3.lucia-auth.com/basics/sessions). `updated_at` decides when to extend it next.
 - **`updated_at` is only roughly the last activity,** because it changes at most once an hour, or once every `updateAge`. There is no write for each request. When several requests arrive at once, only one of them writes.
 - **The country comes from a header your host sets.** Values that aren't two letters are stored as empty, and so is Cloudflare's `XX`.
 - **Headers are cut or dropped if they're too long:** 512 characters for the user agent and 45 for the IP address.
@@ -362,7 +362,7 @@ Ours:
 - **The site's address comes from the request.** His passwordless app reads it from an `ORIGIN` setting. It is used to check passkeys.
 - **Request IDs are always random.** His come from Railway's header when there is one.
 - **`clientIPAddressHeader`** changes which header has the visitor's IP address. The default is his, `X-Real-IP`.
-- **`clientIPCountryHeader`** says which header has the visitor's country. It's off by default. See [Devices](#devices).
+- **`clientIPCountryHeader`** says which header has the visitor's country. It's off by default, and then `session` has no `ip_country`. See [Devices](#devices).
 - **Your host limits header size and slow requests.** His servers allow 16 KiB of headers and 30 seconds to send a request. The 16 KiB limit on the request body is in the library.
 - **Internal errors** are logged as `action_internal_error` in actions, as in his basic app, and `request_error` in page functions, as in his passwordless app.
 - **`logs`** turns each kind of log on or off. Only internal errors and cleanup runs are on by default. With `logs.actionResult` on, you also get `action_success_result` or `action_error_result`. A wrong password, for example, is an `action_error_result`.
@@ -384,7 +384,7 @@ Ours:
 | `user.name`, `user.image`                                      | See [OAuth](#oauth). Both can be empty.                     |
 | `rate_limit` table                                             | Attempts are counted in the database. See the next section. |
 
-`password_hash` and `password_salt` can be empty, for accounts without a password. `email_address` can be empty, for accounts without an email address.
+`password_hash` and `password_salt` can be empty, for accounts without a password. `email_address` can be empty, for accounts without an email address. It only exists if you set `emailAddress` or a provider in `oauth`.
 
 ### One table for unfinished operations
 
@@ -395,24 +395,27 @@ Only the storage is shared. Each operation is still a session of its own, with h
 - **`action` says what a row is.** Every query checks it, so the token of one operation is never accepted for another.
 - **The row of the operation comes first,** and what belongs to it has rows of its own. An identity check, an emailed code, a texted code and the second step of a password reset each have one, so none of them replaces another. They end with the operation.
 - **Each of those steps has its own `identity_verified`.** The first step of a password reset is on the reset, and the second is on a related row. A password that was entered before a second step is on a row that belongs to the identity check, and never confirms the change by itself.
+- **`target_id` follows his `target_user_id`,** the ID of the new user in his `signup_session`. Ours also holds what his `verifying_action_id` and `passkey_deletion_session.passkey_id` do, and the IDs of connected accounts, sessions and your own operations. `verifying_action_id` wouldn't describe a passkey or a session, and Lucia has no column like it.
 - **`target_id` isn't a foreign key,** because it can point to different tables. His `verifying_action_id` isn't one either, for the same reason. But his `passkey_deletion_session.passkey_id` is, and sharing a table gives that up. It also gives up the ones we could have for a connected account, a device and the password reset a second step belongs to. Our queries check and delete these themselves. `user_id` and `session_id` are still foreign keys.
 - **What was decided at the start is in the action.** Choosing a first password is `initial_password_update` and changing one is `password_update`, so a password that is set in between can't be replaced. Turning passkey-only sign-in on and off, signing out one device or all others, and resetting by username work the same way.
 
-| Column                                                                   | What it holds                                                                                                         | Where the name comes from                   |
-| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `id`, `secret_hash`, `created_at`                                        | The session, as in each of his tables.                                                                                | His apps                                    |
-| `action`                                                                 | What the row is.                                                                                                      | Ours. His `verifying_action` is similar.    |
-| `target_id`                                                              | What it's about: the row it belongs to, a passkey, a connected account, a session, a new user's ID or your operation. | Ours. Closest to his `verifying_action_id`. |
-| `user_id`, `session_id`                                                  | Who started it, and in which signed-in session.                                                                       | His apps. His is `auth_session_id`.         |
-| `expires_at`                                                             | An hour after it started. His apps calculate it from `created_at`.                                                    | Lucia v3                                    |
-| `identity_verified`                                                      | Whether this step is verified. For a sign-up, it's the email address or phone number.                                 | His apps                                    |
-| `identifier`                                                             | The email address, phone number, provider, or name of an action.                                                      | Ours                                        |
-| `code`                                                                   | A code that confirms a new email address or phone number.                                                             | His older examples                          |
-| `code_hash`, `code_salt`                                                 | A code that signs in, resets a password or confirms it's you.                                                         | His `email_code_hash`, shortened            |
-| `challenge`                                                              | The challenge for a passkey.                                                                                          | WebAuthn, and his apps                      |
-| `webauthn_credential_id`, `webauthn_authenticator_id`, `cose_public_key` | A passkey that is being registered.                                                                                   | His `passkey` table                         |
+| Column                                                                   | What it holds                                                                                                         | Where the name comes from                                                               |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `id`, `secret_hash`, `created_at`                                        | The session, as in each of his tables.                                                                                | His apps                                                                                |
+| `action`                                                                 | What the row is.                                                                                                      | Ours. His `verifying_action` is similar.                                                |
+| `target_id`                                                              | What it's about: the row it belongs to, a passkey, a connected account, a session, a new user's ID or your operation. | His `target_user_id`, for more than users.                                              |
+| `user_id`, `session_id`                                                  | Who started it, and in which signed-in session.                                                                       | His apps. His is `auth_session_id`.                                                     |
+| `expires_at`                                                             | An hour after it started. His apps calculate it from `created_at`.                                                    | Lucia v3                                                                                |
+| `identity_verified`                                                      | Whether this step is verified. For a sign-up, it's the email address or phone number.                                 | His apps                                                                                |
+| `identifier`                                                             | The email address, phone number, provider, or name of an action.                                                      | Ours                                                                                    |
+| `code`                                                                   | A code that confirms a new email address or phone number.                                                             | His older examples                                                                      |
+| `code_hash`, `code_salt`                                                 | A code that signs in, resets a password or confirms it's you.                                                         | His `email_code_hash`, shortened                                                        |
+| `passkey_verification_challenge`                                         | The challenge for a passkey.                                                                                          | His `identity_verification_session`. His `passkey_signin_attempt` calls it `challenge`. |
+| `webauthn_credential_id`, `webauthn_authenticator_id`, `cose_public_key` | A passkey that is being registered.                                                                                   | His `passkey` table                                                                     |
 
 The ones for [OAuth](#oauth) and [authenticator apps](#two-step-verification) are above. Columns only exist for the methods an app uses.
+
+**Without passkeys, `passkeyVerificationChallenge` is null.** His identity verification session always has one. If you turn passkeys on while an identity check is open, that one can't be verified with a passkey and the user has to start again.
 
 His `_database` table is left out. It only tracked when to delete and recreate the others.
 

@@ -56,7 +56,7 @@ const loadPage = createServerFn().handler(async () => {
   const user = await auth.getUser(authSession.userId)
   const passkeyCount = await auth.getUserPasskeyCount(authSession.userId)
   const oauthAccounts = await auth.getUserOAuthAccounts(authSession.userId)
-  const { verifyingAction } = identityVerificationSession
+  const { verifyingAction, passkeyVerificationChallenge } = identityVerificationSession
 
   const methods = getIdentityVerificationMethods({
     user,
@@ -69,9 +69,8 @@ const loadPage = createServerFn().handler(async () => {
   })
 
   return {
-    identityVerificationPasskeyVerificationChallenge: encodeBase64(
-      identityVerificationSession.passkeyVerificationChallenge
-    ),
+    identityVerificationPasskeyVerificationChallenge:
+      passkeyVerificationChallenge === null ? null : encodeBase64(passkeyVerificationChallenge),
     verifyingAction,
     operationId,
     verificationMethods: methods
@@ -125,7 +124,7 @@ function VerifyIdentityPage() {
     return getErrorMessage(errorCode)
   }
 
-  function handleVerifyWithPasskey() {
+  function handleVerifyWithPasskey(challenge: string) {
     void run("passkey", async () => {
       const idsResult = await authClient.sendAction("get_webauthn_credential_ids")
 
@@ -136,10 +135,7 @@ function VerifyIdentityPage() {
       let credential: PublicKeyCredential | null
 
       try {
-        credential = await getPasskeyCredential(
-          identityVerificationPasskeyVerificationChallenge,
-          idsResult.values.webauthnCredentialIds
-        )
+        credential = await getPasskeyCredential(challenge, idsResult.values.webauthnCredentialIds)
       } catch (error) {
         console.error(error)
         return
@@ -239,11 +235,11 @@ function VerifyIdentityPage() {
     })
   }
 
-  if (passkey && !recoveryCode) {
+  if (passkey && identityVerificationPasskeyVerificationChallenge !== null && !recoveryCode) {
     methods.push({
       name: "passkey",
       label: "Verify with passkeys",
-      verify: handleVerifyWithPasskey
+      verify: () => handleVerifyWithPasskey(identityVerificationPasskeyVerificationChallenge)
     })
   }
 

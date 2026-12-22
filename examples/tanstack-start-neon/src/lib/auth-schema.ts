@@ -58,7 +58,7 @@ export const verification = pgTable(
     code: text("code"),
     codeHash: bytea("code_hash"),
     codeSalt: bytea("code_salt"),
-    challenge: bytea("challenge"),
+    passkeyVerificationChallenge: bytea("passkey_verification_challenge"),
     webauthnCredentialId: bytea("webauthn_credential_id"),
     webauthnAuthenticatorId: bytea("webauthn_authenticator_id"),
     cosePublicKey: bytea("cose_public_key"),
