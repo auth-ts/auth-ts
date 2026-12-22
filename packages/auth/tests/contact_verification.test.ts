@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import type { ActionName } from "../src/action_definitions"
 import { AuthDatabase } from "../src/database"
+import type * as EmailAddressVerification from "../src/email_address_verification"
 import { argon2idKey } from "../src/hashing"
+import type * as PhoneCode from "../src/phone_code"
 import { Semaphore } from "../src/semaphore"
 import {
   advanceTime,
@@ -152,6 +154,23 @@ const cases = Object.entries(databases).flatMap(([name, options]) =>
     }))
   )
 )
+
+test("codes have eight digits by email and six by text", async () => {
+  const { generateEmailAddressVerificationCode } = await vi.importActual<
+    typeof EmailAddressVerification
+  >("../src/email_address_verification")
+
+  const { generatePhoneCode } = await vi.importActual<typeof PhoneCode>("../src/phone_code")
+
+  for (let index = 0; index < 100; index++) {
+    expect(generateEmailAddressVerificationCode()).toMatch(/^\d{8}$/)
+    expect(generatePhoneCode()).toMatch(/^\d{6}$/)
+  }
+
+  vi.spyOn(crypto, "getRandomValues").mockImplementation((array) => array)
+  expect(generateEmailAddressVerificationCode()).toBe("00000000")
+  expect(generatePhoneCode()).toBe("000000")
+})
 
 describe.each(cases)("$text", ({ createDatabase, names, flow, both }) => {
   let app: TestApp
@@ -333,20 +352,17 @@ describe.each(cases)("$text", ({ createDatabase, names, flow, both }) => {
   test("nothing is sent if it can't be stored", async () => {
     await expectOk(flow.sendFirst(browser))
     advanceTime(minute)
-    const { query } = AuthDatabase.prototype
 
-    const failing = vi.spyOn(AuthDatabase.prototype, "query").mockImplementation(function (
-      this: AuthDatabase,
-      statement,
-      params
+    // The next query after hashing stores the code.
+    vi.spyOn(Semaphore.prototype, "acquire").mockImplementationOnce(async function (
+      this: Semaphore
     ) {
-      return statement.includes("code_hash")
-        ? Promise.reject(new Error("the database is down"))
-        : query.call(this, statement, params)
+      await this.acquire()
+      vi.spyOn(AuthDatabase.prototype, "query").mockRejectedValueOnce(new Error("no connection"))
     })
 
     expect(await browser.run(flow.send)).toBe("unexpected_error")
-    failing.mockRestore()
+    expect(JSON.stringify(app.logs)).toContain("no connection")
     expect(getMessages()).toHaveLength(1)
     await expectOk(verify(app.lastCode(flow.type)))
   })
@@ -355,14 +371,13 @@ describe.each(cases)("$text", ({ createDatabase, names, flow, both }) => {
     await expectOk(flow.sendFirst(browser))
     const code = app.lastCode(flow.type)
     advanceTime(minute)
-    const { acquire } = Semaphore.prototype
 
     // The action has read the first code by now.
     vi.spyOn(Semaphore.prototype, "acquire").mockImplementationOnce(async function (
       this: Semaphore
     ) {
       await expectOk(browser.run(flow.send))
-      await acquire.call(this)
+      await this.acquire()
     })
 
     expect(await verify(code)).toBe(flow.superseded)
