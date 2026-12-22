@@ -1,3 +1,5 @@
+import type { User } from "@auth-ts/auth"
+
 export const verifiedActionPaths: Record<string, string> = {
   email_address_update: "/update-email-address/set-new-email-address",
   phone_number_update: "/update-phone-number/set-new-phone-number",
@@ -10,10 +12,12 @@ export const verifiedActionPaths: Record<string, string> = {
   oauth_account_connection: "/connect-account/confirm",
   oauth_account_disconnection: "/disconnect-account/confirm",
   auth_session_deletion: "/sign-out-devices/confirm",
+  two_factor_registration: "/set-up-two-factor",
+  two_factor_deletion: "/turn-off-two-factor/confirm",
   account_deletion: "/delete-account/confirm"
 }
 
-export const passwordVerificationPaths: Record<string, string> = {
+const passwordVerificationPaths: Record<string, string> = {
   email_address_update: "/update-email-address/verify-password",
   phone_number_update: "/update-phone-number/verify-password",
   username_update: "/update-username/verify-password",
@@ -21,22 +25,52 @@ export const passwordVerificationPaths: Record<string, string> = {
   account_deletion: "/delete-account/verify-password"
 }
 
-// These work for every change. A password only works for the ones in passwordVerificationPaths.
+// A password on its own only works for the changes in passwordVerificationPaths. With two-step
+// verification it works for every change, followed by the second step.
 export function getIdentityVerificationMethods(options: {
-  user: { emailAddress: string | null; phoneNumber: string | null; passkeyOnly: boolean }
+  user: User
   verifyingAction?: string
+  userPasswordVerified?: boolean
   passkeyCount: number
   oauthAccounts: { provider: string }[]
   enabledOAuthProviders: string[]
   canSendCodes: boolean
-}): { passkey: boolean; emailCode: boolean; phoneCode: boolean; oauthProviders: string[] } {
-  const { user, verifyingAction, passkeyCount, oauthAccounts } = options
+}): {
+  passkey: boolean
+  passwordVerificationPath: string | undefined
+  totp: boolean
+  emailCode: boolean
+  phoneCode: boolean
+  recoveryCode: boolean
+  oauthProviders: string[]
+} {
+  const { user, verifyingAction, userPasswordVerified, passkeyCount, oauthAccounts } = options
   const passkeyRequired = user.passkeyOnly || verifyingAction === "passkey_only_update"
+
+  if (user.twoFactorMethod !== null && !passkeyRequired) {
+    const secondStep = userPasswordVerified === true
+
+    return {
+      passkey: passkeyCount > 0 && verifyingAction !== "password_update",
+      passwordVerificationPath: secondStep ? undefined : "/verify-identity/verify-password",
+      totp: secondStep && user.twoFactorMethod === "totp",
+      emailCode: secondStep && user.twoFactorMethod === "email_code",
+      phoneCode: secondStep && user.twoFactorMethod === "phone_code",
+      recoveryCode: secondStep,
+      oauthProviders: []
+    }
+  }
 
   return {
     passkey: passkeyCount > 0,
+    passwordVerificationPath:
+      passkeyRequired || user.passwordHash === null || verifyingAction === undefined
+        ? undefined
+        : passwordVerificationPaths[verifyingAction],
+    totp: false,
     emailCode: !passkeyRequired && options.canSendCodes && user.emailAddress !== null,
     phoneCode: !passkeyRequired && options.canSendCodes && user.phoneNumber !== null,
+    recoveryCode: false,
     oauthProviders: options.enabledOAuthProviders.filter(
       (provider) =>
         !passkeyRequired && oauthAccounts.some((oauthAccount) => oauthAccount.provider === provider)

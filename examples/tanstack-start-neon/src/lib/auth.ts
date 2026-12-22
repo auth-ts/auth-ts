@@ -15,18 +15,24 @@ import {
   sendPasswordRemovedEmail,
   sendPasswordResetEmailCodeEmail,
   sendPasswordUpdatedEmail,
+  sendRecoveryCodeUsedNotificationEmail,
   sendRecoveryCodesGeneratedNotificationEmail,
   sendSignedInNotificationEmail,
   sendSigninEmailCode,
-  sendSignupEmailAddressVerificationCodeEmail
+  sendSignupEmailAddressVerificationCodeEmail,
+  sendTwoFactorDeletedNotificationEmail,
+  sendTwoFactorEmailCode,
+  sendTwoFactorRegisteredNotificationEmail
 } from "./emails"
 import {
   sendIdentityVerificationPhoneCode,
   sendPasswordResetPhoneCode,
   sendPhoneNumberUpdateNewPhoneNumberVerificationCode,
   sendSigninPhoneCode,
-  sendSignupPhoneNumberVerificationCode
+  sendSignupPhoneNumberVerificationCode,
+  sendTwoFactorPhoneCode
 } from "./text-messages"
+import { totpEncryptionKey } from "./totp"
 
 export const auth = createAuth({
   database: { db },
@@ -51,7 +57,15 @@ export const auth = createAuth({
     sendPasswordResetEmailCodeEmail,
     sendPasswordResetPhoneCode,
     sendPasswordUpdatedEmail,
-    sendPasswordRemovedEmail
+    sendPasswordRemovedEmail,
+    twoFactor: {
+      sendTwoFactorEmailCode,
+      sendTwoFactorPhoneCode,
+      totp: { issuer: "auth.ts demo", encryptionKey: totpEncryptionKey },
+      sendTwoFactorRegisteredNotificationEmail,
+      sendTwoFactorDeletedNotificationEmail,
+      sendRecoveryCodeUsedNotificationEmail
+    }
   },
   passkey: {
     allowPasskeyOnly: true,

@@ -30,9 +30,9 @@ export function RecoveryCodes({
   return (
     <>
       <p>
-        If you lose your passkeys, you can use one of these codes to get back into your account.
-        Each code works once. Save them somewhere safe, away from your passkeys. We won't show them
-        again.
+        If you can't complete two-step verification or lose your passkeys, you can use one of these
+        codes to get back into your account. Each code works once. Save them somewhere safe, away
+        from your password and passkeys. We won't show them again.
       </p>
       <ul id="recovery-codes-list">
         {formattedRecoveryCodes.map((recoveryCode) => (

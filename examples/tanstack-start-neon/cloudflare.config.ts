@@ -12,7 +12,8 @@ export default defineConfig({
       GOOGLE_CLIENT_ID: bindings.secret(),
       GOOGLE_CLIENT_SECRET: bindings.secret(),
       GITHUB_CLIENT_ID: bindings.secret(),
-      GITHUB_CLIENT_SECRET: bindings.secret()
+      GITHUB_CLIENT_SECRET: bindings.secret(),
+      TOTP_ENCRYPTION_KEY: bindings.secret()
     },
     triggers: [triggers.scheduled({ schedule: "0 0 * * *" })]
   }
