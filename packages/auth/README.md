@@ -2005,6 +2005,10 @@ proxy_set_header X-Forwarded-Proto $scheme;
 proxy_set_header X-Real-IP $remote_addr;
 ```
 
+## Cloudflare Workers
+
+Use the [Workers Paid plan](https://developers.cloudflare.com/workers/platform/pricing/) in production if people use passwords or codes. Each password or code is hashed with Argon2id when it's set, sent or checked. That took about 17 ms in the Workers runtime on a fast desktop, and [Workers Free](https://developers.cloudflare.com/workers/platform/limits/#cpu-time) allows 10 ms of CPU time per request. Going over it now and then works, but Cloudflare stops a Worker that does it consistently.
+
 ## Native apps and games
 
 Send requests with the platform's native HTTP client, such as `URLSession` in Swift or `CapacitorHttp` in Capacitor. It keeps the session cookie and sends it with each request. In Electron, use `net.fetch` in the main process. A web view's own `fetch` won't keep the cookie.
