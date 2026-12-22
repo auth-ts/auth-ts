@@ -140,8 +140,8 @@ export const requestEventPasskeyOnlyUpdateCompleted = "passkey_only_update_compl
 export const requestEventRecoveryCodeGenerationStarted = "recovery_code_generation_started"
 export const requestEventRecoveryCodeGenerationCompleted = "recovery_code_generation_completed"
 export const requestEventAccountRecoveryStarted = "account_recovery_started"
-export const requestEventAccountRecoveryRecoveryCodeVerificationFailed =
-  "account_recovery_recovery_code_verification_failed"
+export const requestEventAccountRecoveryCodeVerificationFailed =
+  "account_recovery_code_verification_failed"
 export const requestEventAccountRecoveryPasskeyWebauthnSignatureVerificationFailed =
   "account_recovery_passkey_webauthn_signature_verification_failed"
 export const requestEventAccountRecoveryCompleted = "account_recovery_completed"
@@ -1905,7 +1905,7 @@ export function logAccountRecoveryStartedRequestEvent(
   logRequestEvent(server, requestEventAccountRecoveryStarted, requestId, clientIPAddress, tags)
 }
 
-export function logAccountRecoveryRecoveryCodeVerificationFailedRequestEvent(
+export function logAccountRecoveryCodeVerificationFailedRequestEvent(
   server: Logger,
   requestId: string,
   clientIPAddress: string
@@ -1914,7 +1914,7 @@ export function logAccountRecoveryRecoveryCodeVerificationFailedRequestEvent(
 
   logRequestEvent(
     server,
-    requestEventAccountRecoveryRecoveryCodeVerificationFailed,
+    requestEventAccountRecoveryCodeVerificationFailed,
     requestId,
     clientIPAddress,
     tags
