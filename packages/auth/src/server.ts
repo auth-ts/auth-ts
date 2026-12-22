@@ -145,6 +145,11 @@ export interface SharedServer extends Record<ActionOption, boolean> {
   authMethods: Record<AuthMethod, boolean>
   enabledAuthMethods: Record<AuthMethod, boolean>
   identityVerification: boolean
+  // What the database has, even while a method is turned off.
+  signinEmailCodeTable: boolean
+  signinPhoneCodeTable: boolean
+  passwordResetEmailCodeColumns: boolean
+  passwordResetPhoneCodeColumns: boolean
   identityVerificationTable: boolean
   passkeyOnlyTables: boolean
   recoveryCodeTables: boolean
@@ -255,10 +260,13 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   const emailAddress = Boolean(options.emailAddress)
   const phoneNumber = Boolean(options.phoneNumber)
-  const signinEmailCode = enabledAuthMethods.signinCode && Boolean(emails.sendSigninEmailCode)
+  const signinEmailCodeTable = Boolean(emails.sendSigninEmailCode)
+  const signinPhoneCodeTable = Boolean(phoneMessages.sendSigninPhoneCode)
+  const passwordResetEmailCodeColumns = Boolean(emails.sendPasswordResetEmailCodeEmail)
+  const passwordResetPhoneCodeColumns = Boolean(phoneMessages.sendPasswordResetPhoneCode)
+  const signinEmailCode = enabledAuthMethods.signinCode && signinEmailCodeTable
 
-  const signinPhoneCode =
-    enabledAuthMethods.signinCode && Boolean(phoneMessages.sendSigninPhoneCode)
+  const signinPhoneCode = enabledAuthMethods.signinCode && signinPhoneCodeTable
 
   const twoFactorOptions:
     | (TwoFactorSenders & { enabled?: boolean; totp?: TOTPOptions })
@@ -365,10 +373,12 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     signupPhoneNumber: phoneNumber && (passwordOrPasskey || signinPhoneCode),
     signinEmailCode,
     signinPhoneCode,
-    passwordResetEmailCode:
-      enabledAuthMethods.password && Boolean(emails.sendPasswordResetEmailCodeEmail),
-    passwordResetPhoneCode:
-      enabledAuthMethods.password && Boolean(phoneMessages.sendPasswordResetPhoneCode),
+    passwordResetEmailCode: enabledAuthMethods.password && passwordResetEmailCodeColumns,
+    passwordResetPhoneCode: enabledAuthMethods.password && passwordResetPhoneCodeColumns,
+    signinEmailCodeTable,
+    signinPhoneCodeTable,
+    passwordResetEmailCodeColumns,
+    passwordResetPhoneCodeColumns,
     twoFactor,
     twoFactorEmailCode,
     twoFactorPhoneCode,

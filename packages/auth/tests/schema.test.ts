@@ -19,6 +19,10 @@ function createOptions(
       signinCode: methods.includes("signinCode"),
       oauth: methods.includes("oauth")
     },
+    signinEmailCode: methods.includes("signinCode") && options.emailAddress !== false,
+    signinPhoneCode: methods.includes("signinCode") && options.phoneNumber === true,
+    passwordResetEmailCode: methods.includes("password") && options.emailAddress !== false,
+    passwordResetPhoneCode: methods.includes("password") && options.phoneNumber === true,
     passkeyOnly: methods.includes("passkey"),
     emailAddress: true,
     phoneNumber: false,
@@ -228,6 +232,52 @@ test("a code is only optional when there are two kinds", () => {
     "email_code_hash BLOB,",
     "phone_code_hash BLOB,"
   ])
+})
+
+describe.each<Dialect>(["sqlite", "postgresql"])("codes in the %s schema", (dialect) => {
+  const both = createOptions(undefined, { dialect, phoneNumber: true })
+
+  test.each<[keyof SchemaOptions, string[]]>([
+    ["signinEmailCode", ["email_code_signin_session"]],
+    ["signinPhoneCode", ["phone_code_signin_session"]],
+    ["passwordResetEmailCode", []],
+    ["passwordResetPhoneCode", []]
+  ])("without %s only leave out what it needs", (sender, missing) => {
+    const without = { ...both, [sender]: false }
+    expect(getTables(without)).toEqual(getTables(both).filter((name) => !missing.includes(name)))
+
+    const getColumns = (options: SchemaOptions, table: string) =>
+      new RegExp(`CREATE TABLE "?${table}"? [^;]*`)
+        .exec(generateSQL(options))![0]
+        .match(/\b(email|phone)_code_\w+/g)
+
+    expect(getColumns(without, "password_reset_session")).toEqual([
+      ...(sender === "passwordResetEmailCode" ? [] : ["email_code_hash", "email_code_salt"]),
+      ...(sender === "passwordResetPhoneCode" ? [] : ["phone_code_hash", "phone_code_salt"])
+    ])
+
+    for (const table of ["user", "signup_session", "identity_verification_session"]) {
+      expect(getColumns(without, table)).toEqual(getColumns(both, table))
+    }
+
+    for (const name of [...missing, ...missing.map((table) => `${table}_user_id_index`)]) {
+      expect(generateSQL(both)).toContain(name)
+      expect(generateSQL(without)).not.toContain(name)
+      expect(generateDrizzleSchema(without)).not.toContain(name)
+    }
+  })
+
+  test("to confirm it's you are only stored for what the app has", () => {
+    const getCodes = (options: Partial<SchemaOptions>) =>
+      /CREATE TABLE "?identity_verification_session"? [^;]*/
+        .exec(generateSQL(createOptions(["oauth"], { dialect, ...options })))![0]
+        .match(/\b(email|phone)_code_hash/g) ?? []
+
+    expect(getCodes({})).toEqual(["email_code_hash"])
+    expect(getCodes({ emailAddress: false })).toEqual([])
+    expect(getCodes({ emailAddress: false, phoneNumber: true })).toEqual(["phone_code_hash"])
+    expect(getCodes({ phoneNumber: true })).toEqual(["email_code_hash", "phone_code_hash"])
+  })
 })
 
 test("a user's email address is unique, but can be missing", () => {

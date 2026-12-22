@@ -124,7 +124,7 @@ His two apps only have email addresses, so everything here is an addition. Witho
 | `phone_code_signin_session`   | `email_code_signin_session`    |
 | `phone_number_update_session` | `email_address_update_session` |
 
-`user`, `signup_session`, `identity_verification_session` and `password_reset_session` get phone columns next to the email ones. If both options are on, the email columns of `signup_session` and `password_reset_session` can be empty.
+`user`, `signup_session`, `identity_verification_session` and `password_reset_session` get phone columns next to the email ones. If both options are on, the email columns of `signup_session` and `password_reset_session` can be empty. The tables and columns for sign-in and password reset codes only exist for the functions you pass in.
 
 ## Restricting sign-up
 

@@ -176,10 +176,10 @@ export async function getPasswordReset(
 ): Promise<PasswordResetSession> {
   const row = await server.database.queryOne(
     `SELECT user_id, secret_hash, identity_verified, created_at, ${[
-      server.emailAddress
+      server.passwordResetEmailCodeColumns
         ? "email_code_hash, email_code_salt"
         : "NULL AS email_code_hash, NULL AS email_code_salt",
-      server.phoneNumber
+      server.passwordResetPhoneCodeColumns
         ? "phone_code_hash, phone_code_salt"
         : "NULL AS phone_code_hash, NULL AS phone_code_salt",
       server.username ? "started_with_username" : "0 AS started_with_username",
