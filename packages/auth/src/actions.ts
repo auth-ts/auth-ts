@@ -20,7 +20,7 @@ import {
 } from "./auth_session"
 import { deleteAuthSessionDeletionSession } from "./auth_session_deletion"
 import { constantTimeCompare } from "./crypto"
-import { isAccountLimitReached } from "./device_auth_session"
+import { isAccountLimitReached, signOutDeviceAccount } from "./device_auth_session"
 import { verifyAccountIdentifierEmailAddressPattern } from "./email_address"
 import {
   compareNewEmailAddressVerificationCode,
@@ -1365,7 +1365,11 @@ export async function signOutAction(
   }
 
   try {
-    await deleteAuthSession(server, authSession.id)
+    if (server.accountSwitching) {
+      await signOutDeviceAccount(server, authSession.id)
+    } else {
+      await deleteAuthSession(server, authSession.id)
+    }
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }

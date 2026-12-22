@@ -12,6 +12,7 @@ import {
 import {
   getAuthSessionId,
   deviceAuthSessionTokenCookiePrefix,
+  endActiveAuthSessionCookies,
   renewedAuthSessionTokenCookieName
 } from "./cookies"
 import { constantTimeCompare } from "./crypto"
@@ -130,26 +131,26 @@ export async function getDeviceAuthSessions(server: Server): Promise<DeviceAuthS
   )
 }
 
-export async function getDeviceAuthSessionToken(
+export async function getDeviceAuthSession(
   server: Server,
   authSessionId: string
-): Promise<string> {
+): Promise<{ authSessionToken: string; userId: string }> {
   const authSessionToken = getDeviceAuthSessionTokens(server).get(authSessionId)
 
   if (authSessionToken === undefined) {
     throw new ItemNotFoundError()
   }
 
-  const deviceAuthSessions = await validateDeviceAuthSessionTokens(
+  const [deviceAuthSession] = await validateDeviceAuthSessionTokens(
     server,
     new Map([[authSessionId, authSessionToken]])
   )
 
-  if (deviceAuthSessions.length < 1) {
+  if (deviceAuthSession === undefined) {
     throw new ItemNotFoundError()
   }
 
-  return authSessionToken
+  return { authSessionToken, userId: deviceAuthSession.userId }
 }
 
 // Signing in again to an account that is already here never reaches the limit.
@@ -260,6 +261,33 @@ export async function deleteDeviceAuthSession(
   }
 
   server.authSessionCookies.set(deviceAuthSessionTokenCookiePrefix + authSessionId, "")
+}
+
+// Two sign-ins at the same time can leave an account with several sessions here.
+export async function signOutDeviceAccount(server: Server, authSessionId: string): Promise<void> {
+  const deviceAuthSessions = await validateDeviceAuthSessionTokens(
+    server,
+    getDeviceAuthSessionTokens(server)
+  )
+
+  const chosen = deviceAuthSessions.find(({ id }) => id === authSessionId)
+
+  if (chosen === undefined) {
+    throw new ItemNotFoundError()
+  }
+
+  // The chosen one goes last, so the user can try again if this fails halfway.
+  const others = deviceAuthSessions.filter(
+    ({ id, userId }) => userId === chosen.userId && id !== chosen.id
+  )
+
+  for (const { id, current } of [...others, chosen]) {
+    await deleteDeviceAuthSession(server, id)
+
+    if (current) {
+      endActiveAuthSessionCookies(server)
+    }
+  }
 }
 
 export async function deleteDeviceAuthSessions(server: Server): Promise<void> {

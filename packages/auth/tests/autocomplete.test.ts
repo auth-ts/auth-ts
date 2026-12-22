@@ -426,11 +426,20 @@ test("a typed client only switches accounts when that is configured", () => {
     await s.sendAction("sign_out")
     await s.sendAction("sign_out", { authSessionId: "a" })
     await s.sendAction("sign_out_all_accounts")
+    await s.sendAction("sign_in", { emailAddress: "a", password: "b" })
+    // @ts-expect-error no phone numbers
+    await s.sendAction("sign_in", { phoneNumber: "a", password: "b" })
     // @ts-expect-error choose an account
     await s.sendAction("switch_account")
     const result = await s.sendAction("switch_account", { authSessionId: "a" })
+
     if (result.ok) expectTypeOf(result.values).toEqualTypeOf<{}>()
-    else result.errorCode satisfies "auth_session_not_found" | "unexpected_error"
+    else {
+      result.errorCode satisfies
+        | "auth_session_not_found"
+        | "signin_not_allowed"
+        | "unexpected_error"
+    }
 
     await createAuthClient<typeof withFlag>().sendAction("sign_out_all_accounts")
     await createAuthClient<typeof widened>().sendAction("sign_out", { authSessionId: "a" })

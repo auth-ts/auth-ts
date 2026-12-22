@@ -1,16 +1,12 @@
 import type { ActionResult } from "./actions"
+import { InvalidAuthSessionTokenError, validateAuthSessionToken } from "./auth_session"
 import {
-  getRequestAuthSessionToken,
-  InvalidAuthSessionTokenError,
-  validateAuthSessionToken
-} from "./auth_session"
-import { endActiveAuthSessionCookies, getAuthSessionId } from "./cookies"
-import {
-  deleteDeviceAuthSession,
   deleteDeviceAuthSessions,
-  getDeviceAuthSessionToken
+  getDeviceAuthSession,
+  signOutDeviceAccount
 } from "./device_auth_session"
 import { ItemNotFoundError } from "./errors"
+import { isSigninAllowed } from "./lifecycle"
 import { logActionInternalError } from "./logging"
 import type { Server } from "./server"
 
@@ -25,7 +21,27 @@ export async function switchAccountAction(
   authSessionId: string
 ): Promise<ActionResult<"switch_account">> {
   try {
-    const authSessionToken = await getDeviceAuthSessionToken(server, authSessionId)
+    const { authSessionToken, userId } = await getDeviceAuthSession(server, authSessionId)
+    let signinAllowed: boolean
+
+    try {
+      signinAllowed = await isSigninAllowed(server, userId)
+    } catch (error) {
+      logActionInternalError(
+        server,
+        requestId,
+        clientIPAddress,
+        actionSwitchAccount,
+        `failed to check if signin is allowed: ${String(error)}`
+      )
+
+      return { errorCode: "unexpected_error" }
+    }
+
+    if (!signinAllowed) {
+      return { errorCode: "signin_not_allowed" }
+    }
+
     await validateAuthSessionToken(server, authSessionToken)
     return { values: { authSessionToken } }
   } catch (error) {
@@ -53,8 +69,7 @@ export async function signOutDeviceAuthSessionAction(
   authSessionId: string
 ): Promise<ActionResult<"sign_out">> {
   try {
-    await getDeviceAuthSessionToken(server, authSessionId)
-    await deleteDeviceAuthSession(server, authSessionId)
+    await signOutDeviceAccount(server, authSessionId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "auth_session_not_found" }
@@ -69,10 +84,6 @@ export async function signOutDeviceAuthSessionAction(
     )
 
     return { errorCode: "unexpected_error" }
-  }
-
-  if (getAuthSessionId(getRequestAuthSessionToken(server)) === authSessionId) {
-    endActiveAuthSessionCookies(server)
   }
 
   return { values: {} }

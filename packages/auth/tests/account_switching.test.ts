@@ -91,7 +91,7 @@ async function getAccounts(app: TestApp, browser: Browser): Promise<(string | nu
     ...authSessions
       .slice(active.length)
       .map(({ emailAddress }) => emailAddress)
-      .sort()
+      .sort((a, b) => String(a).localeCompare(String(b)))
   ]
 }
 
@@ -109,6 +109,22 @@ function applyResponse(browser: Browser, response: Browser): void {
   const headers = new Headers()
   response.setCookies.forEach((cookie) => headers.append("Set-Cookie", cookie))
   browser.saveCookies(headers)
+}
+
+// Signs in to each account from the same cookies, as when the requests are sent at the same time.
+async function signInAtOnce(app: TestApp, browser: Browser, emailAddresses: string[]) {
+  const requests = emailAddresses.map((emailAddress) => ({
+    emailAddress,
+    request: copyBrowser(app, browser)
+  }))
+
+  await Promise.all(
+    requests.map(({ emailAddress, request }) =>
+      expectOk(request.run("sign_in", { emailAddress, password }))
+    )
+  )
+
+  requests.forEach(({ request }) => applyResponse(browser, request))
 }
 
 async function registerTwoFactor(app: TestApp, browser: Browser, method: TwoFactorMethod) {
@@ -219,6 +235,168 @@ describe.each([
     expect(await app.database.count("auth_session")).toBe(0)
     expect(app.logs).toEqual([])
   })
+
+  test.each(["another account", "the current account", "the current account by its ID"])(
+    "signs out every session here of %s",
+    async (chosen) => {
+      const app = await createApp({ createDatabase })
+      const browser = app.openBrowser()
+      const phone = app.openBrowser()
+      const secondUserId = await signUp(app, phone, { emailAddress: second })
+      await signUp(app, browser, { emailAddress: first })
+      const firstId = getAuthSessionId(browser)
+
+      await signInAtOnce(app, browser, [second, second])
+      expect(await app.auth.getUserAuthSessions(secondUserId)).toHaveLength(3)
+      expect(await getAccounts(app, browser)).toEqual([`*${second}`, first])
+
+      if (chosen === "another account") {
+        await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+      }
+
+      const accounts = await app.auth.getDeviceAuthSessions(browser.openPage())
+      const { id } = accounts.find(({ emailAddress }) => emailAddress === second)!
+
+      await expectOk(
+        chosen === "the current account"
+          ? browser.run("sign_out")
+          : browser.run("sign_out", { authSessionId: id })
+      )
+
+      const active = chosen === "another account"
+      expect(await getAccounts(app, browser)).toEqual([active ? `*${first}` : first])
+
+      expect(getAuthCookies(browser)).toEqual(
+        active ? [mainCookie, `${mainCookie}_${firstId}`] : [`${mainCookie}_${firstId}`]
+      )
+
+      expect(await app.auth.getUserAuthSessions(secondUserId)).toHaveLength(1)
+      expect(await getAccounts(app, phone)).toEqual([`*${second}`])
+    }
+  )
+
+  test("keeps a sixth account from sign-ins at the same time until one is signed out", async () => {
+    const app = await createApp({ createDatabase })
+    const emailAddresses = ["a", "b", "c", "d", "e", "f", "g"].map((name) => `${name}@example.com`)
+
+    for (const emailAddress of emailAddresses) {
+      await signUp(app, app.openBrowser(), { emailAddress })
+    }
+
+    const browser = app.openBrowser()
+    const signIn = (emailAddress: string) => browser.run("sign_in", { emailAddress, password })
+
+    for (const emailAddress of emailAddresses.slice(0, 4)) {
+      await expectOk(signIn(emailAddress))
+    }
+
+    const firstId = getAuthSessionId(browser)
+    await signInAtOnce(app, browser, emailAddresses.slice(4, 6))
+    expect(await getAccounts(app, browser)).toHaveLength(6)
+
+    await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+    await expectOk(signIn("a@example.com"))
+    expect(await getAccounts(app, browser)).toHaveLength(6)
+    expect(await signIn("g@example.com")).toBe("account_limit_reached")
+
+    await expectOk(browser.run("sign_out"))
+    expect(await signIn("g@example.com")).toBe("account_limit_reached")
+    await expectOk(signIn("b@example.com"))
+    await expectOk(browser.run("sign_out"))
+    await expectOk(signIn("g@example.com"))
+    expect(await getAccounts(app, browser)).toHaveLength(5)
+  })
+
+  test("asks allowSignin before switching, and calls nothing else", async () => {
+    const answers = new Map<string, boolean | "throws">()
+    const checks: { userId: string; request: Request }[] = []
+    const onSignup = vi.fn()
+    const onSignin = vi.fn()
+
+    const { app, browser, firstUserId, firstId, secondUserId, secondId } = await setup({
+      createDatabase,
+      onSignup,
+      onSignin,
+      allowSignin: async (info) => {
+        checks.push(info)
+        const answer = answers.get(info.userId) ?? true
+        if (answer === "throws") throw new Error("the suspensions are down")
+        return answer
+      }
+    })
+
+    expect(onSignup).toHaveBeenCalledTimes(2)
+    onSignup.mockClear()
+    const emails = app.emails.length
+    const cookies = new Map(browser.cookies)
+    // Old enough for switching to extend it.
+    await app.database.query("UPDATE auth_session SET expires_at = expires_at - 86400")
+    const [before] = await app.auth.getUserAuthSessions(firstUserId)
+
+    for (const [answer, errorCode] of [
+      [false, "signin_not_allowed"],
+      ["throws", "unexpected_error"]
+    ] as const) {
+      answers.set(firstUserId, answer)
+      expect(await browser.run("switch_account", { authSessionId: firstId })).toBe(errorCode)
+      expect(browser.setCookies).toEqual([])
+      expect(browser.cookies).toEqual(cookies)
+    }
+
+    expect(await app.auth.getUserAuthSessions(firstUserId)).toEqual([before])
+    expect(app.logs).toMatchObject([{ type: "action_internal_error", action: "switch_account" }])
+
+    // Neither listing accounts nor using or signing out of one asks.
+    answers.set(secondUserId, false)
+    checks.length = 0
+    expect(await getAccounts(app, browser)).toEqual([`*${second}`, first])
+    expect(await getUserId(app, browser)).toBe(secondUserId)
+    expect(checks).toEqual([])
+
+    answers.set(firstUserId, true)
+    await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+    expect(checks).toEqual([{ userId: firstUserId, request: expect.any(Request) }])
+    await expectOk(browser.run("sign_out", { authSessionId: secondId }))
+    expect(checks).toHaveLength(1)
+
+    expect(onSignup).not.toHaveBeenCalled()
+    expect(onSignin).not.toHaveBeenCalled()
+    expect(app.emails).toHaveLength(emails)
+  })
+})
+
+test("allowSignin refuses an account before the limit does", async () => {
+  const suspended = new Set<string>()
+  const app = await createApp({ allowSignin: ({ userId }) => !suspended.has(userId) })
+  suspended.add(await signUp(app, app.openBrowser(), { emailAddress: first }))
+  const browser = app.openBrowser()
+
+  for (const name of ["a", "b", "c", "d", "e"]) {
+    await signUp(app, browser, { emailAddress: `${name}@example.com` })
+  }
+
+  expect(await browser.run("sign_in", { emailAddress: first, password })).toBe("signin_not_allowed")
+  expect(await signInWithOAuth(app, browser, { emailAddress: first })).toBe("signin_not_allowed")
+  suspended.clear()
+
+  expect(await browser.run("sign_in", { emailAddress: first, password })).toBe(
+    "account_limit_reached"
+  )
+
+  expect(await signInWithOAuth(app, browser, { emailAddress: first })).toBe("account_limit_reached")
+})
+
+test("adding an account calls onSignup or onSignin once", async () => {
+  const onSignup = vi.fn()
+  const onSignin = vi.fn()
+  const app = await createApp({ onSignup, onSignin })
+  await signUp(app, app.openBrowser(), { emailAddress: first })
+  const browser = app.openBrowser()
+  const userId = await signUp(app, browser, { emailAddress: second })
+  expect(onSignup.mock.calls).toMatchObject([[{ emailAddress: first }], [{ userId }]])
+  await expectOk(browser.run("sign_in", { emailAddress: first, password }))
+  expect(onSignin.mock.calls).toMatchObject([[{ authSessionId: getAuthSessionId(browser) }]])
+  expect(onSignup).toHaveBeenCalledTimes(2)
 })
 
 test.each([
@@ -479,12 +657,12 @@ describe("adding an account", () => {
   test("still works if the other sessions can't be updated", async () => {
     const { app, browser, firstId } = await setup()
     const database = app.database.database as AuthDatabase
-    const { transaction } = database
+    const transaction = database.transaction.bind(database)
 
     database.transaction = async (statements) => {
       const isCancellation = statements.every(({ statement }) => statement.startsWith("DELETE"))
       if (isCancellation) throw new Error("the database is down")
-      return await transaction.call(database, statements)
+      return await transaction(statements)
     }
 
     await expectOk(browser.run("switch_account", { authSessionId: firstId }))

@@ -185,7 +185,7 @@ export interface Actions {
   switch_account: {
     values: { authSessionId: string }
     result: { authSessionToken: string }
-    errorCode: "auth_session_not_found" | "unexpected_error"
+    errorCode: "auth_session_not_found" | "signin_not_allowed" | "unexpected_error"
   }
   sign_out_all_accounts: {
     values: {}
