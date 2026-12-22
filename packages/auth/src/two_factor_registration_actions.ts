@@ -6,13 +6,9 @@ import { hashEmailCode } from "./email_code"
 import { sendNotificationEmail } from "./emails"
 import { ItemNotFoundError } from "./errors"
 import {
-  emailTypeTwoFactorEmailCode,
   emailTypeTwoFactorRegisteredNotification,
   logActionInternalError,
-  logRequestEmail,
-  logRequestEvent,
-  logRequestPhoneMessage,
-  phoneMessageTypeTwoFactorPhoneCode
+  logRequestEvent
 } from "./logging"
 import { validateActionAuthSession } from "./oauth_actions"
 import { hashPhoneCode, isPhoneCodeExpired } from "./phone_code"
@@ -25,6 +21,7 @@ import {
 import type { Server } from "./server"
 import { createSessionToken } from "./session"
 import { createTOTPKeyURI, encodeTOTPKey, verifyTOTP } from "./totp"
+import { sendTwoFactorEmailCode, sendTwoFactorPhoneCode } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
 import {
   completeTwoFactorRegistration,
@@ -419,7 +416,7 @@ export async function issueTwoFactorRegistrationEmailCodeAction(
       twoFactorRegistrationSession.id
     )
 
-    await server.twoFactorSenders.sendTwoFactorEmailCode?.(user.emailAddress, emailCode)
+    await sendTwoFactorEmailCode(server, requestId, clientIPAddress, user.emailAddress, emailCode)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -435,14 +432,6 @@ export async function issueTwoFactorRegistrationEmailCodeAction(
 
     return { errorCode: "unexpected_error" }
   }
-
-  logRequestEmail(
-    server,
-    requestId,
-    clientIPAddress,
-    user.emailAddress,
-    emailTypeTwoFactorEmailCode
-  )
 
   return { values: {} }
 }
@@ -491,7 +480,7 @@ export async function issueTwoFactorRegistrationPhoneCodeAction(
       twoFactorRegistrationSession.id
     )
 
-    await server.twoFactorSenders.sendTwoFactorPhoneCode?.(user.phoneNumber, phoneCode)
+    await sendTwoFactorPhoneCode(server, requestId, clientIPAddress, user.phoneNumber, phoneCode)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -507,14 +496,6 @@ export async function issueTwoFactorRegistrationPhoneCodeAction(
 
     return { errorCode: "unexpected_error" }
   }
-
-  logRequestPhoneMessage(
-    server,
-    requestId,
-    clientIPAddress,
-    user.phoneNumber,
-    phoneMessageTypeTwoFactorPhoneCode
-  )
 
   return { values: {} }
 }

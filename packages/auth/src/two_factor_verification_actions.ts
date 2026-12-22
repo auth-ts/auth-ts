@@ -6,12 +6,8 @@ import { notifySignedIn, sendNotificationEmail } from "./emails"
 import { ItemNotFoundError } from "./errors"
 import {
   emailTypeRecoveryCodeUsedNotification,
-  emailTypeTwoFactorEmailCode,
   logActionInternalError,
-  logRequestEmail,
-  logRequestEvent,
-  logRequestPhoneMessage,
-  phoneMessageTypeTwoFactorPhoneCode
+  logRequestEvent
 } from "./logging"
 import { hashPhoneCode, isPhoneCodeExpired } from "./phone_code"
 import { consumePhoneMessageRateLimit } from "./phone_messages"
@@ -25,6 +21,8 @@ import {
 import type { Server } from "./server"
 import { createSessionToken } from "./session"
 import {
+  sendTwoFactorEmailCode,
+  sendTwoFactorPhoneCode,
   sentCodeProof,
   type TwoFactorProof,
   verifyUserRecoveryCode,
@@ -340,7 +338,7 @@ export async function issueTwoFactorVerificationEmailCodeAction(
       twoFactorVerificationSession.id
     )
 
-    await server.twoFactorSenders.sendTwoFactorEmailCode?.(user.emailAddress, emailCode)
+    await sendTwoFactorEmailCode(server, requestId, clientIPAddress, user.emailAddress, emailCode)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -356,14 +354,6 @@ export async function issueTwoFactorVerificationEmailCodeAction(
 
     return { errorCode: "unexpected_error" }
   }
-
-  logRequestEmail(
-    server,
-    requestId,
-    clientIPAddress,
-    user.emailAddress,
-    emailTypeTwoFactorEmailCode
-  )
 
   return { values: {} }
 }
@@ -415,7 +405,7 @@ export async function issueTwoFactorVerificationPhoneCodeAction(
       twoFactorVerificationSession.id
     )
 
-    await server.twoFactorSenders.sendTwoFactorPhoneCode?.(user.phoneNumber, phoneCode)
+    await sendTwoFactorPhoneCode(server, requestId, clientIPAddress, user.phoneNumber, phoneCode)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -431,14 +421,6 @@ export async function issueTwoFactorVerificationPhoneCodeAction(
 
     return { errorCode: "unexpected_error" }
   }
-
-  logRequestPhoneMessage(
-    server,
-    requestId,
-    clientIPAddress,
-    user.phoneNumber,
-    phoneMessageTypeTwoFactorPhoneCode
-  )
 
   return { values: {} }
 }

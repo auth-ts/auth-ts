@@ -1,6 +1,12 @@
 import type { VerifyingAction } from "./action_definitions"
 import type { DatabaseStatement } from "./database"
 import { ItemNotFoundError } from "./errors"
+import {
+  emailTypeTwoFactorEmailCode,
+  logRequestEmail,
+  logRequestPhoneMessage,
+  phoneMessageTypeTwoFactorPhoneCode
+} from "./logging"
 import { generateItemId } from "./random"
 import { hashRecoveryCode } from "./recovery_code"
 import type { Server } from "./server"
@@ -21,6 +27,35 @@ export const sentCodeProof: TwoFactorProof = {
   condition: "1 = 1",
   params: [],
   createUseStatements: () => []
+}
+
+export async function sendTwoFactorEmailCode(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  emailAddress: string,
+  emailCode: string
+): Promise<void> {
+  await server.twoFactorSenders.sendTwoFactorEmailCode?.(emailAddress, emailCode)
+  logRequestEmail(server, requestId, clientIPAddress, emailAddress, emailTypeTwoFactorEmailCode)
+}
+
+export async function sendTwoFactorPhoneCode(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  phoneNumber: string,
+  phoneCode: string
+): Promise<void> {
+  await server.twoFactorSenders.sendTwoFactorPhoneCode?.(phoneNumber, phoneCode)
+
+  logRequestPhoneMessage(
+    server,
+    requestId,
+    clientIPAddress,
+    phoneNumber,
+    phoneMessageTypeTwoFactorPhoneCode
+  )
 }
 
 // Returns null for an incorrect code.
