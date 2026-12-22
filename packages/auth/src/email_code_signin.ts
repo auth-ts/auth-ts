@@ -12,7 +12,7 @@ import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken 
 import {
   createNotPasskeyOnlyCondition,
   createPasskeyOnlyLockStatements,
-  createUserIdNotPasskeyOnlyCondition
+  createVerificationUserNotPasskeyOnlyCondition
 } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createVerificationExpiration, deleteVerification } from "./verification"
@@ -215,7 +215,7 @@ export async function completeEmailCodeSigninSession(
       {
         statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})
 SELECT ?, user_id, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} FROM verification WHERE id = ? AND action = 'email_code_signin'
-${createUserIdNotPasskeyOnlyCondition(server)}
+${createVerificationUserNotPasskeyOnlyCondition(server)}
 RETURNING id`,
         params: [
           authSession.id,

@@ -121,9 +121,10 @@ export function createNotPasskeyOnlyCondition(server: Server): string {
   return server.passkeyOnlyTables ? "AND user.passkey_only = 0" : ""
 }
 
-export function createUserIdNotPasskeyOnlyCondition(server: Server): string {
+// For a query that only reads the verification. IN (SELECT ...) would read every user.
+export function createVerificationUserNotPasskeyOnlyCondition(server: Server): string {
   return server.passkeyOnlyTables
-    ? "AND user_id IN (SELECT id FROM user WHERE passkey_only = 0)"
+    ? "AND EXISTS (SELECT 1 FROM user WHERE user.id = verification.user_id AND user.passkey_only = 0)"
     : ""
 }
 
