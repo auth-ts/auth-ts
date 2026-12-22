@@ -44,7 +44,7 @@ test("signs up with a password", async () => {
 
   const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
   const user = await app.auth.getUser(authSession.userId)
-  expect(user).toMatchObject({ emailAddress: "user@example.com", name: null, image: null })
+  expect(user).toMatchObject({ emailAddress: "user@example.com", name: null, picture: null })
   expect(user.passwordHash).toHaveLength(32)
   expect(browser.cookies.has("signup_session_token")).toBe(false)
   expect(await app.database.countOperations("signup")).toBe(0)

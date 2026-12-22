@@ -185,10 +185,12 @@ A [recovery code](/docs/account/recovery-codes) replaces the second step once. T
 Someone who loses all their methods and their recovery codes can still use another way to sign in, such as a passkey. To help anyone else, check that it's them, then turn it off in your database. Run all three together. This also deletes the lost codes, so they get new ones when they set it up again:
 
 ```sql
-UPDATE "user" SET two_factor_enabled = 0 WHERE id = 'the user ID';
+UPDATE "user" SET two_factor_enabled = 0, updated_at = unixepoch() WHERE id = 'the user ID';
 DELETE FROM two_factor WHERE user_id = 'the user ID';
 DELETE FROM recovery_code WHERE user_id = 'the user ID';
 ```
+
+On Postgres, use `floor(extract(epoch FROM now()))` instead of `unixepoch()`.
 
 ## Change the encryption key
 

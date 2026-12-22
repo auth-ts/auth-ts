@@ -109,7 +109,7 @@ These are ours, in the style of his apps:
 - **Several accounts from one provider** can be connected to one user. `label` tells them apart.
 - **Provider tokens are stored,** encrypted with AES-256-GCM. The key is made from the provider's client secret. `getOAuthAccessToken` returns one and refreshes it when needed. Only one request at a time can refresh an account's token, because some providers cancel every token when a refresh token is used twice. That request sets `refresh_lock_expires_at`, and the others wait for its tokens. If its server stops, another request can take over after 30 seconds.
 - **`getOAuthUser` asks the provider for the user's current info** with your `getUser`, and updates the stored label.
-- **Users have a `name` and an `image`,** even without the `oauth` option. Both can be empty. They're filled in from the provider when they're empty, and never replaced. His Google example app has a `name` and a `picture`.
+- **Users have a `name` and a `picture`,** even without the `oauth` option. Both can be empty. They're filled in from the provider when they're empty, and never replaced. The names are the ones in his [Google example app](https://github.com/lucia-auth/example-nextjs-google-oauth) and in [OpenID Connect](https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims).
 
 | Added                                    | What it's for                                                                      |
 | ---------------------------------------- | ---------------------------------------------------------------------------------- |
@@ -421,12 +421,13 @@ Ours:
 - **`identity_verified` is the name everywhere.** His basic app calls it `user_identity_verified` and his passwordless app `identity_verified`.
 - **`session` is the table of signed-in sessions.** His current apps call it `auth_session`. Lucia v3 and its examples call it `session`. The functions, cookies and error codes still say `auth_session`, as his do.
 
-| Added                                                          | Why                                                         |
-| -------------------------------------------------------------- | ----------------------------------------------------------- |
-| `session.expires_at`                                           | Sessions expire, as in Lucia v3. It also has an index.      |
-| `session.updated_at`, `ip_address`, `ip_country`, `user_agent` | See [Devices](#devices).                                    |
-| `user.name`, `user.image`                                      | See [OAuth](#oauth). Both can be empty.                     |
-| `rate_limit` table                                             | Attempts are counted in the database. See the next section. |
+| Added                                                          | Why                                                                                                                                |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `session.expires_at`                                           | Sessions expire, as in Lucia v3. It also has an index.                                                                             |
+| `session.updated_at`, `ip_address`, `ip_country`, `user_agent` | See [Devices](#devices).                                                                                                           |
+| `user.name`, `user.picture`                                    | See [OAuth](#oauth). Both can be empty.                                                                                            |
+| `user.updated_at`                                              | When the user's row last changed. It's set in the query that changes it, and starts as `created_at`. Signing in doesn't change it. |
+| `rate_limit` table                                             | Attempts are counted in the database. See the next section.                                                                        |
 
 `password_hash` and `password_salt` can be empty, for accounts without a password. `email_address` can be empty, for accounts without an email address. It only exists if you set `emailAddress` or a provider in `oauth`.
 

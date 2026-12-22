@@ -31,8 +31,8 @@ function Avatar({ account }: { account: DeviceAuthSession | undefined }) {
 
   return (
     <span className="account-avatar" aria-hidden="true">
-      {account?.image ? (
-        <img src={account.image} alt="" referrerPolicy="no-referrer" />
+      {account?.picture ? (
+        <img src={account.picture} alt="" referrerPolicy="no-referrer" />
       ) : initial === undefined || initial === "+" ? (
         <Person />
       ) : (

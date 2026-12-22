@@ -522,6 +522,33 @@ test("only stores the country with a header for it", async () => {
   expect(await read("auth-schema.ts")).toContain('text("ip_country")')
 })
 
+test.each([
+  ["", "plural: true,"],
+  ["", "camelCase: true,"],
+  ["plural: true, camelCase: true,", "plural: true,"],
+  ["plural: true, camelCase: true,", "camelCase: true,"],
+  ["plural: true, camelCase: true,", ""]
+])("only gives the tables other names when asked (from %j to %j)", async (before, after) => {
+  const setNames = (names: string) =>
+    write("auth.ts", config.replace("createAuthDatabase({", `createAuthDatabase({ ${names}`))
+
+  await setNames(before)
+  expect((await run("generate")).code).toBe(0)
+  const schema = await read("auth-schema.ts")
+  // The same names are fine, also with other quotes.
+  await write("auth-schema.ts", schema.replaceAll('"', "'"))
+  expect((await run("generate")).code).toBe(0)
+
+  await setNames(after)
+  const { code, output } = await run("generate")
+  expect(code).toBe(1)
+  expect(output).toContain("change plural and camelCase in database back")
+  expect(await read("auth-schema.ts")).toBe(schema)
+
+  expect((await run("generate", "--allow-removal")).code).toBe(0)
+  expect(await read("auth-schema.ts")).not.toBe(schema)
+})
+
 test("only removes two-step verification when asked", async () => {
   const getConfig = (twoFactor: string) =>
     config.replace(

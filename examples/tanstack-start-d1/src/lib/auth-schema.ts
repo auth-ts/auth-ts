@@ -14,19 +14,25 @@ export const users = sqliteTable(
   "users",
   {
     id: text("id").notNull(),
-    emailAddress: text("emailAddress").unique(),
-    phoneNumber: text("phoneNumber").unique(),
-    username: text("username").unique(),
+    emailAddress: text("emailAddress"),
+    phoneNumber: text("phoneNumber"),
+    username: text("username"),
     displayUsername: text("displayUsername"),
     name: text("name"),
-    image: text("image"),
+    picture: text("picture"),
     passwordHash: blob("passwordHash", { mode: "buffer" }),
     passwordSalt: blob("passwordSalt", { mode: "buffer" }),
     twoFactorEnabled: integer("twoFactorEnabled").notNull().default(0),
     passkeyOnly: integer("passkeyOnly").notNull().default(0),
-    createdAt: integer("createdAt").notNull()
+    createdAt: integer("createdAt").notNull(),
+    updatedAt: integer("updatedAt").notNull()
   },
-  (table) => [primaryKey({ columns: [table.id] })]
+  (table) => [
+    primaryKey({ columns: [table.id] }),
+    uniqueIndex("usersEmailAddressIndex").on(table.emailAddress),
+    uniqueIndex("usersPhoneNumberIndex").on(table.phoneNumber),
+    uniqueIndex("usersUsernameIndex").on(table.username)
+  ]
 )
 
 export const sessions = sqliteTable(
@@ -91,13 +97,17 @@ export const passkeys = sqliteTable(
     userId: text("userId")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    webauthnCredentialId: blob("webauthnCredentialId", { mode: "buffer" }).notNull().unique(),
+    webauthnCredentialId: blob("webauthnCredentialId", { mode: "buffer" }).notNull(),
     webauthnAuthenticatorId: blob("webauthnAuthenticatorId", { mode: "buffer" }).notNull(),
     cosePublicKey: blob("cosePublicKey", { mode: "buffer" }).notNull(),
     name: text("name").notNull(),
     createdAt: integer("createdAt").notNull()
   },
-  (table) => [primaryKey({ columns: [table.id] }), index("passkeysUserIdIndex").on(table.userId)]
+  (table) => [
+    primaryKey({ columns: [table.id] }),
+    index("passkeysUserIdIndex").on(table.userId),
+    uniqueIndex("passkeysWebauthnCredentialIdIndex").on(table.webauthnCredentialId)
+  ]
 )
 
 export const oauthAccounts = sqliteTable(
@@ -148,12 +158,13 @@ export const recoveryCodes = sqliteTable(
     userId: text("userId")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    codeHash: blob("codeHash", { mode: "buffer" }).notNull().unique(),
+    codeHash: blob("codeHash", { mode: "buffer" }).notNull(),
     createdAt: integer("createdAt").notNull()
   },
   (table) => [
     primaryKey({ columns: [table.id] }),
-    index("recoveryCodesUserIdIndex").on(table.userId)
+    index("recoveryCodesUserIdIndex").on(table.userId),
+    uniqueIndex("recoveryCodesCodeHashIndex").on(table.codeHash)
   ]
 )
 

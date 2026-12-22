@@ -70,9 +70,46 @@ Use the [server functions](/docs/reference/server) to read a pending operation i
 
 `two_factor` has one row for each method someone [set up](/docs/account/two-factor), and `user.two_factor_enabled` is `1` while there is at least one. Signing in with a password only reads the user, so keep the two in agreement if you ever change them yourself.
 
+## Change users in your own code
+
+`user.name` and `user.picture` are yours to change, for example on a profile page. auth.ts only fills them in from a provider while they're null, so it never replaces what you saved. [`auth.getUser(userId)`](/docs/reference/server) returns them.
+
+It also returns two dates:
+
+- **`createdAt`** is when the account was created. It never changes.
+- **`updatedAt`** is when the user's row last changed. It starts out the same as `createdAt`.
+
+auth.ts updates `updated_at` when it changes the email address, phone number, username, password, passkey-only sign-in or whether two-step verification is on, and when a provider fills in a name or picture. Nothing else changes it, such as signing in, adding a passkey or a second two-step method, or saving the same value again.
+
+There's no trigger, so set it yourself when your own code changes a user. Do it in the same query, and leave `created_at` alone:
+
+```ts
+await db
+  .update(user)
+  .set({ name, updatedAt: Math.floor(Date.now() / 1000) })
+  .where(eq(user.id, authSession.userId))
+```
+
+Both columns are in whole seconds since 1970, like every time in these tables except the ones in `rate_limit`. If you write the SQL yourself, use `unixepoch()` on SQLite and D1:
+
+```sql
+UPDATE "user" SET name = 'Ada', updated_at = unixepoch() WHERE id = 'the user ID'
+```
+
+On Postgres, use `floor(extract(epoch FROM now()))` instead. If your own code creates users, set both columns to the same time.
+
 ## Add a method later
 
-Regenerate the schema and apply the migration before serving the new configuration. If nothing changed, there is nothing to apply. This is what each option adds:
+Regenerate the schema and apply the migration before serving the new configuration. If nothing changed, there is nothing to apply. You can do this at any time: the migration keeps your users and everything they have.
+
+If drizzle-kit asks whether a column or table is new or was renamed, choose **create**. It only sees that one is gone and another is there. If you replace `emailAddress` with `phoneNumber`, for example, renaming would turn everyone's email address into their phone number.
+
+To replace one option with another, do it in two rounds. In a single migration, either the old version or the new one is missing a column:
+
+1. **Add the new option.** Apply the migration, then deploy.
+2. **Remove the old option** once everyone has moved. Deploy, then apply the migration.
+
+This is what each option adds:
 
 | Option                                            | Tables                        | Columns                                                                     |
 | ------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------- |
@@ -87,7 +124,7 @@ Regenerate the schema and apply the migration before serving the new configurati
 | `oauth`                                           | `oauth_account`               | The state, PKCE secret and URLs in `verification`                           |
 | [`clientIPCountryHeader`](/docs/sessions/devices) |                               | `session.ip_country`                                                        |
 
-`verification` also gets `code_hash` and `code_salt` with `emailAddress` or `phoneNumber`. `user.name` and `user.image` are always there. New columns of `user` are empty for existing accounts, and `passkey_only` and `two_factor_enabled` are `0`.
+`verification` also gets `code_hash` and `code_salt` with `emailAddress` or `phoneNumber`. `user.name`, `user.picture`, `user.created_at` and `user.updated_at` are always there. New columns of `user` are empty for existing accounts, and `passkey_only` and `two_factor_enabled` are `0`.
 
 `enabled: false` keeps every table and column. Names in [`applicationActions`](/docs/account/application-actions) need no migration.
 
@@ -106,7 +143,7 @@ Removing an option for good also deletes what your users saved with it, and they
 | [`allowPasskeyOnly`](#stop-allowing-passkey-only-accounts) | `user.passkey_only`, `recovery_code`                     | `enabled: false` in `passkey`    |
 | [`twoFactor`](#stop-using-two-step-verification)           | `user.two_factor_enabled`, `two_factor`, `recovery_code` | `enabled: false`                 |
 
-Check that everyone has another way to sign in first. `--sql` never replaces a file, so it doesn't check this.
+Check that everyone has another way to sign in first, and that nobody still gets their [second step](#remove-only-one-method) by the email address or phone number you're removing. `--sql` never replaces a file, so it doesn't check this.
 
 ## Stop allowing passkey-only accounts
 
@@ -118,9 +155,9 @@ Skip this if you never set `allowPasskeyOnly`. To pause it together with passkey
    SELECT id FROM "user" WHERE passkey_only = 1
    ```
 
-2. **Decide about anyone left.** Setting their `passkey_only` to `0` lets in whoever has their password, inbox or phone, so check that it's them first. They also need another way to sign in if you're removing passkeys too.
+2. **Decide about anyone left.** Setting their `passkey_only` to `0` lets in whoever has their password, inbox or phone, so check that it's them first. [Set `updated_at`](#change-users-in-your-own-code) in the same query. They also need another way to sign in if you're removing passkeys too.
 3. **Run the query again.** Once it finds nobody, remove `allowPasskeyOnly` from `createAuth` and deploy.
-4. **Delete the column and table.** Generate the schema, then create and apply the migration as above. This deletes every recovery code.
+4. **Delete the column and table.** Generate the schema, then create and apply the migration as above. This deletes every recovery code, unless you also use two-step verification.
 
    ```bash
    pnpm exec auth-ts generate --allow-removal
@@ -144,8 +181,14 @@ To pause passkeys, set `enabled: false` in `passkey` and keep the table. To remo
 Removing the last of these deletes the email address of every user, and you can't get them back from the database. Anyone who only signs in by email is locked out.
 
 1. **Check that everyone has another way to sign in,** and export the addresses if you need them.
-2. **Remove `emailAddress` and `oauth` from `createAuth` and deploy.**
-3. **Delete the column** with `--allow-removal` as above. Without it, `generate` refuses to drop `email_address` from your Drizzle schema.
+2. **Check that nobody gets their second step only by email,** if you use two-step verification. They could only get in with a recovery code:
+
+   ```sql
+   SELECT user_id FROM two_factor GROUP BY user_id HAVING MIN(method) = 'email_code' AND MAX(method) = 'email_code'
+   ```
+
+3. **Remove `emailAddress` and `oauth` from `createAuth` and deploy.**
+4. **Delete the column** with `--allow-removal` as above. Without it, `generate` refuses to drop `email_address` from your Drizzle schema.
 
 If you add one of them again later, the column comes back empty.
 
@@ -162,22 +205,42 @@ To pause it, set `enabled: false` in `twoFactor`. That stops new setups, and peo
 2. **Decide about anyone left.** After this, their password is enough to get in, so tell them first. Run both together:
 
    ```sql
-   UPDATE "user" SET two_factor_enabled = 0;
+   UPDATE "user" SET two_factor_enabled = 0, updated_at = unixepoch() WHERE two_factor_enabled = 1;
    DELETE FROM two_factor;
    ```
+
+   On Postgres, use `floor(extract(epoch FROM now()))` instead of `unixepoch()`.
 
 3. **Remove `twoFactor` from `createAuth` and deploy.**
 4. **Delete the columns and tables** with `--allow-removal` as above. This deletes every authenticator app, and the recovery codes too unless you allow passkey-only accounts.
 
 If you skip a step, every action returns `unexpected_error` while someone still has two-step verification, and the log says why. Without `--allow-removal`, `generate` refuses to drop `two_factor_enabled` and `two_factor`. Neither can help if you write migrations by hand and drop the column first. Then nothing knows who had it, and their password is enough.
 
-You can also remove only one method. This finds the people who have nothing else:
+### Remove only one method
+
+You don't need the steps above. Removing one method lets nobody in with only a password: people keep using their other methods, and those who have no other need a recovery code until they set one up. Removing `emailAddress` or `phoneNumber` removes its method too.
+
+Find the people who have nothing else first, and ask them to set up another method while they still can. The names are `totp` for authenticator apps, `email_code` for email and `phone_code` for text messages:
 
 ```sql
 SELECT user_id FROM two_factor GROUP BY user_id HAVING MIN(method) = 'totp' AND MAX(method) = 'totp'
 ```
 
-Until they set up another method, they need a recovery code. Everyone else keeps using their other methods. Removing `totp` also deletes the key of every authenticator app, so `generate` asks for `--allow-removal`. The keys don't come back if you add `totp` again later. People then have to set up their app again.
+Don't change `two_factor_enabled` for anyone left. Without it, their password is enough to get in.
+
+Removing `totp` also deletes the key of every authenticator app, so `generate` asks for `--allow-removal`. The keys don't come back if you add `totp` again later. People then have to set up their app again.
+
+## Upgrade from Drizzle 0.45 to 1.0
+
+Do this in a migration of its own. `drizzle-kit up` moves each migration to a folder, so its name changes. Commit your migrations first, and check that the folders are in the same order as before. Migrations you generated within the same second can swap places, or make `up` stop halfway if they have the same name.
+
+D1 remembers migrations by name, and would run them all again. Before you apply the next one, change each name in the `d1_migrations` table to the new folder and file:
+
+```sql
+UPDATE d1_migrations SET name = '20261222132556_auth/migration.sql' WHERE name = '0000_auth.sql'
+```
+
+The next migration also drops three indexes of `verification` and creates them again. That's expected, so keep all six lines.
 
 ## Table and column names
 
@@ -197,7 +260,7 @@ export const auth = createAuth({
 | `camelCase` | `recoveryCode`   | `emailAddress`  |
 | Both        | `recoveryCodes`  | `emailAddress`  |
 
-If you change these, [create the tables](/docs/database) again.
+Choose these before you have users. drizzle-kit would replace tables with other names by new, empty ones, so `generate` refuses to change them later. Add `--allow-removal` if you want to start again without your data.
 
 ## Without Drizzle
 
@@ -234,4 +297,12 @@ To get the tables as SQL:
 pnpm exec auth-ts generate --sql --output migrations/0001_auth.sql
 ```
 
-It writes every table each time, so add new ones to a later migration yourself.
+It writes every table each time, so add what's new to a later migration yourself. Copy new tables and indexes as they are, and add new columns with `ALTER TABLE`. This is what `username` adds:
+
+```sql
+ALTER TABLE user ADD COLUMN username TEXT;
+ALTER TABLE user ADD COLUMN display_username TEXT;
+CREATE UNIQUE INDEX user_username_index ON user(username);
+```
+
+On Postgres, put `user` in double quotes. On SQLite, don't create the `user` or `session` table again to change it. Dropping the old one deletes everything that refers to it, such as passkeys and connected accounts.

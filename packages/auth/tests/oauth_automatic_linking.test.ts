@@ -69,7 +69,7 @@ describe.each([
 
     for (const emailAddressVerified of [true, false]) {
       const browser = app.openBrowser()
-      const user = { name: "Ada", image: "https://acme.test/1.png", emailAddressVerified }
+      const user = { name: "Ada", picture: "https://acme.test/1.png", emailAddressVerified }
       expect(await signInWithOAuth(app, browser, user)).toBe("email_address_already_used")
       expect(browser.cookies.size).toBe(0)
     }

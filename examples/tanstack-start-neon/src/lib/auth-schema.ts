@@ -6,20 +6,29 @@ const bytea = customType<{ data: Uint8Array }>({
   dataType: () => "bytea"
 })
 
-export const user = pgTable("user", {
-  id: text("id").notNull().primaryKey(),
-  emailAddress: text("email_address").unique(),
-  phoneNumber: text("phone_number").unique(),
-  username: text("username").unique(),
-  displayUsername: text("display_username"),
-  name: text("name"),
-  image: text("image"),
-  passwordHash: bytea("password_hash"),
-  passwordSalt: bytea("password_salt"),
-  twoFactorEnabled: integer("two_factor_enabled").notNull().default(0),
-  passkeyOnly: integer("passkey_only").notNull().default(0),
-  createdAt: bigint("created_at", { mode: "number" }).notNull()
-})
+export const user = pgTable(
+  "user",
+  {
+    id: text("id").notNull().primaryKey(),
+    emailAddress: text("email_address"),
+    phoneNumber: text("phone_number"),
+    username: text("username"),
+    displayUsername: text("display_username"),
+    name: text("name"),
+    picture: text("picture"),
+    passwordHash: bytea("password_hash"),
+    passwordSalt: bytea("password_salt"),
+    twoFactorEnabled: integer("two_factor_enabled").notNull().default(0),
+    passkeyOnly: integer("passkey_only").notNull().default(0),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull()
+  },
+  (table) => [
+    uniqueIndex("user_email_address_index").on(table.emailAddress),
+    uniqueIndex("user_phone_number_index").on(table.phoneNumber),
+    uniqueIndex("user_username_index").on(table.username)
+  ]
+)
 
 export const session = pgTable(
   "session",
@@ -81,13 +90,16 @@ export const passkey = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    webauthnCredentialId: bytea("webauthn_credential_id").notNull().unique(),
+    webauthnCredentialId: bytea("webauthn_credential_id").notNull(),
     webauthnAuthenticatorId: bytea("webauthn_authenticator_id").notNull(),
     cosePublicKey: bytea("cose_public_key").notNull(),
     name: text("name").notNull(),
     createdAt: bigint("created_at", { mode: "number" }).notNull()
   },
-  (table) => [index("passkey_user_id_index").on(table.userId)]
+  (table) => [
+    index("passkey_user_id_index").on(table.userId),
+    uniqueIndex("passkey_webauthn_credential_id_index").on(table.webauthnCredentialId)
+  ]
 )
 
 export const oauthAccount = pgTable(
@@ -137,10 +149,13 @@ export const recoveryCode = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    codeHash: bytea("code_hash").notNull().unique(),
+    codeHash: bytea("code_hash").notNull(),
     createdAt: bigint("created_at", { mode: "number" }).notNull()
   },
-  (table) => [index("recovery_code_user_id_index").on(table.userId)]
+  (table) => [
+    index("recovery_code_user_id_index").on(table.userId),
+    uniqueIndex("recovery_code_code_hash_index").on(table.codeHash)
+  ]
 )
 
 export const rateLimit = pgTable("rate_limit", {
