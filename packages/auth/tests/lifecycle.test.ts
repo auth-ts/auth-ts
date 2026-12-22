@@ -296,7 +296,7 @@ const signins: Record<string, Signin> = {
 
 interface Signup {
   info: Omit<SignupCompletedInfo, "request" | "userId">
-  run(app: TestApp, browser: Browser): Promise<string>
+  run: (app: TestApp, browser: Browser) => Promise<string>
 }
 
 const byEmail = { emailAddress, phoneNumber: null }
