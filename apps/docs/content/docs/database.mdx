@@ -53,11 +53,13 @@ Continue to [your first sign-in](/docs/first-sign-in).
 An app with email addresses and passwords has four tables:
 
 - **`user`** has the accounts.
-- **`session`** has the people who are signed in, one row for each browser.
+- **`session`** has one row for each signed-in session. A browser has more than one when it uses [account switching](/docs/sessions/account-switching).
 - **`verification`** has what isn't finished yet, such as a sign-up, a password reset or a new email address.
 - **`rate_limit`** counts attempts. You don't have it if you [count them somewhere else](/docs/production/rate-limits).
 
-A row in `verification` never signs anyone in. Every unfinished operation is a [separate session](/docs/sessions) with its own cookie, secret and hour to finish, even though they share a table. `action` says which operation it is, and codes and identity checks have rows of their own. They end with the operation they belong to.
+A row in `verification` never signs anyone in. Every unfinished operation is a [separate session](/docs/sessions) with its own cookie, secret and hour to finish, even though they share a table. `action` says which operation it is.
+
+What an operation needs along the way, such as a code or an identity check, has a row of its own. It ends when the operation does, so it can have less than an hour. Not every one has a cookie: a code doesn't, but an identity check does.
 
 Use the [server functions](/docs/reference/server) to read an operation instead of the table. The values of `action` and the meaning of `target_id` and `identifier` are internal and can change.
 
