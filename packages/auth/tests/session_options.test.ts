@@ -52,6 +52,7 @@ describe.each([
   ["expiresIn of 2 hours", { expiresIn: 2 * hourSeconds }, 2 * hour, hour],
   ["expiresIn of 90 minutes", { expiresIn: 90 * 60 }, 90 * minute, 45 * minute],
   ["expiresIn of an hour", { expiresIn: hourSeconds }, hour, 30 * minute],
+  ["the shortest expiresIn", { expiresIn: 2 }, 2 * second, second],
   ["an odd expiresIn", { expiresIn: 11 }, 11 * second, 5 * second],
   ["the longest expiresIn", { expiresIn: maxSeconds }, maxSeconds * second, hour]
 ])("with %s", (_, session, lifetime, updateAge) => {
@@ -88,12 +89,25 @@ test("keeps the cookie for 400 days", async () => {
   expect(setCookie.mock.calls[0]![2].maxAge).toBe(400 * daySeconds)
 })
 
-test("a session of one second is extended whenever it's used", async () => {
-  const { app, browser, setCookie } = await setup({ expiresIn: 1 })
-  await use(app, browser)
-  expect(setCookie).toHaveBeenCalledOnce()
+test("the shortest session is extended once a second, not on every use", async () => {
+  const { app, browser, setCookie } = await setup({ expiresIn: 2 })
+  const created = await use(app, browser)
+  expect(setCookie).not.toHaveBeenCalled()
+
   advanceTime(second)
-  await expect(use(app, browser)).rejects.toThrow(InvalidAuthSessionTokenError)
+  const authSessions = await Promise.all([1, 2, 3, 4].map(() => use(app, browser)))
+  expect(setCookie).toHaveBeenCalledOnce()
+
+  for (const { expiresAt } of authSessions) {
+    expect(expiresAt.getTime()).toBe(created.expiresAt.getTime() + second)
+  }
+})
+
+test("the shortest session lasts more than a second when it starts late in one", async () => {
+  advanceTime(999)
+  const { app, browser } = await setup({ expiresIn: 2 })
+  advanceTime(second)
+  await use(app, browser)
 })
 
 test.each([
@@ -192,18 +206,25 @@ test("sign-ups and account changes still last an hour", async () => {
   }
 })
 
-test.each([0, -1, 1.5, NaN, Infinity, maxSeconds + 1, "3600", null])(
-  "refuses %j seconds",
-  async (seconds) => {
-    for (const name of ["expiresIn", "updateAge"]) {
+test("refuses a session of one second, which could never be extended", async () => {
+  await expect(createTestApp({ session: { expiresIn: 1 } })).rejects.toThrow("from 2 to")
+})
+
+describe.each([
+  ["expiresIn", 2],
+  ["updateAge", 1]
+])("%s", (name, minSeconds) => {
+  test.each([0, -1, 1.5, 2.5, NaN, Infinity, maxSeconds + 1, "3600", null])(
+    "refuses %j seconds",
+    async (seconds) => {
       await expect(
         createTestApp({ session: { [name]: seconds } as SessionOptions })
       ).rejects.toThrow(
-        `session.${name} must be a whole number of seconds, from 1 to ${maxSeconds}`
+        `session.${name} must be a whole number of seconds, from ${minSeconds} to ${maxSeconds}`
       )
     }
-  }
-)
+  )
+})
 
 test.each([
   { expiresIn: hourSeconds, updateAge: hourSeconds },

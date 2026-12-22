@@ -32,7 +32,7 @@ session: {
 | `expiresIn` | `604800`, 7 days | Seconds a session lasts from when it's created or last extended.     |
 | `updateAge` | `3600`, an hour  | Seconds that have to pass before a session in use is extended again. |
 
-- **Use whole seconds,** from 1 to 3,153,600,000, which is 100 years. `updateAge` has to be less than `expiresIn`. Otherwise `createAuth` throws an error.
+- **Use whole seconds.** `expiresIn` has to be at least 2 and `updateAge` at least 1. Both can be up to 3,153,600,000, which is 100 years. `updateAge` has to be less than `expiresIn`. Otherwise `createAuth` throws an error.
 - **You can set just one.** If `expiresIn` is under 2 hours and you leave out `updateAge`, it's half of `expiresIn`, rounded down.
 - **Keep `updateAge` well below `expiresIn`.** A visit before `updateAge` has passed doesn't extend the session, so it can end up to that much sooner than `expiresIn` after someone's last visit.
 - **Sessions that already exist keep their end time** until they're next extended. Sessions that have ended don't come back. To apply a shorter time to someone right away, [end their sessions](/docs/sessions/everywhere#from-your-server).

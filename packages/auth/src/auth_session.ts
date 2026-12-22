@@ -40,19 +40,23 @@ export interface SessionOptions {
 
 const maxSessionOptionSeconds = 60 * 60 * 24 * 365 * 100
 
+function checkSeconds(name: keyof SessionOptions, seconds: number, minSeconds: number): void {
+  if (!Number.isInteger(seconds) || seconds < minSeconds || seconds > maxSessionOptionSeconds) {
+    throw new Error(
+      `session.${name} must be a whole number of seconds, from ${minSeconds} to ${maxSessionOptionSeconds}`
+    )
+  }
+}
+
 export function resolveSessionOptions({
   expiresIn = 60 * 60 * 24 * 7,
   updateAge
 }: SessionOptions = {}): Required<SessionOptions> {
-  for (const [name, seconds] of Object.entries({ expiresIn, updateAge })) {
-    if (
-      seconds !== undefined &&
-      (!Number.isInteger(seconds) || seconds < 1 || seconds > maxSessionOptionSeconds)
-    ) {
-      throw new Error(
-        `session.${name} must be a whole number of seconds, from 1 to ${maxSessionOptionSeconds}`
-      )
-    }
+  // Times are stored in whole seconds, so a shorter session could never be extended.
+  checkSeconds("expiresIn", expiresIn, 2)
+
+  if (updateAge !== undefined) {
+    checkSeconds("updateAge", updateAge, 1)
   }
 
   if (updateAge !== undefined && updateAge >= expiresIn) {

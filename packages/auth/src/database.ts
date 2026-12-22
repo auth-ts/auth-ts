@@ -1,4 +1,5 @@
 import { type AsyncAdapter, AsyncDatabase, Row, Rows } from "@pilcrowjs/db-query"
+import { getAuthSessionTables } from "./auth_session"
 import { type AuthDatabaseNames, type Dialect, toDialectStatement } from "./database_names"
 import type { SharedServer } from "./server"
 
@@ -197,6 +198,10 @@ export async function cleanDatabase(server: SharedServer): Promise<void> {
         "DELETE FROM auth_session_deletion_session WHERE target_auth_session_id IN (SELECT id FROM auth_session WHERE expires_at <= ?)",
       params: [now]
     },
+    ...[...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
+      statement: `DELETE FROM ${table} WHERE auth_session_id IN (SELECT id FROM auth_session WHERE expires_at <= ?)`,
+      params: [now]
+    })),
     { statement: "DELETE FROM auth_session WHERE expires_at <= ?", params: [now] }
   ])
 }
