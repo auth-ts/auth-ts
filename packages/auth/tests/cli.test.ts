@@ -328,6 +328,13 @@ test.each(removals)(
     expect(output).toContain(instruction)
     expect(await read("auth-schema.ts")).toBe(schema)
 
+    // Some formatters put a space before the parenthesis.
+    const withSpaces = schema.replaceAll("sqliteTable(", "sqliteTable (")
+    await write("auth-schema.ts", withSpaces)
+    expect(await run("generate")).toEqual({ code, output })
+    expect(await read("auth-schema.ts")).toBe(withSpaces)
+    await write("auth-schema.ts", schema)
+
     // SQL goes to a new file, so there is nothing to lose.
     expect((await run("generate", "--sql")).code).toBe(0)
     expect(await read("auth-schema.ts")).toBe(schema)
@@ -398,32 +405,81 @@ test.each([
   )
 })
 
-test("says what else a password needs when only a provider is left", async () => {
-  const provider = "oauth: { acme: { getUser: send } }, rateLimit:"
-  const emailAndPassword = config.replace("rateLimit:", provider)
-  const [emailAddress] = /  emailAddress: \{[^}]*\},\n/.exec(config)!
-  const passwordOption = "  password: { sendPasswordResetEmailCodeEmail: send },\n"
-  expect(config).toContain(passwordOption)
+const provider = "  oauth: { acme: { getUser: send } },\n"
+const sendsEmails = /  emailAddress: \{[^}]*\},\n/.exec(config)![0]
+const passwordOption = "  password: { sendPasswordResetEmailCodeEmail: send },\n"
+const phoneNumber = `  ${sendsTexts.trim()}\n`
 
-  await write("auth.ts", emailAndPassword)
-  await run("generate")
+const twoFactorOption = `  password: {
+    sendPasswordResetPhoneCode: send,
+    twoFactor: { sendTwoFactorEmailCode: send }
+  },
+`
+
+// A password can need emailAddress even when a provider keeps the email addresses.
+test.each([
+  {
+    kept: "a provider",
+    before: [sendsEmails, passwordOption, provider],
+    after: [provider],
+    followed: [sendsEmails, passwordOption.replace("{", "{ enabled: false,"), provider],
+    instruction:
+      "add emailAddress back. Also add password back, with enabled: false to keep it turned off."
+  },
+  {
+    kept: "a provider and phone numbers",
+    before: [sendsEmails, phoneNumber, twoFactorOption, provider],
+    after: [phoneNumber, provider],
+    followed: [
+      sendsEmails,
+      phoneNumber,
+      twoFactorOption.replace("{", "{ enabled: false,"),
+      provider
+    ],
+    instruction:
+      "add emailAddress (if you had it) back. Also add password: { twoFactor } back, with enabled: false"
+  },
+  {
+    kept: "phone codes",
+    before: [sendsEmails, phoneNumber, twoFactorOption],
+    after: [phoneNumber, "  signinCode: { sendSigninPhoneCode: send },\n"],
+    followed: [
+      sendsEmails,
+      phoneNumber,
+      twoFactorOption.replace("{", "{ enabled: false,"),
+      "  signinCode: { sendSigninPhoneCode: send },\n"
+    ],
+    instruction: "add emailAddress back. Also add password: { twoFactor } back, with enabled: false"
+  },
+  {
+    kept: "phone numbers in an app without email addresses",
+    before: [phoneNumber, "  password: { sendPasswordResetPhoneCode: send },\n"],
+    after: [phoneNumber, "  signinCode: { sendSigninPhoneCode: send },\n"],
+    followed: [
+      phoneNumber,
+      "  password: { enabled: false, sendPasswordResetPhoneCode: send },\n",
+      "  signinCode: { sendSigninPhoneCode: send },\n"
+    ],
+    instruction: "To keep it, add password back, with enabled: false to keep it turned off."
+  }
+])("says what a password needs when it only keeps $kept", async (transition) => {
+  const { before, after, followed, instruction } = transition
+
+  const getConfig = (options: string[]) =>
+    config.replace(sendsEmails, "").replace(passwordOption, options.join(""))
+
+  await write("auth.ts", getConfig(before))
+  expect(await run("generate")).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
   const schema = await read("auth-schema.ts")
 
-  await write("auth.ts", emailAndPassword.replace(emailAddress, "").replace(passwordOption, ""))
+  await write("auth.ts", getConfig(after))
   const { code, output } = await run("generate")
   expect(code).toBe(1)
-  expect(output).toContain("no longer needs password_hash, password_salt,")
+  expect(output).toContain(instruction)
+  expect(await read("auth-schema.ts")).toBe(schema)
 
-  expect(output).toContain(
-    "To keep it, add emailAddress or phoneNumber (password needs one) back. Also add password back, with enabled: false to keep it turned off."
-  )
-
-  await write(
-    "auth.ts",
-    emailAndPassword.replace(passwordOption, passwordOption.replace("{", "{ enabled: false,"))
-  )
-
-  expect((await run("generate")).code).toBe(0)
+  await write("auth.ts", getConfig(followed))
+  expect(await run("generate")).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
   expect(await read("auth-schema.ts")).toBe(schema)
 })
 

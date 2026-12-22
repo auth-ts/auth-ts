@@ -28,12 +28,12 @@ const userData = {
   display_username: /["'`]display(_u|U)sername["'`]/,
   password_hash: /["'`]password(_h|H)ash["'`]/,
   password_salt: /["'`]password(_s|S)alt["'`]/,
-  oauth_account: /Table\(\s*["'`]oauth(_a|A)ccounts?["'`]/,
-  passkey: /Table\(\s*["'`]passkeys?["'`]/,
-  recovery_code: /Table\(\s*["'`]recovery(_c|C)odes?["'`]/,
+  oauth_account: /Table\s*\(\s*["'`]oauth(_a|A)ccounts?["'`]/,
+  passkey: /Table\s*\(\s*["'`]passkeys?["'`]/,
+  recovery_code: /Table\s*\(\s*["'`]recovery(_c|C)odes?["'`]/,
   passkey_only: /["'`]passkey(_o|O)nly["'`]/,
   two_factor_method: /["'`]two(_f|F)actor(_m|M)ethod["'`]/,
-  totp_credential: /Table\(\s*["'`]totp(_c|C)redentials?["'`]/
+  totp_credential: /Table\s*\(\s*["'`]totp(_c|C)redentials?["'`]/
 }
 
 class CLIError extends Error {}
@@ -222,19 +222,28 @@ async function generate(options: {
         ...passkeyOption
       ]
 
-      const identifierOptions = [
-        // A provider keeps the email addresses too.
-        ...(removed.includes("email_address") && !oauth
-          ? ["emailAddress or an oauth provider"]
-          : []),
-        ...(removed.includes("phone_number") ? ["phoneNumber"] : []),
-        // A provider can be the only way to sign in, but createAuth refuses a password without these.
-        ...(passwordOption.length > 0 &&
+      // A provider keeps the email addresses too, so the password may have used emailAddress even if
+      // they aren't being removed. Without phoneNumber it must have.
+      const emailAddressRemoved = removed.includes("email_address") && !oauth
+
+      const passwordEmailAddress =
+        passwordOption.length > 0 &&
         !schemaOptions.emailAddress &&
-        !schemaOptions.phoneNumber &&
-        !removed.includes("phone_number")
-          ? ["emailAddress or phoneNumber (password needs one)"]
-          : []),
+        userData.email_address.test(current)
+
+      const emailAddressOption =
+        passwordEmailAddress &&
+        (emailAddressRemoved || !(schemaOptions.phoneNumber || removed.includes("phone_number")))
+          ? ["emailAddress"]
+          : passwordEmailAddress
+            ? ["emailAddress (if you had it)"]
+            : emailAddressRemoved
+              ? ["emailAddress or an oauth provider"]
+              : []
+
+      const identifierOptions = [
+        ...emailAddressOption,
+        ...(removed.includes("phone_number") ? ["phoneNumber"] : []),
         ...(removed.includes("username") || removed.includes("display_username")
           ? ["username"]
           : [])
