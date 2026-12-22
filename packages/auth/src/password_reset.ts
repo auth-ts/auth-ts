@@ -12,6 +12,7 @@ import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import {
   createNotPasskeyOnlyCondition,
+  createSigninMethodLockStatement,
   createVerificationUserNotPasskeyOnlyCondition
 } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
@@ -347,6 +348,7 @@ export async function validateRequestPasswordResetToken(
 export async function setPasswordResetSessionAsUserIdentityVerified(
   server: Server,
   passwordResetSessionId: string,
+  userId: string,
   verificationMethod: "email_code" | "phone_code"
 ): Promise<{ twoFactorVerified: boolean }> {
   const updateStatement = {
@@ -360,6 +362,8 @@ export async function setPasswordResetSessionAsUserIdentityVerified(
   }
 
   const results = await server.database.transaction([
+    // A change of the methods ends resets that got this far, so it has to see this one.
+    createSigninMethodLockStatement(userId),
     // For someone with only this method, another code to the same address or number would prove
     // nothing new. Anyone with another method has something better to show.
     createPasswordResetTwoFactorInsertStatement(
@@ -378,7 +382,7 @@ AND NOT EXISTS (SELECT 1 FROM two_factor WHERE two_factor.user_id = verification
     }
   ])
 
-  return { twoFactorVerified: results[2] !== undefined && results[2].count() > 0 }
+  return { twoFactorVerified: results[3] !== undefined && results[3].count() > 0 }
 }
 
 export async function completePasswordReset(

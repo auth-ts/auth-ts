@@ -217,9 +217,12 @@ export async function completePasswordUpdateSession(
   const condition = `EXISTS (SELECT 1 FROM verification
 INNER JOIN user ON user.id = verification.user_id
 WHERE verification.id = ?
+AND verification.user_id = ?
 AND verification.identity_verified = 1
 AND (verification.action = 'password_update' OR (verification.action = 'initial_password_update' AND user.password_hash IS NULL))
 ${createNotPasskeyOnlyCondition(server)})`
+
+  const conditionParams = [passwordUpdateSessionId, userId]
 
   let results: Rows[]
 
@@ -228,9 +231,12 @@ ${createNotPasskeyOnlyCondition(server)})`
       createSigninMethodLockStatement(userId),
       // Before the password is saved, while the condition still shows whether it will be. If another
       // request saved a first password already, sign-ins with that one have to stay.
-      ...createTwoFactorVerificationSessionsDeletionStatements(server, userId, condition, [
-        passwordUpdateSessionId
-      ]),
+      ...createTwoFactorVerificationSessionsDeletionStatements(
+        server,
+        userId,
+        condition,
+        conditionParams
+      ),
       {
         statement: `UPDATE user SET password_hash = ?, password_salt = ?, ${updatedAt.assignment} WHERE id = ? AND ${condition} RETURNING id`,
         params: [
@@ -238,7 +244,7 @@ ${createNotPasskeyOnlyCondition(server)})`
           newUserPasswordSalt,
           ...updatedAt.params,
           userId,
-          passwordUpdateSessionId
+          ...conditionParams
         ]
       },
       createVerificationDeletionStatement(

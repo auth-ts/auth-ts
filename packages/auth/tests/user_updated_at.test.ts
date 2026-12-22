@@ -5,7 +5,6 @@ import { completeEmailAddressUpdate } from "../src/email_address_update"
 import { completePasswordReset } from "../src/password_reset"
 import { completePhoneNumberUpdate } from "../src/phone_number_update"
 import { createSharedServer, type Server } from "../src/server"
-import { completeTwoFactorRegistration } from "../src/two_factor_registration"
 import { completeUsernameUpdate } from "../src/username_update"
 import {
   advanceTime,
@@ -39,12 +38,7 @@ import {
   createSQLiteDatabase
 } from "./helpers/databases"
 import { createPasskey, type TestPasskey } from "./helpers/passkey"
-import {
-  getTOTP,
-  setTwoFactorMethods,
-  verifySecondStep,
-  verifyTwoFactorRegistration
-} from "./helpers/two_factor"
+import { getTOTP, verifySecondStep, verifyTwoFactorRegistration } from "./helpers/two_factor"
 
 const emailAddress = "user@example.com"
 const newEmailAddress = "new@example.com"
@@ -532,30 +526,10 @@ describe.each([
     await expectChanged(userId, () => app.auth.getOAuthUser(account!.id))
   })
 
-  test("doesn't go back when something else changed in the meantime", async () => {
+  test("a password reset is dated after its slow hashing", async () => {
     const server = createServer()
     const browser = app.openBrowser()
     const userId = await signUp(app, browser)
-    await startVerified(browser, "start_two_factor_registration")
-
-    const { twoFactorRegistrationSession } =
-      await app.auth.validateRequestTwoFactorRegistrationSessionToken(browser.openPage())
-
-    // Both do something slow first, and time passes during it.
-    await expectChanged(userId, async () => {
-      const registration = completeTwoFactorRegistration(
-        server,
-        twoFactorRegistrationSession.id,
-        userId,
-        "email_code",
-        null
-      )
-
-      advanceTime(minute)
-      await registration
-    })
-
-    await setTwoFactorMethods(app, [])
     const resetBrowser = app.openBrowser()
     await resetPassword(resetBrowser)
 
@@ -698,6 +672,16 @@ describe.each([
       `UPDATE user SET email_address = '${newEmailAddress}', phone_number = '${newPhoneNumber}', username = 'davey', display_username = 'Davey'`
     )
 
+    // Both signed in with what was just saved.
+    const emailVisitor = app.openBrowser()
+    await expectOk(emailVisitor.run("start_email_code_signin", { emailAddress: newEmailAddress }))
+    const emailCode = app.lastCode("sendSigninEmailCode")
+    const phoneVisitor = app.openBrowser()
+
+    await expectOk(phoneVisitor.run("start_phone_code_signin", { phoneNumber: newPhoneNumber }))
+
+    const phoneCode = app.lastCode("sendSigninPhoneCode")
+
     await expectUnchanged(userId, async () => {
       const { emailAddressUpdateSession } =
         await app.auth.validateRequestEmailAddressUpdateSessionToken(page)
@@ -726,5 +710,8 @@ describe.each([
 
       await completeUsernameUpdate(server, usernameUpdateSession.id, userId, "Davey")
     })
+
+    await expectOk(emailVisitor.run("verify_email_code_signin_email_code", { emailCode }))
+    await expectOk(phoneVisitor.run("verify_phone_code_signin_phone_code", { phoneCode }))
   })
 })

@@ -292,6 +292,18 @@ AND verification.code_hash = ?`
   })
 
   return [
+    // Codes sent to the old email address stop working, and so does what they were used for. This is
+    // before the update, while it still shows whether anything changes. If another request saved the
+    // same one already, sign-ins with that one have to stay.
+    createVerificationDeletionStatement(
+      `verification.user_id = (SELECT verification.user_id FROM verification
+INNER JOIN user ON user.id = verification.user_id
+WHERE ${completable} AND (user.email_address IS NULL OR user.email_address <> verification.identifier))
+AND (verification.action IN ('identity_verification_email_code', 'two_factor_verification_email_code', 'two_factor_registration_email_code', 'email_code_signin')
+OR (verification.action IN ('password_reset', 'username_password_reset') AND verification.identity_verified = 0)
+${server.twoFactor ? "OR (verification.action = 'remembered_device' AND EXISTS (SELECT 1 FROM two_factor WHERE two_factor.user_id = verification.user_id AND two_factor.method = 'email_code'))" : ""})`,
+      params
+    ),
     {
       statement: `UPDATE user SET email_address = verification.identifier,
 ${updatedAt.assignment}
@@ -301,14 +313,6 @@ AND ${completable}
 RETURNING user.id`,
       params: [...updatedAt.params, ...params]
     },
-    // Codes sent to the old email address stop working, and so does what they were used for.
-    createVerificationDeletionStatement(
-      `verification.user_id = (SELECT verification.user_id FROM verification WHERE ${completable})
-AND (verification.action IN ('identity_verification_email_code', 'two_factor_verification_email_code', 'two_factor_registration_email_code', 'email_code_signin')
-OR (verification.action IN ('password_reset', 'username_password_reset') AND verification.identity_verified = 0)
-${server.twoFactor ? "OR (verification.action = 'remembered_device' AND EXISTS (SELECT 1 FROM two_factor WHERE two_factor.user_id = verification.user_id AND two_factor.method = 'email_code'))" : ""})`,
-      params
-    ),
     createVerificationDeletionStatement(completable, params)
   ]
 }
@@ -348,7 +352,7 @@ WHERE verification.id = ? AND verification.action = 'email_address_update'`,
     throw new ItemNotFoundError()
   }
 
-  if (results[1] === undefined || results[1].count() < 1) {
+  if (results[2] === undefined || results[2].count() < 1) {
     throw new ItemNotFoundError()
   }
 

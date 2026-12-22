@@ -15,7 +15,7 @@ import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken 
 import { createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
-import { createRecoveryCodes, getUserRecoveryCodeCount } from "./recovery_code"
+import { createFirstRecoveryCodes } from "./recovery_code"
 import { generateTOTPKey } from "./totp"
 import { decryptTOTPKey, encryptTOTPKey } from "./totp_key_encryption"
 import {
@@ -48,7 +48,8 @@ export interface TwoFactorRegistrationSession {
 
 export async function createTwoFactorRegistrationSession(
   server: Server,
-  authSessionId: string
+  authSessionId: string,
+  userId: string
 ): Promise<{
   twoFactorRegistrationSessionId: string
   twoFactorRegistrationSessionSecret: Uint8Array
@@ -68,16 +69,21 @@ export async function createTwoFactorRegistrationSession(
       now
     )
 
-  await insertUserVerification(server, [
-    createUserVerificationInsertStatement({
-      id: twoFactorRegistrationSessionId,
-      action: "two_factor_registration",
-      authSessionId,
-      secretHash: hashSessionSecret(twoFactorRegistrationSessionSecret),
-      createdAt: now
-    }),
-    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
-  ])
+  // Setting up a method ends every other pending one, so it has to see this one.
+  await insertUserVerification(
+    server,
+    [
+      createUserVerificationInsertStatement({
+        id: twoFactorRegistrationSessionId,
+        action: "two_factor_registration",
+        authSessionId,
+        secretHash: hashSessionSecret(twoFactorRegistrationSessionSecret),
+        createdAt: now
+      }),
+      createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
+    ],
+    createSigninMethodLockStatement(userId)
+  )
 
   return {
     twoFactorRegistrationSessionId,
@@ -326,10 +332,12 @@ AND EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NOT NULL${conta
 
   const conditionParams = [twoFactorRegistrationSessionId, userId]
 
-  const newRecoveryCodes =
-    (await getUserRecoveryCodeCount(server, userId)) < 1
-      ? createRecoveryCodes(userId, condition, conditionParams, now)
-      : null
+  const { recoveryCodes, statements: recoveryCodeStatements } = createFirstRecoveryCodes(
+    userId,
+    condition,
+    conditionParams,
+    now
+  )
 
   const encryptedTOTPKey =
     totpCredential === null ? null : await encryptTOTPKey(server, userId, totpCredential.totpKey)
@@ -348,7 +356,7 @@ AND EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NOT NULL${conta
       condition,
       conditionParams
     ),
-    ...(newRecoveryCodes?.statements ?? []),
+    ...recoveryCodeStatements,
     // Another method may have turned it on already. Then nothing in this row changes.
     {
       statement: `UPDATE user SET two_factor_enabled = 1, ${updatedAt.assignment} WHERE id = ? AND two_factor_enabled = 0 AND ${condition}`,
@@ -358,10 +366,11 @@ AND EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NOT NULL${conta
   ])
 
   const insertedRows = results[2]
+  const recoveryCodeRows = results[3]
 
   if (insertedRows === undefined || insertedRows.count() < 1) {
     throw new ItemNotFoundError()
   }
 
-  return newRecoveryCodes?.recoveryCodes ?? null
+  return recoveryCodeRows !== undefined && recoveryCodeRows.count() > 0 ? recoveryCodes : null
 }

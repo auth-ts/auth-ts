@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { AuthDatabase } from "../src/database"
 import type { TwoFactorMethod } from "../src/index"
+import { createSigninMethodLockStatement } from "../src/signin_method"
 import {
   advanceTime,
   type Browser,
@@ -472,6 +473,117 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
 
     expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(0)
     expect(await app.database.countOperations("recovery_code_generation")).toBe(0)
+  })
+
+  test("recovery codes aren't shared with an option that is off", async () => {
+    app = await createTestApp({
+      ...everything,
+      ...options,
+      allowPasskeyOnly: true,
+      methods: ["password", "signinCode"],
+      disabledMethods: ["passkey"]
+    })
+
+    const account = await createAccount(["email_code"])
+    const { browser, userId } = account
+    const otherBrowser = await signInAgain(account, "email_code")
+    await startDeletion(account, "email_code", "email_code")
+
+    // The other browser has read that two-step verification is on, but not saved anything yet.
+    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: AuthDatabase,
+      statements
+    ) {
+      await expectOk(
+        browser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(browser))
+      )
+
+      return await this.transaction(statements)
+    })
+
+    await expectOk(otherBrowser.run("start_recovery_code_generation"))
+    await verifyIdentityWithEmailCode(app, otherBrowser)
+    const before = await app.auth.getUserRecoveryCodeCount(userId)
+    expect(await otherBrowser.run("confirm_recovery_code_generation")).toBe("conflict")
+    expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(before)
+  })
+
+  test("setting up a method keeps recovery codes from the meantime", async () => {
+    app = await createTestApp({ ...everything, ...options, allowPasskeyOnly: true })
+    const browser = app.openBrowser()
+    const userId = await signUp(app, browser)
+    const otherBrowser = app.openBrowser()
+    await expectOk(otherBrowser.run("sign_in", { emailAddress, password }))
+    await expectOk(otherBrowser.run("start_recovery_code_generation"))
+    await verifyIdentityWithEmailCode(app, otherBrowser)
+    advanceTime(minute)
+    await expectOk(browser.run("start_two_factor_registration"))
+    await verifyIdentityWithEmailCode(app, browser)
+    await expectOk(browser.run("issue_two_factor_registration_email_code"))
+    let recoveryCodes: string[] = []
+
+    // The setup has checked everything, but not saved the method yet.
+    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: AuthDatabase,
+      statements
+    ) {
+      const generated = await otherBrowser.sendAction("confirm_recovery_code_generation")
+      recoveryCodes = generated.ok ? generated.values.recoveryCodes : []
+      return await this.transaction(statements)
+    })
+
+    const registered = await browser.sendAction("verify_two_factor_registration_email_code", {
+      emailCode: app.lastCode("sendTwoFactorEmailCode")
+    })
+
+    // Only one of the two shows codes, and those are the ones that work.
+    expect(registered).toMatchObject({ ok: true, values: {} })
+    expect(registered.ok && registered.values.recoveryCodes).toBeUndefined()
+    expect(recoveryCodes).toHaveLength(10)
+    expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(10)
+    const visitor = await startSignin()
+
+    await expectOk(
+      visitor.run("verify_two_factor_verification_recovery_code", {
+        recoveryCode: recoveryCodes[0]!
+      })
+    )
+  })
+
+  // Postgres doesn't show a transaction what others save while it runs. Changing the methods would
+  // miss these, so both have to change the same row. The databases here only have one connection.
+  test("whatever ends with a change of the methods waits for it", async () => {
+    app = await createTestApp({ ...everything, ...options })
+    const account = await createAccount(["email_code", "phone_code"])
+    const { browser } = account
+    const visitor = app.openBrowser()
+    await expectOk(visitor.run("start_password_reset", { emailAddress }))
+    const emailCode = app.lastCode("sendPasswordResetEmailCodeEmail")
+    const transactions = vi.spyOn(AuthDatabase.prototype, "transaction")
+
+    const expectLock = async (run: () => Promise<string>, result: string) => {
+      transactions.mockClear()
+      expect(await run()).toBe(result)
+
+      expect(transactions.mock.calls[0]![0][0]).toEqual(
+        createSigninMethodLockStatement(account.userId)
+      )
+    }
+
+    await expectLock(() => browser.run("start_two_factor_registration"), "ok")
+    await expectLock(() => browser.run("start_recovery_code_generation"), "ok")
+
+    await expectLock(
+      () => browser.run("start_two_factor_deletion", { twoFactorMethod: "phone_code" }),
+      "ok"
+    )
+
+    await expectLock(
+      () => visitor.run("verify_password_reset_email_code", { emailCode }),
+      "two_factor_required"
+    )
+
+    transactions.mockRestore()
   })
 
   test("recovery codes need the second step that was set up in the meantime", async () => {

@@ -37,7 +37,8 @@ function compareSecretAgainstHash(
 
 export async function createRecoveryCodeGenerationSession(
   server: Server,
-  authSessionId: string
+  authSessionId: string,
+  userId: string
 ): Promise<{
   recoveryCodeGenerationSession: RecoveryCodeGenerationSession
   recoveryCodeGenerationSessionSecret: Uint8Array
@@ -65,16 +66,21 @@ export async function createRecoveryCodeGenerationSession(
       now
     )
 
-  await insertUserVerification(server, [
-    createUserVerificationInsertStatement({
-      id: recoveryCodeGenerationSession.id,
-      action: "recovery_code_generation",
-      authSessionId,
-      secretHash: recoveryCodeGenerationSession.secretHash,
-      createdAt: now
-    }),
-    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
-  ])
+  // A change of the two-step methods ends this, so it has to see it.
+  await insertUserVerification(
+    server,
+    [
+      createUserVerificationInsertStatement({
+        id: recoveryCodeGenerationSession.id,
+        action: "recovery_code_generation",
+        authSessionId,
+        secretHash: recoveryCodeGenerationSession.secretHash,
+        createdAt: now
+      }),
+      createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
+    ],
+    createSigninMethodLockStatement(userId)
+  )
 
   return {
     recoveryCodeGenerationSession,
@@ -187,13 +193,13 @@ export async function completeRecoveryCodeGeneration(
   userId: string
 ): Promise<string[]> {
   // Without passkey-only accounts, the codes only replace the second step. It can be off by now.
-  const twoFactorCondition = server.passkeyOnlyTables
+  const twoFactorCondition = server.passkeyOnly
     ? ""
     : "AND EXISTS (SELECT 1 FROM user WHERE id = ? AND two_factor_enabled = 1)"
 
   const condition = `EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'recovery_code_generation' AND identity_verified = 1) ${twoFactorCondition}`
 
-  const params = [recoveryCodeGenerationSessionId, ...(server.passkeyOnlyTables ? [] : [userId])]
+  const params = [recoveryCodeGenerationSessionId, ...(server.passkeyOnly ? [] : [userId])]
 
   const { recoveryCodes, statements } = createRecoveryCodes(
     userId,

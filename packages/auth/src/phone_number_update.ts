@@ -298,6 +298,18 @@ AND ${phoneNumberVerificationCodeCondition}`
   })
 
   return [
+    // Codes sent to the old phone number stop working, and so does what they were used for. This is
+    // before the update, while it still shows whether anything changes. If another request saved the
+    // same one already, sign-ins with that one have to stay.
+    createVerificationDeletionStatement(
+      `verification.user_id = (SELECT verification.user_id FROM verification
+INNER JOIN user ON user.id = verification.user_id
+WHERE ${completable} AND (user.phone_number IS NULL OR user.phone_number <> verification.identifier))
+AND (verification.action IN ('identity_verification_phone_code', 'two_factor_verification_phone_code', 'two_factor_registration_phone_code', 'phone_code_signin')
+OR (verification.action IN ('phone_number_password_reset', 'username_phone_number_password_reset') AND verification.identity_verified = 0)
+${server.twoFactor ? "OR (verification.action = 'remembered_device' AND EXISTS (SELECT 1 FROM two_factor WHERE two_factor.user_id = verification.user_id AND two_factor.method = 'phone_code'))" : ""})`,
+      params
+    ),
     {
       statement: `UPDATE user SET phone_number = verification.identifier,
 ${updatedAt.assignment}
@@ -307,14 +319,6 @@ AND ${completable}
 RETURNING user.id`,
       params: [...updatedAt.params, ...params]
     },
-    // Codes sent to the old phone number stop working, and so does what they were used for.
-    createVerificationDeletionStatement(
-      `verification.user_id = (SELECT verification.user_id FROM verification WHERE ${completable})
-AND (verification.action IN ('identity_verification_phone_code', 'two_factor_verification_phone_code', 'two_factor_registration_phone_code', 'phone_code_signin')
-OR (verification.action IN ('phone_number_password_reset', 'username_phone_number_password_reset') AND verification.identity_verified = 0)
-${server.twoFactor ? "OR (verification.action = 'remembered_device' AND EXISTS (SELECT 1 FROM two_factor WHERE two_factor.user_id = verification.user_id AND two_factor.method = 'phone_code'))" : ""})`,
-      params
-    ),
     createVerificationDeletionStatement(completable, params)
   ]
 }
@@ -342,7 +346,7 @@ export async function completePhoneNumberUpdate(
     throw new Error(`failed to complete phone number update: ${String(error)}`)
   }
 
-  if (results[0] === undefined || results[0].count() < 1) {
+  if (results[1] === undefined || results[1].count() < 1) {
     throw new ItemNotFoundError()
   }
 }

@@ -160,7 +160,7 @@ export async function startTwoFactorRegistrationAction(
       twoFactorRegistrationSessionSecret,
       identityVerificationSession,
       identityVerificationSessionSecret
-    } = await createTwoFactorRegistrationSession(server, authSession.id)
+    } = await createTwoFactorRegistrationSession(server, authSession.id, authSession.userId)
 
     logRequestEvent(server, requestEventTwoFactorRegistrationStarted, requestId, clientIPAddress, {
       authSessionId: authSession.id,
