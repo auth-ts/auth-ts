@@ -5,11 +5,11 @@ import {
   validateRequestAccountDeletionSessionToken
 } from "./account_deletion"
 import {
-  type ApplicationActionOperation,
+  type ApplicationAction,
   type ApplicationActionResult,
   type ApplicationActionSession,
   checkApplicationActionRequest,
-  consumeApplicationAction,
+  completeApplicationAction,
   IdentityNotVerifiedError,
   InvalidApplicationActionSessionTokenError,
   startApplicationAction,
@@ -183,7 +183,7 @@ export {
   InvalidAccountDeletionSessionTokenError
 } from "./account_deletion"
 export {
-  type ApplicationActionOperation,
+  type ApplicationAction,
   type ApplicationActionResult,
   type ApplicationActionSession,
   IdentityNotVerifiedError,
@@ -356,12 +356,12 @@ export interface Auth<
   /** Begin an identity check for one operation of your own. Only in POST requests. Next, send the user to your identity verification page. */
   startApplicationAction(
     request: Request,
-    operation: ApplicationActionOperation<TApplicationAction>
+    operation: ApplicationAction<TApplicationAction>
   ): Promise<ApplicationActionResult>
   /** Use up the identity check for this exact operation. Only in POST requests. Check that the user is allowed to do it first, then do it once this resolves. */
-  consumeApplicationAction(
+  completeApplicationAction(
     request: Request,
-    operation: ApplicationActionOperation<TApplicationAction>
+    operation: ApplicationAction<TApplicationAction>
   ): Promise<ApplicationActionResult>
 
   getUser(userId: string): Promise<User>
@@ -471,13 +471,13 @@ export function createAuth(options: AuthOptions): Auth {
   async function runApplicationAction(
     name: string,
     request: Request,
-    operation: ApplicationActionOperation,
-    applicationAction: typeof startApplicationAction
+    operation: ApplicationAction,
+    handle: typeof startApplicationAction
   ): Promise<ApplicationActionResult> {
     const server = await createServer(shared, request)
     // Outside of run, so the message reaches whoever is writing the call.
     checkApplicationActionRequest(server, request, operation)
-    return await run(name, applicationAction(server, request, operation), request)
+    return await run(name, handle(server, request, operation), request)
   }
 
   return {
@@ -569,12 +569,12 @@ export function createAuth(options: AuthOptions): Auth {
     ),
     startApplicationAction: (request, operation) =>
       runApplicationAction("startApplicationAction", request, operation, startApplicationAction),
-    consumeApplicationAction: (request, operation) =>
+    completeApplicationAction: (request, operation) =>
       runApplicationAction(
-        "consumeApplicationAction",
+        "completeApplicationAction",
         request,
         operation,
-        consumeApplicationAction
+        completeApplicationAction
       ),
     getUser: (userId) => run("getUser", getUser(shared, userId)),
     getUserAuthSessions: (userId) =>

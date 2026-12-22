@@ -134,10 +134,10 @@ describe.each(cases)("$name, with $sessions", ({ createDatabase, options, sessio
       browser.run("verify_application_action_user_password", { operationId: "a", password })
     )
 
-    await app.auth.consumeApplicationAction(browser.submitPage(), exportData)
+    await app.auth.completeApplicationAction(browser.submitPage(), exportData)
 
     await expect(
-      app.auth.consumeApplicationAction(browser.submitPage(), exportData)
+      app.auth.completeApplicationAction(browser.submitPage(), exportData)
     ).rejects.toThrow(InvalidApplicationActionSessionTokenError)
 
     await expectOk(browser.run("start_password_update"))

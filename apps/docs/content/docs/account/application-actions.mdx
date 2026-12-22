@@ -22,7 +22,7 @@ Then [create the tables](/docs/database) again. This adds one table, `applicatio
 1. Your server calls `startApplicationAction` with the name and an `operationId`.
 2. The person confirms it's them, with any method you've turned on.
 3. Your confirmation page shows what is about to happen.
-4. Your server calls `consumeApplicationAction` with the same name and `operationId`, then does the work.
+4. Your server calls `completeApplicationAction` with the same name and `operationId`, then does the work.
 
 These are the calls your pages make for step 2:
 
@@ -135,7 +135,7 @@ export const deleteProject = createServerFn({ method: "POST" })
     // Check again. They may not own it anymore.
     const deletion = await getProjectDeletion(operationId, authSession.userId)
 
-    await auth.consumeApplicationAction(request, { action: "delete_project", operationId })
+    await auth.completeApplicationAction(request, { action: "delete_project", operationId })
 
     await db
       .delete(project)
@@ -246,7 +246,7 @@ If passwords are the only method you've turned on, there is no identity verifica
 
 Confirming it's them proves that the account's owner is there. It says nothing about whether they own the project. Check that when they start, and again right before you do it.
 
-`consumeApplicationAction` checks that:
+`completeApplicationAction` checks that:
 
 - the person is signed in, and started this in the same session
 - the name and the `operationId` are the ones they confirmed
@@ -258,7 +258,7 @@ Always pass the ID the page showed. Don't read it from `applicationActionSession
 
 ## Requests
 
-`startApplicationAction` and `consumeApplicationAction` only work in a `POST` request from your own site or one of your `trustedOrigins`. In TanStack Start, use `createServerFn({ method: "POST" })`. `validateRequestApplicationActionSessionToken` also works while a page loads.
+`startApplicationAction` and `completeApplicationAction` only work in a `POST` request from your own site or one of your `trustedOrigins`. In TanStack Start, use `createServerFn({ method: "POST" })`. `validateRequestApplicationActionSessionToken` also works while a page loads.
 
 Both return `headers`. If you've set `setCookie`, you can ignore them. If not, add them to your response:
 
@@ -276,12 +276,12 @@ If `setCookie` throws, starting fails and you can start again. Finishing doesn't
 
 ## Errors
 
-| Error                                       | Thrown by                  | What to do                                                                    |
-| ------------------------------------------- | -------------------------- | ----------------------------------------------------------------------------- |
-| `InvalidAuthSessionTokenError`              | Starting and finishing     | Send them to sign in.                                                         |
-| `InvalidApplicationActionSessionTokenError` | Validating and finishing   | It expired, or was used, cancelled or replaced. Ask them to start again.      |
-| `IdentityNotVerifiedError`                  | `consumeApplicationAction` | Send them to your identity page.                                              |
-| Any other                                   | All three                  | A mistake in your code, such as a wrong name, or a problem with the database. |
+| Error                                       | Thrown by                   | What to do                                                                    |
+| ------------------------------------------- | --------------------------- | ----------------------------------------------------------------------------- |
+| `InvalidAuthSessionTokenError`              | Starting and finishing      | Send them to sign in.                                                         |
+| `InvalidApplicationActionSessionTokenError` | Validating and finishing    | It expired, or was used, cancelled or replaced. Ask them to start again.      |
+| `IdentityNotVerifiedError`                  | `completeApplicationAction` | Send them to your identity page.                                              |
+| Any other                                   | All three                   | A mistake in your code, such as a wrong name, or a problem with the database. |
 
 `validateRequestApplicationActionSessionToken` doesn't check who is signed in. Compare its `authSessionId` with the current session, as above.
 
@@ -297,7 +297,7 @@ The confirmation is used up in its own step, before your work and not in the sam
 
 A request can also succeed without its answer reaching the browser. Trying again then throws `InvalidApplicationActionSessionTokenError`, although the work is done. Check your own data before you say it failed.
 
-For work that has to finish, such as a payout, save "confirmed" on your own row right after `consumeApplicationAction`, and let a job do the rest and try again if it fails. Use the `operationId` as the idempotency key, so trying again doesn't do it twice. auth.ts can't promise that your work happens exactly once.
+For work that has to finish, such as a payout, save "confirmed" on your own row right after `completeApplicationAction`, and let a job do the rest and try again if it fails. Use the `operationId` as the idempotency key, so trying again doesn't do it twice. auth.ts can't promise that your work happens exactly once.
 
 ## Google, GitHub and others
 

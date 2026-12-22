@@ -335,7 +335,7 @@ for (const m of members("index", "Auth")) {
               "Run from a daily scheduler to delete expired rows. A failed run rejects so the host can report it.",
             startApplicationAction:
               "Ask the user to confirm one operation of your own. Call it in a POST request, after checking that they may do it. [Confirm your own actions](/docs/account/application-actions)",
-            consumeApplicationAction:
+            completeApplicationAction:
               "Finish a confirmed operation, once. Call it in a POST request right before your own work, with the operation ID the page showed. Handle InvalidApplicationActionSessionTokenError by starting again and IdentityNotVerifiedError by returning to the identity page.",
             getUser:
               "Read a user by ID. Email, phone, username, displayUsername, name and image can be null. passkeyOnly says whether the account [only allows passkeys](/docs/account/passkey-only). [Username fields](/docs/account/username) explain which spelling to display. Only return the fields the UI needs.",

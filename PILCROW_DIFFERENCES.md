@@ -239,14 +239,14 @@ His apps have a session for each of their own sensitive changes, such as `accoun
 
 From his apps:
 
-- **`application_action_session` is a copy of `account_deletion_session`** with two more columns, `action` and `operation_id`. It has the same `identity_verified` column and lasts an hour from when it started.
+- **`application_action_session` is based on `account_deletion_session`** with two more columns, `action` and `operation_id`. It has the same `identity_verified` column and lasts an hour from when it started.
 - **It uses his identity check.** The new verifying action is `application_action`.
-- **`verify_application_action_user_password` and `cancel_application_action`** are copies of the ones for deleting an account, with the same checks, error codes and log events.
+- **`verify_application_action_user_password` and `cancel_application_action`** are adapted from the ones for deleting an account, with the same kind of checks, error codes and log events. The operation ID and the way cancelling works are ours.
 
 Ours:
 
-- **Your server starts and finishes it,** with `startApplicationAction` and `consumeApplicationAction`. They aren't actions, because the browser can't be trusted to say what is being confirmed. They only accept a `POST` request that would also be allowed at `/api/auth/action`.
-- **`consumeApplicationAction` needs the same `action` and `operationId` as the start.** It deletes the session in one statement that checks everything again, so it works once.
+- **Your server starts and finishes it,** with `startApplicationAction` and `completeApplicationAction`. They aren't actions, because the browser can't be trusted to say what is being confirmed. They only accept a `POST` request that would also be allowed at `/api/auth/action`.
+- **`completeApplicationAction` needs the same `action` and `operationId` as the start.** It deletes the session in one statement that checks everything again, so it works once.
 - **Both client actions take the `operationId` the page shows.** If another tab has started a new one, they return `conflict`, as when signing out a device.
 - **Starting one ends the one before** in the same browser session, with its identity check. His other flows leave the old row until it expires.
 - **You can cancel at any time,** with any sign-in methods. `cancel_identity_verification` returns `conflict` for an application action, because it can't tell which one an old tab means.

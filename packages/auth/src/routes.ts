@@ -162,9 +162,9 @@ import {
 import {
   actionCancelApplicationAction,
   actionVerifyApplicationActionUserPassword,
-  cancelApplicationActionAction,
-  verifyApplicationActionUserPasswordAction
-} from "./application_action_actions"
+  cancelApplicationAction,
+  verifyApplicationActionUserPassword
+} from "./application_actions"
 import { logActionErrorResult, logActionInternalError, logActionSuccessResult } from "./logging"
 import { isSessionTokenKey, setSessionTokenCookies } from "./cookies"
 import {
@@ -1205,7 +1205,7 @@ async function actionRoute(
 
       const operationId = actionValues.getString("operationId")
 
-      result = await cancelApplicationActionAction(
+      result = await cancelApplicationAction(
         server,
         requestId,
         clientIPAddress,
@@ -1223,7 +1223,7 @@ async function actionRoute(
       const operationId = actionValues.getString("operationId")
       const password = actionValues.getString("password")
 
-      result = await verifyApplicationActionUserPasswordAction(
+      result = await verifyApplicationActionUserPassword(
         server,
         requestId,
         clientIPAddress,

@@ -109,13 +109,13 @@ test("a typed client suggests only configured actions", () => {
 
     const operation = { action: "export_data", operationId: "a" } as const
     await app.startApplicationAction(request, operation)
-    await app.consumeApplicationAction(request, operation)
+    await app.completeApplicationAction(request, operation)
     // @ts-expect-error not in applicationActions
     await app.startApplicationAction(request, { action: "export", operationId: "a" })
     // @ts-expect-error not in applicationActions
-    await app.consumeApplicationAction(request, { action: "export", operationId: "a" })
+    await app.completeApplicationAction(request, { action: "export", operationId: "a" })
     // @ts-expect-error say which operation was verified
-    await app.consumeApplicationAction(request, { action: "export_data" })
+    await app.completeApplicationAction(request, { action: "export_data" })
 
     const { applicationActionSession } =
       await app.validateRequestApplicationActionSessionToken(request)

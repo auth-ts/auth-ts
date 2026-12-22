@@ -281,7 +281,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"cancel_application_action">
   ): ResultFor<"cancel_application_action">
 
-  /** Verify identity with the current password. Pass the operationId the page shows. Next, your server calls consumeApplicationAction. */
+  /** Verify identity with the current password. Pass the operationId the page shows. Next, your server calls completeApplicationAction. */
   verify_application_action_user_password(
     ...args: ArgumentsFor<"verify_application_action_user_password">
   ): ResultFor<"verify_application_action_user_password">

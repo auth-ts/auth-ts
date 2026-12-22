@@ -33,7 +33,7 @@ export interface ApplicationActionSession<TApplicationAction extends string = st
   createdAt: Date
 }
 
-export interface ApplicationActionOperation<TApplicationAction extends string = string> {
+export interface ApplicationAction<TApplicationAction extends string = string> {
   /** One of the names in applicationActions. */
   action: TApplicationAction
   /** A unique ID your server made for this one operation. Its details must not change later. */
@@ -279,7 +279,7 @@ export async function setApplicationActionSessionAsUserIdentityVerified(
   }
 }
 
-export async function completeApplicationAction(
+export async function completeApplicationActionSession(
   server: Server,
   applicationActionSession: ApplicationActionSession
 ): Promise<void> {
@@ -329,14 +329,14 @@ export async function deleteApplicationActionSession(
 export function checkApplicationActionRequest(
   server: Server,
   request: Request,
-  { action, operationId }: ApplicationActionOperation
+  { action, operationId }: ApplicationAction
 ): void {
   if (request.method !== "POST") {
-    throw new Error("application actions can only be started and consumed in a POST request")
+    throw new Error("application actions can only be started and completed in a POST request")
   }
 
   if (!isTrustedRequest(server, request)) {
-    throw new Error("application actions can't be started or consumed from another site")
+    throw new Error("application actions can't be started or completed from another site")
   }
 
   if (!server.applicationActionNames.includes(action)) {
@@ -351,7 +351,7 @@ export function checkApplicationActionRequest(
 export async function startApplicationAction(
   server: Server,
   request: Request,
-  { action, operationId }: ApplicationActionOperation
+  { action, operationId }: ApplicationAction
 ): Promise<ApplicationActionResult> {
   const { authSession } = await validateRequestAuthSessionToken(server, request)
 
@@ -403,10 +403,10 @@ export async function startApplicationAction(
   return { headers }
 }
 
-export async function consumeApplicationAction(
+export async function completeApplicationAction(
   server: Server,
   request: Request,
-  { action, operationId }: ApplicationActionOperation
+  { action, operationId }: ApplicationAction
 ): Promise<ApplicationActionResult> {
   const { authSession } = await validateRequestAuthSessionToken(server, request)
 
@@ -428,13 +428,13 @@ export async function consumeApplicationAction(
   }
 
   try {
-    await completeApplicationAction(server, applicationActionSession)
+    await completeApplicationActionSession(server, applicationActionSession)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       throw new InvalidApplicationActionSessionTokenError()
     }
 
-    throw new Error(`failed to complete application action: ${String(error)}`)
+    throw new Error(`failed to complete application action session: ${String(error)}`)
   }
 
   logApplicationActionCompletedRequestEvent(
@@ -455,7 +455,7 @@ export async function consumeApplicationAction(
 
     return { headers }
   } catch {
-    // It has been consumed, so this can't fail anymore. The cookie left behind is worthless.
+    // It has been completed, so this can't fail anymore. The cookie left behind is worthless.
     return {
       headers: new Headers({
         "Set-Cookie": serializeSessionTokenCookie(server, "applicationActionSessionToken", "")

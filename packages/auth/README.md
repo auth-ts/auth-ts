@@ -1450,7 +1450,7 @@ await auth.startApplicationAction(request, { action: "delete_project", operation
 **3. Finish it on your server,** in a `POST` request with the ID the page showed, right before you do the work:
 
 ```ts
-await auth.consumeApplicationAction(request, { action: "delete_project", operationId })
+await auth.completeApplicationAction(request, { action: "delete_project", operationId })
 ```
 
 This throws unless they confirmed this one in the last hour, in the same session, and it works once. It doesn't check that they may delete the project, so check that yourself, both times. If your work fails afterwards, they have to start again.

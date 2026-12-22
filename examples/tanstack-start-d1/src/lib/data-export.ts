@@ -46,7 +46,7 @@ export const exportData = createServerFn({ method: "POST" })
     try {
       const { authSession } = await auth.validateRequestAuthSessionToken(request)
       userId = authSession.userId
-      await auth.consumeApplicationAction(request, { action: "export_data", operationId })
+      await auth.completeApplicationAction(request, { action: "export_data", operationId })
     } catch (error) {
       return { errorCode: getErrorCode(error), dataExport: null }
     }

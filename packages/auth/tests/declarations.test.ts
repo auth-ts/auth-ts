@@ -69,7 +69,7 @@ export const exportData = async (request: Request, operationId: string) => {
   await auth.startApplicationAction(request, { action: "export", operationId })
   await auth.startApplicationAction(request, { action: "export_data", operationId })
   const { applicationActionSession } = await auth.validateRequestApplicationActionSessionToken(request)
-  const { headers } = await auth.consumeApplicationAction(request, { action: "export_data", operationId })
+  const { headers } = await auth.completeApplicationAction(request, { action: "export_data", operationId })
   return { action: applicationActionSession.action, headers }
 }
 `

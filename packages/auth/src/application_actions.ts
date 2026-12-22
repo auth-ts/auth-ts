@@ -23,7 +23,7 @@ import { getUser, hashUserPassword } from "./user"
 export const actionCancelApplicationAction = "cancel_application_action"
 export const actionVerifyApplicationActionUserPassword = "verify_application_action_user_password"
 
-export async function cancelApplicationActionAction(
+export async function cancelApplicationAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
@@ -104,7 +104,7 @@ export async function cancelApplicationActionAction(
   return { values: {} }
 }
 
-export async function verifyApplicationActionUserPasswordAction(
+export async function verifyApplicationActionUserPassword(
   server: Server,
   requestId: string,
   clientIPAddress: string,
