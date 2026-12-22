@@ -329,8 +329,8 @@ describe.each([
     onSignup.mockClear()
     const emails = app.emails.length
     const cookies = new Map(browser.cookies)
-    // Old enough for switching to extend it.
-    await app.database.query("UPDATE auth_session SET expires_at = expires_at - 86400")
+    // Long enough for switching to extend the session.
+    advanceTime(2 * hour)
     const [before] = await app.auth.getUserAuthSessions(firstUserId)
 
     for (const [answer, errorCode] of [
@@ -356,6 +356,8 @@ describe.each([
     answers.set(firstUserId, true)
     await expectOk(browser.run("switch_account", { authSessionId: firstId }))
     expect(checks).toEqual([{ userId: firstUserId, request: expect.any(Request) }])
+    const [after] = await app.auth.getUserAuthSessions(firstUserId)
+    expect(after!.expiresAt.getTime()).toBeGreaterThan(before!.expiresAt.getTime())
     await expectOk(browser.run("sign_out", { authSessionId: secondId }))
     expect(checks).toHaveLength(1)
 
