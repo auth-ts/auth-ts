@@ -61,6 +61,20 @@ async function write(file: string, content: string) {
 
 const read = (file: string) => readFile(join(directory, file), "utf8")
 
+test("writes the table for application actions when there are any", async () => {
+  const schemas: string[] = []
+
+  for (const names of ["", "applicationActions: [],", 'applicationActions: ["export_data"],']) {
+    await write("src/lib/auth.ts", config.replace("rateLimit:", `${names} rateLimit:`))
+    expect((await run("generate")).code).toBe(0)
+    schemas.push(await read("src/lib/auth-schema.ts"))
+  }
+
+  expect(schemas[0]).not.toContain("application")
+  expect(schemas[1]).toBe(schemas[0])
+  expect(schemas[2]).toContain('sqliteTable("application_action_session"')
+})
+
 test("finds auth.ts and writes the tables it needs", async () => {
   await write("src/lib/auth.ts", config)
   await write("node_modules/other/auth.ts", config)

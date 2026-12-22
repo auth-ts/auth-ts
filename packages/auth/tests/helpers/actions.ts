@@ -133,6 +133,14 @@ const cases: Case = {
     sessions: [auth, "authSessionDeletionSessionToken"],
     values: { authSessionDeletionSessionId: "a" }
   },
+  cancel_application_action: {
+    sessions: [auth, "applicationActionSessionToken"],
+    values: { operationId: "a" }
+  },
+  verify_application_action_user_password: {
+    sessions: [auth, "applicationActionSessionToken"],
+    values: { operationId: "a", password }
+  },
   start_account_deletion: { sessions: [auth], values: {} },
   cancel_account_deletion: { sessions: [auth, "accountDeletionSessionToken"], values: {} },
   verify_account_deletion_user_password: {

@@ -65,6 +65,7 @@ export type TextType =
 export interface TestAppOptions extends Pick<
   AuthOptions,
   | "allowSignup"
+  | "applicationActions"
   | "basePath"
   | "clientIPAddressHeader"
   | "clientIPCountryHeader"
@@ -105,6 +106,9 @@ export interface Browser {
   // Sends an action and returns "ok" or its error code.
   run<A extends ActionName>(action: A, values?: ActionInput<A>): Promise<"ok" | ActionErrorCode<A>>
   openPage(): Request
+  // A POST request to the app's own server.
+  submitPage(): Request
+  saveCookies(headers: Headers): void
   // Opens a URL of the library the way a redirect from another site does.
   visit(url: string): Promise<Response>
 }
@@ -185,6 +189,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     emailAddress,
     phoneNumber,
     username,
+    applicationActions: (options.applicationActions ?? []).length > 0,
     rateLimitsInDatabase: (options.rateLimit ?? "database") === "database",
     ...names
   })
@@ -308,7 +313,12 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
 
     async function send(request: Request): Promise<Response> {
       const response = await auth.handleRequest({ request })
-      browser.setCookies = response.headers.getSetCookie()
+      saveCookies(response.headers)
+      return response
+    }
+
+    function saveCookies(headers: Headers): void {
+      browser.setCookies = headers.getSetCookie()
 
       for (const cookie of browser.setCookies) {
         const [pair] = cookie.split("; ")
@@ -320,8 +330,6 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
           cookies.set(name, pair!.slice(name.length + 1))
         }
       }
-
-      return response
     }
 
     const client = createAuthClient({
@@ -345,6 +353,8 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
         return result.ok ? "ok" : result.errorCode
       },
       openPage: () => new Request(baseURL, { headers: getHeaders() }),
+      submitPage: () => new Request(baseURL, { method: "POST", headers: getHeaders() }),
+      saveCookies,
       visit(url) {
         const { Origin: _, ...sent } = getHeaders()
         return send(new Request(url, { headers: { ...sent, "Sec-Fetch-Site": "cross-site" } }))
@@ -657,6 +667,20 @@ export async function connectOAuthAccount(
 ): Promise<"ok" | OAuthCallbackErrorCode> {
   const authorizationURL = await startOAuthAccountConnection(app, browser)
   return await openCallback(browser, app.provider.authorize(authorizationURL, user))
+}
+
+export async function startApplicationAction(
+  app: TestApp,
+  browser: Browser,
+  operationId: string,
+  action = "export_data"
+): Promise<void> {
+  const { headers } = await app.auth.startApplicationAction(browser.submitPage(), {
+    action,
+    operationId
+  })
+
+  browser.saveCookies(headers)
 }
 
 // Pages get this from validateRequestAuthSessionDeletionSessionToken.

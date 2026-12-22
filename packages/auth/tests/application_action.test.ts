@@ -1,0 +1,843 @@
+import { describe, expect, test, vi } from "vitest"
+import type { SetCookie } from "../src/cookies"
+import {
+  type ApplicationActionOperation,
+  type AuthDatabase,
+  IdentityNotVerifiedError,
+  InvalidApplicationActionSessionTokenError,
+  InvalidAuthSessionTokenError
+} from "../src/index"
+import {
+  advanceTime,
+  allMethodsWithOAuth,
+  type Browser,
+  createTestApp,
+  day,
+  expectOk,
+  generateRecoveryCodes,
+  getAuthSessionDeletionValues,
+  hour,
+  minute,
+  openCallback,
+  password,
+  registerPasskey,
+  signIdentityVerification,
+  signInWithOAuth,
+  signUp,
+  startApplicationAction,
+  startOAuthIdentityVerification,
+  type TestApp,
+  type TestAppOptions,
+  updatePasskeyOnly,
+  verifyIdentityWithEmailCode,
+  verifyIdentityWithOAuth,
+  verifyIdentityWithPasskey,
+  verifyIdentityWithPhoneCode
+} from "./helpers/app"
+import {
+  createDrizzleD1Database,
+  createDrizzlePostgresDatabase,
+  createSQLiteDatabase,
+  createSQLiteDatabaseWithoutForeignKeys
+} from "./helpers/databases"
+import { createPasskey } from "./helpers/passkey"
+
+const emailAddress = "user@example.com"
+const cookie = "application_action_session_token"
+const identityCookie = "identity_verification_session_token"
+const applicationActions = ["export_data", "delete_project"]
+const invalid = InvalidApplicationActionSessionTokenError
+
+async function setup(options: TestAppOptions = {}) {
+  const app = await createTestApp({ rateLimit: false, applicationActions, ...options })
+  const browser = app.openBrowser()
+  const userId = await signUp(app, browser)
+  return { app, browser, userId }
+}
+
+async function setupPasskeyOnly(createDatabase: TestAppOptions["createDatabase"]) {
+  const { app, browser } = await setup({
+    methods: allMethodsWithOAuth,
+    allowPasskeyOnly: true,
+    createDatabase
+  })
+
+  const passkey = createPasskey()
+  await registerPasskey(app, browser, passkey)
+  await generateRecoveryCodes(app, browser)
+  return { app, browser, passkey }
+}
+
+async function consume(
+  app: TestApp,
+  browser: Browser,
+  operationId: string,
+  action = "export_data"
+): Promise<void> {
+  const operation = { action, operationId }
+  const { headers } = await app.auth.consumeApplicationAction(browser.submitPage(), operation)
+  browser.saveCookies(headers)
+}
+
+async function getSession(app: TestApp, browser: Browser) {
+  const { applicationActionSession } = await app.auth.validateRequestApplicationActionSessionToken(
+    browser.openPage()
+  )
+
+  return applicationActionSession
+}
+
+const databases = {
+  SQLite: createSQLiteDatabase,
+  "SQLite without foreign keys": createSQLiteDatabaseWithoutForeignKeys,
+  "Cloudflare D1": createDrizzleD1Database,
+  Postgres: createDrizzlePostgresDatabase
+}
+
+describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
+  test("starts, verifies and consumes an operation", async () => {
+    const { app, browser } = await setup({ createDatabase })
+    await startApplicationAction(app, browser, "a")
+    const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
+
+    expect(await getSession(app, browser)).toMatchObject({
+      authSessionId: authSession.id,
+      action: "export_data",
+      operationId: "a",
+      identityVerified: false,
+      createdAt: expect.any(Date)
+    })
+
+    await expect(consume(app, browser, "a")).rejects.toThrow(IdentityNotVerifiedError)
+    await expectOk(browser.run("issue_identity_verification_email_code"))
+
+    const result = await browser.sendAction("verify_identity_verification_email_code", {
+      emailCode: app.lastCode("sendIdentityVerificationEmailCode")
+    })
+
+    expect(result).toMatchObject({ ok: true, values: { verifiedAction: "application_action" } })
+    expect(await getSession(app, browser)).toMatchObject({ identityVerified: true })
+    await consume(app, browser, "a")
+    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect(await app.database.count("application_action_session")).toBe(0)
+    expect(await app.database.count("identity_verification_session")).toBe(0)
+    await app.database.close()
+  })
+
+  test("only one of four requests consumes it", async () => {
+    const { app, browser } = await setup({ createDatabase })
+    await startApplicationAction(app, browser, "a")
+    await verifyIdentityWithEmailCode(app, browser)
+
+    const results = await Promise.allSettled(
+      Array.from({ length: 4 }, () => consume(app, browser, "a"))
+    )
+
+    expect(results.filter(({ status }) => status === "fulfilled")).toHaveLength(1)
+
+    for (const result of results) {
+      expect(result.status === "fulfilled" || result.reason instanceof invalid).toBe(true)
+    }
+
+    await app.database.close()
+  })
+
+  test("cancelling and consuming at once don't both work", async () => {
+    const { app, browser } = await setup({ createDatabase })
+    await startApplicationAction(app, browser, "a")
+    await verifyIdentityWithEmailCode(app, browser)
+
+    const [consumed, cancelled] = await Promise.allSettled([
+      app.auth.consumeApplicationAction(browser.submitPage(), {
+        action: "export_data",
+        operationId: "a"
+      }),
+      expectOk(browser.run("cancel_application_action", { operationId: "a" }))
+    ])
+
+    expect(consumed.status === "fulfilled").not.toBe(cancelled.status === "fulfilled")
+    await app.database.close()
+  })
+
+  test("only one operation is left when four start at once", async () => {
+    const { app, browser } = await setup({ createDatabase })
+    const ids = ["a", "b", "c", "d"]
+    await Promise.all(ids.map((id) => startApplicationAction(app, browser, id)))
+    expect(await app.database.count("application_action_session")).toBe(1)
+    expect(await app.database.count("identity_verification_session")).toBe(1)
+    await app.database.close()
+  })
+
+  test("a new operation ends the old one, and nothing else", async () => {
+    const { app, browser } = await setup({ createDatabase })
+    const phone = app.openBrowser()
+    await expectOk(phone.run("sign_in", { emailAddress, password }))
+    await startApplicationAction(app, phone, "phone")
+    await expectOk(browser.run("start_account_deletion"))
+    const accountDeletionToken = browser.cookies.get(identityCookie)!
+    await startApplicationAction(app, browser, "old")
+    const oldTokens = new Map(browser.cookies)
+    await startApplicationAction(app, browser, "new")
+    expect(await app.database.count("application_action_session")).toBe(2)
+    expect(await app.database.count("identity_verification_session")).toBe(3)
+
+    const newTokens = new Map(browser.cookies)
+    oldTokens.forEach((value, name) => browser.cookies.set(name, value))
+
+    expect(await browser.run("issue_identity_verification_email_code")).toBe(
+      "invalid_identity_verification_session_token"
+    )
+
+    await expect(getSession(app, browser)).rejects.toThrow(invalid)
+    newTokens.forEach((value, name) => browser.cookies.set(name, value))
+    await verifyIdentityWithEmailCode(app, browser)
+    await consume(app, browser, "new")
+
+    browser.cookies.set(identityCookie, accountDeletionToken)
+    await expectOk(browser.run("cancel_identity_verification"))
+    await verifyIdentityWithEmailCode(app, phone)
+    await consume(app, phone, "phone")
+    await app.database.close()
+  })
+
+  test("signing out, being signed out and deleting the account all end it", async () => {
+    const { app, browser } = await setup({ createDatabase })
+
+    const signOutFromPhone = async () => {
+      const phone = app.openBrowser()
+      await expectOk(phone.run("sign_in", { emailAddress, password }))
+      await expectOk(phone.run("start_auth_session_deletion", { allOtherDevices: true }))
+      await expectOk(phone.run("verify_auth_session_deletion_user_password", { password }))
+
+      await expectOk(
+        phone.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(phone))
+      )
+    }
+
+    for (const end of [
+      () => expectOk(browser.run("sign_out")),
+      () => expectOk(browser.run("sign_out_all_devices")),
+      signOutFromPhone,
+      async () => {
+        await expectOk(browser.run("start_account_deletion"))
+        await expectOk(browser.run("verify_account_deletion_user_password", { password }))
+        await expectOk(browser.run("confirm_account_deletion"))
+      }
+    ]) {
+      await expectOk(browser.run("sign_in", { emailAddress, password }))
+      await startApplicationAction(app, browser, "a")
+      await verifyIdentityWithEmailCode(app, browser)
+      await startUnverified(app)
+      const cookies = new Map(browser.cookies)
+      await end()
+      expect(await app.database.count("application_action_session")).toBeLessThanOrEqual(1)
+      cookies.forEach((value, name) => browser.cookies.set(name, value))
+      await expect(consume(app, browser, "a")).rejects.toThrow(InvalidAuthSessionTokenError)
+      await expect(getSession(app, browser)).rejects.toThrow(invalid)
+    }
+
+    expect(await app.database.count("application_action_session")).toBe(0)
+    expect(await app.database.count("identity_verification_session")).toBe(0)
+    await app.database.close()
+  })
+
+  test("only a passkey verifies it for a passkey-only account", async () => {
+    const { app, browser, passkey } = await setupPasskeyOnly(createDatabase)
+    await updatePasskeyOnly(app, browser, passkey, true)
+    await startApplicationAction(app, browser, "a")
+
+    expect(
+      await browser.run("verify_application_action_user_password", { operationId: "a", password })
+    ).toBe("passkey_required")
+
+    expect(await browser.run("issue_identity_verification_email_code")).toBe("passkey_required")
+    await expect(consume(app, browser, "a")).rejects.toThrow(IdentityNotVerifiedError)
+    await verifyIdentityWithPasskey(app, browser, passkey)
+    await consume(app, browser, "a")
+    await app.database.close()
+  })
+
+  test("turning on passkey-only sign-in ends it on every device", async () => {
+    const { app, browser, passkey } = await setupPasskeyOnly(createDatabase)
+    const other = app.openBrowser()
+    await expectOk(other.run("sign_in", { emailAddress, password }))
+
+    for (const device of [browser, other]) {
+      await startApplicationAction(app, device, "a")
+
+      await expectOk(
+        device.run("verify_application_action_user_password", { operationId: "a", password })
+      )
+    }
+
+    await updatePasskeyOnly(app, browser, passkey, true)
+    expect(await app.database.count("application_action_session")).toBe(0)
+    expect(await app.database.count("identity_verification_session")).toBe(0)
+    await expect(consume(app, browser, "a")).rejects.toThrow(invalid)
+    await expect(consume(app, other, "a")).rejects.toThrow(InvalidAuthSessionTokenError)
+    await app.database.close()
+  })
+})
+
+// One more for the same user, in another browser.
+async function startUnverified(app: TestApp): Promise<void> {
+  const browser = app.openBrowser()
+  await expectOk(browser.run("sign_in", { emailAddress, password }))
+  await startApplicationAction(app, browser, "other")
+}
+
+test("lasts an hour from the start, however late it is verified", async () => {
+  const { app, browser } = await setup()
+  await startApplicationAction(app, browser, "a")
+  const { createdAt } = await getSession(app, browser)
+  advanceTime(59 * minute)
+  await verifyIdentityWithEmailCode(app, browser)
+  expect((await getSession(app, browser)).createdAt).toEqual(createdAt)
+  const cookies = new Map(browser.cookies)
+  advanceTime(minute)
+  await expect(getSession(app, browser)).rejects.toThrow(invalid)
+  await expect(consume(app, browser, "a")).rejects.toThrow(invalid)
+
+  expect(await browser.run("cancel_application_action", { operationId: "a" })).toBe(
+    "invalid_application_action_session_token"
+  )
+
+  cookies.forEach((value, name) => browser.cookies.set(name, value))
+  await app.auth.cleanDatabase()
+  expect(await app.database.count("application_action_session")).toBe(0)
+})
+
+test("can still be consumed just before the hour is over", async () => {
+  const { app, browser } = await setup()
+  await startApplicationAction(app, browser, "a")
+  await verifyIdentityWithEmailCode(app, browser)
+  advanceTime(hour - 2000)
+  await consume(app, browser, "a")
+})
+
+test("the database checks the time again when it is consumed", async () => {
+  const { app, browser } = await setup()
+  await startApplicationAction(app, browser, "a")
+  await verifyIdentityWithEmailCode(app, browser)
+  const database = app.database.database as AuthDatabase
+  const query = database.query.bind(database)
+
+  vi.spyOn(database, "query").mockImplementation(async (statement, params) => {
+    if (statement.startsWith("DELETE FROM application_action_session")) {
+      advanceTime(hour)
+      const time = Math.floor(Date.now() / 1000) - 60 * 60
+      return await query(statement, [...params.slice(0, -1), time])
+    }
+
+    return await query(statement, params)
+  })
+
+  await expect(consume(app, browser, "a")).rejects.toThrow(invalid)
+  expect(await app.database.count("application_action_session")).toBe(1)
+})
+
+describe("confirming it's you", () => {
+  test("with the password", async () => {
+    const { app, browser } = await setup()
+    await startApplicationAction(app, browser, "a")
+    const action = "verify_application_action_user_password"
+
+    expect(await browser.run(action, { operationId: "a", password: "wrong password" })).toBe(
+      "incorrect_password"
+    )
+
+    await expect(consume(app, browser, "a")).rejects.toThrow(IdentityNotVerifiedError)
+    await expectOk(browser.run(action, { operationId: "a", password }))
+    expect(browser.cookies.has(identityCookie)).toBe(false)
+    expect(await app.database.count("identity_verification_session")).toBe(0)
+
+    expect(await browser.run(action, { operationId: "a", password })).toBe(
+      "user_identity_already_verified"
+    )
+
+    await consume(app, browser, "a")
+  })
+
+  test("with the password in an app that has nothing else", async () => {
+    const { app, browser } = await setup({ methods: ["password"] })
+    expect(await app.database.tables()).not.toContain("identity_verification_session")
+    await startApplicationAction(app, browser, "a")
+    expect(browser.cookies.has(identityCookie)).toBe(false)
+    await expectOk(browser.run("cancel_application_action", { operationId: "a" }))
+    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    await startApplicationAction(app, browser, "b")
+
+    await expectOk(
+      browser.run("verify_application_action_user_password", { operationId: "b", password })
+    )
+
+    await consume(app, browser, "b")
+    await startApplicationAction(app, browser, "c")
+    await expectOk(browser.run("sign_out_all_devices"))
+    expect(await app.database.count("application_action_session")).toBe(0)
+    await app.auth.cleanDatabase()
+  })
+
+  test("limits password attempts", async () => {
+    const { app, browser } = await setup({ rateLimit: "database" })
+    await startApplicationAction(app, browser, "a")
+    const results: string[] = []
+
+    for (let index = 0; index < 6; index++) {
+      results.push(
+        await browser.run("verify_application_action_user_password", {
+          operationId: "a",
+          password: "wrong"
+        })
+      )
+    }
+
+    expect(results).toContain("incorrect_password")
+    expect(results.at(-1)).toBe("rate_limited")
+  })
+
+  test("with a text in an app that only has phone numbers", async () => {
+    const app = await createTestApp({
+      methods: ["signinCode"],
+      emailAddress: false,
+      phoneNumber: true,
+      applicationActions
+    })
+
+    const browser = app.openBrowser()
+    await expectOk(browser.run("start_signup", { phoneNumber: "+14155550123" }))
+    const verificationCode = app.lastCode("sendSignupPhoneNumberVerificationCode")
+
+    await expectOk(
+      browser.run("verify_signup_phone_number_verification_code", { verificationCode })
+    )
+
+    await expectOk(browser.run("complete_signup_without_passkey_registration"))
+    await startApplicationAction(app, browser, "a")
+    await verifyIdentityWithPhoneCode(app, browser)
+    await consume(app, browser, "a")
+  })
+
+  test("with a passkey", async () => {
+    const app = await createTestApp({ applicationActions })
+    const browser = app.openBrowser()
+    const passkey = createPasskey()
+    await signUp(app, browser, { passkey })
+    await startApplicationAction(app, browser, "a")
+    const oldSignature = await signIdentityVerification(app, browser, passkey)
+    await startApplicationAction(app, browser, "b")
+    const action = "verify_identity_verification_passkey_webauthn_signature"
+    expect(await browser.run(action, oldSignature)).not.toBe("ok")
+    await expect(consume(app, browser, "b")).rejects.toThrow(IdentityNotVerifiedError)
+    await expectOk(browser.run(action, await signIdentityVerification(app, browser, passkey)))
+    await consume(app, browser, "b")
+  })
+
+  test("with a connected account in an app that only has OAuth", async () => {
+    const app = await createTestApp({
+      methods: ["oauth"],
+      emailAddress: false,
+      notices: false,
+      applicationActions
+    })
+
+    const browser = app.openBrowser()
+    expect(await signInWithOAuth(app, browser)).toBe("ok")
+    await startApplicationAction(app, browser, "a")
+
+    expect(await verifyIdentityWithOAuth(app, browser, { id: "2" })).toBe(
+      "oauth_account_not_connected"
+    )
+
+    await expect(consume(app, browser, "a")).rejects.toThrow(IdentityNotVerifiedError)
+    expect(await verifyIdentityWithOAuth(app, browser)).toBe("ok")
+    await consume(app, browser, "a")
+  })
+
+  test("not with a method that is turned off", async () => {
+    const { app, browser } = await setup({
+      methods: ["password"],
+      disabledMethods: ["passkey", "signinCode"]
+    })
+
+    await startApplicationAction(app, browser, "a")
+    expect(browser.cookies.has(identityCookie)).toBe(false)
+    expect(await app.database.count("identity_verification_session")).toBe(0)
+
+    for (const action of [
+      "issue_identity_verification_email_code",
+      "cancel_identity_verification"
+    ] as const) {
+      await expect(browser.run(action)).rejects.toThrow("Unexpected response status code 400")
+    }
+
+    const { app: codeApp, browser: codeBrowser } = await setupWithoutPassword()
+    await startApplicationAction(codeApp, codeBrowser, "a")
+
+    await expect(
+      codeBrowser.run("verify_application_action_user_password", { operationId: "a", password })
+    ).rejects.toThrow("Unexpected response status code 400")
+  })
+
+  test("only for the flow it was started for", async () => {
+    const { app, browser } = await setup()
+    await startApplicationAction(app, browser, "a")
+    await expectOk(browser.run("start_account_deletion"))
+    await verifyIdentityWithEmailCode(app, browser)
+    await expect(consume(app, browser, "a")).rejects.toThrow(IdentityNotVerifiedError)
+    await expectOk(browser.run("cancel_account_deletion"))
+
+    await expectOk(browser.run("start_account_deletion"))
+    await startApplicationAction(app, browser, "b")
+    await verifyIdentityWithEmailCode(app, browser)
+    expect(await browser.run("confirm_account_deletion")).toBe("identity_not_verified")
+    await consume(app, browser, "b")
+  })
+})
+
+async function setupWithoutPassword() {
+  const app = await createTestApp({
+    methods: ["signinCode"],
+    disabledMethods: ["password"],
+    applicationActions
+  })
+
+  const browser = app.openBrowser()
+  await signUp(app, browser, { password: null })
+  return { app, browser }
+}
+
+describe("only the verified operation can be consumed", () => {
+  test("not another operation or action", async () => {
+    const { app, browser } = await setup()
+    await startApplicationAction(app, browser, "a")
+    await verifyIdentityWithEmailCode(app, browser)
+    await expect(consume(app, browser, "b")).rejects.toThrow(invalid)
+    await expect(consume(app, browser, "a", "delete_project")).rejects.toThrow(invalid)
+    expect(await getSession(app, browser)).toMatchObject({ identityVerified: true })
+    await consume(app, browser, "a")
+  })
+
+  test("not from another session or account", async () => {
+    const { app, browser } = await setup()
+    await startApplicationAction(app, browser, "a")
+    await verifyIdentityWithEmailCode(app, browser)
+    const sameUser = app.openBrowser()
+    await expectOk(sameUser.run("sign_in", { emailAddress, password }))
+    const otherUser = app.openBrowser()
+    await signUp(app, otherUser, { emailAddress: "other@example.com" })
+
+    for (const other of [sameUser, otherUser]) {
+      other.cookies.set(cookie, browser.cookies.get(cookie)!)
+      await expect(consume(app, other, "a")).rejects.toThrow(invalid)
+
+      expect(await other.run("cancel_application_action", { operationId: "a" })).toBe(
+        "session_mismatch"
+      )
+    }
+
+    await consume(app, browser, "a")
+  })
+
+  test("not after its action is taken out of the config", async () => {
+    const { app, browser } = await setup()
+    await startApplicationAction(app, browser, "a")
+    await verifyIdentityWithEmailCode(app, browser)
+
+    const laterApp = await createTestApp({
+      applicationActions: ["delete_project"],
+      createDatabase: async () => app.database
+    })
+
+    await expect(getSession(laterApp, browser)).rejects.toThrow(invalid)
+    await expect(consume(laterApp, browser, "a")).rejects.toThrow("is not in applicationActions")
+    await expect(consume(laterApp, browser, "a", "delete_project")).rejects.toThrow(invalid)
+  })
+
+  test("not after it is cancelled", async () => {
+    const { app, browser } = await setup()
+
+    for (const verified of [true, false]) {
+      await startApplicationAction(app, browser, "a")
+
+      if (verified) {
+        await verifyIdentityWithEmailCode(app, browser)
+      }
+
+      const cookies = new Map(browser.cookies)
+      await expectOk(browser.run("cancel_application_action", { operationId: "a" }))
+      expect(browser.cookies.has(cookie)).toBe(false)
+      cookies.forEach((value, name) => browser.cookies.set(name, value))
+      await expect(consume(app, browser, "a")).rejects.toThrow(invalid)
+      expect(await app.database.count("application_action_session")).toBe(0)
+      expect(await app.database.count("identity_verification_session")).toBe(0)
+    }
+
+    await startApplicationAction(app, browser, "a")
+    const result = await browser.sendAction("cancel_identity_verification")
+    expect(result).toMatchObject({ values: { cancelledAction: "application_action" } })
+    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect(await app.database.count("application_action_session")).toBe(0)
+  })
+})
+
+describe("two tabs in one browser", () => {
+  test("the old tab can't cancel, verify or consume the new operation", async () => {
+    const { app, browser } = await setup()
+    await startApplicationAction(app, browser, "old")
+    await expectOk(browser.run("issue_identity_verification_email_code"))
+    const oldCode = app.lastCode("sendIdentityVerificationEmailCode")
+    await startApplicationAction(app, browser, "new")
+    const cookies = new Map(browser.cookies)
+    const values = { operationId: "old" }
+
+    expect(await browser.run("cancel_application_action", values)).toBe("conflict")
+
+    expect(
+      await browser.run("verify_application_action_user_password", { ...values, password })
+    ).toBe("conflict")
+
+    expect(
+      await browser.run("verify_identity_verification_email_code", { emailCode: oldCode })
+    ).toBe("email_code_not_issued")
+
+    await expect(consume(app, browser, "old")).rejects.toThrow(invalid)
+    expect(browser.cookies).toEqual(cookies)
+    expect(await getSession(app, browser)).toMatchObject({ identityVerified: false })
+
+    await verifyIdentityWithEmailCode(app, browser)
+    expect(await browser.run("cancel_application_action", values)).toBe("conflict")
+    await expect(consume(app, browser, "old")).rejects.toThrow(invalid)
+    await consume(app, browser, "new")
+  })
+
+  test("a provider's answer for the old operation doesn't verify the new one", async () => {
+    const { app, browser } = await setup({ methods: allMethodsWithOAuth })
+    expect(await signInWithOAuth(app, browser, { emailAddress })).toBe("ok")
+    await startApplicationAction(app, browser, "old")
+    const authorizationURL = await startOAuthIdentityVerification(browser)
+    await startApplicationAction(app, browser, "new")
+
+    // The library sends an answer it can't match to a 4xx response or to the error page.
+    await openCallback(browser, app.provider.authorize(authorizationURL)).catch(() => {})
+    expect(await getSession(app, browser)).toMatchObject({ identityVerified: false })
+    expect(await verifyIdentityWithOAuth(app, browser)).toBe("ok")
+    await consume(app, browser, "new")
+  })
+})
+
+describe("the request", () => {
+  const operation: ApplicationActionOperation = { action: "export_data", operationId: "a" }
+
+  test("has to be a POST request from the same site", async () => {
+    const { app, browser } = await setup()
+
+    for (const name of ["startApplicationAction", "consumeApplicationAction"] as const) {
+      await expect(app.auth[name](browser.openPage(), operation)).rejects.toThrow(
+        "in a POST request"
+      )
+
+      for (const site of ["cross-site", "same-site", "none", null]) {
+        const request = browser.submitPage()
+
+        if (site === null) {
+          request.headers.delete("Sec-Fetch-Site")
+        } else {
+          request.headers.set("Sec-Fetch-Site", site)
+        }
+
+        await expect(app.auth[name](request, operation)).rejects.toThrow("from another site")
+      }
+    }
+
+    expect(await app.database.count("application_action_session")).toBe(0)
+  })
+
+  test("can come from a trusted origin", async () => {
+    const { app, browser } = await setup({ trustedOrigins: ["https://app.example.com"] })
+    const request = browser.submitPage()
+    request.headers.set("Sec-Fetch-Site", "same-site")
+    request.headers.set("Origin", "https://app.example.com")
+    await app.auth.startApplicationAction(request, operation)
+    expect(await app.database.count("application_action_session")).toBe(1)
+  })
+
+  test("needs a known action, an operation ID and a session", async () => {
+    const { app, browser } = await setup()
+
+    for (const name of ["startApplicationAction", "consumeApplicationAction"] as const) {
+      const run = (values: object) =>
+        app.auth[name](browser.submitPage(), { ...operation, ...values })
+
+      await expect(run({ action: "other" })).rejects.toThrow("'other' is not in applicationActions")
+      await expect(run({ operationId: "" })).rejects.toThrow("operationId must be a string")
+      await expect(run({ operationId: undefined })).rejects.toThrow("operationId must be a string")
+      const request = app.openBrowser().submitPage()
+      await expect(app.auth[name](request, operation)).rejects.toThrow(InvalidAuthSessionTokenError)
+    }
+
+    await expect(consume(app, browser, "a")).rejects.toThrow(invalid)
+    expect(app.logs).toEqual([])
+  })
+
+  test("refuses every action when there are none", async () => {
+    for (const names of [undefined, []]) {
+      const { app, browser } = await setup({ applicationActions: names })
+      expect(await app.database.tables()).not.toContain("application_action_session")
+
+      await expect(startApplicationAction(app, browser, "a")).rejects.toThrow(
+        "is not in applicationActions"
+      )
+
+      await expect(getSession(app, browser)).rejects.toThrow(invalid)
+      await expectOk(browser.run("sign_out"))
+      await app.auth.cleanDatabase()
+    }
+  })
+})
+
+describe("cookies", () => {
+  const operation = { action: "export_data", operationId: "a" }
+
+  test("are returned when there is no setCookie", async () => {
+    const { app, browser } = await setup({ cookieDomain: "example.com" })
+    await startApplicationAction(app, browser, "a")
+    expect(browser.setCookies).toHaveLength(2)
+
+    for (const setCookie of browser.setCookies) {
+      expect(setCookie).toContain(
+        "; Max-Age=86400; HttpOnly; SameSite=Lax; Path=/; Domain=example.com"
+      )
+
+      expect(setCookie).toContain("; Secure")
+    }
+
+    await verifyIdentityWithEmailCode(app, browser)
+    await consume(app, browser, "a")
+
+    expect(browser.setCookies).toEqual([
+      `${cookie}=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/; Domain=example.com; Secure`
+    ])
+  })
+
+  test("include the auth session when it was extended", async () => {
+    const { app, browser } = await setup()
+    advanceTime(day)
+    await startApplicationAction(app, browser, "a")
+    expect(browser.setCookies.some((value) => value.startsWith("auth_session_token="))).toBe(true)
+  })
+
+  test("are set with setCookie, and then not returned", async () => {
+    const setCookie = vi.fn<SetCookie>()
+    const { app, browser } = await setup({ setCookie })
+    advanceTime(day)
+    const { headers } = await app.auth.startApplicationAction(browser.submitPage(), operation)
+    expect([...headers]).toEqual([])
+
+    expect(setCookie.mock.calls.map(([name]) => name)).toEqual([
+      "auth_session_token",
+      cookie,
+      identityCookie
+    ])
+
+    setCookie.mock.calls.forEach(([name, value]) => browser.cookies.set(name, value))
+    await verifyIdentityWithEmailCode(app, browser)
+    setCookie.mockClear()
+    const consumed = await app.auth.consumeApplicationAction(browser.submitPage(), operation)
+    expect([...consumed.headers]).toEqual([])
+
+    expect(setCookie).toHaveBeenCalledExactlyOnceWith(cookie, "", {
+      maxAge: 0,
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      domain: undefined,
+      secure: true
+    })
+  })
+
+  test("starting fails if they can't be set, and consuming doesn't", async () => {
+    let failing = true
+    const cookies: string[][] = []
+
+    const { app, browser } = await setup({
+      async setCookie(name, value) {
+        if (failing) {
+          throw new Error("can't set cookies here")
+        }
+
+        cookies.push([name, value])
+      }
+    })
+
+    await expect(app.auth.startApplicationAction(browser.submitPage(), operation)).rejects.toThrow(
+      "unexpected error (request ID"
+    )
+
+    expect(app.logs).toMatchObject([{ type: "request_error", action: "startApplicationAction" }])
+    failing = false
+    await app.auth.startApplicationAction(browser.submitPage(), operation)
+    cookies.forEach(([name, value]) => browser.cookies.set(name!, value!))
+    await verifyIdentityWithEmailCode(app, browser)
+    failing = true
+
+    // It worked, and the cookie is returned instead.
+    const { headers } = await app.auth.consumeApplicationAction(browser.submitPage(), operation)
+    expect(headers.getSetCookie()).toEqual([expect.stringContaining(`${cookie}=; Max-Age=0;`)])
+    expect(await app.database.count("application_action_session")).toBe(0)
+    await expect(consume(app, browser, "a")).rejects.toThrow(invalid)
+  })
+})
+
+test("logs what happened, without the operation", async () => {
+  const { app, browser, userId } = await setup({
+    methods: allMethodsWithOAuth,
+    logs: { requestEvent: true, actionResult: true }
+  })
+
+  app.logs.length = 0
+  await startApplicationAction(app, browser, "secret-operation")
+  const { id: applicationActionSessionId, authSessionId } = await getSession(app, browser)
+  const values = { operationId: "secret-operation" }
+  await browser.run("verify_application_action_user_password", { ...values, password: "wrong" })
+  await browser.run("verify_application_action_user_password", { ...values, password })
+  await consume(app, browser, "secret-operation")
+  const events = app.logs.filter(({ type }) => type === "action_event")
+
+  expect(events.map(({ event }) => event)).toEqual([
+    "application_action_started",
+    "application_action_user_password_verification_failed",
+    "application_action_user_password_verified",
+    "application_action_completed"
+  ])
+
+  expect(events.at(-1)!.tags).toEqual({
+    authSessionId,
+    userId,
+    applicationActionSessionId,
+    applicationAction: "export_data"
+  })
+
+  expect(JSON.stringify(app.logs)).not.toContain("secret-operation")
+})
+
+test("nothing starts for a session that has just been deleted", async () => {
+  const { app, browser } = await setup({ createDatabase: createSQLiteDatabaseWithoutForeignKeys })
+  const database = app.database.database as AuthDatabase
+  const transaction = database.transaction.bind(database)
+
+  vi.spyOn(database, "transaction").mockImplementationOnce(async (statements) => {
+    await app.database.query("DELETE FROM auth_session")
+    return await transaction(statements)
+  })
+
+  await expect(startApplicationAction(app, browser, "a")).rejects.toThrow(
+    InvalidAuthSessionTokenError
+  )
+
+  expect(browser.cookies.has(cookie)).toBe(false)
+  advanceTime(hour)
+  await app.auth.cleanDatabase()
+  expect(await app.database.count("application_action_session")).toBe(0)
+  expect(await app.database.count("identity_verification_session")).toBe(0)
+})

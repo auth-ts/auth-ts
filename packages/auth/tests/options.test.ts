@@ -27,10 +27,34 @@ const methodSets: AuthMethod[][] = [
 ]
 
 const identifierSets = [
-  { emailAddress: true, phoneNumber: false, username: false, allowPasskeyOnly: false },
-  { emailAddress: false, phoneNumber: true, username: true, allowPasskeyOnly: true },
-  { emailAddress: true, phoneNumber: true, username: true, allowPasskeyOnly: false },
-  { emailAddress: true, phoneNumber: true, username: true, allowPasskeyOnly: true }
+  {
+    emailAddress: true,
+    phoneNumber: false,
+    username: false,
+    allowPasskeyOnly: false,
+    applicationActions: []
+  },
+  {
+    emailAddress: false,
+    phoneNumber: true,
+    username: true,
+    allowPasskeyOnly: true,
+    applicationActions: undefined
+  },
+  {
+    emailAddress: true,
+    phoneNumber: true,
+    username: true,
+    allowPasskeyOnly: false,
+    applicationActions: ["export_data"]
+  },
+  {
+    emailAddress: true,
+    phoneNumber: true,
+    username: true,
+    allowPasskeyOnly: true,
+    applicationActions: ["export_data"]
+  }
 ]
 
 describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods })))(
@@ -42,7 +66,7 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
     )
 
     describe.each(identifierSets)(
-      "email addresses: $emailAddress, phone numbers: $phoneNumber, usernames: $username, passkey-only: $allowPasskeyOnly",
+      "email addresses: $emailAddress, phone numbers: $phoneNumber, usernames: $username, passkey-only: $allowPasskeyOnly, application actions: $applicationActions",
       (identifiers) => {
         test.each([
           ["left out", { methods }],
@@ -57,7 +81,8 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
               (identifiers.phoneNumber || !/phone/.test(name)) &&
               (identifiers.username || !/username/.test(name)) &&
               ((methods.includes("passkey") && identifiers.allowPasskeyOnly) ||
-                !/recovery|passkey_only/.test(name))
+                !/recovery|passkey_only/.test(name)) &&
+              (identifiers.applicationActions?.length === 1 || !/application_action/.test(name))
 
             const result = identifiers.emailAddress
               ? run(app.openBrowser())

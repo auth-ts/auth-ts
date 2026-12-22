@@ -12,7 +12,8 @@ import {
   minute,
   signInWithOAuth,
   signUp,
-  startPasskeyOnlyFlows
+  startPasskeyOnlyFlows,
+  startApplicationAction
 } from "./helpers/app"
 import {
   createDrizzlePostgresDatabase,
@@ -28,6 +29,7 @@ test("deletes what has expired, and keeps accounts", async () => {
     allowPasskeyOnly: true,
     phoneNumber: true,
     username: true,
+    applicationActions: ["export_data"],
     rateLimit: false
   })
 
@@ -44,6 +46,7 @@ test("deletes what has expired, and keeps accounts", async () => {
   await expectOk(browser.run("start_phone_number_update"))
   await expectOk(browser.run("start_phone_code_signin", { phoneNumber: "+14155550123" }))
   await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+  await startApplicationAction(app, browser, "a")
   await expectOk(browser.run("start_account_deletion"))
   await expectOk(browser.run("start_password_update"))
   await expectOk(browser.run("start_password_reset", { emailAddress }))
@@ -59,7 +62,7 @@ test("deletes what has expired, and keeps accounts", async () => {
 
   const tables = await app.database.tables()
   const flowTables = tables.filter((table) => /_(session|attempt)$/.test(table))
-  expect(flowTables).toHaveLength(21)
+  expect(flowTables).toHaveLength(22)
   const countRows = () => Promise.all(flowTables.map((table) => app.database.count(table)))
 
   const before = await countRows()
@@ -92,6 +95,7 @@ test.each([
     allowPasskeyOnly: true,
     phoneNumber: true,
     username: true,
+    applicationActions: ["export_data"],
     rateLimit: false,
     session: { expiresIn: 15 * 60 },
     createDatabase
@@ -99,6 +103,7 @@ test.each([
 
   const operationTables = [
     "account_deletion_session",
+    "application_action_session",
     "auth_session_deletion_session",
     "email_address_update_session",
     "identity_verification_session",
@@ -130,6 +135,7 @@ test.each([
     await expectOk(browser.run("start_phone_number_update"))
     await expectOk(browser.run("start_password_update"))
     await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await startApplicationAction(app, browser, "a")
     await expectOk(browser.run("start_account_deletion"))
     await expectOk(browser.run("start_oauth_account_disconnection", { oauthAccountId }))
 

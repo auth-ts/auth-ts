@@ -58,10 +58,20 @@ export const auth = createAuth({
     sendIdentityVerificationEmailCode: send
   },
   signinCode: { sendSigninEmailCode: send },
-  oauth: { google: { ...google, allowAutomaticLinking: false } }
+  oauth: { google: { ...google, allowAutomaticLinking: false } },
+  applicationActions: ["export_data", "delete_project"]
 })
 
 export const signedOut: Promise<void> = auth.deleteUserAuthSessions("a")
+
+export const exportData = async (request: Request, operationId: string) => {
+  // @ts-expect-error not in applicationActions
+  await auth.startApplicationAction(request, { action: "export", operationId })
+  await auth.startApplicationAction(request, { action: "export_data", operationId })
+  const { applicationActionSession } = await auth.validateRequestApplicationActionSessionToken(request)
+  const { headers } = await auth.consumeApplicationAction(request, { action: "export_data", operationId })
+  return { action: applicationActionSession.action, headers }
+}
 `
     )
 
@@ -74,6 +84,7 @@ import type {auth} from "./auth.js"
 export const authClient = createAuthClient()
 export const configuredClient = createAuthClient<typeof auth>()
 const compatible: AuthClient = authClient
+configuredClient.sendAction("cancel_application_action", { operationId: "a" })
 `
     )
 
@@ -104,6 +115,7 @@ const compatible: AuthClient = authClient
     expect(server).toContain("ClientCapabilities")
     expect(server).toContain("SignupInfo")
     expect(server).toContain("session: SessionOptions")
+    expect(server).toContain('readonly ["export_data", "delete_project"]')
     expect(client.match(/TypedAuthClient/g)).toHaveLength(2)
     // Avoid expanding the entire set of action overloads into every consumer.
     expect(client.length).toBeLessThan(2048)
