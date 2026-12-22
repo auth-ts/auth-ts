@@ -1,5 +1,5 @@
 CREATE TABLE `oauthAccounts` (
-	`id` text PRIMARY KEY,
+	`id` text PRIMARY KEY NOT NULL,
 	`userId` text NOT NULL,
 	`provider` text NOT NULL,
 	`providerUserId` text NOT NULL,
@@ -13,7 +13,7 @@ CREATE TABLE `oauthAccounts` (
 );
 --> statement-breakpoint
 CREATE TABLE `passkeys` (
-	`id` text PRIMARY KEY,
+	`id` text PRIMARY KEY NOT NULL,
 	`userId` text NOT NULL,
 	`webauthnCredentialId` blob NOT NULL UNIQUE,
 	`webauthnAuthenticatorId` blob NOT NULL,
@@ -24,13 +24,13 @@ CREATE TABLE `passkeys` (
 );
 --> statement-breakpoint
 CREATE TABLE `rateLimits` (
-	`key` text PRIMARY KEY,
+	`key` text PRIMARY KEY NOT NULL,
 	`tokenCount` integer NOT NULL,
 	`lastRefilledAt` integer NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE `recoveryCodes` (
-	`id` text PRIMARY KEY,
+	`id` text PRIMARY KEY NOT NULL,
 	`userId` text NOT NULL,
 	`codeHash` blob NOT NULL UNIQUE,
 	`createdAt` integer NOT NULL,
@@ -38,7 +38,7 @@ CREATE TABLE `recoveryCodes` (
 );
 --> statement-breakpoint
 CREATE TABLE `sessions` (
-	`id` text PRIMARY KEY,
+	`id` text PRIMARY KEY NOT NULL,
 	`userId` text NOT NULL,
 	`secretHash` blob NOT NULL,
 	`createdAt` integer NOT NULL,
@@ -51,7 +51,7 @@ CREATE TABLE `sessions` (
 );
 --> statement-breakpoint
 CREATE TABLE `totpCredentials` (
-	`id` text PRIMARY KEY,
+	`id` text PRIMARY KEY NOT NULL,
 	`userId` text NOT NULL UNIQUE,
 	`key` blob NOT NULL,
 	`lastUsedTimeStep` integer NOT NULL,
@@ -60,7 +60,7 @@ CREATE TABLE `totpCredentials` (
 );
 --> statement-breakpoint
 CREATE TABLE `users` (
-	`id` text PRIMARY KEY,
+	`id` text PRIMARY KEY NOT NULL,
 	`emailAddress` text UNIQUE,
 	`phoneNumber` text UNIQUE,
 	`username` text UNIQUE,
@@ -75,7 +75,7 @@ CREATE TABLE `users` (
 );
 --> statement-breakpoint
 CREATE TABLE `verifications` (
-	`id` text PRIMARY KEY,
+	`id` text PRIMARY KEY NOT NULL,
 	`action` text NOT NULL,
 	`targetId` text,
 	`userId` text,
@@ -107,5 +107,5 @@ CREATE INDEX `recoveryCodesUserIdIndex` ON `recoveryCodes` (`userId`);--> statem
 CREATE INDEX `sessionsUserIdIndex` ON `sessions` (`userId`);--> statement-breakpoint
 CREATE INDEX `sessionsExpiresAtIndex` ON `sessions` (`expiresAt`);--> statement-breakpoint
 CREATE INDEX `verificationsTargetIdIndex` ON `verifications` (`targetId`) WHERE ("verifications"."targetId" is not null);--> statement-breakpoint
-CREATE INDEX `verificationsUserIdIndex` ON `verifications` (`userId`);--> statement-breakpoint
-CREATE INDEX `verificationsSessionIdIndex` ON `verifications` (`sessionId`);
+CREATE INDEX `verificationsUserIdIndex` ON `verifications` (`userId`) WHERE ("verifications"."userId" is not null);--> statement-breakpoint
+CREATE INDEX `verificationsSessionIdIndex` ON `verifications` (`sessionId`) WHERE ("verifications"."sessionId" is not null);

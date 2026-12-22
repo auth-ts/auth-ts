@@ -10,7 +10,10 @@ import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
-import { createNotPasskeyOnlyCondition, createUserIdNotPasskeyOnlyCondition } from "./signin_method"
+import {
+  createNotPasskeyOnlyCondition,
+  createVerificationUserNotPasskeyOnlyCondition
+} from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createTwoFactorVerificationSessionsDeletionStatements } from "./two_factor"
 import { hashUserPassword } from "./user"
@@ -378,9 +381,8 @@ export async function completePasswordReset(
 
   const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
 
-  const twoFactorCondition = server.twoFactor
-    ? `AND (${createTwoFactorVerifiedCondition()} OR verification.user_id IN (SELECT id FROM user WHERE two_factor_method IS NULL))`
-    : ""
+  const createTwoFactorCondition = (withoutTwoFactor: string) =>
+    server.twoFactor ? `AND (${createTwoFactorVerifiedCondition()} OR ${withoutTwoFactor})` : ""
 
   let results: Rows[]
 
@@ -392,7 +394,7 @@ WHERE user.id = verification.user_id
 AND verification.id = ?
 AND ${createActionCondition(passwordResetActions)}
 AND verification.identity_verified = 1
-${twoFactorCondition}
+${createTwoFactorCondition("user.two_factor_method IS NULL")}
 ${createNotPasskeyOnlyCondition(server)}
 RETURNING user.id`,
         params: [newUserPasswordHash, newUserPasswordSalt, passwordResetSessionId]
@@ -403,8 +405,8 @@ SELECT ?, user_id, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} 
 WHERE id = ?
 AND ${createActionCondition(passwordResetActions)}
 AND identity_verified = 1
-${twoFactorCondition}
-${createUserIdNotPasskeyOnlyCondition(server)}`,
+${createTwoFactorCondition("EXISTS (SELECT 1 FROM user WHERE user.id = verification.user_id AND user.two_factor_method IS NULL)")}
+${createVerificationUserNotPasskeyOnlyCondition(server)}`,
         params: [
           authSession.id,
           authSession.secretHash,

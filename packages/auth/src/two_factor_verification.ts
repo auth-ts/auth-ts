@@ -12,7 +12,7 @@ import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import {
   createSigninMethodLockStatement,
-  createUserIdNotPasskeyOnlyCondition
+  createVerificationUserNotPasskeyOnlyCondition
 } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import type { TwoFactorProof } from "./two_factor"
@@ -300,7 +300,7 @@ WHERE id = ?
 AND action = 'two_factor_verification'
 AND user_id = ?
 AND identifier = 'signin'
-${createUserIdNotPasskeyOnlyCondition(server)}
+${createVerificationUserNotPasskeyOnlyCondition(server)}
 AND ${proof.condition}
 RETURNING id`,
       params: [
