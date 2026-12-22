@@ -18,29 +18,13 @@ import {
   verifyIdentityWithEmailCode
 } from "./helpers/app"
 import {
+  accountOperations,
   createDrizzlePostgresDatabase,
   createSQLiteDatabase,
   createSQLiteDatabaseWithoutForeignKeys
 } from "./helpers/databases"
 
 const emailAddress = "user@example.com"
-
-const operationTables = [
-  "account_deletion_session",
-  "application_action_session",
-  "auth_session_deletion_session",
-  "email_address_update_session",
-  "identity_verification_session",
-  "oauth_account_connection_session",
-  "oauth_account_disconnection_session",
-  "passkey_deletion_session",
-  "passkey_only_update_session",
-  "passkey_registration_session",
-  "password_update_session",
-  "phone_number_update_session",
-  "recovery_code_generation_session",
-  "username_update_session"
-]
 
 let app: TestApp
 
@@ -95,7 +79,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     expect(await app.auth.getUserAuthSessions(userId)).toEqual([])
 
     expect((await validate(other)).authSession.userId).toBe(otherUserId)
-    expect(await app.database.count("account_deletion_session")).toBe(1)
+    expect(await app.database.countOperations("account_deletion")).toBe(1)
   })
 
   test("does nothing without sessions, however often it's called", async () => {
@@ -141,12 +125,18 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     await startApplicationAction(app, browser, "a")
     await expectOk(browser.run("start_account_deletion"))
 
-    for (const table of operationTables) {
-      expect(await app.database.count(table), table).toBeGreaterThan(0)
+    for (const operation of accountOperations) {
+      expect(await app.database.countOperations(operation), operation).toBeGreaterThan(0)
     }
 
     await app.auth.deleteUserAuthSessions(userId)
-    for (const table of operationTables) expect(await app.database.count(table), table).toBe(0)
+    expect(await app.database.countOperations(...accountOperations)).toBe(0)
+
+    // It was started without a session.
+    expect(await app.database.query("SELECT action FROM verification")).toEqual([
+      { action: "account_recovery" }
+    ])
+
     expect(await app.auth.getUserPasskeyCount(userId)).toBe(1)
     expect(await app.auth.getUserOAuthAccounts(userId)).toHaveLength(1)
   })
@@ -207,7 +197,7 @@ test("only touches the tables of the configured methods", async () => {
 
 test("hides the reason for an error, and logs it", async () => {
   app = await createTestApp()
-  await app.database.query("DROP TABLE account_deletion_session")
+  await app.database.query("DROP TABLE verification")
   await expect(app.auth.deleteUserAuthSessions("a")).rejects.toThrow(/^unexpected error/)
   expect(app.logs).toMatchObject([{ type: "request_error", action: "deleteUserAuthSessions" }])
 })

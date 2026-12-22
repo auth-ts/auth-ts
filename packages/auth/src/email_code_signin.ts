@@ -15,6 +15,7 @@ import {
   createUserIdNotPasskeyOnlyCondition
 } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import { createVerificationExpiration, deleteVerification } from "./verification"
 
 export interface EmailCodeSigninSession {
   id: string
@@ -54,19 +55,27 @@ export async function createEmailCodeSigninSessionFromUserEmailAddress(
 
   try {
     row = await server.database.queryOne(
-      `INSERT INTO email_code_signin_session (id, user_id, secret_hash, email_code_hash, email_code_salt, created_at)
-SELECT ?, user.id, ?, ?, ?, ? FROM user
+      `INSERT INTO verification (id, action, user_id, secret_hash, code_hash, code_salt, created_at, expires_at)
+SELECT ?, 'email_code_signin', user.id, ?, ?, ?, ?, ? FROM user
 WHERE user.email_address = ?
 ${createNotPasskeyOnlyCondition(server)}
 RETURNING user_id`,
-      [id, secretHash, emailCodeHash, emailCodeSalt, toUnixSeconds(now), userEmailAddress]
+      [
+        id,
+        secretHash,
+        emailCodeHash,
+        emailCodeSalt,
+        toUnixSeconds(now),
+        toUnixSeconds(createVerificationExpiration(now)),
+        userEmailAddress
+      ]
     )
   } catch (error) {
     if (isConstraintError(error)) {
       throw new ItemConflictError()
     }
 
-    throw new Error(`failed to insert into email_code_signin_session table: ${String(error)}`)
+    throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
   if (row === null) {
@@ -90,8 +99,8 @@ export async function getEmailCodeSigninSession(
   emailCodeSigninSessionId: string
 ): Promise<EmailCodeSigninSession> {
   const row = await server.database.queryOne(
-    "SELECT user_id, secret_hash, email_code_hash, email_code_salt, created_at FROM email_code_signin_session WHERE id = ?",
-    [emailCodeSigninSessionId]
+    "SELECT user_id, secret_hash, code_hash, code_salt, created_at FROM verification WHERE id = ? AND action = 'email_code_signin' AND expires_at > ?",
+    [emailCodeSigninSessionId, toUnixSeconds(new Date())]
   )
 
   if (row === null) {
@@ -107,10 +116,6 @@ export async function getEmailCodeSigninSession(
     createdAt: fromUnixSeconds(row.number(4))
   }
 
-  if (Date.now() - emailCodeSigninSession.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError()
-  }
-
   return emailCodeSigninSession
 }
 
@@ -119,7 +124,7 @@ export async function getEmailCodeSigninSessionUserEmailAddress(
   emailCodeSigninSessionId: string
 ): Promise<string> {
   const row = await server.database.queryOne(
-    "SELECT user.email_address FROM email_code_signin_session INNER JOIN user ON email_code_signin_session.user_id = user.id WHERE email_code_signin_session.id = ?",
+    "SELECT user.email_address FROM verification INNER JOIN user ON verification.user_id = user.id WHERE verification.id = ? AND verification.action = 'email_code_signin'",
     [emailCodeSigninSessionId]
   )
 
@@ -209,7 +214,7 @@ export async function completeEmailCodeSigninSession(
       ...createPasskeyOnlyLockStatements(server, userId),
       {
         statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
-SELECT ?, user_id, ?, ?, ?, ?, ?, ?, ? FROM email_code_signin_session WHERE id = ?
+SELECT ?, user_id, ?, ?, ?, ?, ?, ?, ? FROM verification WHERE id = ? AND action = 'email_code_signin'
 ${createUserIdNotPasskeyOnlyCondition(server)}
 RETURNING id`,
         params: [
@@ -225,7 +230,7 @@ RETURNING id`,
         ]
       },
       {
-        statement: "DELETE FROM email_code_signin_session WHERE id = ?",
+        statement: "DELETE FROM verification WHERE id = ? AND action = 'email_code_signin'",
         params: [emailCodeSigninSessionId]
       }
     ])
@@ -250,12 +255,5 @@ export async function deleteEmailCodeSigninSession(
   server: Server,
   emailCodeSigninSessionId: string
 ): Promise<void> {
-  const result = await server.database.query(
-    "DELETE FROM email_code_signin_session WHERE id = ? RETURNING id",
-    [emailCodeSigninSessionId]
-  )
-
-  if (result.count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await deleteVerification(server, emailCodeSigninSessionId, ["email_code_signin"])
 }

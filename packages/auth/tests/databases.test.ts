@@ -258,7 +258,7 @@ describe.each(cases)(
       await expectOk(browser.run("start_signup", { emailAddress }))
       advanceTime(hour)
       await app.auth.cleanDatabase()
-      expect(await app.database.count("signup_session")).toBe(0)
+      expect(await app.database.countOperations("signup")).toBe(0)
 
       await expectOk(signinBrowser.run("sign_in", { emailAddress: newEmailAddress, password }))
       const [authSession] = await app.auth.getUserAuthSessions(userId)

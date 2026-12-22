@@ -1,7 +1,7 @@
 import type { Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare, constantTimeCompareStrings } from "./crypto"
-import { isConstraintError } from "./database"
+import { type DatabaseStatement, isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
   createIdentityVerificationSession,
@@ -15,6 +15,14 @@ import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { createOtherSigninMethodCondition, createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import {
+  createPhoneNumberVerificationCodeInsertStatement,
+  createUserIdentityVerifiedStatements,
+  createUserVerificationInsertStatement,
+  createVerificationDeletionStatement,
+  deleteUserVerification,
+  insertUserVerification
+} from "./verification"
 
 export interface PhoneNumberUpdateSession {
   id: string
@@ -80,29 +88,18 @@ export async function createPhoneNumberUpdateSession(
       now
     )
 
-  try {
-    await server.database.transaction([
-      {
-        statement:
-          "INSERT INTO phone_number_update_session (id, auth_session_id, secret_hash, created_at) VALUES (?, ?, ?, ?)",
-        params: [
-          phoneNumberUpdateSession.id,
-          phoneNumberUpdateSession.authSessionId,
-          phoneNumberUpdateSession.secretHash,
-          toUnixSeconds(phoneNumberUpdateSession.createdAt)
-        ]
-      },
-      ...(server.identityVerification
-        ? [createIdentityVerificationSessionInsertStatement(identityVerificationSession)]
-        : [])
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemNotFoundError()
-    }
-
-    throw new Error(`failed to insert into phone_number_update_session table: ${String(error)}`)
-  }
+  await insertUserVerification(server, [
+    createUserVerificationInsertStatement({
+      id: phoneNumberUpdateSession.id,
+      action: "phone_number_update",
+      authSessionId,
+      secretHash: phoneNumberUpdateSession.secretHash,
+      createdAt: now
+    }),
+    ...(server.identityVerification
+      ? [createIdentityVerificationSessionInsertStatement(identityVerificationSession)]
+      : [])
+  ])
 
   return {
     phoneNumberUpdateSession,
@@ -117,8 +114,10 @@ export async function getPhoneNumberUpdateSession(
   phoneNumberUpdateSessionId: string
 ): Promise<PhoneNumberUpdateSession> {
   const row = await server.database.queryOne(
-    "SELECT auth_session_id, secret_hash, identity_verified, new_phone_number, new_phone_number_verification_code, new_phone_number_verification_code_created_at, created_at FROM phone_number_update_session WHERE id = ?",
-    [phoneNumberUpdateSessionId]
+    `SELECT verification.session_id, verification.secret_hash, verification.identity_verified, verification.identifier, phone_code.code, phone_code.created_at AS phone_code_created_at, verification.created_at FROM verification
+LEFT JOIN verification AS phone_code ON phone_code.target_id = verification.id AND phone_code.action = 'phone_number_verification_code'
+WHERE verification.id = ? AND verification.action = 'phone_number_update' AND verification.expires_at > ?`,
+    [phoneNumberUpdateSessionId, toUnixSeconds(new Date())]
   )
 
   if (row === null) {
@@ -135,10 +134,6 @@ export async function getPhoneNumberUpdateSession(
     newPhoneNumberVerificationCodeCreatedAt:
       row.get(5) === null ? null : fromUnixSeconds(row.number(5)),
     createdAt: fromUnixSeconds(row.number(6))
-  }
-
-  if (Date.now() - phoneNumberUpdateSession.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError()
   }
 
   return phoneNumberUpdateSession
@@ -211,22 +206,9 @@ export async function setPhoneNumberUpdateAsUserIdentityVerified(
   server: Server,
   phoneNumberUpdateSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction([
-    {
-      statement:
-        "UPDATE phone_number_update_session SET identity_verified = 1 WHERE id = ? AND identity_verified = 0 RETURNING id",
-      params: [phoneNumberUpdateSessionId]
-    },
-    ...(server.identityVerificationTable
-      ? [
-          {
-            statement:
-              "DELETE FROM identity_verification_session WHERE verifying_action = 'phone_number_update' AND verifying_action_id = ? AND EXISTS (SELECT 1 FROM phone_number_update_session WHERE phone_number_update_session.id = ? AND phone_number_update_session.identity_verified = 1)",
-            params: [phoneNumberUpdateSessionId, phoneNumberUpdateSessionId]
-          }
-        ]
-      : [])
-  ])
+  const results = await server.database.transaction(
+    createUserIdentityVerifiedStatements(server, phoneNumberUpdateSessionId, "phone_number_update")
+  )
 
   if (results[0] === undefined || results[0].count() < 1) {
     throw new ItemNotFoundError()
@@ -240,17 +222,23 @@ export async function setPhoneNumberUpdateSessionNewPhoneNumber(
 ): Promise<string> {
   const newPhoneNumberVerificationCode = generatePhoneCode()
 
-  const result = await server.database.query(
-    "UPDATE phone_number_update_session SET new_phone_number = ?, new_phone_number_verification_code = ?, new_phone_number_verification_code_created_at = ? WHERE id = ? AND new_phone_number IS NULL RETURNING id",
-    [
-      newPhoneNumber,
+  const results = await server.database.transaction([
+    {
+      statement:
+        "UPDATE verification SET identifier = ? WHERE id = ? AND action = 'phone_number_update' AND identifier IS NULL RETURNING id",
+      params: [newPhoneNumber, phoneNumberUpdateSessionId]
+    },
+    // Another request may have set a different number first.
+    createPhoneNumberVerificationCodeInsertStatement(
+      phoneNumberUpdateSessionId,
+      "phone_number_update",
       newPhoneNumberVerificationCode,
-      toUnixSeconds(new Date()),
-      phoneNumberUpdateSessionId
-    ]
-  )
+      new Date(),
+      "AND NOT EXISTS (SELECT 1 FROM verification AS code WHERE code.target_id = verification.id AND code.action = 'phone_number_verification_code')"
+    )
+  ])
 
-  if (result.count() < 1) {
+  if (results[0] === undefined || results[0].count() < 1) {
     throw new ItemNotFoundError()
   }
 
@@ -263,10 +251,15 @@ export async function replacePhoneNumberUpdateSessionNewPhoneNumberVerificationC
 ): Promise<string> {
   const newPhoneNumberVerificationCode = generatePhoneCode()
 
-  const result = await server.database.query(
-    "UPDATE phone_number_update_session SET new_phone_number_verification_code = ?, new_phone_number_verification_code_created_at = ? WHERE id = ? AND new_phone_number IS NOT NULL RETURNING id",
-    [newPhoneNumberVerificationCode, toUnixSeconds(new Date()), phoneNumberUpdateSessionId]
+  const { statement, params } = createPhoneNumberVerificationCodeInsertStatement(
+    phoneNumberUpdateSessionId,
+    "phone_number_update",
+    newPhoneNumberVerificationCode,
+    new Date(),
+    "AND verification.identifier IS NOT NULL"
   )
+
+  const result = await server.database.query(statement, params)
 
   if (result.count() < 1) {
     throw new ItemNotFoundError()
@@ -275,11 +268,30 @@ export async function replacePhoneNumberUpdateSessionNewPhoneNumberVerificationC
   return newPhoneNumberVerificationCode
 }
 
-const completablePhoneNumberUpdateSessionUserIdQuery = `SELECT session.user_id FROM phone_number_update_session
-INNER JOIN session ON session.id = phone_number_update_session.auth_session_id
-WHERE phone_number_update_session.id = ?
-AND phone_number_update_session.new_phone_number IS NOT NULL
-AND phone_number_update_session.identity_verified = 1`
+function createCompletionStatements(phoneNumberUpdateSessionId: string): DatabaseStatement[] {
+  const completable = `verification.id = ?
+AND verification.action = 'phone_number_update'
+AND verification.identifier IS NOT NULL
+AND verification.identity_verified = 1`
+
+  return [
+    {
+      statement: `UPDATE user SET phone_number = verification.identifier FROM verification
+WHERE user.id = verification.user_id
+AND ${completable}
+RETURNING user.id`,
+      params: [phoneNumberUpdateSessionId]
+    },
+    // Codes sent to the old phone number stop working.
+    createVerificationDeletionStatement(
+      `verification.user_id = (SELECT verification.user_id FROM verification WHERE ${completable})
+AND (verification.action IN ('identity_verification_phone_code', 'two_factor_verification_phone_code', 'phone_code_signin')
+OR (verification.action IN ('phone_number_password_reset', 'username_phone_number_password_reset') AND verification.identity_verified = 0))`,
+      [phoneNumberUpdateSessionId]
+    ),
+    createVerificationDeletionStatement(completable, [phoneNumberUpdateSessionId])
+  ]
+}
 
 export async function completePhoneNumberUpdate(
   server: Server,
@@ -288,56 +300,9 @@ export async function completePhoneNumberUpdate(
   let results: Rows[]
 
   try {
-    results = await server.database.transaction([
-      {
-        statement: `UPDATE user SET phone_number = phone_number_update_session.new_phone_number FROM session
-INNER JOIN phone_number_update_session ON session.id = phone_number_update_session.auth_session_id
-WHERE user.id = session.user_id
-AND phone_number_update_session.id = ?
-AND phone_number_update_session.new_phone_number IS NOT NULL
-AND phone_number_update_session.identity_verified = 1
-RETURNING user.id`,
-        params: [phoneNumberUpdateSessionId]
-      },
-      ...(server.identityVerificationTable
-        ? [
-            {
-              statement: `UPDATE identity_verification_session SET phone_code_hash = NULL, phone_code_salt = NULL, phone_code_created_at = NULL
-WHERE auth_session_id IN (SELECT id FROM session WHERE user_id = (${completablePhoneNumberUpdateSessionUserIdQuery}))`,
-              params: [phoneNumberUpdateSessionId]
-            }
-          ]
-        : []),
-      ...(server.twoFactorPhoneCode
-        ? [
-            {
-              statement: `UPDATE two_factor_verification_session SET phone_code_hash = NULL, phone_code_salt = NULL, phone_code_created_at = NULL WHERE user_id = (${completablePhoneNumberUpdateSessionUserIdQuery})`,
-              params: [phoneNumberUpdateSessionId]
-            }
-          ]
-        : []),
-      ...(server.signinPhoneCodeTable
-        ? [
-            {
-              statement: `DELETE FROM phone_code_signin_session WHERE user_id = (${completablePhoneNumberUpdateSessionUserIdQuery})`,
-              params: [phoneNumberUpdateSessionId]
-            }
-          ]
-        : []),
-      ...(server.passwordResetPhoneCodeColumns
-        ? [
-            {
-              statement: `DELETE FROM password_reset_session WHERE user_id = (${completablePhoneNumberUpdateSessionUserIdQuery}) AND identity_verified = 0 AND phone_code_hash IS NOT NULL`,
-              params: [phoneNumberUpdateSessionId]
-            }
-          ]
-        : []),
-      {
-        statement:
-          "DELETE FROM phone_number_update_session WHERE id = ? AND new_phone_number IS NOT NULL AND identity_verified = 1",
-        params: [phoneNumberUpdateSessionId]
-      }
-    ])
+    results = await server.database.transaction(
+      createCompletionStatements(phoneNumberUpdateSessionId)
+    )
   } catch (error) {
     if (isConstraintError(error)) {
       throw new ItemConflictError()
@@ -371,41 +336,19 @@ export async function completePhoneNumberRemoval(
     {
       statement: `UPDATE user SET phone_number = NULL WHERE id = ? AND phone_number IS NOT NULL
 ${server.twoFactor ? "AND (two_factor_method IS NULL OR two_factor_method <> 'phone_code')" : ""}
-AND EXISTS (SELECT 1 FROM phone_number_update_session WHERE id = ? AND identity_verified = 1 AND new_phone_number IS NULL)
+AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'phone_number_update' AND identity_verified = 1 AND identifier IS NULL)
 AND ${condition}
 RETURNING id`,
       params: [userId, phoneNumberUpdateSessionId, ...params]
     },
-    {
-      statement:
-        "DELETE FROM phone_number_update_session WHERE id = ? AND identity_verified = 1 AND new_phone_number IS NULL RETURNING id",
-      params: [phoneNumberUpdateSessionId]
-    },
-    ...(server.identityVerificationTable
-      ? [
-          {
-            statement: `UPDATE identity_verification_session SET phone_code_hash = NULL, phone_code_salt = NULL, phone_code_created_at = NULL
-WHERE auth_session_id IN (SELECT id FROM session WHERE user_id = ?) AND ${removedCondition}`,
-            params: [userId, userId]
-          }
-        ]
-      : []),
-    ...(server.signinPhoneCodeTable
-      ? [
-          {
-            statement: `DELETE FROM phone_code_signin_session WHERE user_id = ? AND ${removedCondition}`,
-            params: [userId, userId]
-          }
-        ]
-      : []),
-    ...(server.passwordResetPhoneCodeColumns
-      ? [
-          {
-            statement: `DELETE FROM password_reset_session WHERE user_id = ? AND phone_code_hash IS NOT NULL AND ${removedCondition}`,
-            params: [userId, userId]
-          }
-        ]
-      : [])
+    createVerificationDeletionStatement(
+      "verification.id = ? AND verification.action = 'phone_number_update' AND verification.identity_verified = 1 AND verification.identifier IS NULL",
+      [phoneNumberUpdateSessionId]
+    ),
+    createVerificationDeletionStatement(
+      `verification.user_id = ? AND verification.action IN ('identity_verification_phone_code', 'phone_code_signin', 'phone_number_password_reset', 'username_phone_number_password_reset') AND ${removedCondition}`,
+      [userId, userId]
+    )
   ])
 
   const [row] = results[1] ?? []
@@ -427,23 +370,5 @@ export async function deletePhoneNumberUpdateSession(
   server: Server,
   phoneNumberUpdateSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction([
-    {
-      statement: "DELETE FROM phone_number_update_session WHERE id = ? RETURNING id",
-      params: [phoneNumberUpdateSessionId]
-    },
-    ...(server.identityVerificationTable
-      ? [
-          {
-            statement:
-              "DELETE FROM identity_verification_session WHERE verifying_action = 'phone_number_update' AND verifying_action_id = ?",
-            params: [phoneNumberUpdateSessionId]
-          }
-        ]
-      : [])
-  ])
-
-  if (results[0] === undefined || results[0].count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await deleteUserVerification(server, phoneNumberUpdateSessionId, "phone_number_update")
 }

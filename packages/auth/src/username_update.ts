@@ -14,6 +14,13 @@ import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { createOtherSigninMethodCondition, createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import {
+  createUserIdentityVerifiedStatements,
+  createUserVerificationInsertStatement,
+  createVerificationDeletionStatement,
+  deleteUserVerification,
+  insertUserVerification
+} from "./verification"
 
 export interface UsernameUpdateSession {
   id: string
@@ -59,29 +66,18 @@ export async function createUsernameUpdateSession(
       now
     )
 
-  try {
-    await server.database.transaction([
-      {
-        statement:
-          "INSERT INTO username_update_session (id, auth_session_id, secret_hash, created_at) VALUES (?, ?, ?, ?)",
-        params: [
-          usernameUpdateSession.id,
-          usernameUpdateSession.authSessionId,
-          usernameUpdateSession.secretHash,
-          toUnixSeconds(usernameUpdateSession.createdAt)
-        ]
-      },
-      ...(server.identityVerification
-        ? [createIdentityVerificationSessionInsertStatement(identityVerificationSession)]
-        : [])
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemNotFoundError()
-    }
-
-    throw new Error(`failed to create username update session: ${String(error)}`)
-  }
+  await insertUserVerification(server, [
+    createUserVerificationInsertStatement({
+      id: usernameUpdateSession.id,
+      action: "username_update",
+      authSessionId,
+      secretHash: usernameUpdateSession.secretHash,
+      createdAt: now
+    }),
+    ...(server.identityVerification
+      ? [createIdentityVerificationSessionInsertStatement(identityVerificationSession)]
+      : [])
+  ])
 
   return {
     usernameUpdateSession,
@@ -96,8 +92,8 @@ export async function getUsernameUpdateSession(
   usernameUpdateSessionId: string
 ): Promise<UsernameUpdateSession> {
   const row = await server.database.queryOne(
-    "SELECT auth_session_id, secret_hash, identity_verified, created_at FROM username_update_session WHERE id = ?",
-    [usernameUpdateSessionId]
+    "SELECT session_id, secret_hash, identity_verified, created_at FROM verification WHERE id = ? AND action = 'username_update' AND expires_at > ?",
+    [usernameUpdateSessionId, toUnixSeconds(new Date())]
   )
 
   if (row === null) {
@@ -110,10 +106,6 @@ export async function getUsernameUpdateSession(
     secretHash: row.bytes(1),
     identityVerified: Boolean(row.number(2)),
     createdAt: fromUnixSeconds(row.number(3))
-  }
-
-  if (Date.now() - usernameUpdateSession.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError()
   }
 
   return usernameUpdateSession
@@ -186,22 +178,9 @@ export async function setUsernameUpdateSessionAsUserIdentityVerified(
   server: Server,
   usernameUpdateSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction([
-    {
-      statement:
-        "UPDATE username_update_session SET identity_verified = 1 WHERE id = ? AND identity_verified = 0 RETURNING id",
-      params: [usernameUpdateSessionId]
-    },
-    ...(server.identityVerificationTable
-      ? [
-          {
-            statement:
-              "DELETE FROM identity_verification_session WHERE verifying_action = 'username_update' AND verifying_action_id = ?",
-            params: [usernameUpdateSessionId]
-          }
-        ]
-      : [])
-  ])
+  const results = await server.database.transaction(
+    createUserIdentityVerifiedStatements(server, usernameUpdateSessionId, "username_update")
+  )
 
   if (results[0] === undefined || results[0].count() < 1) {
     throw new ItemNotFoundError()
@@ -220,14 +199,14 @@ export async function completeUsernameUpdate(
     results = await server.database.transaction([
       {
         statement: `UPDATE user SET username = ?, display_username = ? WHERE id = ?
-AND EXISTS (SELECT 1 FROM username_update_session WHERE id = ? AND identity_verified = 1)
+AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'username_update' AND identity_verified = 1)
 RETURNING id`,
         params: [newUsername.toLowerCase(), newUsername, userId, usernameUpdateSessionId]
       },
-      {
-        statement: "DELETE FROM username_update_session WHERE id = ? AND identity_verified = 1",
-        params: [usernameUpdateSessionId]
-      }
+      createVerificationDeletionStatement(
+        "verification.id = ? AND verification.action = 'username_update' AND verification.identity_verified = 1",
+        [usernameUpdateSessionId]
+      )
     ])
   } catch (error) {
     if (isConstraintError(error)) {
@@ -257,16 +236,15 @@ export async function completeUsernameRemoval(
     },
     {
       statement: `UPDATE user SET username = NULL, display_username = NULL WHERE id = ? AND username IS NOT NULL
-AND EXISTS (SELECT 1 FROM username_update_session WHERE id = ? AND identity_verified = 1)
+AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'username_update' AND identity_verified = 1)
 AND ${condition}
 RETURNING id`,
       params: [userId, usernameUpdateSessionId, ...params]
     },
-    {
-      statement:
-        "DELETE FROM username_update_session WHERE id = ? AND identity_verified = 1 RETURNING id",
-      params: [usernameUpdateSessionId]
-    }
+    createVerificationDeletionStatement(
+      "verification.id = ? AND verification.action = 'username_update' AND verification.identity_verified = 1",
+      [usernameUpdateSessionId]
+    )
   ])
 
   const [row] = results[1] ?? []
@@ -286,23 +264,5 @@ export async function deleteUsernameUpdateSession(
   server: Server,
   usernameUpdateSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction([
-    {
-      statement: "DELETE FROM username_update_session WHERE id = ? RETURNING id",
-      params: [usernameUpdateSessionId]
-    },
-    ...(server.identityVerificationTable
-      ? [
-          {
-            statement:
-              "DELETE FROM identity_verification_session WHERE verifying_action = 'username_update' AND verifying_action_id = ?",
-            params: [usernameUpdateSessionId]
-          }
-        ]
-      : [])
-  ])
-
-  if (results[0] === undefined || results[0].count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await deleteUserVerification(server, usernameUpdateSessionId, "username_update")
 }

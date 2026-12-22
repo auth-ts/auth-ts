@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { afterEach, vi } from "vitest"
+import { afterEach, expect, onTestFinished, vi } from "vitest"
 import type { AuthMethod, OAuthCallbackErrorCode } from "../../src/action_definitions"
 import {
   type ActionErrorCode,
@@ -201,25 +201,26 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       signinCode: configured.includes("signinCode"),
       oauth: configured.includes("oauth")
     },
-    signinEmailCode: configured.includes("signinCode") && sends("sendSigninEmailCode"),
-    signinPhoneCode: configured.includes("signinCode") && sends("sendSigninPhoneCode"),
     passwordResetEmailCode:
       configured.includes("password") && sends("sendPasswordResetEmailCodeEmail"),
     passwordResetPhoneCode: configured.includes("password") && sends("sendPasswordResetPhoneCode"),
     passkeyOnly: configured.includes("passkey") && allowPasskeyOnly,
     twoFactor: configured.includes("password") && twoFactor !== undefined,
-    twoFactorEmailCode:
-      configured.includes("password") && (twoFactor?.methods.includes("email_code") ?? false),
-    twoFactorPhoneCode:
-      configured.includes("password") && (twoFactor?.methods.includes("phone_code") ?? false),
     twoFactorTOTP:
       configured.includes("password") && (twoFactor?.methods.includes("totp") ?? false),
     emailAddress,
     phoneNumber,
     username,
-    applicationActions: (options.applicationActions ?? []).length > 0,
     rateLimitsInDatabase: (options.rateLimit ?? "database") === "database",
     ...names
+  })
+
+  onTestFinished(async () => {
+    const tables = await database.tables().catch(() => [])
+
+    if (tables.some((table) => /^verifications?$/.test(table))) {
+      expect(await database.countOrphans()).toBe(0)
+    }
   })
 
   const emails: Email[] = []

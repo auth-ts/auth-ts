@@ -1,7 +1,6 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { getAuthSessionTables } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
-import { type DatabaseStatement, isConstraintError } from "./database"
+import type { DatabaseStatement } from "./database"
 import { ItemNotFoundError } from "./errors"
 import {
   createIdentityVerificationSession,
@@ -13,6 +12,13 @@ import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import {
+  createUserActionCondition,
+  createUserVerificationInsertStatement,
+  createVerificationDeletionStatement,
+  deleteUserVerification,
+  insertUserVerification
+} from "./verification"
 
 export interface PasskeyOnlyUpdateSession {
   id: string
@@ -62,28 +68,16 @@ export async function createPasskeyOnlyUpdateSession(
       now
     )
 
-  try {
-    await server.database.transaction([
-      {
-        statement:
-          "INSERT INTO passkey_only_update_session (id, auth_session_id, secret_hash, passkey_only, created_at) VALUES (?, ?, ?, ?, ?)",
-        params: [
-          passkeyOnlyUpdateSession.id,
-          passkeyOnlyUpdateSession.authSessionId,
-          passkeyOnlyUpdateSession.secretHash,
-          passkeyOnlyUpdateSession.passkeyOnly ? 1 : 0,
-          toUnixSeconds(passkeyOnlyUpdateSession.createdAt)
-        ]
-      },
-      createIdentityVerificationSessionInsertStatement(identityVerificationSession)
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemNotFoundError()
-    }
-
-    throw new Error(`failed to create passkey only update session: ${String(error)}`)
-  }
+  await insertUserVerification(server, [
+    createUserVerificationInsertStatement({
+      id: passkeyOnlyUpdateSession.id,
+      action: passkeyOnly ? "passkey_only_update" : "passkey_only_removal",
+      authSessionId,
+      secretHash: passkeyOnlyUpdateSession.secretHash,
+      createdAt: now
+    }),
+    createIdentityVerificationSessionInsertStatement(identityVerificationSession)
+  ])
 
   return {
     passkeyOnlyUpdateSession,
@@ -98,8 +92,8 @@ export async function getPasskeyOnlyUpdateSession(
   passkeyOnlyUpdateSessionId: string
 ): Promise<PasskeyOnlyUpdateSession> {
   const row = await server.database.queryOne(
-    "SELECT auth_session_id, secret_hash, passkey_only, identity_verified, created_at FROM passkey_only_update_session WHERE id = ?",
-    [passkeyOnlyUpdateSessionId]
+    "SELECT session_id, secret_hash, action, identity_verified, created_at FROM verification WHERE id = ? AND action IN ('passkey_only_update', 'passkey_only_removal') AND expires_at > ?",
+    [passkeyOnlyUpdateSessionId, toUnixSeconds(new Date())]
   )
 
   if (row === null) {
@@ -110,13 +104,9 @@ export async function getPasskeyOnlyUpdateSession(
     id: passkeyOnlyUpdateSessionId,
     authSessionId: row.string(0),
     secretHash: row.bytes(1),
-    passkeyOnly: Boolean(row.number(2)),
+    passkeyOnly: row.string(2) === "passkey_only_update",
     identityVerified: Boolean(row.number(3)),
     createdAt: fromUnixSeconds(row.number(4))
-  }
-
-  if (Date.now() - passkeyOnlyUpdateSession.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError()
   }
 
   return passkeyOnlyUpdateSession
@@ -197,7 +187,7 @@ export async function completePasskeyOnlyUpdate(
   const results = await server.database.transaction([
     {
       statement: `UPDATE user SET passkey_only = ? WHERE id = ? AND passkey_only <> ?
-AND EXISTS (SELECT 1 FROM passkey_only_update_session WHERE id = ? AND identity_verified = 1 AND passkey_only = ?)${
+AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = ? AND identity_verified = 1)${
         passkeyOnly
           ? `
 AND EXISTS (SELECT 1 FROM passkey WHERE user_id = ?)
@@ -210,28 +200,23 @@ RETURNING id`,
         userId,
         value,
         passkeyOnlyUpdateSessionId,
-        value,
+        passkeyOnly ? "passkey_only_update" : "passkey_only_removal",
         ...(passkeyOnly ? [userId, userId] : [])
       ]
     },
     ...(passkeyOnly
-      ? createPasskeyOnlyCleanupStatements(
-          server,
-          passkeyOnlyUpdateSessionId,
-          authSessionId,
-          userId
-        )
+      ? createPasskeyOnlyCleanupStatements(passkeyOnlyUpdateSessionId, authSessionId, userId)
       : [
           {
             statement:
-              "DELETE FROM account_recovery_session WHERE user_id = ? AND EXISTS (SELECT 1 FROM user WHERE id = ? AND passkey_only = 0)",
+              "DELETE FROM verification WHERE user_id = ? AND action = 'account_recovery' AND EXISTS (SELECT 1 FROM user WHERE id = ? AND passkey_only = 0)",
             params: [userId, userId]
           }
         ]),
-    {
-      statement: "DELETE FROM passkey_only_update_session WHERE id = ?",
-      params: [passkeyOnlyUpdateSessionId]
-    }
+    createVerificationDeletionStatement(
+      `verification.id = ? AND ${createUserActionCondition("passkey_only_update")}`,
+      [passkeyOnlyUpdateSessionId]
+    )
   ])
 
   if (results[0] === undefined || results[0].count() < 1) {
@@ -241,69 +226,31 @@ RETURNING id`,
 
 // Ends everything that another sign-in method may have started, except the current auth session.
 function createPasskeyOnlyCleanupStatements(
-  server: Server,
   passkeyOnlyUpdateSessionId: string,
   authSessionId: string,
   userId: string
 ): DatabaseStatement[] {
-  const { password } = server.authMethods
-
   const turnedOnCondition = `EXISTS (SELECT 1 FROM user
-INNER JOIN passkey_only_update_session ON passkey_only_update_session.id = ?
+INNER JOIN verification AS passkey_only_update ON passkey_only_update.id = ?
 WHERE user.id = ?
 AND user.passkey_only = 1
-AND passkey_only_update_session.identity_verified = 1
-AND passkey_only_update_session.passkey_only = 1)`
+AND passkey_only_update.action = 'passkey_only_update'
+AND passkey_only_update.identity_verified = 1)`
 
-  const authSessionTables = [...getAuthSessionTables(server), "account_deletion_session"].filter(
-    (table) => table !== "passkey_only_update_session"
-  )
-
-  const userTables = [
-    ...(server.signinEmailCodeTable ? ["email_code_signin_session"] : []),
-    ...(server.signinPhoneCodeTable ? ["phone_code_signin_session"] : []),
-    ...(server.twoFactor ? ["two_factor_verification_session"] : []),
-    ...(password ? ["password_reset_session"] : []),
-    "account_recovery_session"
-  ]
-
-  return [
-    ...authSessionTables.map((table) => ({
-      statement: `DELETE FROM ${table} WHERE auth_session_id IN (SELECT id FROM session WHERE user_id = ?) AND ${turnedOnCondition}`,
-      params: [userId, passkeyOnlyUpdateSessionId, userId]
-    })),
-    ...userTables.map((table) => ({
-      statement: `DELETE FROM ${table} WHERE user_id = ? AND ${turnedOnCondition}`,
-      params: [userId, passkeyOnlyUpdateSessionId, userId]
-    })),
-    {
-      statement: `DELETE FROM passkey_only_update_session WHERE auth_session_id IN (SELECT id FROM session WHERE user_id = ?) AND id <> ? AND ${turnedOnCondition}`,
-      params: [userId, passkeyOnlyUpdateSessionId, passkeyOnlyUpdateSessionId, userId]
-    },
-    {
-      statement: `DELETE FROM session WHERE user_id = ? AND id <> ? AND ${turnedOnCondition}`,
-      params: [userId, authSessionId, passkeyOnlyUpdateSessionId, userId]
-    }
-  ]
+  return ["verification", "session"].map((table) => ({
+    statement: `DELETE FROM ${table} WHERE user_id = ? AND id <> ? AND ${turnedOnCondition}`,
+    params: [
+      userId,
+      table === "session" ? authSessionId : passkeyOnlyUpdateSessionId,
+      passkeyOnlyUpdateSessionId,
+      userId
+    ]
+  }))
 }
 
 export async function deletePasskeyOnlyUpdateSession(
   server: Server,
   passkeyOnlyUpdateSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction([
-    {
-      statement:
-        "DELETE FROM identity_verification_session WHERE verifying_action = 'passkey_only_update' AND verifying_action_id = ? AND EXISTS (SELECT 1 FROM passkey_only_update_session WHERE id = ?)",
-      params: [passkeyOnlyUpdateSessionId, passkeyOnlyUpdateSessionId]
-    },
-    {
-      statement: "DELETE FROM passkey_only_update_session WHERE id = ? RETURNING id",
-      params: [passkeyOnlyUpdateSessionId]
-    }
-  ])
-
-  if (results[1] === undefined || results[1].count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await deleteUserVerification(server, passkeyOnlyUpdateSessionId, "passkey_only_update")
 }

@@ -76,7 +76,7 @@ describe.each([
 
     expect(await readAccounts(app)).toEqual(before)
     expect(await app.auth.getUserOAuthAccounts(userId)).toHaveLength(1)
-    expect(await app.database.count("oauth_signin_session")).toBe(0)
+    expect(await app.database.countOperations("oauth_signin")).toBe(0)
     expect(app.emails).toHaveLength(emailCount)
     expect(app.logs).toEqual([])
     await app.database.close()

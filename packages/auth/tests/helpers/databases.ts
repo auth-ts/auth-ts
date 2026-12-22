@@ -7,6 +7,7 @@ import { drizzle as drizzleSQLiteProxy } from "drizzle-orm/sqlite-proxy"
 import { drizzle as drizzleStablePGlite } from "drizzle-orm-stable/pglite"
 import { drizzle as drizzleStableSQLiteProxy } from "drizzle-orm-stable/sqlite-proxy"
 import { inject } from "vitest"
+import type { VerifyingAction } from "../../src/action_definitions"
 import { type AuthOptions, createAuthDatabase } from "../../src/index"
 import { type Dialect, toDialectStatement } from "../../src/database_names"
 import { generateSQL, type SchemaOptions } from "../../src/schema"
@@ -17,9 +18,84 @@ export interface TestDatabase {
   database: AuthOptions["database"]
   query(statement: string): Promise<Record<string, unknown>[]>
   count(table: string): Promise<number>
+  countOperations(...operations: Operation[]): Promise<number>
+  // Rows left behind by the verification they belonged to.
+  countOrphans(): Promise<number>
   tables(): Promise<string[]>
   close(): Promise<void>
 }
+
+export type Operation =
+  | VerifyingAction
+  | "signup"
+  | "email_code_signin"
+  | "phone_code_signin"
+  | "passkey_signin"
+  | "oauth_signin"
+  | "password_reset"
+  | "account_recovery"
+  | "identity_verification"
+  | "two_factor_verification"
+
+const operations: Record<Operation, string[]> = {
+  signup: ["signup", "phone_number_signup"],
+  email_code_signin: ["email_code_signin"],
+  phone_code_signin: ["phone_code_signin"],
+  passkey_signin: ["passkey_signin"],
+  oauth_signin: ["oauth_signin"],
+  password_reset: [
+    "password_reset",
+    "username_password_reset",
+    "phone_number_password_reset",
+    "username_phone_number_password_reset"
+  ],
+  account_recovery: ["account_recovery"],
+  identity_verification: ["identity_verification"],
+  two_factor_verification: ["two_factor_verification"],
+  two_factor_registration: ["two_factor_registration"],
+  two_factor_deletion: ["two_factor_deletion"],
+  account_deletion: ["account_deletion"],
+  application_action: ["application"],
+  auth_session_deletion: ["auth_session_deletion", "other_auth_sessions_deletion"],
+  email_address_update: ["email_address_update"],
+  oauth_account_connection: ["oauth_account_connection"],
+  oauth_account_disconnection: ["oauth_account_disconnection"],
+  passkey_deletion: ["passkey_deletion"],
+  passkey_only_update: ["passkey_only_update", "passkey_only_removal"],
+  passkey_registration: ["passkey_registration"],
+  password_update: ["password_update", "initial_password_update"],
+  phone_number_update: ["phone_number_update"],
+  recovery_code_generation: ["recovery_code_generation"],
+  username_update: ["username_update"]
+}
+
+// Everything a signed-in user can have unfinished, and how they confirm it's them.
+export const accountOperations: Operation[] = [
+  "account_deletion",
+  "application_action",
+  "auth_session_deletion",
+  "email_address_update",
+  "identity_verification",
+  "oauth_account_connection",
+  "oauth_account_disconnection",
+  "passkey_deletion",
+  "passkey_only_update",
+  "passkey_registration",
+  "password_update",
+  "phone_number_update",
+  "recovery_code_generation",
+  "username_update"
+]
+
+export function createOperationCondition(...names: Operation[]): string {
+  const actions = names.flatMap((name) => operations[name]).map((action) => `'${action}'`)
+  return `action IN (${actions.join(", ")})`
+}
+
+const relatedRows = `(action LIKE 'identity_verification%'
+OR action LIKE '%\\_code' ESCAPE '\\'
+OR action = 'password_reset_two_factor'
+OR (action = 'two_factor_verification' AND identifier = 'password_reset' AND target_id IS NOT NULL))`
 
 export type CreateTestDatabase = (config: SchemaConfig) => Promise<TestDatabase>
 
@@ -39,6 +115,20 @@ function createTestDatabase(
     query,
     async count(table) {
       const [row] = await query(`SELECT count(*) AS count FROM ${table}`)
+      return Number(row!.count)
+    },
+    async countOperations(...names) {
+      const [row] = await query(
+        `SELECT count(*) AS count FROM verification WHERE ${createOperationCondition(...names)}`
+      )
+
+      return Number(row!.count)
+    },
+    async countOrphans() {
+      const [row] = await query(
+        `SELECT count(*) AS count FROM verification WHERE ${relatedRows} AND NOT EXISTS (SELECT 1 FROM verification AS parent WHERE parent.id = verification.target_id)`
+      )
+
       return Number(row!.count)
     },
     async tables() {

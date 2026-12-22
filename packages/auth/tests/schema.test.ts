@@ -19,19 +19,14 @@ function createOptions(
       signinCode: methods.includes("signinCode"),
       oauth: methods.includes("oauth")
     },
-    signinEmailCode: methods.includes("signinCode") && options.emailAddress !== false,
-    signinPhoneCode: methods.includes("signinCode") && options.phoneNumber === true,
     passwordResetEmailCode: methods.includes("password") && options.emailAddress !== false,
     passwordResetPhoneCode: methods.includes("password") && options.phoneNumber === true,
     passkeyOnly: methods.includes("passkey"),
     emailAddress: true,
     phoneNumber: false,
     username: false,
-    applicationActions: false,
     rateLimitsInDatabase: true,
     twoFactor: false,
-    twoFactorEmailCode: false,
-    twoFactorPhoneCode: false,
     twoFactorTOTP: false,
     ...options
   }
@@ -41,243 +36,179 @@ function getTables(options: SchemaOptions): string[] {
   return [...generateSQL(options).matchAll(/^CREATE TABLE "?(\w+)"? \(/gm)].map(([, name]) => name!)
 }
 
-const everyTable = [
-  "user",
-  "passkey",
-  "session",
-  "signup_session",
-  "email_code_signin_session",
-  "passkey_signin_attempt",
-  "identity_verification_session",
-  "email_address_update_session",
-  "passkey_registration_session",
-  "passkey_deletion_session",
-  "passkey_only_update_session",
-  "recovery_code",
-  "recovery_code_generation_session",
-  "account_recovery_session",
-  "auth_session_deletion_session",
-  "account_deletion_session",
-  "password_update_session",
-  "password_reset_session",
-  "oauth_account",
-  "oauth_signin_session",
-  "oauth_account_connection_session",
-  "oauth_account_disconnection_session",
-  "rate_limit"
-]
+function getColumns(options: SchemaOptions, table = "verification"): string[] {
+  const [, body] = new RegExp(`CREATE TABLE ${table} \\(\\n([^;]*?)\\n\\)`).exec(
+    generateSQL(options).replaceAll('"', "")
+  )!
 
-const passwordTables = ["password_update_session", "password_reset_session"]
+  return body!.split("\n").map((line) => line.trim().split(" ")[0]!)
+}
 
-const oauthTables = [
-  "oauth_account",
-  "oauth_signin_session",
-  "oauth_account_connection_session",
-  "oauth_account_disconnection_session"
-]
+const everyFeature: Partial<SchemaOptions> = {
+  phoneNumber: true,
+  username: true,
+  twoFactor: true,
+  twoFactorTOTP: true
+}
 
-const passkeyTables = [
-  "passkey",
-  "passkey_signin_attempt",
-  "passkey_registration_session",
-  "passkey_deletion_session",
-  "passkey_only_update_session",
-  "recovery_code",
-  "recovery_code_generation_session",
-  "account_recovery_session"
-]
+test("everything takes eight tables", () => {
+  const options = createOptions(undefined, everyFeature)
 
-test.each<[AuthMethod[], string[]]>([
-  [["password", "passkey", "signinCode", "oauth"], []],
-  [["password", "passkey", "signinCode"], oauthTables],
-  [
-    ["password"],
-    [...passkeyTables, ...oauthTables, "email_code_signin_session", "identity_verification_session"]
-  ],
-  [["signinCode"], [...passwordTables, ...passkeyTables, ...oauthTables]],
-  [
-    ["passkey", "signinCode"],
-    [...passwordTables, ...oauthTables]
-  ],
-  [
-    ["password", "passkey"],
-    ["email_code_signin_session", ...oauthTables]
-  ],
-  [
-    ["password", "oauth"],
-    ["email_code_signin_session", ...passkeyTables]
-  ]
-])("%j has the tables it needs", (methods, missing) => {
-  const expected = everyTable.filter((table) => !missing.includes(table))
-  expect(getTables(createOptions(methods)).sort()).toEqual(expected.sort())
+  expect(getTables(options)).toEqual([
+    "user",
+    "session",
+    "verification",
+    "passkey",
+    "oauth_account",
+    "totp_credential",
+    "recovery_code",
+    "rate_limit"
+  ])
+
+  const columns = getTables(options).flatMap((table) => getColumns(options, table))
+  expect(columns).toHaveLength(72)
 })
 
-const passkeyOnlyTables = [
-  "passkey_only_update_session",
-  "recovery_code",
-  "recovery_code_generation_session",
-  "account_recovery_session"
+const alwaysNeeded = [
+  "id",
+  "action",
+  "target_id",
+  "user_id",
+  "session_id",
+  "secret_hash",
+  "created_at",
+  "expires_at",
+  "identity_verified",
+  "identifier"
 ]
 
-test("ordinary passkeys have no tables for passkey-only accounts", () => {
-  expect(getTables(createOptions(undefined, { passkeyOnly: false })).sort()).toEqual(
-    everyTable.filter((table) => !passkeyOnlyTables.includes(table)).sort()
+const codeColumns = ["code", "code_hash", "code_salt"]
+const passkeyColumns = ["webauthn_credential_id", "webauthn_authenticator_id", "cose_public_key"]
+const oauthColumns = ["state", "code_verifier", "redirect_url", "error_url"]
+
+test("the verification table has every column with everything on", () => {
+  expect(getColumns(createOptions(undefined, everyFeature))).toEqual([
+    ...alwaysNeeded,
+    ...codeColumns,
+    "challenge",
+    ...passkeyColumns,
+    "totp_key",
+    ...oauthColumns
+  ])
+})
+
+const passkeyTables = ["passkey", "recovery_code"]
+
+test.each<[AuthMethod[], string[], string[]]>([
+  [
+    ["password", "passkey", "signinCode", "oauth"],
+    [...passkeyTables, "oauth_account"],
+    ["challenge", ...passkeyColumns, ...oauthColumns]
+  ],
+  [["password", "passkey", "signinCode"], passkeyTables, ["challenge", ...passkeyColumns]],
+  [["password"], [], []],
+  [["signinCode"], [], ["challenge"]],
+  [["passkey", "signinCode"], passkeyTables, ["challenge", ...passkeyColumns]],
+  [["password", "passkey"], passkeyTables, ["challenge", ...passkeyColumns]],
+  [["password", "oauth"], ["oauth_account"], ["challenge", ...oauthColumns]]
+])("%j has the tables and columns it needs", (methods, tables, columns) => {
+  const options = createOptions(methods)
+
+  expect(getTables(options).sort()).toEqual(
+    ["user", "session", "verification", "rate_limit", ...tables].sort()
   )
+
+  expect(getColumns(options)).toEqual([...alwaysNeeded, ...codeColumns, ...columns])
+})
+
+test("ordinary passkeys have no table for recovery codes", () => {
+  expect(getTables(createOptions(undefined, { passkeyOnly: false }))).toEqual([
+    "user",
+    "session",
+    "verification",
+    "passkey",
+    "oauth_account",
+    "rate_limit"
+  ])
 })
 
 test("the rate limit table is only there when limits are in the database", () => {
-  const tables = getTables(createOptions(undefined, { rateLimitsInDatabase: false }))
-  expect(tables).toHaveLength(22)
-  expect(tables).not.toContain("rate_limit")
+  const options = createOptions(["password"], { rateLimitsInDatabase: false })
+  expect(getTables(options)).toEqual(["user", "session", "verification"])
 })
 
 test.each<Dialect>(["sqlite", "postgresql"])(
   "nothing about OAuth is in the %s schema without it",
   (dialect) => {
     const options = createOptions(["password", "passkey", "signinCode"], { dialect })
-    expect(generateSQL(options)).not.toMatch(/oauth|UNIQUE INDEX/i)
-    expect(generateDrizzleSchema(options)).not.toMatch(/oauth|uniqueIndex/i)
+    const oauth = /oauth|unique ?index|"state"|\bstate\b|code_?verifier|redirect_?url|error_?url/i
+    expect(generateSQL(options)).not.toMatch(oauth)
+    expect(generateDrizzleSchema(options)).not.toMatch(oauth)
   }
 )
 
-test("an app without emails has no tables for them", () => {
-  const options = createOptions(["passkey", "oauth"], { emailAddress: false })
+test("a code is only stored where the app sends one", () => {
+  const getCodes = (methods: AuthMethod[], options: Partial<SchemaOptions>) =>
+    getColumns(createOptions(methods, options)).filter((column) => codeColumns.includes(column))
 
-  const missing = [
-    ...passwordTables,
-    "signup_session",
-    "email_code_signin_session",
-    "email_address_update_session"
-  ]
+  expect(getCodes(["passkey", "oauth"], { emailAddress: false })).toEqual([])
 
-  expect(getTables(options).sort()).toEqual(
-    everyTable.filter((table) => !missing.includes(table)).sort()
+  // A phone number to confirm, and to send a code to.
+  expect(getCodes(["oauth"], { emailAddress: false, phoneNumber: true })).toEqual(codeColumns)
+  expect(getCodes(["oauth"], {})).toEqual(codeColumns)
+
+  // Without another method, the password is what confirms it's you.
+  const withoutReset = { passwordResetEmailCode: false, passwordResetPhoneCode: false }
+  expect(getCodes(["password"], withoutReset)).toEqual(["code"])
+  expect(getCodes(["password"], { ...withoutReset, twoFactor: true })).toEqual(codeColumns)
+
+  expect(getCodes(["password"], { ...withoutReset, passwordResetEmailCode: true })).toEqual(
+    codeColumns
   )
+
+  expect(getCodes(["password"], { ...withoutReset, passwordResetPhoneCode: true })).toEqual(
+    codeColumns
+  )
+
+  expect(getCodes(["signinCode"], withoutReset)).toEqual(codeColumns)
 })
 
-test("application actions add one table", () => {
-  for (const dialect of ["sqlite", "postgresql"] as const) {
-    expect(generateSQL(createOptions(undefined, { dialect }))).not.toMatch(/application|operation/i)
-  }
+test("username and phone number only add columns to the user", () => {
+  const without = createOptions()
+  expect(generateSQL(without)).not.toMatch(/username|phone/i)
 
-  const options = createOptions(undefined, { applicationActions: true })
-  expect(getTables(options).sort()).toEqual([...everyTable, "application_action_session"].sort())
-
-  expect(generateSQL(options)).toContain(`CREATE TABLE application_action_session (
-    id TEXT NOT NULL PRIMARY KEY,
-    auth_session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
-    secret_hash BLOB NOT NULL,
-    action TEXT NOT NULL,
-    operation_id TEXT NOT NULL,
-    identity_verified INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL
-) STRICT;
-
-CREATE INDEX application_action_session_auth_session_id_index ON application_action_session(auth_session_id);
-`)
-
-  const passwordOnly = createOptions(["password"], { applicationActions: true })
-  expect(getTables(passwordOnly)).toContain("application_action_session")
-  expect(getTables(passwordOnly)).not.toContain("identity_verification_session")
-
-  expect(
-    generateDrizzleSchema(
-      createOptions(undefined, { applicationActions: true, plural: true, camelCase: true })
-    )
-  ).toContain('applicationActionSessions = sqliteTable("applicationActionSessions"')
-})
-
-test("username adds its columns", () => {
-  expect(generateSQL(createOptions())).not.toMatch(/username/i)
-  const sql = generateSQL(createOptions(undefined, { username: true }))
-  expect(sql).toContain("CREATE TABLE username_update_session (")
+  const both = createOptions(undefined, { username: true, phoneNumber: true })
+  expect(getTables(both)).toEqual(getTables(without))
+  expect(getColumns(both)).toEqual(getColumns(without))
+  const sql = generateSQL(both)
+  expect(sql).toContain("    phone_number TEXT UNIQUE,\n")
   expect(sql).toContain("    username TEXT UNIQUE,\n    display_username TEXT,\n")
-  expect(sql).toContain("    started_with_username INTEGER NOT NULL DEFAULT 0,\n")
 
   expect(
     generateDrizzleSchema(createOptions(undefined, { username: true, camelCase: true }))
   ).toContain('displayUsername: text("displayUsername")')
 })
 
-test("phone numbers add their tables and columns", () => {
-  expect(generateSQL(createOptions())).not.toMatch(/phone/i)
-  const both = createOptions(undefined, { phoneNumber: true })
-  const phoneNumberTables = ["phone_code_signin_session", "phone_number_update_session"]
-  expect(getTables(both).sort()).toEqual([...everyTable, ...phoneNumberTables].sort())
-  expect(generateSQL(both)).toContain("    phone_number TEXT UNIQUE,\n")
+describe.each<Dialect>(["sqlite", "postgresql"])("verifications in the %s schema", (dialect) => {
+  test("end with their user and session", () => {
+    const sql = generateSQL(createOptions(["password"], { dialect })).replaceAll('"', "")
+    expect(sql).toMatch(/ user_id TEXT REFERENCES user\w*\(id\) ON DELETE CASCADE/)
+    expect(sql).toMatch(/ session_id TEXT REFERENCES session\w*\(id\) ON DELETE CASCADE/)
+    expect(sql).toMatch(/ target_id TEXT,/)
+    expect(sql).toMatch(/ identity_verified INTEGER NOT NULL DEFAULT 0/)
 
-  const phoneNumberOnly = createOptions(undefined, { emailAddress: false, phoneNumber: true })
-  const emailAddressTables = ["email_code_signin_session", "email_address_update_session"]
-
-  expect(getTables(phoneNumberOnly).sort()).toEqual(
-    [...everyTable, ...phoneNumberTables]
-      .filter((table) => !emailAddressTables.includes(table))
-      .sort()
-  )
-})
-
-test("a code is only optional when there are two kinds", () => {
-  const getColumns = (options: Partial<SchemaOptions>) =>
-    /CREATE TABLE password_reset_session \([^;]*?\n\)/
-      .exec(generateSQL(createOptions(undefined, options)))![0]
-      .match(/(email|phone)_code_hash.*/g)
-
-  expect(getColumns({})).toEqual(["email_code_hash BLOB NOT NULL,"])
-
-  expect(getColumns({ emailAddress: false, phoneNumber: true })).toEqual([
-    "phone_code_hash BLOB NOT NULL,"
-  ])
-
-  expect(getColumns({ phoneNumber: true })).toEqual([
-    "email_code_hash BLOB,",
-    "phone_code_hash BLOB,"
-  ])
-})
-
-describe.each<Dialect>(["sqlite", "postgresql"])("codes in the %s schema", (dialect) => {
-  const both = createOptions(undefined, { dialect, phoneNumber: true })
-
-  test.each<[keyof SchemaOptions, string[]]>([
-    ["signinEmailCode", ["email_code_signin_session"]],
-    ["signinPhoneCode", ["phone_code_signin_session"]],
-    ["passwordResetEmailCode", []],
-    ["passwordResetPhoneCode", []]
-  ])("without %s only leave out what it needs", (sender, missing) => {
-    const without = { ...both, [sender]: false }
-    expect(getTables(without)).toEqual(getTables(both).filter((name) => !missing.includes(name)))
-
-    const getColumns = (options: SchemaOptions, table: string) =>
-      new RegExp(`CREATE TABLE "?${table}"? [^;]*`)
-        .exec(generateSQL(options))![0]
-        .match(/\b(email|phone)_code_\w+/g)
-
-    expect(getColumns(without, "password_reset_session")).toEqual([
-      ...(sender === "passwordResetEmailCode" ? [] : ["email_code_hash", "email_code_salt"]),
-      ...(sender === "passwordResetPhoneCode" ? [] : ["phone_code_hash", "phone_code_salt"])
-    ])
-
-    for (const table of ["user", "signup_session", "identity_verification_session"]) {
-      expect(getColumns(without, table)).toEqual(getColumns(both, table))
-    }
-
-    for (const name of [...missing, ...missing.map((table) => `${table}_user_id_index`)]) {
-      expect(generateSQL(both)).toContain(name)
-      expect(generateSQL(without)).not.toContain(name)
-      expect(generateDrizzleSchema(without)).not.toContain(name)
+    for (const column of ["target_id", "user_id", "session_id"]) {
+      expect(sql).toContain(`CREATE INDEX verification_${column}_index ON verification(${column});`)
     }
   })
+})
 
-  test("to confirm it's you are only stored for what the app has", () => {
-    const getCodes = (options: Partial<SchemaOptions>) =>
-      /CREATE TABLE "?identity_verification_session"? [^;]*/
-        .exec(generateSQL(createOptions(["oauth"], { dialect, ...options })))![0]
-        .match(/\b(email|phone)_code_hash/g) ?? []
-
-    expect(getCodes({})).toEqual(["email_code_hash"])
-    expect(getCodes({ emailAddress: false })).toEqual([])
-    expect(getCodes({ emailAddress: false, phoneNumber: true })).toEqual(["phone_code_hash"])
-    expect(getCodes({ phoneNumber: true })).toEqual(["email_code_hash", "phone_code_hash"])
-  })
+test("names can be plural and in camel case", () => {
+  const schema = generateDrizzleSchema(createOptions(undefined, { plural: true, camelCase: true }))
+  expect(schema).toContain('verifications = sqliteTable("verifications"')
+  expect(schema).toContain('sessions = sqliteTable("sessions"')
+  expect(schema).toContain('identityVerified: integer("identityVerified")')
+  expect(schema).toContain('index("verificationsTargetIdIndex")')
 })
 
 test("a user's email address is unique, but can be missing", () => {
@@ -296,8 +227,6 @@ describe.each(cases)("$dialect, plural: $plural, camelCase: $camelCase", (names)
     const options = createOptions(undefined, {
       phoneNumber: true,
       twoFactor: true,
-      twoFactorEmailCode: true,
-      twoFactorPhoneCode: true,
       twoFactorTOTP: true,
       ...names
     })
@@ -374,7 +303,7 @@ describe.each<Dialect>(["sqlite", "postgresql"])("passkeys in the %s schema", (d
     const withoutPasskeyOnly = { ...options, passkeyOnly: false }
     expect(generateSQL(withoutPasskeyOnly)).not.toMatch(/passkey_only|recovery/)
     expect(generateDrizzleSchema(withoutPasskeyOnly)).not.toMatch(/passkey_?only|recovery/i)
-    expect(getTables(withoutPasskeyOnly)).toContain("passkey_deletion_session")
+    expect(getTables(withoutPasskeyOnly)).toContain("passkey")
   })
 
   test("leave nothing behind in an app that never had them", () => {
@@ -384,131 +313,46 @@ describe.each<Dialect>(["sqlite", "postgresql"])("passkeys in the %s schema", (d
       phoneNumber: true
     })
 
-    // The challenge is on every identity check.
-    const withoutChallenge = (schema: string) =>
-      schema
-        .replace(/.*passkey_verification_challenge.*/gi, "")
-        .replace(/.*passkeyVerificationChallenge.*/g, "")
-
-    expect(withoutChallenge(generateSQL(options))).not.toMatch(/passkey|recovery/i)
-    expect(withoutChallenge(generateDrizzleSchema(options))).not.toMatch(/passkey|recovery/i)
-    expect(getTables(options)).toContain("username_update_session")
+    const passkey = /passkey|recovery|webauthn|cose_?public_?key/i
+    expect(generateSQL(options)).not.toMatch(passkey)
+    expect(generateDrizzleSchema(options)).not.toMatch(passkey)
   })
 })
-
-describe.each<Dialect>(["sqlite", "postgresql"])(
-  "the codes of two-step verification in the %s schema",
-  (dialect) => {
-    test.each<[string, Partial<SchemaOptions>, string[]]>([
-      ["an app", { twoFactorTOTP: true }, []],
-      ["emails", { twoFactorEmailCode: true }, ["email_code_hash", "email_code_salt"]],
-      [
-        "texts",
-        { twoFactorPhoneCode: true },
-        ["phone_code_hash", "phone_code_salt", "phone_code_created_at"]
-      ]
-    ])("only has the columns for %s", (_, method, expected) => {
-      const options = createOptions(["password"], {
-        dialect,
-        phoneNumber: true,
-        twoFactor: true,
-        ...method
-      })
-
-      const sql = generateSQL(options).replaceAll('"', "")
-      const drizzle = generateDrizzleSchema(options)
-
-      for (const table of ["two_factor_verification_session", "two_factor_registration_session"]) {
-        const [definition] = new RegExp(`CREATE TABLE ${table} [^;]*`).exec(sql)!
-        const [schema] = new RegExp(`"${table}", {[^]*?\\n}`).exec(drizzle)!
-
-        for (const source of [definition, schema]) {
-          expect(source.match(/\b(email|phone)_code_\w+/g) ?? []).toEqual(expected)
-        }
-      }
-    })
-  }
-)
 
 describe.each<Dialect>(["sqlite", "postgresql"])(
   "two-step verification in the %s schema",
   (dialect) => {
     const methods: AuthMethod[] = ["password", "passkey", "signinCode"]
-    const recoveryCodeTables = ["recovery_code", "recovery_code_generation_session"]
-    const passkeyOnlyAccountTables = ["passkey_only_update_session", "account_recovery_session"]
-
-    const twoFactorTables = [
-      "two_factor_verification_session",
-      "two_factor_registration_session",
-      "two_factor_deletion_session"
-    ]
-
-    const conditionalTables = [
-      ...recoveryCodeTables,
-      ...passkeyOnlyAccountTables,
-      ...twoFactorTables,
-      "totp_credential",
-      "identity_verification_session"
-    ]
 
     test.each<[string, AuthMethod[], Partial<SchemaOptions>, string[]]>([
       ["neither", ["password"], {}, []],
-      ["passkeys", methods, {}, ["identity_verification_session"]],
-      [
-        "passkey-only accounts",
-        methods,
-        { passkeyOnly: true },
-        [...recoveryCodeTables, ...passkeyOnlyAccountTables, "identity_verification_session"]
-      ],
-      [
-        "email and text codes",
-        ["password"],
-        { twoFactor: true },
-        [...recoveryCodeTables, ...twoFactorTables, "identity_verification_session"]
-      ],
+      ["passkeys", methods, {}, []],
+      ["passkey-only accounts", methods, { passkeyOnly: true }, ["recovery_code"]],
+      ["email and text codes", ["password"], { twoFactor: true }, ["recovery_code"]],
       [
         "authenticator apps",
         ["password"],
         { twoFactor: true, twoFactorTOTP: true },
-        [
-          ...recoveryCodeTables,
-          ...twoFactorTables,
-          "totp_credential",
-          "identity_verification_session"
-        ]
-      ],
-      [
-        "authenticator apps and passkeys",
-        methods,
-        { twoFactor: true, twoFactorTOTP: true },
-        [
-          ...recoveryCodeTables,
-          ...twoFactorTables,
-          "totp_credential",
-          "identity_verification_session"
-        ]
+        ["totp_credential", "recovery_code"]
       ],
       [
         "everything",
         methods,
         { passkeyOnly: true, twoFactor: true, twoFactorTOTP: true },
-        conditionalTables
+        ["totp_credential", "recovery_code"]
       ]
     ])("%s", (_, authMethods, features, expected) => {
       const options = createOptions(authMethods, { dialect, passkeyOnly: false, ...features })
 
       expect(
-        getTables(options)
-          .filter((table) => conditionalTables.includes(table))
-          .sort()
-      ).toEqual([...expected].sort())
+        getTables(options).filter((table) => ["totp_credential", "recovery_code"].includes(table))
+      ).toEqual(expected)
 
       const columns = {
         two_factor_method: options.twoFactor,
-        two_factor_verified: options.twoFactor,
-        user_password_verified: options.twoFactor,
-        encrypted_totp_key: options.twoFactorTOTP,
-        passkey_only: options.passkeyOnly
+        totp_key: options.twoFactorTOTP,
+        passkey_only: options.passkeyOnly,
+        challenge: options.twoFactor || authMethods.length > 1
       }
 
       for (const [column, needed] of Object.entries(columns)) {
@@ -518,7 +362,7 @@ describe.each<Dialect>(["sqlite", "postgresql"])(
       }
 
       if (!options.twoFactor) {
-        expect(generateSQL(options)).not.toMatch(/two_factor|totp|user_password_verified/i)
+        expect(generateSQL(options)).not.toMatch(/two_factor|totp/i)
       }
     })
   }

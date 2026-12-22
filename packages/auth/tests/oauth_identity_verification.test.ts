@@ -20,6 +20,7 @@ import {
   verifyIdentityWithEmailCode,
   verifyIdentityWithOAuth
 } from "./helpers/app"
+import { createOperationCondition } from "./helpers/databases"
 import { createProviderServer, holdProfileResponse } from "./helpers/provider"
 
 async function createSignedInApp(options: TestAppOptions = {}): Promise<{
@@ -34,7 +35,10 @@ async function createSignedInApp(options: TestAppOptions = {}): Promise<{
 }
 
 async function isIdentityVerified(app: TestApp): Promise<boolean> {
-  const [row] = await app.database.query("SELECT identity_verified FROM account_deletion_session")
+  const [row] = await app.database.query(
+    "SELECT identity_verified FROM verification WHERE action = 'account_deletion'"
+  )
+
   return row!.identity_verified === 1
 }
 
@@ -74,13 +78,13 @@ test("confirms every action, and nothing else", async () => {
     expect(browser.cookies.has("identity_verification_session_token")).toBe(false)
 
     const rows = await app.database.query(
-      `SELECT identity_verified FROM ${verifyingAction}_session`
+      `SELECT identity_verified FROM verification WHERE ${createOperationCondition(verifyingAction)}`
     )
 
     expect(rows.map((row) => row.identity_verified)).toEqual([1])
   }
 
-  expect(await app.database.count("identity_verification_session")).toBe(0)
+  expect(await app.database.countOperations("identity_verification")).toBe(0)
   expect(await app.database.count("session")).toBe(1)
   expect(await app.database.count("user")).toBe(1)
   expect(await app.database.count("oauth_account")).toBe(1)
@@ -302,7 +306,7 @@ describe("the callback", () => {
     const second = app.provider.authorize(await startOAuthIdentityVerification(browser))
     await expectOk(browser.run("cancel_identity_verification"))
     expect(await openCallback(browser, second)).toBe("invalid_state")
-    expect(await app.database.count("email_address_update_session")).toBe(0)
+    expect(await app.database.countOperations("email_address_update")).toBe(0)
   })
 
   test.each(["cancelled", "finished with an email code"])(

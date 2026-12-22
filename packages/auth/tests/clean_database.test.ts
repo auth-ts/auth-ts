@@ -16,9 +16,11 @@ import {
   startApplicationAction
 } from "./helpers/app"
 import {
+  accountOperations,
   createDrizzlePostgresDatabase,
   createSQLiteDatabase,
-  createSQLiteDatabaseWithoutForeignKeys
+  createSQLiteDatabaseWithoutForeignKeys,
+  type Operation
 } from "./helpers/databases"
 
 const emailAddress = "user@example.com"
@@ -60,10 +62,19 @@ test("deletes what has expired, and keeps accounts", async () => {
     browser.run("start_oauth_account_disconnection", { oauthAccountId: oauthAccount!.id })
   )
 
-  const tables = await app.database.tables()
-  const flowTables = tables.filter((table) => /(session|attempt)$/.test(table))
-  expect(flowTables).toHaveLength(22)
-  const countRows = () => Promise.all(flowTables.map((table) => app.database.count(table)))
+  const operations: Operation[] = [
+    ...accountOperations,
+    "signup",
+    "email_code_signin",
+    "phone_code_signin",
+    "passkey_signin",
+    "oauth_signin",
+    "password_reset",
+    "account_recovery"
+  ]
+
+  const countRows = () =>
+    Promise.all(operations.map((operation) => app.database.countOperations(operation)))
 
   const before = await countRows()
   expect(before.every((count) => count > 0)).toBe(true)
@@ -73,8 +84,8 @@ test("deletes what has expired, and keeps accounts", async () => {
   advanceTime(hour)
   await app.auth.cleanDatabase()
 
-  const left = await countRows()
-  expect(flowTables.filter((_, index) => left[index]! > 0)).toEqual(["session"])
+  expect(await app.database.count("verification")).toBe(0)
+  expect(await app.database.count("session")).toBeGreaterThan(0)
 
   advanceTime(7 * day)
   await app.auth.cleanDatabase()
@@ -101,24 +112,8 @@ test.each([
     createDatabase
   })
 
-  const operationTables = [
-    "account_deletion_session",
-    "application_action_session",
-    "auth_session_deletion_session",
-    "email_address_update_session",
-    "identity_verification_session",
-    "oauth_account_connection_session",
-    "oauth_account_disconnection_session",
-    "passkey_deletion_session",
-    "passkey_only_update_session",
-    "passkey_registration_session",
-    "password_update_session",
-    "phone_number_update_session",
-    "recovery_code_generation_session",
-    "username_update_session"
-  ]
-
-  const countRows = () => Promise.all(operationTables.map((table) => app.database.count(table)))
+  const countRows = () =>
+    Promise.all(accountOperations.map((operation) => app.database.countOperations(operation)))
 
   async function startChanges(emailAddress: string) {
     const browser = app.openBrowser()
@@ -161,7 +156,7 @@ test.each([
   advanceTime(15 * minute)
   await app.auth.cleanDatabase()
   expect(await app.database.count("session")).toBe(0)
-  expect(await countRows()).toEqual(operationTables.map(() => 0))
+  expect(await countRows()).toEqual(accountOperations.map(() => 0))
   expect(await app.database.count("user")).toBe(2)
   await app.database.close()
 })
@@ -190,17 +185,17 @@ test("clears rate limits in memory", async () => {
   expect(await browser.run("sign_in", { emailAddress, password })).toBe("ok")
 })
 
-test("cleans the tables of a method that is turned off", async () => {
+test("cleans up after a method that is turned off", async () => {
   const app = await createTestApp({ methods: ["password"], disabledMethods: ["signinCode"] })
   const browser = app.openBrowser()
   await signUp(app, browser)
 
   await app.database.query(
-    "INSERT INTO email_code_signin_session (id, user_id, secret_hash, email_code_hash, email_code_salt, created_at) SELECT 'a', id, x'00', x'00', x'00', 0 FROM user"
+    "INSERT INTO verification (id, action, user_id, secret_hash, code_hash, code_salt, created_at, expires_at) SELECT 'a', 'email_code_signin', id, x'00', x'00', x'00', 0, 3600 FROM user"
   )
 
   await app.auth.cleanDatabase()
-  expect(await app.database.count("email_code_signin_session")).toBe(0)
+  expect(await app.database.countOperations("email_code_signin")).toBe(0)
 })
 
 test("logs the run, and throws if it fails", async () => {

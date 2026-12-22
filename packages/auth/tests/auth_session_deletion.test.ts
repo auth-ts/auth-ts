@@ -88,10 +88,10 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     expect(await listIds()).toEqual([await getId(app, laptop), await getId(app, tablet)].sort())
 
     // What the phone started is gone, and so is the tablet's request to sign it out.
-    expect(await app.database.count("auth_session_deletion_session")).toBe(0)
-    expect(await app.database.count("email_address_update_session")).toBe(0)
-    expect(await app.database.count("account_deletion_session")).toBe(0)
-    expect(await app.database.count("password_update_session")).toBe(1)
+    expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
+    expect(await app.database.countOperations("email_address_update")).toBe(0)
+    expect(await app.database.countOperations("account_deletion")).toBe(0)
+    expect(await app.database.countOperations("password_update")).toBe(1)
     await app.database.close()
   })
 
@@ -118,9 +118,9 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
 
     expect(await listIds()).toEqual([await getId(app, laptop)])
     expect(await app.database.count("session")).toBe(2)
-    expect(await app.database.count("auth_session_deletion_session")).toBe(0)
-    expect(await app.database.count("account_deletion_session")).toBe(1)
-    expect(await app.database.count("email_address_update_session")).toBe(1)
+    expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
+    expect(await app.database.countOperations("account_deletion")).toBe(1)
+    expect(await app.database.countOperations("email_address_update")).toBe(1)
     await expectOk(otherBrowser.run("sign_out"))
     await app.database.close()
   })
@@ -164,8 +164,8 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
         )
       }
 
-      expect(await app.database.count("auth_session_deletion_session")).toBe(0)
-      expect(await app.database.count("identity_verification_session")).toBe(1)
+      expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
+      expect(await app.database.countOperations("identity_verification")).toBe(1)
 
       expect(await laptop.run("issue_identity_verification_email_code")).toBe(
         "invalid_identity_verification_session_token"
@@ -188,14 +188,14 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     await expectOk(laptop.run("start_auth_session_deletion", { authSessionId }))
 
     await app.auth.cleanDatabase()
-    expect(await app.database.count("auth_session_deletion_session")).toBe(2)
-    expect(await app.database.count("identity_verification_session")).toBe(3)
+    expect(await app.database.countOperations("auth_session_deletion")).toBe(2)
+    expect(await app.database.countOperations("identity_verification")).toBe(3)
 
     advanceTime(6 * minute)
     await app.auth.cleanDatabase()
     expect(await app.database.count("session")).toBe(2)
-    expect(await app.database.count("auth_session_deletion_session")).toBe(1)
-    expect(await app.database.count("identity_verification_session")).toBe(2)
+    expect(await app.database.countOperations("auth_session_deletion")).toBe(1)
+    expect(await app.database.countOperations("identity_verification")).toBe(2)
 
     expect(await laptop.run("issue_identity_verification_email_code")).toBe(
       "invalid_identity_verification_session_token"
@@ -345,7 +345,7 @@ describe("choosing what to sign out", () => {
       )
     }
 
-    expect(await app.database.count("auth_session_deletion_session")).toBe(0)
+    expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
   })
 
   test("only finds your other sessions", async () => {
@@ -367,8 +367,8 @@ describe("choosing what to sign out", () => {
       )
     }
 
-    expect(await app.database.count("auth_session_deletion_session")).toBe(0)
-    expect(await app.database.count("identity_verification_session")).toBe(0)
+    expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
+    expect(await app.database.countOperations("identity_verification")).toBe(0)
   })
 
   test("is stored when it starts, for the confirmation page", async () => {
@@ -402,8 +402,8 @@ describe("confirming it's you", () => {
 
     expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
     expect(await app.database.count("session")).toBe(1)
-    expect(await app.database.count("auth_session_deletion_session")).toBe(0)
-    expect(await app.database.count("identity_verification_session")).toBe(0)
+    expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
+    expect(await app.database.countOperations("identity_verification")).toBe(0)
   }
 
   test("with the password", async () => {
@@ -418,7 +418,7 @@ describe("confirming it's you", () => {
 
     await expectOk(laptop.run(action, { password }))
     expect(laptop.cookies.has(identityCookie)).toBe(false)
-    expect(await app.database.count("identity_verification_session")).toBe(0)
+    expect(await app.database.countOperations("identity_verification")).toBe(0)
     expect(await laptop.run(action, { password })).toBe("user_identity_already_verified")
     await expectSignsOut(app, laptop)
   })

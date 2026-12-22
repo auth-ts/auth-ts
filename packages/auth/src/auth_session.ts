@@ -9,6 +9,10 @@ import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken 
 import { generateItemId } from "./random"
 import { createNotPasskeyOnlyCondition, createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import {
+  createAuthSessionVerificationsCondition,
+  createVerificationDeletionStatement
+} from "./verification"
 
 export interface AuthSession {
   id: string
@@ -355,46 +359,12 @@ export async function validateRequestAuthSessionToken(
   return { authSession, authSessionToken }
 }
 
-// Some databases don't enforce foreign keys, so these rows are deleted with their auth session.
-export function getAuthSessionTables(server: SharedServer): string[] {
-  const { password, passkey, oauth } = server.authMethods
-
-  return [
-    "auth_session_deletion_session",
-    ...(server.applicationActions ? ["application_action_session"] : []),
-    ...(server.emailAddress ? ["email_address_update_session"] : []),
-    ...(server.phoneNumber ? ["phone_number_update_session"] : []),
-    ...(server.username ? ["username_update_session"] : []),
-    ...(password ? ["password_update_session"] : []),
-    ...(passkey ? ["passkey_registration_session", "passkey_deletion_session"] : []),
-    ...(server.passkeyOnlyTables ? ["passkey_only_update_session"] : []),
-    ...(server.recoveryCodeTables ? ["recovery_code_generation_session"] : []),
-    ...(oauth ? ["oauth_account_connection_session", "oauth_account_disconnection_session"] : []),
-    ...(server.twoFactor ? ["two_factor_registration_session", "two_factor_deletion_session"] : []),
-    ...(server.identityVerificationTable ? ["identity_verification_session"] : [])
-  ]
-}
-
-function createAuthSessionChangesDeleteStatements(
-  server: Server,
-  authSessionIds: string[]
-): DatabaseStatement[] {
-  const placeholders = authSessionIds.map(() => "?").join(", ")
-
-  return [...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
-    statement: `DELETE FROM ${table} WHERE auth_session_id IN (${placeholders})`,
-    params: authSessionIds
-  }))
-}
-
 // Ends every unfinished account change the session has started, but not the session.
 export async function cancelAuthSessionChanges(
   server: Server,
   authSessionId: string
 ): Promise<void> {
-  await server.database.transaction(
-    createAuthSessionChangesDeleteStatements(server, [authSessionId])
-  )
+  await server.database.execute("DELETE FROM verification WHERE session_id = ?", [authSessionId])
 }
 
 export async function deleteAuthSession(server: Server, authSessionId: string): Promise<void> {
@@ -411,19 +381,11 @@ export async function deleteAuthSessions(
   const placeholders = authSessionIds.map(() => "?").join(", ")
 
   const results = await server.database.transaction([
-    ...(server.identityVerificationTable
-      ? [
-          {
-            statement: `DELETE FROM identity_verification_session WHERE verifying_action = 'auth_session_deletion' AND verifying_action_id IN (SELECT id FROM auth_session_deletion_session WHERE target_auth_session_id IN (${placeholders}))`,
-            params: authSessionIds
-          }
-        ]
-      : []),
-    ...createAuthSessionChangesDeleteStatements(server, authSessionIds),
-    {
-      statement: `DELETE FROM auth_session_deletion_session WHERE target_auth_session_id IN (${placeholders})`,
-      params: authSessionIds
-    },
+    // Some databases don't enforce foreign keys, so these rows are deleted first.
+    createVerificationDeletionStatement(createAuthSessionVerificationsCondition(placeholders), [
+      ...authSessionIds,
+      ...authSessionIds
+    ]),
     {
       statement: `DELETE FROM session WHERE id IN (${placeholders}) RETURNING id`,
       params: authSessionIds
@@ -435,10 +397,10 @@ export async function deleteAuthSessions(
 
 export async function deleteUserAuthSessions(server: SharedServer, userId: string): Promise<void> {
   await server.database.transaction([
-    ...[...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
-      statement: `DELETE FROM ${table} WHERE auth_session_id IN (SELECT id FROM session WHERE user_id = ?)`,
+    {
+      statement: "DELETE FROM verification WHERE user_id = ? AND session_id IS NOT NULL",
       params: [userId]
-    })),
+    },
     { statement: "DELETE FROM session WHERE user_id = ?", params: [userId] }
   ])
 }

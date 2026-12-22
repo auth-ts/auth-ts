@@ -58,7 +58,7 @@ test("changes the email address", async () => {
   })
 
   expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
-  expect(await app.database.count("email_address_update_session")).toBe(0)
+  expect(await app.database.countOperations("email_address_update")).toBe(0)
 
   const otherBrowser = app.openBrowser()
   expect(await otherBrowser.run("sign_in", { emailAddress, password })).toBe("user_not_found")
@@ -78,7 +78,7 @@ test("can be confirmed with the password", async () => {
 
   expect(await browser.run("verify_email_address_update_user_password", { password })).toBe("ok")
   expect(browser.cookies.has("identity_verification_session_token")).toBe(false)
-  expect(await app.database.count("identity_verification_session")).toBe(0)
+  expect(await app.database.countOperations("identity_verification")).toBe(0)
 
   expect(await browser.run("verify_email_address_update_user_password", { password })).toBe(
     "user_identity_already_verified"

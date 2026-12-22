@@ -82,13 +82,22 @@ test.each([
   async function countRows() {
     const tables = (await app.database.tables()).filter((table) => table !== "rate_limit")
     const counts = tables.map(async (table) => [table, await app.database.count(table)])
-    return Object.fromEntries(await Promise.all(counts)) as Record<string, number>
+
+    const rows = await app.database.query(
+      "SELECT action, count(*) AS count FROM verification GROUP BY action"
+    )
+
+    const actions = rows.map(({ action, count }) => [action, Number(count)])
+    return Object.fromEntries([...(await Promise.all(counts)), ...actions]) as Record<
+      string,
+      number
+    >
   }
 
   const browser = await createAccount(emailAddress)
   const before = await countRows()
   const empty = Object.keys(before).filter((table) => before[table] === 0)
-  expect(empty).toEqual(["oauth_signin_session", "passkey_signin_attempt", "signup_session"])
+  expect(empty).toEqual([])
 
   const otherBrowser = await createAccount("other@example.com")
   await verifyIdentityWithEmailCode(app, otherBrowser)
@@ -132,13 +141,13 @@ test.each(["sign_out", "sign_out_all_devices"] as const)(
 
     const left = action === "sign_out" ? 1 : 0
     expect(await app.database.count("session")).toBe(left)
-    expect(await app.database.count("account_deletion_session")).toBe(left)
-    expect(await app.database.count("identity_verification_session")).toBe(left)
-    expect(await app.database.count("auth_session_deletion_session")).toBe(0)
-    expect(await app.database.count("email_address_update_session")).toBe(0)
-    expect(await app.database.count("password_update_session")).toBe(0)
-    expect(await app.database.count("passkey_registration_session")).toBe(0)
-    expect(await app.database.count("passkey_deletion_session")).toBe(0)
-    expect(await app.database.count("oauth_account_connection_session")).toBe(0)
+    expect(await app.database.countOperations("account_deletion")).toBe(left)
+    expect(await app.database.countOperations("identity_verification")).toBe(left)
+    expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
+    expect(await app.database.countOperations("email_address_update")).toBe(0)
+    expect(await app.database.countOperations("password_update")).toBe(0)
+    expect(await app.database.countOperations("passkey_registration")).toBe(0)
+    expect(await app.database.countOperations("passkey_deletion")).toBe(0)
+    expect(await app.database.countOperations("oauth_account_connection")).toBe(0)
   }
 )

@@ -14,6 +14,12 @@ import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import {
+  createUserVerificationInsertStatement,
+  createVerificationDeletionStatement,
+  deleteUserVerification,
+  insertUserVerification
+} from "./verification"
 
 export interface PasskeyRegistrationSession {
   id: string
@@ -65,27 +71,16 @@ export async function createPasskeyRegistrationSession(
       now
     )
 
-  try {
-    await server.database.transaction([
-      {
-        statement:
-          "INSERT INTO passkey_registration_session (id, auth_session_id, secret_hash, created_at) VALUES (?, ?, ?, ?)",
-        params: [
-          passkeyRegistrationSession.id,
-          passkeyRegistrationSession.authSessionId,
-          passkeyRegistrationSession.secretHash,
-          toUnixSeconds(passkeyRegistrationSession.createdAt)
-        ]
-      },
-      createIdentityVerificationSessionInsertStatement(identityVerificationSession)
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemNotFoundError()
-    }
-
-    throw new Error(`failed to create passkey registration session: ${String(error)}`)
-  }
+  await insertUserVerification(server, [
+    createUserVerificationInsertStatement({
+      id: passkeyRegistrationSession.id,
+      action: "passkey_registration",
+      authSessionId,
+      secretHash: passkeyRegistrationSession.secretHash,
+      createdAt: now
+    }),
+    createIdentityVerificationSessionInsertStatement(identityVerificationSession)
+  ])
 
   return {
     passkeyRegistrationSession,
@@ -100,8 +95,8 @@ export async function getPasskeyRegistrationSession(
   passkeyRegistrationSessionId: string
 ): Promise<PasskeyRegistrationSession> {
   const row = await server.database.queryOne(
-    "SELECT auth_session_id, secret_hash, identity_verified, passkey_cose_public_key, passkey_webauthn_credential_id, passkey_webauthn_authenticator_id, created_at FROM passkey_registration_session WHERE id = ?",
-    [passkeyRegistrationSessionId]
+    "SELECT session_id, secret_hash, identity_verified, cose_public_key, webauthn_credential_id, webauthn_authenticator_id, created_at FROM verification WHERE id = ? AND action = 'passkey_registration' AND expires_at > ?",
+    [passkeyRegistrationSessionId, toUnixSeconds(new Date())]
   )
 
   if (row === null) {
@@ -117,10 +112,6 @@ export async function getPasskeyRegistrationSession(
     passkeyWebauthnCredentialId: row.bytesNullable(4),
     passkeyWebauthnAuthenticatorId: row.bytesNullable(5),
     createdAt: fromUnixSeconds(row.number(6))
-  }
-
-  if (Date.now() - passkeyRegistrationSession.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError()
   }
 
   return passkeyRegistrationSession
@@ -203,9 +194,9 @@ export async function setPasskeyRegistrationSessionPasskeyWebauthnCredential(
   webauthnAuthenticatorId: Uint8Array
 ): Promise<void> {
   const result = await server.database.query(
-    `UPDATE passkey_registration_session
-SET passkey_cose_public_key = ?, passkey_webauthn_credential_id = ?, passkey_webauthn_authenticator_id = ?
-WHERE id = ? AND passkey_cose_public_key IS NULL AND passkey_webauthn_credential_id IS NULL AND passkey_webauthn_authenticator_id IS NULL RETURNING id`,
+    `UPDATE verification
+SET cose_public_key = ?, webauthn_credential_id = ?, webauthn_authenticator_id = ?
+WHERE id = ? AND action = 'passkey_registration' AND cose_public_key IS NULL AND webauthn_credential_id IS NULL AND webauthn_authenticator_id IS NULL RETURNING id`,
     [cosePublicKey, webauthnCredentialId, webauthnAuthenticatorId, passkeyRegistrationSessionId]
   )
 
@@ -231,23 +222,19 @@ export async function completePasskeyRegistration(
     results = await server.database.transaction([
       {
         statement: `SELECT count(*) AS count FROM passkey
-WHERE user_id = (
-SELECT session.user_id FROM passkey_registration_session
-INNER JOIN session ON passkey_registration_session.auth_session_id = session.id
-WHERE passkey_registration_session.id = ?
-)`,
+WHERE user_id = (SELECT user_id FROM verification WHERE id = ? AND action = 'passkey_registration')`,
         params: [passkeyRegistrationSessionId]
       },
       {
         statement: `INSERT INTO passkey (id, user_id, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name, created_at)
-SELECT ?, session.user_id, passkey_registration_session.passkey_webauthn_credential_id, passkey_registration_session.passkey_cose_public_key, passkey_registration_session.passkey_webauthn_authenticator_id, ?, ? FROM passkey_registration_session
-INNER JOIN session ON passkey_registration_session.auth_session_id = session.id
-WHERE passkey_registration_session.id = ?
-AND passkey_registration_session.passkey_webauthn_credential_id IS NOT NULL
-AND passkey_registration_session.passkey_cose_public_key IS NOT NULL
-AND passkey_registration_session.passkey_webauthn_authenticator_id IS NOT NULL
-AND passkey_registration_session.identity_verified = 1
-AND (SELECT count(*) FROM passkey WHERE passkey.user_id = session.user_id) < ?
+SELECT ?, verification.user_id, verification.webauthn_credential_id, verification.cose_public_key, verification.webauthn_authenticator_id, ?, ? FROM verification
+WHERE verification.id = ?
+AND verification.action = 'passkey_registration'
+AND verification.webauthn_credential_id IS NOT NULL
+AND verification.cose_public_key IS NOT NULL
+AND verification.webauthn_authenticator_id IS NOT NULL
+AND verification.identity_verified = 1
+AND (SELECT count(*) FROM passkey WHERE passkey.user_id = verification.user_id) < ?
 RETURNING user_id, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name`,
         params: [
           passkeyId,
@@ -257,11 +244,10 @@ RETURNING user_id, webauthn_credential_id, cose_public_key, webauthn_authenticat
           maxPasskeyCountLimit
         ]
       },
-      {
-        statement:
-          "DELETE FROM passkey_registration_session WHERE id = ? AND EXISTS (SELECT 1 FROM passkey WHERE id = ?)",
-        params: [passkeyRegistrationSessionId, passkeyId]
-      }
+      createVerificationDeletionStatement(
+        "verification.id = ? AND verification.action = 'passkey_registration' AND EXISTS (SELECT 1 FROM passkey WHERE id = ?)",
+        [passkeyRegistrationSessionId, passkeyId]
+      )
     ])
   } catch (error) {
     if (isConstraintError(error)) {
@@ -297,19 +283,5 @@ export async function deletePasskeyRegistrationSession(
   server: Server,
   passkeyRegistrationSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction([
-    {
-      statement:
-        "DELETE FROM identity_verification_session WHERE verifying_action = 'passkey_registration' AND verifying_action_id = ? AND EXISTS (SELECT 1 FROM passkey_registration_session WHERE id = ?)",
-      params: [passkeyRegistrationSessionId, passkeyRegistrationSessionId]
-    },
-    {
-      statement: "DELETE FROM passkey_registration_session WHERE id = ? RETURNING id",
-      params: [passkeyRegistrationSessionId]
-    }
-  ])
-
-  if (results[1] === undefined || results[1].count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await deleteUserVerification(server, passkeyRegistrationSessionId, "passkey_registration")
 }

@@ -367,7 +367,7 @@ test("an app with passwords and OAuth cancels the identity check too", async () 
     expect(await browser.run(`cancel_${flow}`)).toBe("identity_not_verified")
     await expectOk(browser.run("cancel_identity_verification"))
     expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
-    expect(await app.database.count(`${flow}_session`)).toBe(0)
+    expect(await app.database.countOperations(flow)).toBe(0)
   }
 })
 

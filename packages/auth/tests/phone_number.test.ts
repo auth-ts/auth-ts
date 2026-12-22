@@ -226,7 +226,7 @@ describe.each([
 
     expect((await app.auth.getUser(userId)).phoneNumber).toBe(newPhoneNumber)
     expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
-    expect(await app.database.count("phone_number_update_session")).toBe(0)
+    expect(await app.database.countOperations("phone_number_update")).toBe(0)
 
     advanceTime(minute)
 
@@ -239,10 +239,14 @@ describe.each([
     await expectOk(browser.run("confirm_account_deletion"))
 
     for (const table of await app.database.tables()) {
-      if (table !== "rate_limit" && table !== "signup_session") {
+      if (table !== "rate_limit" && table !== "verification") {
         expect(await app.database.count(table), table).toBe(0)
       }
     }
+
+    expect(
+      await app.database.query("SELECT id FROM verification WHERE user_id IS NOT NULL")
+    ).toEqual([])
 
     expect(app.logs.filter(({ type }) => type.includes("error"))).toEqual([])
   })
@@ -594,7 +598,7 @@ test("cancelling an identity check cancels the phone number change", async () =>
   })
 
   expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
-  expect(await app.database.count("phone_number_update_session")).toBe(0)
+  expect(await app.database.countOperations("phone_number_update")).toBe(0)
 })
 
 describe.each(["database", "memory"] as const)("limits texts (%s)", (rateLimit) => {

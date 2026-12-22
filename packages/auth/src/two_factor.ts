@@ -14,6 +14,7 @@ import { createSigninMethodLockStatement } from "./signin_method"
 import { toUnixSeconds } from "./time"
 import { verifyTOTP } from "./totp"
 import { decryptTOTPKey, encryptTOTPKey } from "./totp_key_encryption"
+import { createUserActionCondition, createVerificationDeletionStatement } from "./verification"
 
 // A verified code. Accepting it and using it up happen in one transaction, so it only works once.
 export interface TwoFactorProof {
@@ -27,19 +28,6 @@ export const sentCodeProof: TwoFactorProof = {
   condition: "1 = 1",
   params: [],
   createUseStatements: () => []
-}
-
-// The sessions only have the columns of the codes an app offers.
-export function getTwoFactorCodeColumns(server: Server): string {
-  const emailCodeColumns = server.twoFactorEmailCode
-    ? "email_code_hash, email_code_salt"
-    : "NULL AS email_code_hash, NULL AS email_code_salt"
-
-  const phoneCodeColumns = server.twoFactorPhoneCode
-    ? "phone_code_hash, phone_code_salt, phone_code_created_at"
-    : "NULL AS phone_code_hash, NULL AS phone_code_salt, NULL AS phone_code_created_at"
-
-  return `${emailCodeColumns}, ${phoneCodeColumns}`
 }
 
 export async function sendTwoFactorEmailCode(
@@ -78,7 +66,7 @@ export async function verifyUserTOTP(
   totp: string
 ): Promise<TwoFactorProof | null> {
   const row = await server.database.queryOne(
-    "SELECT id, encrypted_key, last_used_time_step FROM totp_credential WHERE user_id = ?",
+    "SELECT id, key, last_used_time_step FROM totp_credential WHERE user_id = ?",
     [userId]
   )
 
@@ -102,7 +90,7 @@ export async function verifyUserTOTP(
     params: [totpCredentialId, timeStep],
     createUseStatements: (condition, params) => [
       {
-        statement: `UPDATE totp_credential SET last_used_time_step = ?${encryptedKey === null ? "" : ", encrypted_key = ?"}
+        statement: `UPDATE totp_credential SET last_used_time_step = ?${encryptedKey === null ? "" : ", key = ?"}
 WHERE id = ? AND last_used_time_step < ? AND ${condition}`,
         params: [
           timeStep,
@@ -158,7 +146,7 @@ export function createTOTPCredentialInsertStatement(
   conditionParams: unknown[]
 ): DatabaseStatement {
   return {
-    statement: `INSERT INTO totp_credential (id, user_id, encrypted_key, last_used_time_step, created_at)
+    statement: `INSERT INTO totp_credential (id, user_id, key, last_used_time_step, created_at)
 SELECT ?, id, ?, ?, ? FROM user WHERE id = ? AND ${condition}`,
     params: [
       generateItemId(),
@@ -180,10 +168,10 @@ export function createTwoFactorVerificationSessionsDeletionStatements(
 ): DatabaseStatement[] {
   return server.twoFactor
     ? [
-        {
-          statement: `DELETE FROM two_factor_verification_session WHERE user_id = ? AND ${condition}`,
-          params: [userId, ...conditionParams]
-        }
+        createVerificationDeletionStatement(
+          `verification.user_id = ? AND verification.action = 'two_factor_verification' AND ${condition}`,
+          [userId, ...conditionParams]
+        )
       ]
     : []
 }
@@ -200,16 +188,10 @@ export function createTwoFactorCleanupStatements(
   }
 
   return [
-    ...createTwoFactorVerificationSessionsDeletionStatements(
-      server,
-      userId,
-      condition,
-      conditionParams
+    createVerificationDeletionStatement(
+      `verification.user_id = ? AND verification.action IN ('two_factor_verification', 'two_factor_registration') AND ${condition}`,
+      [userId, ...conditionParams]
     ),
-    {
-      statement: `DELETE FROM two_factor_registration_session WHERE auth_session_id IN (SELECT id FROM session WHERE user_id = ?) AND ${condition}`,
-      params: [userId, ...conditionParams]
-    },
     ...(server.twoFactorTOTP
       ? [
           {
@@ -238,22 +220,22 @@ export async function completeIdentityVerificationWithTwoFactor(
   userId: string,
   proof: TwoFactorProof
 ): Promise<void> {
-  const table = `${verifyingAction}_session`
+  const verifyingActionCondition = createUserActionCondition(verifyingAction)
 
   const sessionCondition =
-    "EXISTS (SELECT 1 FROM identity_verification_session WHERE id = ? AND user_password_verified = 1)"
+    "EXISTS (SELECT 1 FROM verification WHERE target_id = ? AND action = 'identity_verification_user_password' AND identity_verified = 1)"
 
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
     {
-      statement: `UPDATE ${table} SET identity_verified = 1 WHERE id = ? AND ${sessionCondition} AND ${proof.condition} RETURNING id`,
+      statement: `UPDATE verification SET identity_verified = 1 WHERE id = ? AND ${verifyingActionCondition} AND ${sessionCondition} AND ${proof.condition} RETURNING id`,
       params: [verifyingActionId, identityVerificationSessionId, ...proof.params]
     },
     ...proof.createUseStatements(sessionCondition, [identityVerificationSessionId]),
-    {
-      statement: `DELETE FROM identity_verification_session WHERE id = ? AND EXISTS (SELECT 1 FROM ${table} WHERE id = ? AND identity_verified = 1)`,
-      params: [identityVerificationSessionId, verifyingActionId]
-    }
+    createVerificationDeletionStatement(
+      `verification.id = ? AND verification.action = 'identity_verification' AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND ${verifyingActionCondition} AND identity_verified = 1)`,
+      [identityVerificationSessionId, verifyingActionId]
+    )
   ])
 
   if (results[1] === undefined || results[1].count() < 1) {

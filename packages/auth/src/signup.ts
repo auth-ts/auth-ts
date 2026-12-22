@@ -18,6 +18,13 @@ import {
   checkUserPhoneNumberAvailability,
   hashUserPassword
 } from "./user"
+import {
+  createActionCondition,
+  createPhoneNumberVerificationCodeInsertStatement,
+  createVerificationDeletionStatement,
+  createVerificationExpiration,
+  deleteVerification
+} from "./verification"
 
 export interface SignupInfo {
   /** Not verified yet when sign-up starts. */
@@ -131,14 +138,15 @@ export async function createSignupSession(
 
   try {
     await server.database.execute(
-      "INSERT INTO signup_session (id, secret_hash, target_user_id, email_address, email_address_verification_code, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO verification (id, action, target_id, secret_hash, identifier, code, created_at, expires_at) VALUES (?, 'signup', ?, ?, ?, ?, ?, ?)",
       [
         signupSession.id,
-        signupSession.secretHash,
         signupSession.targetUserId,
+        signupSession.secretHash,
         signupSession.emailAddress,
         signupSession.emailAddressVerificationCode,
-        toUnixSeconds(signupSession.createdAt)
+        toUnixSeconds(signupSession.createdAt),
+        toUnixSeconds(createVerificationExpiration(signupSession.createdAt))
       ]
     )
   } catch (error) {
@@ -146,7 +154,7 @@ export async function createSignupSession(
       throw new ItemConflictError()
     }
 
-    throw new Error(`failed to insert into signup_session table: ${String(error)}`)
+    throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
   return { signupSession, signupSessionSecret: secret }
@@ -183,77 +191,82 @@ export async function createPhoneNumberSignupSession(
   }
 
   try {
-    await server.database.execute(
-      "INSERT INTO signup_session (id, secret_hash, target_user_id, phone_number, phone_number_verification_code, phone_number_verification_code_created_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      [
+    await server.database.transaction([
+      {
+        statement:
+          "INSERT INTO verification (id, action, target_id, secret_hash, identifier, created_at, expires_at) VALUES (?, 'phone_number_signup', ?, ?, ?, ?, ?)",
+        params: [
+          signupSession.id,
+          signupSession.targetUserId,
+          signupSession.secretHash,
+          signupSession.phoneNumber,
+          toUnixSeconds(signupSession.createdAt),
+          toUnixSeconds(createVerificationExpiration(signupSession.createdAt))
+        ]
+      },
+      createPhoneNumberVerificationCodeInsertStatement(
         signupSession.id,
-        signupSession.secretHash,
-        signupSession.targetUserId,
-        signupSession.phoneNumber,
+        "phone_number_signup",
         signupSession.phoneNumberVerificationCode,
-        toUnixSeconds(signupSession.phoneNumberVerificationCodeCreatedAt),
-        toUnixSeconds(signupSession.createdAt)
-      ]
-    )
+        signupSession.phoneNumberVerificationCodeCreatedAt
+      )
+    ])
   } catch (error) {
     if (isConstraintError(error)) {
       throw new ItemConflictError()
     }
 
-    throw new Error(`failed to insert into signup_session table: ${String(error)}`)
+    throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
   return { signupSession, signupSessionSecret: secret }
 }
 
-// Columns only exist for the options that are on.
-function getOptionalSignupSessionColumns(server: Server): string {
-  return [
-    server.emailAddress
-      ? "email_address, email_address_verification_code, email_address_verified"
-      : "NULL AS email_address, NULL AS email_address_verification_code, 0 AS email_address_verified",
-    server.phoneNumber
-      ? "phone_number, phone_number_verification_code, phone_number_verification_code_created_at, phone_number_verified"
-      : "NULL AS phone_number, NULL AS phone_number_verification_code, NULL AS phone_number_verification_code_created_at, 0 AS phone_number_verified",
-    server.authMethods.passkey
-      ? "passkey_webauthn_credential_id, passkey_cose_public_key, passkey_webauthn_authenticator_id"
-      : "NULL AS passkey_webauthn_credential_id, NULL AS passkey_cose_public_key, NULL AS passkey_webauthn_authenticator_id"
-  ].join(", ")
+function createSignupActionCondition(server: Server): string {
+  return createActionCondition([
+    ...(server.emailAddress ? ["signup" as const] : []),
+    ...(server.phoneNumber ? ["phone_number_signup" as const] : [])
+  ])
 }
 
 export async function getSignupSession(
   server: Server,
   signupSessionId: string
 ): Promise<SignupSession> {
+  const passkeyColumns = server.authMethods.passkey
+    ? "verification.webauthn_credential_id, verification.cose_public_key, verification.webauthn_authenticator_id"
+    : "NULL AS webauthn_credential_id, NULL AS cose_public_key, NULL AS webauthn_authenticator_id"
+
   const row = await server.database.queryOne(
-    `SELECT secret_hash, target_user_id, created_at, ${getOptionalSignupSessionColumns(server)} FROM signup_session WHERE id = ?`,
-    [signupSessionId]
+    `SELECT verification.secret_hash, verification.target_id, verification.created_at, verification.action, verification.identifier, verification.code, verification.identity_verified, ${passkeyColumns}, phone_code.code AS phone_code, phone_code.created_at AS phone_code_created_at FROM verification
+LEFT JOIN verification AS phone_code ON phone_code.target_id = verification.id AND phone_code.action = 'phone_number_verification_code'
+WHERE verification.id = ? AND ${createSignupActionCondition(server)} AND verification.expires_at > ?`,
+    [signupSessionId, toUnixSeconds(new Date())]
   )
 
   if (row === null) {
     throw new ItemNotFoundError()
   }
 
+  const phoneNumberSignup = row.string(3) === "phone_number_signup"
+  const verified = Boolean(row.number(6))
+
   const signupSession: SignupSession = {
     id: signupSessionId,
     secretHash: row.bytes(0),
     targetUserId: row.string(1),
-    emailAddress: row.stringNullable(3),
-    emailAddressVerificationCode: row.stringNullable(4),
-    emailAddressVerified: Boolean(row.number(5)),
-    phoneNumber: row.stringNullable(6),
-    phoneNumberVerificationCode: row.stringNullable(7),
+    emailAddress: phoneNumberSignup ? null : row.string(4),
+    emailAddressVerificationCode: row.stringNullable(5),
+    emailAddressVerified: !phoneNumberSignup && verified,
+    phoneNumber: phoneNumberSignup ? row.string(4) : null,
+    phoneNumberVerificationCode: row.stringNullable(10),
     phoneNumberVerificationCodeCreatedAt:
-      row.get(8) === null ? null : fromUnixSeconds(row.number(8)),
-    phoneNumberVerified: Boolean(row.number(9)),
-    passkeyWebauthnCredentialId: row.bytesNullable(10),
-    passkeyCOSEPublicKey: row.bytesNullable(11),
-    passkeyWebauthnAuthenticatorId: row.bytesNullable(12),
+      row.get(11) === null ? null : fromUnixSeconds(row.number(11)),
+    phoneNumberVerified: phoneNumberSignup && verified,
+    passkeyWebauthnCredentialId: row.bytesNullable(7),
+    passkeyCOSEPublicKey: row.bytesNullable(8),
+    passkeyWebauthnAuthenticatorId: row.bytesNullable(9),
     createdAt: fromUnixSeconds(row.number(2))
-  }
-
-  if (Date.now() - signupSession.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError()
   }
 
   return signupSession
@@ -319,7 +332,7 @@ export async function setSignupSessionAsEmailAddressVerified(
   signupSessionId: string
 ): Promise<void> {
   const result = await server.database.query(
-    "UPDATE signup_session SET email_address_verified = 1 WHERE id = ? AND email_address_verified = 0 RETURNING id",
+    "UPDATE verification SET identity_verified = 1 WHERE id = ? AND action = 'signup' AND identity_verified = 0 RETURNING id",
     [signupSessionId]
   )
 
@@ -334,10 +347,15 @@ export async function replaceSignupSessionPhoneNumberVerificationCode(
 ): Promise<string> {
   const phoneNumberVerificationCode = generatePhoneCode()
 
-  const result = await server.database.query(
-    "UPDATE signup_session SET phone_number_verification_code = ?, phone_number_verification_code_created_at = ? WHERE id = ? AND phone_number_verified = 0 RETURNING id",
-    [phoneNumberVerificationCode, toUnixSeconds(new Date()), signupSessionId]
+  const { statement, params } = createPhoneNumberVerificationCodeInsertStatement(
+    signupSessionId,
+    "phone_number_signup",
+    phoneNumberVerificationCode,
+    new Date(),
+    "AND verification.identity_verified = 0"
   )
+
+  const result = await server.database.query(statement, params)
 
   if (result.count() < 1) {
     throw new ItemNotFoundError()
@@ -351,7 +369,7 @@ export async function setSignupSessionAsPhoneNumberVerified(
   signupSessionId: string
 ): Promise<void> {
   const result = await server.database.query(
-    "UPDATE signup_session SET phone_number_verified = 1 WHERE id = ? AND phone_number_verified = 0 RETURNING id",
+    "UPDATE verification SET identity_verified = 1 WHERE id = ? AND action = 'phone_number_signup' AND identity_verified = 0 RETURNING id",
     [signupSessionId]
   )
 
@@ -360,24 +378,13 @@ export async function setSignupSessionAsPhoneNumberVerified(
   }
 }
 
-// The identifiers a user gets from the signup, and whether one of them is verified.
-function createSignupSessionIdentifierQuery(server: Server): {
-  columns: string
-  returnedColumns: string
-  verified: string
-} {
-  const columns = [
-    ...(server.emailAddress ? ["email_address"] : []),
-    ...(server.phoneNumber ? ["phone_number"] : [])
-  ]
-
+// A user gets the email address or phone number that was verified.
+function createSignupUserColumns(server: Server): { columns: string; values: string } {
   return {
-    columns: columns.join(", "),
-    returnedColumns: [
-      server.emailAddress ? "email_address" : "NULL AS email_address",
-      server.phoneNumber ? "phone_number" : "NULL AS phone_number"
-    ].join(", "),
-    verified: `(${columns.map((column) => `${column}_verified = 1`).join(" OR ")})`
+    columns: server.phoneNumber ? "email_address, phone_number" : "email_address",
+    values: `CASE WHEN action = 'signup' THEN identifier END${
+      server.phoneNumber ? ", CASE WHEN action = 'phone_number_signup' THEN identifier END" : ""
+    }`
   }
 }
 
@@ -389,7 +396,7 @@ export async function setSignupSessionPasskeyWebauthnCredential(
   passkeyWebauthnAuthenticatorId: Uint8Array
 ): Promise<void> {
   const result = await server.database.query(
-    "UPDATE signup_session SET passkey_webauthn_credential_id = ?, passkey_cose_public_key = ?, passkey_webauthn_authenticator_id = ? WHERE id = ? AND passkey_webauthn_credential_id IS NULL RETURNING id",
+    `UPDATE verification SET webauthn_credential_id = ?, cose_public_key = ?, webauthn_authenticator_id = ? WHERE id = ? AND ${createSignupActionCondition(server)} AND webauthn_credential_id IS NULL RETURNING id`,
     [
       passkeyWebauthnCredentialId,
       passkeyCOSEPublicKey,
@@ -433,7 +440,7 @@ export async function completeSignupWithoutPasskeyRegistration(
   const authSessionId = generateItemId()
   const authSessionSecret = generateSessionSecret()
   const authSessionSecretHash = hashSessionSecret(authSessionSecret)
-  const { columns, returnedColumns, verified } = createSignupSessionIdentifierQuery(server)
+  const { columns, values } = createSignupUserColumns(server)
 
   let results: Rows[]
 
@@ -441,11 +448,12 @@ export async function completeSignupWithoutPasskeyRegistration(
     results = await server.database.transaction([
       {
         statement: `INSERT INTO user (id, ${columns}, created_at${server.authMethods.password ? ", password_hash, password_salt" : ""})
-SELECT target_user_id, ${columns}, ?${server.authMethods.password ? ", ?, ?" : ""} FROM signup_session
+SELECT target_id, ${values}, ?${server.authMethods.password ? ", ?, ?" : ""} FROM verification
 WHERE id = ?
-AND ${verified}
-${server.authMethods.passkey ? "AND passkey_webauthn_credential_id IS NULL" : ""}
-RETURNING id, ${returnedColumns}`,
+AND ${createSignupActionCondition(server)}
+AND identity_verified = 1
+${server.authMethods.passkey ? "AND webauthn_credential_id IS NULL" : ""}
+RETURNING id, ${server.phoneNumber ? columns : `${columns}, NULL AS phone_number`}`,
         params: [
           toUnixSeconds(now),
           ...(server.authMethods.password ? [userPasswordHash, userPasswordSalt] : []),
@@ -455,8 +463,9 @@ RETURNING id, ${returnedColumns}`,
       {
         statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
 SELECT ?, user.id, ?, ?, ?, ?, ?, ?, ? FROM user
-INNER JOIN signup_session ON signup_session.target_user_id = user.id
-WHERE signup_session.id = ?`,
+INNER JOIN verification ON verification.target_id = user.id
+WHERE verification.id = ?
+AND ${createSignupActionCondition(server)}`,
         params: [
           authSessionId,
           authSessionSecretHash,
@@ -469,11 +478,10 @@ WHERE signup_session.id = ?`,
           signupSessionId
         ]
       },
-      {
-        statement:
-          "DELETE FROM signup_session WHERE id = ? AND EXISTS (SELECT 1 FROM user WHERE user.id = signup_session.target_user_id)",
-        params: [signupSessionId]
-      }
+      createVerificationDeletionStatement(
+        `verification.id = ? AND ${createSignupActionCondition(server)} AND EXISTS (SELECT 1 FROM user WHERE user.id = verification.target_id)`,
+        [signupSessionId]
+      )
     ])
   } catch (error) {
     if (isConstraintError(error)) {
@@ -540,7 +548,7 @@ export async function completeSignupWithPasskeyRegistration(
   const authSessionId = generateItemId()
   const authSessionSecret = generateSessionSecret()
   const authSessionSecretHash = hashSessionSecret(authSessionSecret)
-  const { columns, returnedColumns, verified } = createSignupSessionIdentifierQuery(server)
+  const { columns, values } = createSignupUserColumns(server)
 
   let results: Rows[]
 
@@ -548,26 +556,29 @@ export async function completeSignupWithPasskeyRegistration(
     results = await server.database.transaction([
       {
         statement: `INSERT INTO user (id, ${columns}, created_at)
-SELECT target_user_id, ${columns}, ? FROM signup_session
+SELECT target_id, ${values}, ? FROM verification
 WHERE id = ?
-AND ${verified}
-AND passkey_webauthn_credential_id IS NOT NULL
-RETURNING id, ${returnedColumns}`,
+AND ${createSignupActionCondition(server)}
+AND identity_verified = 1
+AND webauthn_credential_id IS NOT NULL
+RETURNING id, ${server.phoneNumber ? columns : `${columns}, NULL AS phone_number`}`,
         params: [toUnixSeconds(now), signupSessionId]
       },
       {
         statement: `INSERT INTO passkey (id, user_id, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name, created_at)
-SELECT ?, user.id, signup_session.passkey_webauthn_credential_id, signup_session.passkey_cose_public_key, signup_session.passkey_webauthn_authenticator_id, ?, ? FROM signup_session
-INNER JOIN user ON user.id = signup_session.target_user_id
-WHERE signup_session.id = ?
+SELECT ?, user.id, verification.webauthn_credential_id, verification.cose_public_key, verification.webauthn_authenticator_id, ?, ? FROM verification
+INNER JOIN user ON user.id = verification.target_id
+WHERE verification.id = ?
+AND ${createSignupActionCondition(server)}
 RETURNING webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name`,
         params: [passkeyId, passkeyName, toUnixSeconds(now), signupSessionId]
       },
       {
         statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
 SELECT ?, user.id, ?, ?, ?, ?, ?, ?, ? FROM user
-INNER JOIN signup_session ON signup_session.target_user_id = user.id
-WHERE signup_session.id = ?`,
+INNER JOIN verification ON verification.target_id = user.id
+WHERE verification.id = ?
+AND ${createSignupActionCondition(server)}`,
         params: [
           authSessionId,
           authSessionSecretHash,
@@ -580,11 +591,10 @@ WHERE signup_session.id = ?`,
           signupSessionId
         ]
       },
-      {
-        statement:
-          "DELETE FROM signup_session WHERE id = ? AND EXISTS (SELECT 1 FROM user WHERE user.id = signup_session.target_user_id)",
-        params: [signupSessionId]
-      }
+      createVerificationDeletionStatement(
+        `verification.id = ? AND ${createSignupActionCondition(server)} AND EXISTS (SELECT 1 FROM user WHERE user.id = verification.target_id)`,
+        [signupSessionId]
+      )
     ])
   } catch (error) {
     if (isConstraintError(error)) {
@@ -651,12 +661,5 @@ WHERE signup_session.id = ?`,
 }
 
 export async function deleteSignupSession(server: Server, signupSessionId: string): Promise<void> {
-  const result = await server.database.query(
-    "DELETE FROM signup_session WHERE id = ? RETURNING id",
-    [signupSessionId]
-  )
-
-  if (result.count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await deleteVerification(server, signupSessionId, ["signup", "phone_number_signup"])
 }

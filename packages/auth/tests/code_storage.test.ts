@@ -90,9 +90,7 @@ async function updatePhoneNumber(browser: Browser, value: string | null): Promis
 }
 
 describe.each(cases)("$text codes on $name", ({ createDatabase, channels, names }) => {
-  const signinTable = channels.signinEmail
-    ? "email_code_signin_session"
-    : "phone_code_signin_session"
+  const signin = channels.signinEmail ? "email_code_signin" : "phone_code_signin"
 
   const options = {
     methods: allMethodsWithOAuth,
@@ -133,8 +131,8 @@ describe.each(cases)("$text codes on $name", ({ createDatabase, channels, names 
   }
 
   const countCodes = async () => [
-    await app.database.count(signinTable),
-    await app.database.count("password_reset_session")
+    await app.database.countOperations(signin),
+    await app.database.countOperations("password_reset")
   ]
 
   test("sign in, reset a password, and end with the address, number or account", async () => {
@@ -162,8 +160,7 @@ describe.each(cases)("$text codes on $name", ({ createDatabase, channels, names 
     expect(await countCodes()).toEqual([1, 1])
 
     // Turning a method off keeps its storage.
-    await app.database.query("UPDATE password_reset_session SET created_at = 0")
-    await app.database.query(`UPDATE ${signinTable} SET created_at = 0`)
+    await app.database.query("UPDATE verification SET expires_at = 0")
 
     const paused = await createTestApp({
       ...options,

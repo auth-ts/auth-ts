@@ -131,7 +131,7 @@ describe.each([
     const { length: textCount } = app.texts
     await expectOk(remove(browser, name))
     expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
-    expect(await app.database.count(`${name}_update_session`)).toBe(0)
+    expect(await app.database.countOperations(`${name}_update`)).toBe(0)
     expect(app.texts).toHaveLength(textCount)
 
     expect(app.emails.slice(emailCount)).toEqual(
@@ -250,7 +250,7 @@ describe.each([
     expect(results.filter((result) => result === "ok")).toHaveLength(1)
     const removed = results[1] === "ok" || results[3] === "ok"
     expect((await app.auth.getUser(userId)).emailAddress).toBe(removed ? null : emailAddress)
-    expect(await app.database.count("email_address_update_session")).toBe(removed ? 0 : 1)
+    expect(await app.database.countOperations("email_address_update")).toBe(removed ? 0 : 1)
     await app.database.close()
   })
 
@@ -347,7 +347,7 @@ test("changing a password still needs the current one", async () => {
   await signUp(app, browser)
   await expectOk(browser.run("start_password_update"))
   expect(browser.cookies.has("identity_verification_session_token")).toBe(false)
-  expect(await app.database.count("identity_verification_session")).toBe(0)
+  expect(await app.database.countOperations("identity_verification")).toBe(0)
 
   expect(await browser.run("verify_password_update_user_password", { password: newPassword })).toBe(
     "incorrect_password"
@@ -363,7 +363,7 @@ test("removing a password needs the current one", async () => {
   await signUp(app, browser)
   await expectOk(startUpdate(browser, "password"))
   expect(browser.cookies.has("identity_verification_session_token")).toBe(false)
-  expect(await app.database.count("identity_verification_session")).toBe(0)
+  expect(await app.database.countOperations("identity_verification")).toBe(0)
 
   expect(await browser.run("verify_password_update_user_password", { password: newPassword })).toBe(
     "incorrect_password"
@@ -460,7 +460,10 @@ test.each(kinds)("a $name can only be removed by its own update", async ({ name,
     )
   }
 
-  await app.database.query(`UPDATE ${name}_update_session SET created_at = created_at - 3600`)
+  await app.database.query(
+    "UPDATE verification SET created_at = created_at - 3600, expires_at = expires_at - 3600"
+  )
+
   expect(await remove(browser, name)).toBe(`invalid_${name}_update_session_token`)
   expect(browser.cookies.has(cookie)).toBe(false)
   expect((await app.auth.getUser(userId))[key]).not.toBeNull()
@@ -552,9 +555,13 @@ test("a sign-in method that is turned off doesn't count", async () => {
 
   const laterBrowser = app.openBrowser()
   browser.cookies.forEach((value, name) => laterBrowser.cookies.set(name, value))
-  await app.database.query("UPDATE email_address_update_session SET identity_verified = 1")
+
+  await app.database.query(
+    "UPDATE verification SET identity_verified = 1 WHERE action = 'email_address_update'"
+  )
+
   expect(await remove(laterBrowser, "email_address")).toBe("last_signin_method")
-  expect(await app.database.count("email_address_update_session")).toBe(0)
+  expect(await app.database.countOperations("email_address_update")).toBe(0)
 })
 
 test("an OAuth-only app can remove the email address, and sign-in doesn't link it again", async () => {
@@ -653,12 +660,12 @@ test.each(kinds)("a $name removal can be cancelled", async ({ name, key }) => {
   )
 
   expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
-  expect(await app.database.count(`${name}_update_session`)).toBe(0)
+  expect(await app.database.countOperations(`${name}_update`)).toBe(0)
 
   await startVerifiedUpdate(app, browser, name)
   await expectOk(browser.run(`cancel_${name}_update`))
   expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
-  expect(await app.database.count(`${name}_update_session`)).toBe(0)
+  expect(await app.database.countOperations(`${name}_update`)).toBe(0)
   expect((await app.auth.getUser(userId))[key]).not.toBeNull()
 })
 

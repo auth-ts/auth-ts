@@ -1,6 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-import { isConstraintError } from "./database"
 
 import { ItemNotFoundError } from "./errors"
 
@@ -16,6 +15,12 @@ import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken 
 import { createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createTwoFactorCleanupStatements } from "./two_factor"
+import {
+  createUserVerificationInsertStatement,
+  createVerificationDeletionStatement,
+  deleteUserVerification,
+  insertUserVerification
+} from "./verification"
 
 export interface TwoFactorDeletionSession {
   id: string
@@ -46,27 +51,16 @@ export async function createTwoFactorDeletionSession(
       now
     )
 
-  try {
-    await server.database.transaction([
-      {
-        statement:
-          "INSERT INTO two_factor_deletion_session (id, auth_session_id, secret_hash, created_at) VALUES (?, ?, ?, ?)",
-        params: [
-          twoFactorDeletionSessionId,
-          authSessionId,
-          hashSessionSecret(twoFactorDeletionSessionSecret),
-          toUnixSeconds(now)
-        ]
-      },
-      createIdentityVerificationSessionInsertStatement(identityVerificationSession)
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemNotFoundError()
-    }
-
-    throw new Error(`failed to create two factor deletion session: ${String(error)}`)
-  }
+  await insertUserVerification(server, [
+    createUserVerificationInsertStatement({
+      id: twoFactorDeletionSessionId,
+      action: "two_factor_deletion",
+      authSessionId,
+      secretHash: hashSessionSecret(twoFactorDeletionSessionSecret),
+      createdAt: now
+    }),
+    createIdentityVerificationSessionInsertStatement(identityVerificationSession)
+  ])
 
   return {
     twoFactorDeletionSessionId,
@@ -81,8 +75,8 @@ export async function getTwoFactorDeletionSession(
   twoFactorDeletionSessionId: string
 ): Promise<TwoFactorDeletionSession> {
   const row = await server.database.queryOne(
-    "SELECT auth_session_id, secret_hash, identity_verified, created_at FROM two_factor_deletion_session WHERE id = ?",
-    [twoFactorDeletionSessionId]
+    "SELECT session_id, secret_hash, identity_verified, created_at FROM verification WHERE id = ? AND action = 'two_factor_deletion' AND expires_at > ?",
+    [twoFactorDeletionSessionId, toUnixSeconds(new Date())]
   )
 
   if (row === null) {
@@ -95,10 +89,6 @@ export async function getTwoFactorDeletionSession(
     secretHash: row.bytes(1),
     identityVerified: Boolean(row.number(2)),
     createdAt: fromUnixSeconds(row.number(3))
-  }
-
-  if (Date.now() - twoFactorDeletionSession.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError()
   }
 
   return twoFactorDeletionSession
@@ -177,21 +167,7 @@ export async function deleteTwoFactorDeletionSession(
   server: Server,
   twoFactorDeletionSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction([
-    {
-      statement:
-        "DELETE FROM identity_verification_session WHERE verifying_action = 'two_factor_deletion' AND verifying_action_id = ? AND EXISTS (SELECT 1 FROM two_factor_deletion_session WHERE id = ?)",
-      params: [twoFactorDeletionSessionId, twoFactorDeletionSessionId]
-    },
-    {
-      statement: "DELETE FROM two_factor_deletion_session WHERE id = ? RETURNING id",
-      params: [twoFactorDeletionSessionId]
-    }
-  ])
-
-  if (results[1] === undefined || results[1].count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await deleteUserVerification(server, twoFactorDeletionSessionId, "two_factor_deletion")
 }
 
 export async function completeTwoFactorDeletion(
@@ -205,15 +181,15 @@ export async function completeTwoFactorDeletion(
     createSigninMethodLockStatement(userId),
     {
       statement: `UPDATE user SET two_factor_method = NULL WHERE id = ? AND two_factor_method IS NOT NULL
-AND EXISTS (SELECT 1 FROM two_factor_deletion_session WHERE id = ? AND identity_verified = 1)
+AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'two_factor_deletion' AND identity_verified = 1)
 RETURNING id`,
       params: [userId, twoFactorDeletionSessionId]
     },
     ...createTwoFactorCleanupStatements(server, userId, deletedCondition, [userId]),
-    {
-      statement: "DELETE FROM two_factor_deletion_session WHERE id = ? AND identity_verified = 1",
-      params: [twoFactorDeletionSessionId]
-    }
+    createVerificationDeletionStatement(
+      "verification.id = ? AND verification.action = 'two_factor_deletion' AND verification.identity_verified = 1",
+      [twoFactorDeletionSessionId]
+    )
   ])
 
   if (results[1] === undefined || results[1].count() < 1) {

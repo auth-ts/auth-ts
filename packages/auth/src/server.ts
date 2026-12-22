@@ -149,11 +149,6 @@ export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOp
   enabledAuthMethods: Record<AuthMethod, boolean>
   identityVerification: boolean
   // What the database has, even while a method is turned off.
-  signinEmailCodeTable: boolean
-  signinPhoneCodeTable: boolean
-  passwordResetEmailCodeColumns: boolean
-  passwordResetPhoneCodeColumns: boolean
-  identityVerificationTable: boolean
   passkeyOnlyTables: boolean
   recoveryCodeTables: boolean
   // Whether people without a password can verify their identity.
@@ -270,13 +265,10 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   const emailAddress = Boolean(options.emailAddress)
   const phoneNumber = Boolean(options.phoneNumber)
-  const signinEmailCodeTable = Boolean(emails.sendSigninEmailCode)
-  const signinPhoneCodeTable = Boolean(phoneMessages.sendSigninPhoneCode)
-  const passwordResetEmailCodeColumns = Boolean(emails.sendPasswordResetEmailCodeEmail)
-  const passwordResetPhoneCodeColumns = Boolean(phoneMessages.sendPasswordResetPhoneCode)
-  const signinEmailCode = enabledAuthMethods.signinCode && signinEmailCodeTable
+  const signinEmailCode = enabledAuthMethods.signinCode && Boolean(emails.sendSigninEmailCode)
 
-  const signinPhoneCode = enabledAuthMethods.signinCode && signinPhoneCodeTable
+  const signinPhoneCode =
+    enabledAuthMethods.signinCode && Boolean(phoneMessages.sendSigninPhoneCode)
 
   const twoFactorOptions:
     | (TwoFactorSenders & { enabled?: boolean; totp?: TOTPOptions })
@@ -384,12 +376,10 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     signupPhoneNumber: phoneNumber && (passwordOrPasskey || signinPhoneCode),
     signinEmailCode,
     signinPhoneCode,
-    passwordResetEmailCode: enabledAuthMethods.password && passwordResetEmailCodeColumns,
-    passwordResetPhoneCode: enabledAuthMethods.password && passwordResetPhoneCodeColumns,
-    signinEmailCodeTable,
-    signinPhoneCodeTable,
-    passwordResetEmailCodeColumns,
-    passwordResetPhoneCodeColumns,
+    passwordResetEmailCode:
+      enabledAuthMethods.password && Boolean(emails.sendPasswordResetEmailCodeEmail),
+    passwordResetPhoneCode:
+      enabledAuthMethods.password && Boolean(phoneMessages.sendPasswordResetPhoneCode),
     twoFactor,
     twoFactorEmailCode,
     twoFactorPhoneCode,
@@ -402,7 +392,6 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     twoFactorSenders: twoFactorOptions ?? {},
     passwordlessIdentityVerification,
     identityVerification: passwordlessIdentityVerification || twoFactor,
-    identityVerificationTable: passkey || signinCode || oauth || twoFactor,
     identityVerificationEmailCode,
     identityVerificationPhoneCode,
     passkeyOnly: enabledAuthMethods.passkey && passkeyOnly,

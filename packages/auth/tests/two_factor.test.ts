@@ -228,17 +228,7 @@ describe.each(
     await expectOk(resetBrowser.run("confirm_account_deletion"))
     await app.auth.cleanDatabase()
 
-    for (const table of [
-      "user",
-      "session",
-      "password_reset_session",
-      "identity_verification_session",
-      "recovery_code",
-      "totp_credential",
-      "two_factor_verification_session",
-      "two_factor_registration_session",
-      "two_factor_deletion_session"
-    ]) {
+    for (const table of ["user", "session", "verification", "recovery_code", "totp_credential"]) {
       expect(await app.database.count(table), table).toBe(0)
     }
 
@@ -420,7 +410,7 @@ describe("registration", () => {
     )
 
     await app.auth.cleanDatabase()
-    expect(await app.database.count("two_factor_registration_session")).toBe(0)
+    expect(await app.database.countOperations("two_factor_registration")).toBe(0)
   })
 })
 
@@ -671,7 +661,7 @@ describe("the second step", () => {
     expect(visitor.setCookies[0]).toMatch(/HttpOnly; .*SameSite=Lax/)
     await expectOk(visitor.run("cancel_two_factor_verification"))
     expect(visitor.cookies.size).toBe(0)
-    expect(await app.database.count("two_factor_verification_session")).toBe(0)
+    expect(await app.database.countOperations("two_factor_verification")).toBe(0)
 
     await visitor.run("sign_in", { emailAddress, password })
     advanceTime(hour)
@@ -682,7 +672,7 @@ describe("the second step", () => {
 
     expect(visitor.cookies.size).toBe(0)
     await app.auth.cleanDatabase()
-    expect(await app.database.count("two_factor_verification_session")).toBe(0)
+    expect(await app.database.countOperations("two_factor_verification")).toBe(0)
   })
 
   test("a texted code expires, and a new one replaces it", async () => {
@@ -895,8 +885,8 @@ describe("password reset", () => {
       const visitor = await startReset({ emailAddress })
       await expectOk(visitor.run(action))
       expect(visitor.cookies.has("password_reset_session_token")).toBe(false)
-      expect(await app.database.count("password_reset_session")).toBe(0)
-      expect(await app.database.count("two_factor_verification_session")).toBe(0)
+      expect(await app.database.countOperations("password_reset")).toBe(0)
+      expect(await app.database.countOperations("two_factor_verification")).toBe(0)
       advanceTime(minute)
     }
   })
@@ -908,7 +898,7 @@ describe("password reset", () => {
     const sessions = await app.database.count("session")
 
     await app.database.query(
-      "UPDATE two_factor_verification_session SET password_reset_session_id = NULL"
+      "UPDATE verification SET target_id = NULL WHERE action = 'two_factor_verification'"
     )
 
     expect(await verifySecondStep(app, visitor, "totp", totpKey)).toBe("conflict")
@@ -1076,7 +1066,7 @@ describe("identity checks", () => {
     expect(await browser.run("confirm_two_factor_deletion")).toBe("identity_not_verified")
     await expectOk(browser.run("cancel_identity_verification"))
     expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
-    expect(await app.database.count("two_factor_deletion_session")).toBe(0)
+    expect(await app.database.countOperations("two_factor_deletion")).toBe(0)
   })
 })
 
@@ -1177,12 +1167,7 @@ describe("changes to the account", () => {
     await expectOk(browser.run("set_password_update_new_password", { newPassword: null }))
     expect((await app.auth.getUser(userId)).twoFactorMethod).toBeNull()
 
-    for (const table of [
-      "totp_credential",
-      "recovery_code",
-      "two_factor_registration_session",
-      "two_factor_verification_session"
-    ]) {
+    for (const table of ["totp_credential", "recovery_code", "verification"]) {
       expect(await app.database.count(table)).toBe(0)
     }
   })
@@ -1205,7 +1190,7 @@ describe("changes to the account", () => {
     const pending = app.openBrowser()
     await pending.run("sign_in", { emailAddress, password })
     await updatePasskeyOnly(app, browser, passkey, true)
-    expect(await app.database.count("two_factor_verification_session")).toBe(0)
+    expect(await app.database.countOperations("two_factor_verification")).toBe(0)
 
     expect(await app.openBrowser().run("sign_in", { emailAddress, password })).toBe(
       "passkey_required"

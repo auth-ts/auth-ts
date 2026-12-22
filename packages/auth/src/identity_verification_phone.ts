@@ -1,14 +1,14 @@
 import type { Rows } from "@pilcrowjs/db-query"
 import { ItemNotFoundError, PhoneNumberNotSetError } from "./errors"
 import { generateHashingSalt } from "./hashing"
+import { revokeIdentityVerificationSessionCode } from "./identity_verification"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import type { Server, SharedServer } from "./server"
-import { toUnixSeconds } from "./time"
+import { createCodeInsertStatement } from "./verification"
 
-const identityVerificationSessionUserPhoneNumberQuery = `SELECT user.phone_number FROM identity_verification_session
-INNER JOIN session ON identity_verification_session.auth_session_id = session.id
-INNER JOIN user ON session.user_id = user.id
-WHERE identity_verification_session.id = ?`
+const identityVerificationSessionUserPhoneNumberQuery = `SELECT user.phone_number FROM verification
+INNER JOIN user ON verification.user_id = user.id
+WHERE verification.id = ? AND verification.action = 'identity_verification'`
 
 export async function getIdentityVerificationSessionUserPhoneNumber(
   server: SharedServer,
@@ -43,20 +43,17 @@ export async function issueIdentityVerificationSessionPhoneCode(
         statement: identityVerificationSessionUserPhoneNumberQuery,
         params: [identityVerificationSessionId]
       },
-      {
-        statement: `UPDATE identity_verification_session SET phone_code_hash = ?, phone_code_salt = ?, phone_code_created_at = ?
-WHERE id = ?
-AND EXISTS (SELECT 1 FROM session INNER JOIN user ON session.user_id = user.id WHERE session.id = identity_verification_session.auth_session_id AND user.phone_number IS NOT NULL)`,
-        params: [
-          phoneCodeHash,
-          phoneCodeSalt,
-          toUnixSeconds(new Date()),
-          identityVerificationSessionId
-        ]
-      }
+      createCodeInsertStatement(
+        identityVerificationSessionId,
+        "identity_verification",
+        "phone_code",
+        phoneCodeHash,
+        phoneCodeSalt,
+        "AND EXISTS (SELECT 1 FROM user WHERE user.id = verification.user_id AND user.phone_number IS NOT NULL)"
+      )
     ])
   } catch (error) {
-    throw new Error(`failed to update identity_verification_session table: ${String(error)}`)
+    throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
   const [row] = results[0] ?? []
@@ -78,12 +75,5 @@ export async function revokeIdentityVerificationSessionPhoneCode(
   server: Server,
   identityVerificationSessionId: string
 ): Promise<void> {
-  const result = await server.database.query(
-    "UPDATE identity_verification_session SET phone_code_hash = NULL, phone_code_salt = NULL, phone_code_created_at = NULL WHERE id = ? RETURNING id",
-    [identityVerificationSessionId]
-  )
-
-  if (result.count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await revokeIdentityVerificationSessionCode(server, identityVerificationSessionId, "phone_code")
 }

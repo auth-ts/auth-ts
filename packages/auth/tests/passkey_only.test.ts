@@ -220,7 +220,7 @@ describe.each([
     expect(passkeys[0]!.id).not.toBe(passkeyId)
     expect(await browser.run("sign_out")).toBe("invalid_auth_session_token")
     expect(await app.database.count("session")).toBe(1)
-    expect(await app.database.count("passkey_registration_session")).toBe(0)
+    expect(await app.database.countOperations("passkey_registration")).toBe(0)
     expect(await signInWithPasskey(app, app.openBrowser(), passkey)).toBe("passkey_not_found")
     await expectOk(signInWithPasskey(app, app.openBrowser(), newPasskey))
 
@@ -264,7 +264,7 @@ describe.each([
       "ok"
     ])
 
-    expect(await app.database.count("account_recovery_session")).toBe(1)
+    expect(await app.database.countOperations("account_recovery")).toBe(1)
     await app.database.close()
   })
 })
@@ -431,7 +431,7 @@ test.each(["cancel_identity_verification", "cancel_passkey_only_update"] as cons
 
     await expectOk(browser.run(action))
     expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
-    expect(await app.database.count("passkey_only_update_session")).toBe(0)
+    expect(await app.database.countOperations("passkey_only_update")).toBe(0)
     expect((await app.auth.getUser(userId)).passkeyOnly).toBe(false)
   }
 )
@@ -635,7 +635,7 @@ test("recovery codes are stored hashed and stay out of the logs", async () => {
   const newCodes = await generateRecoveryCodes(app, browser, passkey)
   expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(10)
   // Replacing the codes also ends a recovery that used an old one.
-  expect(await app.database.count("account_recovery_session")).toBe(0)
+  expect(await app.database.countOperations("account_recovery")).toBe(0)
 
   expect(
     await app.openBrowser().run("start_account_recovery", { recoveryCode: recoveryCodes[1]! })

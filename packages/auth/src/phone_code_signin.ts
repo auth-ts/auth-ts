@@ -15,6 +15,7 @@ import {
   createUserIdNotPasskeyOnlyCondition
 } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import { createVerificationExpiration, deleteVerification } from "./verification"
 
 export interface PhoneCodeSigninSession {
   id: string
@@ -54,19 +55,27 @@ export async function createPhoneCodeSigninSessionFromUserPhoneNumber(
 
   try {
     row = await server.database.queryOne(
-      `INSERT INTO phone_code_signin_session (id, user_id, secret_hash, phone_code_hash, phone_code_salt, created_at)
-SELECT ?, user.id, ?, ?, ?, ? FROM user
+      `INSERT INTO verification (id, action, user_id, secret_hash, code_hash, code_salt, created_at, expires_at)
+SELECT ?, 'phone_code_signin', user.id, ?, ?, ?, ?, ? FROM user
 WHERE user.phone_number = ?
 ${createNotPasskeyOnlyCondition(server)}
 RETURNING user_id`,
-      [id, secretHash, phoneCodeHash, phoneCodeSalt, toUnixSeconds(now), userPhoneNumber]
+      [
+        id,
+        secretHash,
+        phoneCodeHash,
+        phoneCodeSalt,
+        toUnixSeconds(now),
+        toUnixSeconds(createVerificationExpiration(now)),
+        userPhoneNumber
+      ]
     )
   } catch (error) {
     if (isConstraintError(error)) {
       throw new ItemConflictError()
     }
 
-    throw new Error(`failed to insert into phone_code_signin_session table: ${String(error)}`)
+    throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
   if (row === null) {
@@ -90,8 +99,8 @@ export async function getPhoneCodeSigninSession(
   phoneCodeSigninSessionId: string
 ): Promise<PhoneCodeSigninSession> {
   const row = await server.database.queryOne(
-    "SELECT user_id, secret_hash, phone_code_hash, phone_code_salt, created_at FROM phone_code_signin_session WHERE id = ?",
-    [phoneCodeSigninSessionId]
+    "SELECT user_id, secret_hash, code_hash, code_salt, created_at FROM verification WHERE id = ? AND action = 'phone_code_signin' AND expires_at > ?",
+    [phoneCodeSigninSessionId, toUnixSeconds(new Date())]
   )
 
   if (row === null) {
@@ -107,10 +116,6 @@ export async function getPhoneCodeSigninSession(
     createdAt: fromUnixSeconds(row.number(4))
   }
 
-  if (Date.now() - phoneCodeSigninSession.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError()
-  }
-
   return phoneCodeSigninSession
 }
 
@@ -119,7 +124,7 @@ export async function getPhoneCodeSigninSessionUserPhoneNumber(
   phoneCodeSigninSessionId: string
 ): Promise<string> {
   const row = await server.database.queryOne(
-    "SELECT user.phone_number FROM phone_code_signin_session INNER JOIN user ON phone_code_signin_session.user_id = user.id WHERE phone_code_signin_session.id = ?",
+    "SELECT user.phone_number FROM verification INNER JOIN user ON verification.user_id = user.id WHERE verification.id = ? AND verification.action = 'phone_code_signin'",
     [phoneCodeSigninSessionId]
   )
 
@@ -209,7 +214,7 @@ export async function completePhoneCodeSigninSession(
       ...createPasskeyOnlyLockStatements(server, userId),
       {
         statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
-SELECT ?, user_id, ?, ?, ?, ?, ?, ?, ? FROM phone_code_signin_session WHERE id = ?
+SELECT ?, user_id, ?, ?, ?, ?, ?, ?, ? FROM verification WHERE id = ? AND action = 'phone_code_signin'
 ${createUserIdNotPasskeyOnlyCondition(server)}
 RETURNING id`,
         params: [
@@ -225,7 +230,7 @@ RETURNING id`,
         ]
       },
       {
-        statement: "DELETE FROM phone_code_signin_session WHERE id = ?",
+        statement: "DELETE FROM verification WHERE id = ? AND action = 'phone_code_signin'",
         params: [phoneCodeSigninSessionId]
       }
     ])
@@ -250,12 +255,5 @@ export async function deletePhoneCodeSigninSession(
   server: Server,
   phoneCodeSigninSessionId: string
 ): Promise<void> {
-  const result = await server.database.query(
-    "DELETE FROM phone_code_signin_session WHERE id = ? RETURNING id",
-    [phoneCodeSigninSessionId]
-  )
-
-  if (result.count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await deleteVerification(server, phoneCodeSigninSessionId, ["phone_code_signin"])
 }
