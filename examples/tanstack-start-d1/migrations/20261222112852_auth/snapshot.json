@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "3f10045d-9a39-4692-b853-de5da7747221",
+  "id": "9cb8cb4e-2d90-41c6-8b82-c07414c94b61",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -858,7 +858,7 @@
         }
       ],
       "isUnique": false,
-      "where": null,
+      "where": "(\"verifications\".\"userId\" is not null)",
       "origin": "manual",
       "entityType": "indexes"
     },
@@ -872,7 +872,7 @@
         }
       ],
       "isUnique": false,
-      "where": null,
+      "where": "(\"verifications\".\"sessionId\" is not null)",
       "origin": "manual",
       "entityType": "indexes"
     },

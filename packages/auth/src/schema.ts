@@ -130,15 +130,19 @@ const tables: Table[] = [
       { name: "error_url", type: "TEXT", isNeeded: hasOAuth }
     ],
     indexes: [
-      // Most rows have no target. With them in the index, SQLite's statistics can make it scan the
-      // table instead.
+      // Many rows have no target, user or session. With them in an index, SQLite's statistics can
+      // make it scan the table instead.
       {
         name: "verification_target_id_index",
         columns: ["target_id"],
         whereNotNull: "target_id"
       },
-      { name: "verification_user_id_index", columns: ["user_id"] },
-      { name: "verification_session_id_index", columns: ["session_id"] }
+      { name: "verification_user_id_index", columns: ["user_id"], whereNotNull: "user_id" },
+      {
+        name: "verification_session_id_index",
+        columns: ["session_id"],
+        whereNotNull: "session_id"
+      }
     ]
   },
   {

@@ -107,5 +107,5 @@ CREATE INDEX `recoveryCodesUserIdIndex` ON `recoveryCodes` (`userId`);--> statem
 CREATE INDEX `sessionsUserIdIndex` ON `sessions` (`userId`);--> statement-breakpoint
 CREATE INDEX `sessionsExpiresAtIndex` ON `sessions` (`expiresAt`);--> statement-breakpoint
 CREATE INDEX `verificationsTargetIdIndex` ON `verifications` (`targetId`) WHERE ("verifications"."targetId" is not null);--> statement-breakpoint
-CREATE INDEX `verificationsUserIdIndex` ON `verifications` (`userId`);--> statement-breakpoint
-CREATE INDEX `verificationsSessionIdIndex` ON `verifications` (`sessionId`);
+CREATE INDEX `verificationsUserIdIndex` ON `verifications` (`userId`) WHERE ("verifications"."userId" is not null);--> statement-breakpoint
+CREATE INDEX `verificationsSessionIdIndex` ON `verifications` (`sessionId`) WHERE ("verifications"."sessionId" is not null);

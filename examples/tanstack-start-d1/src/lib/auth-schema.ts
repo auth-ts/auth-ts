@@ -65,8 +65,8 @@ export const verifications = sqliteTable(
   },
   (table) => [
     index("verificationsTargetIdIndex").on(table.targetId).where(isNotNull(table.targetId)),
-    index("verificationsUserIdIndex").on(table.userId),
-    index("verificationsSessionIdIndex").on(table.sessionId)
+    index("verificationsUserIdIndex").on(table.userId).where(isNotNull(table.userId)),
+    index("verificationsSessionIdIndex").on(table.sessionId).where(isNotNull(table.sessionId))
   ]
 )
 

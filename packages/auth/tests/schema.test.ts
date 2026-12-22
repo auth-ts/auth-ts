@@ -190,12 +190,10 @@ describe.each<Dialect>(["sqlite", "postgresql"])("verifications in the %s schema
     expect(sql).toMatch(/ target_id TEXT,/)
     expect(sql).toMatch(/ identity_verified INTEGER NOT NULL DEFAULT 0/)
 
-    expect(sql).toContain(
-      "CREATE INDEX verification_target_id_index ON verification(target_id) WHERE target_id IS NOT NULL;"
-    )
-
-    for (const column of ["user_id", "session_id"]) {
-      expect(sql).toContain(`CREATE INDEX verification_${column}_index ON verification(${column});`)
+    for (const column of ["target_id", "user_id", "session_id"]) {
+      expect(sql).toContain(
+        `CREATE INDEX verification_${column}_index ON verification(${column}) WHERE ${column} IS NOT NULL;`
+      )
     }
   })
 })
@@ -206,9 +204,15 @@ test("names can be plural and in camel case", () => {
   expect(schema).toContain('sessions = sqliteTable("sessions"')
   expect(schema).toContain('identityVerified: integer("identityVerified")')
 
-  expect(schema).toContain(
-    'index("verificationsTargetIdIndex").on(table.targetId).where(isNotNull(table.targetId))'
-  )
+  for (const [index, column] of [
+    ["verificationsTargetIdIndex", "targetId"],
+    ["verificationsUserIdIndex", "userId"],
+    ["verificationsSessionIdIndex", "sessionId"]
+  ]) {
+    expect(schema).toContain(
+      `index("${index}").on(table.${column}).where(isNotNull(table.${column}))`
+    )
+  }
 })
 
 test("a user's email address is unique, but can be missing", () => {

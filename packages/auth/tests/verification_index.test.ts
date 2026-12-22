@@ -1,9 +1,13 @@
+import { openAsBlob } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import { PGlite } from "@electric-sql/pglite"
-import { describe, expect, test } from "vitest"
+import { describe, expect, inject, test } from "vitest"
 import { type Dialect, renameColumn, renameTable, toDialectStatement } from "../src/database_names"
 import { generateSQL, type SchemaOptions } from "../src/schema"
-import { createVerificationDeletionStatement } from "../src/verification"
+import {
+  createAuthSessionVerificationsCondition,
+  createVerificationDeletionStatement
+} from "../src/verification"
 
 const now = 1000
 
@@ -144,4 +148,179 @@ test("the index works on Postgres", async () => {
   ).toContain("verification_target_id_index")
 
   await client.close()
+})
+
+const rowCount = 10_000
+
+// Devices are remembered after their session ends, and a passkey sign-in has no user yet.
+const distributions = [
+  { rows: "only devices", devices: rowCount, signins: 0, operations: 0 },
+  { rows: "only sign-ins", devices: 0, signins: rowCount, operations: 0 },
+  { rows: "almost only sign-ins", devices: 9, signins: 9990, operations: 1 },
+  { rows: "a mix", devices: 4000, signins: 5000, operations: 1000 },
+  { rows: "only operations", devices: 0, signins: 0, operations: rowCount }
+]
+
+type Distribution = Omit<(typeof distributions)[number], "rows">
+
+function createRowInserts({ devices, signins, operations }: Distribution): string[] {
+  const createRows = (count: number, createRow: (index: number) => string) =>
+    Array.from({ length: count }, (_, index) => createRow(index))
+
+  const users = createRows(100, (index) => `('user${index}', 0)`)
+
+  const sessions = createRows(
+    100,
+    (index) => `('session${index}', 'user${index}', 'secret', 0, 0, ${now + 1})`
+  )
+
+  const verifications = [
+    ...createRows(
+      devices,
+      (index) => `('device${index}', 'remembered_device', 'user${index % 100}', NULL, 0, 0)`
+    ),
+    ...createRows(signins, (index) => `('signin${index}', 'passkey_signin', NULL, NULL, 0, 0)`),
+    ...createRows(
+      operations,
+      (index) =>
+        `('operation${index}', 'account_deletion', 'user${index % 100}', 'session${index % 100}', 0, 0)`
+    )
+  ]
+
+  return [
+    `INSERT INTO user (id, created_at) VALUES ${users.join(", ")}`,
+    `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at) VALUES ${sessions.join(", ")}`,
+    `INSERT INTO verification (id, action, user_id, session_id, created_at, expires_at) VALUES ${verifications.join(", ")}`
+  ]
+}
+
+const signOut = createVerificationDeletionStatement(createAuthSessionVerificationsCondition("?"), [
+  "session1",
+  "session1"
+])
+
+const endDevices = createVerificationDeletionStatement(
+  "verification.user_id = ? AND verification.action IN ('two_factor_verification', 'remembered_device')",
+  ["user1"]
+)
+
+// The last two only reach the verifications through their foreign keys.
+const lookups = [
+  { ...signOut, column: "session_id" },
+  {
+    statement: "DELETE FROM verification WHERE session_id = ?",
+    params: ["session1"],
+    column: "session_id"
+  },
+  { ...endDevices, column: "user_id" },
+  {
+    statement:
+      "DELETE FROM verification WHERE user_id = ? AND (session_id IS NOT NULL OR action = 'remembered_device')",
+    params: ["user1"],
+    column: "user_id"
+  },
+  { statement: "DELETE FROM session WHERE id = ?", params: ["session1"], column: "session_id" },
+  { statement: "DELETE FROM user WHERE id = ?", params: ["user1"], column: "user_id" }
+]
+
+function getIndexName(column: string, options: SchemaOptions): string {
+  const table = renameTable("verification", { plural: options.plural })
+  return renameColumn(`${table}_${column}_index`, options)
+}
+
+describe.each(names)("plural: $plural, camelCase: $camelCase", ({ plural, camelCase }) => {
+  test.each(distributions)(
+    "a user and a session are found with their index on SQLite, analyzed with $rows",
+    (distribution) => {
+      const options = createOptions("sqlite", plural, camelCase)
+      const toStatement = (statement: string) => toDialectStatement(statement, "sqlite", options)
+      const client = new DatabaseSync(":memory:")
+      client.exec(generateSQL(options))
+
+      for (const statement of createRowInserts(distribution)) {
+        // Strict tables only take a blob.
+        client.exec(toStatement(statement.replaceAll("'secret'", "X'00'")))
+      }
+
+      client.exec("ANALYZE")
+      const table = renameTable("verification", options)
+
+      for (const { statement, params, column } of lookups) {
+        const plan = client
+          .prepare(`EXPLAIN QUERY PLAN ${toStatement(statement)}`)
+          .all(...params.map(String))
+          .map(({ detail }) => detail as string)
+
+        expect(
+          plan.filter((step) => step.startsWith(`SCAN ${table}`)),
+          statement
+        ).toEqual([])
+
+        expect(plan.join("\n"), statement).toContain(`INDEX ${getIndexName(column, options)} (`)
+      }
+
+      // The foreign keys delete them too.
+      client.prepare(toStatement("DELETE FROM session WHERE id = ?")).run("session1")
+      client.prepare(toStatement("DELETE FROM user WHERE id = ?")).run("user2")
+
+      const { count } = client
+        .prepare(
+          toStatement(
+            "SELECT count(*) AS count FROM verification WHERE session_id = 'session1' OR user_id = 'user2'"
+          )
+        )
+        .get()!
+
+      expect(count).toBe(0)
+      client.close()
+    }
+  )
+
+  test.each(distributions)(
+    "a user and a session are found with their index on Postgres, analyzed with $rows",
+    async (distribution) => {
+      const options = createOptions("postgresql", plural, camelCase)
+      const toStatement = (sql: string) => toDialectStatement(sql, "postgresql", options)
+      const client = new PGlite({ loadDataDir: await openAsBlob(inject("emptyPostgresFile")) })
+      await client.exec(generateSQL(options))
+
+      for (const statement of createRowInserts(distribution)) {
+        await client.exec(toStatement(statement))
+      }
+
+      await client.exec("ANALYZE")
+      const table = renameTable("verification", options)
+
+      const getScanCounts = async (): Promise<Record<string, number>> => {
+        await client.exec("SELECT pg_stat_force_next_flush()")
+
+        const { rows } = await client.query<{ name: string; count: number }>(
+          `SELECT indexrelname AS name, idx_scan::int AS count FROM pg_stat_user_indexes WHERE relname = $1
+UNION ALL SELECT 'table', seq_scan::int FROM pg_stat_user_tables WHERE relname = $1`,
+          [table]
+        )
+
+        return Object.fromEntries(rows.map(({ name, count }) => [name, count]))
+      }
+
+      // Postgres's plans leave out what the foreign keys do, so this counts what was used.
+      for (const { statement, params, column } of lookups) {
+        const index = getIndexName(column, options)
+        const before = await getScanCounts()
+
+        await client.transaction(async (transaction) => {
+          // A user has a hundred of these rows, and scanning for that many can be cheaper.
+          await transaction.exec("SET LOCAL enable_seqscan = off")
+          await transaction.query(toStatement(statement), params)
+          await transaction.rollback()
+        })
+
+        const after = await getScanCounts()
+        expect(after[index], statement).toBeGreaterThan(before[index]!)
+        expect(after.table, statement).toBe(before.table)
+      }
+
+      await client.close()
+    }
+  )
 })

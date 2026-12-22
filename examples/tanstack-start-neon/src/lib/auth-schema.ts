@@ -69,8 +69,8 @@ export const verification = pgTable(
   },
   (table) => [
     index("verification_target_id_index").on(table.targetId).where(isNotNull(table.targetId)),
-    index("verification_user_id_index").on(table.userId),
-    index("verification_session_id_index").on(table.sessionId)
+    index("verification_user_id_index").on(table.userId).where(isNotNull(table.userId)),
+    index("verification_session_id_index").on(table.sessionId).where(isNotNull(table.sessionId))
   ]
 )
 
