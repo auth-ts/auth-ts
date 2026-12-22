@@ -1,5 +1,6 @@
 import type { VerifyingAction } from "./action_definitions"
 import { type DatabaseStatement, isConstraintError } from "./database"
+import type { Dialect } from "./database_names"
 import { ItemNotFoundError } from "./errors"
 import type { Server } from "./server"
 import { toUnixSeconds } from "./time"
@@ -166,19 +167,29 @@ RETURNING id`,
   }
 }
 
-// The first statement has to return the row it inserted.
+// Changes nothing. See createVerificationUserLockStatement.
+export function createAuthSessionUserLockStatement(authSessionId: string): DatabaseStatement {
+  return {
+    statement:
+      "UPDATE user SET created_at = created_at WHERE id = (SELECT user_id FROM session WHERE id = ?)",
+    params: [authSessionId]
+  }
+}
+
+// The first statement has to return the row it inserted. A change that ends the unfinished ones locks
+// the user too. On Postgres it could otherwise miss one that is being started.
 export async function insertUserVerification(
   server: Server,
-  statements: DatabaseStatement[],
-  // Runs first, when the condition depends on something that another change can remove.
-  lockStatement: DatabaseStatement | null = null
+  authSessionId: string,
+  statements: DatabaseStatement[]
 ): Promise<void> {
   let results
 
   try {
-    results = await server.database.transaction(
-      lockStatement === null ? statements : [lockStatement, ...statements]
-    )
+    results = await server.database.transaction([
+      createAuthSessionUserLockStatement(authSessionId),
+      ...statements
+    ])
   } catch (error) {
     if (isConstraintError(error)) {
       throw new ItemNotFoundError()
@@ -187,30 +198,62 @@ export async function insertUserVerification(
     throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
-  const insertedRows = results[lockStatement === null ? 0 : 1]
-
-  if (insertedRows === undefined || insertedRows.count() < 1) {
+  if (results[1] === undefined || results[1].count() < 1) {
     throw new ItemNotFoundError()
   }
 }
 
-// Also deletes everything that belongs to the rows. The other uses of target_id are never followed.
+// Also finds everything that belongs to the rows. The other uses of target_id are never followed.
 // SQLite keeps the order of a CROSS JOIN, so it always looks up the related rows with the index.
+function createEndedVerificationsQuery(condition: string): string {
+  return `WITH RECURSIVE ended AS (
+SELECT verification.id FROM verification WHERE ${condition}
+UNION
+SELECT verification.id FROM ended CROSS JOIN verification
+WHERE verification.target_id = ended.id AND ${createActionCondition(relatedActions)}
+)`
+}
+
 export function createVerificationDeletionStatement(
   condition: string,
   params: unknown[],
   returning: "" | "RETURNING id" | "RETURNING action" = ""
 ): DatabaseStatement {
   return {
-    statement: `WITH RECURSIVE ended AS (
-SELECT verification.id FROM verification WHERE ${condition}
-UNION
-SELECT verification.id FROM ended CROSS JOIN verification
-WHERE verification.target_id = ended.id AND ${createActionCondition(relatedActions)}
-)
+    statement: `${createEndedVerificationsQuery(condition)}
 DELETE FROM verification WHERE id IN (SELECT id FROM ended) ${returning}`,
     params
   }
+}
+
+// For rows of many users at once, which can't all be locked. On Postgres it leaves out what another
+// request is using, so it never waits for one that waits for this. The next cleanup finds those.
+export function createVerificationCleanupStatements(
+  dialect: Dialect,
+  condition: string,
+  params: unknown[],
+  now: number
+): DatabaseStatement[] {
+  if (dialect === "sqlite") {
+    return [
+      createVerificationDeletionStatement(condition, params),
+      { statement: "DELETE FROM session WHERE expires_at <= ?", params: [now] }
+    ]
+  }
+
+  return [
+    {
+      statement: `${createEndedVerificationsQuery(condition)}
+DELETE FROM verification WHERE id IN (SELECT id FROM verification WHERE id IN (SELECT id FROM ended) FOR UPDATE SKIP LOCKED)`,
+      params
+    },
+    // Deleting a session also deletes its verifications, and would wait for the ones left out above.
+    {
+      statement: `DELETE FROM session WHERE id IN (SELECT id FROM session WHERE expires_at <= ?
+AND NOT EXISTS (SELECT 1 FROM verification WHERE verification.session_id = session.id) FOR UPDATE SKIP LOCKED)`,
+      params: [now]
+    }
+  ]
 }
 
 // Runs first when several rows of a user change or end. Ending unfinished changes does the same, and
@@ -259,7 +302,7 @@ export async function setUserIdentityVerified(
   const results = await server.database.transaction([
     createVerificationUserLockStatement(id),
     {
-      statement: `UPDATE verification SET identity_verified = 1 WHERE id = ? AND ${createUserActionCondition(verifyingAction)} AND identity_verified = 0 RETURNING id`,
+      statement: `UPDATE verification SET identity_verified = 1 WHERE id = ? AND ${createUserActionCondition(verifyingAction)} RETURNING id`,
       params: [id]
     },
     ...(server.identityVerification

@@ -2140,6 +2140,10 @@ export async function startPhoneNumberPasswordResetAction(
     ;({ passwordResetSession, passwordResetSessionSecret, phoneCode } =
       await createPasswordResetFromUserPhoneNumber(server, user.phoneNumber, startedWithUsername))
   } catch (error) {
+    if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -2288,6 +2292,10 @@ export async function verifyPasswordResetPhoneCodeAction(
       "phone_code"
     ))
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,

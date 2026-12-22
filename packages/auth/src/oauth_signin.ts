@@ -15,7 +15,7 @@ import type { EncryptedOAuthTokens } from "./oauth_token_encryption"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
-import { createPasskeyOnlyLockStatements } from "./signin_method"
+import { createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createVerificationExpiration, deleteVerification } from "./verification"
 
@@ -328,7 +328,7 @@ async function createOAuthSigninAuthSession(
 
   try {
     results = await server.database.transaction([
-      ...createPasskeyOnlyLockStatements(server, userId),
+      createSigninMethodLockStatement(userId),
       // Without the session, the statements below change nothing.
       ...(server.passkeyOnlyTables
         ? [

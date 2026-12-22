@@ -38,8 +38,7 @@ function compareSecretAgainstHash(
 
 export async function createRecoveryCodeGenerationSession(
   server: Server,
-  authSessionId: string,
-  userId: string
+  authSessionId: string
 ): Promise<{
   recoveryCodeGenerationSession: RecoveryCodeGenerationSession
   recoveryCodeGenerationSessionSecret: Uint8Array
@@ -67,21 +66,16 @@ export async function createRecoveryCodeGenerationSession(
       now
     )
 
-  // A change of the two-step methods ends this, so it has to see it.
-  await insertUserVerification(
-    server,
-    [
-      createUserVerificationInsertStatement({
-        id: recoveryCodeGenerationSession.id,
-        action: "recovery_code_generation",
-        authSessionId,
-        secretHash: recoveryCodeGenerationSession.secretHash,
-        createdAt: now
-      }),
-      createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
-    ],
-    createSigninMethodLockStatement(userId)
-  )
+  await insertUserVerification(server, authSessionId, [
+    createUserVerificationInsertStatement({
+      id: recoveryCodeGenerationSession.id,
+      action: "recovery_code_generation",
+      authSessionId,
+      secretHash: recoveryCodeGenerationSession.secretHash,
+      createdAt: now
+    }),
+    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
+  ])
 
   return {
     recoveryCodeGenerationSession,

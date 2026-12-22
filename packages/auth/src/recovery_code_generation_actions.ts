@@ -147,7 +147,7 @@ export async function startRecoveryCodeGenerationAction(
       recoveryCodeGenerationSessionSecret,
       identityVerificationSession,
       identityVerificationSessionSecret
-    } = await createRecoveryCodeGenerationSession(server, authSession.id, authSession.userId))
+    } = await createRecoveryCodeGenerationSession(server, authSession.id))
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }

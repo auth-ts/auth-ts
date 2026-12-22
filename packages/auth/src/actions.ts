@@ -1432,7 +1432,7 @@ export async function signOutAction(
     if (server.accountSwitching) {
       await signOutDeviceAccount(server, authSession.id, forgetDevice)
     } else {
-      await deleteAuthSession(server, authSession.id, forgetDevice ? authSession.userId : null)
+      await deleteAuthSession(server, authSession, forgetDevice ? authSession.userId : null)
     }
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
@@ -5977,6 +5977,10 @@ export async function startPasswordResetAction(
     ;({ passwordResetSession, passwordResetSessionSecret, emailCode } =
       await createPasswordResetFromUserEmailAddress(server, user.emailAddress, startedWithUsername))
   } catch (error) {
+    if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -6173,6 +6177,10 @@ export async function verifyPasswordResetEmailCodeAction(
       "email_code"
     ))
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,

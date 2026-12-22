@@ -68,7 +68,7 @@ export async function createPasskeyDeletionSession(
       now
     )
 
-  await insertUserVerification(server, [
+  await insertUserVerification(server, authSessionId, [
     createUserVerificationInsertStatement({
       id: passkeyDeletionSession.id,
       action: "passkey_deletion",

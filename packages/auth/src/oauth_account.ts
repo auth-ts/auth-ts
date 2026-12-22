@@ -15,6 +15,7 @@ import {
   encryptOAuthTokens
 } from "./oauth_token_encryption"
 import type { Server, SharedServer } from "./server"
+import { createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, toUnixSeconds } from "./time"
 import { createUserUpdatedAtAssignment } from "./user_updated_at"
 
@@ -115,6 +116,8 @@ export async function updateOAuthAccount(
   tokens: EncryptedOAuthTokens
 ): Promise<void> {
   await server.database.transaction([
+    // First, because disconnecting the account locks the user before it deletes the account.
+    createSigninMethodLockStatement(oauthAccount.userId),
     {
       statement: updateOAuthAccountStatement,
       params: [
@@ -311,12 +314,13 @@ export async function getOAuthUser(
   server: SharedServer,
   oauthAccountId: string
 ): Promise<OAuthUser> {
-  const { provider: providerName, label } = await getOAuthAccount(server, oauthAccountId)
+  const { userId, provider: providerName, label } = await getOAuthAccount(server, oauthAccountId)
   const accessToken = await getOAuthAccessToken(server, oauthAccountId)
   const provider = getConfiguredOAuthProvider(server, providerName)!
   const oauthUser = await getProviderUser(provider, accessToken)
 
   await server.database.transaction([
+    createSigninMethodLockStatement(userId),
     {
       // Keeps the label of a sign-in that finished first.
       statement: "UPDATE oauth_account SET label = ? WHERE id = ? AND label = ?",

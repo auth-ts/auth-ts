@@ -82,7 +82,7 @@ export async function createOAuthAccountConnectionSession(
       now
     )
 
-  await insertUserVerification(server, [
+  await insertUserVerification(server, authSessionId, [
     {
       statement: `INSERT INTO verification (id, action, user_id, session_id, secret_hash, identifier, redirect_url, error_url, created_at, expires_at)
 SELECT ?, 'oauth_account_connection', user_id, id, ?, ?, ?, ?, ?, ? FROM session WHERE id = ?

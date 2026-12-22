@@ -10,6 +10,7 @@ import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import {
+  createContactLockStatement,
   createNotPasskeyOnlyCondition,
   createPasskeyOnlyLockStatements,
   createVerificationUserNotPasskeyOnlyCondition
@@ -51,25 +52,30 @@ export async function createPhoneCodeSigninSessionFromUserPhoneNumber(
   const phoneCodeSalt = generateHashingSalt()
   const phoneCodeHash = await hashPhoneCode(server, phoneCode, phoneCodeSalt)
 
-  let row: Row | null
+  let row: Row | undefined
 
   try {
-    row = await server.database.queryOne(
-      `INSERT INTO verification (id, action, user_id, secret_hash, code_hash, code_salt, created_at, expires_at)
+    const results = await server.database.transaction([
+      createContactLockStatement("phone_number", userPhoneNumber),
+      {
+        statement: `INSERT INTO verification (id, action, user_id, secret_hash, code_hash, code_salt, created_at, expires_at)
 SELECT ?, 'phone_code_signin', user.id, ?, ?, ?, ?, ? FROM user
 WHERE user.phone_number = ?
 ${createNotPasskeyOnlyCondition(server)}
 RETURNING user_id`,
-      [
-        id,
-        secretHash,
-        phoneCodeHash,
-        phoneCodeSalt,
-        toUnixSeconds(now),
-        toUnixSeconds(createVerificationExpiration(now)),
-        userPhoneNumber
-      ]
-    )
+        params: [
+          id,
+          secretHash,
+          phoneCodeHash,
+          phoneCodeSalt,
+          toUnixSeconds(now),
+          toUnixSeconds(createVerificationExpiration(now)),
+          userPhoneNumber
+        ]
+      }
+    ])
+
+    ;[row] = results[1] ?? []
   } catch (error) {
     if (isConstraintError(error)) {
       throw new ItemConflictError()
@@ -78,7 +84,7 @@ RETURNING user_id`,
     throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
-  if (row === null) {
+  if (row === undefined) {
     throw new ItemNotFoundError()
   }
 

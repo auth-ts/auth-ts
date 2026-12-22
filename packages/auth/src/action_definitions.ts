@@ -1085,6 +1085,7 @@ export interface Actions {
       | "passkey_required"
       | "unexpected_error"
       | "rate_limited"
+      | "conflict"
   }
   cancel_password_reset: {
     values: { passwordResetSessionToken: string }

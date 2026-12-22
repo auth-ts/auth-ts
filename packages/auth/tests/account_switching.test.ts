@@ -6,6 +6,7 @@ import {
   InvalidAuthSessionTokenError,
   type TwoFactorMethod
 } from "../src/index"
+import { createSigninMethodLockStatement } from "../src/signin_method"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -772,8 +773,19 @@ describe("queries", () => {
 
   test("signing out of all accounts takes one transaction", async () => {
     const { app, browser, count } = await setupAccounts()
+    const users = await app.database.query("SELECT id FROM user")
+    const transaction = vi.mocked((app.database.database as AuthDatabase).transaction)
     await expectOk(browser.run("sign_out_all_accounts"))
-    expect(count()).toEqual({ reads: 1, transactions: [3] })
+    expect(count()).toEqual({ reads: 1, transactions: [7] })
+
+    // Always in this order, or two browsers with the same accounts could wait for each other.
+    expect(transaction.mock.calls[0]![0].slice(0, 5)).toEqual(
+      users
+        .map(({ id }) => String(id))
+        .sort()
+        .map(createSigninMethodLockStatement)
+    )
+
     expect(await app.database.count("session")).toBe(0)
   })
 })
