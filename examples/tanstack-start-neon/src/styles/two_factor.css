@@ -6,7 +6,18 @@
   flex-wrap: wrap;
 }
 
-#use-recovery-code-link,
+#other-methods {
+  margin-top: 1.5rem;
+}
+
+#other-methods ul {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+#try-another-way-link,
 #send-code-button,
 #cancel-button {
   margin-top: 1.5rem;

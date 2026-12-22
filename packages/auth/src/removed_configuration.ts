@@ -11,8 +11,8 @@ const removableOptions = [
     checkedDatabases: new WeakSet<AuthDatabase>()
   },
   {
-    column: "two_factor_method",
-    accountCondition: "two_factor_method IS NOT NULL",
+    column: "two_factor_enabled",
+    accountCondition: "two_factor_enabled = 1",
     isConfigured: (server: Server) => server.twoFactor,
     message:
       "Some accounts have two-step verification, but createAuth doesn't have password: { twoFactor }. Add it back, with enabled: false to stop new registrations, or turn off two-step verification for them first.",

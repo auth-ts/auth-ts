@@ -16,6 +16,7 @@ import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { createOtherSigninMethodCondition, createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import { createUserTwoFactorMethodCondition } from "./two_factor"
 import {
   createPhoneNumberVerificationCodeInsertStatement,
   createUserIdentityVerifiedStatements,
@@ -305,7 +306,7 @@ RETURNING user.id`,
       `verification.user_id = (SELECT verification.user_id FROM verification WHERE ${completable})
 AND (verification.action IN ('identity_verification_phone_code', 'two_factor_verification_phone_code', 'two_factor_registration_phone_code', 'phone_code_signin')
 OR (verification.action IN ('phone_number_password_reset', 'username_phone_number_password_reset') AND verification.identity_verified = 0)
-${server.twoFactor ? "OR (verification.action = 'remembered_device' AND EXISTS (SELECT 1 FROM user WHERE user.id = verification.user_id AND user.two_factor_method = 'phone_code'))" : ""})`,
+${server.twoFactor ? "OR (verification.action = 'remembered_device' AND EXISTS (SELECT 1 FROM two_factor WHERE two_factor.user_id = verification.user_id AND two_factor.method = 'phone_code'))" : ""})`,
       params
     ),
     createVerificationDeletionStatement(completable, params)
@@ -359,7 +360,7 @@ export async function completePhoneNumberRemoval(
     },
     {
       statement: `UPDATE user SET phone_number = NULL, updated_at = ? WHERE id = ? AND phone_number IS NOT NULL
-${server.twoFactor ? "AND (two_factor_method IS NULL OR two_factor_method <> 'phone_code')" : ""}
+${server.twoFactor ? `AND NOT ${createUserTwoFactorMethodCondition("phone_code")}` : ""}
 AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'phone_number_update' AND identity_verified = 1 AND identifier IS NULL)
 AND ${condition}
 RETURNING id`,

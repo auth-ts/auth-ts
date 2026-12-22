@@ -2,7 +2,7 @@
 "@auth-ts/auth": minor
 ---
 
-Keep temporary records in one `verification` table: every pending operation, and remembered devices. Each has its own expiration. The largest schema goes from 31 tables to 8, and an app with email addresses and passwords has 4. Signed-in sessions are in `session` instead of `auth_session`, and `totp_credential.encrypted_key` is now `key`.
+Keep temporary records in one `verification` table: every pending operation, and remembered devices. Each has its own expiration. The largest schema goes from 31 tables to 8, and an app with email addresses and passwords has 4. Signed-in sessions are in `session` instead of `auth_session`.
 
 The schema only has the columns your app uses. `user.email_address` needs `emailAddress` or a provider in `oauth`, `session.ip_country` needs `clientIPCountryHeader`, and the columns for codes, passkeys, OAuth and authenticator apps need those methods.
 
@@ -14,4 +14,4 @@ Add `allowRememberDevice` to `password: { twoFactor }`. It's off by default. Wit
 
 `operationId` is now optional in `startApplicationAction`. It makes one if you don't pass it, and returns it either way.
 
-If you already have the tables, create them again. When you migrate, rename `auth_session` to `session` and `encrypted_key` to `key` to keep people signed in and their authenticator apps working. The tables for pending operations can be dropped. Anyone in the middle of one has to start it again.
+If you already have the tables, create them again.

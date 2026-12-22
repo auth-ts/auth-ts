@@ -69,7 +69,13 @@ const tables: Table[] = [
       { name: "picture", type: "TEXT" },
       { name: "password_hash", type: "BLOB", isNeeded: hasPassword },
       { name: "password_salt", type: "BLOB", isNeeded: hasPassword },
-      { name: "two_factor_method", type: "TEXT", isNeeded: ({ twoFactor }) => twoFactor },
+      {
+        name: "two_factor_enabled",
+        type: "INTEGER",
+        notNull: true,
+        default: 0,
+        isNeeded: ({ twoFactor }) => twoFactor
+      },
       {
         name: "passkey_only",
         type: "INTEGER",
@@ -193,16 +199,24 @@ const tables: Table[] = [
     ]
   },
   {
-    name: "totp_credential",
-    isNeeded: ({ twoFactorTOTP }) => twoFactorTOTP,
+    name: "two_factor",
+    isNeeded: ({ twoFactor }) => twoFactor,
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "user_id", type: "TEXT", notNull: true, references: "user" },
-      { name: "key", type: "BLOB", notNull: true },
-      { name: "last_used_time_step", type: "INTEGER", notNull: true },
+      { name: "method", type: "TEXT", notNull: true },
+      // Only authenticator apps have these. Codes go to the contact details of the user.
+      { name: "key", type: "BLOB", isNeeded: ({ twoFactorTOTP }) => twoFactorTOTP },
+      {
+        name: "last_used_time_step",
+        type: "INTEGER",
+        isNeeded: ({ twoFactorTOTP }) => twoFactorTOTP
+      },
       { name: "created_at", type: "TIME", notNull: true }
     ],
-    indexes: [{ name: "totp_credential_user_id_index", columns: ["user_id"], unique: true }]
+    indexes: [
+      { name: "two_factor_user_id_method_index", columns: ["user_id", "method"], unique: true }
+    ]
   },
   {
     name: "recovery_code",

@@ -20,7 +20,8 @@ import {
   type TestAppOptions,
   updatePasskeyOnly,
   verifySignupPhoneNumber,
-  verifyIdentityWithEmailCode
+  verifyIdentityWithEmailCode,
+  getTwoFactorDeletionValues
 } from "./helpers/app"
 import {
   createDrizzleD1Database,
@@ -32,7 +33,12 @@ import {
   createSQLiteDatabaseWithoutForeignKeys
 } from "./helpers/databases"
 import { createPasskey } from "./helpers/passkey"
-import { getTOTP, verifySecondStep, verifyTwoFactorRegistration } from "./helpers/two_factor"
+import {
+  getTOTP,
+  setTwoFactorMethods,
+  verifySecondStep,
+  verifyTwoFactorRegistration
+} from "./helpers/two_factor"
 
 const emailAddress = "user@example.com"
 const otherEmailAddress = "other@example.com"
@@ -319,7 +325,7 @@ describe("the server setting", () => {
 })
 
 async function resetPassword(app: TestApp, browser: Browser): Promise<void> {
-  await app.database.query("UPDATE user SET two_factor_method = 'email_code'")
+  await setTwoFactorMethods(app, ["email_code"])
   await expectOk(browser.run("start_password_reset", { emailAddress }))
 
   await expectOk(
@@ -763,7 +769,11 @@ describe("signing in on a remembered device", () => {
       "start_recovery_code_generation",
       "start_account_deletion"
     ] as const) {
-      await expectOk(browser.run(action))
+      await expectOk(
+        action === "start_two_factor_deletion"
+          ? browser.run(action, { twoFactorMethod: "totp" })
+          : browser.run(action)
+      )
 
       expect(await browser.run("issue_identity_verification_email_code")).toBe(
         "two_factor_required"
@@ -894,9 +904,12 @@ describe("changes to the account", () => {
     [
       "turning off the second step",
       async ({ browser, totpKey }) => {
-        await expectOk(browser.run("start_two_factor_deletion"))
+        await expectOk(browser.run("start_two_factor_deletion", { twoFactorMethod: "totp" }))
         await verifyIdentity(browser, totpKey)
-        await expectOk(browser.run("confirm_two_factor_deletion"))
+
+        await expectOk(
+          browser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(browser))
+        )
       },
       0
     ],
@@ -1109,7 +1122,7 @@ test.each([createSQLiteDatabase, createDrizzleD1Database, createDrizzlePostgresD
     const browser = app.openBrowser()
     await verifySignupPhoneNumber(app, browser, phoneNumber)
     await expectOk(browser.run("set_signup_password", { password }))
-    await app.database.query("UPDATE user SET two_factor_method = 'phone_code'")
+    await setTwoFactorMethods(app, ["phone_code"])
     const signInWithPhoneNumber = () => browser.run("sign_in", { phoneNumber, password })
     expect(await signInWithPhoneNumber()).toBe("two_factor_required")
     await expectOk(verifySecondStep(app, browser, "phone_code", "", { rememberDevice: true }))

@@ -7,7 +7,7 @@ Start a reset with the email address, phone number or username the user enters.
 
 <Walkthrough id="account/reset" />
 
-If the account uses [two-step verification](/docs/account/two-factor), the code returns `two_factor_required`. Ask for [the second step](/docs/sign-in/two-factor#after-a-password-reset-code) before the new password. If the second code would go to the same place, the reset code is enough.
+If the account uses [two-step verification](/docs/account/two-factor), the code returns `two_factor_required`. Ask for [the second step](/docs/sign-in/two-factor#after-a-password-reset-code) before the new password. If their only method gets its codes in the same place, the reset code is enough.
 
 ## Reset by username
 
@@ -20,7 +20,8 @@ The two username paths above show the possible outcomes. Your app learns which o
 const { passwordResetSession: session } = await auth.validateRequestPasswordResetToken(request)
 
 if (session.identityVerified) {
-  return { step: "new-password" }
+  const { twoFactorEnabled } = await auth.getUser(session.userId)
+  return { step: twoFactorEnabled && !session.twoFactorVerified ? "two-factor" : "new-password" }
 }
 
 const byEmail = session.emailCodeHash !== null

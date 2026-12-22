@@ -137,6 +137,13 @@ if (confirm("Do you want to sign out of all devices?")) {
 [Two-step verification](/docs/account/two-factor) sends codes with these. Leave out the ones for methods you don't offer. The notices are optional:
 
 ```ts
+const methodNames = {
+  totp: "a code from your authenticator app",
+  email_code: "a code by email",
+  phone_code: "a code by text message"
+}
+
+// in createAuth
 password: {
   // your other settings
   twoFactor: {
@@ -156,15 +163,19 @@ password: {
     sendTwoFactorRegisteredNotificationEmail: async (emailAddress, twoFactorMethod) => {
       await sendEmail(
         emailAddress,
-        "Two-step verification was turned on for your account",
-        `Your account now asks for a code after your password. If you did not make this change, please secure your account by resetting your password immediately.`
+        "A two-step verification method was added to your account",
+        `Your account now accepts ${methodNames[twoFactorMethod]} after your password. If you did not make this change, please secure your account by resetting your password immediately.`
       )
     },
-    sendTwoFactorDeletedNotificationEmail: async (emailAddress) => {
+    sendTwoFactorDeletedNotificationEmail: async (
+      emailAddress,
+      twoFactorMethod,
+      twoFactorEnabled
+    ) => {
       await sendEmail(
         emailAddress,
-        "Two-step verification was turned off for your account",
-        `Your account no longer asks for a code after your password. If you did not make this change, please secure your account by resetting your password immediately.`
+        "A two-step verification method was removed from your account",
+        `Your account no longer accepts ${methodNames[twoFactorMethod]} after your password. ${twoFactorEnabled ? "Two-step verification is still on." : "Two-step verification is now off."} If you did not make this change, please secure your account by resetting your password immediately.`
       )
     },
     sendRecoveryCodeUsedNotificationEmail: async (emailAddress, remainingCount) => {

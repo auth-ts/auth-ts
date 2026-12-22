@@ -18,21 +18,44 @@ if (!result.ok && result.errorCode === "two_factor_required") {
 
 ## Show the right form
 
-The server set a cookie for the pending sign-in. Read it in a server loader to find out which code to ask for:
+The server set a cookie for the pending sign-in. Read it in a server loader to find out which codes to ask for:
 
 ```ts
 const { twoFactorVerificationSession } =
   await auth.validateRequestTwoFactorVerificationSessionToken(request)
 
-const { verifyingAction, twoFactorMethod, recoveryCodeRequired } = twoFactorVerificationSession
-return { verifyingAction, twoFactorMethod, recoveryCodeRequired }
+const { verifyingAction, twoFactorMethods, recoveryCodeRequired } = twoFactorVerificationSession
+return { verifyingAction, twoFactorMethods, recoveryCodeRequired }
 ```
+
+`twoFactorMethods` lists what this person can use now, with an authenticator app first:
 
 - `totp`: ask for the code from their app.
 - `email_code` or `phone_code`: send the code first, then ask for it.
-- `recoveryCodeRequired`: you no longer offer their method, so only a recovery code works.
 
-Always offer a recovery code too. The pending sign-in lasts an hour, and ends when the password or the method changes. The "new sign-in" email is sent once both steps are done.
+If the list is empty, `recoveryCodeRequired` is `true` and only a recovery code works. That happens when you no longer offer any of their methods.
+
+Always offer a recovery code too. The pending sign-in lasts an hour, and ends when the password or any method changes.
+
+## Let people choose
+
+Show the first method, and a "Try another way" link for each of the others. Any one of them finishes the sign-in, and nothing has to be saved when someone switches:
+
+```tsx
+{
+  twoFactorMethods
+    .filter((method) => method !== twoFactorMethod)
+    .map((method) => (
+      <a key={method} href={`/verify-two-factor?method=${method}`}>
+        {labels[method]}
+      </a>
+    ))
+}
+```
+
+Only send a code when they ask for it, not when the page opens. Codes for a method that isn't in the list return `two_factor_method_mismatch`.
+
+The "new sign-in" email is sent once both steps are done.
 
 ## Remember this device
 
@@ -59,7 +82,9 @@ The email and text actions take it too. The next `sign_in` with the right passwo
 
 The reset code is the first step, so it returns `two_factor_required` as well. Send people to the same page. When they finish, `verifiedAction` is `"password_reset"` instead of `"signin"`, and they can choose a new password.
 
-If the reset code went to the same email address or phone number that gets the second code, it counts as both. The action succeeds, and they choose a new password right away. Someone in their inbox can do that too, so offer an authenticator app to people who want more.
+The email address or phone number that got the reset code can't also be the second step, so `twoFactorMethods` leaves it out. People use another of their methods or a recovery code.
+
+There is one exception. If it gets the codes of their only method, the reset code counts as both. The action succeeds, and they choose a new password right away. Someone in their inbox can do that too, so suggest a second method.
 
 ## Limits
 

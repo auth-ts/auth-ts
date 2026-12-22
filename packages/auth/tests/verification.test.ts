@@ -27,6 +27,7 @@ import {
   createSQLiteDatabase,
   createSQLiteDatabaseWithoutForeignKeys
 } from "./helpers/databases"
+import { setTwoFactorMethods } from "./helpers/two_factor"
 
 const emailAddress = "user@example.com"
 const phoneNumber = "+14155550123"
@@ -277,7 +278,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       twoFactor: { methods: ["email_code", "phone_code"] }
     })
 
-    await app.database.query("UPDATE user SET two_factor_method = 'phone_code'")
+    await setTwoFactorMethods(app, ["phone_code"])
     const visitor = app.openBrowser()
     await expectOk(visitor.run("start_password_reset", { emailAddress }))
 
@@ -363,7 +364,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
 
   test("a reset and its second step end together", async () => {
     await setup({ twoFactor: { methods: ["phone_code"] } })
-    await app.database.query("UPDATE user SET two_factor_method = 'phone_code'")
+    await setTwoFactorMethods(app, ["phone_code"])
     const visitor = app.openBrowser()
     await expectOk(visitor.run("start_password_reset", { emailAddress }))
     advanceTime(30 * minute)
@@ -406,7 +407,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
 
   test("the second step of a sign-in has its own hour", async () => {
     await setup({ twoFactor: { methods: ["phone_code"] } })
-    await app.database.query("UPDATE user SET two_factor_method = 'phone_code'")
+    await setTwoFactorMethods(app, ["phone_code"])
     const visitor = app.openBrowser()
     await expectOk(visitor.run("start_password_reset", { emailAddress }))
     advanceTime(30 * minute)

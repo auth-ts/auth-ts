@@ -7,7 +7,11 @@ import { authClient } from "../../lib/auth-client"
 import { normalizeEmailCode, normalizeVerificationCode } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo } from "../../lib/session"
-import { getTwoFactorVerificationErrorRedirect } from "../../lib/two-factor"
+import {
+  getTwoFactorVerificationErrorRedirect,
+  twoFactorVerificationLabels,
+  validateTwoFactorMethodSearch
+} from "../../lib/two-factor"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/two_factor.css?url"
 
@@ -19,17 +23,21 @@ const loadPage = createServerFn().handler(async () => {
     "two_factor_verification_session_token"
   )
 
-  const { verifyingAction, twoFactorMethod, recoveryCodeRequired, emailCodeHash, phoneCodeHash } =
+  const { verifyingAction, twoFactorMethods, emailCodeHash, phoneCodeHash } =
     twoFactorVerificationSession
 
-  if (recoveryCodeRequired) {
+  const [firstMethod] = twoFactorMethods
+
+  if (firstMethod === undefined) {
     redirectTo("/verify-two-factor/recovery-code")
   }
 
   return {
     verifyingAction,
-    twoFactorMethod,
-    codeSent: twoFactorMethod === "email_code" ? emailCodeHash !== null : phoneCodeHash !== null
+    firstMethod,
+    twoFactorMethods,
+    emailCodeSent: emailCodeHash !== null,
+    phoneCodeSent: phoneCodeHash !== null
   }
 })
 
@@ -38,12 +46,21 @@ export const Route = createFileRoute("/verify-two-factor/")({
     meta: [{ title: "Two-step verification | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
+  validateSearch: validateTwoFactorMethodSearch,
   loader: () => loadPage(),
   component: VerifyTwoFactorPage
 })
 
 function VerifyTwoFactorPage() {
-  const { verifyingAction, twoFactorMethod, codeSent } = Route.useLoaderData()
+  const { verifyingAction, firstMethod, twoFactorMethods, emailCodeSent, phoneCodeSent } =
+    Route.useLoaderData()
+
+  const { method } = Route.useSearch()
+
+  const twoFactorMethod =
+    method !== undefined && twoFactorMethods.includes(method) ? method : firstMethod
+
+  const codeSent = twoFactorMethod === "email_code" ? emailCodeSent : phoneCodeSent
   const navigate = useNavigate()
   const router = useRouter()
   const { pending, run } = useAction()
@@ -138,7 +155,7 @@ function VerifyTwoFactorPage() {
             : `We'll send a code to the ${recipient} on your account.`}
       </p>
       {twoFactorMethod === "totp" || codeSent ? (
-        <form id="verify-two-factor-form" onSubmit={handleSubmit}>
+        <form key={twoFactorMethod} id="verify-two-factor-form" onSubmit={handleSubmit}>
           <label htmlFor="verify-two-factor-form-code-input">Code</label>
           <input
             id="verify-two-factor-form-code-input"
@@ -169,13 +186,29 @@ function VerifyTwoFactorPage() {
           {codeSent ? "Send a new code" : "Send code"}
         </button>
       )}
-      <Link
-        id="use-recovery-code-link"
-        to="/verify-two-factor/recovery-code"
-        className="link-button"
-      >
-        Use a recovery code
-      </Link>
+      <section id="other-methods">
+        <h2>Try another way</h2>
+        <ul>
+          {twoFactorMethods
+            .filter((otherMethod) => otherMethod !== twoFactorMethod)
+            .map((otherMethod) => (
+              <li key={otherMethod}>
+                <Link
+                  to="/verify-two-factor"
+                  search={{ method: otherMethod }}
+                  className="link-button"
+                >
+                  {twoFactorVerificationLabels[otherMethod]}
+                </Link>
+              </li>
+            ))}
+          <li>
+            <Link to="/verify-two-factor/recovery-code" className="link-button">
+              Use a recovery code
+            </Link>
+          </li>
+        </ul>
+      </section>
       <button
         id="cancel-button"
         className="link-button"

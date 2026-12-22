@@ -256,7 +256,13 @@ export async function completePasswordRemoval(
   passwordUpdateSessionId: string,
   userId: string
 ): Promise<void> {
-  const { condition, params } = createOtherSigninMethodCondition(server, userId, { password: true })
+  const otherSigninMethod = createOtherSigninMethodCondition(server, userId, { password: true })
+
+  const condition = `EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NOT NULL ${createNotPasskeyOnlyCondition(server)})
+AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'password_update' AND identity_verified = 1)
+AND ${otherSigninMethod.condition}`
+
+  const params = [userId, passwordUpdateSessionId, ...otherSigninMethod.params]
 
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
@@ -264,19 +270,11 @@ export async function completePasswordRemoval(
       statement: `SELECT id FROM user WHERE id = ? AND password_hash IS NOT NULL ${createNotPasskeyOnlyCondition(server)}`,
       params: [userId]
     },
+    ...createTwoFactorCleanupStatements(server, userId, condition, params),
     {
-      statement: `UPDATE user SET password_hash = NULL, password_salt = NULL${server.twoFactor ? ", two_factor_method = NULL" : ""}, updated_at = ? WHERE id = ? AND password_hash IS NOT NULL ${createNotPasskeyOnlyCondition(server)}
-AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'password_update' AND identity_verified = 1)
-AND ${condition}
-RETURNING id`,
-      params: [toUnixSeconds(new Date()), userId, passwordUpdateSessionId, ...params]
+      statement: `UPDATE user SET password_hash = NULL, password_salt = NULL${server.twoFactor ? ", two_factor_enabled = 0" : ""}, updated_at = ? WHERE id = ? AND ${condition} RETURNING id`,
+      params: [toUnixSeconds(new Date()), userId, ...params]
     },
-    ...createTwoFactorCleanupStatements(
-      server,
-      userId,
-      "EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NULL)",
-      [userId]
-    ),
     createVerificationDeletionStatement(
       "verification.id = ? AND verification.action = 'password_update' AND verification.identity_verified = 1",
       [passwordUpdateSessionId],
@@ -285,7 +283,7 @@ RETURNING id`,
   ])
 
   const [row] = results[1] ?? []
-  const [updatedRow] = results[2] ?? []
+  const [updatedRow] = results.at(-2) ?? []
   const [sessionRow] = results.at(-1) ?? []
 
   if (row === undefined || sessionRow === undefined) {

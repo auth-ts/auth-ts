@@ -18,7 +18,7 @@ export const user = pgTable(
     picture: text("picture"),
     passwordHash: bytea("password_hash"),
     passwordSalt: bytea("password_salt"),
-    twoFactorMethod: text("two_factor_method"),
+    twoFactorEnabled: integer("two_factor_enabled").notNull().default(0),
     passkeyOnly: integer("passkey_only").notNull().default(0),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull()
@@ -127,18 +127,19 @@ export const oauthAccount = pgTable(
   ]
 )
 
-export const totpCredential = pgTable(
-  "totp_credential",
+export const twoFactor = pgTable(
+  "two_factor",
   {
     id: text("id").notNull().primaryKey(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    key: bytea("key").notNull(),
-    lastUsedTimeStep: integer("last_used_time_step").notNull(),
+    method: text("method").notNull(),
+    key: bytea("key"),
+    lastUsedTimeStep: integer("last_used_time_step"),
     createdAt: bigint("created_at", { mode: "number" }).notNull()
   },
-  (table) => [uniqueIndex("totp_credential_user_id_index").on(table.userId)]
+  (table) => [uniqueIndex("two_factor_user_id_method_index").on(table.userId, table.method)]
 )
 
 export const recoveryCode = pgTable(

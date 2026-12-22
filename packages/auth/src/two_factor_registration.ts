@@ -19,15 +19,14 @@ import { createRecoveryCodes, getUserRecoveryCodeCount } from "./recovery_code"
 import { generateTOTPKey } from "./totp"
 import { decryptTOTPKey, encryptTOTPKey } from "./totp_key_encryption"
 import {
-  createTOTPCredentialInsertStatement,
-  createTwoFactorVerificationSessionsDeletionStatements
+  createTwoFactorChangeDeletionStatement,
+  createTwoFactorInsertStatements
 } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
 import {
   createCodeInsertStatement,
   createCodeQuery,
   createUserVerificationInsertStatement,
-  createVerificationDeletionStatement,
   deleteUserVerification,
   insertUserVerification
 } from "./verification"
@@ -301,6 +300,7 @@ export async function issueTwoFactorRegistrationSessionPhoneCode(
   return phoneCode
 }
 
+// Adds the method, or replaces the same one. Every other method stays.
 // Returns new recovery codes when the user has none left, and null otherwise.
 export async function completeTwoFactorRegistration(
   server: Server,
@@ -330,58 +330,33 @@ AND EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NOT NULL${conta
       ? createRecoveryCodes(userId, condition, conditionParams, now)
       : null
 
+  const encryptedTOTPKey =
+    totpCredential === null ? null : await encryptTOTPKey(server, userId, totpCredential.totpKey)
+
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
-    ...(server.twoFactorTOTP
-      ? [
-          {
-            statement: `DELETE FROM totp_credential WHERE user_id = ? AND ${condition}`,
-            params: [userId, ...conditionParams]
-          }
-        ]
-      : []),
-    ...(totpCredential === null
-      ? []
-      : [
-          createTOTPCredentialInsertStatement(
-            userId,
-            await encryptTOTPKey(server, userId, totpCredential.totpKey),
-            totpCredential.timeStep,
-            now,
-            condition,
-            conditionParams
-          )
-        ]),
-    ...(newRecoveryCodes?.statements ?? []),
-    ...createTwoFactorVerificationSessionsDeletionStatements(
-      server,
+    ...createTwoFactorInsertStatements(
       userId,
+      twoFactorMethod,
+      totpCredential === null || encryptedTOTPKey === null
+        ? null
+        : { encryptedTOTPKey, lastUsedTimeStep: totpCredential.timeStep },
+      now,
       condition,
       conditionParams
     ),
+    ...(newRecoveryCodes?.statements ?? []),
+    // Another method may have turned it on already. Then nothing in this row changes.
     {
-      // Setting up the same method again only replaces its credential.
-      statement: `UPDATE user SET two_factor_method = ?,
-updated_at = CASE WHEN two_factor_method = ? THEN updated_at ELSE ? END
-WHERE id = ? AND ${condition}
-RETURNING id`,
-      params: [
-        twoFactorMethod,
-        twoFactorMethod,
-        toUnixSeconds(new Date()),
-        userId,
-        ...conditionParams
-      ]
+      statement: `UPDATE user SET two_factor_enabled = 1, updated_at = ? WHERE id = ? AND two_factor_enabled = 0 AND ${condition}`,
+      params: [toUnixSeconds(new Date()), userId, ...conditionParams]
     },
-    createVerificationDeletionStatement(
-      "verification.id = ? AND verification.action = 'two_factor_registration' AND verification.identity_verified = 1",
-      [twoFactorRegistrationSessionId]
-    )
+    createTwoFactorChangeDeletionStatement(userId, condition, conditionParams)
   ])
 
-  const userRows = results.at(-2)
+  const insertedRows = results[2]
 
-  if (userRows === undefined || userRows.count() < 1) {
+  if (insertedRows === undefined || insertedRows.count() < 1) {
     throw new ItemNotFoundError()
   }
 

@@ -60,13 +60,13 @@ test("everything takes eight tables", () => {
     "verification",
     "passkey",
     "oauth_account",
-    "totp_credential",
+    "two_factor",
     "recovery_code",
     "rate_limit"
   ])
 
   const columns = getTables(options).flatMap((table) => getColumns(options, table))
-  expect(columns).toHaveLength(72)
+  expect(columns).toHaveLength(73)
 })
 
 test("a user takes up to 13 columns", () => {
@@ -80,7 +80,7 @@ test("a user takes up to 13 columns", () => {
     "picture",
     "password_hash",
     "password_salt",
-    "two_factor_method",
+    "two_factor_enabled",
     "passkey_only",
     "created_at",
     "updated_at"
@@ -451,28 +451,29 @@ describe.each<Dialect>(["sqlite", "postgresql"])(
       ["neither", ["password"], {}, []],
       ["passkeys", methods, {}, []],
       ["passkey-only accounts", methods, { passkeyOnly: true }, ["recovery_code"]],
-      ["email and text codes", ["password"], { twoFactor: true }, ["recovery_code"]],
+      ["email and text codes", ["password"], { twoFactor: true }, ["two_factor", "recovery_code"]],
       [
         "authenticator apps",
         ["password"],
         { twoFactor: true, twoFactorTOTP: true },
-        ["totp_credential", "recovery_code"]
+        ["two_factor", "recovery_code"]
       ],
       [
         "everything",
         methods,
         { passkeyOnly: true, twoFactor: true, twoFactorTOTP: true },
-        ["totp_credential", "recovery_code"]
+        ["two_factor", "recovery_code"]
       ]
     ])("%s", (_, authMethods, features, expected) => {
       const options = createOptions(authMethods, { dialect, passkeyOnly: false, ...features })
 
       expect(
-        getTables(options).filter((table) => ["totp_credential", "recovery_code"].includes(table))
+        getTables(options).filter((table) => ["two_factor", "recovery_code"].includes(table))
       ).toEqual(expected)
 
       const columns = {
-        two_factor_method: options.twoFactor,
+        two_factor_enabled: options.twoFactor,
+        last_used_time_step: options.twoFactorTOTP,
         totp_key: options.twoFactorTOTP,
         passkey_only: options.passkeyOnly,
         passkey_verification_challenge: options.authMethods.passkey
@@ -486,7 +487,16 @@ describe.each<Dialect>(["sqlite", "postgresql"])(
 
       if (!options.twoFactor) {
         expect(generateSQL(options)).not.toMatch(/two_factor|totp/i)
+        return
       }
+
+      expect(getColumns(options, "two_factor")).toEqual([
+        "id",
+        "user_id",
+        "method",
+        ...(options.twoFactorTOTP ? ["key", "last_used_time_step"] : []),
+        "created_at"
+      ])
     })
   }
 )

@@ -6,7 +6,6 @@ import { ItemConflictError, ItemNotFoundError, UsernameAlreadySetError } from ".
 import { argon2idKey } from "./hashing"
 import { fromUnixSeconds, toUnixSeconds } from "./time"
 import type { Server, SharedServer } from "./server"
-import type { TwoFactorMethod } from "./two_factor_options"
 
 export interface User {
   id: string
@@ -24,8 +23,8 @@ export interface User {
   passwordSalt: Uint8Array | null
   // Only a passkey can sign in or verify identity.
   passkeyOnly: boolean
-  // What the user needs after their password. Null while two-step verification is off.
-  twoFactorMethod: TwoFactorMethod | null
+  // A password sign-in needs a second step.
+  twoFactorEnabled: boolean
   createdAt: Date
   // When something in this row last changed, not when the user last signed in.
   updatedAt: Date
@@ -127,7 +126,7 @@ function getUserColumns(server: SharedServer): string {
       ? "password_hash, password_salt"
       : "NULL AS password_hash, NULL AS password_salt",
     server.passkeyOnlyTables ? "passkey_only" : "0 AS passkey_only",
-    server.twoFactor ? "two_factor_method" : "NULL AS two_factor_method"
+    server.twoFactor ? "two_factor_enabled" : "0 AS two_factor_enabled"
   ].join(", ")
 }
 
@@ -145,7 +144,7 @@ function mapUserRow(row: Row): User {
     passwordHash: row.bytesNullable(9),
     passwordSalt: row.bytesNullable(10),
     passkeyOnly: Boolean(row.number(11)),
-    twoFactorMethod: row.stringNullable(12) as TwoFactorMethod | null
+    twoFactorEnabled: Boolean(row.number(12))
   }
 }
 

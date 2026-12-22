@@ -565,7 +565,7 @@ AND ${createSignupActionCondition(server)}`,
     passwordHash: userPasswordHash,
     passwordSalt: userPasswordSalt,
     passkeyOnly: false,
-    twoFactorMethod: null,
+    twoFactorEnabled: false,
     createdAt: now,
     updatedAt: now
   }
@@ -685,7 +685,7 @@ AND ${createSignupActionCondition(server)}`,
     passwordHash: null,
     passwordSalt: null,
     passkeyOnly: false,
-    twoFactorMethod: null,
+    twoFactorEnabled: false,
     createdAt: now,
     updatedAt: now
   }

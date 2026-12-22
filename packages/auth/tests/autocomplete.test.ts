@@ -387,7 +387,11 @@ test("a typed client suggests only the configured second steps", () => {
     const w = createAuthClient<typeof withoutRegistration>()
     await w.sendAction("verify_two_factor_verification_totp", { totp: "000000" })
     await w.sendAction("issue_two_factor_verification_phone_code")
+    await w.sendAction("start_two_factor_deletion", { twoFactorMethod: "email_code" })
+    // @ts-expect-error say which method to remove
     await w.sendAction("start_two_factor_deletion")
+    // @ts-expect-error not a method
+    await w.sendAction("start_two_factor_deletion", { twoFactorMethod: "sms" })
     // @ts-expect-error new registrations are turned off
     await w.sendAction("start_two_factor_registration")
     // @ts-expect-error new registrations are turned off

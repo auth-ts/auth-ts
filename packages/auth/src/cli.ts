@@ -33,8 +33,10 @@ const userData = {
   passkey: /Table\s*\(\s*["'`]passkeys?["'`]/,
   recovery_code: /Table\s*\(\s*["'`]recovery(_c|C)odes?["'`]/,
   passkey_only: /["'`]passkey(_o|O)nly["'`]/,
-  two_factor_method: /["'`]two(_f|F)actor(_m|M)ethod["'`]/,
-  totp_credential: /Table\s*\(\s*["'`]totp(_c|C)redentials?["'`]/
+  two_factor_enabled: /["'`]two(_f|F)actor(_e|E)nabled["'`]/,
+  two_factor: /Table\s*\(\s*["'`]two(_f|F)actors?["'`]/,
+  // Another column can be named key, but only this table has the time step next to it.
+  "two_factor.key": /["'`]last(_u|U)sed(_t|T)ime(_s|S)tep["'`]/
 }
 
 class CLIError extends Error {}
@@ -214,19 +216,13 @@ async function generate(options: {
       .map(([name]) => name)
 
     if (removed.length > 0 && options["allow-removal"] !== true) {
-      const twoFactor = removed.includes("two_factor_method")
+      const twoFactor = removed.includes("two_factor_enabled")
       const passkeyOnly = removed.includes("passkey_only")
 
       const password = removed.includes("password_hash") || removed.includes("password_salt")
       const oauth = removed.includes("oauth_account")
 
-      const passwordOption = twoFactor
-        ? ["password: { twoFactor }"]
-        : removed.includes("totp_credential")
-          ? ["password: { twoFactor: { totp } }"]
-          : password
-            ? ["password"]
-            : []
+      const passwordOption = twoFactor ? ["password: { twoFactor }"] : password ? ["password"] : []
 
       const passkeyOption = passkeyOnly
         ? ["passkey: { allowPasskeyOnly: true }"]
@@ -265,6 +261,10 @@ async function generate(options: {
         ...(removed.includes("phone_number") ? ["phoneNumber"] : []),
         ...(removed.includes("username") || removed.includes("display_username")
           ? ["username"]
+          : []),
+        // It can't be turned off on its own.
+        ...(removed.includes("two_factor.key") && !twoFactor
+          ? ["password: { twoFactor: { totp } }"]
           : [])
       ]
 

@@ -10,6 +10,7 @@ import {
 import {
   type Browser,
   getAuthSessionDeletionValues,
+  getTwoFactorDeletionValues,
   getAuthSessionId,
   newPassword,
   oauthURLs,
@@ -323,9 +324,15 @@ const cases: Case = {
     sessions: [auth, twoFactorRegistration],
     values: { phoneCode }
   },
-  start_two_factor_deletion: { sessions: [auth], values: {} },
-  cancel_two_factor_deletion: { sessions: [auth, twoFactorDeletion], values: {} },
-  confirm_two_factor_deletion: { sessions: [auth, twoFactorDeletion], values: {} }
+  start_two_factor_deletion: { sessions: [auth], values: { twoFactorMethod: "email_code" } },
+  cancel_two_factor_deletion: {
+    sessions: [auth, twoFactorDeletion],
+    values: { twoFactorDeletionSessionId: "a" }
+  },
+  confirm_two_factor_deletion: {
+    sessions: [auth, twoFactorDeletion],
+    values: { twoFactorDeletionSessionId: "a" }
+  }
 }
 
 export const actions: TestAction[] = Object.entries(cases).map(([key, { sessions, values }]) => {
@@ -340,6 +347,7 @@ export const actions: TestAction[] = Object.entries(cases).map(([key, { sessions
       browser.run(name, {
         ...values,
         ...("authSessionDeletionSessionId" in values && getAuthSessionDeletionValues(browser)),
+        ...("twoFactorDeletionSessionId" in values && getTwoFactorDeletionValues(browser)),
         ...(name === "switch_account" && { authSessionId: getAuthSessionId(browser) })
       } as never),
     runWithPhoneNumber: (browser) => {

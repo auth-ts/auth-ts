@@ -27,7 +27,7 @@ const loadPage = createServerFn().handler(async () => {
     const user = await auth.getUser(authSession.userId)
 
     redirectTo(
-      passwordUpdateSession.initialPassword || user.twoFactorMethod !== null
+      passwordUpdateSession.initialPassword || user.twoFactorEnabled
         ? "/verify-identity"
         : "/update-password/verify-password"
     )

@@ -147,6 +147,8 @@ import {
 } from "./two_factor_deletion"
 import { generateItemId, generateLongItemId } from "./random"
 import { getUserRecoveryCodeCount } from "./recovery_code"
+import { getUserTwoFactorMethods } from "./two_factor"
+import type { TwoFactorMethod } from "./two_factor_options"
 import { handleRequest } from "./routes"
 import {
   type AuthOptions,
@@ -429,6 +431,8 @@ export interface Auth<
   getUserPasskeyCount(userId: string): Promise<number>
   getPasskey(passkeyId: string): Promise<Passkey>
   getUserRecoveryCodeCount(userId: string): Promise<number>
+  /** What the user set up for two-step verification, even if you no longer offer it. Empty when it's off. */
+  getUserTwoFactorMethods(userId: string): Promise<TwoFactorMethod[]>
   getUserOAuthAccounts(userId: string): Promise<OAuthAccount[]>
   getOAuthAccount(oauthAccountId: string): Promise<OAuthAccount>
   getOAuthAccessToken(oauthAccountId: string): Promise<string>
@@ -665,6 +669,8 @@ export function createAuth(options: AuthOptions): Auth {
     getPasskey: (passkeyId) => run("getPasskey", getPasskey(shared, passkeyId)),
     getUserRecoveryCodeCount: (userId) =>
       run("getUserRecoveryCodeCount", getUserRecoveryCodeCount(shared, userId)),
+    getUserTwoFactorMethods: (userId) =>
+      run("getUserTwoFactorMethods", getUserTwoFactorMethods(shared, userId)),
     getUserOAuthAccounts: (userId) =>
       run("getUserOAuthAccounts", getUserOAuthAccounts(shared, userId)),
     getOAuthAccount: (oauthAccountId) =>

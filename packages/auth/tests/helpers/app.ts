@@ -243,7 +243,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       return undefined
     }
 
-    return async (emailAddress: string, ...values: (string | number)[]) => {
+    return async (emailAddress: string, ...values: (string | number | boolean)[]) => {
       if (failingMessages.has(type)) {
         throw new Error("the email provider is down")
       }
@@ -756,6 +756,14 @@ export function getAuthSessionDeletionValues(browser: Browser): {
 } {
   const token = browser.cookies.get("auth_session_deletion_session_token") ?? ""
   return { authSessionDeletionSessionId: token.split(".")[0]! }
+}
+
+// Pages get this from validateRequestTwoFactorDeletionSessionToken.
+export function getTwoFactorDeletionValues(browser: Browser): {
+  twoFactorDeletionSessionId: string
+} {
+  const token = browser.cookies.get("two_factor_deletion_session_token") ?? ""
+  return { twoFactorDeletionSessionId: token.split(".")[0]! }
 }
 
 export async function expectOk(result: Promise<string>): Promise<void> {

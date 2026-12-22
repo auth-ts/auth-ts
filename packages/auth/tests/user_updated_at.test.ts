@@ -29,7 +29,8 @@ import {
   updatePasskeyOnly,
   verifyIdentityWithEmailCode,
   verifySignupEmailAddress,
-  verifySignupPhoneNumber
+  verifySignupPhoneNumber,
+  getTwoFactorDeletionValues
 } from "./helpers/app"
 import {
   createDrizzleD1Database,
@@ -37,7 +38,12 @@ import {
   createSQLiteDatabase
 } from "./helpers/databases"
 import { createPasskey, type TestPasskey } from "./helpers/passkey"
-import { getTOTP, verifySecondStep, verifyTwoFactorRegistration } from "./helpers/two_factor"
+import {
+  getTOTP,
+  setTwoFactorMethods,
+  verifySecondStep,
+  verifyTwoFactorRegistration
+} from "./helpers/two_factor"
 
 const emailAddress = "user@example.com"
 const newEmailAddress = "new@example.com"
@@ -301,9 +307,7 @@ describe.each([
     })
 
     // From here on, an identity check takes both steps.
-    const startWithTwoSteps = async (
-      action: "start_two_factor_registration" | "start_two_factor_deletion"
-    ) => {
+    const startWithTwoSteps = async (action: "start_two_factor_registration") => {
       await expectOk(browser.run(action))
       await expectOk(browser.run("verify_identity_verification_user_password", { password }))
 
@@ -319,7 +323,8 @@ describe.each([
       await verifyTwoFactorRegistration(app, browser, "email_code")
     })
 
-    await expectChanged(userId, async () => {
+    // The first method turned it on, so another one changes nothing in the user's row.
+    await expectUnchanged(userId, async () => {
       await startWithTwoSteps("start_two_factor_registration")
 
       ;({ totpKey } = await verifyTwoFactorRegistration(app, browser, "totp"))
@@ -331,8 +336,12 @@ describe.each([
       await expectOk(verifySecondStep(app, visitor, "totp", totpKey, { rememberDevice: true }))
     })
 
-    // Another app gets another key, but the method stays the same.
-    const [credential] = await app.database.query("SELECT * FROM totp_credential")
+    // Another app gets another key.
+    const readApp = async () =>
+      await app.database.query("SELECT * FROM two_factor WHERE method = 'totp'")
+
+    const previousApp = await readApp()
+    expect(previousApp).toHaveLength(1)
 
     await expectUnchanged(userId, async () => {
       await startWithTwoSteps("start_two_factor_registration")
@@ -340,12 +349,21 @@ describe.each([
       ;({ totpKey } = await verifyTwoFactorRegistration(app, browser, "totp"))
     })
 
-    expect(await app.database.query("SELECT * FROM totp_credential")).not.toEqual([credential])
+    expect(await readApp()).not.toEqual(previousApp)
 
-    await expectChanged(userId, async () => {
-      await startWithTwoSteps("start_two_factor_deletion")
-      await expectOk(browser.run("confirm_two_factor_deletion"))
-    })
+    const removeMethod = async (twoFactorMethod: "email_code" | "totp") => {
+      await expectOk(browser.run("start_two_factor_deletion", { twoFactorMethod }))
+      await expectOk(browser.run("verify_identity_verification_user_password", { password }))
+      await expectOk(browser.run("verify_identity_verification_totp", { totp: getTOTP(totpKey) }))
+
+      await expectOk(
+        browser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(browser))
+      )
+    }
+
+    await expectUnchanged(userId, () => removeMethod("email_code"))
+    // The last one turns it off.
+    await expectChanged(userId, () => removeMethod("totp"))
   })
 
   test("changes with passkey-only sign-in, but not with passkeys or recovery codes", async () => {
@@ -522,13 +540,6 @@ describe.each([
     const { twoFactorRegistrationSession } =
       await app.auth.validateRequestTwoFactorRegistrationSessionToken(browser.openPage())
 
-    const resetBrowser = app.openBrowser()
-    await resetPassword(resetBrowser)
-
-    const { passwordResetSession } = await app.auth.validateRequestPasswordResetToken(
-      resetBrowser.openPage()
-    )
-
     // Both do something slow first, and time passes during it.
     await expectChanged(userId, async () => {
       const registration = completeTwoFactorRegistration(
@@ -543,7 +554,13 @@ describe.each([
       await registration
     })
 
-    await app.database.query("UPDATE user SET two_factor_method = NULL")
+    await setTwoFactorMethods(app, [])
+    const resetBrowser = app.openBrowser()
+    await resetPassword(resetBrowser)
+
+    const { passwordResetSession } = await app.auth.validateRequestPasswordResetToken(
+      resetBrowser.openPage()
+    )
 
     await expectChanged(userId, async () => {
       const reset = completePasswordReset(server, passwordResetSession.id, userId, newPassword)

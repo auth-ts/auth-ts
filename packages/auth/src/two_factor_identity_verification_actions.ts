@@ -102,14 +102,14 @@ async function validateActionIdentityVerificationSession(
 }
 
 function getTwoFactorErrorCode(
-  { twoFactorMethod, passkeyOnly }: User,
+  { twoFactorEnabled, passkeyOnly }: User,
   verifyingAction: VerifyingAction
 ): "two_factor_not_set" | "passkey_required" | null {
   if (passkeyOnly || verifyingAction === "passkey_only_update") {
     return "passkey_required"
   }
 
-  return twoFactorMethod === null ? "two_factor_not_set" : null
+  return twoFactorEnabled ? null : "two_factor_not_set"
 }
 
 export async function verifyIdentityVerificationUserPasswordAction(
@@ -229,7 +229,7 @@ export async function verifyIdentityVerificationTOTPAction(
     user,
     identityVerificationSession.verifyingAction,
     "totp",
-    identityVerificationSession.userPasswordVerified
+    identityVerificationSession
   )
 
   if (methodErrorCode !== null) {
@@ -339,7 +339,7 @@ export async function verifyIdentityVerificationRecoveryCodeAction(
     user,
     identityVerificationSession.verifyingAction,
     "recovery_code",
-    identityVerificationSession.userPasswordVerified
+    identityVerificationSession
   )
 
   if (methodErrorCode !== null) {

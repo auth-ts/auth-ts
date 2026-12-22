@@ -169,11 +169,11 @@ describe.each(Object.entries(configurations))("%s", (_, configuration) => {
   })
 })
 
-test("everything takes 72 columns", () => {
+test("everything takes 73 columns", () => {
   const sql = generateSQL(createSchemaOptions(configurations.everything!, "sqlite"))
   const tables = [...sql.matchAll(/CREATE TABLE "?\w+"? \(\n([^;]*?)\n\)/g)]
   expect(tables).toHaveLength(8)
-  expect(tables.flatMap(([, body]) => body!.split("\n"))).toHaveLength(72)
+  expect(tables.flatMap(([, body]) => body!.split("\n"))).toHaveLength(73)
 })
 
 const databases = [
