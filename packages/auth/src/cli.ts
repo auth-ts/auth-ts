@@ -32,6 +32,11 @@ const userData = {
   passkey: /Table\s*\(\s*["'`]passkeys?["'`]/,
   recovery_code: /Table\s*\(\s*["'`]recovery(_c|C)odes?["'`]/,
   passkey_only: /["'`]passkey(_o|O)nly["'`]/,
+  two_factor_enabled: /["'`]two(_f|F)actor(_e|E)nabled["'`]/,
+  two_factor: /Table\s*\(\s*["'`]two(_f|F)actors?["'`]/,
+  // Another column can be named key, but only this table has the time step next to it.
+  "two_factor.key": /["'`]last(_u|U)sed(_t|T)ime(_s|S)tep["'`]/,
+  // From before accounts could have more than one method.
   two_factor_method: /["'`]two(_f|F)actor(_m|M)ethod["'`]/,
   totp_credential: /Table\s*\(\s*["'`]totp(_c|C)redentials?["'`]/
 }
@@ -195,7 +200,19 @@ async function generate(options: {
       .map(([name]) => name)
 
     if (removed.length > 0 && options["allow-removal"] !== true) {
-      const twoFactor = removed.includes("two_factor_method")
+      const replaced = removed.filter((name) =>
+        ["two_factor_method", "totp_credential"].includes(name)
+      )
+
+      if (schemaOptions.twoFactor && replaced.length > 0) {
+        throw new CLIError(
+          `Two-step verification is now in two_factor_enabled and two_factor instead of ${replaced.join(" and ")}. The next migration would delete the old data without moving it, and accounts with two-step verification could then be opened with only a password. Follow "Move accounts to more than one method" in the database guide, which runs this again with --allow-removal.`
+        )
+      }
+
+      const twoFactor =
+        removed.includes("two_factor_enabled") || removed.includes("two_factor_method")
+
       const passkeyOnly = removed.includes("passkey_only")
 
       const password = removed.includes("password_hash") || removed.includes("password_salt")
@@ -203,7 +220,7 @@ async function generate(options: {
 
       const passwordOption = twoFactor
         ? ["password: { twoFactor }"]
-        : removed.includes("totp_credential")
+        : removed.includes("two_factor.key")
           ? ["password: { twoFactor: { totp } }"]
           : password
             ? ["password"]

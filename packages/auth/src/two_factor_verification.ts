@@ -15,7 +15,7 @@ import {
   createVerificationUserNotPasskeyOnlyCondition
 } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
-import type { TwoFactorProof } from "./two_factor"
+import { getUserAvailableTwoFactorMethods, type TwoFactorProof } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
 import {
   createActionCondition,
@@ -24,6 +24,8 @@ import {
   createPasswordResetTwoFactorInsertStatement,
   createVerificationDeletionStatement,
   createVerificationExpiration,
+  getPasswordResetMethod,
+  type PasswordResetAction,
   passwordResetActions
 } from "./verification"
 
@@ -34,8 +36,10 @@ export interface TwoFactorVerificationSession {
   verifyingAction: TwoFactorVerifyingAction
   // Null while signing in.
   passwordResetSessionId: string | null
-  twoFactorMethod: TwoFactorMethod
-  // The method is turned off.
+  // What can be used now, which can be fewer than the user set up. A code to the address or number
+  // that already got the password reset code isn't a second step.
+  twoFactorMethods: TwoFactorMethod[]
+  // There are none.
   recoveryCodeRequired: boolean
   emailCodeHash: Uint8Array | null
   emailCodeSalt: Uint8Array | null
@@ -95,18 +99,6 @@ RETURNING id`,
   return { twoFactorVerificationSessionId, twoFactorVerificationSessionSecret }
 }
 
-function isRecoveryCodeRequired(server: Server, twoFactorMethod: TwoFactorMethod): boolean {
-  if (twoFactorMethod === "email_code") {
-    return !server.twoFactorEmailCode
-  }
-
-  if (twoFactorMethod === "phone_code") {
-    return !server.twoFactorPhoneCode
-  }
-
-  return !server.twoFactorTOTP
-}
-
 export async function getTwoFactorVerificationSession(
   server: Server,
   twoFactorVerificationSessionId: string
@@ -118,27 +110,36 @@ export async function getTwoFactorVerificationSession(
   )
 
   const row = await server.database.queryOne(
-    `SELECT verification.user_id, verification.secret_hash, verification.identifier, verification.target_id, verification.created_at, user.two_factor_method, ${codes.columns} FROM verification
-INNER JOIN user ON verification.user_id = user.id
+    `SELECT verification.user_id, verification.secret_hash, verification.identifier, verification.target_id, verification.created_at, password_reset.action AS password_reset_action, ${codes.columns} FROM verification
+INNER JOIN user ON verification.user_id = user.id AND user.two_factor_enabled = 1
+LEFT JOIN verification AS password_reset ON password_reset.id = verification.target_id
 ${codes.joins}
 WHERE verification.id = ? AND verification.action = 'two_factor_verification' AND verification.expires_at > ?`,
     [twoFactorVerificationSessionId, toUnixSeconds(new Date())]
   )
 
-  const twoFactorMethod = (row?.stringNullable(5) ?? null) as TwoFactorMethod | null
-
-  if (row === null || twoFactorMethod === null) {
+  if (row === null) {
     throw new ItemNotFoundError()
   }
 
+  const userId = row.string(0)
+  const passwordResetAction = row.stringNullable(5) as PasswordResetAction | null
+
+  const passwordResetMethod =
+    passwordResetAction === null ? null : getPasswordResetMethod(passwordResetAction)
+
+  const twoFactorMethods = (await getUserAvailableTwoFactorMethods(server, userId)).filter(
+    (method) => method !== passwordResetMethod
+  )
+
   const twoFactorVerificationSession: TwoFactorVerificationSession = {
     id: twoFactorVerificationSessionId,
-    userId: row.string(0),
+    userId,
     secretHash: row.bytes(1),
     verifyingAction: row.string(2) as TwoFactorVerifyingAction,
     passwordResetSessionId: row.stringNullable(3),
-    twoFactorMethod,
-    recoveryCodeRequired: isRecoveryCodeRequired(server, twoFactorMethod),
+    twoFactorMethods,
+    recoveryCodeRequired: twoFactorMethods.length < 1,
     emailCodeHash: row.bytesNullable(6),
     emailCodeSalt: row.bytesNullable(7),
     phoneCodeHash: row.bytesNullable(8),
@@ -352,7 +353,7 @@ export async function completeTwoFactorVerificationForPasswordReset(
     ),
     ...proof.createUseStatements(sessionCondition, [twoFactorVerificationSessionId]),
     createVerificationDeletionStatement(
-      "verification.id = ? AND verification.action = 'two_factor_verification' AND EXISTS (SELECT 1 FROM verification AS two_factor WHERE two_factor.target_id = ? AND two_factor.action = 'password_reset_two_factor')",
+      "verification.id = ? AND verification.action = 'two_factor_verification' AND EXISTS (SELECT 1 FROM verification AS second_step WHERE second_step.target_id = ? AND second_step.action = 'password_reset_two_factor')",
       [twoFactorVerificationSessionId, passwordResetSessionId]
     )
   ])

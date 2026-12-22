@@ -1322,7 +1322,9 @@ if (result.ok && result.values.recoveryCodes) {
 }
 ```
 
-Show the recovery codes once and ask people to save them. For emails and texts, use `issue_` and `verify_two_factor_registration_email_code` or `_phone_code`. To turn it off, use `start_two_factor_deletion` and `confirm_two_factor_deletion`.
+Show the recovery codes once and ask people to save them. For emails and texts, use `issue_` and `verify_two_factor_registration_email_code` or `_phone_code`. Do the same again to add another method. The others stay, and an email address or phone number is never added by itself.
+
+`auth.getUser(userId)` returns `twoFactorEnabled`, and `auth.getUserTwoFactorMethods(userId)` returns what is set up, such as `["totp", "email_code"]`. To remove one, pass it to `start_two_factor_deletion` as `twoFactorMethod`, then use `confirm_two_factor_deletion`. Removing the last one turns two-step verification off.
 
 ### Sign in with two steps
 
@@ -1336,13 +1338,13 @@ if (!result.ok && result.errorCode === "two_factor_required") {
 }
 ```
 
-On that page, `auth.validateRequestTwoFactorVerificationSessionToken(request)` tells your server which code to ask for. Then send it:
+On that page, `auth.validateRequestTwoFactorVerificationSessionToken(request)` returns `twoFactorVerificationSession.twoFactorMethods`, the ones this person can choose from. Show the first one and offer the others under "Try another way". Then send the code:
 
 ```ts
 await authClient.sendAction("verify_two_factor_verification_totp", { totp })
 ```
 
-Resetting a password works the same way after its code, unless the second code would go to the same place. Then the reset code is enough. [The guide](https://authts.dev/docs/sign-in/two-factor) has the page and the other methods.
+Resetting a password works the same way after its code, but the email address or phone number that got it doesn't count again. If it gets the codes of their only method, the reset code is enough. [The guide](https://authts.dev/docs/sign-in/two-factor) has the page and the other methods.
 
 ### Remember a device
 

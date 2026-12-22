@@ -1,3 +1,5 @@
+import type { TwoFactorMethod } from "./two_factor_options"
+
 export type VerifyingAction =
   | "email_address_update"
   | "phone_number_update"
@@ -1457,7 +1459,7 @@ export interface Actions {
       | "conflict"
   }
   start_two_factor_deletion: {
-    values: { authSessionToken: string }
+    values: { authSessionToken: string; twoFactorMethod: TwoFactorMethod }
     result: { twoFactorDeletionSessionToken: string; identityVerificationSessionToken: string }
     errorCode: "invalid_auth_session_token" | "unexpected_error" | "two_factor_not_set" | "conflict"
   }

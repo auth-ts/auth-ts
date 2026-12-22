@@ -131,7 +131,7 @@ export async function startRecoveryCodeGenerationAction(
       return { errorCode: "unexpected_error" }
     }
 
-    if (user.twoFactorMethod === null) {
+    if (!user.twoFactorEnabled) {
       return { errorCode: "two_factor_not_set" }
     }
   }

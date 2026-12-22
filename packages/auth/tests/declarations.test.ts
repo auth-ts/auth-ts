@@ -80,6 +80,10 @@ export const auth = createAuth({
       totp: { issuer: "Example", encryptionKey: ["a", "b"] },
       sendTwoFactorRegisteredNotificationEmail: async (emailAddress, twoFactorMethod) => {
         twoFactorMethod satisfies TwoFactorMethod
+      },
+      sendTwoFactorDeletedNotificationEmail: async (emailAddress, twoFactorMethod, twoFactorEnabled) => {
+        twoFactorMethod satisfies TwoFactorMethod
+        twoFactorEnabled satisfies boolean
       }
     }
   },
@@ -88,6 +92,7 @@ export const auth = createAuth({
 })
 
 export const getAccounts = (request: Request): Promise<DeviceAuthSession[]> => auth.getDeviceAuthSessions(request)
+export const getMethods = (userId: string): Promise<TwoFactorMethod[]> => auth.getUserTwoFactorMethods(userId)
 export const signedOut: Promise<void> = auth.deleteUserAuthSessions("a")
 
 export const exportData = async (request: Request, operationId: string) => {

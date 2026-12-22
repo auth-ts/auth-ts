@@ -260,7 +260,7 @@ export async function completePasswordRemoval(
       params: [userId]
     },
     {
-      statement: `UPDATE user SET password_hash = NULL, password_salt = NULL${server.twoFactor ? ", two_factor_method = NULL" : ""} WHERE id = ? AND password_hash IS NOT NULL ${createNotPasskeyOnlyCondition(server)}
+      statement: `UPDATE user SET password_hash = NULL, password_salt = NULL${server.twoFactor ? ", two_factor_enabled = 0" : ""} WHERE id = ? AND password_hash IS NOT NULL ${createNotPasskeyOnlyCondition(server)}
 AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'password_update' AND identity_verified = 1)
 AND ${condition}
 RETURNING id`,

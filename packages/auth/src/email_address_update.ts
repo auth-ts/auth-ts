@@ -17,6 +17,7 @@ import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { createOtherSigninMethodCondition, createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import { createUserTwoFactorMethodCondition } from "./two_factor"
 import {
   createUserIdentityVerifiedStatements,
   createUserVerificationInsertStatement,
@@ -296,7 +297,7 @@ RETURNING user.id`,
       `verification.user_id = (SELECT verification.user_id FROM verification WHERE ${completable})
 AND (verification.action IN ('identity_verification_email_code', 'two_factor_verification_email_code', 'two_factor_registration_email_code', 'email_code_signin')
 OR (verification.action IN ('password_reset', 'username_password_reset') AND verification.identity_verified = 0)
-${server.twoFactor ? "OR (verification.action = 'remembered_device' AND EXISTS (SELECT 1 FROM user WHERE user.id = verification.user_id AND user.two_factor_method = 'email_code'))" : ""})`,
+${server.twoFactor ? "OR (verification.action = 'remembered_device' AND EXISTS (SELECT 1 FROM two_factor WHERE two_factor.user_id = verification.user_id AND two_factor.method = 'email_code'))" : ""})`,
       params
     ),
     createVerificationDeletionStatement(completable, params)
@@ -364,7 +365,7 @@ export async function completeEmailAddressRemoval(
     },
     {
       statement: `UPDATE user SET email_address = NULL WHERE id = ? AND email_address IS NOT NULL
-${server.twoFactor ? "AND (two_factor_method IS NULL OR two_factor_method <> 'email_code')" : ""}
+${server.twoFactor ? `AND NOT ${createUserTwoFactorMethodCondition("email_code")}` : ""}
 AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'email_address_update' AND identity_verified = 1 AND identifier IS NULL)
 AND ${condition}
 RETURNING id`,

@@ -215,17 +215,27 @@ export async function sendTwoFactorRegisteredNotificationEmail(
   emailAddress: string,
   twoFactorMethod: TwoFactorMethod
 ): Promise<void> {
-  const subject = "Two-step verification was turned on for your account"
+  const subject = "A two-step verification method was set up for your account"
 
-  const body = `After your password, your account now asks for a code from: ${twoFactorMethodNames[twoFactorMethod]}. If you did not make this change, please secure your account by resetting your password immediately.`
+  const body = `After your password, you can now complete two-step verification with: ${twoFactorMethodNames[twoFactorMethod]}. If you did not make this change, please secure your account by resetting your password immediately.`
 
   await sendEmail(emailAddress, subject, body)
 }
 
-export async function sendTwoFactorDeletedNotificationEmail(emailAddress: string): Promise<void> {
-  const subject = "Two-step verification was turned off for your account"
+export async function sendTwoFactorDeletedNotificationEmail(
+  emailAddress: string,
+  twoFactorMethod: TwoFactorMethod,
+  twoFactorEnabled: boolean
+): Promise<void> {
+  const subject = twoFactorEnabled
+    ? "A two-step verification method was removed from your account"
+    : "Two-step verification was turned off for your account"
 
-  const body = `Your account no longer asks for a code after your password. If you did not make this change, please secure your account by resetting your password immediately.`
+  const change = twoFactorEnabled
+    ? `You can no longer complete two-step verification with: ${twoFactorMethodNames[twoFactorMethod]}. Your other methods still work.`
+    : "Your account no longer asks for a code after your password."
+
+  const body = `${change} If you did not make this change, please secure your account by resetting your password immediately.`
 
   await sendEmail(emailAddress, subject, body)
 }

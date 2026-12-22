@@ -323,7 +323,7 @@ const cases: Case = {
     sessions: [auth, twoFactorRegistration],
     values: { phoneCode }
   },
-  start_two_factor_deletion: { sessions: [auth], values: {} },
+  start_two_factor_deletion: { sessions: [auth], values: { twoFactorMethod: "email_code" } },
   cancel_two_factor_deletion: { sessions: [auth, twoFactorDeletion], values: {} },
   confirm_two_factor_deletion: { sessions: [auth, twoFactorDeletion], values: {} }
 }

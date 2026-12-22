@@ -32,6 +32,7 @@ h2 {
   margin-bottom: 1rem;
 }
 
+#two-factor-methods-list,
 #passkeys-list,
 #oauth-accounts-list,
 #auth-sessions-list {
@@ -42,6 +43,7 @@ h2 {
   gap: 0.5rem;
 }
 
+#two-factor-methods-list > li,
 #passkeys-list > li,
 #oauth-accounts-list > li,
 #auth-sessions-list > li {
@@ -52,14 +54,21 @@ h2 {
   border-bottom: 1px solid var(--input-border-color);
 }
 
+#two-factor-methods-list > li:last-child,
 #passkeys-list > li:last-child,
 #oauth-accounts-list > li:last-child,
 #auth-sessions-list > li:last-child {
   border-bottom: none;
 }
 
+#two-factor-methods-list > li,
 #auth-sessions-list > li {
   gap: 1rem;
+}
+
+#two-factor-methods-list p {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 #auth-sessions-list svg {

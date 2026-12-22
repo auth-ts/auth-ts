@@ -28,7 +28,7 @@ const loadPage = createServerFn().handler(async () => {
 
   return {
     username: user.emailAddress ?? user.phoneNumber ?? user.username ?? "",
-    twoFactorMethod: user.twoFactorMethod
+    totp: identityVerificationSession.twoFactorMethods.includes("totp")
   }
 })
 
@@ -42,7 +42,7 @@ export const Route = createFileRoute("/verify-identity/verify-password")({
 })
 
 function VerifyIdentityVerifyPasswordPage() {
-  const { username, twoFactorMethod } = Route.useLoaderData()
+  const { username, totp } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -67,7 +67,7 @@ function VerifyIdentityVerifyPasswordPage() {
       }
 
       await navigate({
-        to: twoFactorMethod === "totp" ? "/verify-identity/verify-totp" : "/verify-identity"
+        to: totp ? "/verify-identity/verify-totp" : "/verify-identity"
       })
     })
   }

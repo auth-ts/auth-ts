@@ -243,7 +243,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       return undefined
     }
 
-    return async (emailAddress: string, ...values: (string | number)[]) => {
+    return async (emailAddress: string, ...values: (string | number | boolean)[]) => {
       if (failingMessages.has(type)) {
         throw new Error("the email provider is down")
       }

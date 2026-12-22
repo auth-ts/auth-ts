@@ -13,6 +13,7 @@ import {
 } from "./request_events"
 import type { Server } from "./server"
 import { createSessionToken } from "./session"
+import { getUserTwoFactorMethods } from "./two_factor"
 import {
   completeTwoFactorDeletion,
   createTwoFactorDeletionSession,
@@ -108,7 +109,8 @@ export async function startTwoFactorDeletionAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string
+  authSessionToken: string,
+  twoFactorMethod: string
 ): Promise<ActionResult<"start_two_factor_deletion">> {
   const validated = await validateActionAuthSession(
     server,
@@ -125,9 +127,10 @@ export async function startTwoFactorDeletionAction(
   const { authSession } = validated
 
   try {
-    const user = await getUser(server, authSession.userId)
+    const twoFactorMethods = await getUserTwoFactorMethods(server, authSession.userId)
+    const deletedMethod = twoFactorMethods.find((method) => method === twoFactorMethod)
 
-    if (user.twoFactorMethod === null) {
+    if (deletedMethod === undefined) {
       return { errorCode: "two_factor_not_set" }
     }
 
@@ -136,7 +139,7 @@ export async function startTwoFactorDeletionAction(
       twoFactorDeletionSessionSecret,
       identityVerificationSession,
       identityVerificationSessionSecret
-    } = await createTwoFactorDeletionSession(server, authSession.id)
+    } = await createTwoFactorDeletionSession(server, authSession.id, deletedMethod)
 
     logRequestEvent(server, requestEventTwoFactorDeletionStarted, requestId, clientIPAddress, {
       authSessionId: authSession.id,
@@ -237,8 +240,16 @@ export async function confirmTwoFactorDeletionAction(
 
   const { authSession, twoFactorDeletionSession, user } = validated
 
+  const { twoFactorMethod } = twoFactorDeletionSession
+  let twoFactorEnabled: boolean
+
   try {
-    await completeTwoFactorDeletion(server, twoFactorDeletionSession.id, user.id)
+    ;({ twoFactorEnabled } = await completeTwoFactorDeletion(
+      server,
+      twoFactorDeletionSession.id,
+      user.id,
+      twoFactorMethod
+    ))
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -261,6 +272,8 @@ export async function confirmTwoFactorDeletionAction(
     twoFactorDeletionSessionId: twoFactorDeletionSession.id
   })
 
+  const { sendTwoFactorDeletedNotificationEmail } = server.twoFactorSenders
+
   await sendNotificationEmail(
     server,
     requestId,
@@ -268,7 +281,13 @@ export async function confirmTwoFactorDeletionAction(
     actionConfirmTwoFactorDeletion,
     user.emailAddress,
     emailTypeTwoFactorDeletedNotification,
-    server.twoFactorSenders.sendTwoFactorDeletedNotificationEmail
+    sendTwoFactorDeletedNotificationEmail &&
+      (async (emailAddress) =>
+        await sendTwoFactorDeletedNotificationEmail(
+          emailAddress,
+          twoFactorMethod,
+          twoFactorEnabled
+        ))
   )
 
   return { values: {} }

@@ -401,7 +401,7 @@ for (const m of members("index", "Auth")) {
             completeApplicationAction:
               "Finish a confirmed operation, once. Call it in a POST request right before your own work, with the operation ID the page showed. Handle InvalidApplicationActionSessionTokenError by starting again and IdentityNotVerifiedError by returning to the identity page.",
             getUser:
-              "Read a user by ID. Email, phone, username, displayUsername, name and image can be null. passkeyOnly says whether the account [only allows passkeys](/docs/account/passkey-only). twoFactorMethod is email_code, phone_code or totp, or null without [two-step verification](/docs/account/two-factor). [Username fields](/docs/account/username) explain which spelling to display. Only return the fields the UI needs.",
+              "Read a user by ID. Email, phone, username, displayUsername, name and image can be null. passkeyOnly says whether the account [only allows passkeys](/docs/account/passkey-only). twoFactorEnabled says whether the account uses [two-step verification](/docs/account/two-factor). [Username fields](/docs/account/username) explain which spelling to display. Only return the fields the UI needs.",
             getUserAuthSessions:
               "List the unexpired sessions of an authenticated user, last used first. It never returns secrets. [List devices](/docs/sessions/devices)",
             getDeviceAuthSessions:
@@ -410,6 +410,8 @@ for (const m of members("index", "Auth")) {
               "Sign a user out on every device and forget their [remembered devices](/docs/account/two-factor#remember-a-device). Check that the caller is allowed to first. The user can sign in again. [Sign out everywhere](/docs/sessions/everywhere#from-your-server)",
             getUserPasskeys:
               "List registered passkeys for an authenticated user. Return only the IDs and names to the UI.",
+            getUserTwoFactorMethods:
+              "List the methods an authenticated user set up for [two-step verification](/docs/account/two-factor#show-whats-set-up): totp, email_code or phone_code. It includes ones you no longer offer. Never show it before the password is right.",
             getUserRecoveryCodeCount:
               "Count the unused recovery codes. Show a warning when few are left. The codes themselves can’t be read. Needs [allowPasskeyOnly](/docs/account/passkey-only) or [twoFactor](/docs/account/two-factor). [Recovery codes](/docs/account/recovery-codes)",
             getUserPasskeyCount:

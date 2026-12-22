@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "a09c76c8-9d07-42f7-885c-75bc9b856711",
+  "id": "fbac79b4-8a58-4208-ba87-e31972397da1",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -25,7 +25,7 @@
       "entityType": "tables"
     },
     {
-      "name": "totpCredentials",
+      "name": "twoFactors",
       "entityType": "tables"
     },
     {
@@ -367,7 +367,7 @@
       "entityType": "columns"
     },
     {
-      "table": "totpCredentials",
+      "table": "twoFactors",
       "name": "id",
       "type": "text",
       "notNull": true,
@@ -377,7 +377,7 @@
       "entityType": "columns"
     },
     {
-      "table": "totpCredentials",
+      "table": "twoFactors",
       "name": "userId",
       "type": "text",
       "notNull": true,
@@ -387,27 +387,37 @@
       "entityType": "columns"
     },
     {
-      "table": "totpCredentials",
+      "table": "twoFactors",
+      "name": "method",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "twoFactors",
       "name": "key",
       "type": "blob",
-      "notNull": true,
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "totpCredentials",
+      "table": "twoFactors",
       "name": "lastUsedTimeStep",
       "type": "integer",
-      "notNull": true,
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
       "entityType": "columns"
     },
     {
-      "table": "totpCredentials",
+      "table": "twoFactors",
       "name": "createdAt",
       "type": "integer",
       "notNull": true,
@@ -508,11 +518,11 @@
     },
     {
       "table": "users",
-      "name": "twoFactorMethod",
-      "type": "text",
-      "notNull": false,
+      "name": "twoFactorEnabled",
+      "type": "integer",
+      "notNull": true,
       "autoincrement": false,
-      "default": null,
+      "default": "0",
       "generated": null,
       "entityType": "columns"
     },
@@ -835,6 +845,24 @@
       "entityType": "indexes"
     },
     {
+      "table": "twoFactors",
+      "name": "twoFactorsUserIdMethodIndex",
+      "columns": [
+        {
+          "value": "userId",
+          "isExpression": false
+        },
+        {
+          "value": "method",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
       "table": "verifications",
       "name": "verificationsTargetIdIndex",
       "columns": [
@@ -921,8 +949,8 @@
       "entityType": "fks"
     },
     {
-      "table": "totpCredentials",
-      "name": "fk_totpCredentials_userId_users_id_fk",
+      "table": "twoFactors",
+      "name": "fk_twoFactors_userId_users_id_fk",
       "columns": ["userId"],
       "tableTo": "users",
       "columnsTo": ["id"],
@@ -989,8 +1017,8 @@
       "entityType": "pks"
     },
     {
-      "table": "totpCredentials",
-      "name": "totpCredentials_pk",
+      "table": "twoFactors",
+      "name": "twoFactors_pk",
       "columns": ["id"],
       "nameExplicit": false,
       "entityType": "pks"
@@ -1020,13 +1048,6 @@
       "table": "recoveryCodes",
       "name": "recoveryCodes_codeHash_unique",
       "columns": ["codeHash"],
-      "nameExplicit": false,
-      "entityType": "uniques"
-    },
-    {
-      "table": "totpCredentials",
-      "name": "totpCredentials_userId_unique",
-      "columns": ["userId"],
       "nameExplicit": false,
       "entityType": "uniques"
     },

@@ -139,14 +139,14 @@ async function validateActionTwoFactorVerificationSession(
 }
 
 function getMethodErrorCode(
-  { recoveryCodeRequired, twoFactorMethod }: TwoFactorVerificationSession,
+  { recoveryCodeRequired, twoFactorMethods }: TwoFactorVerificationSession,
   method: TwoFactorMethod
 ): "recovery_code_required" | "two_factor_method_mismatch" | null {
   if (recoveryCodeRequired) {
     return "recovery_code_required"
   }
 
-  return twoFactorMethod === method ? null : "two_factor_method_mismatch"
+  return twoFactorMethods.includes(method) ? null : "two_factor_method_mismatch"
 }
 
 function logVerificationFailed(

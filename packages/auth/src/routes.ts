@@ -2117,12 +2117,14 @@ async function actionRoute(
       )
     } else if (actionName === actionStartTwoFactorDeletion) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const twoFactorMethod = actionValues.getString("twoFactorMethod")
 
       result = await startTwoFactorDeletionAction(
         server,
         requestId,
         clientIPAddress,
-        authSessionToken
+        authSessionToken,
+        twoFactorMethod
       )
     } else if (actionName === actionCancelTwoFactorDeletion) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")

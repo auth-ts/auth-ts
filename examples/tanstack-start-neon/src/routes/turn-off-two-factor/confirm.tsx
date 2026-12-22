@@ -6,6 +6,7 @@ import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
+import { twoFactorMethodNames } from "../../lib/two-factor"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/confirm.css?url"
 
@@ -26,11 +27,14 @@ const loadPage = createServerFn().handler(async () => {
   if (!twoFactorDeletionSession.identityVerified) {
     redirectTo("/verify-identity")
   }
+
+  const { twoFactorMethod, lastTwoFactorMethod } = twoFactorDeletionSession
+  return { twoFactorMethod, lastTwoFactorMethod }
 })
 
 export const Route = createFileRoute("/turn-off-two-factor/confirm")({
   head: () => ({
-    meta: [{ title: "Turn off two-step verification | auth.ts demo" }],
+    meta: [{ title: "Remove a two-step verification method | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),
@@ -38,6 +42,7 @@ export const Route = createFileRoute("/turn-off-two-factor/confirm")({
 })
 
 function TurnOffTwoFactorConfirmPage() {
+  const { twoFactorMethod, lastTwoFactorMethod } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -70,10 +75,15 @@ function TurnOffTwoFactorConfirmPage() {
 
   return (
     <>
-      <h1>Turn off two-step verification</h1>
+      <h1>
+        {lastTwoFactorMethod
+          ? "Turn off two-step verification"
+          : `Remove ${twoFactorMethodNames[twoFactorMethod]}`}
+      </h1>
       <p>
-        We will no longer ask for a code after your password. Anyone who gets your password can then
-        sign in to your account.
+        {lastTwoFactorMethod
+          ? `This is your last method (${twoFactorMethodNames[twoFactorMethod]}), so we will no longer ask for a code after your password. Anyone who gets your password can then sign in to your account.`
+          : "You can no longer use it for two-step verification. Your other methods keep working."}
       </p>
       <div id="controls">
         <button
@@ -82,7 +92,7 @@ function TurnOffTwoFactorConfirmPage() {
           disabled={pending !== null}
           onClick={() => send("confirm_two_factor_deletion")}
         >
-          Turn off
+          {lastTwoFactorMethod ? "Turn off" : "Remove"}
         </button>
         <button
           id="cancel-button"

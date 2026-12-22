@@ -196,7 +196,7 @@ export async function completeAccountDeletion(
   // Some databases don't enforce foreign keys, so the user's rows are deleted here too.
   // The query reads this verification, so that table is last.
   const userTables = [
-    ...(server.twoFactorTOTP ? ["totp_credential"] : []),
+    ...(server.twoFactor ? ["two_factor"] : []),
     ...(passkey ? ["passkey"] : []),
     ...(server.recoveryCodeTables ? ["recovery_code"] : []),
     ...(oauth ? ["oauth_account"] : []),

@@ -108,8 +108,8 @@ function VerifyTwoFactorRecoveryCodePage() {
         </button>
       </form>
       {recoveryCodeRequired ? null : (
-        <Link id="use-recovery-code-link" to="/verify-two-factor" className="link-button">
-          Use a verification code
+        <Link id="try-another-way-link" to="/verify-two-factor" className="link-button">
+          Try another way
         </Link>
       )}
       <button

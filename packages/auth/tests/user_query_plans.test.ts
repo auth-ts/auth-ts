@@ -11,6 +11,7 @@ import {
   type TestAppOptions
 } from "./helpers/app"
 import { createDrizzlePostgresDatabase, createSQLiteDatabase } from "./helpers/databases"
+import { setTwoFactorMethods } from "./helpers/two_factor"
 
 const emailAddress = "user@example.com"
 const phoneNumber = "+14155550123"
@@ -48,7 +49,7 @@ async function startPasswordReset(app: TestApp, browser: Browser) {
 }
 
 async function startTwoFactorSignin(app: TestApp, browser: Browser) {
-  await app.database.query("UPDATE user SET two_factor_method = 'phone_code'")
+  await setTwoFactorMethods(app, ["phone_code"])
 
   expect(await browser.run("sign_in", { emailAddress, password })).toBe("two_factor_required")
 
@@ -158,7 +159,7 @@ describe.each([
     await app.database.query("UPDATE user SET passkey_only = 0")
 
     if (flow.options.twoFactor !== undefined) {
-      await app.database.query("UPDATE user SET two_factor_method = NULL")
+      await setTwoFactorMethods(app, [])
     }
 
     await expectOk(app.openBrowser().run("sign_in", { emailAddress, password }))
@@ -178,9 +179,7 @@ describe.each([
       this: AuthDatabase,
       statements
     ) {
-      await app.database.query(
-        `UPDATE user SET two_factor_method = 'phone_code' WHERE id = '${userId}'`
-      )
+      await app.database.query(`UPDATE user SET two_factor_enabled = 1 WHERE id = '${userId}'`)
 
       return this.transaction(statements)
     })
@@ -188,7 +187,7 @@ describe.each([
     expect(await complete()).toBe("conflict")
     expect(await app.database.count("session")).toBe(sessionCount)
 
-    await app.database.query("UPDATE user SET two_factor_method = NULL")
+    await setTwoFactorMethods(app, [])
     await expectOk(app.openBrowser().run("sign_in", { emailAddress, password }))
     await app.database.close()
   })

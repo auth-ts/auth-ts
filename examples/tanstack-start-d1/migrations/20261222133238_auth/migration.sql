@@ -50,13 +50,14 @@ CREATE TABLE `sessions` (
 	CONSTRAINT `fk_sessions_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
-CREATE TABLE `totpCredentials` (
+CREATE TABLE `twoFactors` (
 	`id` text PRIMARY KEY NOT NULL,
-	`userId` text NOT NULL UNIQUE,
-	`key` blob NOT NULL,
-	`lastUsedTimeStep` integer NOT NULL,
+	`userId` text NOT NULL,
+	`method` text NOT NULL,
+	`key` blob,
+	`lastUsedTimeStep` integer,
 	`createdAt` integer NOT NULL,
-	CONSTRAINT `fk_totpCredentials_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
+	CONSTRAINT `fk_twoFactors_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
 CREATE TABLE `users` (
@@ -69,7 +70,7 @@ CREATE TABLE `users` (
 	`image` text,
 	`passwordHash` blob,
 	`passwordSalt` blob,
-	`twoFactorMethod` text,
+	`twoFactorEnabled` integer DEFAULT 0 NOT NULL,
 	`passkeyOnly` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL
 );
@@ -106,6 +107,7 @@ CREATE INDEX `passkeysUserIdIndex` ON `passkeys` (`userId`);--> statement-breakp
 CREATE INDEX `recoveryCodesUserIdIndex` ON `recoveryCodes` (`userId`);--> statement-breakpoint
 CREATE INDEX `sessionsUserIdIndex` ON `sessions` (`userId`);--> statement-breakpoint
 CREATE INDEX `sessionsExpiresAtIndex` ON `sessions` (`expiresAt`);--> statement-breakpoint
+CREATE UNIQUE INDEX `twoFactorsUserIdMethodIndex` ON `twoFactors` (`userId`,`method`);--> statement-breakpoint
 CREATE INDEX `verificationsTargetIdIndex` ON `verifications` (`targetId`) WHERE ("verifications"."targetId" is not null);--> statement-breakpoint
 CREATE INDEX `verificationsUserIdIndex` ON `verifications` (`userId`) WHERE ("verifications"."userId" is not null);--> statement-breakpoint
 CREATE INDEX `verificationsSessionIdIndex` ON `verifications` (`sessionId`) WHERE ("verifications"."sessionId" is not null);

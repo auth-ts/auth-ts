@@ -30,6 +30,34 @@ export async function getTOTPKey(browser: Browser): Promise<string> {
   return result.values.totpKey
 }
 
+// Skips setting them up, for every user. An authenticator app has no key, so its codes don't work.
+export async function setTwoFactorMethods(app: TestApp, methods: TwoFactorMethod[]): Promise<void> {
+  await app.database.query("DELETE FROM two_factor")
+
+  for (const method of methods) {
+    await app.database.query(
+      `INSERT INTO two_factor (id, user_id, method, created_at) SELECT id || '_${method}', id, '${method}', 0 FROM user`
+    )
+  }
+
+  await app.database.query(`UPDATE user SET two_factor_enabled = ${methods.length > 0 ? 1 : 0}`)
+}
+
+// What the user set up. The stored flag always has to agree with it.
+export async function getTwoFactorMethods(
+  app: TestApp,
+  userId: string
+): Promise<TwoFactorMethod[]> {
+  const twoFactorMethods = await app.auth.getUserTwoFactorMethods(userId)
+  const { twoFactorEnabled } = await app.auth.getUser(userId)
+
+  if (twoFactorEnabled !== twoFactorMethods.length > 0) {
+    throw new Error(`expected twoFactorEnabled to be ${String(!twoFactorEnabled)}`)
+  }
+
+  return twoFactorMethods
+}
+
 // Expects a verified registration session.
 export async function verifyTwoFactorRegistration(
   app: TestApp,

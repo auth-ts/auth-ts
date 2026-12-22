@@ -65,6 +65,8 @@ import {
   sendSigninPhoneCode,
   sendSignupPhoneNumberVerificationCode
 } from "./phone_messages"
+import { getUserTwoFactorMethods } from "./two_factor"
+import type { TwoFactorMethod } from "./two_factor_options"
 import { startTwoFactorVerification } from "./two_factor_verification_actions"
 import { verifyPhoneNumberPattern } from "./phone_number"
 import {
@@ -899,7 +901,7 @@ export async function issueIdentityVerificationPhoneCodeAction(
     user,
     identityVerificationSession.verifyingAction,
     "phone_code",
-    identityVerificationSession.userPasswordVerified
+    identityVerificationSession
   )
 
   if (methodErrorCode !== null) {
@@ -1168,7 +1170,7 @@ export async function verifyIdentityVerificationPhoneCodeAction(
     user,
     identityVerificationSession.verifyingAction,
     "phone_code",
-    identityVerificationSession.userPasswordVerified
+    identityVerificationSession
   )
 
   if (methodErrorCode !== null) {
@@ -1181,10 +1183,9 @@ export async function verifyIdentityVerificationPhoneCodeAction(
     return { errorCode: "phone_code_not_issued" }
   }
 
-  const rateLimit =
-    user.twoFactorMethod === null
-      ? server.userPhoneCodeVerificationAuthenticationRateLimit
-      : server.userTwoFactorCodeVerificationRateLimit
+  const rateLimit = user.twoFactorEnabled
+    ? server.userTwoFactorCodeVerificationRateLimit
+    : server.userPhoneCodeVerificationAuthenticationRateLimit
 
   if (!(await rateLimit.consume(authSession.userId))) {
     return { errorCode: "rate_limited" }
@@ -1243,7 +1244,7 @@ export async function verifyIdentityVerificationPhoneCodeAction(
     userPhoneNumber
   )
 
-  if (user.twoFactorMethod !== null) {
+  if (user.twoFactorEnabled) {
     await rateLimit.reset?.(authSession.userId)
   }
 
@@ -1621,9 +1622,14 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
 
   if (newPhoneNumber === null) {
     let user
+    let twoFactorMethods: TwoFactorMethod[] = []
 
     try {
       user = await getUser(server, authSession.userId)
+
+      if (user.twoFactorEnabled) {
+        twoFactorMethods = await getUserTwoFactorMethods(server, user.id)
+      }
     } catch (error) {
       if (error instanceof ItemNotFoundError) {
         return { errorCode: "conflict" }
@@ -1644,7 +1650,7 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
       return { errorCode: "phone_number_not_set" }
     }
 
-    if (user.twoFactorMethod === "phone_code") {
+    if (twoFactorMethods.includes("phone_code")) {
       return { errorCode: "used_for_two_factor" }
     }
 
@@ -2259,12 +2265,14 @@ export async function verifyPasswordResetPhoneCodeAction(
     userPhoneNumber
   )
 
+  let twoFactorVerified: boolean
+
   try {
-    await setPasswordResetSessionAsUserIdentityVerified(
+    ;({ twoFactorVerified } = await setPasswordResetSessionAsUserIdentityVerified(
       server,
       passwordResetSession.id,
       "phone_code"
-    )
+    ))
   } catch (error) {
     logActionInternalError(
       server,
@@ -2297,7 +2305,7 @@ export async function verifyPasswordResetPhoneCodeAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (user.twoFactorMethod !== null && user.twoFactorMethod !== "phone_code") {
+  if (user.twoFactorEnabled && !twoFactorVerified) {
     return await startTwoFactorVerification(
       server,
       requestId,

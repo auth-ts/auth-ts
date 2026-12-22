@@ -22,7 +22,7 @@ export const users = sqliteTable(
     image: text("image"),
     passwordHash: blob("passwordHash", { mode: "buffer" }),
     passwordSalt: blob("passwordSalt", { mode: "buffer" }),
-    twoFactorMethod: text("twoFactorMethod"),
+    twoFactorEnabled: integer("twoFactorEnabled").notNull().default(0),
     passkeyOnly: integer("passkeyOnly").notNull().default(0),
     createdAt: integer("createdAt").notNull()
   },
@@ -123,19 +123,22 @@ export const oauthAccounts = sqliteTable(
   ]
 )
 
-export const totpCredentials = sqliteTable(
-  "totpCredentials",
+export const twoFactors = sqliteTable(
+  "twoFactors",
   {
     id: text("id").notNull(),
     userId: text("userId")
       .notNull()
-      .unique()
       .references(() => users.id, { onDelete: "cascade" }),
-    key: blob("key", { mode: "buffer" }).notNull(),
-    lastUsedTimeStep: integer("lastUsedTimeStep").notNull(),
+    method: text("method").notNull(),
+    key: blob("key", { mode: "buffer" }),
+    lastUsedTimeStep: integer("lastUsedTimeStep"),
     createdAt: integer("createdAt").notNull()
   },
-  (table) => [primaryKey({ columns: [table.id] })]
+  (table) => [
+    primaryKey({ columns: [table.id] }),
+    uniqueIndex("twoFactorsUserIdMethodIndex").on(table.userId, table.method)
+  ]
 )
 
 export const recoveryCodes = sqliteTable(
