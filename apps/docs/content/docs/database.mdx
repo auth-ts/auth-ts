@@ -46,6 +46,8 @@ Leave out `--local` for the deployed database. On Drizzle 0.45, leave out `--dir
 
 Run all three again when you turn a sign-in method on or off, or update `@auth-ts/auth`. The first one replaces `auth-schema.ts`, so keep your own tables in another file. If your config isn't in a file named `auth.ts`, pass it with `--config`.
 
+**If your `user` table has an `image` column, [change the migration before you apply it](#move-from-image-to-picture).** What drizzle-kit writes can delete every session, passkey and connected account. `generate` stops and tells you.
+
 Continue to [your first sign-in](/docs/first-sign-in).
 
 ## Sessions and verifications
@@ -155,7 +157,7 @@ Skip this if you never set `allowPasskeyOnly`. To pause it together with passkey
 
 2. **Decide about anyone left.** Setting their `passkey_only` to `0` lets in whoever has their password, inbox or phone, so check that it's them first. [Set `updated_at`](#change-users-in-your-own-code) in the same query. They also need another way to sign in if you're removing passkeys too.
 3. **Run the query again.** Once it finds nobody, remove `allowPasskeyOnly` from `createAuth` and deploy.
-4. **Delete the column and table.** Generate the schema, then create and apply the migration as above. This deletes every recovery code.
+4. **Delete the column and table.** Generate the schema, then create and apply the migration as above. This deletes every recovery code, unless you also use two-step verification.
 
    ```bash
    pnpm exec auth-ts generate --allow-removal
@@ -188,7 +190,7 @@ Removing the last of these deletes the email address of every user, and you can'
 3. **Remove `emailAddress` and `oauth` from `createAuth` and deploy.**
 4. **Delete the column** with `--allow-removal` as above. Without it, `generate` refuses to drop `email_address` from your Drizzle schema.
 
-If you add one of them again later, the column comes back empty.
+If you add one of them again later, the column comes back empty. SQLite tables with [`email_address` as a unique column](#move-from-image-to-picture) are different: the column stays, and so do the addresses. To delete those, set them to `NULL` yourself.
 
 ## Stop using two-step verification
 
@@ -221,7 +223,18 @@ Tables from before `user.updated_at` also have `user.image`, which is now `user.
 
 1. **Back up your database.** Try the migration on a copy first.
 2. **Change nothing else at the same time.** Keep the options, the Drizzle version and your own tables as they are, and change those in a later migration. If you already have other changes, apply them first.
-3. **Generate the schema and the migration** as above. Don't use `drizzle-kit push` for this, because it can **delete your users' sessions and passkeys**. drizzle-kit asks whether `picture` is new or was renamed. Choose **rename** from `image`. As a new column, it would be empty and `image` would be deleted. `updated_at` is a new column.
+3. **Generate the schema and the migration.** `generate` stops once to warn you, and needs `--allow-removal` for this. Don't use `drizzle-kit push`, because it can **delete your users' sessions and passkeys**. If you have no migrations because you always used it, [do this instead](#if-you-use-drizzle-kit-push).
+
+   ```bash
+   pnpm exec auth-ts generate --allow-removal
+   ```
+
+   ```bash
+   pnpm exec drizzle-kit generate
+   ```
+
+   drizzle-kit asks whether `picture` is new or was renamed. Choose **rename** from `image`. As a new column, it would be empty and `image` would be deleted. `updated_at` is a new column.
+
 4. **Change the new `migration.sql`.** Everyone starts with the time their account was created.
 
    On Postgres, and on SQLite and D1 with Drizzle 0.45, keep what drizzle-kit wrote and add this at the end:
@@ -267,9 +280,50 @@ On SQLite and D1 tables from Drizzle 1.0 or `--sql`, `email_address`, `phone_num
 - **If you add the option back after that,** take the same columns out of that migration too. The old values are there again.
 - **Keep using migrations.** `drizzle-kit push` would create the `user` table again.
 
+### If you use `drizzle-kit push`
+
+Without migrations, drizzle-kit has nothing to change, so its first one would create every table. Follow the steps above, but run the SQL on the database yourself instead of steps 3 and 4.
+
+**On Postgres, and on SQLite with Drizzle 0.45,** run these. Use `BIGINT` instead of `INTEGER` on Postgres:
+
+```sql
+ALTER TABLE "user" RENAME COLUMN image TO picture;
+ALTER TABLE "user" ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
+UPDATE "user" SET updated_at = created_at;
+```
+
+Then run `generate --allow-removal` and `drizzle-kit push`. It only has the unique indexes left to change.
+
+**On SQLite and D1 with Drizzle 1.0,** run all the statements from step 4, then switch to migrations. Don't push again, because that would create the `user` table again:
+
+1. Run `generate --allow-removal` and `drizzle-kit generate`. This migration creates every table, for new databases.
+2. Your database has them already, so mark it as applied. Use the name of the new folder. On D1:
+
+   ```sql
+   CREATE TABLE IF NOT EXISTS d1_migrations (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     name TEXT UNIQUE,
+     applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+   );
+   INSERT INTO d1_migrations (name) VALUES ('20261222135422_auth/migration.sql');
+   ```
+
+   On other SQLite databases:
+
+   ```sql
+   CREATE TABLE IF NOT EXISTS __drizzle_migrations (
+     id INTEGER PRIMARY KEY,
+     hash TEXT NOT NULL,
+     created_at NUMERIC,
+     name TEXT,
+     applied_at TEXT
+   );
+   INSERT INTO __drizzle_migrations (hash, created_at, name) VALUES ('', 0, '20261222135422_auth');
+   ```
+
 ## Upgrade from Drizzle 0.45 to 1.0
 
-Do this in a migration of its own. `drizzle-kit up` moves each migration to a folder, so its name changes. Check that the folders are in the same order as the migrations were. Ones you generated within the same second can swap places.
+Do this in a migration of its own. `drizzle-kit up` moves each migration to a folder, so its name changes. Commit your migrations first, and check that the folders are in the same order as before. Migrations you generated within the same second can swap places, or make `up` stop halfway if they have the same name.
 
 D1 remembers migrations by name, and would run them all again. Before you apply the next one, change each name in the `d1_migrations` table to the new folder and file:
 

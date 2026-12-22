@@ -302,6 +302,22 @@ test("a user and a session can get new columns without losing anything", () => {
     "expires_at"
   ])
 
+  // Everyone who is already there gets the default, so it can't be unique.
+  const uniqueColumns = [
+    ...generateSQL(createOptions(undefined, everyFeature)).matchAll(
+      /UNIQUE INDEX \w+ ON (\w+)\((.*)\)/g
+    )
+  ].flatMap(([, table, columns]) =>
+    columns!.split(", ").map((column) => ({ table: table!, column }))
+  )
+
+  expect(uniqueColumns).toContainEqual({ table: "user", column: "username" })
+
+  for (const { table, column } of uniqueColumns) {
+    const definition = getDefinitions(table).find((line) => line.startsWith(`${column} `))
+    expect(definition).not.toContain("DEFAULT")
+  }
+
   // SQLite can't drop a column with a foreign key either, so an option can't add one to them.
   const getReferences = (table: string) =>
     getDefinitions(table)
