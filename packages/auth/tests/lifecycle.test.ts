@@ -366,6 +366,10 @@ const throwError = () => {
 
 const reject = async () => throwError()
 
+const rejectWithoutText = async () => {
+  throw Object.create(null)
+}
+
 describe.each([
   ["SQLite", createSQLiteDatabase],
   ["D1", createDrizzleD1Database],
@@ -490,9 +494,12 @@ describe.each([
   })
 
   test.each([
-    ["throws", throwError],
-    ["rejects", reject]
-  ])("everything still succeeds when a callback %s", async (_, callback) => {
+    ["throws", throwError, "Error: the queue is down"],
+    ["rejects", reject, "Error: the queue is down"],
+    ["rejects with a string", () => Promise.reject("the queue is down"), "the queue is down"],
+    ["rejects with undefined", () => Promise.reject(undefined), "undefined"],
+    ["rejects with a value that has no text", rejectWithoutText, "unknown error"]
+  ])("everything still succeeds when a callback %s", async (_, callback, message) => {
     const app = await createApp({
       createDatabase,
       onSignup: callback,
@@ -527,11 +534,11 @@ describe.each([
     expect(await app.database.count("user")).toBe(0)
 
     expect(app.logs.map(({ action, message }) => [action, message])).toEqual([
-      ["set_signup_password", "failed to call onSignup: Error: the queue is down"],
-      ["sign_in", "failed to call onSignin: Error: the queue is down"],
-      ["oauth_callback", "failed to call onSignin: Error: the queue is down"],
-      ["set_password_reset_new_password", "failed to call onSignin: Error: the queue is down"],
-      ["confirm_account_deletion", "failed to call onAccountDeleted: Error: the queue is down"]
+      ["set_signup_password", `failed to call onSignup: ${message}`],
+      ["sign_in", `failed to call onSignin: ${message}`],
+      ["oauth_callback", `failed to call onSignin: ${message}`],
+      ["set_password_reset_new_password", `failed to call onSignin: ${message}`],
+      ["confirm_account_deletion", `failed to call onAccountDeleted: ${message}`]
     ])
   })
 
@@ -570,7 +577,8 @@ test.each<[string, TestAppOptions["allowSignin"], string]>([
   ["a function that returns false", () => false, "signin_not_allowed"],
   ["a function that resolves to false", async () => false, "signin_not_allowed"],
   ["a function that throws", throwError, "unexpected_error"],
-  ["a function that rejects", reject, "unexpected_error"]
+  ["a function that rejects", reject, "unexpected_error"],
+  ["a function that rejects with a value that has no text", rejectWithoutText, "unexpected_error"]
 ])("allowSignin as %s", async (_, allowSignin, expected) => {
   const app = await createApp({ allowSignin })
   await signUp(app, app.openBrowser())

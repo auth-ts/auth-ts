@@ -64,7 +64,7 @@ export async function callOnSignup(
       requestId,
       clientIPAddress,
       actionName,
-      `failed to call onSignup: ${String(error)}`
+      `failed to call onSignup: ${formatError(error)}`
     )
   }
 }
@@ -87,7 +87,7 @@ export async function callOnSignin(
       requestId,
       clientIPAddress,
       actionName,
-      `failed to call onSignin: ${String(error)}`
+      `failed to call onSignin: ${formatError(error)}`
     )
   }
 }
@@ -109,7 +109,16 @@ export async function callOnAccountDeleted(
       requestId,
       clientIPAddress,
       actionName,
-      `failed to call onAccountDeleted: ${String(error)}`
+      `failed to call onAccountDeleted: ${formatError(error)}`
     )
+  }
+}
+
+// Some thrown values can't be converted.
+function formatError(error: unknown): string {
+  try {
+    return String(error)
+  } catch {
+    return "unknown error"
   }
 }
