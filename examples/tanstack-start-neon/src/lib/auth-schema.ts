@@ -310,6 +310,22 @@ export const authSessionDeletionSession = pgTable(
   ]
 )
 
+export const applicationActionSession = pgTable(
+  "application_action_session",
+  {
+    id: text("id").notNull().primaryKey(),
+    authSessionId: text("auth_session_id")
+      .notNull()
+      .references(() => authSession.id, { onDelete: "cascade" }),
+    secretHash: bytea("secret_hash").notNull(),
+    action: text("action").notNull(),
+    operationId: text("operation_id").notNull(),
+    identityVerified: integer("identity_verified").notNull().default(0),
+    createdAt: bigint("created_at", { mode: "number" }).notNull()
+  },
+  (table) => [index("application_action_session_auth_session_id_index").on(table.authSessionId)]
+)
+
 export const accountDeletionSession = pgTable(
   "account_deletion_session",
   {
