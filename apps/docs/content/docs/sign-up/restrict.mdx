@@ -87,6 +87,8 @@ If your function throws, nobody gets an account. The error is logged on your ser
 
 `allowSignup` only decides who can create an account. People who have one can still sign in, reset their password, connect a provider and change their email address, even to another domain.
 
+Signing in with a new provider that has verified their email address also connects it to their account, even while sign-up is closed. You can [turn that off](/docs/sign-in/oauth#dont-connect-accounts-automatically) for each provider.
+
 If only some people can use your app, check that in your app too, for example each time you load the [current user](/docs/sessions/current).
 
 This option is ours. Pilcrow's examples let anyone sign up.

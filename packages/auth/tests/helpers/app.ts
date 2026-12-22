@@ -66,6 +66,7 @@ export interface TestAppOptions extends Pick<
   | "cookieDomain"
   | "logs"
   | "rateLimit"
+  | "session"
   | "setCookie"
   | "trustedOrigins"
 > {

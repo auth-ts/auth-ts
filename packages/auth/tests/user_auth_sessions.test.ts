@@ -1,5 +1,10 @@
 import { describe, expect, test, vi } from "vitest"
-import { type AuthDatabase, InvalidAuthSessionTokenError, type SetCookie } from "../src/index"
+import {
+  type AuthDatabase,
+  InvalidAuthSessionTokenError,
+  type SessionOptions,
+  type SetCookie
+} from "../src/index"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -39,8 +44,9 @@ const laptopDetails = { ipAddress: "203.0.113.1", ipCountry: "US", userAgent: "L
 const phoneDetails = { ipAddress: "2001:db8::1", ipCountry: "FR", userAgent: "Phone browser" }
 const noDetails = { ipAddress: null, ipCountry: null, userAgent: null }
 
-async function createApp() {
+async function createApp(session?: SessionOptions) {
   return await createTestApp({
+    session,
     methods: allMethodsWithOAuth,
     phoneNumber: true,
     clientIPCountryHeader: "CF-IPCountry"
@@ -72,7 +78,11 @@ async function countUpdates(app: TestApp, sqlite: boolean) {
   }
 }
 
-describe("a new session records its time, IP address, country and browser", () => {
+describe.each([
+  ["7 days", undefined, 7 * day],
+  ["30 days", { expiresIn: 60 * 60 * 24 * 30 }, 30 * day],
+  ["half an hour", { expiresIn: 60 * 30 }, 30 * minute]
+])("a new session lasts %s, and records where it's from", (_, session, lifetime) => {
   const signUps: Record<string, (app: TestApp, browser: Browser) => Promise<unknown>> = {
     "sign-up with a password": (app, browser) => signUp(app, browser),
     "sign-up with a passkey": (app, browser) => signUp(app, browser, { passkey }),
@@ -120,18 +130,18 @@ describe("a new session records its time, IP address, country and browser", () =
     expect(authSession).toMatchObject(phoneDetails)
     expect(authSession.updatedAt).toEqual(authSession.createdAt)
     expect(Date.now() - authSession.createdAt.getTime()).toBeLessThan(minute)
-    expect(authSession.expiresAt.getTime()).toBe(authSession.createdAt.getTime() + 7 * day)
+    expect(authSession.expiresAt.getTime()).toBe(authSession.createdAt.getTime() + lifetime)
   }
 
   test.each(Object.entries(signUps))("%s", async (_, run) => {
-    const app = await createApp()
+    const app = await createApp(session)
     const browser = app.openBrowser({ headers: phone })
     await run(app, browser)
     await expectDetails(app, browser)
   })
 
   test.each(Object.entries(signIns))("signing in with %s", async (name, run) => {
-    const app = await createApp()
+    const app = await createApp(session)
     const laptopBrowser = app.openBrowser({ headers: laptop })
     await signUp(app, laptopBrowser, name === "a passkey" ? { passkey } : {})
     await app.database.query(`UPDATE "user" SET phone_number = '${phoneNumber}'`)

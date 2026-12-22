@@ -31,23 +31,37 @@ test("consumers can emit compact declarations from the published entry points", 
     await writeFile(
       join(dir, "auth.ts"),
       `
-import {createAuth, type AuthDatabase, type SignupInfo} from "@auth-ts/auth"
+import {
+  createAuth,
+  type AuthDatabase,
+  type OAuthProvider,
+  type SessionOptions,
+  type SignupInfo
+} from "@auth-ts/auth"
 
 declare const database: AuthDatabase
 const send = async () => {}
 
 export const isInvited = async ({ emailAddress }: SignupInfo) => emailAddress !== null
 
+export const session: SessionOptions = { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 }
+
+declare const google: OAuthProvider
+
 export const auth = createAuth({
   database,
+  session,
   allowSignup: async (info) => info.provider === "google" || (await isInvited(info)),
   emailAddress: {
     sendSignupEmailAddressVerificationCodeEmail: send,
     sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
     sendIdentityVerificationEmailCode: send
   },
-  signinCode: { sendSigninEmailCode: send }
+  signinCode: { sendSigninEmailCode: send },
+  oauth: { google: { ...google, allowAutomaticLinking: false } }
 })
+
+export const signedOut: Promise<void> = auth.deleteUserAuthSessions("a")
 `
     )
 
@@ -89,6 +103,7 @@ const compatible: AuthClient = authClient
     const server = await readFile(join(dir, "auth.d.ts"), "utf8")
     expect(server).toContain("ClientCapabilities")
     expect(server).toContain("SignupInfo")
+    expect(server).toContain("session: SessionOptions")
     expect(client.match(/TypedAuthClient/g)).toHaveLength(2)
     // Avoid expanding the entire set of action overloads into every consumer.
     expect(client.length).toBeLessThan(2048)

@@ -275,7 +275,7 @@ async function completeSignin(
       oauthSigninSession.codeVerifier!
     )
 
-    return await signIn(context, oauthSigninSession, oauthUser, tokens)
+    return await signIn(context, provider, oauthSigninSession, oauthUser, tokens)
   } catch (error) {
     const errorCode = getErrorCode(context, error)
 
@@ -293,6 +293,7 @@ async function completeSignin(
 
 async function signIn(
   context: CallbackContext,
+  provider: OAuthProvider,
   oauthSigninSession: OAuthSigninSession,
   oauthUser: OAuthUser,
   tokens: EncryptedOAuthTokens
@@ -336,7 +337,7 @@ async function signIn(
   const user =
     usableEmailAddress === null ? null : await findUserByEmailAddress(server, usableEmailAddress)
 
-  if (user !== null && !emailAddressVerified) {
+  if (user !== null && (!emailAddressVerified || provider.allowAutomaticLinking === false)) {
     throw new OAuthCallbackError("email_address_already_used")
   }
 
