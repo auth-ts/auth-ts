@@ -54,16 +54,17 @@ The type is `SigninInfo`, from `@auth-ts/auth`.
 
 ## When it runs
 
-It covers every way to sign in to an existing account. It runs after someone has shown it's their account, and before anything is saved:
+It covers every way to sign in to an existing account, and switching to one. It runs after someone has shown it's their account, and before anything is saved:
 
-| Sign-in                                   | When it's checked                                                           |
-| ----------------------------------------- | --------------------------------------------------------------------------- |
-| Password                                  | After the right password, before any second step                            |
-| [Second step](/docs/sign-in/two-factor)   | After the right code, before it's used up                                   |
-| Email code, text code or passkey          | After the right code or passkey                                             |
-| [OAuth](/docs/sign-in/oauth)              | When they come back, before the account is updated or connected             |
-| [Password reset](/docs/account/reset)     | After the second step if there is one, and before the new password is saved |
-| [Account recovery](/docs/account/recover) | Before the recovery code is used up, and before the new passkey is saved    |
+| Sign-in                                              | When it's checked                                                                      |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Password                                             | After the right password, before any second step                                       |
+| [Second step](/docs/sign-in/two-factor)              | After the right code, before it's used up                                              |
+| Email code, text code or passkey                     | After the right code or passkey                                                        |
+| [OAuth](/docs/sign-in/oauth)                         | When they come back, before the account is updated or connected                        |
+| [Password reset](/docs/account/reset)                | After the second step if there is one, and before the new password is saved            |
+| [Account recovery](/docs/account/recover)            | Before the recovery code is used up, and before the new passkey is saved               |
+| [Switching](/docs/sessions/account-switching#switch) | Before the chosen account becomes active. The current one stays active if it's refused |
 
 Wrong passwords and codes get the same errors as before, and never reach your function. It can run more than once for one sign-in, so only read data in it.
 

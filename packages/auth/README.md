@@ -1860,7 +1860,7 @@ await suspendUser(userId)
 await auth.deleteUserAuthSessions(userId)
 ```
 
-The function covers every way to sign in, including password resets and account recovery. It runs after someone has shown it's their account, and can run several times, so only read data in it. It isn't asked again while they're signed in, so check `isSuspended` in your app too.
+The function covers every way to sign in, including password resets, account recovery and [switching accounts](#switch-between-accounts). It runs after someone has shown it's their account, and can run several times, so only read data in it. It isn't asked again while they're signed in, so check `isSuspended` in your app too.
 
 Someone who isn't allowed gets the error `signin_not_allowed`. If your function throws, nobody signs in.
 

@@ -61,7 +61,9 @@ if (result.ok) window.location.assign("/account")
 
 Load a new page afterwards, so nothing from the other account stays on the screen or in your app's memory. If that account has expired or was signed out, you get `auth_session_not_found` and the active account doesn't change.
 
-Switching isn't a sign-in. It sends no "new sign-in" email and asks for no second step. It extends the chosen session like any other request does.
+[`allowSignin`](/docs/sign-in/restrict) is asked before switching. If it refuses, you get `signin_not_allowed`, and the active account doesn't change either.
+
+Apart from that, switching isn't a sign-in. It sends no "new sign-in" email, asks for no second step and doesn't call [`onSignin`](/docs/callbacks). It extends the chosen session like any other request does.
 
 ## Add an account
 
@@ -79,6 +81,8 @@ For OAuth, keep `addAccount` in the `errorURL`, so someone who cancels at the pr
 
 Signing in to an account that's already in the list replaces its session. A sixth account is refused with `account_limit_reached`. Ask them to sign out of one first.
 
+The limit isn't exact. Two sign-ins at the same moment can both get in, so a browser with four accounts can end up with six. Nobody is signed out to correct it: all six keep working, and switching doesn't change that. New accounts are refused until there are fewer than five.
+
 ## Sign out
 
 | Action                                              | What it signs out                                                    |
@@ -93,6 +97,8 @@ await authClient.sendAction("sign_out", { authSessionId })
 ```
 
 Signing out of the active account never switches to another one, and neither does its session ending. Until the user picks one, `validateRequestAuthSessionToken` throws `InvalidAuthSessionTokenError` as for anyone who is signed out. `getDeviceAuthSessions` still returns the others, so you can show them on your sign-in page.
+
+Signing out an account ends all of its sessions in this browser, in case two sign-ins at the same moment left it with more than one. Its sessions on other devices stay.
 
 To sign out an account on another device, use [the device list](/docs/sessions/sign-out-device).
 
@@ -138,7 +144,7 @@ Unfinished changes, such as a new email address that isn't verified yet, are can
 
 Each session ends [on its own](/docs/sessions#change-how-long-sessions-last), 7 days after it was last used by default. Only the active one is in use, so an account nobody switches to for a week drops off the list. So does an account that's deleted or signed out from somewhere else.
 
-To suspend someone, [end their sessions from your server](/docs/sessions/everywhere#from-your-server). Also check whether they're suspended each time you load the [current user](/docs/sessions/current), because they can sign in again.
+To suspend someone, refuse them in [`allowSignin`](/docs/sign-in/restrict#suspend-an-account) and end their sessions. The account then drops off the list in every browser.
 
 ## Shared computers
 

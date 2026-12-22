@@ -148,7 +148,7 @@ Everyone with an account can sign in to his apps, and his book has nothing about
 
 - **It's `true`, `false` or your own function,** which gets the user ID and the request. Your app stores who is suspended and why. There are no new columns, roles or admin actions.
 - **It's checked once someone has proven the account is theirs,** and before anything is saved. His own checks and rate limits come first and keep their order, so a visitor can't use it to find out who is suspended.
-- **It's checked again at each later step that signs in or uses something up:** the second step, the new password in a reset, and the start and end of account recovery. A refusal changes nothing on the account, and doesn't use up the code it came with.
+- **It's checked again at each later step that signs in or uses something up:** the second step, the new password in a reset, and the start and end of account recovery. [Switching accounts](#account-switching) is checked too. A refusal changes nothing on the account, and doesn't use up the code it came with.
 - **Starting a sign-in or password reset isn't refused.** At that point nobody has proven anything.
 - **`signin_not_allowed` is the only new error code.** If your function throws, it's logged and you get `unexpected_error`.
 - **It doesn't affect signing up, open sessions or identity checks.** `deleteUserAuthSessions` ends the open sessions.
@@ -340,8 +340,10 @@ Ours:
 - **`getDeviceAuthSessions`** returns the accounts in this browser. It doesn't extend their sessions.
 - **Each account has its own cookie,** named `auth_session_token_` and the session's ID. `auth_session_token` is still the active one.
 - **An extended session is sent as `auth_session_token_renewed`,** and only signing in, switching and signing out change `auth_session_token`. Otherwise a slow response could undo a switch.
-- **Five accounts at most.** One more returns `account_limit_reached`, before anything is created or used up. Two sign-ins at the same moment can end up with six.
+- **Five accounts at most.** One more returns `account_limit_reached`, before anything is created or used up. Two sign-ins at the same moment can end up with six. They all stay until the user signs out or a session expires, and no more can be added until there are fewer than five.
 - **Signing in again to an account that's already there** ends its old session in this browser.
+- **Signing out an account ends all of its sessions in this browser,** because two sign-ins at the same moment can leave it with several.
+- **Switching asks [`allowSignin`](#restricting-sign-in),** and a refusal keeps the current account active. It doesn't call `onSignin` or send a sign-in notice.
 - **Switching ends unfinished account changes** of the account you leave, and so does adding one.
 - **`createAuthClient` takes `getAuthSessionId`,** the session a page was loaded with. If another one is active, the action returns `invalid_auth_session_token` and no cookies are cleared.
 
