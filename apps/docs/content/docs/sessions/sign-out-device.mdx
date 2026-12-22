@@ -9,8 +9,122 @@ Pass the ID from [the device list](/docs/sessions/devices). The user confirms it
 
 Without that check, someone who gets hold of one signed-in browser could sign the owner out of all the others and keep them out.
 
-On the confirmation page, `auth.validateRequestAuthSessionDeletionSessionToken(request)` returns the choice. Its `targetAuthSessionId` is the session to end. Find that one in `auth.getUserAuthSessions(userId)` to show it.
+## The three IDs
 
-Pass the choice's `id` as `authSessionDeletionSessionId` when the user confirms or cancels. If they chose something else in another tab since, the action returns `conflict` and nothing is signed out. Load the page again to show the new choice.
+| ID                             | What it is                              | Where you get it                                                                  |
+| ------------------------------ | --------------------------------------- | --------------------------------------------------------------------------------- |
+| `authSessionId`                | The session to sign out                 | The `id` of a session from `getUserAuthSessions`                                  |
+| `targetAuthSessionId`          | The same ID, saved when the flow starts | `authSessionDeletionSession` on the confirmation page. Null for all other devices |
+| `authSessionDeletionSessionId` | This request to sign out                | The `id` of `authSessionDeletionSession`                                          |
+
+`authSessionDeletionSession` also has an `authSessionId`. That one is this device, where the request was started.
+
+## Start from the device list
+
+Load the sessions as on [the device list](/docs/sessions/devices). The button sends the `id` of the session to sign out as `authSessionId`:
+
+```tsx title="src/routes/account.tsx"
+const authSessions = Route.useLoaderData()
+
+async function signOutDevice(authSessionId: string) {
+  const result = await authClient.sendAction("start_auth_session_deletion", { authSessionId })
+
+  if (result.ok) {
+    window.location.href = "/verify-identity"
+  }
+}
+
+return authSessions.map(({ id, userAgent, current }) => (
+  <p key={id}>
+    {userAgent}
+    {current ? " (this device)" : <button onClick={() => signOutDevice(id)}>Sign out</button>}
+  </p>
+))
+```
+
+`/verify-identity` is your page for [confirming it's them](/docs/account/verify).
+
+## Ask if they're sure
+
+Then send the user to a page that shows the choice. It loads `authSessionDeletionSession`, finds the session with `targetAuthSessionId`, and passes on the `id` as `authSessionDeletionSessionId`.
+
+```tsx title="src/routes/sign-out-device.tsx"
+import {
+  InvalidAuthSessionDeletionSessionTokenError,
+  InvalidAuthSessionTokenError
+} from "@auth-ts/auth"
+import { createFileRoute, redirect } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../lib/auth"
+import { authClient } from "../lib/auth-client"
+
+const loadChoice = createServerFn().handler(async () => {
+  try {
+    const { authSession } = await auth.validateRequestAuthSessionToken(getRequest())
+
+    const { authSessionDeletionSession } =
+      await auth.validateRequestAuthSessionDeletionSessionToken(getRequest())
+
+    if (!authSessionDeletionSession.identityVerified) {
+      throw redirect({ href: "/verify-identity" })
+    }
+
+    const authSessions = await auth.getUserAuthSessions(authSession.userId)
+
+    const targetAuthSession = authSessions.find(
+      ({ id }) => id === authSessionDeletionSession.targetAuthSessionId
+    )
+
+    return {
+      authSessionDeletionSessionId: authSessionDeletionSession.id,
+      allOtherDevices: authSessionDeletionSession.allOtherDevices,
+      userAgent: targetAuthSession?.userAgent ?? "Unknown device"
+    }
+  } catch (error) {
+    if (
+      error instanceof InvalidAuthSessionTokenError ||
+      error instanceof InvalidAuthSessionDeletionSessionTokenError
+    ) {
+      throw redirect({ href: "/account" })
+    }
+
+    throw error
+  }
+})
+
+export const Route = createFileRoute("/sign-out-device")({
+  loader: () => loadChoice(),
+  component: SignOutDevicePage
+})
+
+function SignOutDevicePage() {
+  const { authSessionDeletionSessionId, allOtherDevices, userAgent } = Route.useLoaderData()
+
+  async function confirm() {
+    const result = await authClient.sendAction("confirm_auth_session_deletion", {
+      authSessionDeletionSessionId
+    })
+
+    if (!result.ok && result.errorCode === "conflict") {
+      window.location.reload()
+      return
+    }
+
+    window.location.href = "/account"
+  }
+
+  return (
+    <>
+      <h1>Sign out {allOtherDevices ? "all other devices" : userAgent}?</h1>
+      <button onClick={confirm}>Sign out</button>
+    </>
+  )
+}
+```
+
+If the user chose something else in another tab since, confirming returns `conflict` and nothing is signed out. Loading the page again shows the new choice. Cancelling takes the same ID.
+
+## If the device is gone
 
 If the device is already signed out, the start action returns `auth_session_not_found`. It returns the same for this device, which uses [sign out](/docs/sessions/sign-out). The user has an hour to finish, and each confirmation works once.

@@ -284,7 +284,10 @@ function AccountPage() {
       ) : null}
       <section>
         <h2>Active sessions</h2>
-        <p id="auth-sessions-description">These are the devices signed in to your account.</p>
+        <p id="auth-sessions-description">
+          These are the browsers signed in to your account. Each sign-in is listed separately, so
+          the same device can appear more than once.
+        </p>
         <ul id="auth-sessions-list">
           {authSessions.map((authSession) => {
             const Icon = authSession.mobile ? Smartphone : Display
