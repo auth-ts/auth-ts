@@ -128,8 +128,6 @@ Leave out `--local` for the deployed database. On Drizzle 0.45, leave out `--dir
 
 Run all three again when you turn a sign-in method on or off, or update `@auth-ts/auth`. The first one replaces `auth-schema.ts`, so keep your own tables in another file. If your config isn't in a file named `auth.ts`, pass it with `--config`.
 
-**If your `user` table has an `image` column, [change the migration before you apply it](https://authts.dev/docs/database#move-from-image-to-picture).** What drizzle-kit writes can delete every session, passkey and connected account. `generate` stops and tells you.
-
 You can change `name` and `picture` in the `user` table yourself. Set `updated_at` in the same query, because there's no trigger that does it. [The guide](https://authts.dev/docs/database#change-users-in-your-own-code) has an example.
 
 ### 3. Call it from the browser

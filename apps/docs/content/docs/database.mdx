@@ -46,8 +46,6 @@ Leave out `--local` for the deployed database. On Drizzle 0.45, leave out `--dir
 
 Run all three again when you turn a sign-in method on or off, or update `@auth-ts/auth`. The first one replaces `auth-schema.ts`, so keep your own tables in another file. If your config isn't in a file named `auth.ts`, pass it with `--config`.
 
-**If your `user` table has an `image` column, [change the migration before you apply it](#move-from-image-to-picture).** What drizzle-kit writes can delete every session, passkey and connected account. `generate` stops and tells you.
-
 Continue to [your first sign-in](/docs/first-sign-in).
 
 ## Sessions and verifications
@@ -96,7 +94,7 @@ Both columns are in whole seconds since 1970, like every time in these tables ex
 UPDATE "user" SET name = 'Ada', updated_at = unixepoch() WHERE id = 'the user ID'
 ```
 
-On Postgres, use `floor(extract(epoch FROM now()))` instead. If your own code creates users, set both columns to the same time. `updated_at` is `0` if you leave it out.
+On Postgres, use `floor(extract(epoch FROM now()))` instead. If your own code creates users, set both columns to the same time.
 
 ## Add a method later
 
@@ -190,7 +188,7 @@ Removing the last of these deletes the email address of every user, and you can'
 3. **Remove `emailAddress` and `oauth` from `createAuth` and deploy.**
 4. **Delete the column** with `--allow-removal` as above. Without it, `generate` refuses to drop `email_address` from your Drizzle schema.
 
-If you add one of them again later, the column comes back empty. SQLite tables with [`email_address` as a unique column](#move-from-image-to-picture) are different: the column stays, and so do the addresses. To delete those, set them to `NULL` yourself.
+If you add one of them again later, the column comes back empty.
 
 ## Stop using two-step verification
 
@@ -216,110 +214,6 @@ To pause it, set `enabled: false` in `twoFactor`. That stops new setups, and peo
 If you skip a step, every action returns `unexpected_error` while someone still has two-step verification, and the log says why. Without `--allow-removal`, `generate` refuses to drop `two_factor_method` and `totp_credential`. Neither can help if you write migrations by hand and drop the column first. Then nothing knows who had it, and their password is enough.
 
 Removing only one method works the same way, with its name in the query: `WHERE two_factor_method = 'totp'` for authenticator apps, `'email_code'` for email and `'phone_code'` for text messages. Removing `emailAddress` or `phoneNumber` removes its method too. Until those people choose another method, they need a recovery code.
-
-## Move from `image` to `picture`
-
-Tables from before `user.updated_at` also have `user.image`, which is now `user.picture`. New apps can skip this. To keep the pictures and give everyone an `updated_at`:
-
-1. **Back up your database.** Try the migration on a copy first.
-2. **Change nothing else at the same time.** Keep the options, the Drizzle version and your own tables as they are, and change those in a later migration. If you already have other changes, apply them first.
-3. **Generate the schema and the migration.** `generate` stops once to warn you, and needs `--allow-removal` for this. Don't use `drizzle-kit push`, because it can **delete your users' sessions and passkeys**. If you have no migrations because you always used it, [do this instead](#if-you-use-drizzle-kit-push).
-
-   ```bash
-   pnpm exec auth-ts generate --allow-removal
-   ```
-
-   ```bash
-   pnpm exec drizzle-kit generate
-   ```
-
-   drizzle-kit asks whether `picture` is new or was renamed. Choose **rename** from `image`. As a new column, it would be empty and `image` would be deleted. `updated_at` is a new column.
-
-4. **Change the new `migration.sql`.** Everyone starts with the time their account was created.
-
-   On Postgres, and on SQLite and D1 with Drizzle 0.45, keep what drizzle-kit wrote and add this at the end:
-
-   ```sql
-   --> statement-breakpoint
-   UPDATE "user" SET updated_at = created_at;
-   ```
-
-   On SQLite and D1 with Drizzle 1.0, replace the whole file with this. drizzle-kit wants to create the `user` table again, and dropping the old one **deletes every session, passkey and connected account**. Leave out the indexes for tables and columns you don't have.
-
-   ```sql
-   ALTER TABLE "user" RENAME COLUMN image TO picture;--> statement-breakpoint
-   ALTER TABLE "user" ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;--> statement-breakpoint
-   CREATE UNIQUE INDEX user_email_address_index ON "user" (email_address);--> statement-breakpoint
-   CREATE UNIQUE INDEX user_phone_number_index ON "user" (phone_number);--> statement-breakpoint
-   CREATE UNIQUE INDEX user_username_index ON "user" (username);--> statement-breakpoint
-   CREATE UNIQUE INDEX passkey_webauthn_credential_id_index ON passkey (webauthn_credential_id);--> statement-breakpoint
-   CREATE UNIQUE INDEX totp_credential_user_id_index ON totp_credential (user_id);--> statement-breakpoint
-   CREATE UNIQUE INDEX recovery_code_code_hash_index ON recovery_code (code_hash);--> statement-breakpoint
-   UPDATE "user" SET updated_at = created_at;
-   ```
-
-   Use your own names if you set `plural` or `camelCase`, such as `"users"`, `"updatedAt"` and `"usersEmailAddressIndex"`. `auth-schema.ts` has them all.
-
-   Without Drizzle, run those statements on SQLite. On Postgres, only the first two and the last are needed, with `BIGINT` instead of `INTEGER`.
-
-   If a table of your own has a foreign key to a unique column here, such as `email_address`, drop that key at the start of the file and add it again at the end.
-
-5. **Apply the migration and deploy right after it.** The old version reads `image` and the new one reads `picture`, so auth.ts returns `unexpected_error` in between. A sign-up can still finish on the old one, without an `updated_at`. Once the old version has stopped everywhere, give those people one too:
-
-   ```sql
-   UPDATE "user" SET updated_at = created_at WHERE updated_at = 0
-   ```
-
-6. **Update your own code.** `getUser` in your providers returns `picture` instead of `image`, and so do `auth.getUser` and `auth.getDeviceAuthSessions`.
-
-This is only needed once, and later migrations need no changes on Postgres or on SQLite tables from Drizzle 0.45.
-
-On SQLite and D1 tables from Drizzle 1.0 or `--sql`, `email_address`, `phone_number` and `username` stay unique columns, and SQLite refuses to drop those:
-
-- **If you remove one of these options later,** take the `DROP COLUMN` for that column out of the migration. For `username`, do the same for `display_username`. They stay in the table with everything in them. If the file now ends with `--> statement-breakpoint`, delete that too.
-- **If you add the option back after that,** take the same columns out of that migration too. The old values are there again.
-- **Keep using migrations.** `drizzle-kit push` would create the `user` table again.
-
-### If you use `drizzle-kit push`
-
-Without migrations, drizzle-kit has nothing to change, so its first one would create every table. Follow the steps above, but run the SQL on the database yourself instead of steps 3 and 4.
-
-**On Postgres, and on SQLite with Drizzle 0.45,** run these. Use `BIGINT` instead of `INTEGER` on Postgres:
-
-```sql
-ALTER TABLE "user" RENAME COLUMN image TO picture;
-ALTER TABLE "user" ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
-UPDATE "user" SET updated_at = created_at;
-```
-
-Then run `generate --allow-removal` and `drizzle-kit push`. It only has the unique indexes left to change.
-
-**On SQLite and D1 with Drizzle 1.0,** run all the statements from step 4, then switch to migrations. Don't push again, because that would create the `user` table again:
-
-1. Run `generate --allow-removal` and `drizzle-kit generate`. This migration creates every table, for new databases.
-2. Your database has them already, so mark it as applied. Use the name of the new folder. On D1:
-
-   ```sql
-   CREATE TABLE IF NOT EXISTS d1_migrations (
-     id INTEGER PRIMARY KEY AUTOINCREMENT,
-     name TEXT UNIQUE,
-     applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
-   );
-   INSERT INTO d1_migrations (name) VALUES ('20261222135422_auth/migration.sql');
-   ```
-
-   On other SQLite databases:
-
-   ```sql
-   CREATE TABLE IF NOT EXISTS __drizzle_migrations (
-     id INTEGER PRIMARY KEY,
-     hash TEXT NOT NULL,
-     created_at NUMERIC,
-     name TEXT,
-     applied_at TEXT
-   );
-   INSERT INTO __drizzle_migrations (hash, created_at, name) VALUES ('', 0, '20261222135422_auth');
-   ```
 
 ## Upgrade from Drizzle 0.45 to 1.0
 
