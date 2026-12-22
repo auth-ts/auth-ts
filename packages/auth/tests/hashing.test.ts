@@ -1,9 +1,12 @@
-import { afterEach, expect, test, vi } from "vitest"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 const salt = Uint8Array.from({ length: 32 }, (_, index) => index)
 
-afterEach(() => {
+beforeEach(() => {
   vi.doUnmock("node:crypto")
+})
+
+afterEach(() => {
   vi.unstubAllGlobals()
   vi.resetModules()
 })

@@ -184,12 +184,26 @@ export const createDrizzleD1Database: CreateTestDatabase = (config) =>
     return { db: Object.assign(db, { $client }), ...getNames(config) }
   })
 
+let emptyPostgres: Promise<Blob> | null = null
+
+// Loading a copy of an empty database is much faster than creating one.
+async function createEmptyPostgres(): Promise<Blob> {
+  const client = await PGlite.create()
+  const data = await client.dumpDataDir("none")
+  await client.close()
+  return data
+}
+
 async function createPostgres(
   config: SchemaConfig,
   createDatabase: (client: PGlite) => AuthOptions["database"]
 ): Promise<TestDatabase> {
   // Real drivers return bigint columns as strings.
-  const client = new PGlite({ parsers: { [types.INT8]: (value) => value } })
+  const client = new PGlite({
+    loadDataDir: await (emptyPostgres ??= createEmptyPostgres()),
+    parsers: { [types.INT8]: (value) => value }
+  })
+
   await client.exec(generateSQL({ ...config, dialect: "postgresql" }))
 
   return createTestDatabase(
