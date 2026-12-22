@@ -8,84 +8,24 @@ type SignupAction = "signup" | "phone_number_signup"
 
 type SigninAction = "email_code_signin" | "phone_code_signin" | "passkey_signin" | "oauth_signin"
 
-export type PasswordResetAction =
-  | "password_reset"
-  | "username_password_reset"
-  | "phone_number_password_reset"
-  | "username_phone_number_password_reset"
-
-// What a signed-in user has to verify their identity for.
-export type UserAction =
-  | "email_address_update"
-  | "phone_number_update"
-  | "username_update"
-  | "password_update"
-  | "initial_password_update"
-  | "passkey_registration"
-  | "passkey_deletion"
-  | "passkey_only_update"
-  | "passkey_only_removal"
-  | "recovery_code_generation"
-  | "auth_session_deletion"
-  | "other_auth_sessions_deletion"
-  | "account_deletion"
-  | "oauth_account_connection"
-  | "oauth_account_disconnection"
-  | "two_factor_registration"
-  | "two_factor_deletion"
-  | "application"
-
-// Its target_id is the verification it belongs to.
-type RelatedAction =
-  | "identity_verification"
-  | "identity_verification_user_password"
-  | "identity_verification_email_code"
-  | "identity_verification_phone_code"
-  | "identity_verification_oauth"
-  | "phone_number_verification_code"
-  | "password_reset_two_factor"
-  | "two_factor_verification"
-  | "two_factor_verification_email_code"
-  | "two_factor_verification_phone_code"
-  | "two_factor_registration_email_code"
-  | "two_factor_registration_phone_code"
-
-export type VerificationAction =
-  | SignupAction
-  | SigninAction
-  | PasswordResetAction
-  | "account_recovery"
-  | UserAction
-  | RelatedAction
-
-export const passwordResetActions: PasswordResetAction[] = [
+export const passwordResetActions = [
   "password_reset",
   "username_password_reset",
   "phone_number_password_reset",
   "username_phone_number_password_reset"
-]
+] as const
 
-type CodeOwnerAction =
-  | "identity_verification"
-  | "two_factor_verification"
-  | "two_factor_registration"
+export type PasswordResetAction = (typeof passwordResetActions)[number]
 
-const relatedActions: Record<RelatedAction, true> = {
-  identity_verification: true,
-  identity_verification_user_password: true,
-  identity_verification_email_code: true,
-  identity_verification_phone_code: true,
-  identity_verification_oauth: true,
-  phone_number_verification_code: true,
-  password_reset_two_factor: true,
-  two_factor_verification: true,
-  two_factor_verification_email_code: true,
-  two_factor_verification_phone_code: true,
-  two_factor_registration_email_code: true,
-  two_factor_registration_phone_code: true
-}
+// What a signed-in user has to verify their identity for.
+export type UserAction =
+  | Exclude<VerifyingAction, "application_action">
+  | "initial_password_update"
+  | "passkey_only_removal"
+  | "other_auth_sessions_deletion"
+  | "application"
 
-const userActions: Record<VerifyingAction, UserAction[]> = {
+const userActions: Record<VerifyingAction, readonly UserAction[]> = {
   email_address_update: ["email_address_update"],
   phone_number_update: ["phone_number_update"],
   username_update: ["username_update"],
@@ -103,13 +43,44 @@ const userActions: Record<VerifyingAction, UserAction[]> = {
   application_action: ["application"]
 }
 
+// Their target_id is the verification they belong to.
+const relatedActions = [
+  "identity_verification",
+  "identity_verification_user_password",
+  "identity_verification_email_code",
+  "identity_verification_phone_code",
+  "identity_verification_oauth",
+  "phone_number_verification_code",
+  "password_reset_two_factor",
+  "two_factor_verification",
+  "two_factor_verification_email_code",
+  "two_factor_verification_phone_code",
+  "two_factor_registration_email_code",
+  "two_factor_registration_phone_code"
+] as const
+
+type RelatedAction = (typeof relatedActions)[number]
+
+type CodeOwnerAction =
+  | "identity_verification"
+  | "two_factor_verification"
+  | "two_factor_registration"
+
+export type VerificationAction =
+  | SignupAction
+  | SigninAction
+  | PasswordResetAction
+  | "account_recovery"
+  | UserAction
+  | RelatedAction
+
 const verificationDurationSeconds = 60 * 60
 
 export function createVerificationExpiration(createdAt: Date): Date {
   return new Date(createdAt.getTime() + verificationDurationSeconds * 1000)
 }
 
-export function createActionCondition(actions: VerificationAction[]): string {
+export function createActionCondition(actions: readonly VerificationAction[]): string {
   return `verification.action IN (${actions.map((action) => `'${action}'`).join(", ")})`
 }
 
@@ -193,7 +164,7 @@ export function createVerificationDeletionStatement(
 SELECT verification.id FROM verification WHERE ${condition}
 UNION
 SELECT verification.id FROM ended CROSS JOIN verification
-WHERE verification.target_id = ended.id AND ${createActionCondition(Object.keys(relatedActions) as RelatedAction[])}
+WHERE verification.target_id = ended.id AND ${createActionCondition(relatedActions)}
 )
 DELETE FROM verification WHERE id IN (SELECT id FROM ended) ${returning}`,
     params
@@ -203,7 +174,7 @@ DELETE FROM verification WHERE id IN (SELECT id FROM ended) ${returning}`,
 export async function deleteVerification(
   server: Server,
   id: string,
-  actions: VerificationAction[]
+  actions: readonly VerificationAction[]
 ): Promise<void> {
   const { statement, params } = createVerificationDeletionStatement(
     `verification.id = ? AND ${createActionCondition(actions)}`,
