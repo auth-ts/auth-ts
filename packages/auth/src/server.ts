@@ -282,7 +282,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     cookieDomain: options.cookieDomain ?? null,
     setCookie: options.setCookie ?? null,
     allowSignup: options.allowSignup ?? true,
-    basePath: options.basePath ?? "/auth",
+    basePath: options.basePath ?? "/api/auth",
     emails,
     phoneMessages,
     logging: {

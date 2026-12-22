@@ -8,7 +8,7 @@ In Swift, use `URLSession`. In Capacitor, use `CapacitorHttp`. In Electron, use 
 Add the header `Sec-Fetch-Site: same-origin` to each request. Browsers send it themselves, and the server answers 403 without it. In Swift:
 
 ```swift
-var request = URLRequest(url: URL(string: "https://example.com/auth/action")!)
+var request = URLRequest(url: URL(string: "https://example.com/api/auth/action")!)
 request.httpMethod = "POST"
 request.setValue("same-origin", forHTTPHeaderField: "Sec-Fetch-Site")
 request.setValue("application/json", forHTTPHeaderField: "Content-Type")

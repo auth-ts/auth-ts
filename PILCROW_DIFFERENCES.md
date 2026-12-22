@@ -83,7 +83,7 @@ These are ours, in the style of his apps:
 
 - **Nine actions.** `start_oauth_signin`, `cancel_oauth_signin`, `issue_identity_verification_oauth_authorization_url`, and three each to connect and disconnect an account. They have his kind of names, checks, error codes and log events.
 - **Connecting and disconnecting need his identity check,** as adding and deleting a passkey do. The new verifying actions are `oauth_account_connection` and `oauth_account_disconnection`. Connecting can take up to an hour in all, like his other flows.
-- **`GET /auth/callback/:provider`** is the only endpoint that redirects, because the provider sends the browser there. The URLs it redirects to come from the start action, and have to be on your site or in `trustedOrigins`.
+- **`GET /api/auth/callback/:provider`** is the only endpoint that redirects, because the provider sends the browser there. The URLs it redirects to come from the start action, and have to be on your site or in `trustedOrigins`.
 - **State and PKCE are always both used.** His examples use one or the other. They are kept in the database, and a cookie holds a session token as in his other flows. His examples keep them in cookies.
 - **Connected accounts are found by the provider's user ID.** A new email address at the provider doesn't change the one in your app.
 - **On the first sign-in with a provider account,** we look up its email address if it passes the same checks as at sign-up. If it matches an existing account, we connect the two when the provider has verified the address and refuse the sign-in when it hasn't.
@@ -186,7 +186,7 @@ Ours:
 
 ## Endpoint
 
-- **The endpoint is `POST /auth/action`.** His is `/action`. `basePath` changes the `/auth` part.
+- **The endpoint is `POST /api/auth/action`.** His is `/action`. `basePath` changes the `/api/auth` part.
 - **`trustedOrigins`** lets apps on other subdomains call one auth server. His apps only accept `Sec-Fetch-Site: same-origin`. We also accept an `Origin` on that list, which is how his book says to do it.
 - **`createAuthClient`** gives you a typed `sendAction` and takes `baseURL`, `basePath` and `fetch`. By default your editor suggests every action. With `createAuthClient<typeof auth>()` it only suggests the ones you've set up on the server.
 - **The site's address comes from the request.** His passwordless app reads it from an `ORIGIN` setting. It is used to check passkeys.
