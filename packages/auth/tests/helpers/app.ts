@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { afterEach, vi } from "vitest"
+import { afterEach, expect, onTestFinished, vi } from "vitest"
 import type { AuthMethod, OAuthCallbackErrorCode } from "../../src/action_definitions"
 import {
   type ActionErrorCode,
@@ -90,7 +90,12 @@ export interface TestAppOptions extends Pick<
   methods?: AuthMethod[]
   disabledMethods?: Exclude<AuthMethod, "oauth">[]
   allowPasskeyOnly?: boolean
-  twoFactor?: { methods: TwoFactorMethod[]; enabled?: boolean; encryptionKey?: string | string[] }
+  twoFactor?: {
+    methods: TwoFactorMethod[]
+    enabled?: boolean
+    allowRememberDevice?: boolean
+    encryptionKey?: string | string[]
+  }
   // Replaces the test provider, which is called acme.
   oauth?: Record<string, OAuthProvider>
   // Whether the app can send emails.
@@ -132,7 +137,8 @@ export interface TestApp {
   database: TestDatabase
   emails: Email[]
   texts: Text[]
-  failingEmails: Set<EmailType>
+  // The emails and texts that can't be delivered.
+  failingMessages: Set<EmailType | TextType>
   logs: Record<string, any>[]
   provider: ProviderServer
   openBrowser(options?: BrowserOptions): Browser
@@ -192,7 +198,6 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
   } = options
 
   const configured = [...methods, ...disabledMethods]
-  const sends = (type: EmailType | TextType) => !leftOut.includes(type)
 
   const database = await createDatabase({
     authMethods: {
@@ -201,30 +206,29 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       signinCode: configured.includes("signinCode"),
       oauth: configured.includes("oauth")
     },
-    signinEmailCode: configured.includes("signinCode") && sends("sendSigninEmailCode"),
-    signinPhoneCode: configured.includes("signinCode") && sends("sendSigninPhoneCode"),
-    passwordResetEmailCode:
-      configured.includes("password") && sends("sendPasswordResetEmailCodeEmail"),
-    passwordResetPhoneCode: configured.includes("password") && sends("sendPasswordResetPhoneCode"),
     passkeyOnly: configured.includes("passkey") && allowPasskeyOnly,
     twoFactor: configured.includes("password") && twoFactor !== undefined,
-    twoFactorEmailCode:
-      configured.includes("password") && (twoFactor?.methods.includes("email_code") ?? false),
-    twoFactorPhoneCode:
-      configured.includes("password") && (twoFactor?.methods.includes("phone_code") ?? false),
     twoFactorTOTP:
       configured.includes("password") && (twoFactor?.methods.includes("totp") ?? false),
     emailAddress,
     phoneNumber,
     username,
-    applicationActions: (options.applicationActions ?? []).length > 0,
+    ipCountry: options.clientIPCountryHeader !== undefined,
     rateLimitsInDatabase: (options.rateLimit ?? "database") === "database",
     ...names
   })
 
+  onTestFinished(async () => {
+    const tables = await database.tables().catch(() => [])
+
+    if (tables.some((table) => /^verifications?$/.test(table))) {
+      expect(await database.countOrphans()).toBe(0)
+    }
+  })
+
   const emails: Email[] = []
   const texts: Text[] = []
-  const failingEmails = new Set<EmailType>()
+  const failingMessages = new Set<EmailType | TextType>()
   const logs: Record<string, any>[] = []
 
   vi.spyOn(console, "log").mockImplementation((line: string) => {
@@ -240,7 +244,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     }
 
     return async (emailAddress: string, ...values: (string | number)[]) => {
-      if (failingEmails.has(type)) {
+      if (failingMessages.has(type)) {
         throw new Error("the email provider is down")
       }
 
@@ -252,6 +256,10 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     return leftOut.includes(type)
       ? undefined
       : async (phoneNumber: string, value: string) => {
+          if (failingMessages.has(type)) {
+            throw new Error("the text provider is down")
+          }
+
           texts.push({ type, phoneNumber, value })
         }
   }
@@ -314,6 +322,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       ...(twoFactor && {
         twoFactor: {
           enabled: twoFactor.enabled,
+          allowRememberDevice: twoFactor.allowRememberDevice,
           ...(twoFactor.methods.includes("email_code") && {
             sendTwoFactorEmailCode: send("sendTwoFactorEmailCode")
           }),
@@ -421,7 +430,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     database,
     emails,
     texts,
-    failingEmails,
+    failingMessages,
     logs,
     provider,
     openBrowser,
@@ -547,7 +556,7 @@ export async function signIdentityVerification(
   const { identityVerificationSession } =
     await app.auth.validateRequestIdentityVerificationSessionToken(browser.openPage())
 
-  return passkey.sign(identityVerificationSession.passkeyVerificationChallenge)
+  return passkey.sign(identityVerificationSession.passkeyVerificationChallenge!)
 }
 
 export async function registerPasskey(
@@ -724,15 +733,16 @@ export async function connectOAuthAccount(
 export async function startApplicationAction(
   app: TestApp,
   browser: Browser,
-  operationId: string,
+  operationId?: string,
   action = "export_data"
-): Promise<void> {
-  const { headers } = await app.auth.startApplicationAction(browser.submitPage(), {
+): Promise<string> {
+  const { headers, ...result } = await app.auth.startApplicationAction(browser.submitPage(), {
     action,
     operationId
   })
 
   browser.saveCookies(headers)
+  return result.operationId
 }
 
 // The auth session of the active account.

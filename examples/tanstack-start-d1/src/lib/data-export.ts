@@ -36,11 +36,8 @@ export const startDataExport = createServerFn({ method: "POST" })
         return { errorCode: "invalid_auth_session_token" }
       }
 
-      // Every export gets its own ID, so one confirmation is only good for one export.
-      await auth.startApplicationAction(request, {
-        action: "export_data",
-        operationId: crypto.randomUUID()
-      })
+      // Every export gets a new operation ID, so one confirmation is only good for one export.
+      await auth.startApplicationAction(request, { action: "export_data" })
     } catch (error) {
       return { errorCode: getErrorCode(error) }
     }

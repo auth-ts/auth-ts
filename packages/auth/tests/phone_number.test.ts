@@ -226,7 +226,7 @@ describe.each([
 
     expect((await app.auth.getUser(userId)).phoneNumber).toBe(newPhoneNumber)
     expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
-    expect(await app.database.count("phone_number_update_session")).toBe(0)
+    expect(await app.database.countOperations("phone_number_update")).toBe(0)
 
     advanceTime(minute)
 
@@ -239,10 +239,14 @@ describe.each([
     await expectOk(browser.run("confirm_account_deletion"))
 
     for (const table of await app.database.tables()) {
-      if (table !== "rate_limit" && table !== "signup_session") {
+      if (table !== "rate_limit" && table !== "verification") {
         expect(await app.database.count(table), table).toBe(0)
       }
     }
+
+    expect(
+      await app.database.query("SELECT id FROM verification WHERE user_id IS NOT NULL")
+    ).toEqual([])
 
     expect(app.logs.filter(({ type }) => type.includes("error"))).toEqual([])
   })
@@ -483,11 +487,11 @@ describe("codes last 10 minutes", () => {
     const [text] = app.texts
     advanceTime(9 * minute)
     await expectOk(browser.run("send_signup_phone_number_verification_code"))
-    expect(app.texts[1]).toEqual(text)
+    expect(app.texts[1]!.value).not.toBe(text!.value)
 
-    advanceTime(minute)
+    advanceTime(10 * minute)
 
-    expect(await browser.run(verify, { verificationCode: text!.value })).toBe(
+    expect(await browser.run(verify, { verificationCode: app.texts[1]!.value })).toBe(
       "incorrect_verification_code"
     )
 
@@ -512,11 +516,10 @@ describe("codes last 10 minutes", () => {
     await expectOk(browser.run("start_phone_number_update"))
     await expectOk(browser.run("verify_phone_number_update_user_password", { password }))
     await expectOk(browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber }))
-    const verificationCode = app.lastCode(type)
     advanceTime(9 * minute)
     await expectOk(browser.run(resend))
-    expect(app.lastCode(type)).toBe(verificationCode)
-    advanceTime(minute)
+    const verificationCode = app.lastCode(type)
+    advanceTime(10 * minute)
     expect(await browser.run(verify, { verificationCode })).toBe("incorrect_verification_code")
     await expectOk(browser.run(resend))
     await expectOk(browser.run(verify, { verificationCode: app.lastCode(type) }))
@@ -594,7 +597,7 @@ test("cancelling an identity check cancels the phone number change", async () =>
   })
 
   expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
-  expect(await app.database.count("phone_number_update_session")).toBe(0)
+  expect(await app.database.countOperations("phone_number_update")).toBe(0)
 })
 
 describe.each(["database", "memory"] as const)("limits texts (%s)", (rateLimit) => {

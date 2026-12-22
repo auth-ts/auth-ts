@@ -91,11 +91,10 @@ const samples: Record<string, string | boolean> = {
   passkeyName: "Laptop",
   authSessionId: "k3v9x2m7q4w8",
   allOtherDevices: true,
+  forgetDevice: true,
   authSessionDeletionSessionId: "p6t2n8c5z1r7",
   operationId: "0b1c9f5e-6d0a-4a53-9a0e-2f5d1c7b8e64",
-  provider: "google",
-  redirectURL: "/account",
-  errorURL: "/sign-in"
+  provider: "google"
 }
 
 function Simulation({

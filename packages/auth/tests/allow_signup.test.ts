@@ -64,7 +64,7 @@ describe.each([
   async function expectNoAccount(app: TestApp): Promise<void> {
     expect(await app.database.count("user")).toBe(0)
     expect(await app.database.count("oauth_account")).toBe(0)
-    expect(await app.database.count("auth_session")).toBe(0)
+    expect(await app.database.count("session")).toBe(0)
   }
 
   test.each<[string, TestAppOptions["allowSignup"]]>([
@@ -98,10 +98,10 @@ describe.each([
     })
 
     expect(await browser.run("start_signup", { phoneNumber })).toBe("signup_not_allowed")
-    expect(await app.database.count("signup_session")).toBe(0)
+    expect(await app.database.countOperations("signup")).toBe(0)
 
     expect(await signInWithOAuth(app, browser)).toBe("signup_not_allowed")
-    expect(await app.database.count("oauth_signin_session")).toBe(0)
+    expect(await app.database.countOperations("oauth_signin")).toBe(0)
 
     expect(browser.cookies.size).toBe(0)
     expect([...app.emails, ...app.texts, ...app.logs]).toEqual([])
@@ -139,8 +139,8 @@ describe.each([
 
     expect(browser.cookies.size).toBe(0)
     expect([...app.emails, ...app.texts]).toEqual([])
-    expect(await app.database.count("signup_session")).toBe(0)
-    expect(await app.database.count("oauth_signin_session")).toBe(0)
+    expect(await app.database.countOperations("signup")).toBe(0)
+    expect(await app.database.countOperations("oauth_signin")).toBe(0)
     await expectNoAccount(app)
   })
 
@@ -289,7 +289,7 @@ describe.each([
       await expectNoAccount(app)
       await expectOk(browser.run("cancel_signup"))
       expect(browser.cookies.size).toBe(0)
-      expect(await app.database.count("signup_session")).toBe(0)
+      expect(await app.database.countOperations("signup")).toBe(0)
     }
 
     test("doesn't send another email", async () => {
@@ -403,7 +403,7 @@ describe.each([
       expect(response.headers.get("Location")).toBe(`${origin}/sign-in?error=signup_not_allowed`)
       expect(browser.cookies.size).toBe(0)
       expect(await openCallback(browser, callbackURL)).toBe("invalid_state")
-      expect(await app.database.count("oauth_signin_session")).toBe(0)
+      expect(await app.database.countOperations("oauth_signin")).toBe(0)
       await expectNoAccount(app)
     })
   })

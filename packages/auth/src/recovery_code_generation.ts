@@ -1,6 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-import { isConstraintError } from "./database"
 import { ItemNotFoundError } from "./errors"
 import {
   createIdentityVerificationSession,
@@ -14,6 +13,12 @@ import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import {
+  createUserVerificationInsertStatement,
+  createVerificationDeletionStatement,
+  deleteUserVerification,
+  insertUserVerification
+} from "./verification"
 
 export interface RecoveryCodeGenerationSession {
   id: string
@@ -53,33 +58,23 @@ export async function createRecoveryCodeGenerationSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionRecoveryCodeGeneration,
       recoveryCodeGenerationSession.id,
       now
     )
 
-  try {
-    await server.database.transaction([
-      {
-        statement:
-          "INSERT INTO recovery_code_generation_session (id, auth_session_id, secret_hash, created_at) VALUES (?, ?, ?, ?)",
-        params: [
-          recoveryCodeGenerationSession.id,
-          recoveryCodeGenerationSession.authSessionId,
-          recoveryCodeGenerationSession.secretHash,
-          toUnixSeconds(recoveryCodeGenerationSession.createdAt)
-        ]
-      },
-      createIdentityVerificationSessionInsertStatement(identityVerificationSession)
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemNotFoundError()
-    }
-
-    throw new Error(`failed to create recovery code generation session: ${String(error)}`)
-  }
+  await insertUserVerification(server, [
+    createUserVerificationInsertStatement({
+      id: recoveryCodeGenerationSession.id,
+      action: "recovery_code_generation",
+      authSessionId,
+      secretHash: recoveryCodeGenerationSession.secretHash,
+      createdAt: now
+    }),
+    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
+  ])
 
   return {
     recoveryCodeGenerationSession,
@@ -94,8 +89,8 @@ export async function getRecoveryCodeGenerationSession(
   recoveryCodeGenerationSessionId: string
 ): Promise<RecoveryCodeGenerationSession> {
   const row = await server.database.queryOne(
-    "SELECT auth_session_id, secret_hash, identity_verified, created_at FROM recovery_code_generation_session WHERE id = ?",
-    [recoveryCodeGenerationSessionId]
+    "SELECT session_id, secret_hash, identity_verified, created_at FROM verification WHERE id = ? AND action = 'recovery_code_generation' AND expires_at > ?",
+    [recoveryCodeGenerationSessionId, toUnixSeconds(new Date())]
   )
 
   if (row === null) {
@@ -108,10 +103,6 @@ export async function getRecoveryCodeGenerationSession(
     secretHash: row.bytes(1),
     identityVerified: Boolean(row.number(2)),
     createdAt: fromUnixSeconds(row.number(3))
-  }
-
-  if (Date.now() - recoveryCodeGenerationSession.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError()
   }
 
   return recoveryCodeGenerationSession
@@ -196,7 +187,7 @@ export async function completeRecoveryCodeGeneration(
   userId: string
 ): Promise<string[]> {
   const condition =
-    "EXISTS (SELECT 1 FROM recovery_code_generation_session WHERE id = ? AND identity_verified = 1)"
+    "EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'recovery_code_generation' AND identity_verified = 1)"
 
   const { recoveryCodes, statements } = createRecoveryCodes(
     userId,
@@ -211,16 +202,16 @@ export async function completeRecoveryCodeGeneration(
     ...(server.passkeyOnlyTables
       ? [
           {
-            statement: `DELETE FROM account_recovery_session WHERE user_id = ? AND ${condition}`,
+            statement: `DELETE FROM verification WHERE user_id = ? AND action = 'account_recovery' AND ${condition}`,
             params: [userId, recoveryCodeGenerationSessionId]
           }
         ]
       : []),
-    {
-      statement:
-        "DELETE FROM recovery_code_generation_session WHERE id = ? AND identity_verified = 1 RETURNING id",
-      params: [recoveryCodeGenerationSessionId]
-    }
+    createVerificationDeletionStatement(
+      "verification.id = ? AND verification.action = 'recovery_code_generation' AND verification.identity_verified = 1",
+      [recoveryCodeGenerationSessionId],
+      "RETURNING id"
+    )
   ])
 
   const sessionRows = results.at(-1)
@@ -236,19 +227,5 @@ export async function deleteRecoveryCodeGenerationSession(
   server: Server,
   recoveryCodeGenerationSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction([
-    {
-      statement:
-        "DELETE FROM identity_verification_session WHERE verifying_action = 'recovery_code_generation' AND verifying_action_id = ? AND EXISTS (SELECT 1 FROM recovery_code_generation_session WHERE id = ?)",
-      params: [recoveryCodeGenerationSessionId, recoveryCodeGenerationSessionId]
-    },
-    {
-      statement: "DELETE FROM recovery_code_generation_session WHERE id = ? RETURNING id",
-      params: [recoveryCodeGenerationSessionId]
-    }
-  ])
-
-  if (results[1] === undefined || results[1].count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await deleteUserVerification(server, recoveryCodeGenerationSessionId, "recovery_code_generation")
 }

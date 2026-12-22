@@ -173,7 +173,7 @@ describe.each([
       "invalid_email_address_update_session_token"
     )
 
-    expect(await app.database.count("auth_session")).toBe(1)
+    expect(await app.database.count("session")).toBe(1)
     await app.database.close()
   })
 
@@ -219,8 +219,8 @@ describe.each([
     expect(passkeys.map(({ name }) => name)).toEqual(["New laptop"])
     expect(passkeys[0]!.id).not.toBe(passkeyId)
     expect(await browser.run("sign_out")).toBe("invalid_auth_session_token")
-    expect(await app.database.count("auth_session")).toBe(1)
-    expect(await app.database.count("passkey_registration_session")).toBe(0)
+    expect(await app.database.count("session")).toBe(1)
+    expect(await app.database.countOperations("passkey_registration")).toBe(0)
     expect(await signInWithPasskey(app, app.openBrowser(), passkey)).toBe("passkey_not_found")
     await expectOk(signInWithPasskey(app, app.openBrowser(), newPasskey))
 
@@ -264,7 +264,7 @@ describe.each([
       "ok"
     ])
 
-    expect(await app.database.count("account_recovery_session")).toBe(1)
+    expect(await app.database.countOperations("account_recovery")).toBe(1)
     await app.database.close()
   })
 })
@@ -288,7 +288,7 @@ test("a flow that finishes at the same moment is refused by the database", async
     })
   )
 
-  const sessions = await app.database.count("auth_session")
+  const sessions = await app.database.count("session")
   await app.database.query("UPDATE user SET passkey_only = 1")
 
   expect(await emailBrowser.run("verify_email_code_signin_email_code", { emailCode })).toBe(
@@ -300,7 +300,7 @@ test("a flow that finishes at the same moment is refused by the database", async
   )
 
   expect(await resetBrowser.run("set_password_reset_new_password", { newPassword })).not.toBe("ok")
-  expect(await app.database.count("auth_session")).toBe(sessions)
+  expect(await app.database.count("session")).toBe(sessions)
   await app.database.query("UPDATE user SET passkey_only = 0")
   await expectOk(app.openBrowser().run("sign_in", { emailAddress, password }))
 })
@@ -328,7 +328,7 @@ test.each([
   expect(await signInAfter("UPDATE user SET passkey_only = 1")).toBe("passkey_required")
   await app.database.query("UPDATE user SET passkey_only = 0")
   expect(await signInAfter(`DELETE FROM user WHERE id = '${userId}'`)).toBe("unexpected_error")
-  expect(await app.database.count("auth_session")).toBe(0)
+  expect(await app.database.count("session")).toBe(0)
   await app.database.close()
 })
 
@@ -431,7 +431,7 @@ test.each(["cancel_identity_verification", "cancel_passkey_only_update"] as cons
 
     await expectOk(browser.run(action))
     expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
-    expect(await app.database.count("passkey_only_update_session")).toBe(0)
+    expect(await app.database.countOperations("passkey_only_update")).toBe(0)
     expect((await app.auth.getUser(userId)).passkeyOnly).toBe(false)
   }
 )
@@ -635,7 +635,7 @@ test("recovery codes are stored hashed and stay out of the logs", async () => {
   const newCodes = await generateRecoveryCodes(app, browser, passkey)
   expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(10)
   // Replacing the codes also ends a recovery that used an old one.
-  expect(await app.database.count("account_recovery_session")).toBe(0)
+  expect(await app.database.countOperations("account_recovery")).toBe(0)
 
   expect(
     await app.openBrowser().run("start_account_recovery", { recoveryCode: recoveryCodes[1]! })
@@ -820,7 +820,7 @@ describe("account recovery", () => {
     expect(results).not.toContain("unexpected_error")
     expect(await app.auth.getUserPasskeyCount(userId)).toBe(1)
     expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(10)
-    expect(await app.database.count("auth_session")).toBe(1)
+    expect(await app.database.count("session")).toBe(1)
   })
 
   test("changes nothing when cancelled, and keeps the code used", async () => {

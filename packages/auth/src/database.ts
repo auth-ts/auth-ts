@@ -1,5 +1,4 @@
 import { type AsyncAdapter, AsyncDatabase, Row, Rows } from "@pilcrowjs/db-query"
-import { getAuthSessionTables } from "./auth_session"
 import {
   type AuthDatabaseNames,
   type Dialect,
@@ -9,6 +8,10 @@ import {
   toDialectStatement
 } from "./database_names"
 import type { SharedServer } from "./server"
+import {
+  createAuthSessionVerificationsCondition,
+  createVerificationDeletionStatement
+} from "./verification"
 
 export interface DatabaseStatement {
   statement: string
@@ -68,48 +71,6 @@ export class AuthDatabase extends AsyncDatabase<unknown> {
     return results.map((result) => new AuthRows(result))
   }
 }
-
-const hourlySessionTables = ["auth_session_deletion_session", "account_deletion_session"]
-
-const applicationActionSessionTables = ["application_action_session"]
-
-const signupSessionTables = ["signup_session"]
-
-const emailAddressSessionTables = ["email_address_update_session"]
-
-const phoneNumberSessionTables = ["phone_number_update_session"]
-
-const usernameSessionTables = ["username_update_session"]
-
-const passwordSessionTables = ["password_update_session", "password_reset_session"]
-
-const passkeySessionTables = [
-  "passkey_signin_attempt",
-  "passkey_registration_session",
-  "passkey_deletion_session"
-]
-
-const passkeyOnlySessionTables = ["passkey_only_update_session", "account_recovery_session"]
-
-const recoveryCodeSessionTables = ["recovery_code_generation_session"]
-
-const twoFactorSessionTables = [
-  "two_factor_verification_session",
-  "two_factor_registration_session",
-  "two_factor_deletion_session"
-]
-
-const emailCodeSessionTables = ["email_code_signin_session"]
-
-const phoneCodeSessionTables = ["phone_code_signin_session"]
-
-const oauthSessionTables = [
-  "oauth_signin_session",
-  "oauth_account_connection_session",
-  "oauth_account_disconnection_session"
-]
-
-const identityVerificationSessionTables = ["identity_verification_session"]
 
 export interface AuthDatabaseOptions extends AuthDatabaseAdapter, AuthDatabaseNames {
   dialect?: Dialect
@@ -201,52 +162,17 @@ export async function checkColumnExists(
 }
 
 export async function cleanDatabase(server: SharedServer): Promise<void> {
-  const { password, passkey, oauth } = server.authMethods
-
-  const sessionTables = [
-    ...hourlySessionTables,
-    ...(server.applicationActions ? applicationActionSessionTables : []),
-    ...(server.emailAddress || server.phoneNumber ? signupSessionTables : []),
-    ...(server.emailAddress ? emailAddressSessionTables : []),
-    ...(server.phoneNumber ? phoneNumberSessionTables : []),
-    ...(server.username ? usernameSessionTables : []),
-    ...(server.twoFactor ? twoFactorSessionTables : []),
-    ...(password ? passwordSessionTables : []),
-    ...(passkey ? passkeySessionTables : []),
-    ...(server.passkeyOnlyTables ? passkeyOnlySessionTables : []),
-    ...(server.recoveryCodeTables ? recoveryCodeSessionTables : []),
-    ...(server.signinEmailCodeTable ? emailCodeSessionTables : []),
-    ...(server.signinPhoneCodeTable ? phoneCodeSessionTables : []),
-    ...(oauth ? oauthSessionTables : []),
-    ...(server.identityVerificationTable ? identityVerificationSessionTables : [])
-  ]
-
   const now = Math.floor(Date.now() / 1000)
 
+  const expiredAuthSessions = "SELECT session.id FROM session WHERE session.expires_at <= ?"
+
   await server.database.transaction([
-    ...sessionTables.map((table) => ({
-      statement: `DELETE FROM ${table} WHERE created_at <= ?`,
-      params: [now - 60 * 60]
-    })),
-    ...(server.identityVerificationTable
-      ? [
-          {
-            statement:
-              "DELETE FROM identity_verification_session WHERE verifying_action = 'auth_session_deletion' AND verifying_action_id IN (SELECT id FROM auth_session_deletion_session WHERE target_auth_session_id IN (SELECT id FROM auth_session WHERE expires_at <= ?))",
-            params: [now]
-          }
-        ]
-      : []),
-    {
-      statement:
-        "DELETE FROM auth_session_deletion_session WHERE target_auth_session_id IN (SELECT id FROM auth_session WHERE expires_at <= ?)",
-      params: [now]
-    },
-    ...[...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
-      statement: `DELETE FROM ${table} WHERE auth_session_id IN (SELECT id FROM auth_session WHERE expires_at <= ?)`,
-      params: [now]
-    })),
-    { statement: "DELETE FROM auth_session WHERE expires_at <= ?", params: [now] }
+    createVerificationDeletionStatement(
+      // Turning allowRememberDevice off and on again shouldn't bring them back.
+      `verification.expires_at <= ? ${server.allowRememberDevice ? "" : "OR verification.action = 'remembered_device'"} OR ${createAuthSessionVerificationsCondition(expiredAuthSessions)}`,
+      [now, now, now]
+    ),
+    { statement: "DELETE FROM session WHERE expires_at <= ?", params: [now] }
   ])
 }
 

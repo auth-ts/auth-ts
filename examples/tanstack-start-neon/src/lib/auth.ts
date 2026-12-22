@@ -59,6 +59,7 @@ export const auth = createAuth({
     sendPasswordUpdatedEmail,
     sendPasswordRemovedEmail,
     twoFactor: {
+      allowRememberDevice: true,
       sendTwoFactorEmailCode,
       sendTwoFactorPhoneCode,
       totp: { issuer: "auth.ts demo", encryptionKey: totpEncryptionKey },

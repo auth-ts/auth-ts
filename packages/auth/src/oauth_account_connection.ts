@@ -16,6 +16,12 @@ import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import {
+  createVerificationDeletionStatement,
+  createVerificationExpiration,
+  deleteUserVerification,
+  insertUserVerification
+} from "./verification"
 
 export interface OAuthAccountConnectionSession {
   id: string
@@ -68,36 +74,31 @@ export async function createOAuthAccountConnectionSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionOAuthAccountConnection,
       oauthAccountConnectionSession.id,
       now
     )
 
-  try {
-    await server.database.transaction([
-      {
-        statement:
-          "INSERT INTO oauth_account_connection_session (id, auth_session_id, secret_hash, provider, redirect_url, error_url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        params: [
-          oauthAccountConnectionSession.id,
-          oauthAccountConnectionSession.authSessionId,
-          oauthAccountConnectionSession.secretHash,
-          oauthAccountConnectionSession.provider,
-          oauthAccountConnectionSession.redirectURL,
-          oauthAccountConnectionSession.errorURL,
-          toUnixSeconds(oauthAccountConnectionSession.createdAt)
-        ]
-      },
-      createIdentityVerificationSessionInsertStatement(identityVerificationSession)
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemNotFoundError()
-    }
-
-    throw new Error(`failed to create oauth account connection session: ${String(error)}`)
-  }
+  await insertUserVerification(server, [
+    {
+      statement: `INSERT INTO verification (id, action, user_id, session_id, secret_hash, identifier, redirect_url, error_url, created_at, expires_at)
+SELECT ?, 'oauth_account_connection', user_id, id, ?, ?, ?, ?, ?, ? FROM session WHERE id = ?
+RETURNING id`,
+      params: [
+        oauthAccountConnectionSession.id,
+        oauthAccountConnectionSession.secretHash,
+        oauthAccountConnectionSession.provider,
+        oauthAccountConnectionSession.redirectURL,
+        oauthAccountConnectionSession.errorURL,
+        toUnixSeconds(oauthAccountConnectionSession.createdAt),
+        toUnixSeconds(createVerificationExpiration(oauthAccountConnectionSession.createdAt)),
+        authSessionId
+      ]
+    },
+    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
+  ])
 
   return {
     oauthAccountConnectionSession,
@@ -112,8 +113,8 @@ export async function getOAuthAccountConnectionSession(
   oauthAccountConnectionSessionId: string
 ): Promise<OAuthAccountConnectionSession> {
   const row = await server.database.queryOne(
-    "SELECT auth_session_id, secret_hash, provider, identity_verified, state, code_verifier, redirect_url, error_url, created_at FROM oauth_account_connection_session WHERE id = ?",
-    [oauthAccountConnectionSessionId]
+    "SELECT session_id, secret_hash, identifier, identity_verified, state, code_verifier, redirect_url, error_url, created_at FROM verification WHERE id = ? AND action = 'oauth_account_connection' AND expires_at > ?",
+    [oauthAccountConnectionSessionId, toUnixSeconds(new Date())]
   )
 
   if (row === null) {
@@ -131,10 +132,6 @@ export async function getOAuthAccountConnectionSession(
     redirectURL: row.string(6),
     errorURL: row.string(7),
     createdAt: fromUnixSeconds(row.number(8))
-  }
-
-  if (Date.now() - oauthAccountConnectionSession.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError()
   }
 
   return oauthAccountConnectionSession
@@ -221,7 +218,7 @@ export async function issueOAuthAccountConnectionSessionState(
   const codeVerifier = generateOAuthSecret()
 
   const result = await server.database.query(
-    "UPDATE oauth_account_connection_session SET state = ?, code_verifier = ? WHERE id = ? AND identity_verified = 1 RETURNING id",
+    "UPDATE verification SET state = ?, code_verifier = ? WHERE id = ? AND action = 'oauth_account_connection' AND identity_verified = 1 RETURNING id",
     [state, codeVerifier, oauthAccountConnectionSessionId]
   )
 
@@ -238,7 +235,7 @@ export async function consumeOAuthAccountConnectionSessionState(
   state: string
 ): Promise<void> {
   const result = await server.database.query(
-    "UPDATE oauth_account_connection_session SET state = NULL, code_verifier = NULL WHERE id = ? AND state = ? RETURNING id",
+    "UPDATE verification SET state = NULL, code_verifier = NULL WHERE id = ? AND action = 'oauth_account_connection' AND state = ? RETURNING id",
     [oauthAccountConnectionSessionId, state]
   )
 
@@ -263,10 +260,10 @@ export async function completeOAuthAccountConnection(
     results = await server.database.transaction([
       {
         statement: `INSERT INTO oauth_account (id, user_id, provider, provider_user_id, label, access_token, refresh_token, access_token_expires_at, created_at)
-SELECT ?, auth_session.user_id, oauth_account_connection_session.provider, ?, ?, ?, ?, ?, ? FROM oauth_account_connection_session
-INNER JOIN auth_session ON oauth_account_connection_session.auth_session_id = auth_session.id
-WHERE oauth_account_connection_session.id = ?
-AND oauth_account_connection_session.identity_verified = 1
+SELECT ?, user_id, identifier, ?, ?, ?, ?, ?, ? FROM verification
+WHERE id = ?
+AND action = 'oauth_account_connection'
+AND identity_verified = 1
 RETURNING user_id, provider`,
         params: [
           oauthAccountId,
@@ -279,11 +276,10 @@ RETURNING user_id, provider`,
           oauthAccountConnectionSessionId
         ]
       },
-      {
-        statement:
-          "DELETE FROM oauth_account_connection_session WHERE id = ? AND EXISTS (SELECT 1 FROM oauth_account WHERE id = ?)",
-        params: [oauthAccountConnectionSessionId, oauthAccountId]
-      },
+      createVerificationDeletionStatement(
+        "verification.id = ? AND verification.action = 'oauth_account_connection' AND EXISTS (SELECT 1 FROM oauth_account WHERE id = ?)",
+        [oauthAccountConnectionSessionId, oauthAccountId]
+      ),
       createUserNameAndImageStatement(oauthAccountId, oauthUser)
     ])
   } catch (error) {
@@ -314,19 +310,5 @@ export async function deleteOAuthAccountConnectionSession(
   server: Server,
   oauthAccountConnectionSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction([
-    {
-      statement:
-        "DELETE FROM identity_verification_session WHERE verifying_action = 'oauth_account_connection' AND verifying_action_id = ? AND EXISTS (SELECT 1 FROM oauth_account_connection_session WHERE id = ?)",
-      params: [oauthAccountConnectionSessionId, oauthAccountConnectionSessionId]
-    },
-    {
-      statement: "DELETE FROM oauth_account_connection_session WHERE id = ? RETURNING id",
-      params: [oauthAccountConnectionSessionId]
-    }
-  ])
-
-  if (results[1] === undefined || results[1].count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await deleteUserVerification(server, oauthAccountConnectionSessionId, "oauth_account_connection")
 }

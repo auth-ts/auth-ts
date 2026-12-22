@@ -50,6 +50,12 @@ type TwoFactor<C, T = Field<Field<C, "password">, "twoFactor">> = [T] extends [n
           ? never
           : "twoFactorRegistration" | `twoFactorRegistration${TwoFactorMethods<T>}`)
 
+type AllowsRememberDevice<C, T = Field<Field<C, "password">, "twoFactor">> = [
+  Field<T, "allowRememberDevice">
+] extends [false]
+  ? never
+  : Has<T, "allowRememberDevice">
+
 type OAuth<C> = [keyof Field<C, "oauth">] extends [never] ? never : Has<C, "oauth">
 
 type IdentityCode<
@@ -87,6 +93,7 @@ type Enabled<C> =
   | AllowsPasskeyOnly<C>
   | AccountSwitching<C>
   | TwoFactor<C>
+  | AllowsRememberDevice<C>
   | IdentityVerification<C>
   | ([Field<C, "applicationActions">] extends [readonly []] ? never : Has<C, "applicationActions">)
   | Sends<C, "signinCode", "sendSigninEmailCode", "signinEmailCode">
@@ -132,6 +139,16 @@ interface ActionIdentifiers {
   }
 }
 
+type SignOutInput<Available> = [
+  Extract<Available, "accountSwitching" | "allowRememberDevice">
+] extends [never]
+  ? Record<string, never>
+  : Omit<
+      ActionInput<"sign_out">,
+      | ("accountSwitching" extends Available ? never : "authSessionId")
+      | ("allowRememberDevice" extends Available ? never : "forgetDevice")
+    >
+
 type ParametersFor<A extends ActionName, Available extends Capability> = [Capability] extends [
   Available
 ]
@@ -143,9 +160,13 @@ type ParametersFor<A extends ActionName, Available extends Capability> = [Capabi
           ActionIdentifiers[A][Available & keyof ActionIdentifiers[A]]
         >
       ]
-    : [A, Extract<Available, "accountSwitching">] extends ["sign_out", never]
-      ? [values?: Record<string, never>]
-      : ActionInputParameter<A>
+    : A extends "sign_out"
+      ? [values?: SignOutInput<Available>]
+      : "allowRememberDevice" extends Available
+        ? ActionInputParameter<A>
+        : "rememberDevice" extends keyof ActionInput<A>
+          ? [values: Omit<ActionInput<A>, "rememberDevice">]
+          : ActionInputParameter<A>
 
 export type ArgumentsFor<A extends ActionName, Available extends Capability = Capability> = [
   action: A,

@@ -62,7 +62,7 @@ async function countUpdates(app: TestApp, sqlite: boolean) {
   const statements = sqlite
     ? [
         "CREATE TABLE updates (id TEXT)",
-        "CREATE TRIGGER count_updates AFTER UPDATE ON auth_session BEGIN INSERT INTO updates VALUES (new.id); END"
+        "CREATE TRIGGER count_updates AFTER UPDATE ON session BEGIN INSERT INTO updates VALUES (new.id); END"
       ]
     : [
         "CREATE TABLE updates (id TEXT)",
@@ -70,7 +70,7 @@ async function countUpdates(app: TestApp, sqlite: boolean) {
           INSERT INTO updates VALUES (NEW.id);
           RETURN NEW;
         END $$ LANGUAGE plpgsql`,
-        "CREATE TRIGGER count_updates AFTER UPDATE ON auth_session FOR EACH ROW EXECUTE FUNCTION count_updates()"
+        "CREATE TRIGGER count_updates AFTER UPDATE ON session FOR EACH ROW EXECUTE FUNCTION count_updates()"
       ]
 
   for (const statement of statements) {
@@ -191,7 +191,7 @@ test.each([
 
 test("headers are stored as text and cut to a fixed length", async () => {
   const app = await createApp()
-  const userAgent = `'); DROP TABLE auth_session; -- <script>${"a".repeat(1000)}`
+  const userAgent = `'); DROP TABLE session; -- <script>${"a".repeat(1000)}`
 
   const browser = app.openBrowser({
     headers: { "X-Real-IP": "1".repeat(46), "User-Agent": userAgent }
@@ -266,8 +266,8 @@ describe("extending a session", () => {
     const query = database.query.bind(database)
 
     vi.spyOn(database, "query").mockImplementation(async (statement, params) => {
-      if (statement.startsWith("UPDATE auth_session")) {
-        await app.database.query("DELETE FROM auth_session")
+      if (statement.startsWith("UPDATE session")) {
+        await app.database.query("DELETE FROM session")
       }
 
       return await query(statement, params)
@@ -343,9 +343,9 @@ describe("getUserAuthSessions", () => {
     await getCurrentAuthSession(app, browser)
     expect(await getIds()).toEqual([first.id, second.id])
 
-    await app.database.query("UPDATE auth_session SET updated_at = 0")
+    await app.database.query("UPDATE session SET updated_at = 0")
     expect(await getIds()).toEqual([second.id, first.id])
-    await app.database.query("UPDATE auth_session SET created_at = 0")
+    await app.database.query("UPDATE session SET created_at = 0")
     expect(await getIds()).toEqual([first.id, second.id].sort())
   })
 

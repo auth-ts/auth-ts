@@ -1,4 +1,4 @@
-import { decodeBase64 } from "@oslojs/encoding"
+import { encodeBase64 } from "@oslojs/encoding"
 import type { ActionOption, AuthMethod } from "./action_definitions"
 import { resolveSessionOptions, type SessionOptions } from "./auth_session"
 import { type AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
@@ -149,11 +149,7 @@ export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOp
   enabledAuthMethods: Record<AuthMethod, boolean>
   identityVerification: boolean
   // What the database has, even while a method is turned off.
-  signinEmailCodeTable: boolean
-  signinPhoneCodeTable: boolean
-  passwordResetEmailCodeColumns: boolean
-  passwordResetPhoneCodeColumns: boolean
-  identityVerificationTable: boolean
+  emailAddressColumn: boolean
   passkeyOnlyTables: boolean
   recoveryCodeTables: boolean
   // Whether people without a password can verify their identity.
@@ -174,7 +170,6 @@ export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOp
   logging: LoggingOptions
   clientIPAddressHeader: string
   clientIPCountryHeader: string | null
-  webauthnAuthenticatorNames: Map<string, string>
   cpuIntensiveSemaphore: Semaphore
 
   userEmailCodeVerificationAuthenticationRateLimit: RateLimiter
@@ -213,7 +208,7 @@ export interface Server extends SharedServer {
   requestOrigin: string
   webauthnRelyingPartyId: string
   extendedAuthSessionToken: string | null
-  // Auth session cookies to set, or to delete if the value is empty.
+  // Auth session and remembered device cookies to set, or to delete if the value is empty.
   authSessionCookies: Map<string, string>
   // The sessions on this device, once switching has read them.
   deviceAuthSessions: DeviceAuthSession[] | null
@@ -270,16 +265,13 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   const emailAddress = Boolean(options.emailAddress)
   const phoneNumber = Boolean(options.phoneNumber)
-  const signinEmailCodeTable = Boolean(emails.sendSigninEmailCode)
-  const signinPhoneCodeTable = Boolean(phoneMessages.sendSigninPhoneCode)
-  const passwordResetEmailCodeColumns = Boolean(emails.sendPasswordResetEmailCodeEmail)
-  const passwordResetPhoneCodeColumns = Boolean(phoneMessages.sendPasswordResetPhoneCode)
-  const signinEmailCode = enabledAuthMethods.signinCode && signinEmailCodeTable
+  const signinEmailCode = enabledAuthMethods.signinCode && Boolean(emails.sendSigninEmailCode)
 
-  const signinPhoneCode = enabledAuthMethods.signinCode && signinPhoneCodeTable
+  const signinPhoneCode =
+    enabledAuthMethods.signinCode && Boolean(phoneMessages.sendSigninPhoneCode)
 
   const twoFactorOptions:
-    | (TwoFactorSenders & { enabled?: boolean; totp?: TOTPOptions })
+    | (TwoFactorSenders & { enabled?: boolean; allowRememberDevice?: boolean; totp?: TOTPOptions })
     | undefined = options.password?.twoFactor
 
   const twoFactor = twoFactorOptions !== undefined
@@ -333,15 +325,6 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   const database = getAuthDatabase(options)
 
-  const webauthnAuthenticatorNames = new Map<string, string>()
-
-  for (const [encodedAuthenticatorId, authenticatorName] of Object.entries(
-    webauthnAuthenticatorsJSON
-  )) {
-    const authenticatorId = decodeBase64(encodedAuthenticatorId)
-    webauthnAuthenticatorNames.set(authenticatorIdKey(authenticatorId), authenticatorName)
-  }
-
   const memoryRateLimits: Limit[] = []
 
   function createLimit(
@@ -375,6 +358,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     authMethods: { password, passkey, signinCode, oauth },
     enabledAuthMethods,
     emailAddress,
+    emailAddressColumn: emailAddress || oauth,
     phoneNumber,
     username: Boolean(options.username),
     applicationActions: (options.applicationActions ?? []).length > 0,
@@ -384,16 +368,15 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     signupPhoneNumber: phoneNumber && (passwordOrPasskey || signinPhoneCode),
     signinEmailCode,
     signinPhoneCode,
-    passwordResetEmailCode: enabledAuthMethods.password && passwordResetEmailCodeColumns,
-    passwordResetPhoneCode: enabledAuthMethods.password && passwordResetPhoneCodeColumns,
-    signinEmailCodeTable,
-    signinPhoneCodeTable,
-    passwordResetEmailCodeColumns,
-    passwordResetPhoneCodeColumns,
+    passwordResetEmailCode:
+      enabledAuthMethods.password && Boolean(emails.sendPasswordResetEmailCodeEmail),
+    passwordResetPhoneCode:
+      enabledAuthMethods.password && Boolean(phoneMessages.sendPasswordResetPhoneCode),
     twoFactor,
     twoFactorEmailCode,
     twoFactorPhoneCode,
     twoFactorTOTP,
+    allowRememberDevice: twoFactorOptions?.allowRememberDevice === true,
     twoFactorRegistration,
     twoFactorRegistrationEmailCode: twoFactorRegistration && twoFactorEmailCode,
     twoFactorRegistrationPhoneCode: twoFactorRegistration && twoFactorPhoneCode,
@@ -402,7 +385,6 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     twoFactorSenders: twoFactorOptions ?? {},
     passwordlessIdentityVerification,
     identityVerification: passwordlessIdentityVerification || twoFactor,
-    identityVerificationTable: passkey || signinCode || oauth || twoFactor,
     identityVerificationEmailCode,
     identityVerificationPhoneCode,
     passkeyOnly: enabledAuthMethods.passkey && passkeyOnly,
@@ -432,8 +414,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       ...options.logs
     },
     clientIPAddressHeader: options.clientIPAddressHeader ?? "X-Real-IP",
-    clientIPCountryHeader: options.clientIPCountryHeader ?? null,
-    webauthnAuthenticatorNames,
+    clientIPCountryHeader: options.clientIPCountryHeader || null,
     cpuIntensiveSemaphore: new Semaphore(navigator.hardwareConcurrency),
     userEmailCodeVerificationAuthenticationRateLimit: createLimit(
       "userEmailCodeVerificationAuthenticationRateLimit",
@@ -542,15 +523,12 @@ function checkTOTPEncryptionKey(totp: TOTPOptions | undefined): void {
   }
 }
 
-export function authenticatorIdKey(authenticatorId: Uint8Array): string {
-  return Array.from(authenticatorId, (byte) => byte.toString(16).padStart(2, "0")).join("")
-}
+export function getWebauthnAuthenticatorName(authenticatorId: Uint8Array): string | null {
+  const encodedAuthenticatorId = encodeBase64(authenticatorId)
 
-export function getWebauthnAuthenticatorName(
-  server: SharedServer,
-  authenticatorId: Uint8Array
-): string | null {
-  return server.webauthnAuthenticatorNames.get(authenticatorIdKey(authenticatorId)) ?? null
+  return Object.hasOwn(webauthnAuthenticatorsJSON, encodedAuthenticatorId)
+    ? webauthnAuthenticatorsJSON[encodedAuthenticatorId]!
+    : null
 }
 
 export async function createServer(shared: SharedServer, request: Request): Promise<Server> {

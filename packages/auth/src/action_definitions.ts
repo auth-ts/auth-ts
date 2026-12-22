@@ -169,7 +169,7 @@ export interface Actions {
       | "account_limit_reached"
   }
   sign_out: {
-    values: { authSessionToken: string; authSessionId?: string }
+    values: { authSessionToken: string; authSessionId?: string; forgetDevice?: boolean }
     result: {}
     errorCode:
       | "invalid_auth_session_token"
@@ -477,8 +477,8 @@ export interface Actions {
       authSessionToken: string
       identityVerificationSessionToken: string
       provider: string
-      redirectURL: string
-      errorURL: string
+      redirectURL?: string
+      errorURL?: string
     }
     result: { authorizationURL: string }
     errorCode:
@@ -1127,7 +1127,7 @@ export interface Actions {
       | "account_limit_reached"
   }
   start_oauth_signin: {
-    values: { provider: string; redirectURL: string; errorURL: string }
+    values: { provider: string; redirectURL?: string; errorURL?: string }
     result: { oauthSigninSessionToken: string; authorizationURL: string }
     errorCode:
       | "oauth_provider_not_found"
@@ -1141,7 +1141,7 @@ export interface Actions {
     errorCode: "invalid_oauth_signin_session_token" | "unexpected_error" | "conflict"
   }
   start_oauth_account_connection: {
-    values: { authSessionToken: string; provider: string; redirectURL: string; errorURL: string }
+    values: { authSessionToken: string; provider: string; redirectURL?: string; errorURL?: string }
     result: { oauthAccountConnectionSessionToken: string; identityVerificationSessionToken: string }
     errorCode:
       | "invalid_auth_session_token"
@@ -1238,7 +1238,11 @@ export interface Actions {
       | "conflict"
   }
   verify_two_factor_verification_email_code: {
-    values: { twoFactorVerificationSessionToken: string; emailCode: string }
+    values: {
+      twoFactorVerificationSessionToken: string
+      emailCode: string
+      rememberDevice?: boolean
+    }
     result: { verifiedAction: TwoFactorVerifyingAction; authSessionToken?: string }
     errorCode:
       | "invalid_two_factor_verification_session_token"
@@ -1253,7 +1257,11 @@ export interface Actions {
       | "account_limit_reached"
   }
   verify_two_factor_verification_phone_code: {
-    values: { twoFactorVerificationSessionToken: string; phoneCode: string }
+    values: {
+      twoFactorVerificationSessionToken: string
+      phoneCode: string
+      rememberDevice?: boolean
+    }
     result: { verifiedAction: TwoFactorVerifyingAction; authSessionToken?: string }
     errorCode:
       | "invalid_two_factor_verification_session_token"
@@ -1268,7 +1276,7 @@ export interface Actions {
       | "account_limit_reached"
   }
   verify_two_factor_verification_totp: {
-    values: { twoFactorVerificationSessionToken: string; totp: string }
+    values: { twoFactorVerificationSessionToken: string; totp: string; rememberDevice?: boolean }
     result: { verifiedAction: TwoFactorVerifyingAction; authSessionToken?: string }
     errorCode:
       | "invalid_two_factor_verification_session_token"
@@ -1701,6 +1709,7 @@ export type ActionOption =
   | "twoFactorEmailCode"
   | "twoFactorPhoneCode"
   | "twoFactorTOTP"
+  | "allowRememberDevice"
   | "twoFactorRegistration"
   | "twoFactorRegistrationEmailCode"
   | "twoFactorRegistrationPhoneCode"

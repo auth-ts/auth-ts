@@ -517,7 +517,7 @@ await authClient.sendAction("verify_phone_number_update_new_phone_number_verific
 
 ### Codes and limits
 
-Texted codes are six digits and last 10 minutes. Sending one again during a sign-up or a number change sends the same code, and it doesn't last longer. After 10 minutes, people get a new one.
+Texted codes are six digits and last 10 minutes. Sending one again makes a new code, and the last one stops working. This is the same for emailed codes.
 
 Texts cost money, so there are extra limits. A number gets one text every 30 seconds. Codes to [confirm it's them](#confirm-its-them) have their own 30 seconds, so a stranger who asks for sign-in codes can't hold them up. An IP address can ask for 10 texts, then one every 10 minutes. The limit for IP addresses only works if your app gets the visitor's IP address, so check `clientIPAddressHeader` in the [options](#options).
 
@@ -771,9 +771,7 @@ Add this to your sign-in page:
 ```tsx
 async function signInWithGoogle() {
   const result = await authClient.sendAction("start_oauth_signin", {
-    provider: "google",
-    redirectURL: "/account",
-    errorURL: "/sign-in"
+    provider: "google"
   })
 
   if (!result.ok) {
@@ -791,11 +789,27 @@ async function signInWithGoogle() {
 </button>
 ```
 
-They come back to `redirectURL` signed in. New people get an account. If someone already has an account with the same email address, and the provider has verified it, the two are connected. You can [turn that off](#dont-connect-accounts-automatically).
+They come back to `/`, signed in or with an [error](#if-something-goes-wrong). To send them somewhere else, add either URL, or both:
+
+```ts
+const result = await authClient.sendAction("start_oauth_signin", {
+  provider: "google",
+  redirectURL: "/account",
+  errorURL: "/sign-in"
+})
+```
+
+`redirectURL` is for when it works, and `errorURL` for when it doesn't. Each one is `/` if you leave it out, even if you set the other. They have to be on your site or in `trustedOrigins`. If an app on another site in `trustedOrigins` starts the sign-in, `/` is that app's home page.
+
+These aren't the callback URL you gave the provider. The provider always sends people to `/api/auth/callback/google` first. auth.ts finishes the sign-in there, then sends them to one of these.
+
+New people get an account. If someone already has an account with the same email address, and the provider has verified it, the two are connected. You can [turn that off](#dont-connect-accounts-automatically).
 
 A new account only gets an email address if the provider has verified it. Otherwise `emailAddress` is `null` on the user, so your pages need to handle that. An address with uppercase letters isn't stored either. They can [add an email address](#add-an-email-address-later) later.
 
-If something goes wrong, they come back to `errorURL` with `?error=` and one of these:
+#### If something goes wrong
+
+They come back to `errorURL` with `?error=` and one of these. Show a message on that page, which is your home page if you left `errorURL` out:
 
 | Error                        | What it means                                                                                                                                                                                  |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -978,7 +992,7 @@ if (result.ok) {
 }
 ```
 
-They come back to `/delete-account`, where a button does this:
+If you leave out `redirectURL` or `errorURL`, they come back to `/` instead. On `/delete-account`, a button does this:
 
 ```ts
 await authClient.sendAction("confirm_account_deletion")
@@ -1164,13 +1178,13 @@ acme: {
 
 These settings are optional:
 
-| Setting                   | What it does                                                                                                                       |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `enabled`                 | `false` turns the provider off for a while. The accounts stay connected, and people can still disconnect them.                     |
-| `automaticLinking`        | `false` stops connecting [by email address](#dont-connect-accounts-automatically).                                                 |
-| `authorizationParams`     | Extra parameters for `authorizationURL`.                                                                                           |
-| `tokenEndpointAuthMethod` | `"client_secret_basic"` sends the client secret in a header. By default it goes in the body.                                       |
-| `callbackURL`             | The full callback URL. Set it if your proxy doesn't send `X-Forwarded-Proto`, so the provider would get `http` instead of `https`. |
+| Setting                   | What it does                                                                                                                                                                              |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `enabled`                 | `false` turns the provider off for a while. The accounts stay connected, and people can still disconnect them.                                                                            |
+| `automaticLinking`        | `false` stops connecting [by email address](#dont-connect-accounts-automatically).                                                                                                        |
+| `authorizationParams`     | Extra parameters for `authorizationURL`.                                                                                                                                                  |
+| `tokenEndpointAuthMethod` | `"client_secret_basic"` sends the client secret in a header. By default it goes in the body.                                                                                              |
+| `callbackURL`             | The full URL the provider sends people to, not where they end up in your app. Set it if your proxy doesn't send `X-Forwarded-Proto`, so the provider would get `http` instead of `https`. |
 
 ## Remove a way to sign in
 
@@ -1330,6 +1344,22 @@ await authClient.sendAction("verify_two_factor_verification_totp", { totp })
 
 Resetting a password works the same way after its code, unless the second code would go to the same place. Then the reset code is enough. [The guide](https://authts.dev/docs/sign-in/two-factor) has the page and the other methods.
 
+### Remember a device
+
+With `allowRememberDevice: true` in `twoFactor`, people can skip the second step in one browser for 30 days. Add a checkbox next to the code:
+
+```ts
+await authClient.sendAction("verify_two_factor_verification_totp", { totp, rememberDevice: true })
+```
+
+They still need their password, and signing in again doesn't extend the 30 days. Signing out keeps the device remembered. To forget it too:
+
+```ts
+await authClient.sendAction("sign_out", { forgetDevice: true })
+```
+
+Leave it off if your app needs a fresh second step at every sign-in with a password. [The guide](https://authts.dev/docs/account/two-factor#remember-a-device) covers what else forgets a device.
+
 ### If they can't get a code
 
 A recovery code works once in its place, and two-step verification stays on:
@@ -1367,6 +1397,8 @@ The country needs a header from your host. On Cloudflare, turn on **IP Geolocati
 ```ts
 clientIPCountryHeader: "CF-IPCountry"
 ```
+
+This adds an `ip_country` column to `session`, so [create the tables](#2-create-the-tables) again when you add or remove it.
 
 Only set headers that your proxy always sets or removes itself, or visitors can send their own. Browsers can send any `userAgent`, and a VPN changes the country, so use these to help people recognize a device and not to decide who gets in. They can be personal data, so mention them in your privacy policy. They're deleted with the session.
 
@@ -1542,16 +1574,25 @@ To add an account, link to your sign-in page. `sign_out` signs out the active ac
 
 ## Confirm your own actions
 
-Ask people to confirm it's them before something your own app does, such as deleting a project. List the names in `src/lib/auth.ts`, then [create the tables](#2-create-the-tables) again:
+Ask people to confirm it's them before something your own app does, such as exporting data or deleting a project. List the names in `src/lib/auth.ts`:
 
 ```ts
-applicationActions: ["delete_project"]
+applicationActions: ["export_data", "delete_project"]
 ```
 
-**1. Start it on your server,** in a `POST` request. Save what they're about to do under a new ID, then send them to the page where they [confirm it's them](#confirm-its-them):
+**1. Start it on your server,** in a `POST` request, then send them to the page where they [confirm it's them](#confirm-its-them):
 
 ```ts
-await auth.startApplicationAction(request, { action: "delete_project", operationId })
+const { operationId } = await auth.startApplicationAction(request, { action: "export_data" })
+```
+
+Every start gets a new `operationId`. If you need to remember more, such as which project to delete, save it on your server first and pass its ID:
+
+```ts
+await auth.startApplicationAction(request, {
+  action: "delete_project",
+  operationId: projectDeletion.id
+})
 ```
 
 **2. Ask if they're sure.** Your page gets the ID from `auth.validateRequestApplicationActionSessionToken(request)` and shows what will happen. To cancel, send `cancel_application_action` with the `operationId`. To confirm with a password, send `verify_application_action_user_password` with the `operationId` and `password`.
@@ -1559,12 +1600,12 @@ await auth.startApplicationAction(request, { action: "delete_project", operation
 **3. Finish it on your server,** in a `POST` request with the ID the page showed, right before you do the work:
 
 ```ts
-await auth.completeApplicationAction(request, { action: "delete_project", operationId })
+await auth.completeApplicationAction(request, { action: "export_data", operationId })
 ```
 
-This throws unless they confirmed this one in the last hour, in the same session, and it works once. It doesn't check that they may delete the project, so check that yourself, both times. If your work fails afterwards, they have to start again.
+This throws unless they confirmed this one in the last hour, in the same session, and it works once. It doesn't check that they may do it, such as whether the project is theirs, so check that yourself, both times. If your work fails afterwards, they have to start again.
 
-Without `setCookie`, add the returned `headers` to your response. [The guide](https://authts.dev/docs/account/application-actions) has a complete example.
+Without `setCookie`, add the returned `headers` to your response. [The guide](https://authts.dev/docs/account/application-actions) has complete examples.
 
 ## Send emails
 
@@ -1805,7 +1846,7 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 | `applicationActions`    | None                    | Your own actions that need an identity check. See [Confirm your own actions](#confirm-your-own-actions).                                                                             |
 | `rateLimit`             | `"database"`            | Where attempts are counted. See [Rate limits](#rate-limits).                                                                                                                         |
 | `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare.                                                                                                  |
-| `clientIPCountryHeader` | None                    | The header with the visitor's country, such as `CF-IPCountry` on Cloudflare. See [Devices](#devices).                                                                                |
+| `clientIPCountryHeader` | None                    | The header with the visitor's country, such as `CF-IPCountry` on Cloudflare. Adds a column. See [Devices](#devices).                                                                 |
 | `username`              | Off                     | Pass `{}` to turn on [usernames](#usernames).                                                                                                                                        |
 | `logs`                  | Errors and cleanup runs | Which events are logged.                                                                                                                                                             |
 
@@ -1813,7 +1854,7 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 
 ## Table and column names
 
-Names are singular and in snake_case by default, such as `auth_session` and `email_address`. Two options change that:
+Names are singular and in snake_case by default, such as `recovery_code` and `email_address`. Two options change that:
 
 ```ts
 export const auth = createAuth({
@@ -1822,12 +1863,12 @@ export const auth = createAuth({
 })
 ```
 
-| Options     | Table           | Column          |
-| ----------- | --------------- | --------------- |
-| Neither     | `auth_session`  | `email_address` |
-| `plural`    | `auth_sessions` | `email_address` |
-| `camelCase` | `authSession`   | `emailAddress`  |
-| Both        | `authSessions`  | `emailAddress`  |
+| Options     | Table            | Column          |
+| ----------- | ---------------- | --------------- |
+| Neither     | `recovery_code`  | `email_address` |
+| `plural`    | `recovery_codes` | `email_address` |
+| `camelCase` | `recoveryCode`   | `emailAddress`  |
+| Both        | `recoveryCodes`  | `emailAddress`  |
 
 If you change these, [create the tables](#2-create-the-tables) again.
 
@@ -2002,6 +2043,10 @@ proxy_set_header Host $host;
 proxy_set_header X-Forwarded-Proto $scheme;
 proxy_set_header X-Real-IP $remote_addr;
 ```
+
+## Cloudflare Workers
+
+Use the [Workers Paid plan](https://developers.cloudflare.com/workers/platform/pricing/) in production if people use passwords or codes. Each password or code is hashed with Argon2id when it's set, sent or checked. That took about 17 ms in the Workers runtime on a fast desktop, and [Workers Free](https://developers.cloudflare.com/workers/platform/limits/#cpu-time) allows 10 ms of CPU time per request. Going over it now and then works, but Cloudflare stops a Worker that does it consistently.
 
 ## Native apps and games
 

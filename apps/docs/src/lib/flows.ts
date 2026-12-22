@@ -98,7 +98,13 @@ export interface Flow {
   paths: Record<string, ActionName[]>
   identifiers?: Record<
     string,
-    "emailAddress" | "phoneNumber" | "username" | "authSessionId" | "allOtherDevices" | "remove"
+    | "emailAddress"
+    | "phoneNumber"
+    | "username"
+    | "authSessionId"
+    | "allOtherDevices"
+    | "remove"
+    | "forgetDevice"
   >
   related?: ActionName[]
   files: string[]
@@ -595,7 +601,12 @@ export const flows = {
   ),
   "sessions/sign-out": {
     title: "Sign out",
-    paths: { "This device": ["sign_out"], "All devices": ["sign_out_all_devices"] },
+    paths: {
+      "This device": ["sign_out"],
+      "And forget it": ["sign_out"],
+      "All devices": ["sign_out_all_devices"]
+    },
+    identifiers: { "And forget it": "forgetDevice" },
     files: ["account"]
   },
   "sessions/account-switching": {

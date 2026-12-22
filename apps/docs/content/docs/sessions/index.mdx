@@ -3,7 +3,7 @@ title: "How sessions work"
 description: "A signed-in session identifies the user. A separate session remembers each unfinished task."
 ---
 
-Starting a password reset and signing in both set cookies. Only the signed-in session lets you load the current user.
+Starting a password reset and signing in both set cookies. Only the signed-in session lets you load the current user. Signed-in sessions are in the `session` table, and pending ones are in [`verification`](/docs/database#sessions-and-verifications).
 
 ## What expires when?
 
@@ -15,6 +15,8 @@ Starting a password reset and signing in both set cookies. Only the signed-in se
 | OAuth                                                                            | One hour for the session. Return from the provider within ten minutes for sign-in or identity verification.                                                                              |
 
 For example, a user changing their email address can refresh the page without losing the pending change. Validate the [update session](/docs/reference/server#validaterequestemailaddressupdatesessiontoken) to decide which step to show. If it expired, restart the change.
+
+A [remembered device](/docs/account/two-factor#remember-a-device) isn't a session. It lets someone skip the second step after their password for 30 days, and nothing extends it.
 
 ## Change how long sessions last
 

@@ -1,6 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-import { isConstraintError } from "./database"
 import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
   createIdentityVerificationSession,
@@ -13,6 +12,12 @@ import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { createOtherSigninMethodCondition, createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import {
+  createUserVerificationInsertStatement,
+  createVerificationDeletionStatement,
+  deleteUserVerification,
+  insertUserVerification
+} from "./verification"
 
 export interface PasskeyDeletionSession {
   id: string
@@ -55,34 +60,24 @@ export async function createPasskeyDeletionSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionPasskeyDeletion,
       passkeyDeletionSession.id,
       now
     )
 
-  try {
-    await server.database.transaction([
-      {
-        statement:
-          "INSERT INTO passkey_deletion_session (id, auth_session_id, secret_hash, passkey_id, created_at) VALUES (?, ?, ?, ?, ?)",
-        params: [
-          passkeyDeletionSession.id,
-          passkeyDeletionSession.authSessionId,
-          passkeyDeletionSession.secretHash,
-          passkeyDeletionSession.passkeyId,
-          toUnixSeconds(passkeyDeletionSession.createdAt)
-        ]
-      },
-      createIdentityVerificationSessionInsertStatement(identityVerificationSession)
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemNotFoundError()
-    }
-
-    throw new Error(`failed to create passkey deletion session: ${String(error)}`)
-  }
+  await insertUserVerification(server, [
+    createUserVerificationInsertStatement({
+      id: passkeyDeletionSession.id,
+      action: "passkey_deletion",
+      authSessionId,
+      secretHash: passkeyDeletionSession.secretHash,
+      target: { table: "passkey", id: passkeyId },
+      createdAt: now
+    }),
+    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
+  ])
 
   return {
     passkeyDeletionSession,
@@ -97,8 +92,8 @@ export async function getPasskeyDeletionSession(
   passkeyDeletionSessionId: string
 ): Promise<PasskeyDeletionSession> {
   const row = await server.database.queryOne(
-    "SELECT auth_session_id, secret_hash, passkey_id, identity_verified, created_at FROM passkey_deletion_session WHERE id = ?",
-    [passkeyDeletionSessionId]
+    "SELECT session_id, secret_hash, target_id, identity_verified, created_at FROM verification WHERE id = ? AND action = 'passkey_deletion' AND expires_at > ?",
+    [passkeyDeletionSessionId, toUnixSeconds(new Date())]
   )
 
   if (row === null) {
@@ -112,10 +107,6 @@ export async function getPasskeyDeletionSession(
     passkeyId: row.string(2),
     identityVerified: Boolean(row.number(3)),
     createdAt: fromUnixSeconds(row.number(4))
-  }
-
-  if (Date.now() - passkeyDeletionSession.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError()
   }
 
   return passkeyDeletionSession
@@ -195,18 +186,19 @@ export async function completePasskeyDeletion(
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
     {
-      statement: `DELETE FROM passkey WHERE id = (SELECT passkey_id FROM passkey_deletion_session WHERE id = ?) AND ${condition} RETURNING name`,
+      statement: `DELETE FROM passkey WHERE id = (SELECT target_id FROM verification WHERE id = ? AND action = 'passkey_deletion') AND ${condition} RETURNING name`,
       params: [passkeyDeletionSessionId, ...params]
     },
     {
       statement:
-        "SELECT id FROM passkey WHERE id = (SELECT passkey_id FROM passkey_deletion_session WHERE id = ?)",
+        "SELECT id FROM passkey WHERE id = (SELECT target_id FROM verification WHERE id = ? AND action = 'passkey_deletion')",
       params: [passkeyDeletionSessionId]
     },
-    {
-      statement: "DELETE FROM passkey_deletion_session WHERE id = ?",
-      params: [passkeyDeletionSessionId]
-    }
+    // Another session may have started to delete it too.
+    createVerificationDeletionStatement(
+      "verification.action = 'passkey_deletion' AND (verification.id = ? OR (verification.target_id = ? AND NOT EXISTS (SELECT 1 FROM passkey WHERE id = ?)))",
+      [passkeyDeletionSessionId, passkeyId, passkeyId]
+    )
   ])
 
   const [row] = results[1] ?? []
@@ -226,19 +218,5 @@ export async function deletePasskeyDeletionSession(
   server: Server,
   passkeyDeletionSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction([
-    {
-      statement:
-        "DELETE FROM identity_verification_session WHERE verifying_action = 'passkey_deletion' AND verifying_action_id = ? AND EXISTS (SELECT 1 FROM passkey_deletion_session WHERE id = ?)",
-      params: [passkeyDeletionSessionId, passkeyDeletionSessionId]
-    },
-    {
-      statement: "DELETE FROM passkey_deletion_session WHERE id = ? RETURNING id",
-      params: [passkeyDeletionSessionId]
-    }
-  ])
-
-  if (results[1] === undefined || results[1].count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await deleteUserVerification(server, passkeyDeletionSessionId, "passkey_deletion")
 }

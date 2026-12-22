@@ -100,7 +100,7 @@ export async function getUserOAuthAccounts(
 
 export const insertOAuthAccountStatement = `INSERT INTO oauth_account (id, user_id, provider, provider_user_id, label, access_token, refresh_token, access_token_expires_at, created_at)
 SELECT ?, user.id, ?, ?, ?, ?, ?, ?, ? FROM user
-INNER JOIN oauth_signin_session ON oauth_signin_session.id = ?
+INNER JOIN verification ON verification.id = ? AND verification.action = 'oauth_signin'
 WHERE user.id = ?`
 
 // Providers can leave the refresh token out when it hasn't changed.

@@ -47,10 +47,10 @@ const databases = {
 }
 
 const names = [
-  { plural: false, camelCase: false, sessions: "auth_session" },
-  { plural: true, camelCase: true, sessions: "authSessions" },
-  { plural: true, camelCase: false, sessions: "auth_sessions" },
-  { plural: false, camelCase: true, sessions: "authSession" }
+  { plural: false, camelCase: false, sessions: "session" },
+  { plural: true, camelCase: true, sessions: "sessions" },
+  { plural: true, camelCase: false, sessions: "sessions" },
+  { plural: false, camelCase: true, sessions: "session" }
 ]
 
 let app: TestApp | null = null
@@ -64,321 +64,331 @@ const cases = Object.entries(databases).flatMap(([name, createDatabase]) =>
   names.map(({ sessions, ...options }) => ({ name, sessions, createDatabase, options }))
 )
 
-describe.each(cases)("$name, with $sessions", ({ createDatabase, options, sessions }) => {
-  test("runs every flow", async () => {
-    app = await createTestApp({
-      methods: allMethodsWithOAuth,
-      createDatabase,
-      names: options,
-      applicationActions: ["export_data"],
-      clientIPCountryHeader: "CF-IPCountry"
-    })
-
-    expect(await app.database.tables()).toContain(sessions)
-    const emailAddress = "user@example.com"
-    const newEmailAddress = "new@example.com"
-    const browser = app.openBrowser()
-    const userId = await signUp(app, browser)
-
-    expect(await app.openBrowser().run("start_signup", { emailAddress })).toBe(
-      "email_address_already_used"
-    )
-
-    const passkey = createPasskey()
-    const passkeyId = await registerPasskey(app, browser, passkey)
-    const attempt = await app.auth.createPasskeySigninAttempt()
-
-    await expectOk(
-      app.openBrowser().run("verify_passkey_signin_webauthn_signature", {
-        passkeySigninAttemptId: attempt.id,
-        ...passkey.sign(attempt.challenge)
-      })
-    )
-
-    const codeBrowser = app.openBrowser()
-    await expectOk(codeBrowser.run("start_email_code_signin", { emailAddress }))
-
-    // Confirming it's you used the first of the 5 attempts.
-    for (let index = 0; index < 4; index++) {
-      const result = await codeBrowser.run("verify_email_code_signin_email_code", {
-        emailCode: "A"
+describe.each(cases)(
+  "$name, plural: $options.plural, camelCase: $options.camelCase",
+  ({ createDatabase, options, sessions }) => {
+    test("runs every flow", async () => {
+      app = await createTestApp({
+        methods: allMethodsWithOAuth,
+        createDatabase,
+        names: options,
+        applicationActions: ["export_data"],
+        clientIPCountryHeader: "CF-IPCountry"
       })
 
-      expect(result).toBe("incorrect_email_code")
-    }
+      expect(await app.database.tables()).toContain(sessions)
+      const emailAddress = "user@example.com"
+      const newEmailAddress = "new@example.com"
+      const browser = app.openBrowser()
+      const userId = await signUp(app, browser)
 
-    const emailCode = app.lastCode("sendSigninEmailCode")
-
-    expect(await codeBrowser.run("verify_email_code_signin_email_code", { emailCode })).toBe(
-      "rate_limited"
-    )
-
-    advanceTime(60 * 1000)
-    await expectOk(codeBrowser.run("verify_email_code_signin_email_code", { emailCode }))
-
-    await expectOk(browser.run("start_email_address_update"))
-    await expectOk(browser.run("verify_email_address_update_user_password", { password }))
-    await expectOk(browser.run("set_email_address_update_new_email_address", { newEmailAddress }))
-
-    await expectOk(
-      browser.run("verify_email_address_update_new_email_address_verification_code", {
-        verificationCode: app.lastCode("sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail")
-      })
-    )
-
-    const exportData = { action: "export_data", operationId: "a" }
-    await startApplicationAction(app, browser, "replaced")
-    await startApplicationAction(app, browser, "a")
-
-    await expectOk(
-      browser.run("verify_application_action_user_password", { operationId: "a", password })
-    )
-
-    await app.auth.completeApplicationAction(browser.submitPage(), exportData)
-
-    await expect(
-      app.auth.completeApplicationAction(browser.submitPage(), exportData)
-    ).rejects.toThrow(InvalidApplicationActionSessionTokenError)
-
-    await expectOk(browser.run("start_password_update"))
-    await expectOk(browser.run("verify_password_update_user_password", { password }))
-    await expectOk(browser.run("set_password_update_new_password", { newPassword }))
-
-    await expectOk(browser.run("start_password_reset", { emailAddress: newEmailAddress }))
-
-    await expectOk(
-      browser.run("verify_password_reset_email_code", {
-        emailCode: app.lastCode("sendPasswordResetEmailCodeEmail")
-      })
-    )
-
-    await expectOk(browser.run("set_password_reset_new_password", { newPassword: password }))
-
-    const signinBrowser = app.openBrowser({
-      headers: {
-        "X-Real-IP": "203.0.113.1",
-        "CF-IPCountry": "US",
-        "User-Agent": "Test browser"
-      }
-    })
-
-    await expectOk(signinBrowser.run("sign_in", { emailAddress: newEmailAddress, password }))
-    await expectOk(signinBrowser.run("sign_out_all_devices"))
-    expect(await app.database.count("auth_session")).toBe(0)
-    await expectOk(browser.run("sign_in", { emailAddress: newEmailAddress, password }))
-
-    advanceTime(60 * 1000)
-    await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
-    await verifyIdentityWithEmailCode(app, browser)
-    await expectOk(browser.run("confirm_passkey_deletion"))
-    expect(await app.auth.getUserPasskeyCount(userId)).toBe(0)
-
-    advanceTime(60 * 1000)
-    app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
-    expect(await connectOAuthAccount(app, browser)).toBe("ok")
-    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
-    const oauthAccountId = oauthAccount!.id
-    const oauthBrowser = app.openBrowser()
-    expect(await signInWithOAuth(app, oauthBrowser)).toBe("ok")
-    advanceTime(hour)
-    expect(await app.auth.getOAuthAccessToken(oauthAccountId)).toBe("access-token-3")
-    await expectOk(browser.run("start_oauth_account_disconnection", { oauthAccountId }))
-    await verifyIdentityWithEmailCode(app, browser)
-    await expectOk(browser.run("confirm_oauth_account_disconnection"))
-
-    for (const emailAddressVerified of [true, false]) {
-      const id = String(emailAddressVerified)
-      const oauthUser = { id, emailAddress: `${id}@example.com`, emailAddressVerified, name: id }
-      expect(await signInWithOAuth(app, oauthBrowser, oauthUser)).toBe("ok")
-    }
-
-    expect(await app.database.count("oauth_account")).toBe(2)
-    const oauthUserId = await getUserId(app, oauthBrowser)
-
-    expect(await app.auth.getUser(oauthUserId)).toMatchObject({
-      emailAddress: null,
-      name: "false",
-      image: null
-    })
-
-    const [onlyOAuthAccount] = await app.auth.getUserOAuthAccounts(oauthUserId)
-
-    expect(
-      await oauthBrowser.run("start_oauth_account_disconnection", {
-        oauthAccountId: onlyOAuthAccount!.id
-      })
-    ).toBe("last_signin_method")
-
-    await expectOk(oauthBrowser.run("start_passkey_registration"))
-
-    expect(await oauthBrowser.run("issue_identity_verification_email_code")).toBe(
-      "email_address_not_set"
-    )
-
-    expect(await verifyIdentityWithOAuth(app, oauthBrowser, { id: "true" })).toBe(
-      "oauth_account_not_connected"
-    )
-
-    expect(await verifyIdentityWithOAuth(app, oauthBrowser, { id: "false" })).toBe("ok")
-
-    await expectOk(
-      oauthBrowser.run(
-        "set_passkey_registration_passkey_webauthn_credential",
-        createPasskey().createCredential()
+      expect(await app.openBrowser().run("start_signup", { emailAddress })).toBe(
+        "email_address_already_used"
       )
-    )
 
-    await expectOk(
-      oauthBrowser.run("set_passkey_registration_passkey_name", { passkeyName: "Laptop" })
-    )
+      const passkey = createPasskey()
+      const passkeyId = await registerPasskey(app, browser, passkey)
+      const attempt = await app.auth.createPasskeySigninAttempt()
 
-    await expectOk(oauthBrowser.run("start_email_address_update"))
-    expect(await verifyIdentityWithOAuth(app, oauthBrowser, { id: "false" })).toBe("ok")
+      await expectOk(
+        app.openBrowser().run("verify_passkey_signin_webauthn_signature", {
+          passkeySigninAttemptId: attempt.id,
+          ...passkey.sign(attempt.challenge)
+        })
+      )
 
-    await expectOk(
-      oauthBrowser.run("set_email_address_update_new_email_address", {
-        newEmailAddress: "added@example.com"
+      const codeBrowser = app.openBrowser()
+      await expectOk(codeBrowser.run("start_email_code_signin", { emailAddress }))
+
+      // Confirming it's you used the first of the 5 attempts.
+      for (let index = 0; index < 4; index++) {
+        const result = await codeBrowser.run("verify_email_code_signin_email_code", {
+          emailCode: "A"
+        })
+
+        expect(result).toBe("incorrect_email_code")
+      }
+
+      const emailCode = app.lastCode("sendSigninEmailCode")
+
+      expect(await codeBrowser.run("verify_email_code_signin_email_code", { emailCode })).toBe(
+        "rate_limited"
+      )
+
+      advanceTime(60 * 1000)
+      await expectOk(codeBrowser.run("verify_email_code_signin_email_code", { emailCode }))
+
+      await expectOk(browser.run("start_email_address_update"))
+      await expectOk(browser.run("verify_email_address_update_user_password", { password }))
+      await expectOk(browser.run("set_email_address_update_new_email_address", { newEmailAddress }))
+
+      await expectOk(
+        browser.run("verify_email_address_update_new_email_address_verification_code", {
+          verificationCode: app.lastCode(
+            "sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail"
+          )
+        })
+      )
+
+      const exportData = { action: "export_data", operationId: "a" }
+      await startApplicationAction(app, browser, "replaced")
+      await startApplicationAction(app, browser, "a")
+
+      await expectOk(
+        browser.run("verify_application_action_user_password", { operationId: "a", password })
+      )
+
+      await app.auth.completeApplicationAction(browser.submitPage(), exportData)
+
+      await expect(
+        app.auth.completeApplicationAction(browser.submitPage(), exportData)
+      ).rejects.toThrow(InvalidApplicationActionSessionTokenError)
+
+      await expectOk(browser.run("start_password_update"))
+      await expectOk(browser.run("verify_password_update_user_password", { password }))
+      await expectOk(browser.run("set_password_update_new_password", { newPassword }))
+
+      await expectOk(browser.run("start_password_reset", { emailAddress: newEmailAddress }))
+
+      await expectOk(
+        browser.run("verify_password_reset_email_code", {
+          emailCode: app.lastCode("sendPasswordResetEmailCodeEmail")
+        })
+      )
+
+      await expectOk(browser.run("set_password_reset_new_password", { newPassword: password }))
+
+      const signinBrowser = app.openBrowser({
+        headers: {
+          "X-Real-IP": "203.0.113.1",
+          "CF-IPCountry": "US",
+          "User-Agent": "Test browser"
+        }
       })
-    )
 
-    await expectOk(
-      oauthBrowser.run("verify_email_address_update_new_email_address_verification_code", {
-        verificationCode: app.lastCode("sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail")
+      await expectOk(signinBrowser.run("sign_in", { emailAddress: newEmailAddress, password }))
+      await expectOk(signinBrowser.run("sign_out_all_devices"))
+      expect(await app.database.count("session")).toBe(0)
+      await expectOk(browser.run("sign_in", { emailAddress: newEmailAddress, password }))
+
+      advanceTime(60 * 1000)
+      await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
+      await verifyIdentityWithEmailCode(app, browser)
+      await expectOk(browser.run("confirm_passkey_deletion"))
+      expect(await app.auth.getUserPasskeyCount(userId)).toBe(0)
+
+      advanceTime(60 * 1000)
+      app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
+      expect(await connectOAuthAccount(app, browser)).toBe("ok")
+      const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+      const oauthAccountId = oauthAccount!.id
+      const oauthBrowser = app.openBrowser()
+      expect(await signInWithOAuth(app, oauthBrowser)).toBe("ok")
+      advanceTime(hour)
+      expect(await app.auth.getOAuthAccessToken(oauthAccountId)).toBe("access-token-3")
+      await expectOk(browser.run("start_oauth_account_disconnection", { oauthAccountId }))
+      await verifyIdentityWithEmailCode(app, browser)
+      await expectOk(browser.run("confirm_oauth_account_disconnection"))
+
+      for (const emailAddressVerified of [true, false]) {
+        const id = String(emailAddressVerified)
+        const oauthUser = { id, emailAddress: `${id}@example.com`, emailAddressVerified, name: id }
+        expect(await signInWithOAuth(app, oauthBrowser, oauthUser)).toBe("ok")
+      }
+
+      expect(await app.database.count("oauth_account")).toBe(2)
+      const oauthUserId = await getUserId(app, oauthBrowser)
+
+      expect(await app.auth.getUser(oauthUserId)).toMatchObject({
+        emailAddress: null,
+        name: "false",
+        image: null
       })
-    )
 
-    expect((await app.auth.getUser(oauthUserId)).emailAddress).toBe("added@example.com")
+      const [onlyOAuthAccount] = await app.auth.getUserOAuthAccounts(oauthUserId)
 
-    await expectOk(browser.run("start_signup", { emailAddress }))
-    advanceTime(hour)
-    await app.auth.cleanDatabase()
-    expect(await app.database.count("signup_session")).toBe(0)
+      expect(
+        await oauthBrowser.run("start_oauth_account_disconnection", {
+          oauthAccountId: onlyOAuthAccount!.id
+        })
+      ).toBe("last_signin_method")
 
-    await expectOk(signinBrowser.run("sign_in", { emailAddress: newEmailAddress, password }))
-    const [authSession] = await app.auth.getUserAuthSessions(userId)
+      await expectOk(oauthBrowser.run("start_passkey_registration"))
 
-    expect(authSession).toMatchObject({
-      createdAt: authSession!.updatedAt,
-      ipAddress: "203.0.113.1",
-      ipCountry: "US",
-      userAgent: "Test browser"
-    })
+      expect(await oauthBrowser.run("issue_identity_verification_email_code")).toBe(
+        "email_address_not_set"
+      )
 
-    await expectOk(browser.run("start_auth_session_deletion", { authSessionId: authSession!.id }))
+      expect(await verifyIdentityWithOAuth(app, oauthBrowser, { id: "true" })).toBe(
+        "oauth_account_not_connected"
+      )
 
-    await expectOk(browser.run("verify_auth_session_deletion_user_password", { password }))
+      expect(await verifyIdentityWithOAuth(app, oauthBrowser, { id: "false" })).toBe("ok")
 
-    await expectOk(
-      browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser))
-    )
+      await expectOk(
+        oauthBrowser.run(
+          "set_passkey_registration_passkey_webauthn_credential",
+          createPasskey().createCredential()
+        )
+      )
 
-    expect(await signinBrowser.run("sign_out")).toBe("invalid_auth_session_token")
-    await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
-    await verifyIdentityWithEmailCode(app, browser)
+      await expectOk(
+        oauthBrowser.run("set_passkey_registration_passkey_name", { passkeyName: "Laptop" })
+      )
 
-    await expectOk(
-      browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser))
-    )
+      await expectOk(oauthBrowser.run("start_email_address_update"))
+      expect(await verifyIdentityWithOAuth(app, oauthBrowser, { id: "false" })).toBe("ok")
 
-    expect(await app.auth.getUserAuthSessions(userId)).toHaveLength(1)
+      await expectOk(
+        oauthBrowser.run("set_email_address_update_new_email_address", {
+          newEmailAddress: "added@example.com"
+        })
+      )
 
-    await expectOk(browser.run("start_account_deletion"))
-    await expectOk(browser.run("verify_account_deletion_user_password", { password }))
-    await expectOk(browser.run("confirm_account_deletion"))
-    expect(await app.database.count("user")).toBe(2)
-    expect(app.logs.filter(({ type }) => type.includes("error"))).toEqual([])
-  })
-})
+      await expectOk(
+        oauthBrowser.run("verify_email_address_update_new_email_address_verification_code", {
+          verificationCode: app.lastCode(
+            "sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail"
+          )
+        })
+      )
 
-describe.each(cases)("$name, with $sessions", ({ createDatabase, options }) => {
-  test("manages every credential", async () => {
-    app = await createTestApp({
-      methods: allMethodsWithOAuth,
-      allowPasskeyOnly: true,
-      username: true,
-      phoneNumber: true,
-      rateLimit: false,
-      createDatabase,
-      names: options
-    })
+      expect((await app.auth.getUser(oauthUserId)).emailAddress).toBe("added@example.com")
 
-    const emailAddress = "user@example.com"
-    const browser = app.openBrowser()
-    const userId = await signUp(app, browser)
-    await expectOk(browser.run("set_username", { username: "Davey" }))
-    await expectOk(browser.run("start_username_update"))
-    await expectOk(browser.run("verify_username_update_user_password", { password }))
-    await expectOk(browser.run("set_username_update_new_username", { newUsername: "Codez" }))
-    await expectOk(browser.run("start_username_update"))
-    await verifyIdentityWithEmailCode(app, browser)
-    await expectOk(browser.run("set_username_update_new_username", { newUsername: null }))
+      await expectOk(browser.run("start_signup", { emailAddress }))
+      advanceTime(hour)
+      await app.auth.cleanDatabase()
+      expect(await app.database.countOperations("signup")).toBe(0)
 
-    await expectOk(browser.run("start_password_update"))
-    await expectOk(browser.run("verify_password_update_user_password", { password }))
-    await expectOk(browser.run("set_password_update_new_password", { newPassword: null }))
-    await expectOk(browser.run("start_password_update"))
-    await verifyIdentityWithEmailCode(app, browser)
-    await expectOk(browser.run("set_password_update_new_password", { newPassword }))
+      await expectOk(signinBrowser.run("sign_in", { emailAddress: newEmailAddress, password }))
+      const [authSession] = await app.auth.getUserAuthSessions(userId)
 
-    await expectOk(browser.run("start_phone_number_update"))
-    await verifyIdentityWithEmailCode(app, browser)
-
-    await expectOk(
-      browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber: "+14155550123" })
-    )
-
-    await expectOk(
-      browser.run("verify_phone_number_update_new_phone_number_verification_code", {
-        verificationCode: app.lastCode("sendPhoneNumberUpdateNewPhoneNumberVerificationCode")
+      expect(authSession).toMatchObject({
+        createdAt: authSession!.updatedAt,
+        ipAddress: "203.0.113.1",
+        ipCountry: "US",
+        userAgent: "Test browser"
       })
-    )
 
-    await expectOk(browser.run("start_phone_number_update"))
-    await verifyIdentityWithEmailCode(app, browser)
+      await expectOk(browser.run("start_auth_session_deletion", { authSessionId: authSession!.id }))
 
-    await expectOk(
-      browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber: null })
-    )
+      await expectOk(browser.run("verify_auth_session_deletion_user_password", { password }))
 
-    const passkey = createPasskey()
-    const passkeyId = await registerPasskey(app, browser, passkey)
-    await expectOk(browser.run("rename_passkey", { passkeyId, passkeyName: "Laptop" }))
-    const recoveryCodes = await generateRecoveryCodes(app, browser)
-    await updatePasskeyOnly(app, browser, passkey, true)
-    expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(10)
+      await expectOk(
+        browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser))
+      )
 
-    expect(await app.openBrowser().run("sign_in", { emailAddress, password: newPassword })).toBe(
-      "passkey_required"
-    )
+      expect(await signinBrowser.run("sign_out")).toBe("invalid_auth_session_token")
+      await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+      await verifyIdentityWithEmailCode(app, browser)
 
-    const visitor = app.openBrowser()
-    await expectOk(visitor.run("start_account_recovery", { recoveryCode: recoveryCodes[0]! }))
-    const newPasskey = createPasskey()
-    await registerAccountRecoveryPasskey(app, visitor, newPasskey)
-    await expectOk(visitor.run("set_account_recovery_passkey_name", { passkeyName: "Phone" }))
-    expect(await browser.run("sign_out")).toBe("invalid_auth_session_token")
-    expect((await app.auth.getUserPasskeys(userId)).map(({ name }) => name)).toEqual(["Phone"])
+      await expectOk(
+        browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser))
+      )
 
-    await expectOk(visitor.run("start_email_address_update"))
-    await verifyIdentityWithPasskey(app, visitor, newPasskey)
+      expect(await app.auth.getUserAuthSessions(userId)).toHaveLength(1)
 
-    await expectOk(
-      visitor.run("set_email_address_update_new_email_address", { newEmailAddress: null })
-    )
-
-    await updatePasskeyOnly(app, visitor, newPasskey, false)
-
-    expect(await app.auth.getUser(userId)).toMatchObject({
-      emailAddress: null,
-      phoneNumber: null,
-      username: null,
-      displayUsername: null,
-      passkeyOnly: false
+      await expectOk(browser.run("start_account_deletion"))
+      await expectOk(browser.run("verify_account_deletion_user_password", { password }))
+      await expectOk(browser.run("confirm_account_deletion"))
+      expect(await app.database.count("user")).toBe(2)
+      expect(app.logs.filter(({ type }) => type.includes("error"))).toEqual([])
     })
+  }
+)
 
-    expect(app.logs.filter(({ type }) => type.includes("error"))).toEqual([])
-  })
-})
+describe.each(cases)(
+  "$name, plural: $options.plural, camelCase: $options.camelCase",
+  ({ createDatabase, options }) => {
+    test("manages every credential", async () => {
+      app = await createTestApp({
+        methods: allMethodsWithOAuth,
+        allowPasskeyOnly: true,
+        username: true,
+        phoneNumber: true,
+        rateLimit: false,
+        createDatabase,
+        names: options
+      })
+
+      const emailAddress = "user@example.com"
+      const browser = app.openBrowser()
+      const userId = await signUp(app, browser)
+      await expectOk(browser.run("set_username", { username: "Davey" }))
+      await expectOk(browser.run("start_username_update"))
+      await expectOk(browser.run("verify_username_update_user_password", { password }))
+      await expectOk(browser.run("set_username_update_new_username", { newUsername: "Codez" }))
+      await expectOk(browser.run("start_username_update"))
+      await verifyIdentityWithEmailCode(app, browser)
+      await expectOk(browser.run("set_username_update_new_username", { newUsername: null }))
+
+      await expectOk(browser.run("start_password_update"))
+      await expectOk(browser.run("verify_password_update_user_password", { password }))
+      await expectOk(browser.run("set_password_update_new_password", { newPassword: null }))
+      await expectOk(browser.run("start_password_update"))
+      await verifyIdentityWithEmailCode(app, browser)
+      await expectOk(browser.run("set_password_update_new_password", { newPassword }))
+
+      await expectOk(browser.run("start_phone_number_update"))
+      await verifyIdentityWithEmailCode(app, browser)
+
+      await expectOk(
+        browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber: "+14155550123" })
+      )
+
+      await expectOk(
+        browser.run("verify_phone_number_update_new_phone_number_verification_code", {
+          verificationCode: app.lastCode("sendPhoneNumberUpdateNewPhoneNumberVerificationCode")
+        })
+      )
+
+      await expectOk(browser.run("start_phone_number_update"))
+      await verifyIdentityWithEmailCode(app, browser)
+
+      await expectOk(
+        browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber: null })
+      )
+
+      const passkey = createPasskey()
+      const passkeyId = await registerPasskey(app, browser, passkey)
+      await expectOk(browser.run("rename_passkey", { passkeyId, passkeyName: "Laptop" }))
+      const recoveryCodes = await generateRecoveryCodes(app, browser)
+      await updatePasskeyOnly(app, browser, passkey, true)
+      expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(10)
+
+      expect(await app.openBrowser().run("sign_in", { emailAddress, password: newPassword })).toBe(
+        "passkey_required"
+      )
+
+      const visitor = app.openBrowser()
+      await expectOk(visitor.run("start_account_recovery", { recoveryCode: recoveryCodes[0]! }))
+      const newPasskey = createPasskey()
+      await registerAccountRecoveryPasskey(app, visitor, newPasskey)
+      await expectOk(visitor.run("set_account_recovery_passkey_name", { passkeyName: "Phone" }))
+      expect(await browser.run("sign_out")).toBe("invalid_auth_session_token")
+      expect((await app.auth.getUserPasskeys(userId)).map(({ name }) => name)).toEqual(["Phone"])
+
+      await expectOk(visitor.run("start_email_address_update"))
+      await verifyIdentityWithPasskey(app, visitor, newPasskey)
+
+      await expectOk(
+        visitor.run("set_email_address_update_new_email_address", { newEmailAddress: null })
+      )
+
+      await updatePasskeyOnly(app, visitor, newPasskey, false)
+
+      expect(await app.auth.getUser(userId)).toMatchObject({
+        emailAddress: null,
+        phoneNumber: null,
+        username: null,
+        displayUsername: null,
+        passkeyOnly: false
+      })
+
+      expect(app.logs.filter(({ type }) => type.includes("error"))).toEqual([])
+    })
+  }
+)
 
 test("a one-time code can't be used twice at the same moment", async () => {
   for (const createDatabase of [createSQLiteDatabase, createDrizzlePostgresDatabase]) {
@@ -397,7 +407,7 @@ test("a one-time code can't be used twice at the same moment", async () => {
 
     expect(results.filter((result) => result === "ok")).toHaveLength(1)
     expect(results).not.toContain("unexpected_error")
-    expect(await app.database.count("auth_session")).toBe(2)
+    expect(await app.database.count("session")).toBe(2)
     await app.database.close()
   }
 

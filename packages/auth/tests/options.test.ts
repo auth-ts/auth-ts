@@ -195,7 +195,7 @@ test.each([
         : browser.run(`start_${flow}`)
     )
 
-    expect(await app.database.count("identity_verification_session")).toBe(1)
+    expect(await app.database.countOperations("identity_verification")).toBe(1)
 
     const laterApp = await createTestApp({
       methods: ["password"],
@@ -216,7 +216,7 @@ test.each([
         : laterBrowser.run(`cancel_${flow}`)
     )
 
-    expect(await app.database.count("identity_verification_session")).toBe(0)
+    expect(await app.database.countOperations("identity_verification")).toBe(0)
     expect([...laterBrowser.cookies.keys()]).toEqual(["auth_session_token"])
   }
 )
@@ -259,7 +259,7 @@ test("skips the notices that are left out", async () => {
 test("fails when an email with a code can't be sent", async () => {
   const app = await createTestApp()
   const browser = app.openBrowser()
-  app.failingEmails.add("sendSignupEmailAddressVerificationCodeEmail")
+  app.failingMessages.add("sendSignupEmailAddressVerificationCodeEmail")
   expect(await browser.run("start_signup", { emailAddress })).toBe("unexpected_error")
 
   expect(app.logs).toMatchObject([

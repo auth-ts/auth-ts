@@ -61,7 +61,10 @@ async function write(file: string, content: string) {
 
 const read = (file: string) => readFile(join(directory, file), "utf8")
 
-test("writes the table for application actions when there are any", async () => {
+const getTableNames = (schema: string) =>
+  [...schema.matchAll(/sqliteTable\("(\w+)"/g)].map(([, name]) => name)
+
+test("needs nothing more for application actions", async () => {
   const schemas: string[] = []
 
   for (const names of ["", "applicationActions: [],", 'applicationActions: ["export_data"],']) {
@@ -70,9 +73,8 @@ test("writes the table for application actions when there are any", async () => 
     schemas.push(await read("src/lib/auth-schema.ts"))
   }
 
-  expect(schemas[0]).not.toContain("application")
   expect(schemas[1]).toBe(schemas[0])
-  expect(schemas[2]).toContain('sqliteTable("application_action_session"')
+  expect(schemas[2]).toBe(schemas[0])
 })
 
 test("finds auth.ts and writes the tables it needs", async () => {
@@ -81,15 +83,13 @@ test("finds auth.ts and writes the tables it needs", async () => {
   await write("src/auth.ts", "export const auth = null")
   expect(await run("generate")).toEqual({ code: 0, output: "Wrote src/lib/auth-schema.ts" })
   const schema = await read("src/lib/auth-schema.ts")
-  expect(schema).toContain('sqliteTable("password_reset_session"')
-  expect(schema).not.toContain('"passkey"')
-  expect(schema).not.toContain('"rate_limit"')
+  expect(getTableNames(schema)).toEqual(["user", "session", "verification"])
 
   expect(await run("generate")).toEqual({ code: 0, output: "Wrote src/lib/auth-schema.ts" })
   expect(await read("src/lib/auth-schema.ts")).toBe(schema)
 })
 
-test("leaves out the tables for emails when the app sends none", async () => {
+test("leaves out the columns for codes when the app sends none", async () => {
   const provider = `{
     clientId: "",
     clientSecret: "",
@@ -106,40 +106,42 @@ test("leaves out the tables for emails when the app sends none", async () => {
 
   expect(await run("generate")).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
   const schema = await read("auth-schema.ts")
-  expect(schema).toContain('sqliteTable("oauth_account"')
-  expect(schema).not.toMatch(/"(signup|email_address_update)_session"/)
+  expect(getTableNames(schema)).toEqual(["user", "session", "verification", "oauth_account"])
+  expect(schema).not.toMatch(/"code(_hash|_salt)?"/)
 })
 
-test("only stores the codes the app sends, also while they are turned off", async () => {
-  const phoneNumber = `phoneNumber: {
-    sendSignupPhoneNumberVerificationCode: send,
-    sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send
-  },
-  signinCode: { sendSigninEmailCode: send },
-  password:`
+test("keeps the columns of a method that is turned off", async () => {
+  const both = config.replace(
+    "password:",
+    "signinCode: { sendSigninEmailCode: send },\n  passkey: {},\n  password:"
+  )
 
-  const both = config.replace("password:", phoneNumber)
   await write("auth.ts", both)
   await run("generate")
   const schema = await read("auth-schema.ts")
-  expect(schema).toContain('sqliteTable("email_code_signin_session"')
-  expect(schema).not.toContain("phone_code_signin_session")
-  const [resetTable] = /"password_reset_session", {[^]*?\n}/.exec(schema)!
-  expect(resetTable).toContain('"email_code_hash"')
-  expect(resetTable).not.toContain("phone_code")
+
+  for (const column of [
+    "code_hash",
+    "code_salt",
+    "passkey_verification_challenge",
+    "cose_public_key"
+  ]) {
+    expect(schema).toContain(`"${column}"`)
+  }
 
   await write(
     "auth.ts",
     both
       .replace("signinCode: {", "signinCode: { enabled: false,")
+      .replace("passkey: {", "passkey: { enabled: false,")
       .replace("password: {", "password: { enabled: false,")
       .replace("rateLimit:", "oauth: { acme: { getUser: send } }, rateLimit:")
   )
 
   await run("generate")
   const pausedSchema = await read("auth-schema.ts")
-  expect(pausedSchema).toContain('sqliteTable("email_code_signin_session"')
-  expect(pausedSchema).toContain(resetTable!)
+  const getColumns = (text: string) => text.match(/^  \w+: .*(?<!,)/gm) ?? []
+  expect(getColumns(pausedSchema)).toEqual(expect.arrayContaining(getColumns(schema)))
 })
 
 test("writes SQL, and never replaces it", async () => {
@@ -208,6 +210,62 @@ test("only removes passkeys and recovery codes when asked", async () => {
   expect((await run("generate")).code).toBe(1)
   expect((await run("generate", "--allow-removal")).code).toBe(0)
   expect(await read("auth-schema.ts")).not.toMatch(/passkey_only|"recovery_code"/)
+})
+
+test("only removes email addresses when asked", async () => {
+  const phoneConfig = config
+    .replace(/emailAddress: \{[^}]*\}/, (text) =>
+      text
+        .replace("emailAddress", "phoneNumber")
+        .replace(
+          "sendSignupEmailAddressVerificationCodeEmail",
+          "sendSignupPhoneNumberVerificationCode"
+        )
+        .replace(
+          "sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail",
+          "sendPhoneNumberUpdateNewPhoneNumberVerificationCode"
+        )
+    )
+    .replace("sendPasswordResetEmailCodeEmail", "sendPasswordResetPhoneCode")
+
+  await write("auth.ts", config)
+  await run("generate")
+  const schema = await read("auth-schema.ts")
+  expect(schema).toContain('"email_address"')
+
+  await write("auth.ts", phoneConfig)
+  const { code, output } = await run("generate")
+  expect(code).toBe(1)
+  expect(output).toContain("Your config no longer needs email_address,")
+  expect(output).toContain("add emailAddress or an oauth provider back. To delete it")
+  expect(await read("auth-schema.ts")).toBe(schema)
+
+  // A provider that is turned off still keeps them.
+  await write(
+    "auth.ts",
+    phoneConfig.replace("rateLimit:", "oauth: { acme: { enabled: false } }, rateLimit:")
+  )
+
+  expect((await run("generate")).code).toBe(0)
+  expect(await read("auth-schema.ts")).toContain('"email_address"')
+
+  await write("auth.ts", phoneConfig)
+  expect((await run("generate", "--allow-removal")).code).toBe(0)
+  expect(await read("auth-schema.ts")).not.toContain('"email_address"')
+})
+
+test("only stores the country with a header for it", async () => {
+  await write("auth.ts", config)
+  await run("generate")
+  expect(await read("auth-schema.ts")).not.toContain("ip_country")
+
+  await write(
+    "auth.ts",
+    config.replace("rateLimit:", 'clientIPCountryHeader: "CF-IPCountry", rateLimit:')
+  )
+
+  await run("generate")
+  expect(await read("auth-schema.ts")).toContain('text("ip_country")')
 })
 
 test("only removes two-step verification when asked", async () => {

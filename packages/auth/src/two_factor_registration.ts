@@ -1,6 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-import { isConstraintError } from "./database"
 import { generateEmailCode, hashEmailCode } from "./email_code"
 import { ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
@@ -21,10 +20,17 @@ import { generateTOTPKey } from "./totp"
 import { decryptTOTPKey, encryptTOTPKey } from "./totp_key_encryption"
 import {
   createTOTPCredentialInsertStatement,
-  createTwoFactorVerificationSessionsDeletionStatements,
-  getTwoFactorCodeColumns
+  createTwoFactorVerificationSessionsDeletionStatements
 } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
+import {
+  createCodeInsertStatement,
+  createCodeQuery,
+  createUserVerificationInsertStatement,
+  createVerificationDeletionStatement,
+  deleteUserVerification,
+  insertUserVerification
+} from "./verification"
 
 export interface TwoFactorRegistrationSession {
   id: string
@@ -55,33 +61,23 @@ export async function createTwoFactorRegistrationSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionTwoFactorRegistration,
       twoFactorRegistrationSessionId,
       now
     )
 
-  try {
-    await server.database.transaction([
-      {
-        statement:
-          "INSERT INTO two_factor_registration_session (id, auth_session_id, secret_hash, created_at) VALUES (?, ?, ?, ?)",
-        params: [
-          twoFactorRegistrationSessionId,
-          authSessionId,
-          hashSessionSecret(twoFactorRegistrationSessionSecret),
-          toUnixSeconds(now)
-        ]
-      },
-      createIdentityVerificationSessionInsertStatement(identityVerificationSession)
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemNotFoundError()
-    }
-
-    throw new Error(`failed to create two factor registration session: ${String(error)}`)
-  }
+  await insertUserVerification(server, [
+    createUserVerificationInsertStatement({
+      id: twoFactorRegistrationSessionId,
+      action: "two_factor_registration",
+      authSessionId,
+      secretHash: hashSessionSecret(twoFactorRegistrationSessionSecret),
+      createdAt: now
+    }),
+    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
+  ])
 
   return {
     twoFactorRegistrationSessionId,
@@ -95,13 +91,21 @@ export async function getTwoFactorRegistrationSession(
   server: Server,
   twoFactorRegistrationSessionId: string
 ): Promise<TwoFactorRegistrationSession> {
+  const codes = createCodeQuery(
+    "two_factor_registration",
+    server.twoFactorEmailCode,
+    server.twoFactorPhoneCode
+  )
+
   const row = await server.database.queryOne(
-    `SELECT auth_session_id, secret_hash, identity_verified, created_at, ${
+    `SELECT verification.session_id, verification.secret_hash, verification.identity_verified, verification.created_at, ${
       server.twoFactorTOTP
-        ? "CASE WHEN encrypted_totp_key IS NULL THEN 0 ELSE 1 END AS totp_key_issued"
+        ? "CASE WHEN verification.totp_key IS NULL THEN 0 ELSE 1 END AS totp_key_issued"
         : "0 AS totp_key_issued"
-    }, ${getTwoFactorCodeColumns(server)} FROM two_factor_registration_session WHERE id = ?`,
-    [twoFactorRegistrationSessionId]
+    }, ${codes.columns} FROM verification
+${codes.joins}
+WHERE verification.id = ? AND verification.action = 'two_factor_registration' AND verification.expires_at > ?`,
+    [twoFactorRegistrationSessionId, toUnixSeconds(new Date())]
   )
 
   if (row === null) {
@@ -120,10 +124,6 @@ export async function getTwoFactorRegistrationSession(
     phoneCodeSalt: row.bytesNullable(8),
     phoneCodeCreatedAt: row.get(9) === null ? null : fromUnixSeconds(row.number(9)),
     createdAt: fromUnixSeconds(row.number(3))
-  }
-
-  if (Date.now() - twoFactorRegistrationSession.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError()
   }
 
   return twoFactorRegistrationSession
@@ -207,21 +207,7 @@ export async function deleteTwoFactorRegistrationSession(
   server: Server,
   twoFactorRegistrationSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction([
-    {
-      statement:
-        "DELETE FROM identity_verification_session WHERE verifying_action = 'two_factor_registration' AND verifying_action_id = ? AND EXISTS (SELECT 1 FROM two_factor_registration_session WHERE id = ?)",
-      params: [twoFactorRegistrationSessionId, twoFactorRegistrationSessionId]
-    },
-    {
-      statement: "DELETE FROM two_factor_registration_session WHERE id = ? RETURNING id",
-      params: [twoFactorRegistrationSessionId]
-    }
-  ])
-
-  if (results[1] === undefined || results[1].count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await deleteUserVerification(server, twoFactorRegistrationSessionId, "two_factor_registration")
 }
 
 export async function issueTwoFactorRegistrationSessionTOTPKey(
@@ -232,7 +218,7 @@ export async function issueTwoFactorRegistrationSessionTOTPKey(
   const totpKey = generateTOTPKey()
 
   const result = await server.database.query(
-    "UPDATE two_factor_registration_session SET encrypted_totp_key = ? WHERE id = ? AND identity_verified = 1 RETURNING id",
+    "UPDATE verification SET totp_key = ? WHERE id = ? AND action = 'two_factor_registration' AND identity_verified = 1 RETURNING id",
     [await encryptTOTPKey(server, userId, totpKey), twoFactorRegistrationSessionId]
   )
 
@@ -249,7 +235,7 @@ export async function getTwoFactorRegistrationSessionTOTPKey(
   userId: string
 ): Promise<Uint8Array> {
   const row = await server.database.queryOne(
-    "SELECT encrypted_totp_key FROM two_factor_registration_session WHERE id = ?",
+    "SELECT totp_key FROM verification WHERE id = ? AND action = 'two_factor_registration'",
     [twoFactorRegistrationSessionId]
   )
 
@@ -271,10 +257,16 @@ export async function issueTwoFactorRegistrationSessionEmailCode(
   const emailCodeSalt = generateHashingSalt()
   const emailCodeHash = await hashEmailCode(server, emailCode, emailCodeSalt)
 
-  const result = await server.database.query(
-    "UPDATE two_factor_registration_session SET email_code_hash = ?, email_code_salt = ? WHERE id = ? AND identity_verified = 1 RETURNING id",
-    [emailCodeHash, emailCodeSalt, twoFactorRegistrationSessionId]
+  const { statement, params } = createCodeInsertStatement(
+    twoFactorRegistrationSessionId,
+    "two_factor_registration",
+    "email_code",
+    emailCodeHash,
+    emailCodeSalt,
+    "AND verification.identity_verified = 1"
   )
+
+  const result = await server.database.query(statement, params)
 
   if (result.count() < 1) {
     throw new ItemNotFoundError()
@@ -291,10 +283,16 @@ export async function issueTwoFactorRegistrationSessionPhoneCode(
   const phoneCodeSalt = generateHashingSalt()
   const phoneCodeHash = await hashPhoneCode(server, phoneCode, phoneCodeSalt)
 
-  const result = await server.database.query(
-    "UPDATE two_factor_registration_session SET phone_code_hash = ?, phone_code_salt = ?, phone_code_created_at = ? WHERE id = ? AND identity_verified = 1 RETURNING id",
-    [phoneCodeHash, phoneCodeSalt, toUnixSeconds(new Date()), twoFactorRegistrationSessionId]
+  const { statement, params } = createCodeInsertStatement(
+    twoFactorRegistrationSessionId,
+    "two_factor_registration",
+    "phone_code",
+    phoneCodeHash,
+    phoneCodeSalt,
+    "AND verification.identity_verified = 1"
   )
+
+  const result = await server.database.query(statement, params)
 
   if (result.count() < 1) {
     throw new ItemNotFoundError()
@@ -322,7 +320,7 @@ export async function completeTwoFactorRegistration(
 
   const passkeyOnlyCondition = server.passkeyOnlyTables ? " AND passkey_only = 0" : ""
 
-  const condition = `EXISTS (SELECT 1 FROM two_factor_registration_session WHERE id = ? AND identity_verified = 1)
+  const condition = `EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'two_factor_registration' AND identity_verified = 1)
 AND EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NOT NULL${contactCondition}${passkeyOnlyCondition})`
 
   const conditionParams = [twoFactorRegistrationSessionId, userId]
@@ -365,10 +363,10 @@ AND EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NOT NULL${conta
       statement: `UPDATE user SET two_factor_method = ? WHERE id = ? AND ${condition} RETURNING id`,
       params: [twoFactorMethod, userId, ...conditionParams]
     },
-    {
-      statement: `DELETE FROM two_factor_registration_session WHERE id = ? AND identity_verified = 1`,
-      params: [twoFactorRegistrationSessionId]
-    }
+    createVerificationDeletionStatement(
+      "verification.id = ? AND verification.action = 'two_factor_registration' AND verification.identity_verified = 1",
+      [twoFactorRegistrationSessionId]
+    )
   ])
 
   const userRows = results.at(-2)

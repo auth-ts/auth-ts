@@ -2,7 +2,8 @@ import {
   type ActionResult,
   actionSignIn,
   actionStartPasswordReset,
-  startPasswordResetAction
+  startPasswordResetAction,
+  signInUserAction
 } from "./actions"
 import {
   type AuthSession,
@@ -11,7 +12,7 @@ import {
 } from "./auth_session"
 import { ItemConflictError, ItemNotFoundError, UsernameAlreadySetError } from "./errors"
 import { logActionInternalError } from "./logging"
-import { signInUserAction, startPhoneNumberPasswordResetAction } from "./phone_number_actions"
+import { startPhoneNumberPasswordResetAction } from "./phone_number_actions"
 import { logUsernameUpdatedRequestEvent } from "./request_events"
 import type { Server } from "./server"
 import {

@@ -69,7 +69,7 @@ describe("connecting", () => {
       value: "acme octocat"
     })
 
-    expect(await app.database.count("oauth_account_connection_session")).toBe(0)
+    expect(await app.database.countOperations("oauth_account_connection")).toBe(0)
     expect(app.logs).toEqual([])
   })
 
@@ -99,7 +99,7 @@ describe("connecting", () => {
     expect(await connectOAuthAccount(app, browser, { label: "hubot" })).toBe("ok")
     expect(await app.auth.getUserOAuthAccounts(userId)).toMatchObject([{ label: "hubot" }])
     expect(app.emails).toHaveLength(emailCount + 1)
-    expect(await app.database.count("oauth_account_connection_session")).toBe(0)
+    expect(await app.database.countOperations("oauth_account_connection")).toBe(0)
   })
 
   test("fills in the user's name and image", async () => {
@@ -161,15 +161,15 @@ describe("connecting", () => {
     let authorizationURL = await startOAuthAccountConnection(app, browser)
     const response = await browser.visit(app.provider.deny(authorizationURL))
     expect(response.headers.get("Location")).toBe(`${origin}/sign-in?error=access_denied`)
-    expect(await app.database.count("oauth_account_connection_session")).toBe(0)
+    expect(await app.database.countOperations("oauth_account_connection")).toBe(0)
 
     await expectOk(
       browser.run("start_oauth_account_connection", { provider: "acme", ...oauthURLs })
     )
 
     await expectOk(browser.run("cancel_identity_verification"))
-    expect(await app.database.count("oauth_account_connection_session")).toBe(0)
-    expect(await app.database.count("identity_verification_session")).toBe(0)
+    expect(await app.database.countOperations("oauth_account_connection")).toBe(0)
+    expect(await app.database.countOperations("identity_verification")).toBe(0)
     expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
 
     await startOAuthAccountConnection(app, browser)
@@ -199,7 +199,7 @@ describe("connecting", () => {
 
   test("a failing notice doesn't stop it", async () => {
     const { app, browser } = await createSignedInApp()
-    app.failingEmails.add("sendOAuthAccountConnectedNotificationEmail")
+    app.failingMessages.add("sendOAuthAccountConnectedNotificationEmail")
     expect(await connectOAuthAccount(app, browser)).toBe("ok")
     expect(app.logs).toHaveLength(1)
   })
@@ -262,7 +262,7 @@ describe("cancelling while the provider answers", () => {
     expect(await callback).toBe("conflict")
     expect(await app.auth.getUserOAuthAccounts(userId)).toEqual(oauthAccounts)
     expect(await getTokens()).toEqual(storedTokens)
-    expect(await app.database.count("auth_session")).toBe(1)
+    expect(await app.database.count("session")).toBe(1)
     expect(await app.auth.getUser(userId)).toMatchObject({ name: null, image: null })
   })
 })
@@ -366,14 +366,14 @@ describe("disconnecting", () => {
     const oauthAccountId = oauthAccount!.id
     await expectOk(browser.run("start_oauth_account_disconnection", { oauthAccountId }))
     await expectOk(browser.run("cancel_identity_verification"))
-    expect(await app.database.count("oauth_account_disconnection_session")).toBe(0)
+    expect(await app.database.countOperations("oauth_account_disconnection")).toBe(0)
 
     await expectOk(browser.run("start_oauth_account_disconnection", { oauthAccountId }))
     await verifyIdentityWithEmailCode(app, browser)
     await expectOk(browser.run("cancel_oauth_account_disconnection"))
     expect(await app.auth.getUserOAuthAccounts(userId)).toHaveLength(1)
 
-    app.failingEmails.add("sendOAuthAccountDisconnectedNotificationEmail")
+    app.failingMessages.add("sendOAuthAccountDisconnectedNotificationEmail")
     await expectOk(browser.run("start_oauth_account_disconnection", { oauthAccountId }))
     await verifyIdentityWithEmailCode(app, browser)
     await expectOk(browser.run("confirm_oauth_account_disconnection"))

@@ -1,6 +1,6 @@
 ---
 title: "Confirm your own actions"
-description: "Ask people to confirm it's them before something your app does, such as deleting a project."
+description: "Ask people to confirm it's them before something your app does, such as exporting data or deleting a project."
 ---
 
 Use this before something in your own app that someone with a stolen session shouldn't be able to do, such as exporting data, deleting a project or changing where payouts go. Your server starts and finishes the action. In between, people confirm it's them on the same [identity pages](/docs/account/verify) as everything else.
@@ -15,11 +15,11 @@ List the names of your actions:
 applicationActions: ["delete_project", "export_data"]
 ```
 
-Then [create the tables](/docs/database) again. This adds one table, `application_action_session`. Other names are refused by TypeScript and on your server.
+This needs no new tables. Other names are refused by TypeScript and on your server.
 
 ## How it works
 
-1. Your server calls `startApplicationAction` with the name and an `operationId`.
+1. Your server calls `startApplicationAction` with the name, and gets an `operationId`.
 2. The person confirms it's them, with any method you've turned on.
 3. Your confirmation page shows what is about to happen.
 4. Your server calls `completeApplicationAction` with the same name and `operationId`, then does the work.
@@ -32,15 +32,61 @@ Starting and finishing aren't in this list, because only your server can do them
 
 ## The operation ID
 
-`operationId` is an ID your server makes for this one operation. Save the details under it, such as which project to delete, and never change them. Then what was confirmed is what happens.
+`operationId` stands for this one operation. auth.ts makes a new one each time you start, and `startApplicationAction` returns it. Your confirmation page also gets it from `validateRequestApplicationActionSessionToken`, and sends it back when they confirm.
 
-Make a new one each time. If you used the project's ID or the user's ID, an old page could confirm a newer request.
+If you need to remember more than the name of the action, such as which project to delete, save the details on your server first and pass their ID as `operationId`. Make a new ID each time, and never change the details. Then what was confirmed is what happens. If you used the project's ID or the user's ID, an old page could confirm a newer request.
+
+An `operationId` that is `undefined` counts as left out. Anything else that isn't a string with something in it is refused.
 
 auth.ts stores the name and the ID, and nothing else about your operation. Don't put personal data or secrets in the ID.
 
+## Export data
+
+This always exports the data of whoever is signed in, so there are no details to save:
+
+```ts title="src/lib/data-export.ts"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "./auth"
+
+export const startDataExport = createServerFn({ method: "POST" }).handler(async () => {
+  await auth.startApplicationAction(getRequest(), { action: "export_data" })
+})
+
+export const loadDataExport = createServerFn().handler(async () => {
+  const request = getRequest()
+  const { authSession } = await auth.validateRequestAuthSessionToken(request)
+
+  const { applicationActionSession } =
+    await auth.validateRequestApplicationActionSessionToken(request)
+
+  const { authSessionId, action, operationId, identityVerified } = applicationActionSession
+
+  if (authSessionId !== authSession.id || action !== "export_data") {
+    throw new Error("data export not found")
+  }
+
+  return { operationId, identityVerified }
+})
+
+export const exportData = createServerFn({ method: "POST" })
+  .validator((operationId: string) => operationId)
+  .handler(async ({ data: operationId }) => {
+    const request = getRequest()
+    const { authSession } = await auth.validateRequestAuthSessionToken(request)
+
+    await auth.completeApplicationAction(request, { action: "export_data", operationId })
+
+    const { emailAddress, name } = await auth.getUser(authSession.userId)
+    return { emailAddress, name }
+  })
+```
+
+The button and the last page work like the ones for [deleting a project](#delete-a-project). The example app has [the functions](https://github.com/auth-ts/auth-ts/blob/main/examples/tanstack-start-d1/src/lib/data-export.ts) and [the page](https://github.com/auth-ts/auth-ts/blob/main/examples/tanstack-start-d1/src/routes/export-data/confirm.tsx).
+
 ## Delete a project
 
-This example keeps each request to delete a project in its own table:
+Here the confirmation page has to say which project, so each request to delete one is a row in your own table. Its ID is the operation ID:
 
 ```ts title="src/lib/schema.ts"
 import { sqliteTable, text } from "drizzle-orm/sqlite-core"
@@ -227,7 +273,7 @@ function DeleteProjectPage() {
 }
 ```
 
-Delete old rows in `project_deletion` yourself, for example in your nightly cleanup. For something without details to save, you don't need a table. The [example app](https://github.com/auth-ts/auth-ts/blob/main/examples/tanstack-start-d1/src/lib/data-export.ts) exports a user's data with a new random ID each time.
+Delete old rows in `project_deletion` yourself, for example in your nightly cleanup.
 
 ## Reuse your identity pages
 
@@ -265,10 +311,7 @@ Always pass the ID the page showed. Don't read it from `applicationActionSession
 Both return `headers`. If you've set `setCookie`, you can ignore them. If not, add them to your response:
 
 ```ts
-const { headers } = await auth.startApplicationAction(request, {
-  action: "delete_project",
-  operationId
-})
+const { headers } = await auth.startApplicationAction(request, { action: "export_data" })
 
 headers.set("Location", "/verify-identity")
 return new Response(null, { status: 303, headers })

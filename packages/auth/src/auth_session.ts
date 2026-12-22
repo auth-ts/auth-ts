@@ -1,14 +1,23 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-import { renewAuthSessionTokenCookie, renewedAuthSessionTokenCookieName } from "./cookies"
+import {
+  rememberedDeviceTokenCookiePrefix,
+  renewAuthSessionTokenCookie,
+  renewedAuthSessionTokenCookieName
+} from "./cookies"
 import { type DatabaseStatement, isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError, PasskeyRequiredError } from "./errors"
 import { logActionInternalError } from "./logging"
+import { createRememberedDeviceDeletionStatement } from "./remembered_device"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { generateItemId } from "./random"
-import { createNotPasskeyOnlyCondition, createSigninMethodLockStatement } from "./signin_method"
+import { createNotPasskeyOnlyCondition, createPasskeyOnlyLockStatements } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import {
+  createAuthSessionVerificationsCondition,
+  createVerificationDeletionStatement
+} from "./verification"
 
 export interface AuthSession {
   id: string
@@ -111,15 +120,18 @@ export function generateAuthSession(
 // Passkey sign-in has its own function, so this one refuses passkey-only accounts.
 export async function createAuthSession(
   server: Server,
-  userId: string
+  userId: string,
+  // Has to be there still if it replaced the second step.
+  rememberedDeviceId: string | null = null
 ): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
   const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
 
   const insertStatement: DatabaseStatement = {
-    statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
-SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM user WHERE id = ? ${createNotPasskeyOnlyCondition(server)}
+    statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})
+SELECT ?, id, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} FROM user WHERE id = ? ${createNotPasskeyOnlyCondition(server)}
+${rememberedDeviceId === null ? "" : "AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'remembered_device' AND user_id = ? AND expires_at > ?)"}
 RETURNING id`,
     params: [
       authSession.id,
@@ -128,9 +140,10 @@ RETURNING id`,
       toUnixSeconds(authSession.updatedAt),
       toUnixSeconds(authSession.expiresAt),
       authSession.ipAddress,
-      authSession.ipCountry,
       authSession.userAgent,
-      authSession.userId
+      ...(server.clientIPCountryHeader ? [authSession.ipCountry] : []),
+      authSession.userId,
+      ...(rememberedDeviceId === null ? [] : [rememberedDeviceId, userId, toUnixSeconds(now)])
     ]
   }
 
@@ -138,12 +151,33 @@ RETURNING id`,
   let userRows
 
   try {
-    if (server.passkeyOnlyTables) {
-      ;[, rows, userRows] = await server.database.transaction([
-        createSigninMethodLockStatement(userId),
+    if (server.passkeyOnlyTables || rememberedDeviceId !== null) {
+      const lockStatements = createPasskeyOnlyLockStatements(server, userId)
+
+      const results = await server.database.transaction([
+        ...lockStatements,
         insertStatement,
-        { statement: "SELECT id FROM user WHERE id = ?", params: [userId] }
+        ...(rememberedDeviceId === null
+          ? []
+          : [
+              {
+                statement:
+                  "UPDATE verification SET target_id = ? WHERE id = ? AND action = 'remembered_device' AND EXISTS (SELECT 1 FROM session WHERE id = ?)",
+                params: [authSession.id, rememberedDeviceId, authSession.id]
+              }
+            ]),
+        ...(server.passkeyOnlyTables
+          ? [
+              {
+                statement: "SELECT id FROM user WHERE id = ? AND passkey_only = 1",
+                params: [userId]
+              }
+            ]
+          : [])
       ])
+
+      rows = results[lockStatements.length]
+      userRows = server.passkeyOnlyTables ? results.at(-1) : undefined
     } else {
       rows = await server.database.query(insertStatement.statement, insertStatement.params)
     }
@@ -152,11 +186,10 @@ RETURNING id`,
       throw new ItemConflictError()
     }
 
-    throw new Error(`failed to insert into auth_session table: ${String(error)}`)
+    throw new Error(`failed to insert into session table: ${String(error)}`)
   }
 
   if (rows === undefined || rows.count() < 1) {
-    // The user still exists, so the account only allows passkeys.
     if (userRows !== undefined && userRows.count() > 0) {
       throw new PasskeyRequiredError()
     }
@@ -169,7 +202,7 @@ RETURNING id`,
 
 export async function getAuthSession(server: Server, authSessionId: string): Promise<AuthSession> {
   const row = await server.database.queryOne(
-    "SELECT user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent FROM auth_session WHERE id = ?",
+    `SELECT user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ${server.clientIPCountryHeader ? "ip_country" : "NULL AS ip_country"}, user_agent FROM session WHERE id = ?`,
     [authSessionId]
   )
 
@@ -201,7 +234,7 @@ export async function getUserAuthSessions(
   userId: string
 ): Promise<AuthSessionInfo[]> {
   const rows = await server.database.query(
-    "SELECT id, created_at, updated_at, expires_at, ip_address, ip_country, user_agent FROM auth_session WHERE user_id = ? AND expires_at > ? ORDER BY updated_at DESC, created_at DESC, id",
+    `SELECT id, created_at, updated_at, expires_at, ip_address, ${server.clientIPCountryHeader ? "ip_country" : "NULL AS ip_country"}, user_agent FROM session WHERE user_id = ? AND expires_at > ? ORDER BY updated_at DESC, created_at DESC, id`,
     [userId, toUnixSeconds(new Date())]
   )
 
@@ -269,13 +302,13 @@ export async function validateAuthSessionToken(
     authSession.userAgent = server.userAgent
 
     const result = await server.database.query(
-      "UPDATE auth_session SET updated_at = ?, expires_at = ?, ip_address = ?, ip_country = ?, user_agent = ? WHERE id = ? AND updated_at = ? RETURNING id",
+      `UPDATE session SET updated_at = ?, expires_at = ?, ip_address = ?, user_agent = ?${server.clientIPCountryHeader ? ", ip_country = ?" : ""} WHERE id = ? AND updated_at = ? RETURNING id`,
       [
         toUnixSeconds(authSession.updatedAt),
         toUnixSeconds(authSession.expiresAt),
         authSession.ipAddress,
-        authSession.ipCountry,
         authSession.userAgent,
+        ...(server.clientIPCountryHeader ? [authSession.ipCountry] : []),
         authSession.id,
         toUnixSeconds(previouslyUpdatedAt)
       ]
@@ -355,90 +388,61 @@ export async function validateRequestAuthSessionToken(
   return { authSession, authSessionToken }
 }
 
-// Some databases don't enforce foreign keys, so these rows are deleted with their auth session.
-export function getAuthSessionTables(server: SharedServer): string[] {
-  const { password, passkey, oauth } = server.authMethods
-
-  return [
-    "auth_session_deletion_session",
-    ...(server.applicationActions ? ["application_action_session"] : []),
-    ...(server.emailAddress ? ["email_address_update_session"] : []),
-    ...(server.phoneNumber ? ["phone_number_update_session"] : []),
-    ...(server.username ? ["username_update_session"] : []),
-    ...(password ? ["password_update_session"] : []),
-    ...(passkey ? ["passkey_registration_session", "passkey_deletion_session"] : []),
-    ...(server.passkeyOnlyTables ? ["passkey_only_update_session"] : []),
-    ...(server.recoveryCodeTables ? ["recovery_code_generation_session"] : []),
-    ...(oauth ? ["oauth_account_connection_session", "oauth_account_disconnection_session"] : []),
-    ...(server.twoFactor ? ["two_factor_registration_session", "two_factor_deletion_session"] : []),
-    ...(server.identityVerificationTable ? ["identity_verification_session"] : [])
-  ]
-}
-
-function createAuthSessionChangesDeleteStatements(
-  server: Server,
-  authSessionIds: string[]
-): DatabaseStatement[] {
-  const placeholders = authSessionIds.map(() => "?").join(", ")
-
-  return [...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
-    statement: `DELETE FROM ${table} WHERE auth_session_id IN (${placeholders})`,
-    params: authSessionIds
-  }))
-}
-
 // Ends every unfinished account change the session has started, but not the session.
 export async function cancelAuthSessionChanges(
   server: Server,
   authSessionId: string
 ): Promise<void> {
-  await server.database.transaction(
-    createAuthSessionChangesDeleteStatements(server, [authSessionId])
-  )
+  await server.database.execute("DELETE FROM verification WHERE session_id = ?", [authSessionId])
 }
 
-export async function deleteAuthSession(server: Server, authSessionId: string): Promise<void> {
-  if ((await deleteAuthSessions(server, [authSessionId])) < 1) {
+export async function deleteAuthSession(
+  server: Server,
+  authSessionId: string,
+  forgottenUserId: string | null
+): Promise<void> {
+  if ((await deleteAuthSessions(server, [authSessionId], forgottenUserId)) < 1) {
     throw new ItemNotFoundError()
   }
 }
 
-// Returns how many of them still existed.
+// Returns how many of them still existed. With a user ID, this browser is no longer remembered.
 export async function deleteAuthSessions(
   server: Server,
-  authSessionIds: string[]
+  authSessionIds: string[],
+  forgottenUserId: string | null = null
 ): Promise<number> {
   const placeholders = authSessionIds.map(() => "?").join(", ")
 
   const results = await server.database.transaction([
-    ...(server.identityVerificationTable
-      ? [
-          {
-            statement: `DELETE FROM identity_verification_session WHERE verifying_action = 'auth_session_deletion' AND verifying_action_id IN (SELECT id FROM auth_session_deletion_session WHERE target_auth_session_id IN (${placeholders}))`,
-            params: authSessionIds
-          }
-        ]
-      : []),
-    ...createAuthSessionChangesDeleteStatements(server, authSessionIds),
+    ...(forgottenUserId === null
+      ? []
+      : [createRememberedDeviceDeletionStatement(server, forgottenUserId, authSessionIds)]),
+    // Some databases don't enforce foreign keys, so these rows are deleted first.
+    createVerificationDeletionStatement(createAuthSessionVerificationsCondition(placeholders), [
+      ...authSessionIds,
+      ...authSessionIds
+    ]),
     {
-      statement: `DELETE FROM auth_session_deletion_session WHERE target_auth_session_id IN (${placeholders})`,
-      params: authSessionIds
-    },
-    {
-      statement: `DELETE FROM auth_session WHERE id IN (${placeholders}) RETURNING id`,
+      statement: `DELETE FROM session WHERE id IN (${placeholders}) RETURNING id`,
       params: authSessionIds
     }
   ])
+
+  if (forgottenUserId !== null) {
+    server.authSessionCookies.set(rememberedDeviceTokenCookiePrefix + forgottenUserId, "")
+  }
 
   return results.at(-1)?.count() ?? 0
 }
 
 export async function deleteUserAuthSessions(server: SharedServer, userId: string): Promise<void> {
   await server.database.transaction([
-    ...[...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
-      statement: `DELETE FROM ${table} WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = ?)`,
+    {
+      statement:
+        "DELETE FROM verification WHERE user_id = ? AND (session_id IS NOT NULL OR action = 'remembered_device')",
       params: [userId]
-    })),
-    { statement: "DELETE FROM auth_session WHERE user_id = ?", params: [userId] }
+    },
+    { statement: "DELETE FROM session WHERE user_id = ?", params: [userId] }
   ])
 }

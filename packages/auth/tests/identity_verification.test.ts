@@ -98,11 +98,11 @@ describe.each(flows)("$action", ({ action, cookie, start, cancel }) => {
 
     expect(result).toMatchObject({ ok: true, values: { verifiedAction: action } })
     expect(browser.cookies.has(identityCookie)).toBe(false)
-    expect(await app.database.count("identity_verification_session")).toBe(0)
+    expect(await app.database.countOperations("identity_verification")).toBe(0)
 
     expect(await cancel(browser)).toBe("ok")
     expect(browser.cookies.has(cookie)).toBe(false)
-    expect(await app.database.count(`${action}_session`)).toBe(0)
+    expect(await app.database.countOperations(action)).toBe(0)
   })
 
   test("is verified with a passkey", async () => {
@@ -125,8 +125,8 @@ describe.each(flows)("$action", ({ action, cookie, start, cancel }) => {
     const result = await browser.sendAction("cancel_identity_verification")
     expect(result).toMatchObject({ ok: true, values: { cancelledAction: action } })
     expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
-    expect(await app.database.count("identity_verification_session")).toBe(0)
-    expect(await app.database.count(`${action}_session`)).toBe(0)
+    expect(await app.database.countOperations("identity_verification")).toBe(0)
+    expect(await app.database.countOperations(action)).toBe(0)
   })
 
   test("ends after an hour", async () => {

@@ -77,7 +77,7 @@ async function startEveryFlow(
 const otherToken = `a.${Buffer.alloc(32).toString("base64")}`
 
 describe.each(actions.filter(({ sessions }) => sessions.length > 0))("$name", (action) => {
-  test("refuses a session that is missing or made up", async () => {
+  test("refuses a session that is missing, made up or for something else", async () => {
     const app = await createTestApp({
       methods: allMethodsWithOAuth,
       allowPasskeyOnly: true,
@@ -99,8 +99,10 @@ describe.each(actions.filter(({ sessions }) => sessions.length > 0))("$name", (a
       const name = sessionTokenCookieNames[session]
       const [id] = cookies.get(name)!.split(".")
       const wrongSecret = `${id}.${Buffer.alloc(32).toString("base64")}`
+      const others = [...cookies.keys()].filter((cookie) => cookie !== name)
+      const otherTokens = others.map((cookie) => cookies.get(cookie)!)
 
-      for (const token of [null, "", otherToken, wrongSecret]) {
+      for (const token of [null, "", otherToken, wrongSecret, ...otherTokens]) {
         cookies.forEach((value, cookie) => browser.cookies.set(cookie, value))
 
         if (token === null) {
@@ -305,18 +307,7 @@ test.each(finishingActions)(
     })
 
     const browser = await startEveryFlow(app, emailAddress)
-    const tables = await app.database.tables()
-    await app.database.query("UPDATE signup_session SET email_address_verified = 1")
-
-    for (const table of tables) {
-      if (
-        /_(update|registration|deletion|reset|connection|disconnection|generation)_session$/.test(
-          table
-        )
-      ) {
-        await app.database.query(`UPDATE ${table} SET identity_verified = 1`)
-      }
-    }
+    await app.database.query("UPDATE verification SET identity_verified = 1")
 
     if (name.includes("two_factor")) {
       await setTwoFactorMethod(app, "email_code")

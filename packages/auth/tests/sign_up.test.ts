@@ -47,7 +47,7 @@ test("signs up with a password", async () => {
   expect(user).toMatchObject({ emailAddress: "user@example.com", name: null, image: null })
   expect(user.passwordHash).toHaveLength(32)
   expect(browser.cookies.has("signup_session_token")).toBe(false)
-  expect(await app.database.count("signup_session")).toBe(0)
+  expect(await app.database.countOperations("signup")).toBe(0)
 })
 
 test("signs up with a passkey", async () => {
@@ -106,13 +106,13 @@ test("refuses a wrong verification code", async () => {
   expect(await browser.run("set_signup_password", { password })).toBe("email_address_not_verified")
 })
 
-test("sends the same verification code again", async () => {
+test("sends a new verification code when asked again", async () => {
   const app = await createTestApp()
   const browser = app.openBrowser()
   await expectOk(browser.run("start_signup", { emailAddress: "user@example.com" }))
   await expectOk(browser.run("send_signup_email_address_verification_code"))
   expect(app.emails).toHaveLength(2)
-  expect(app.emails[1]).toEqual(app.emails[0])
+  expect(app.emails[1]!.value).not.toBe(app.emails[0]!.value)
 
   await expectOk(
     browser.run("verify_signup_email_address_verification_code", {
@@ -212,7 +212,7 @@ test("cancels a sign-up", async () => {
   await expectOk(browser.run("start_signup", { emailAddress: "user@example.com" }))
   await expectOk(browser.run("cancel_signup"))
   expect(browser.cookies.size).toBe(0)
-  expect(await app.database.count("signup_session")).toBe(0)
+  expect(await app.database.countOperations("signup")).toBe(0)
   expect(await browser.run("cancel_signup")).toBe("invalid_signup_session_token")
 })
 
@@ -305,7 +305,6 @@ test("doesn't use the OAuth tables when no provider is involved", async () => {
   })
 
   await app.database.query("DROP TABLE oauth_account")
-  await app.database.query("DROP TABLE oauth_signin_session")
   await signUp(app, app.openBrowser(), { emailAddress: "password@example.com" })
   await signUp(app, app.openBrowser(), { emailAddress: "code@example.com", password: null })
   const passkey = createPasskey()

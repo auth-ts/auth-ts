@@ -7,7 +7,7 @@ Start the account change first, then verify identity with a method the user alre
 
 <Walkthrough id="account/verify" />
 
-For a code or passkey, use `verifiedAction` to resume the pending change. A provider returns the user to your redirect URL.
+For a code or passkey, use `verifiedAction` to resume the pending change. A provider returns the user to `redirectURL`, which is `/` if you leave it out. Set it to the page that continues the change.
 
 See [account deletion](/docs/account/delete#verify-with-google) for a provider redirect. Each change has its own start and continuation actions.
 
@@ -31,6 +31,8 @@ See [account deletion](/docs/account/delete#verify-with-google) for a provider r
 Allowing only passkeys needs [`allowPasskeyOnly`](/docs/account/passkey-only). Recovery codes need that or [`twoFactor`](/docs/account/two-factor).
 
 Three changes need no check: choosing a first username, [renaming a passkey](/docs/account/rename-passkey) and signing out. Changing or removing a password always takes the current one.
+
+A passkey signs the `passkeyVerificationChallenge` of the identity check. It's null if passkeys were off when the check started. Then hide that option, or have the user start again.
 
 Turning passkey-only sign-in on or off takes a passkey. If the account [only allows passkeys](/docs/account/passkey-only), so does everything else here, and the other methods return `passkey_required`.
 

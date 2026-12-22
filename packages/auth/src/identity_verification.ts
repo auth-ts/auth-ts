@@ -1,15 +1,21 @@
 import type { Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames, type VerifyingAction } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-import { type DatabaseStatement, isConstraintError } from "./database"
+import type { DatabaseStatement } from "./database"
 import { generateEmailCode, hashEmailCode } from "./email_code"
-import { EmailAddressNotSetError, ItemConflictError, ItemNotFoundError } from "./errors"
+import { EmailAddressNotSetError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds, toUnixSeconds } from "./time"
 import type { User } from "./user"
+import {
+  createCodeInsertStatement,
+  createCodeQuery,
+  createUserActionCondition,
+  createVerificationDeletionStatement
+} from "./verification"
 import { generateChallenge } from "./webauthn/parse"
 
 export interface IdentityVerificationSession {
@@ -18,7 +24,8 @@ export interface IdentityVerificationSession {
   secretHash: Uint8Array
   verifyingAction: VerifyingAction
   verifyingActionId: string
-  passkeyVerificationChallenge: Uint8Array
+  // Null if passkeys were off when it started. Then only a new session can be verified with one.
+  passkeyVerificationChallenge: Uint8Array | null
   // Users with two-step verification still need their second step.
   userPasswordVerified: boolean
   emailCodeHash: Uint8Array | null
@@ -98,6 +105,7 @@ function compareSecretAgainstHash(
 }
 
 export function createIdentityVerificationSession(
+  server: Server,
   authSessionId: string,
   verifyingAction: VerifyingAction,
   verifyingActionId: string,
@@ -114,7 +122,7 @@ export function createIdentityVerificationSession(
     secretHash: hashSessionSecret(identityVerificationSessionSecret),
     verifyingAction,
     verifyingActionId,
-    passkeyVerificationChallenge: generateChallenge(),
+    passkeyVerificationChallenge: server.enabledAuthMethods.passkey ? generateChallenge() : null,
     userPasswordVerified: false,
     emailCodeHash: null,
     emailCodeSalt: null,
@@ -127,20 +135,22 @@ export function createIdentityVerificationSession(
   return { identityVerificationSession, identityVerificationSessionSecret }
 }
 
+// Belongs to the change that was inserted before it, and ends with it.
 export function createIdentityVerificationSessionInsertStatement(
+  server: Server,
   identityVerificationSession: IdentityVerificationSession
 ): DatabaseStatement {
   return {
-    statement:
-      "INSERT INTO identity_verification_session (id, auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    statement: `INSERT INTO verification (id, action, target_id, user_id, session_id, secret_hash, identifier${server.authMethods.passkey ? ", passkey_verification_challenge" : ""}, created_at, expires_at)
+SELECT ?, 'identity_verification', id, user_id, session_id, ?, ?${server.authMethods.passkey ? ", ?" : ""}, created_at, expires_at FROM verification WHERE id = ?`,
     params: [
       identityVerificationSession.id,
-      identityVerificationSession.authSessionId,
       identityVerificationSession.secretHash,
       identityVerificationSession.verifyingAction,
-      identityVerificationSession.verifyingActionId,
-      identityVerificationSession.passkeyVerificationChallenge,
-      toUnixSeconds(identityVerificationSession.createdAt)
+      ...(server.authMethods.passkey
+        ? [identityVerificationSession.passkeyVerificationChallenge]
+        : []),
+      identityVerificationSession.verifyingActionId
     ]
   }
 }
@@ -149,19 +159,15 @@ export async function getIdentityVerificationSession(
   server: Server,
   identityVerificationSessionId: string
 ): Promise<IdentityVerificationSession> {
+  const codes = createCodeQuery("identity_verification", server.emailAddress, server.phoneNumber)
+
   const row = await server.database.queryOne(
-    `SELECT auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at, ${
-      server.emailAddress
-        ? "email_code_hash, email_code_salt"
-        : "NULL AS email_code_hash, NULL AS email_code_salt"
-    }, ${
-      server.phoneNumber
-        ? "phone_code_hash, phone_code_salt, phone_code_created_at"
-        : "NULL AS phone_code_hash, NULL AS phone_code_salt, NULL AS phone_code_created_at"
-    }, ${
-      server.twoFactor ? "user_password_verified" : "0 AS user_password_verified"
-    } FROM identity_verification_session WHERE id = ?`,
-    [identityVerificationSessionId]
+    `SELECT verification.session_id, verification.secret_hash, verification.identifier, verification.target_id, ${server.authMethods.passkey ? "verification.passkey_verification_challenge" : "NULL AS passkey_verification_challenge"}, verification.created_at, ${codes.columns},
+CASE WHEN EXISTS (SELECT 1 FROM verification AS user_password WHERE user_password.target_id = verification.id AND user_password.action = 'identity_verification_user_password' AND user_password.identity_verified = 1) THEN 1 ELSE 0 END AS user_password_verified
+FROM verification
+${codes.joins}
+WHERE verification.id = ? AND verification.action = 'identity_verification' AND verification.expires_at > ?`,
+    [identityVerificationSessionId, toUnixSeconds(new Date())]
   )
 
   if (row === null) {
@@ -174,7 +180,7 @@ export async function getIdentityVerificationSession(
     secretHash: row.bytes(1),
     verifyingAction: row.string(2) as VerifyingAction,
     verifyingActionId: row.string(3),
-    passkeyVerificationChallenge: row.bytes(4),
+    passkeyVerificationChallenge: row.bytesNullable(4),
     userPasswordVerified: Boolean(row.number(11)),
     emailCodeHash: row.bytesNullable(6),
     emailCodeSalt: row.bytesNullable(7),
@@ -184,25 +190,23 @@ export async function getIdentityVerificationSession(
     createdAt: fromUnixSeconds(row.number(5))
   }
 
-  if (Date.now() - identityVerificationSession.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError()
-  }
-
   return identityVerificationSession
 }
 
-const identityVerificationSessionUserEmailAddressQuery = `SELECT user.email_address FROM identity_verification_session
-INNER JOIN auth_session ON identity_verification_session.auth_session_id = auth_session.id
-INNER JOIN user ON auth_session.user_id = user.id
-WHERE identity_verification_session.id = ?`
+function createIdentityVerificationSessionUserEmailAddressQuery(server: SharedServer): string {
+  return `SELECT ${server.emailAddressColumn ? "user.email_address" : "NULL AS email_address"} FROM verification
+INNER JOIN user ON verification.user_id = user.id
+WHERE verification.id = ? AND verification.action = 'identity_verification'`
+}
 
 export async function getIdentityVerificationSessionUserEmailAddress(
   server: SharedServer,
   identityVerificationSessionId: string
 ): Promise<string> {
-  const row = await server.database.queryOne(identityVerificationSessionUserEmailAddressQuery, [
-    identityVerificationSessionId
-  ])
+  const row = await server.database.queryOne(
+    createIdentityVerificationSessionUserEmailAddressQuery(server),
+    [identityVerificationSessionId]
+  )
 
   const emailAddress = row?.stringNullable(0) ?? null
 
@@ -297,18 +301,20 @@ export async function issueIdentityVerificationSessionEmailCode(
   try {
     results = await server.database.transaction([
       {
-        statement: identityVerificationSessionUserEmailAddressQuery,
+        statement: createIdentityVerificationSessionUserEmailAddressQuery(server),
         params: [identityVerificationSessionId]
       },
-      {
-        statement: `UPDATE identity_verification_session SET email_code_hash = ?, email_code_salt = ?
-WHERE id = ?
-AND EXISTS (SELECT 1 FROM auth_session INNER JOIN user ON auth_session.user_id = user.id WHERE auth_session.id = identity_verification_session.auth_session_id AND user.email_address IS NOT NULL)`,
-        params: [emailCodeHash, emailCodeSalt, identityVerificationSessionId]
-      }
+      createCodeInsertStatement(
+        identityVerificationSessionId,
+        "identity_verification",
+        "email_code",
+        emailCodeHash,
+        emailCodeSalt,
+        "AND EXISTS (SELECT 1 FROM user WHERE user.id = verification.user_id AND user.email_address IS NOT NULL)"
+      )
     ])
   } catch (error) {
-    throw new Error(`failed to update identity_verification_session table: ${String(error)}`)
+    throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
   const [row] = results[0] ?? []
@@ -330,12 +336,26 @@ export async function revokeIdentityVerificationSessionEmailCode(
   server: Server,
   identityVerificationSessionId: string
 ): Promise<void> {
-  const result = await server.database.query(
-    "UPDATE identity_verification_session SET email_code_hash = NULL, email_code_salt = NULL WHERE id = ? RETURNING id",
-    [identityVerificationSessionId]
-  )
+  await revokeIdentityVerificationSessionCode(server, identityVerificationSessionId, "email_code")
+}
 
-  if (result.count() < 1) {
+export async function revokeIdentityVerificationSessionCode(
+  server: Server,
+  identityVerificationSessionId: string,
+  type: "email_code" | "phone_code"
+): Promise<void> {
+  const results = await server.database.transaction([
+    {
+      statement: "SELECT id FROM verification WHERE id = ? AND action = 'identity_verification'",
+      params: [identityVerificationSessionId]
+    },
+    {
+      statement: `DELETE FROM verification WHERE target_id = ? AND action = 'identity_verification_${type}'`,
+      params: [identityVerificationSessionId]
+    }
+  ])
+
+  if (results[0] === undefined || results[0].count() < 1) {
     throw new ItemNotFoundError()
   }
 }
@@ -345,8 +365,16 @@ export async function setIdentityVerificationSessionUserPasswordAsVerified(
   identityVerificationSessionId: string
 ): Promise<void> {
   const result = await server.database.query(
-    "UPDATE identity_verification_session SET user_password_verified = 1 WHERE id = ? RETURNING id",
-    [identityVerificationSessionId]
+    `INSERT INTO verification (id, action, target_id, user_id, session_id, identity_verified, created_at, expires_at)
+SELECT ?, 'identity_verification_user_password', id, user_id, session_id, 1, ?, expires_at FROM verification
+WHERE id = ? AND action = 'identity_verification'
+ON CONFLICT (id) DO UPDATE SET identity_verified = 1
+RETURNING id`,
+    [
+      `${identityVerificationSessionId}_identity_verification_user_password`,
+      toUnixSeconds(new Date()),
+      identityVerificationSessionId
+    ]
   )
 
   if (result.count() < 1) {
@@ -354,402 +382,33 @@ export async function setIdentityVerificationSessionUserPasswordAsVerified(
   }
 }
 
+// Only the change it was started for is marked, and it can't be used again.
 export async function completeIdentityVerification(
   server: Server,
   identityVerificationSessionId: string,
   verifyingAction: VerifyingAction
 ): Promise<void> {
-  if (verifyingAction === identityVerificationSessionVerifyingActionEmailAddressUpdate) {
-    try {
-      await completeIdentityVerificationForEmailAddressUpdate(server, identityVerificationSessionId)
-    } catch (error) {
-      if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
-        throw error
-      }
-
-      throw new Error(
-        `failed to complete identity verification for email address update: ${String(error)}`
-      )
-    }
-
-    return
-  }
-
-  if (verifyingAction === identityVerificationSessionVerifyingActionPhoneNumberUpdate) {
-    try {
-      await completeIdentityVerificationForPhoneNumberUpdate(server, identityVerificationSessionId)
-    } catch (error) {
-      if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
-        throw error
-      }
-
-      throw new Error(
-        `failed to complete identity verification for phone number update: ${String(error)}`
-      )
-    }
-
-    return
-  }
-
-  if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyRegistration) {
-    try {
-      await completeIdentityVerificationForPasskeyRegistration(
-        server,
-        identityVerificationSessionId
-      )
-    } catch (error) {
-      if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
-        throw error
-      }
-
-      throw new Error(
-        `failed to complete identity verification for passkey registration: ${String(error)}`
-      )
-    }
-
-    return
-  }
-
-  if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyDeletion) {
-    try {
-      await completeIdentityVerificationForPasskeyDeletion(server, identityVerificationSessionId)
-    } catch (error) {
-      if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
-        throw error
-      }
-
-      throw new Error(
-        `failed to complete identity verification for passkey deletion: ${String(error)}`
-      )
-    }
-
-    return
-  }
-
-  if (verifyingAction === identityVerificationSessionVerifyingActionAuthSessionDeletion) {
-    try {
-      await completeIdentityVerificationForAuthSessionDeletion(
-        server,
-        identityVerificationSessionId
-      )
-    } catch (error) {
-      if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
-        throw error
-      }
-
-      throw new Error(
-        `failed to complete identity verification for auth session deletion: ${String(error)}`
-      )
-    }
-
-    return
-  }
-
-  if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
-    try {
-      await completeIdentityVerificationForAccountDeletion(server, identityVerificationSessionId)
-    } catch (error) {
-      if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
-        throw error
-      }
-
-      throw new Error(
-        `failed to complete identity verification for account deletion: ${String(error)}`
-      )
-    }
-
-    return
-  }
-
-  if (
-    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection ||
-    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection ||
-    verifyingAction === identityVerificationSessionVerifyingActionUsernameUpdate ||
-    verifyingAction === identityVerificationSessionVerifyingActionApplicationAction ||
-    verifyingAction === identityVerificationSessionVerifyingActionPasswordUpdate ||
-    verifyingAction === identityVerificationSessionVerifyingActionPasskeyOnlyUpdate ||
-    verifyingAction === identityVerificationSessionVerifyingActionRecoveryCodeGeneration ||
-    verifyingAction === identityVerificationSessionVerifyingActionTwoFactorRegistration ||
-    verifyingAction === identityVerificationSessionVerifyingActionTwoFactorDeletion
-  ) {
-    try {
-      await completeIdentityVerificationForSession(
-        server,
-        identityVerificationSessionId,
-        verifyingAction
-      )
-    } catch (error) {
-      if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
-        throw error
-      }
-
-      throw new Error(
-        `failed to complete identity verification for '${verifyingAction}': ${String(error)}`
-      )
-    }
-
-    return
-  }
-
-  throw new Error(
-    `unknown identity verification session verifying action '${String(verifyingAction)}'`
-  )
-}
-
-async function completeIdentityVerificationForEmailAddressUpdate(
-  server: Server,
-  identityVerificationSessionId: string
-): Promise<void> {
   let results: Rows[]
 
   try {
     results = await server.database.transaction([
       {
-        statement: `UPDATE email_address_update_session SET identity_verified = 1 FROM identity_verification_session
-WHERE email_address_update_session.id = identity_verification_session.verifying_action_id
-AND identity_verification_session.id = ?
-AND identity_verification_session.verifying_action = 'email_address_update'
-RETURNING email_address_update_session.id`,
-        params: [identityVerificationSessionId]
+        statement: `UPDATE verification SET identity_verified = 1
+WHERE id = (SELECT target_id FROM verification AS identity WHERE identity.id = ? AND identity.action = 'identity_verification' AND identity.identifier = ?)
+AND ${createUserActionCondition(verifyingAction)}
+RETURNING id`,
+        params: [identityVerificationSessionId, verifyingAction]
       },
-      {
-        statement: `DELETE FROM identity_verification_session
-WHERE id = ?
-AND verifying_action = 'email_address_update'
-AND EXISTS (SELECT 1 FROM email_address_update_session WHERE email_address_update_session.id = identity_verification_session.verifying_action_id)`,
-        params: [identityVerificationSessionId]
-      }
+      createVerificationDeletionStatement(
+        `verification.id = ? AND verification.action = 'identity_verification' AND verification.identifier = ?
+AND EXISTS (SELECT 1 FROM verification AS target WHERE target.id = verification.target_id)`,
+        [identityVerificationSessionId, verifyingAction]
+      )
     ])
   } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemConflictError()
-    }
-
-    throw new Error(`failed to update email_address_update_session table: ${String(error)}`)
-  }
-
-  if (results[0] === undefined || results[0].count() < 1) {
-    throw new ItemNotFoundError()
-  }
-}
-
-async function completeIdentityVerificationForPhoneNumberUpdate(
-  server: Server,
-  identityVerificationSessionId: string
-): Promise<void> {
-  let results: Rows[]
-
-  try {
-    results = await server.database.transaction([
-      {
-        statement: `UPDATE phone_number_update_session SET identity_verified = 1 FROM identity_verification_session
-WHERE phone_number_update_session.id = identity_verification_session.verifying_action_id
-AND identity_verification_session.id = ?
-AND identity_verification_session.verifying_action = 'phone_number_update'
-RETURNING phone_number_update_session.id`,
-        params: [identityVerificationSessionId]
-      },
-      {
-        statement: `DELETE FROM identity_verification_session
-WHERE id = ?
-AND verifying_action = 'phone_number_update'
-AND EXISTS (SELECT 1 FROM phone_number_update_session WHERE phone_number_update_session.id = identity_verification_session.verifying_action_id)`,
-        params: [identityVerificationSessionId]
-      }
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemConflictError()
-    }
-
-    throw new Error(`failed to update phone_number_update_session table: ${String(error)}`)
-  }
-
-  if (results[0] === undefined || results[0].count() < 1) {
-    throw new ItemNotFoundError()
-  }
-}
-
-async function completeIdentityVerificationForPasskeyRegistration(
-  server: Server,
-  identityVerificationSessionId: string
-): Promise<void> {
-  let results: Rows[]
-
-  try {
-    results = await server.database.transaction([
-      {
-        statement: `UPDATE passkey_registration_session SET identity_verified = 1 FROM identity_verification_session
-WHERE passkey_registration_session.id = identity_verification_session.verifying_action_id
-AND identity_verification_session.id = ?
-AND identity_verification_session.verifying_action = 'passkey_registration'
-RETURNING passkey_registration_session.id`,
-        params: [identityVerificationSessionId]
-      },
-      {
-        statement: `DELETE FROM identity_verification_session
-WHERE id = ?
-AND verifying_action = 'passkey_registration'
-AND EXISTS (SELECT 1 FROM passkey_registration_session WHERE passkey_registration_session.id = identity_verification_session.verifying_action_id)`,
-        params: [identityVerificationSessionId]
-      }
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemConflictError()
-    }
-
-    throw new Error(`failed to update passkey_registration_session table: ${String(error)}`)
-  }
-
-  if (results[0] === undefined || results[0].count() < 1) {
-    throw new ItemNotFoundError()
-  }
-}
-
-async function completeIdentityVerificationForPasskeyDeletion(
-  server: Server,
-  identityVerificationSessionId: string
-): Promise<void> {
-  let results: Rows[]
-
-  try {
-    results = await server.database.transaction([
-      {
-        statement: `UPDATE passkey_deletion_session SET identity_verified = 1 FROM identity_verification_session
-WHERE passkey_deletion_session.id = identity_verification_session.verifying_action_id
-AND identity_verification_session.id = ?
-AND identity_verification_session.verifying_action = 'passkey_deletion'
-RETURNING passkey_deletion_session.id`,
-        params: [identityVerificationSessionId]
-      },
-      {
-        statement: `DELETE FROM identity_verification_session
-WHERE id = ?
-AND verifying_action = 'passkey_deletion'
-AND EXISTS (SELECT 1 FROM passkey_deletion_session WHERE passkey_deletion_session.id = identity_verification_session.verifying_action_id)`,
-        params: [identityVerificationSessionId]
-      }
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemConflictError()
-    }
-
-    throw new Error(`failed to update passkey_deletion_session table: ${String(error)}`)
-  }
-
-  if (results[0] === undefined || results[0].count() < 1) {
-    throw new ItemNotFoundError()
-  }
-}
-
-async function completeIdentityVerificationForAuthSessionDeletion(
-  server: Server,
-  identityVerificationSessionId: string
-): Promise<void> {
-  let results: Rows[]
-
-  try {
-    results = await server.database.transaction([
-      {
-        statement: `UPDATE auth_session_deletion_session SET identity_verified = 1 FROM identity_verification_session
-WHERE auth_session_deletion_session.id = identity_verification_session.verifying_action_id
-AND identity_verification_session.id = ?
-AND identity_verification_session.verifying_action = 'auth_session_deletion'
-RETURNING auth_session_deletion_session.id`,
-        params: [identityVerificationSessionId]
-      },
-      {
-        statement: `DELETE FROM identity_verification_session
-WHERE id = ?
-AND verifying_action = 'auth_session_deletion'
-AND EXISTS (SELECT 1 FROM auth_session_deletion_session WHERE auth_session_deletion_session.id = identity_verification_session.verifying_action_id)`,
-        params: [identityVerificationSessionId]
-      }
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemConflictError()
-    }
-
-    throw new Error(`failed to update auth_session_deletion_session table: ${String(error)}`)
-  }
-
-  if (results[0] === undefined || results[0].count() < 1) {
-    throw new ItemNotFoundError()
-  }
-}
-
-async function completeIdentityVerificationForAccountDeletion(
-  server: Server,
-  identityVerificationSessionId: string
-): Promise<void> {
-  let results: Rows[]
-
-  try {
-    results = await server.database.transaction([
-      {
-        statement: `UPDATE account_deletion_session SET identity_verified = 1 FROM identity_verification_session
-WHERE account_deletion_session.id = identity_verification_session.verifying_action_id
-AND identity_verification_session.id = ?
-AND identity_verification_session.verifying_action = 'account_deletion'
-RETURNING account_deletion_session.id`,
-        params: [identityVerificationSessionId]
-      },
-      {
-        statement: `DELETE FROM identity_verification_session
-WHERE id = ?
-AND verifying_action = 'account_deletion'
-AND EXISTS (SELECT 1 FROM account_deletion_session WHERE account_deletion_session.id = identity_verification_session.verifying_action_id)`,
-        params: [identityVerificationSessionId]
-      }
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemConflictError()
-    }
-
-    throw new Error(`failed to update account_deletion_session table: ${String(error)}`)
-  }
-
-  if (results[0] === undefined || results[0].count() < 1) {
-    throw new ItemNotFoundError()
-  }
-}
-
-async function completeIdentityVerificationForSession(
-  server: Server,
-  identityVerificationSessionId: string,
-  verifyingAction: VerifyingAction
-): Promise<void> {
-  const table = `${verifyingAction}_session`
-  let results: Rows[]
-
-  try {
-    results = await server.database.transaction([
-      {
-        statement: `UPDATE ${table} SET identity_verified = 1 FROM identity_verification_session
-WHERE ${table}.id = identity_verification_session.verifying_action_id
-AND identity_verification_session.id = ?
-AND identity_verification_session.verifying_action = '${verifyingAction}'
-RETURNING ${table}.id`,
-        params: [identityVerificationSessionId]
-      },
-      {
-        statement: `DELETE FROM identity_verification_session
-WHERE id = ?
-AND verifying_action = '${verifyingAction}'
-AND EXISTS (SELECT 1 FROM ${table} WHERE ${table}.id = identity_verification_session.verifying_action_id)`,
-        params: [identityVerificationSessionId]
-      }
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemConflictError()
-    }
-
-    throw new Error(`failed to update ${table} table: ${String(error)}`)
+    throw new Error(
+      `failed to complete identity verification for '${verifyingAction}': ${String(error)}`
+    )
   }
 
   if (results[0] === undefined || results[0].count() < 1) {

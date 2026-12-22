@@ -161,7 +161,7 @@ describe("when it is off", () => {
     expect(await getAccounts(app, browser)).toEqual([`*${second}`])
 
     // The first session isn't in this browser anymore, but signing in elsewhere doesn't end it.
-    expect(await app.database.count("auth_session")).toBe(2)
+    expect(await app.database.count("session")).toBe(2)
 
     for (const action of ["switch_account", "sign_out", "sign_out_all_accounts"] as const) {
       await expect(browser.run(action, { authSessionId: firstId })).rejects.toThrow("400")
@@ -233,7 +233,7 @@ describe.each([
     await expectOk(browser.run("sign_out_all_accounts"))
     expect(await getAccounts(app, browser)).toEqual([])
     expect(browser.cookies.size).toBe(0)
-    expect(await app.database.count("auth_session")).toBe(0)
+    expect(await app.database.count("session")).toBe(0)
     expect(app.logs).toEqual([])
   })
 
@@ -679,16 +679,15 @@ describe("adding an account", () => {
   test("still works if the other sessions can't be updated", async () => {
     const { app, browser, firstId } = await setup()
     const database = app.database.database as AuthDatabase
-    const transaction = database.transaction.bind(database)
+    const execute = database.execute.bind(database)
 
-    database.transaction = async (statements) => {
-      const isCancellation = statements.every(({ statement }) => statement.startsWith("DELETE"))
-      if (isCancellation) throw new Error("the database is down")
-      return await transaction(statements)
+    database.execute = async (statement, params) => {
+      if (statement.startsWith("DELETE")) throw new Error("the database is down")
+      await execute(statement, params)
     }
 
     await expectOk(browser.run("switch_account", { authSessionId: firstId }))
-    database.transaction = transaction
+    database.execute = execute
     expect(await getAccounts(app, browser)).toEqual([`*${first}`, second])
     expect(app.logs).toMatchObject([{ type: "action_internal_error", action: "switch_account" }])
   })
@@ -752,7 +751,7 @@ describe("queries", () => {
 
     const count = () => ({
       reads: [...query.mock.calls, ...queryOne.mock.calls].filter(([statement]) =>
-        /^SELECT[^]+FROM auth_session/.test(statement)
+        /^SELECT[^]+FROM session/.test(statement)
       ).length,
       transactions: transaction.mock.calls.map(([statements]) => statements.length)
     })
@@ -765,14 +764,14 @@ describe("queries", () => {
     const [, { id }] = (await app.auth.getDeviceAuthSessions(browser.openPage())) as [any, any]
     vi.clearAllMocks()
     await expectOk(browser.run("switch_account", { authSessionId: id }))
-    expect(count()).toEqual({ reads: 2, transactions: [16] })
+    expect(count()).toEqual({ reads: 2, transactions: [] })
   })
 
   test("signing out of all accounts takes one transaction", async () => {
     const { app, browser, count } = await setupAccounts()
     await expectOk(browser.run("sign_out_all_accounts"))
-    expect(count()).toEqual({ reads: 1, transactions: [19] })
-    expect(await app.database.count("auth_session")).toBe(0)
+    expect(count()).toEqual({ reads: 1, transactions: [2] })
+    expect(await app.database.count("session")).toBe(0)
   })
 })
 
@@ -810,7 +809,7 @@ describe("the limit of five accounts", () => {
     const accounts = await getAccounts(app, browser)
     const sixth = "sixth@example.com"
     const limit = "account_limit_reached"
-    const before = await Promise.all(["user", "auth_session"].map((t) => app.database.count(t)))
+    const before = await Promise.all(["user", "session"].map((t) => app.database.count(t)))
 
     expect(await browser.run("start_signup", { emailAddress: "new@example.com" })).toBe(limit)
     expect(await browser.run("start_signup", { phoneNumber: "+14155550199" })).toBe(limit)
@@ -852,9 +851,7 @@ describe("the limit of five accounts", () => {
 
     expect(await getAccounts(app, browser)).toEqual(accounts)
 
-    expect(await Promise.all(["user", "auth_session"].map((t) => app.database.count(t)))).toEqual(
-      before
-    )
+    expect(await Promise.all(["user", "session"].map((t) => app.database.count(t)))).toEqual(before)
 
     // Everything that was started can be finished once there is room.
     await expectOk(browser.run("sign_out"))
@@ -891,7 +888,7 @@ describe("the limit of five accounts", () => {
 
   test("doesn't count sessions that expired", async () => {
     const { app, browser, ids } = await setupFive()
-    await app.database.query(`UPDATE auth_session SET expires_at = 1 WHERE id = '${ids[1]}'`)
+    await app.database.query(`UPDATE session SET expires_at = 1 WHERE id = '${ids[1]}'`)
     await signUp(app, browser, { emailAddress: "new@example.com" })
     expect(await getAccounts(app, browser)).toHaveLength(5)
     expect(browser.cookies.has(`${mainCookie}_${ids[1]}`)).toBe(false)
@@ -932,7 +929,7 @@ describe("switching", () => {
     await expectOk(browser.run("switch_account", { authSessionId: firstId }))
     expect(await app.auth.getUserAuthSessions(firstUserId)).toEqual([before])
     expect(app.emails).toHaveLength(emails)
-    expect(await app.database.count("auth_session")).toBe(2)
+    expect(await app.database.count("session")).toBe(2)
   })
 
   test("to the active account changes nothing", async () => {
@@ -1020,7 +1017,7 @@ describe("sessions expire on their own", () => {
 
   test("an expired active account leaves the others to choose from", async () => {
     const { app, browser, firstId, secondId } = await setup()
-    await app.database.query(`UPDATE auth_session SET expires_at = 1 WHERE id = '${secondId}'`)
+    await app.database.query(`UPDATE session SET expires_at = 1 WHERE id = '${secondId}'`)
     expect(await getAccounts(app, browser)).toEqual([first])
 
     await expect(app.auth.validateRequestAuthSessionToken(browser.openPage())).rejects.toThrow(
@@ -1226,9 +1223,9 @@ describe("unfinished account changes", () => {
     await expectOk(browser.run("switch_account", { authSessionId: firstId }))
     expect([...browser.cookies.keys()].sort()).toEqual(authCookies)
 
-    const kept = ["user", "auth_session", "passkey", "recovery_code"]
+    const kept = ["user", "session", "passkey", "recovery_code"]
     const tables = (await app.database.tables()).filter((table) => !kept.includes(table))
-    expect(tables.length).toBeGreaterThan(20)
+    expect(tables).toContain("verification")
 
     for (const table of tables) {
       expect(await app.database.count(table), table).toBe(0)
@@ -1285,14 +1282,13 @@ describe("unfinished account changes", () => {
       }
     }
 
-    expect(await app.database.count("account_deletion_session")).toBe(3)
+    expect(await app.database.countOperations("account_deletion")).toBe(3)
     await expectOk(browser.run("sign_out_all_accounts"))
 
-    const kept = ["user", "auth_session", "passkey", "recovery_code"]
-    const ofThePhone = ["account_deletion_session", "identity_verification_session"]
+    const kept = ["user", "session", "passkey", "recovery_code"]
 
     const tables = (await app.database.tables()).filter(
-      (table) => !kept.includes(table) && !ofThePhone.includes(table)
+      (table) => !kept.includes(table) && table !== "verification"
     )
 
     for (const table of tables) {
@@ -1301,12 +1297,15 @@ describe("unfinished account changes", () => {
 
     // The phone keeps its session and the change that isn't about this browser.
     expect(await getAccounts(app, phone)).toEqual([`*${first}`])
-    expect(await app.database.count("auth_session")).toBe(1)
-    expect(await app.database.count("account_deletion_session")).toBe(1)
+    expect(await app.database.count("session")).toBe(1)
+    expect(await app.database.countOperations("account_deletion")).toBe(1)
 
     expect(
-      await app.database.query("SELECT verifying_action FROM identity_verification_session")
-    ).toEqual([{ verifying_action: "account_deletion" }])
+      await app.database.query("SELECT action, identifier FROM verification ORDER BY action")
+    ).toEqual([
+      { action: "account_deletion", identifier: null },
+      { action: "identity_verification", identifier: "account_deletion" }
+    ])
   })
 
   test("end when another account is added", async () => {
@@ -1315,7 +1314,7 @@ describe("unfinished account changes", () => {
     await verifyIdentityWithEmailCode(app, browser)
     await signUp(app, browser, { emailAddress: third })
     expect(browser.cookies.has("account_deletion_session_token")).toBe(false)
-    expect(await app.database.count("account_deletion_session")).toBe(0)
+    expect(await app.database.countOperations("account_deletion")).toBe(0)
   })
 
   test("a verified operation of the app can't be finished as another account", async () => {

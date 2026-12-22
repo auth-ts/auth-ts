@@ -12,6 +12,8 @@ if (result.ok) window.location.assign("/sign-in")
 
 Handle [action errors](/docs/reference/action/sign_out_all_devices) before leaving the page. For just this browser, use [sign out](/docs/sessions/sign-out). To stay signed in here, [sign out all other devices](/docs/sessions/sign-out-others). With [account switching](/docs/sessions/account-switching#sign-out), this only signs out the active account.
 
+It also forgets every [remembered device](/docs/account/two-factor#remember-a-device), including this one.
+
 ## From your server
 
 `sign_out_all_devices` is for users signing themselves out. To end someone's sessions yourself, for example when an admin suspends them or they report a stolen account, call this on the server with their user ID:
@@ -20,6 +22,6 @@ Handle [action errors](/docs/reference/action/sign_out_all_devices) before leavi
 await auth.deleteUserAuthSessions(userId)
 ```
 
-It doesn't check who is calling, so check first that they're allowed to. Never expose it to the browser with a user ID that the browser sends. It also ends the user's unfinished account changes, and does nothing if they aren't signed in anywhere.
+It doesn't check who is calling, so check first that they're allowed to. Never expose it to the browser with a user ID that the browser sends. It also ends the user's unfinished account changes and forgets their [remembered devices](/docs/account/two-factor#remember-a-device), even if they aren't signed in anywhere.
 
 The user can still sign in again, and finish a sign-in or password reset they've already started. To keep them out, [suspend the account](/docs/sign-in/restrict#suspend-an-account) with `allowSignin` first.

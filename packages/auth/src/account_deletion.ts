@@ -1,7 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { getAuthSessionTables } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
-import { isConstraintError } from "./database"
 import { ItemNotFoundError } from "./errors"
 import {
   createIdentityVerificationSession,
@@ -13,6 +11,12 @@ import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import {
+  createUserIdentityVerifiedStatements,
+  createUserVerificationInsertStatement,
+  deleteUserVerification,
+  insertUserVerification
+} from "./verification"
 
 export interface AccountDeletionSession {
   id: string
@@ -52,35 +56,25 @@ export async function createAccountDeletionSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionAccountDeletion,
       accountDeletionSession.id,
       now
     )
 
-  try {
-    await server.database.transaction([
-      {
-        statement:
-          "INSERT INTO account_deletion_session (id, auth_session_id, secret_hash, created_at) VALUES (?, ?, ?, ?)",
-        params: [
-          accountDeletionSession.id,
-          accountDeletionSession.authSessionId,
-          accountDeletionSession.secretHash,
-          toUnixSeconds(accountDeletionSession.createdAt)
-        ]
-      },
-      ...(server.identityVerification
-        ? [createIdentityVerificationSessionInsertStatement(identityVerificationSession)]
-        : [])
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemNotFoundError()
-    }
-
-    throw new Error(`failed to create account deletion session: ${String(error)}`)
-  }
+  await insertUserVerification(server, [
+    createUserVerificationInsertStatement({
+      id: accountDeletionSession.id,
+      action: "account_deletion",
+      authSessionId,
+      secretHash: accountDeletionSession.secretHash,
+      createdAt: now
+    }),
+    ...(server.identityVerification
+      ? [createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)]
+      : [])
+  ])
 
   return {
     accountDeletionSession,
@@ -95,8 +89,8 @@ export async function getAccountDeletionSession(
   accountDeletionSessionId: string
 ): Promise<AccountDeletionSession> {
   const row = await server.database.queryOne(
-    "SELECT auth_session_id, secret_hash, identity_verified, created_at FROM account_deletion_session WHERE id = ?",
-    [accountDeletionSessionId]
+    "SELECT session_id, secret_hash, identity_verified, created_at FROM verification WHERE id = ? AND action = 'account_deletion' AND expires_at > ?",
+    [accountDeletionSessionId, toUnixSeconds(new Date())]
   )
 
   if (row === null) {
@@ -109,10 +103,6 @@ export async function getAccountDeletionSession(
     secretHash: row.bytes(1),
     identityVerified: Boolean(row.number(2)),
     createdAt: fromUnixSeconds(row.number(3))
-  }
-
-  if (Date.now() - accountDeletionSession.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError()
   }
 
   return accountDeletionSession
@@ -185,12 +175,11 @@ export async function setAccountDeletionSessionAsUserIdentityVerified(
   server: Server,
   accountDeletionSessionId: string
 ): Promise<void> {
-  const result = await server.database.query(
-    "UPDATE account_deletion_session SET identity_verified = 1 WHERE id = ? AND identity_verified = 0 RETURNING id",
-    [accountDeletionSessionId]
+  const results = await server.database.transaction(
+    createUserIdentityVerifiedStatements(server, accountDeletionSessionId, "account_deletion")
   )
 
-  if (result.count() < 1) {
+  if (results[0] === undefined || results[0].count() < 1) {
     throw new ItemNotFoundError()
   }
 }
@@ -199,27 +188,21 @@ export async function completeAccountDeletion(
   server: Server,
   accountDeletionSessionId: string
 ): Promise<void> {
-  const { password, passkey, oauth } = server.authMethods
+  const { passkey, oauth } = server.authMethods
 
-  const userIdQuery = `SELECT auth_session.user_id FROM account_deletion_session
-INNER JOIN auth_session ON account_deletion_session.auth_session_id = auth_session.id
-WHERE account_deletion_session.id = ?
-AND account_deletion_session.identity_verified = 1`
+  const userIdQuery =
+    "SELECT user_id FROM verification WHERE id = ? AND action = 'account_deletion' AND identity_verified = 1"
 
   // Some databases don't enforce foreign keys, so the user's rows are deleted here too.
+  // The query reads this verification, so that table is last.
   const userTables = [
-    ...(server.twoFactor ? ["two_factor_verification_session"] : []),
     ...(server.twoFactorTOTP ? ["totp_credential"] : []),
-    ...(password ? ["password_reset_session"] : []),
     ...(passkey ? ["passkey"] : []),
-    ...(server.passkeyOnlyTables ? ["account_recovery_session"] : []),
     ...(server.recoveryCodeTables ? ["recovery_code"] : []),
-    ...(server.signinEmailCodeTable ? ["email_code_signin_session"] : []),
-    ...(server.signinPhoneCodeTable ? ["phone_code_signin_session"] : []),
-    ...(oauth ? ["oauth_account"] : [])
+    ...(oauth ? ["oauth_account"] : []),
+    "session",
+    "verification"
   ]
-
-  const authSessionIdsQuery = `SELECT id FROM auth_session WHERE user_id IN (${userIdQuery})`
 
   const [userRows] = await server.database.transaction([
     {
@@ -229,24 +212,7 @@ AND account_deletion_session.identity_verified = 1`
     ...userTables.map((table) => ({
       statement: `DELETE FROM ${table} WHERE user_id IN (${userIdQuery})`,
       params: [accountDeletionSessionId]
-    })),
-    ...getAuthSessionTables(server).map((table) => ({
-      statement: `DELETE FROM ${table} WHERE auth_session_id IN (${authSessionIdsQuery})`,
-      params: [accountDeletionSessionId]
-    })),
-    // The queries above read this account deletion session, so it is deleted last.
-    {
-      statement: `DELETE FROM account_deletion_session WHERE auth_session_id IN (${authSessionIdsQuery}) AND id <> ?`,
-      params: [accountDeletionSessionId, accountDeletionSessionId]
-    },
-    {
-      statement: `DELETE FROM auth_session WHERE user_id IN (${userIdQuery})`,
-      params: [accountDeletionSessionId]
-    },
-    {
-      statement: "DELETE FROM account_deletion_session WHERE id = ? AND identity_verified = 1",
-      params: [accountDeletionSessionId]
-    }
+    }))
   ])
 
   if (userRows === undefined || userRows.count() < 1) {
@@ -258,25 +224,5 @@ export async function deleteAccountDeletionSession(
   server: Server,
   accountDeletionSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction([
-    ...(server.identityVerificationTable
-      ? [
-          {
-            statement:
-              "DELETE FROM identity_verification_session WHERE verifying_action = 'account_deletion' AND verifying_action_id = ? AND EXISTS (SELECT 1 FROM account_deletion_session WHERE id = ?)",
-            params: [accountDeletionSessionId, accountDeletionSessionId]
-          }
-        ]
-      : []),
-    {
-      statement: "DELETE FROM account_deletion_session WHERE id = ? RETURNING id",
-      params: [accountDeletionSessionId]
-    }
-  ])
-
-  const accountDeletionSessionRows = results.at(-1)
-
-  if (accountDeletionSessionRows === undefined || accountDeletionSessionRows.count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await deleteUserVerification(server, accountDeletionSessionId, "account_deletion")
 }

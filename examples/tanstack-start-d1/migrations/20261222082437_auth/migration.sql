@@ -1,0 +1,111 @@
+CREATE TABLE `oauthAccounts` (
+	`id` text PRIMARY KEY,
+	`userId` text NOT NULL,
+	`provider` text NOT NULL,
+	`providerUserId` text NOT NULL,
+	`label` text NOT NULL,
+	`accessToken` text NOT NULL,
+	`refreshToken` text,
+	`accessTokenExpiresAt` integer,
+	`refreshLockExpiresAt` integer,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_oauthAccounts_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `passkeys` (
+	`id` text PRIMARY KEY,
+	`userId` text NOT NULL,
+	`webauthnCredentialId` blob NOT NULL UNIQUE,
+	`webauthnAuthenticatorId` blob NOT NULL,
+	`cosePublicKey` blob NOT NULL,
+	`name` text NOT NULL,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_passkeys_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `rateLimits` (
+	`key` text PRIMARY KEY,
+	`tokenCount` integer NOT NULL,
+	`lastRefilledAt` integer NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE `recoveryCodes` (
+	`id` text PRIMARY KEY,
+	`userId` text NOT NULL,
+	`codeHash` blob NOT NULL UNIQUE,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_recoveryCodes_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `sessions` (
+	`id` text PRIMARY KEY,
+	`userId` text NOT NULL,
+	`secretHash` blob NOT NULL,
+	`createdAt` integer NOT NULL,
+	`updatedAt` integer NOT NULL,
+	`expiresAt` integer NOT NULL,
+	`ipAddress` text,
+	`ipCountry` text,
+	`userAgent` text,
+	CONSTRAINT `fk_sessions_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `totpCredentials` (
+	`id` text PRIMARY KEY,
+	`userId` text NOT NULL UNIQUE,
+	`key` blob NOT NULL,
+	`lastUsedTimeStep` integer NOT NULL,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_totpCredentials_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `users` (
+	`id` text PRIMARY KEY,
+	`emailAddress` text UNIQUE,
+	`phoneNumber` text UNIQUE,
+	`username` text UNIQUE,
+	`displayUsername` text,
+	`name` text,
+	`image` text,
+	`passwordHash` blob,
+	`passwordSalt` blob,
+	`twoFactorMethod` text,
+	`passkeyOnly` integer DEFAULT 0 NOT NULL,
+	`createdAt` integer NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE `verifications` (
+	`id` text PRIMARY KEY,
+	`action` text NOT NULL,
+	`targetId` text,
+	`userId` text,
+	`sessionId` text,
+	`secretHash` blob,
+	`createdAt` integer NOT NULL,
+	`expiresAt` integer NOT NULL,
+	`identityVerified` integer DEFAULT 0 NOT NULL,
+	`identifier` text,
+	`codeHash` blob,
+	`codeSalt` blob,
+	`passkeyVerificationChallenge` blob,
+	`webauthnCredentialId` blob,
+	`webauthnAuthenticatorId` blob,
+	`cosePublicKey` blob,
+	`totpKey` blob,
+	`state` text,
+	`codeVerifier` text,
+	`redirectUrl` text,
+	`errorUrl` text,
+	CONSTRAINT `fk_verifications_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE,
+	CONSTRAINT `fk_verifications_sessionId_sessions_id_fk` FOREIGN KEY (`sessionId`) REFERENCES `sessions`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE INDEX `oauthAccountsUserIdIndex` ON `oauthAccounts` (`userId`);--> statement-breakpoint
+CREATE UNIQUE INDEX `oauthAccountsProviderProviderUserIdIndex` ON `oauthAccounts` (`provider`,`providerUserId`);--> statement-breakpoint
+CREATE INDEX `passkeysUserIdIndex` ON `passkeys` (`userId`);--> statement-breakpoint
+CREATE INDEX `recoveryCodesUserIdIndex` ON `recoveryCodes` (`userId`);--> statement-breakpoint
+CREATE INDEX `sessionsUserIdIndex` ON `sessions` (`userId`);--> statement-breakpoint
+CREATE INDEX `sessionsExpiresAtIndex` ON `sessions` (`expiresAt`);--> statement-breakpoint
+CREATE INDEX `verificationsTargetIdIndex` ON `verifications` (`targetId`) WHERE ("verifications"."targetId" is not null);--> statement-breakpoint
+CREATE INDEX `verificationsUserIdIndex` ON `verifications` (`userId`);--> statement-breakpoint
+CREATE INDEX `verificationsSessionIdIndex` ON `verifications` (`sessionId`);

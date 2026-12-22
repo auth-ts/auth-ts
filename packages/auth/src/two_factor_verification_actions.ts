@@ -14,6 +14,7 @@ import {
 import { hashPhoneCode, isPhoneCodeExpired } from "./phone_code"
 import { consumePhoneMessageRateLimit } from "./phone_messages"
 import { getUserRecoveryCodeCount } from "./recovery_code"
+import { setRememberedDeviceTokenCookie } from "./remembered_device"
 import {
   logSignedInRequestEvent,
   requestEventTwoFactorVerificationCompleted,
@@ -171,7 +172,8 @@ async function completeTwoFactorVerification(
   twoFactorVerificationSession: TwoFactorVerificationSession,
   user: User,
   verificationMethod: string,
-  proof: TwoFactorProof
+  proof: TwoFactorProof,
+  rememberDevice: boolean
 ): Promise<
   | { values: ActionResultValues<"verify_two_factor_verification_totp"> }
   | { errorCode: "account_limit_reached" | "signin_not_allowed" | "conflict" | "unexpected_error" }
@@ -204,15 +206,18 @@ async function completeTwoFactorVerification(
 
   let authSession = null
   let authSessionSecret: Uint8Array | null = null
+  let rememberedDeviceToken: string | null = null
 
   try {
     if (passwordResetSessionId === null) {
-      ;({ authSession, authSessionSecret } = await completeTwoFactorVerificationForSignin(
-        server,
-        id,
-        user.id,
-        proof
-      ))
+      ;({ authSession, authSessionSecret, rememberedDeviceToken } =
+        await completeTwoFactorVerificationForSignin(
+          server,
+          id,
+          user.id,
+          proof,
+          rememberDevice && server.allowRememberDevice
+        ))
     } else {
       await completeTwoFactorVerificationForPasswordReset(
         server,
@@ -247,6 +252,10 @@ async function completeTwoFactorVerification(
 
   if (authSession === null || authSessionSecret === null) {
     return { values: { verifiedAction: verifyingAction } }
+  }
+
+  if (rememberedDeviceToken !== null) {
+    setRememberedDeviceTokenCookie(server, user.id, rememberedDeviceToken)
   }
 
   logSignedInRequestEvent(server, requestId, clientIPAddress, user.id, authSession.id)
@@ -458,7 +467,8 @@ export async function verifyTwoFactorVerificationEmailCodeAction(
   requestId: string,
   clientIPAddress: string,
   twoFactorVerificationSessionToken: string,
-  emailCode: string
+  emailCode: string,
+  rememberDevice: boolean
 ): Promise<ActionResult<"verify_two_factor_verification_email_code">> {
   const validated = await validateActionTwoFactorVerificationSession(
     server,
@@ -509,7 +519,8 @@ export async function verifyTwoFactorVerificationEmailCodeAction(
     twoFactorVerificationSession,
     user,
     "email_code",
-    sentCodeProof
+    sentCodeProof,
+    rememberDevice
   )
 }
 
@@ -518,7 +529,8 @@ export async function verifyTwoFactorVerificationPhoneCodeAction(
   requestId: string,
   clientIPAddress: string,
   twoFactorVerificationSessionToken: string,
-  phoneCode: string
+  phoneCode: string,
+  rememberDevice: boolean
 ): Promise<ActionResult<"verify_two_factor_verification_phone_code">> {
   const validated = await validateActionTwoFactorVerificationSession(
     server,
@@ -572,7 +584,8 @@ export async function verifyTwoFactorVerificationPhoneCodeAction(
     twoFactorVerificationSession,
     user,
     "phone_code",
-    sentCodeProof
+    sentCodeProof,
+    rememberDevice
   )
 
   if ("values" in result) {
@@ -587,7 +600,8 @@ export async function verifyTwoFactorVerificationTOTPAction(
   requestId: string,
   clientIPAddress: string,
   twoFactorVerificationSessionToken: string,
-  totp: string
+  totp: string,
+  rememberDevice: boolean
 ): Promise<ActionResult<"verify_two_factor_verification_totp">> {
   const validated = await validateActionTwoFactorVerificationSession(
     server,
@@ -646,7 +660,8 @@ export async function verifyTwoFactorVerificationTOTPAction(
     twoFactorVerificationSession,
     user,
     "totp",
-    proof
+    proof,
+    rememberDevice
   )
 
   if ("values" in result) {
@@ -717,7 +732,8 @@ export async function verifyTwoFactorVerificationRecoveryCodeAction(
     twoFactorVerificationSession,
     user,
     "recovery_code",
-    proof
+    proof,
+    false
   )
 
   if ("values" in result) {

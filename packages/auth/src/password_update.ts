@@ -1,7 +1,6 @@
 import type { Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-import { isConstraintError } from "./database"
 import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import {
@@ -24,6 +23,13 @@ import {
   createTwoFactorVerificationSessionsDeletionStatements
 } from "./two_factor"
 import { hashUserPassword } from "./user"
+import {
+  createUserIdentityVerifiedStatements,
+  createUserVerificationInsertStatement,
+  createVerificationDeletionStatement,
+  deleteUserVerification,
+  insertUserVerification
+} from "./verification"
 
 export interface PasswordUpdateSession {
   id: string
@@ -71,6 +77,7 @@ export async function createPasswordUpdateSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionPasswordUpdate,
       passwordUpdateSession.id,
@@ -80,30 +87,18 @@ export async function createPasswordUpdateSession(
   const identityVerificationRequired =
     twoFactor || (server.passwordlessIdentityVerification && initialPassword)
 
-  try {
-    await server.database.transaction([
-      {
-        statement:
-          "INSERT INTO password_update_session (id, auth_session_id, secret_hash, initial_password, created_at) VALUES (?, ?, ?, ?, ?)",
-        params: [
-          passwordUpdateSession.id,
-          passwordUpdateSession.authSessionId,
-          passwordUpdateSession.secretHash,
-          passwordUpdateSession.initialPassword ? 1 : 0,
-          toUnixSeconds(passwordUpdateSession.createdAt)
-        ]
-      },
-      ...(identityVerificationRequired
-        ? [createIdentityVerificationSessionInsertStatement(identityVerificationSession)]
-        : [])
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemNotFoundError()
-    }
-
-    throw new Error(`failed to insert into password_update_session table: ${String(error)}`)
-  }
+  await insertUserVerification(server, [
+    createUserVerificationInsertStatement({
+      id: passwordUpdateSession.id,
+      action: initialPassword ? "initial_password_update" : "password_update",
+      authSessionId,
+      secretHash: passwordUpdateSession.secretHash,
+      createdAt: now
+    }),
+    ...(identityVerificationRequired
+      ? [createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)]
+      : [])
+  ])
 
   return {
     passwordUpdateSession,
@@ -118,8 +113,8 @@ export async function getPasswordUpdateSession(
   passwordUpdateSessionId: string
 ): Promise<PasswordUpdateSession> {
   const row = await server.database.queryOne(
-    "SELECT auth_session_id, secret_hash, identity_verified, created_at, initial_password FROM password_update_session WHERE id = ?",
-    [passwordUpdateSessionId]
+    "SELECT session_id, secret_hash, identity_verified, created_at, action FROM verification WHERE id = ? AND action IN ('password_update', 'initial_password_update') AND expires_at > ?",
+    [passwordUpdateSessionId, toUnixSeconds(new Date())]
   )
 
   if (row === null) {
@@ -131,12 +126,8 @@ export async function getPasswordUpdateSession(
     authSessionId: row.string(0),
     secretHash: row.bytes(1),
     identityVerified: Boolean(row.number(2)),
-    initialPassword: Boolean(row.number(4)),
+    initialPassword: row.string(4) === "initial_password_update",
     createdAt: fromUnixSeconds(row.number(3))
-  }
-
-  if (Date.now() - passwordUpdateSession.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError()
   }
 
   return passwordUpdateSession
@@ -206,9 +197,8 @@ export async function setPasswordUpdateSessionAsUserIdentityVerified(
   server: Server,
   passwordUpdateSessionId: string
 ): Promise<void> {
-  await server.database.execute(
-    "UPDATE password_update_session SET identity_verified = 1 WHERE id = ? AND identity_verified = 0",
-    [passwordUpdateSessionId]
+  await server.database.transaction(
+    createUserIdentityVerifiedStatements(server, passwordUpdateSessionId, "password_update")
   )
 }
 
@@ -227,12 +217,11 @@ export async function completePasswordUpdateSession(
     results = await server.database.transaction([
       {
         statement: `UPDATE user SET password_hash = ?, password_salt = ?
-FROM auth_session
-JOIN password_update_session ON password_update_session.auth_session_id = auth_session.id
-WHERE user.id = auth_session.user_id
-AND password_update_session.id = ?
-AND password_update_session.identity_verified = 1
-AND (password_update_session.initial_password = 0 OR user.password_hash IS NULL)
+FROM verification
+WHERE user.id = verification.user_id
+AND verification.id = ?
+AND verification.identity_verified = 1
+AND (verification.action = 'password_update' OR (verification.action = 'initial_password_update' AND user.password_hash IS NULL))
 ${createNotPasskeyOnlyCondition(server)}
 RETURNING user.id`,
         params: [newUserPasswordHash, newUserPasswordSalt, passwordUpdateSessionId]
@@ -240,13 +229,13 @@ RETURNING user.id`,
       ...createTwoFactorVerificationSessionsDeletionStatements(
         server,
         userId,
-        "EXISTS (SELECT 1 FROM password_update_session WHERE id = ? AND identity_verified = 1)",
+        "EXISTS (SELECT 1 FROM verification WHERE id = ? AND action IN ('password_update', 'initial_password_update') AND identity_verified = 1)",
         [passwordUpdateSessionId]
       ),
-      {
-        statement: "DELETE FROM password_update_session WHERE id = ? AND identity_verified = 1",
-        params: [passwordUpdateSessionId]
-      }
+      createVerificationDeletionStatement(
+        "verification.id = ? AND verification.action IN ('password_update', 'initial_password_update') AND verification.identity_verified = 1",
+        [passwordUpdateSessionId]
+      )
     ])
   } catch (error) {
     throw new Error(`failed to complete password update: ${String(error)}`)
@@ -272,7 +261,7 @@ export async function completePasswordRemoval(
     },
     {
       statement: `UPDATE user SET password_hash = NULL, password_salt = NULL${server.twoFactor ? ", two_factor_method = NULL" : ""} WHERE id = ? AND password_hash IS NOT NULL ${createNotPasskeyOnlyCondition(server)}
-AND EXISTS (SELECT 1 FROM password_update_session WHERE id = ? AND identity_verified = 1 AND initial_password = 0)
+AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'password_update' AND identity_verified = 1)
 AND ${condition}
 RETURNING id`,
       params: [userId, passwordUpdateSessionId, ...params]
@@ -283,11 +272,11 @@ RETURNING id`,
       "EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NULL)",
       [userId]
     ),
-    {
-      statement:
-        "DELETE FROM password_update_session WHERE id = ? AND identity_verified = 1 AND initial_password = 0 RETURNING id",
-      params: [passwordUpdateSessionId]
-    }
+    createVerificationDeletionStatement(
+      "verification.id = ? AND verification.action = 'password_update' AND verification.identity_verified = 1",
+      [passwordUpdateSessionId],
+      "RETURNING id"
+    )
   ])
 
   const [row] = results[1] ?? []
@@ -307,23 +296,5 @@ export async function deletePasswordUpdateSession(
   server: Server,
   passwordUpdateSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction([
-    {
-      statement: "DELETE FROM password_update_session WHERE id = ? RETURNING id",
-      params: [passwordUpdateSessionId]
-    },
-    ...(server.identityVerificationTable
-      ? [
-          {
-            statement:
-              "DELETE FROM identity_verification_session WHERE verifying_action = 'password_update' AND verifying_action_id = ?",
-            params: [passwordUpdateSessionId]
-          }
-        ]
-      : [])
-  ])
-
-  if (results[0] === undefined || results[0].count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await deleteUserVerification(server, passwordUpdateSessionId, "password_update")
 }

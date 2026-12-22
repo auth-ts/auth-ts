@@ -70,24 +70,30 @@ export async function verifySecondStep(
   app: TestApp,
   browser: Browser,
   method: TwoFactorMethod,
-  totpKey: string
+  totpKey: string,
+  values: { rememberDevice?: boolean } = {}
 ): Promise<string> {
   if (method === "totp") {
-    return await browser.run("verify_two_factor_verification_totp", { totp: getTOTP(totpKey) })
+    return await browser.run("verify_two_factor_verification_totp", {
+      totp: getTOTP(totpKey),
+      ...values
+    })
   }
 
   if (method === "email_code") {
     await expectOk(browser.run("issue_two_factor_verification_email_code"))
 
     return await browser.run("verify_two_factor_verification_email_code", {
-      emailCode: app.lastCode("sendTwoFactorEmailCode")
+      emailCode: app.lastCode("sendTwoFactorEmailCode"),
+      ...values
     })
   }
 
   await expectOk(browser.run("issue_two_factor_verification_phone_code"))
 
   return await browser.run("verify_two_factor_verification_phone_code", {
-    phoneCode: app.lastCode("sendTwoFactorPhoneCode")
+    phoneCode: app.lastCode("sendTwoFactorPhoneCode"),
+    ...values
   })
 }
 

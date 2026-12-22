@@ -3,7 +3,7 @@ title: "Clean up expired sessions"
 description: "Schedule regular maintenance for the auth tables."
 ---
 
-Run `auth.cleanDatabase()` every night to delete expired sessions and unfinished sign-ups.
+Run `auth.cleanDatabase()` every night to delete expired sessions, unfinished sign-ups and [remembered devices](/docs/account/two-factor#remember-a-device) that have expired.
 
 ```ts title="src/server.ts"
 import handler from "@tanstack/react-start/server-entry"

@@ -7,6 +7,18 @@ End the current session before leaving account settings.
 
 <Walkthrough id="sessions/sign-out" />
 
+## Forget this device
+
+Signing out keeps a [remembered device](/docs/account/two-factor#remember-a-device), so the next sign-in with a password still skips the second step. Offer a second button that forgets it:
+
+```ts
+await authClient.sendAction("sign_out", { forgetDevice: true })
+```
+
+It only forgets this account in this browser.
+
+## Other devices and accounts
+
 For a lost phone, let the user [sign out that device](/docs/sessions/sign-out-device) or [sign out everywhere](/docs/sessions/everywhere).
 
 With [account switching](/docs/sessions/account-switching#sign-out), this signs out the active account and keeps the others. You can also sign out one of the others, or all of them.

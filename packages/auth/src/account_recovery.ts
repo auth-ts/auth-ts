@@ -1,6 +1,6 @@
 import type { Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
-import { type AuthSession, generateAuthSession, getAuthSessionTables } from "./auth_session"
+import { type AuthSession, generateAuthSession } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
@@ -14,6 +14,7 @@ import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import { createVerificationExpiration, deleteVerification } from "./verification"
 import { generateChallenge } from "./webauthn/parse"
 
 // Can only register a passkey. It is not an auth session.
@@ -60,8 +61,8 @@ export async function createAccountRecoverySession(
 
   const results = await server.database.transaction([
     {
-      statement: `INSERT INTO account_recovery_session (id, user_id, secret_hash, passkey_verification_challenge, created_at)
-SELECT ?, user.id, ?, ?, ? FROM user
+      statement: `INSERT INTO verification (id, action, user_id, secret_hash, passkey_verification_challenge, created_at, expires_at)
+SELECT ?, 'account_recovery', user.id, ?, ?, ?, ? FROM user
 INNER JOIN recovery_code ON recovery_code.user_id = user.id
 WHERE user.id = ?
 AND user.passkey_only = 1
@@ -72,6 +73,7 @@ RETURNING id`,
         accountRecoverySession.secretHash,
         accountRecoverySession.passkeyVerificationChallenge,
         toUnixSeconds(accountRecoverySession.createdAt),
+        toUnixSeconds(createVerificationExpiration(accountRecoverySession.createdAt)),
         accountRecoverySession.userId,
         hashRecoveryCode(recoveryCode)
       ]
@@ -91,8 +93,8 @@ export async function getAccountRecoverySession(
   accountRecoverySessionId: string
 ): Promise<AccountRecoverySession> {
   const row = await server.database.queryOne(
-    "SELECT user_id, secret_hash, passkey_verification_challenge, passkey_webauthn_credential_id, passkey_cose_public_key, passkey_webauthn_authenticator_id, passkey_verified, created_at FROM account_recovery_session WHERE id = ?",
-    [accountRecoverySessionId]
+    "SELECT user_id, secret_hash, passkey_verification_challenge, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, identity_verified, created_at FROM verification WHERE id = ? AND action = 'account_recovery' AND expires_at > ?",
+    [accountRecoverySessionId, toUnixSeconds(new Date())]
   )
 
   if (row === null) {
@@ -109,10 +111,6 @@ export async function getAccountRecoverySession(
     passkeyWebauthnAuthenticatorId: row.bytesNullable(5),
     passkeyVerified: Boolean(row.number(6)),
     createdAt: fromUnixSeconds(row.number(7))
-  }
-
-  if (Date.now() - accountRecoverySession.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError()
   }
 
   return accountRecoverySession
@@ -190,9 +188,9 @@ export async function setAccountRecoverySessionPasskeyWebauthnCredential(
   webauthnAuthenticatorId: Uint8Array
 ): Promise<void> {
   const result = await server.database.query(
-    `UPDATE account_recovery_session
-SET passkey_cose_public_key = ?, passkey_webauthn_credential_id = ?, passkey_webauthn_authenticator_id = ?
-WHERE id = ? AND passkey_verified = 0 RETURNING id`,
+    `UPDATE verification
+SET cose_public_key = ?, webauthn_credential_id = ?, webauthn_authenticator_id = ?
+WHERE id = ? AND action = 'account_recovery' AND identity_verified = 0 RETURNING id`,
     [cosePublicKey, webauthnCredentialId, webauthnAuthenticatorId, accountRecoverySessionId]
   )
 
@@ -207,7 +205,7 @@ export async function setAccountRecoverySessionPasskeyAsVerified(
   webauthnCredentialId: Uint8Array
 ): Promise<void> {
   const result = await server.database.query(
-    "UPDATE account_recovery_session SET passkey_verified = 1 WHERE id = ? AND passkey_webauthn_credential_id = ? AND passkey_verified = 0 RETURNING id",
+    "UPDATE verification SET identity_verified = 1 WHERE id = ? AND action = 'account_recovery' AND webauthn_credential_id = ? AND identity_verified = 0 RETURNING id",
     [accountRecoverySessionId, webauthnCredentialId]
   )
 
@@ -243,21 +241,22 @@ export async function completeAccountRecovery(
       createSigninMethodLockStatement(userId),
       {
         statement: `INSERT INTO passkey (id, user_id, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name, created_at)
-SELECT ?, user.id, account_recovery_session.passkey_webauthn_credential_id, account_recovery_session.passkey_cose_public_key, account_recovery_session.passkey_webauthn_authenticator_id, ?, ? FROM account_recovery_session
-INNER JOIN user ON user.id = account_recovery_session.user_id
-WHERE account_recovery_session.id = ?
-AND account_recovery_session.passkey_verified = 1
+SELECT ?, user.id, verification.webauthn_credential_id, verification.cose_public_key, verification.webauthn_authenticator_id, ?, ? FROM verification
+INNER JOIN user ON user.id = verification.user_id
+WHERE verification.id = ?
+AND verification.action = 'account_recovery'
+AND verification.identity_verified = 1
 AND user.id = ?
 AND user.passkey_only = 1
 RETURNING id`,
         params: [passkeyId, passkeyName, toUnixSeconds(now), accountRecoverySessionId, userId]
       },
-      ...[...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
-        statement: `DELETE FROM ${table} WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = ?) AND ${condition}`,
-        params: [userId, passkeyId]
-      })),
       {
-        statement: `DELETE FROM auth_session WHERE user_id = ? AND ${condition}`,
+        statement: `DELETE FROM verification WHERE user_id = ? AND (session_id IS NOT NULL OR action IN ('account_recovery', 'remembered_device')) AND ${condition}`,
+        params: [userId, passkeyId]
+      },
+      {
+        statement: `DELETE FROM session WHERE user_id = ? AND ${condition}`,
         params: [userId, passkeyId]
       },
       {
@@ -266,8 +265,8 @@ RETURNING id`,
       },
       ...statements,
       {
-        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
-SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM user WHERE id = ? AND ${condition}`,
+        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})
+SELECT ?, id, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} FROM user WHERE id = ? AND ${condition}`,
         params: [
           authSession.id,
           authSession.secretHash,
@@ -275,15 +274,11 @@ SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM user WHERE id = ? AND ${condition}`,
           toUnixSeconds(authSession.updatedAt),
           toUnixSeconds(authSession.expiresAt),
           authSession.ipAddress,
-          authSession.ipCountry,
           authSession.userAgent,
+          ...(server.clientIPCountryHeader ? [authSession.ipCountry] : []),
           authSession.userId,
           passkeyId
         ]
-      },
-      {
-        statement: `DELETE FROM account_recovery_session WHERE user_id = ? AND ${condition}`,
-        params: [userId, passkeyId]
       }
     ])
   } catch (error) {
@@ -305,12 +300,5 @@ export async function deleteAccountRecoverySession(
   server: Server,
   accountRecoverySessionId: string
 ): Promise<void> {
-  const result = await server.database.query(
-    "DELETE FROM account_recovery_session WHERE id = ? RETURNING id",
-    [accountRecoverySessionId]
-  )
-
-  if (result.count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await deleteVerification(server, accountRecoverySessionId, ["account_recovery"])
 }

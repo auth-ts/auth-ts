@@ -1,6 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-import { isConstraintError } from "./database"
 import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
   createIdentityVerificationSession,
@@ -13,6 +12,12 @@ import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { createOtherSigninMethodCondition, createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import {
+  createUserVerificationInsertStatement,
+  createVerificationDeletionStatement,
+  deleteUserVerification,
+  insertUserVerification
+} from "./verification"
 
 export interface OAuthAccountDisconnectionSession {
   id: string
@@ -55,34 +60,24 @@ export async function createOAuthAccountDisconnectionSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionOAuthAccountDisconnection,
       oauthAccountDisconnectionSession.id,
       now
     )
 
-  try {
-    await server.database.transaction([
-      {
-        statement:
-          "INSERT INTO oauth_account_disconnection_session (id, auth_session_id, secret_hash, oauth_account_id, created_at) VALUES (?, ?, ?, ?, ?)",
-        params: [
-          oauthAccountDisconnectionSession.id,
-          oauthAccountDisconnectionSession.authSessionId,
-          oauthAccountDisconnectionSession.secretHash,
-          oauthAccountDisconnectionSession.oauthAccountId,
-          toUnixSeconds(oauthAccountDisconnectionSession.createdAt)
-        ]
-      },
-      createIdentityVerificationSessionInsertStatement(identityVerificationSession)
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemNotFoundError()
-    }
-
-    throw new Error(`failed to create oauth account disconnection session: ${String(error)}`)
-  }
+  await insertUserVerification(server, [
+    createUserVerificationInsertStatement({
+      id: oauthAccountDisconnectionSession.id,
+      action: "oauth_account_disconnection",
+      authSessionId,
+      secretHash: oauthAccountDisconnectionSession.secretHash,
+      target: { table: "oauth_account", id: oauthAccountId },
+      createdAt: now
+    }),
+    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
+  ])
 
   return {
     oauthAccountDisconnectionSession,
@@ -97,8 +92,8 @@ export async function getOAuthAccountDisconnectionSession(
   oauthAccountDisconnectionSessionId: string
 ): Promise<OAuthAccountDisconnectionSession> {
   const row = await server.database.queryOne(
-    "SELECT auth_session_id, secret_hash, oauth_account_id, identity_verified, created_at FROM oauth_account_disconnection_session WHERE id = ?",
-    [oauthAccountDisconnectionSessionId]
+    "SELECT session_id, secret_hash, target_id, identity_verified, created_at FROM verification WHERE id = ? AND action = 'oauth_account_disconnection' AND expires_at > ?",
+    [oauthAccountDisconnectionSessionId, toUnixSeconds(new Date())]
   )
 
   if (row === null) {
@@ -112,10 +107,6 @@ export async function getOAuthAccountDisconnectionSession(
     oauthAccountId: row.string(2),
     identityVerified: Boolean(row.number(3)),
     createdAt: fromUnixSeconds(row.number(4))
-  }
-
-  if (Date.now() - oauthAccountDisconnectionSession.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError()
   }
 
   return oauthAccountDisconnectionSession
@@ -208,18 +199,19 @@ export async function completeOAuthAccountDisconnection(
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
     {
-      statement: `DELETE FROM oauth_account WHERE id = (SELECT oauth_account_id FROM oauth_account_disconnection_session WHERE id = ?) AND ${condition} RETURNING provider, label`,
+      statement: `DELETE FROM oauth_account WHERE id = (SELECT target_id FROM verification WHERE id = ? AND action = 'oauth_account_disconnection') AND ${condition} RETURNING provider, label`,
       params: [oauthAccountDisconnectionSessionId, ...params]
     },
     {
       statement:
-        "SELECT id FROM oauth_account WHERE id = (SELECT oauth_account_id FROM oauth_account_disconnection_session WHERE id = ?)",
+        "SELECT id FROM oauth_account WHERE id = (SELECT target_id FROM verification WHERE id = ? AND action = 'oauth_account_disconnection')",
       params: [oauthAccountDisconnectionSessionId]
     },
-    {
-      statement: "DELETE FROM oauth_account_disconnection_session WHERE id = ?",
-      params: [oauthAccountDisconnectionSessionId]
-    }
+    // Another session may have started to delete it too.
+    createVerificationDeletionStatement(
+      "verification.action = 'oauth_account_disconnection' AND (verification.id = ? OR (verification.target_id = ? AND NOT EXISTS (SELECT 1 FROM oauth_account WHERE id = ?)))",
+      [oauthAccountDisconnectionSessionId, oauthAccountId, oauthAccountId]
+    )
   ])
 
   const [row] = results[1] ?? []
@@ -239,19 +231,9 @@ export async function deleteOAuthAccountDisconnectionSession(
   server: Server,
   oauthAccountDisconnectionSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction([
-    {
-      statement:
-        "DELETE FROM identity_verification_session WHERE verifying_action = 'oauth_account_disconnection' AND verifying_action_id = ? AND EXISTS (SELECT 1 FROM oauth_account_disconnection_session WHERE id = ?)",
-      params: [oauthAccountDisconnectionSessionId, oauthAccountDisconnectionSessionId]
-    },
-    {
-      statement: "DELETE FROM oauth_account_disconnection_session WHERE id = ? RETURNING id",
-      params: [oauthAccountDisconnectionSessionId]
-    }
-  ])
-
-  if (results[1] === undefined || results[1].count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await deleteUserVerification(
+    server,
+    oauthAccountDisconnectionSessionId,
+    "oauth_account_disconnection"
+  )
 }

@@ -114,7 +114,7 @@ test("cancels an email code sign-in", async () => {
   await expectOk(browser.run("start_email_code_signin", { emailAddress }))
   await expectOk(browser.run("cancel_email_code_signin"))
   expect(browser.cookies.size).toBe(0)
-  expect(await app.database.count("email_code_signin_session")).toBe(0)
+  expect(await app.database.countOperations("email_code_signin")).toBe(0)
 })
 
 test.each<PasskeyAlgorithm>(["ES256", "EdDSA", "RS256"])(

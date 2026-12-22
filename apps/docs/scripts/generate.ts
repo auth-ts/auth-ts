@@ -127,6 +127,8 @@ const optionNames: Record<ActionOption, string> = {
   twoFactorEmailCode: inline("password.twoFactor.sendTwoFactorEmailCode"),
   twoFactorPhoneCode: inline("password.twoFactor.sendTwoFactorPhoneCode"),
   twoFactorTOTP: inline("password.twoFactor.totp"),
+  allowRememberDevice:
+    "[password.twoFactor.allowRememberDevice](/docs/account/two-factor#remember-a-device)",
   twoFactorRegistration: twoFactorEnabled("password.twoFactor"),
   twoFactorRegistrationEmailCode: twoFactorEnabled("password.twoFactor.sendTwoFactorEmailCode"),
   twoFactorRegistrationPhoneCode: twoFactorEnabled("password.twoFactor.sendTwoFactorPhoneCode"),
@@ -139,7 +141,19 @@ const identifierLabels: Record<string, string> = {
   username: "Username",
   authSessionId: "One device",
   allOtherDevices: "All other devices",
-  remove: "Remove it"
+  remove: "Remove it",
+  destinations: "Custom destinations"
+}
+
+const optionalInputs: Record<string, { title: string; note: string }> = {
+  rememberDevice: {
+    title: "Remember this device",
+    note: "Set [allowRememberDevice](/docs/account/two-factor#remember-a-device) to use this. It's ignored when resetting a password."
+  },
+  forgetDevice: {
+    title: "Forget this device",
+    note: "The next sign-in with a password asks for the [second step](/docs/account/two-factor#remember-a-device) again. You can combine it with `authSessionId`."
+  }
 }
 
 const actions = Object.fromEntries(
@@ -202,18 +216,25 @@ const actions = Object.fromEntries(
       )?.name
 
     const optional = name === "sign_out"
+    const choices = Object.keys(optionalInputs).filter((key) => inputs.includes(key))
+    const destinations = ["redirectURL", "errorURL"].filter((key) => inputs.includes(key))
 
     const ids = nullable
       ? ["", "remove"]
       : multiple
         ? identifiers
         : optional
-          ? ["", ...identifiers]
-          : [""]
+          ? ["", ...identifiers, ...choices]
+          : destinations.length
+            ? ["", "destinations"]
+            : ["", ...choices]
 
     const calls = ids.map((id) => {
       const args = inputs.filter(
-        (k) => (!multiple && !optional) || !identifiers.includes(k) || k === id
+        (k) =>
+          ((!multiple && !optional) || !identifiers.includes(k) || k === id) &&
+          (id === "destinations" || !destinations.includes(k)) &&
+          (id === k || !choices.includes(k))
       )
 
       const call =
@@ -224,7 +245,7 @@ const actions = Object.fromEntries(
           ? ", {\n  " +
             args
               .map((k) =>
-                k === "allOtherDevices"
+                k === "allOtherDevices" || choices.includes(k)
                   ? k + ": true"
                   : id === "remove" && k === nullable
                     ? k + ": null"
@@ -291,9 +312,17 @@ const actions = Object.fromEntries(
         calls
           .map(
             ({ id, call }) =>
-              (id ? "### " + (optional ? "Another account" : identifierLabels[id]) : "") +
-              (id && optional
+              (id
+                ? "### " +
+                  (optionalInputs[id]?.title ??
+                    (optional ? "Another account" : identifierLabels[id]))
+                : "") +
+              (optionalInputs[id] ? "\n\n" + optionalInputs[id].note : "") +
+              (id === "authSessionId" && optional
                 ? "\n\nEnable [account switching](/docs/sessions/account-switching) to sign out an account in this browser that isn't active."
+                : "") +
+              (id === "destinations"
+                ? "\n\nBoth are optional. Each one is `/` if you leave it out. [Where people come back](/docs/sign-in/oauth#add-the-button)"
                 : "") +
               (id === "username"
                 ? "\n\nEnable [usernames](/docs/account/username) to use this form."
@@ -368,7 +397,7 @@ for (const m of members("index", "Auth")) {
             cleanDatabase:
               "Run from a daily scheduler to delete expired rows. A failed run rejects so the host can report it.",
             startApplicationAction:
-              "Ask the user to confirm one operation of your own. Call it in a POST request, after checking that they may do it. [Confirm your own actions](/docs/account/application-actions)",
+              "Ask the user to confirm one operation of your own. Call it in a POST request, after checking that they may do it. Leave out operationId to get a new one, or pass the ID of the details you saved. The operation ID is returned either way. [Confirm your own actions](/docs/account/application-actions)",
             completeApplicationAction:
               "Finish a confirmed operation, once. Call it in a POST request right before your own work, with the operation ID the page showed. Handle InvalidApplicationActionSessionTokenError by starting again and IdentityNotVerifiedError by returning to the identity page.",
             getUser:
@@ -378,7 +407,7 @@ for (const m of members("index", "Auth")) {
             getDeviceAuthSessions:
               "List the accounts signed in on the browser that sent the request, the active one first. It never returns secrets and doesn’t extend the sessions. Without [account switching](/docs/sessions/account-switching) it returns the current account only.",
             deleteUserAuthSessions:
-              "Sign a user out on every device. Check that the caller is allowed to first. The user can sign in again. [Sign out everywhere](/docs/sessions/everywhere#from-your-server)",
+              "Sign a user out on every device and forget their [remembered devices](/docs/account/two-factor#remember-a-device). Check that the caller is allowed to first. The user can sign in again. [Sign out everywhere](/docs/sessions/everywhere#from-your-server)",
             getUserPasskeys:
               "List registered passkeys for an authenticated user. Return only the IDs and names to the UI.",
             getUserRecoveryCodeCount:
@@ -473,16 +502,10 @@ const sql = generateSQL({
   emailAddress: true,
   phoneNumber: true,
   username: true,
-  signinEmailCode: true,
-  signinPhoneCode: true,
-  passwordResetEmailCode: true,
-  passwordResetPhoneCode: true,
+  ipCountry: true,
   passkeyOnly: true,
   twoFactor: true,
-  twoFactorEmailCode: true,
-  twoFactorPhoneCode: true,
   twoFactorTOTP: true,
-  applicationActions: true,
   authMethods: { password: true, passkey: true, signinCode: true, oauth: true },
   rateLimitsInDatabase: true
 })
@@ -490,7 +513,7 @@ const sql = generateSQL({
 mdx(
   "database",
   "Database tables",
-  "The full SQLite schema with every method enabled and database rate limits.",
+  "The full SQLite schema with every method, a country header and database rate limits.",
   "Generate your own [database schema](/docs/database) for your selected methods, dialect and naming options. This reference uses the defaults. Times are stored as Unix seconds except for the millisecond rate-limit refill clock.\n\n" +
     sql
       .split(/(?=CREATE TABLE )/)

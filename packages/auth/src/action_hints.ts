@@ -16,7 +16,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
   /** End this sign-up. Start again with start_signup. */
   cancel_signup(...args: ArgumentsFor<"cancel_signup">): ResultFor<"cancel_signup">
 
-  /** Resend the sign-up code by email. Next, call verify_signup_email_address_verification_code. */
+  /** Send a new sign-up code by email. The last one stops working. Next, call verify_signup_email_address_verification_code. */
   send_signup_email_address_verification_code(
     ...args: ArgumentsFor<"send_signup_email_address_verification_code">
   ): ResultFor<"send_signup_email_address_verification_code">
@@ -26,7 +26,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"verify_signup_email_address_verification_code">
   ): ResultFor<"verify_signup_email_address_verification_code">
 
-  /** Resend the sign-up code by text. Next, call verify_signup_phone_number_verification_code. */
+  /** Send a new sign-up code by text. The last one stops working. Next, call verify_signup_phone_number_verification_code. */
   send_signup_phone_number_verification_code(
     ...args: ArgumentsFor<"send_signup_phone_number_verification_code">
   ): ResultFor<"send_signup_phone_number_verification_code">
@@ -59,7 +59,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
   /** Sign in with a password and one identifier. Use a configured email address, phone number or username. */
   sign_in(...args: ArgumentsFor<"sign_in", Available>): ResultFor<"sign_in">
 
-  /** End the current session and its unfinished account changes. With account switching, pass authSessionId to sign out one account on this browser. */
+  /** End the current session and its unfinished account changes. With account switching, pass authSessionId to sign out one account on this browser. With allowRememberDevice, pass forgetDevice to ask for the second step at the next sign-in. */
   sign_out(...args: ArgumentsFor<"sign_out", Available>): ResultFor<"sign_out">
 
   /** Make another account that is signed in on this browser the active one. Reload the page afterwards. */
@@ -165,7 +165,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"verify_identity_verification_phone_code">
   ): ResultFor<"verify_identity_verification_phone_code">
 
-  /** Confirm with a connected account. Navigate to authorizationURL and resume the pending change after the callback. */
+  /** Confirm with a connected account. Navigate to authorizationURL. Resume the pending change on redirectURL, or show the ?error= on errorURL. Both default to /. */
   issue_identity_verification_oauth_authorization_url(
     ...args: ArgumentsFor<"issue_identity_verification_oauth_authorization_url">
   ): ResultFor<"issue_identity_verification_oauth_authorization_url">
@@ -190,7 +190,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"set_email_address_update_new_email_address">
   ): ResultFor<"set_email_address_update_new_email_address">
 
-  /** Resend the code to the proposed email address. The existing identifier is unchanged. */
+  /** Send a new code to the proposed email address. The last one stops working. The existing identifier is unchanged. */
   send_email_address_update_new_email_address_verification_code(
     ...args: ArgumentsFor<"send_email_address_update_new_email_address_verification_code">
   ): ResultFor<"send_email_address_update_new_email_address_verification_code">
@@ -220,7 +220,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"set_phone_number_update_new_phone_number">
   ): ResultFor<"set_phone_number_update_new_phone_number">
 
-  /** Resend the code to the proposed phone number. The existing identifier is unchanged. */
+  /** Send a new code to the proposed phone number. The last one stops working. The existing identifier is unchanged. */
   send_phone_number_update_new_phone_number_verification_code(
     ...args: ArgumentsFor<"send_phone_number_update_new_phone_number_verification_code">
   ): ResultFor<"send_phone_number_update_new_phone_number_verification_code">
@@ -360,7 +360,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"set_password_reset_new_password">
   ): ResultFor<"set_password_reset_new_password">
 
-  /** Get authorizationURL for a provider. Navigate there to sign in or create an account. */
+  /** Get authorizationURL for a provider. Navigate there to sign in or create an account. The user comes back to redirectURL, or to errorURL with ?error=. Both default to /. */
   start_oauth_signin(...args: ArgumentsFor<"start_oauth_signin">): ResultFor<"start_oauth_signin">
 
   /** End the current OAuth sign-in attempt. */
@@ -368,7 +368,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"cancel_oauth_signin">
   ): ResultFor<"cancel_oauth_signin">
 
-  /** Begin connecting a provider account. Verify identity before continuing. */
+  /** Begin connecting a provider account. Verify identity before continuing. The user comes back from the provider to redirectURL, or to errorURL with ?error=. Both default to /. */
   start_oauth_account_connection(
     ...args: ArgumentsFor<"start_oauth_account_connection">
   ): ResultFor<"start_oauth_account_connection">
@@ -491,19 +491,19 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"issue_two_factor_verification_phone_code">
   ): ResultFor<"issue_two_factor_verification_phone_code">
 
-  /** Finish the second step with the emailed code. When resetting a password, next call set_password_reset_new_password. */
+  /** Finish the second step with the emailed code. With allowRememberDevice, pass rememberDevice to skip it in this browser for 30 days. When resetting a password, next call set_password_reset_new_password. */
   verify_two_factor_verification_email_code(
-    ...args: ArgumentsFor<"verify_two_factor_verification_email_code">
+    ...args: ArgumentsFor<"verify_two_factor_verification_email_code", Available>
   ): ResultFor<"verify_two_factor_verification_email_code">
 
-  /** Finish the second step with the texted code. When resetting a password, next call set_password_reset_new_password. */
+  /** Finish the second step with the texted code. With allowRememberDevice, pass rememberDevice to skip it in this browser for 30 days. When resetting a password, next call set_password_reset_new_password. */
   verify_two_factor_verification_phone_code(
-    ...args: ArgumentsFor<"verify_two_factor_verification_phone_code">
+    ...args: ArgumentsFor<"verify_two_factor_verification_phone_code", Available>
   ): ResultFor<"verify_two_factor_verification_phone_code">
 
-  /** Finish the second step with a code from the authenticator app. When resetting a password, next call set_password_reset_new_password. */
+  /** Finish the second step with a code from the authenticator app. With allowRememberDevice, pass rememberDevice to skip it in this browser for 30 days. When resetting a password, next call set_password_reset_new_password. */
   verify_two_factor_verification_totp(
-    ...args: ArgumentsFor<"verify_two_factor_verification_totp">
+    ...args: ArgumentsFor<"verify_two_factor_verification_totp", Available>
   ): ResultFor<"verify_two_factor_verification_totp">
 
   /** Finish the second step with a recovery code, which then stops working. Two-step verification stays on. */

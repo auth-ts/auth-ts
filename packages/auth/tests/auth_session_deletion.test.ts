@@ -88,10 +88,10 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     expect(await listIds()).toEqual([await getId(app, laptop), await getId(app, tablet)].sort())
 
     // What the phone started is gone, and so is the tablet's request to sign it out.
-    expect(await app.database.count("auth_session_deletion_session")).toBe(0)
-    expect(await app.database.count("email_address_update_session")).toBe(0)
-    expect(await app.database.count("account_deletion_session")).toBe(0)
-    expect(await app.database.count("password_update_session")).toBe(1)
+    expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
+    expect(await app.database.countOperations("email_address_update")).toBe(0)
+    expect(await app.database.countOperations("account_deletion")).toBe(0)
+    expect(await app.database.countOperations("password_update")).toBe(1)
     await app.database.close()
   })
 
@@ -117,10 +117,10 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     }
 
     expect(await listIds()).toEqual([await getId(app, laptop)])
-    expect(await app.database.count("auth_session")).toBe(2)
-    expect(await app.database.count("auth_session_deletion_session")).toBe(0)
-    expect(await app.database.count("account_deletion_session")).toBe(1)
-    expect(await app.database.count("email_address_update_session")).toBe(1)
+    expect(await app.database.count("session")).toBe(2)
+    expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
+    expect(await app.database.countOperations("account_deletion")).toBe(1)
+    expect(await app.database.countOperations("email_address_update")).toBe(1)
     await expectOk(otherBrowser.run("sign_out"))
     await app.database.close()
   })
@@ -164,8 +164,8 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
         )
       }
 
-      expect(await app.database.count("auth_session_deletion_session")).toBe(0)
-      expect(await app.database.count("identity_verification_session")).toBe(1)
+      expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
+      expect(await app.database.countOperations("identity_verification")).toBe(1)
 
       expect(await laptop.run("issue_identity_verification_email_code")).toBe(
         "invalid_identity_verification_session_token"
@@ -188,14 +188,14 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     await expectOk(laptop.run("start_auth_session_deletion", { authSessionId }))
 
     await app.auth.cleanDatabase()
-    expect(await app.database.count("auth_session_deletion_session")).toBe(2)
-    expect(await app.database.count("identity_verification_session")).toBe(3)
+    expect(await app.database.countOperations("auth_session_deletion")).toBe(2)
+    expect(await app.database.countOperations("identity_verification")).toBe(3)
 
     advanceTime(6 * minute)
     await app.auth.cleanDatabase()
-    expect(await app.database.count("auth_session")).toBe(2)
-    expect(await app.database.count("auth_session_deletion_session")).toBe(1)
-    expect(await app.database.count("identity_verification_session")).toBe(2)
+    expect(await app.database.count("session")).toBe(2)
+    expect(await app.database.countOperations("auth_session_deletion")).toBe(1)
+    expect(await app.database.countOperations("identity_verification")).toBe(2)
 
     expect(await laptop.run("issue_identity_verification_email_code")).toBe(
       "invalid_identity_verification_session_token"
@@ -222,7 +222,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
 
     expect(results.filter((result) => result === "ok")).toHaveLength(1)
     expect(results).not.toContain("unexpected_error")
-    expect(await app.database.count("auth_session")).toBe(1)
+    expect(await app.database.count("session")).toBe(1)
     await app.database.close()
   })
 
@@ -246,7 +246,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       expect(results).not.toContain("unexpected_error")
     }
 
-    expect(await app.database.count("auth_session")).toBe(1)
+    expect(await app.database.count("session")).toBe(1)
     await app.database.close()
   })
 })
@@ -259,7 +259,7 @@ test("a session deleted some other way leaves a conflict without foreign keys", 
   const authSessionId = await getId(app, phone)
   await expectOk(laptop.run("start_auth_session_deletion", { authSessionId }))
   await verifyIdentityWithEmailCode(app, laptop)
-  await app.database.query(`DELETE FROM auth_session WHERE id = '${authSessionId}'`)
+  await app.database.query(`DELETE FROM session WHERE id = '${authSessionId}'`)
 
   expect(
     await laptop.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(laptop))
@@ -345,7 +345,7 @@ describe("choosing what to sign out", () => {
       )
     }
 
-    expect(await app.database.count("auth_session_deletion_session")).toBe(0)
+    expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
   })
 
   test("only finds your other sessions", async () => {
@@ -353,7 +353,7 @@ describe("choosing what to sign out", () => {
     const otherBrowser = app.openBrowser()
     await signUp(app, otherBrowser, { emailAddress: "other@example.com" })
     const expired = await getId(app, phone)
-    await app.database.query(`UPDATE auth_session SET expires_at = 0 WHERE id = '${expired}'`)
+    await app.database.query(`UPDATE session SET expires_at = 0 WHERE id = '${expired}'`)
 
     for (const authSessionId of [
       "",
@@ -367,8 +367,8 @@ describe("choosing what to sign out", () => {
       )
     }
 
-    expect(await app.database.count("auth_session_deletion_session")).toBe(0)
-    expect(await app.database.count("identity_verification_session")).toBe(0)
+    expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
+    expect(await app.database.countOperations("identity_verification")).toBe(0)
   })
 
   test("is stored when it starts, for the confirmation page", async () => {
@@ -401,9 +401,9 @@ describe("confirming it's you", () => {
     ).toBe("ok")
 
     expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
-    expect(await app.database.count("auth_session")).toBe(1)
-    expect(await app.database.count("auth_session_deletion_session")).toBe(0)
-    expect(await app.database.count("identity_verification_session")).toBe(0)
+    expect(await app.database.count("session")).toBe(1)
+    expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
+    expect(await app.database.countOperations("identity_verification")).toBe(0)
   }
 
   test("with the password", async () => {
@@ -418,7 +418,7 @@ describe("confirming it's you", () => {
 
     await expectOk(laptop.run(action, { password }))
     expect(laptop.cookies.has(identityCookie)).toBe(false)
-    expect(await app.database.count("identity_verification_session")).toBe(0)
+    expect(await app.database.countOperations("identity_verification")).toBe(0)
     expect(await laptop.run(action, { password })).toBe("user_identity_already_verified")
     await expectSignsOut(app, laptop)
   })
@@ -436,7 +436,7 @@ describe("confirming it's you", () => {
       await browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser))
     ).toBe("ok")
 
-    expect(await app.database.count("auth_session")).toBe(1)
+    expect(await app.database.count("session")).toBe(1)
   })
 
   test("limits password attempts", async () => {
@@ -513,7 +513,7 @@ describe("confirming it's you", () => {
 
     await expectOk(laptop.run("start_account_deletion"))
     expect(await laptop.run("confirm_account_deletion")).toBe("identity_not_verified")
-    expect(await app.database.count("auth_session")).toBe(3)
+    expect(await app.database.count("session")).toBe(3)
   })
 })
 
@@ -535,13 +535,13 @@ test("can't be confirmed again, after it is cancelled, or after an hour", async 
     const token = laptop.cookies.get(cookie)!
     await expectOk(end())
     laptop.cookies.set(cookie, token)
-    const count = await app.database.count("auth_session")
+    const count = await app.database.count("session")
 
     expect(
       await laptop.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(laptop))
     ).toBe(error)
 
-    expect(await app.database.count("auth_session")).toBe(count)
+    expect(await app.database.count("session")).toBe(count)
     await phone.run("sign_out")
   }
 })
@@ -574,8 +574,8 @@ test("logs what happened", async () => {
 test("sign_out and sign_out_all_devices need no confirmation", async () => {
   const { app, laptop, phone, tablet } = await setup()
   await expectOk(phone.run("sign_out"))
-  expect(await app.database.count("auth_session")).toBe(2)
+  expect(await app.database.count("session")).toBe(2)
   await expectOk(tablet.run("sign_out_all_devices"))
   expect(await laptop.run("sign_out")).toBe("invalid_auth_session_token")
-  expect(await app.database.count("auth_session")).toBe(0)
+  expect(await app.database.count("session")).toBe(0)
 })

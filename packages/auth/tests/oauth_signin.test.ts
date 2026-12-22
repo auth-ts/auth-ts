@@ -78,7 +78,7 @@ describe("signing in", () => {
     expect(await getUserId(app, phone)).toBe(userId)
     expect(app.emails.map(({ type }) => type)).toEqual(["sendSignedInNotificationEmail"])
     expect(await app.database.count("user")).toBe(1)
-    expect(await app.database.count("oauth_signin_session")).toBe(0)
+    expect(await app.database.countOperations("oauth_signin")).toBe(0)
     expect(app.logs).toEqual([])
   })
 
@@ -107,7 +107,7 @@ describe("signing in", () => {
 
     expect(browser.cookies.size).toBe(0)
     expect(await app.auth.getUserOAuthAccounts(userId)).toEqual([])
-    expect(await app.database.count("oauth_signin_session")).toBe(0)
+    expect(await app.database.countOperations("oauth_signin")).toBe(0)
   })
 
   test("keeps the account and its email address when the provider's changes", async () => {
@@ -157,8 +157,8 @@ describe("signing in", () => {
   test("a failing notice doesn't stop the sign-in", async () => {
     const app = await createApp()
     await signUp(app, app.openBrowser())
-    app.failingEmails.add("sendOAuthAccountConnectedNotificationEmail")
-    app.failingEmails.add("sendSignedInNotificationEmail")
+    app.failingMessages.add("sendOAuthAccountConnectedNotificationEmail")
+    app.failingMessages.add("sendSignedInNotificationEmail")
     expect(await signInWithOAuth(app, app.openBrowser())).toBe("ok")
     expect(app.logs).toHaveLength(2)
 
@@ -298,7 +298,7 @@ describe("the callback refuses", () => {
     expect(results.filter((result) => result === "ok")).toHaveLength(1)
     expect(results).not.toContain("unexpected_error")
     expect(app.provider.tokenRequests).toHaveLength(1)
-    expect(await app.database.count("auth_session")).toBe(1)
+    expect(await app.database.count("session")).toBe(1)
   })
 
   test.each([
@@ -335,7 +335,7 @@ describe("the callback refuses", () => {
     const response = await browser.visit(app.provider.deny(authorizationURL))
     expect(response.headers.get("Location")).toBe(`${origin}/sign-in?error=access_denied`)
     expect(browser.cookies.size).toBe(0)
-    expect(await app.database.count("oauth_signin_session")).toBe(0)
+    expect(await app.database.countOperations("oauth_signin")).toBe(0)
     expect(app.logs).toEqual([])
 
     const callbackURL = app.provider.authorize(await startOAuthSignin(browser))
@@ -374,7 +374,7 @@ describe("provider errors", () => {
     const browser = app.openBrowser()
     expect(await signInWithOAuth(app, browser)).toBe("unexpected_error")
     expect(browser.cookies.size).toBe(0)
-    expect(await app.database.count("oauth_signin_session")).toBe(0)
+    expect(await app.database.countOperations("oauth_signin")).toBe(0)
     expect(app.logs).toHaveLength(1)
 
     expect(app.logs[0]).toMatchObject({

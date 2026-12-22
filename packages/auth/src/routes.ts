@@ -373,6 +373,10 @@ class ActionValues<A extends ActionName> {
     return this.object[key] === null ? null : this.getString(key)
   }
 
+  getStringOrDefault(key: keyof ActionInput<A> & string, defaultValue: string): string {
+    return this.object[key] === undefined ? defaultValue : this.getString(key)
+  }
+
   getUserIdentifier(options: { emailAddress: boolean; phoneNumber: boolean }): UserIdentifier {
     const { emailAddress, phoneNumber } = this.object
 
@@ -432,6 +436,10 @@ class ActionValues<A extends ActionName> {
     }
 
     return value
+  }
+
+  getBooleanOrDefault(key: keyof ActionInput<A> & string, defaultValue: boolean): boolean {
+    return this.object[key] === undefined ? defaultValue : this.getBoolean(key)
   }
 
   getBase64(key: keyof ActionInput<A> & string): Uint8Array {
@@ -751,6 +759,7 @@ async function actionRoute(
       )
     } else if (actionName === actionSignOut) {
       const authSessionId = actionValues.getSignOutAuthSessionId()
+      const forgetDevice = actionValues.getBooleanOrDefault("forgetDevice", false)
 
       result =
         authSessionId === null
@@ -758,9 +767,16 @@ async function actionRoute(
               server,
               requestId,
               clientIPAddress,
-              actionValues.getSessionToken("authSessionToken")
+              actionValues.getSessionToken("authSessionToken"),
+              forgetDevice
             )
-          : await signOutDeviceAuthSessionAction(server, requestId, clientIPAddress, authSessionId)
+          : await signOutDeviceAuthSessionAction(
+              server,
+              requestId,
+              clientIPAddress,
+              authSessionId,
+              forgetDevice
+            )
     } else if (actionName === actionSignOutAllDevices) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
       result = await signOutAllDevicesAction(server, requestId, clientIPAddress, authSessionToken)
@@ -1523,8 +1539,8 @@ async function actionRoute(
       )
     } else if (actionName === actionStartOAuthSignin) {
       const provider = actionValues.getString("provider")
-      const redirectURL = actionValues.getString("redirectURL")
-      const errorURL = actionValues.getString("errorURL")
+      const redirectURL = actionValues.getStringOrDefault("redirectURL", "/")
+      const errorURL = actionValues.getStringOrDefault("errorURL", "/")
 
       result = await startOAuthSigninAction(
         server,
@@ -1551,8 +1567,8 @@ async function actionRoute(
       )
 
       const provider = actionValues.getString("provider")
-      const redirectURL = actionValues.getString("redirectURL")
-      const errorURL = actionValues.getString("errorURL")
+      const redirectURL = actionValues.getStringOrDefault("redirectURL", "/")
+      const errorURL = actionValues.getStringOrDefault("errorURL", "/")
 
       result = await issueIdentityVerificationOAuthAuthorizationURLAction(
         server,
@@ -1567,8 +1583,8 @@ async function actionRoute(
     } else if (actionName === actionStartOAuthAccountConnection) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
       const provider = actionValues.getString("provider")
-      const redirectURL = actionValues.getString("redirectURL")
-      const errorURL = actionValues.getString("errorURL")
+      const redirectURL = actionValues.getStringOrDefault("redirectURL", "/")
+      const errorURL = actionValues.getStringOrDefault("errorURL", "/")
 
       result = await startOAuthAccountConnectionAction(
         server,
@@ -1876,13 +1892,15 @@ async function actionRoute(
       )
 
       const emailCode = actionValues.getString("emailCode")
+      const rememberDevice = actionValues.getBooleanOrDefault("rememberDevice", false)
 
       result = await verifyTwoFactorVerificationEmailCodeAction(
         server,
         requestId,
         clientIPAddress,
         twoFactorVerificationSessionToken,
-        emailCode
+        emailCode,
+        rememberDevice
       )
     } else if (actionName === actionVerifyTwoFactorVerificationPhoneCode) {
       const twoFactorVerificationSessionToken = actionValues.getSessionToken(
@@ -1890,13 +1908,15 @@ async function actionRoute(
       )
 
       const phoneCode = actionValues.getString("phoneCode")
+      const rememberDevice = actionValues.getBooleanOrDefault("rememberDevice", false)
 
       result = await verifyTwoFactorVerificationPhoneCodeAction(
         server,
         requestId,
         clientIPAddress,
         twoFactorVerificationSessionToken,
-        phoneCode
+        phoneCode,
+        rememberDevice
       )
     } else if (actionName === actionVerifyTwoFactorVerificationTOTP) {
       const twoFactorVerificationSessionToken = actionValues.getSessionToken(
@@ -1904,13 +1924,15 @@ async function actionRoute(
       )
 
       const totp = actionValues.getString("totp")
+      const rememberDevice = actionValues.getBooleanOrDefault("rememberDevice", false)
 
       result = await verifyTwoFactorVerificationTOTPAction(
         server,
         requestId,
         clientIPAddress,
         twoFactorVerificationSessionToken,
-        totp
+        totp,
+        rememberDevice
       )
     } else if (actionName === actionVerifyTwoFactorVerificationRecoveryCode) {
       const twoFactorVerificationSessionToken = actionValues.getSessionToken(

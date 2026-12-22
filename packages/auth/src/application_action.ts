@@ -5,6 +5,7 @@ import { constantTimeCompare } from "./crypto"
 import { ItemNotFoundError } from "./errors"
 import {
   createIdentityVerificationSession,
+  createIdentityVerificationSessionInsertStatement,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionApplicationAction
 } from "./identity_verification"
@@ -22,6 +23,13 @@ import {
   parseSessionToken
 } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import {
+  createUserIdentityVerifiedStatements,
+  createVerificationDeletionStatement,
+  createVerificationExpiration,
+  deleteUserVerification,
+  insertUserVerification
+} from "./verification"
 
 export interface ApplicationActionSession<TApplicationAction extends string = string> {
   id: string
@@ -36,8 +44,15 @@ export interface ApplicationActionSession<TApplicationAction extends string = st
 export interface ApplicationAction<TApplicationAction extends string = string> {
   /** One of the names in applicationActions. */
   action: TApplicationAction
-  /** A unique ID your server made for this one operation. Its details must not change later. */
+  /** The ID of the operation the user confirmed, as your page showed it. */
   operationId: string
+}
+
+export interface ApplicationActionStart<TApplicationAction extends string = string> {
+  /** One of the names in applicationActions. */
+  action: TApplicationAction
+  /** The ID of the details your server saved for this one operation. They must not change later. Without it, a new ID is made. */
+  operationId?: string
 }
 
 export interface ApplicationActionResult {
@@ -45,7 +60,9 @@ export interface ApplicationActionResult {
   headers: Headers
 }
 
-const applicationActionSessionDurationSeconds = 60 * 60
+export interface ApplicationActionStartResult extends ApplicationActionResult {
+  operationId: string
+}
 
 function compareSecretAgainstHash(
   applicationActionSession: ApplicationActionSession,
@@ -81,66 +98,41 @@ export async function createApplicationActionSession(
 
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
+      server,
       authSessionId,
       identityVerificationSessionVerifyingActionApplicationAction,
       applicationActionSession.id,
       now
     )
 
-  const results = await server.database.transaction([
+  await insertUserVerification(server, [
     // Changes nothing, but another start or a sign-out has to wait until this one is finished.
     {
-      statement: "UPDATE auth_session SET user_id = user_id WHERE id = ? RETURNING id",
+      statement: "UPDATE session SET user_id = user_id WHERE id = ? RETURNING id",
       params: [authSessionId]
     },
     // The cookies only hold one operation, so the newest one ends the others.
-    ...(server.identityVerificationTable
-      ? [
-          {
-            statement:
-              "DELETE FROM identity_verification_session WHERE verifying_action = 'application_action' AND auth_session_id = ?",
-            params: [authSessionId]
-          }
-        ]
-      : []),
+    createVerificationDeletionStatement(
+      "verification.session_id = ? AND verification.action = 'application'",
+      [authSessionId]
+    ),
     {
-      statement: "DELETE FROM application_action_session WHERE auth_session_id = ?",
-      params: [authSessionId]
-    },
-    {
-      statement: `INSERT INTO application_action_session (id, auth_session_id, secret_hash, action, operation_id, created_at)
-SELECT ?, id, ?, ?, ?, ? FROM auth_session WHERE id = ?`,
+      statement: `INSERT INTO verification (id, action, target_id, user_id, session_id, secret_hash, identifier, created_at, expires_at)
+SELECT ?, 'application', ?, user_id, id, ?, ?, ?, ? FROM session WHERE id = ?`,
       params: [
         applicationActionSession.id,
+        applicationActionSession.operationId,
         applicationActionSession.secretHash,
         applicationActionSession.action,
-        applicationActionSession.operationId,
         toUnixSeconds(applicationActionSession.createdAt),
+        toUnixSeconds(createVerificationExpiration(applicationActionSession.createdAt)),
         authSessionId
       ]
     },
     ...(server.identityVerification
-      ? [
-          {
-            statement: `INSERT INTO identity_verification_session (id, auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at)
-SELECT ?, id, ?, ?, ?, ?, ? FROM auth_session WHERE id = ?`,
-            params: [
-              identityVerificationSession.id,
-              identityVerificationSession.secretHash,
-              identityVerificationSession.verifyingAction,
-              identityVerificationSession.verifyingActionId,
-              identityVerificationSession.passkeyVerificationChallenge,
-              toUnixSeconds(identityVerificationSession.createdAt),
-              authSessionId
-            ]
-          }
-        ]
+      ? [createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)]
       : [])
   ])
-
-  if (results[0] === undefined || results[0].count() < 1) {
-    throw new ItemNotFoundError()
-  }
 
   return {
     applicationActionSession,
@@ -155,8 +147,8 @@ export async function getApplicationActionSession(
   applicationActionSessionId: string
 ): Promise<ApplicationActionSession> {
   const row = await server.database.queryOne(
-    "SELECT auth_session_id, secret_hash, action, operation_id, identity_verified, created_at FROM application_action_session WHERE id = ?",
-    [applicationActionSessionId]
+    "SELECT session_id, secret_hash, identifier, target_id, identity_verified, created_at FROM verification WHERE id = ? AND action = 'application' AND expires_at > ?",
+    [applicationActionSessionId, toUnixSeconds(new Date())]
   )
 
   if (row === null) {
@@ -173,11 +165,7 @@ export async function getApplicationActionSession(
     createdAt: fromUnixSeconds(row.number(5))
   }
 
-  if (
-    Date.now() - applicationActionSession.createdAt.getTime() >=
-      applicationActionSessionDurationSeconds * 1000 ||
-    !server.applicationActionNames.includes(applicationActionSession.action)
-  ) {
+  if (!server.applicationActionNames.includes(applicationActionSession.action)) {
     throw new ItemNotFoundError()
   }
 
@@ -257,22 +245,9 @@ export async function setApplicationActionSessionAsUserIdentityVerified(
   server: Server,
   applicationActionSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction([
-    {
-      statement:
-        "UPDATE application_action_session SET identity_verified = 1 WHERE id = ? AND identity_verified = 0 RETURNING id",
-      params: [applicationActionSessionId]
-    },
-    ...(server.identityVerificationTable
-      ? [
-          {
-            statement:
-              "DELETE FROM identity_verification_session WHERE verifying_action = 'application_action' AND verifying_action_id = ? AND EXISTS (SELECT 1 FROM application_action_session WHERE application_action_session.id = ? AND application_action_session.identity_verified = 1)",
-            params: [applicationActionSessionId, applicationActionSessionId]
-          }
-        ]
-      : [])
-  ])
+  const results = await server.database.transaction(
+    createUserIdentityVerifiedStatements(server, applicationActionSessionId, "application_action")
+  )
 
   if (results[0] === undefined || results[0].count() < 1) {
     throw new ItemNotFoundError()
@@ -283,16 +258,19 @@ export async function completeApplicationActionSession(
   server: Server,
   applicationActionSession: ApplicationActionSession
 ): Promise<void> {
-  const result = await server.database.query(
-    "DELETE FROM application_action_session WHERE id = ? AND auth_session_id = ? AND action = ? AND operation_id = ? AND identity_verified = 1 AND created_at > ? RETURNING id",
+  const { statement, params } = createVerificationDeletionStatement(
+    "verification.id = ? AND verification.action = 'application' AND verification.session_id = ? AND verification.identifier = ? AND verification.target_id = ? AND verification.identity_verified = 1 AND verification.expires_at > ?",
     [
       applicationActionSession.id,
       applicationActionSession.authSessionId,
       applicationActionSession.action,
       applicationActionSession.operationId,
-      Math.floor(Date.now() / 1000) - applicationActionSessionDurationSeconds
-    ]
+      toUnixSeconds(new Date())
+    ],
+    "RETURNING id"
   )
+
+  const result = await server.database.query(statement, params)
 
   if (result.count() < 1) {
     throw new ItemNotFoundError()
@@ -303,27 +281,7 @@ export async function deleteApplicationActionSession(
   server: Server,
   applicationActionSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction([
-    ...(server.identityVerificationTable
-      ? [
-          {
-            statement:
-              "DELETE FROM identity_verification_session WHERE verifying_action = 'application_action' AND verifying_action_id = ? AND EXISTS (SELECT 1 FROM application_action_session WHERE id = ?)",
-            params: [applicationActionSessionId, applicationActionSessionId]
-          }
-        ]
-      : []),
-    {
-      statement: "DELETE FROM application_action_session WHERE id = ? RETURNING id",
-      params: [applicationActionSessionId]
-    }
-  ])
-
-  const applicationActionSessionRows = results.at(-1)
-
-  if (applicationActionSessionRows === undefined || applicationActionSessionRows.count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await deleteUserVerification(server, applicationActionSessionId, "application_action")
 }
 
 export function checkApplicationActionRequest(
@@ -352,7 +310,7 @@ export async function startApplicationAction(
   server: Server,
   request: Request,
   { action, operationId }: ApplicationAction
-): Promise<ApplicationActionResult> {
+): Promise<ApplicationActionStartResult> {
   const { authSession } = await validateRequestAuthSessionToken(server)
 
   let applicationActionSession: ApplicationActionSession
@@ -399,7 +357,7 @@ export async function startApplicationAction(
     })
   })
 
-  return { headers }
+  return { operationId, headers }
 }
 
 export async function completeApplicationAction(

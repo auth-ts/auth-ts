@@ -2,12 +2,12 @@ import {
   type ActionResult,
   actionSignIn,
   actionStartPasswordReset,
-  actionStartSignup
+  actionStartSignup,
+  signInUserAction
 } from "./actions"
 import {
   type AuthSession,
   InvalidAuthSessionTokenError,
-  createAuthSession,
   validateAuthSessionToken
 } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
@@ -17,8 +17,7 @@ import {
   ItemConflictError,
   ItemNotFoundError,
   LastSigninMethodError,
-  PhoneNumberNotSetError,
-  PasskeyRequiredError
+  PhoneNumberNotSetError
 } from "./errors"
 import {
   type IdentityVerificationSession,
@@ -71,7 +70,6 @@ import { verifyPhoneNumberPattern } from "./phone_number"
 import {
   InvalidPhoneNumberUpdateSessionTokenError,
   type PhoneNumberUpdateSession,
-  compareNewPhoneNumberVerificationCode,
   completePhoneNumberRemoval,
   completePhoneNumberUpdate,
   createPhoneNumberUpdateSession,
@@ -98,8 +96,6 @@ import {
   logPhoneNumberUpdateStartedRequestEvent,
   logPhoneNumberUpdateUserPasswordVerificationFailedRequestEvent,
   logPhoneNumberUpdateUserPasswordVerifiedRequestEvent,
-  logSignedInRequestEvent,
-  logSigninPasswordVerificationFailedRequestEvent,
   logSignupPhoneNumberVerificationFailedRequestEvent,
   logSignupPhoneNumberVerifiedRequestEvent
 } from "./request_events"
@@ -107,7 +103,6 @@ import { type Server } from "./server"
 import { createSessionToken } from "./session"
 import {
   InvalidSignupSessionTokenError,
-  comparePhoneNumberVerificationCode,
   createPhoneNumberSignupSession,
   isSignupAllowed,
   replaceSignupSessionPhoneNumberVerificationCode,
@@ -118,8 +113,7 @@ import {
   checkUserPhoneNumberAvailability,
   getUser,
   getUserByPhoneNumber,
-  hashUserPassword,
-  type User
+  hashUserPassword
 } from "./user"
 
 export const actionSendSignupPhoneNumberVerificationCode =
@@ -210,12 +204,11 @@ export async function startPhoneNumberSignupAction(
 
   let signupSession
   let signupSessionSecret: Uint8Array
+  let phoneNumberVerificationCode: string
 
   try {
-    ;({ signupSession, signupSessionSecret } = await createPhoneNumberSignupSession(
-      server,
-      phoneNumber
-    ))
+    ;({ signupSession, signupSessionSecret, phoneNumberVerificationCode } =
+      await createPhoneNumberSignupSession(server, phoneNumber))
   } catch (error) {
     logActionInternalError(
       server,
@@ -240,7 +233,7 @@ export async function startPhoneNumberSignupAction(
     await sendSignupPhoneNumberVerificationCode(
       server,
       signupSession.phoneNumber,
-      signupSession.phoneNumberVerificationCode
+      phoneNumberVerificationCode
     )
   } catch (error) {
     logActionInternalError(
@@ -297,11 +290,7 @@ export async function sendSignupPhoneNumberVerificationCodeAction(
     return { errorCode: "phone_number_already_verified" }
   }
 
-  if (
-    signupSession.phoneNumber === null ||
-    signupSession.phoneNumberVerificationCode === null ||
-    signupSession.phoneNumberVerificationCodeCreatedAt === null
-  ) {
+  if (signupSession.phoneNumber === null) {
     return { errorCode: "phone_number_not_set" }
   }
 
@@ -337,25 +326,23 @@ export async function sendSignupPhoneNumberVerificationCodeAction(
     return { errorCode: "rate_limited" }
   }
 
-  let phoneNumberVerificationCode = signupSession.phoneNumberVerificationCode
+  let phoneNumberVerificationCode: string
 
-  if (isPhoneCodeExpired(signupSession.phoneNumberVerificationCodeCreatedAt)) {
-    try {
-      phoneNumberVerificationCode = await replaceSignupSessionPhoneNumberVerificationCode(
-        server,
-        signupSession.id
-      )
-    } catch (error) {
-      logActionInternalError(
-        server,
-        requestId,
-        clientIPAddress,
-        actionSendSignupPhoneNumberVerificationCode,
-        `failed to replace signup phone number verification code: ${String(error)}`
-      )
+  try {
+    phoneNumberVerificationCode = await replaceSignupSessionPhoneNumberVerificationCode(
+      server,
+      signupSession.id
+    )
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionSendSignupPhoneNumberVerificationCode,
+      `failed to replace signup phone number verification code: ${String(error)}`
+    )
 
-      return { errorCode: "unexpected_error" }
-    }
+    return { errorCode: "unexpected_error" }
   }
 
   try {
@@ -420,6 +407,8 @@ export async function verifySignupPhoneNumberVerificationCodeAction(
 
   if (
     signupSession.phoneNumber === null ||
+    signupSession.phoneNumberVerificationCodeHash === null ||
+    signupSession.phoneNumberVerificationCodeSalt === null ||
     signupSession.phoneNumberVerificationCodeCreatedAt === null
   ) {
     return { errorCode: "phone_number_not_set" }
@@ -431,7 +420,10 @@ export async function verifySignupPhoneNumberVerificationCodeAction(
 
   if (
     isPhoneCodeExpired(signupSession.phoneNumberVerificationCodeCreatedAt) ||
-    !comparePhoneNumberVerificationCode(signupSession, verificationCode)
+    !constantTimeCompare(
+      signupSession.phoneNumberVerificationCodeHash,
+      await hashPhoneCode(server, verificationCode, signupSession.phoneNumberVerificationCodeSalt)
+    )
   ) {
     logSignupPhoneNumberVerificationFailedRequestEvent(
       server,
@@ -445,8 +437,17 @@ export async function verifySignupPhoneNumberVerificationCodeAction(
   }
 
   try {
-    await setSignupSessionAsPhoneNumberVerified(server, signupSession.id)
+    await setSignupSessionAsPhoneNumberVerified(
+      server,
+      signupSession.id,
+      signupSession.phoneNumberVerificationCodeHash
+    )
   } catch (error) {
+    // Another code may have been sent in the meantime.
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "incorrect_verification_code" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -501,99 +502,6 @@ export async function signInWithPhoneNumberAction(
   }
 
   return await signInUserAction(server, requestId, clientIPAddress, user, password)
-}
-
-// The part of sign_in that is the same for phone numbers and usernames.
-export async function signInUserAction(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  user: User,
-  password: string
-): Promise<ActionResult<"sign_in">> {
-  if (user.passkeyOnly) {
-    return { errorCode: "passkey_required" }
-  }
-
-  if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
-    return { errorCode: "rate_limited" }
-  }
-
-  if (user.passwordHash === null || user.passwordSalt === null) {
-    logSigninPasswordVerificationFailedRequestEvent(server, requestId, clientIPAddress, user.id)
-    return { errorCode: "incorrect_password" }
-  }
-
-  const passwordHash = await hashUserPassword(server, password, user.passwordSalt)
-
-  if (!constantTimeCompare(user.passwordHash, passwordHash)) {
-    logSigninPasswordVerificationFailedRequestEvent(server, requestId, clientIPAddress, user.id)
-    return { errorCode: "incorrect_password" }
-  }
-
-  let signinAllowed: boolean
-
-  try {
-    signinAllowed = await isSigninAllowed(server, user.id)
-  } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSignIn,
-      `failed to check if signin is allowed: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (!signinAllowed) {
-    return { errorCode: "signin_not_allowed" }
-  }
-
-  if (await isAccountLimitReached(server, user.id)) {
-    return { errorCode: "account_limit_reached" }
-  }
-
-  if (user.twoFactorMethod !== null) {
-    return await startTwoFactorVerification(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSignIn,
-      user.id,
-      null
-    )
-  }
-
-  let authSession
-  let authSessionSecret: Uint8Array
-
-  try {
-    ;({ authSession, authSessionSecret } = await createAuthSession(server, user.id))
-  } catch (error) {
-    if (error instanceof PasskeyRequiredError) {
-      return { errorCode: "passkey_required" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSignIn,
-      `failed to create session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  logSignedInRequestEvent(server, requestId, clientIPAddress, user.id, authSession.id)
-
-  await notifySignedIn(server, requestId, clientIPAddress, actionSignIn, user)
-
-  await callOnSignin(server, requestId, clientIPAddress, actionSignIn, user.id, authSession.id)
-
-  return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
 }
 
 export async function startPhoneCodeSigninAction(
@@ -1929,21 +1837,6 @@ export async function sendPhoneNumberUpdateNewPhoneNumberVerificationCodeAction(
   }
 
   if (
-    phoneNumberUpdateSession.newPhoneNumberVerificationCode === null ||
-    phoneNumberUpdateSession.newPhoneNumberVerificationCodeCreatedAt === null
-  ) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSendPhoneNumberUpdateNewPhoneNumberVerificationCode,
-      "new phone number verification code not defined"
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (
     !(await consumePhoneMessageRateLimit(
       server,
       clientIPAddress,
@@ -1955,26 +1848,24 @@ export async function sendPhoneNumberUpdateNewPhoneNumberVerificationCodeAction(
     return { errorCode: "rate_limited" }
   }
 
-  let newPhoneNumberVerificationCode = phoneNumberUpdateSession.newPhoneNumberVerificationCode
+  let newPhoneNumberVerificationCode: string
 
-  if (isPhoneCodeExpired(phoneNumberUpdateSession.newPhoneNumberVerificationCodeCreatedAt)) {
-    try {
-      newPhoneNumberVerificationCode =
-        await replacePhoneNumberUpdateSessionNewPhoneNumberVerificationCode(
-          server,
-          phoneNumberUpdateSession.id
-        )
-    } catch (error) {
-      logActionInternalError(
+  try {
+    newPhoneNumberVerificationCode =
+      await replacePhoneNumberUpdateSessionNewPhoneNumberVerificationCode(
         server,
-        requestId,
-        clientIPAddress,
-        actionSendPhoneNumberUpdateNewPhoneNumberVerificationCode,
-        `failed to replace new phone number verification code: ${String(error)}`
+        phoneNumberUpdateSession.id
       )
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionSendPhoneNumberUpdateNewPhoneNumberVerificationCode,
+      `failed to replace new phone number verification code: ${String(error)}`
+    )
 
-      return { errorCode: "unexpected_error" }
-    }
+    return { errorCode: "unexpected_error" }
   }
 
   try {
@@ -2070,7 +1961,8 @@ export async function verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeActio
   }
 
   if (
-    phoneNumberUpdateSession.newPhoneNumberVerificationCode === null ||
+    phoneNumberUpdateSession.newPhoneNumberVerificationCodeHash === null ||
+    phoneNumberUpdateSession.newPhoneNumberVerificationCodeSalt === null ||
     phoneNumberUpdateSession.newPhoneNumberVerificationCodeCreatedAt === null
   ) {
     logActionInternalError(
@@ -2094,7 +1986,14 @@ export async function verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeActio
 
   if (
     isPhoneCodeExpired(phoneNumberUpdateSession.newPhoneNumberVerificationCodeCreatedAt) ||
-    !compareNewPhoneNumberVerificationCode(phoneNumberUpdateSession, verificationCode)
+    !constantTimeCompare(
+      phoneNumberUpdateSession.newPhoneNumberVerificationCodeHash,
+      await hashPhoneCode(
+        server,
+        verificationCode,
+        phoneNumberUpdateSession.newPhoneNumberVerificationCodeSalt
+      )
+    )
   ) {
     logPhoneNumberUpdateNewPhoneNumberVerificationFailedRequestEvent(
       server,
@@ -2133,7 +2032,11 @@ export async function verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeActio
   }
 
   try {
-    await completePhoneNumberUpdate(server, phoneNumberUpdateSession.id)
+    await completePhoneNumberUpdate(
+      server,
+      phoneNumberUpdateSession.id,
+      phoneNumberUpdateSession.newPhoneNumberVerificationCodeHash
+    )
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
       return { errorCode: "conflict" }

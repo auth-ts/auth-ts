@@ -17,6 +17,7 @@ import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { createPasskeyOnlyLockStatements } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import { createVerificationExpiration, deleteVerification } from "./verification"
 
 export interface OAuthSigninSession {
   id: string
@@ -66,7 +67,7 @@ export async function createOAuthSigninSession(
 
   try {
     await server.database.execute(
-      "INSERT INTO oauth_signin_session (id, secret_hash, provider, state, code_verifier, redirect_url, error_url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO verification (id, action, secret_hash, identifier, state, code_verifier, redirect_url, error_url, created_at, expires_at) VALUES (?, 'oauth_signin', ?, ?, ?, ?, ?, ?, ?, ?)",
       [
         oauthSigninSession.id,
         oauthSigninSession.secretHash,
@@ -75,7 +76,8 @@ export async function createOAuthSigninSession(
         oauthSigninSession.codeVerifier,
         oauthSigninSession.redirectURL,
         oauthSigninSession.errorURL,
-        toUnixSeconds(oauthSigninSession.createdAt)
+        toUnixSeconds(oauthSigninSession.createdAt),
+        toUnixSeconds(createVerificationExpiration(oauthSigninSession.createdAt))
       ]
     )
   } catch (error) {
@@ -83,7 +85,7 @@ export async function createOAuthSigninSession(
       throw new ItemConflictError()
     }
 
-    throw new Error(`failed to insert into oauth_signin_session table: ${String(error)}`)
+    throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
   return { oauthSigninSession, oauthSigninSessionSecret: secret, state, codeVerifier }
@@ -94,8 +96,8 @@ export async function getOAuthSigninSession(
   oauthSigninSessionId: string
 ): Promise<OAuthSigninSession> {
   const row = await server.database.queryOne(
-    "SELECT secret_hash, provider, state, code_verifier, redirect_url, error_url, created_at FROM oauth_signin_session WHERE id = ?",
-    [oauthSigninSessionId]
+    "SELECT secret_hash, identifier, state, code_verifier, redirect_url, error_url, created_at FROM verification WHERE id = ? AND action = 'oauth_signin' AND expires_at > ?",
+    [oauthSigninSessionId, toUnixSeconds(new Date())]
   )
 
   if (row === null) {
@@ -111,10 +113,6 @@ export async function getOAuthSigninSession(
     redirectURL: row.string(4),
     errorURL: row.string(5),
     createdAt: fromUnixSeconds(row.number(6))
-  }
-
-  if (Date.now() - oauthSigninSession.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError()
   }
 
   return oauthSigninSession
@@ -186,7 +184,7 @@ export async function consumeOAuthSigninSessionState(
   state: string
 ): Promise<void> {
   const result = await server.database.query(
-    "UPDATE oauth_signin_session SET state = NULL, code_verifier = NULL WHERE id = ? AND state = ? RETURNING id",
+    "UPDATE verification SET state = NULL, code_verifier = NULL WHERE id = ? AND action = 'oauth_signin' AND state = ? RETURNING id",
     [oauthSigninSessionId, state]
   )
 
@@ -223,7 +221,7 @@ export async function completeOAuthSignin(
     oauthSigninSessionId,
     userId,
     accountStatements.map(({ statement, params }) => ({
-      statement: `${statement} AND EXISTS (SELECT 1 FROM oauth_signin_session WHERE oauth_signin_session.id = ?)`,
+      statement: `${statement} AND EXISTS (SELECT 1 FROM verification WHERE verification.id = ? AND verification.action = 'oauth_signin')`,
       params: [...params, oauthSigninSessionId]
     }))
   )
@@ -284,7 +282,7 @@ export async function completeOAuthSigninWithSignup(
     [
       {
         statement:
-          "INSERT INTO user (id, email_address, name, image, created_at) SELECT ?, ?, ?, ?, ? FROM oauth_signin_session WHERE id = ?",
+          "INSERT INTO user (id, email_address, name, image, created_at) SELECT ?, ?, ?, ?, ? FROM verification WHERE id = ? AND action = 'oauth_signin'",
         params: [
           userId,
           emailAddress,
@@ -335,16 +333,16 @@ async function createOAuthSigninAuthSession(
         ? [
             {
               statement:
-                "DELETE FROM oauth_signin_session WHERE id = ? AND EXISTS (SELECT 1 FROM user WHERE user.id = ? AND user.passkey_only = 1)",
+                "DELETE FROM verification WHERE id = ? AND action = 'oauth_signin' AND EXISTS (SELECT 1 FROM user WHERE user.id = ? AND user.passkey_only = 1)",
               params: [oauthSigninSessionId, userId]
             }
           ]
         : []),
       ...accountStatements,
       {
-        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
-SELECT ?, user.id, ?, ?, ?, ?, ?, ?, ? FROM user
-INNER JOIN oauth_signin_session ON oauth_signin_session.id = ?
+        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})
+SELECT ?, user.id, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} FROM user
+INNER JOIN verification ON verification.id = ? AND verification.action = 'oauth_signin'
 WHERE user.id = ?
 RETURNING id`,
         params: [
@@ -354,14 +352,14 @@ RETURNING id`,
           toUnixSeconds(authSession.updatedAt),
           toUnixSeconds(authSession.expiresAt),
           authSession.ipAddress,
-          authSession.ipCountry,
           authSession.userAgent,
+          ...(server.clientIPCountryHeader ? [authSession.ipCountry] : []),
           oauthSigninSessionId,
           authSession.userId
         ]
       },
       {
-        statement: "DELETE FROM oauth_signin_session WHERE id = ?",
+        statement: "DELETE FROM verification WHERE id = ? AND action = 'oauth_signin'",
         params: [oauthSigninSessionId]
       }
     ])
@@ -386,12 +384,5 @@ export async function deleteOAuthSigninSession(
   server: Server,
   oauthSigninSessionId: string
 ): Promise<void> {
-  const result = await server.database.query(
-    "DELETE FROM oauth_signin_session WHERE id = ? RETURNING id",
-    [oauthSigninSessionId]
-  )
-
-  if (result.count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await deleteVerification(server, oauthSigninSessionId, ["oauth_signin"])
 }

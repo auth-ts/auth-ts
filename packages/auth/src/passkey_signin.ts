@@ -5,6 +5,7 @@ import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import { createVerificationExpiration, deleteVerification } from "./verification"
 import { generateChallenge } from "./webauthn/parse"
 
 export interface PasskeySigninAttempt {
@@ -26,11 +27,12 @@ export async function createPasskeySigninAttempt(
 
   try {
     await server.database.execute(
-      "INSERT INTO passkey_signin_attempt (id, challenge, created_at) VALUES (?, ?, ?)",
+      "INSERT INTO verification (id, action, passkey_verification_challenge, created_at, expires_at) VALUES (?, 'passkey_signin', ?, ?, ?)",
       [
         passkeySigninAttempt.id,
         passkeySigninAttempt.challenge,
-        toUnixSeconds(passkeySigninAttempt.createdAt)
+        toUnixSeconds(passkeySigninAttempt.createdAt),
+        toUnixSeconds(createVerificationExpiration(passkeySigninAttempt.createdAt))
       ]
     )
   } catch (error) {
@@ -38,7 +40,7 @@ export async function createPasskeySigninAttempt(
       throw new ItemConflictError()
     }
 
-    throw new Error(`failed to insert into passkey_signin_attempt table: ${String(error)}`)
+    throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
   return passkeySigninAttempt
@@ -49,8 +51,8 @@ export async function getPasskeySigninAttempt(
   passkeySigninAttemptId: string
 ): Promise<PasskeySigninAttempt> {
   const row = await server.database.queryOne(
-    "SELECT challenge, created_at FROM passkey_signin_attempt WHERE id = ?",
-    [passkeySigninAttemptId]
+    "SELECT passkey_verification_challenge, created_at FROM verification WHERE id = ? AND action = 'passkey_signin' AND expires_at > ?",
+    [passkeySigninAttemptId, toUnixSeconds(new Date())]
   )
 
   if (row === null) {
@@ -63,10 +65,6 @@ export async function getPasskeySigninAttempt(
     createdAt: fromUnixSeconds(row.number(1))
   }
 
-  if (Date.now() - passkeySigninAttempt.createdAt.getTime() >= 60 * 60 * 1000) {
-    throw new ItemNotFoundError()
-  }
-
   return passkeySigninAttempt
 }
 
@@ -74,14 +72,7 @@ export async function deletePasskeySigninAttempt(
   server: Server,
   passkeySigninAttemptId: string
 ): Promise<void> {
-  const result = await server.database.query(
-    "DELETE FROM passkey_signin_attempt WHERE id = ? RETURNING id",
-    [passkeySigninAttemptId]
-  )
-
-  if (result.count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await deleteVerification(server, passkeySigninAttemptId, ["passkey_signin"])
 }
 
 export async function completePasskeySignin(
@@ -99,8 +90,8 @@ export async function completePasskeySignin(
   try {
     results = await server.database.transaction([
       {
-        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
-SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? FROM passkey_signin_attempt WHERE id = ?
+        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})
+SELECT ?, ?, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} FROM verification WHERE id = ? AND action = 'passkey_signin'
 AND EXISTS (SELECT 1 FROM passkey WHERE passkey.id = ?)
 RETURNING id`,
         params: [
@@ -111,14 +102,14 @@ RETURNING id`,
           toUnixSeconds(authSession.updatedAt),
           toUnixSeconds(authSession.expiresAt),
           authSession.ipAddress,
-          authSession.ipCountry,
           authSession.userAgent,
+          ...(server.clientIPCountryHeader ? [authSession.ipCountry] : []),
           passkeySigninAttemptId,
           passkeyId
         ]
       },
       {
-        statement: "DELETE FROM passkey_signin_attempt WHERE id = ?",
+        statement: "DELETE FROM verification WHERE id = ? AND action = 'passkey_signin'",
         params: [passkeySigninAttemptId]
       }
     ])

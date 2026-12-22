@@ -22,9 +22,15 @@ export async function issueIdentityVerificationSessionOAuthState(
   const state = generateOAuthSecret()
   const codeVerifier = generateOAuthSecret()
 
+  // A new attempt replaces the last one.
   const result = await server.database.query(
-    "UPDATE identity_verification_session SET oauth_provider = ?, oauth_state = ?, oauth_code_verifier = ?, oauth_redirect_url = ?, oauth_error_url = ?, oauth_started_at = ? WHERE id = ? RETURNING id",
+    `INSERT INTO verification (id, action, target_id, user_id, session_id, identifier, state, code_verifier, redirect_url, error_url, created_at, expires_at)
+SELECT ?, 'identity_verification_oauth', id, user_id, session_id, ?, ?, ?, ?, ?, ?, expires_at FROM verification
+WHERE id = ? AND action = 'identity_verification'
+ON CONFLICT (id) DO UPDATE SET identifier = excluded.identifier, state = excluded.state, code_verifier = excluded.code_verifier, redirect_url = excluded.redirect_url, error_url = excluded.error_url, created_at = excluded.created_at
+RETURNING id`,
     [
+      `${identityVerificationSessionId}_identity_verification_oauth`,
       provider,
       state,
       codeVerifier,
@@ -47,7 +53,7 @@ export async function getIdentityVerificationSessionOAuthAttempt(
   identityVerificationSessionId: string
 ): Promise<IdentityVerificationOAuthAttempt> {
   const row = await server.database.queryOne(
-    "SELECT oauth_provider, oauth_state, oauth_code_verifier, oauth_redirect_url, oauth_error_url, oauth_started_at FROM identity_verification_session WHERE id = ? AND oauth_state IS NOT NULL",
+    "SELECT identifier, state, code_verifier, redirect_url, error_url, created_at FROM verification WHERE target_id = ? AND action = 'identity_verification_oauth'",
     [identityVerificationSessionId]
   )
 
@@ -77,7 +83,7 @@ export async function consumeIdentityVerificationSessionOAuthState(
   state: string
 ): Promise<void> {
   const result = await server.database.query(
-    "UPDATE identity_verification_session SET oauth_provider = NULL, oauth_state = NULL, oauth_code_verifier = NULL, oauth_redirect_url = NULL, oauth_error_url = NULL, oauth_started_at = NULL WHERE id = ? AND oauth_state = ? RETURNING id",
+    "DELETE FROM verification WHERE target_id = ? AND action = 'identity_verification_oauth' AND state = ? RETURNING id",
     [identityVerificationSessionId, state]
   )
 
