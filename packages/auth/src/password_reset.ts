@@ -1,6 +1,6 @@
 import type { Row, Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
-import { type AuthSession, createAuthSessionExpiration } from "./auth_session"
+import { type AuthSession, generateAuthSession } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
 import { generateEmailCode } from "./email_code"
@@ -339,9 +339,7 @@ export async function completePasswordReset(
   const newUserPasswordSalt = generateHashingSalt()
   const newUserPasswordHash = await hashUserPassword(server, newUserPassword, newUserPasswordSalt)
 
-  const authSessionId = generateItemId()
-  const authSessionSecret = generateSessionSecret()
-  const authSessionSecretHash = hashSessionSecret(authSessionSecret)
+  const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
 
   const twoFactorCondition = server.twoFactor
     ? "AND (password_reset_session.two_factor_verified = 1 OR password_reset_session.user_id IN (SELECT id FROM user WHERE two_factor_method IS NULL))"
@@ -369,14 +367,14 @@ AND identity_verified = 1
 ${twoFactorCondition}
 ${createUserIdNotPasskeyOnlyCondition(server)}`,
         params: [
-          authSessionId,
-          authSessionSecretHash,
-          toUnixSeconds(now),
-          toUnixSeconds(now),
-          toUnixSeconds(createAuthSessionExpiration(server, now)),
-          server.ipAddress,
-          server.ipCountry,
-          server.userAgent,
+          authSession.id,
+          authSession.secretHash,
+          toUnixSeconds(authSession.createdAt),
+          toUnixSeconds(authSession.updatedAt),
+          toUnixSeconds(authSession.expiresAt),
+          authSession.ipAddress,
+          authSession.ipCountry,
+          authSession.userAgent,
           passwordResetSessionId
         ]
       },
@@ -384,12 +382,12 @@ ${createUserIdNotPasskeyOnlyCondition(server)}`,
         server,
         userId,
         "EXISTS (SELECT 1 FROM auth_session WHERE id = ?)",
-        [authSessionId]
+        [authSession.id]
       ),
       {
         statement:
           "DELETE FROM password_reset_session WHERE id = ? AND EXISTS (SELECT 1 FROM auth_session WHERE id = ?)",
-        params: [passwordResetSessionId, authSessionId]
+        params: [passwordResetSessionId, authSession.id]
       }
     ])
   } catch (error) {
@@ -404,18 +402,6 @@ ${createUserIdNotPasskeyOnlyCondition(server)}`,
 
   if (row === undefined) {
     throw new ItemNotFoundError()
-  }
-
-  const authSession: AuthSession = {
-    id: authSessionId,
-    userId: row.string(0),
-    secretHash: authSessionSecretHash,
-    createdAt: now,
-    updatedAt: now,
-    expiresAt: createAuthSessionExpiration(server, now),
-    ipAddress: server.ipAddress,
-    ipCountry: server.ipCountry,
-    userAgent: server.userAgent
   }
 
   return { authSession, authSessionSecret }

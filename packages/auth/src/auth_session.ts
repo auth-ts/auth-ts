@@ -78,19 +78,18 @@ function compareSecretAgainstHash(authSession: AuthSession, secret: Uint8Array):
   return constantTimeCompare(hashSessionSecret(secret), authSession.secretHash)
 }
 
-// Passkey sign-in has its own function, so this one refuses passkey-only accounts.
-export async function createAuthSession(
+// Each sign-in inserts it together with what it uses up.
+export function generateAuthSession(
   server: Server,
-  userId: string
-): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
-  const now = getCurrentTimeSecondPrecision()
-
-  const secret = generateSessionSecret()
+  userId: string,
+  now: Date
+): { authSession: AuthSession; authSessionSecret: Uint8Array } {
+  const authSessionSecret = generateSessionSecret()
 
   const authSession: AuthSession = {
     id: generateItemId(),
     userId,
-    secretHash: hashSessionSecret(secret),
+    secretHash: hashSessionSecret(authSessionSecret),
     createdAt: now,
     updatedAt: now,
     expiresAt: createAuthSessionExpiration(server, now),
@@ -98,6 +97,18 @@ export async function createAuthSession(
     ipCountry: server.ipCountry,
     userAgent: server.userAgent
   }
+
+  return { authSession, authSessionSecret }
+}
+
+// Passkey sign-in has its own function, so this one refuses passkey-only accounts.
+export async function createAuthSession(
+  server: Server,
+  userId: string
+): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
+  const now = getCurrentTimeSecondPrecision()
+
+  const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
 
   const insertStatement: DatabaseStatement = {
     statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
@@ -146,7 +157,7 @@ RETURNING id`,
     throw new ItemNotFoundError()
   }
 
-  return { authSession, authSessionSecret: secret }
+  return { authSession, authSessionSecret }
 }
 
 export async function getAuthSession(server: Server, authSessionId: string): Promise<AuthSession> {

@@ -1,6 +1,6 @@
 import type { Row, Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
-import { type AuthSession, createAuthSessionExpiration } from "./auth_session"
+import { type AuthSession, generateAuthSession } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
 import { generateEmailCode, hashEmailCode } from "./email_code"
@@ -200,9 +200,7 @@ export async function completeEmailCodeSigninSession(
 ): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
-  const authSessionId = generateItemId()
-  const authSessionSecret = generateSessionSecret()
-  const authSessionSecretHash = hashSessionSecret(authSessionSecret)
+  const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
 
   let results: Rows[]
 
@@ -215,14 +213,14 @@ SELECT ?, user_id, ?, ?, ?, ?, ?, ?, ? FROM email_code_signin_session WHERE id =
 ${createUserIdNotPasskeyOnlyCondition(server)}
 RETURNING id`,
         params: [
-          authSessionId,
-          authSessionSecretHash,
-          toUnixSeconds(now),
-          toUnixSeconds(now),
-          toUnixSeconds(createAuthSessionExpiration(server, now)),
-          server.ipAddress,
-          server.ipCountry,
-          server.userAgent,
+          authSession.id,
+          authSession.secretHash,
+          toUnixSeconds(authSession.createdAt),
+          toUnixSeconds(authSession.updatedAt),
+          toUnixSeconds(authSession.expiresAt),
+          authSession.ipAddress,
+          authSession.ipCountry,
+          authSession.userAgent,
           emailCodeSigninSessionId
         ]
       },
@@ -243,18 +241,6 @@ RETURNING id`,
 
   if (authSessionRows === undefined || authSessionRows.count() < 1) {
     throw new ItemNotFoundError()
-  }
-
-  const authSession: AuthSession = {
-    id: authSessionId,
-    userId,
-    secretHash: authSessionSecretHash,
-    createdAt: now,
-    updatedAt: now,
-    expiresAt: createAuthSessionExpiration(server, now),
-    ipAddress: server.ipAddress,
-    ipCountry: server.ipCountry,
-    userAgent: server.userAgent
   }
 
   return { authSession, authSessionSecret }

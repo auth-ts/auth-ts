@@ -1,10 +1,9 @@
-import { type AuthSession, createAuthSessionExpiration } from "./auth_session"
+import { type AuthSession, generateAuthSession } from "./auth_session"
 import type { Rows } from "@pilcrowjs/db-query"
 import { isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
-import { generateSessionSecret, hashSessionSecret } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { generateChallenge } from "./webauthn/parse"
 
@@ -93,9 +92,7 @@ export async function completePasskeySignin(
 ): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
-  const authSessionId = generateItemId()
-  const authSessionSecret = generateSessionSecret()
-  const authSessionSecretHash = hashSessionSecret(authSessionSecret)
+  const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
 
   let results: Rows[]
 
@@ -107,15 +104,15 @@ SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? FROM passkey_signin_attempt WHERE id = ?
 AND EXISTS (SELECT 1 FROM passkey WHERE passkey.id = ?)
 RETURNING id`,
         params: [
-          authSessionId,
-          userId,
-          authSessionSecretHash,
-          toUnixSeconds(now),
-          toUnixSeconds(now),
-          toUnixSeconds(createAuthSessionExpiration(server, now)),
-          server.ipAddress,
-          server.ipCountry,
-          server.userAgent,
+          authSession.id,
+          authSession.userId,
+          authSession.secretHash,
+          toUnixSeconds(authSession.createdAt),
+          toUnixSeconds(authSession.updatedAt),
+          toUnixSeconds(authSession.expiresAt),
+          authSession.ipAddress,
+          authSession.ipCountry,
+          authSession.userAgent,
           passkeySigninAttemptId,
           passkeyId
         ]
@@ -135,18 +132,6 @@ RETURNING id`,
 
   if (results[0] === undefined || results[0].count() < 1) {
     throw new ItemNotFoundError()
-  }
-
-  const authSession: AuthSession = {
-    id: authSessionId,
-    userId,
-    secretHash: authSessionSecretHash,
-    createdAt: now,
-    updatedAt: now,
-    expiresAt: createAuthSessionExpiration(server, now),
-    ipAddress: server.ipAddress,
-    ipCountry: server.ipCountry,
-    userAgent: server.userAgent
   }
 
   return { authSession, authSessionSecret }

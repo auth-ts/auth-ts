@@ -1,6 +1,6 @@
 import type { Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
-import { type AuthSession, createAuthSessionExpiration } from "./auth_session"
+import { type AuthSession, generateAuthSession } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
 import { type DatabaseStatement, isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
@@ -323,19 +323,7 @@ async function createOAuthSigninAuthSession(
 ): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
-  const authSessionSecret = generateSessionSecret()
-
-  const authSession: AuthSession = {
-    id: generateItemId(),
-    userId,
-    secretHash: hashSessionSecret(authSessionSecret),
-    createdAt: now,
-    updatedAt: now,
-    expiresAt: createAuthSessionExpiration(server, now),
-    ipAddress: server.ipAddress,
-    ipCountry: server.ipCountry,
-    userAgent: server.userAgent
-  }
+  const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
 
   let results: Rows[]
 
