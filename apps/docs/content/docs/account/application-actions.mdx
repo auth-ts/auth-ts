@@ -158,7 +158,7 @@ export function DeleteProjectButton({ projectId }: { projectId: string }) {
 }
 ```
 
-When they've confirmed it's them, `verifiedAction` is `application_action`. Send them to the last page, which shows the project and asks if they're sure:
+After a code or a passkey, `verifiedAction` is `application_action`. A provider returns them to your `redirectURL`, and a password returns no `verifiedAction`, because your password page already knows what comes next. Either way, send them to the last page, which shows the project and asks if they're sure:
 
 ```tsx title="src/routes/delete-project.tsx"
 import {
@@ -234,7 +234,7 @@ Delete old rows in `project_deletion` yourself, for example in your nightly clea
 Codes, passkeys and connected accounts work on your existing pages. Two things are different for `application_action`:
 
 - **Password:** send `verify_application_action_user_password` with the `operationId` and the password.
-- **Cancel:** send `cancel_application_action` with the `operationId` in place of `cancel_identity_verification`. An old tab then can't cancel a newer request. It works before and after they confirm it's them.
+- **Cancel:** send `cancel_application_action` with the `operationId` in place of `cancel_identity_verification`, which returns `conflict` here. An old tab then can't cancel a newer request. It works before and after they confirm it's them.
 
 Get the `operationId` from `validateRequestApplicationActionSessionToken` when you load the page. If you have several actions, its `action` tells you which page comes next. See the example's [identity page](https://github.com/auth-ts/auth-ts/blob/main/examples/tanstack-start-d1/src/routes/verify-identity/index.tsx).
 
@@ -278,7 +278,7 @@ If `setCookie` throws, starting fails and you can start again. Finishing doesn't
 
 | Error                                       | Thrown by                  | What to do                                                                    |
 | ------------------------------------------- | -------------------------- | ----------------------------------------------------------------------------- |
-| `InvalidAuthSessionTokenError`              | All three                  | Send them to sign in.                                                         |
+| `InvalidAuthSessionTokenError`              | Starting and finishing     | Send them to sign in.                                                         |
 | `InvalidApplicationActionSessionTokenError` | Validating and finishing   | It expired, or was used, cancelled or replaced. Ask them to start again.      |
 | `IdentityNotVerifiedError`                  | `consumeApplicationAction` | Send them to your identity page.                                              |
 | Any other                                   | All three                  | A mistake in your code, such as a wrong name, or a problem with the database. |
