@@ -3,12 +3,12 @@ import type { Server } from "./server"
 
 const checkedDatabases = new WeakSet<AuthDatabase>()
 
-// Taking a method out of the config would otherwise let the other methods into accounts that
-// require it. It is looked up once, since only a configured method can add such an account.
+// Taking the option out of the config would otherwise let the other methods into accounts that
+// only allow passkeys. It is looked up once, since only the option can add such an account.
 export async function checkRemovedConfiguration(server: Server): Promise<void> {
-  const { authMethods, database } = server
+  const { database } = server
 
-  if (authMethods.passkey || checkedDatabases.has(database)) {
+  if (server.passkeyOnlyTables || checkedDatabases.has(database)) {
     return
   }
 
@@ -17,7 +17,7 @@ export async function checkRemovedConfiguration(server: Server): Promise<void> {
 
     if (row !== null) {
       throw new Error(
-        "passkey is missing from createAuth, but some accounts can only sign in with one. Add it back, with enabled: false to keep passkeys off, or turn off passkey-only sign-in for them first."
+        "Some accounts can only sign in with a passkey, but createAuth doesn't have passkey: { allowPasskeyOnly: true }. Add it back, with enabled: false to keep passkeys off, or turn off passkey-only sign-in for them first."
       )
     }
   }

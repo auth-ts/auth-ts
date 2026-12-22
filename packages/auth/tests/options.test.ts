@@ -27,9 +27,10 @@ const methodSets: AuthMethod[][] = [
 ]
 
 const identifierSets = [
-  { emailAddress: true, phoneNumber: false, username: false },
-  { emailAddress: false, phoneNumber: true, username: true },
-  { emailAddress: true, phoneNumber: true, username: true }
+  { emailAddress: true, phoneNumber: false, username: false, allowPasskeyOnly: false },
+  { emailAddress: false, phoneNumber: true, username: true, allowPasskeyOnly: true },
+  { emailAddress: true, phoneNumber: true, username: true, allowPasskeyOnly: false },
+  { emailAddress: true, phoneNumber: true, username: true, allowPasskeyOnly: true }
 ]
 
 describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods })))(
@@ -41,7 +42,7 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
     )
 
     describe.each(identifierSets)(
-      "email addresses: $emailAddress, phone numbers: $phoneNumber, usernames: $username",
+      "email addresses: $emailAddress, phone numbers: $phoneNumber, usernames: $username, passkey-only: $allowPasskeyOnly",
       (identifiers) => {
         test.each([
           ["left out", { methods }],
@@ -55,7 +56,8 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
               (identifiers.emailAddress || !/email/.test(name)) &&
               (identifiers.phoneNumber || !/phone/.test(name)) &&
               (identifiers.username || !/username/.test(name)) &&
-              (methods.includes("passkey") || !/recovery/.test(name))
+              ((methods.includes("passkey") && identifiers.allowPasskeyOnly) ||
+                !/recovery|passkey_only/.test(name))
 
             const result = identifiers.emailAddress
               ? run(app.openBrowser())
@@ -73,7 +75,12 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
 
     test.each([
       ["left out", { methods }],
-      ["turned off", { methods, disabledMethods: otherMethods }]
+      ["turned off", { methods, disabledMethods: otherMethods }],
+      ["left out, with passkey-only accounts", { methods, allowPasskeyOnly: true }],
+      [
+        "turned off, with passkey-only accounts",
+        { methods, disabledMethods: otherMethods, allowPasskeyOnly: true }
+      ]
     ])("creates and deletes an account when the others are %s", async (_, options) => {
       const app = await createTestApp(options)
       const browser = app.openBrowser()
@@ -99,6 +106,7 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
         expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
       }
 
+      await app.auth.cleanDatabase()
       await expectOk(browser.run("start_account_deletion"))
 
       if (methods.includes("password")) {

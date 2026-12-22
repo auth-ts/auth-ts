@@ -27,14 +27,21 @@ signinCode: {
 }
 ```
 
-| `passkey`            | Tables                                                               | Passkeys and recovery codes | People who [only allow passkeys](/docs/account/passkey-only) |
-| -------------------- | -------------------------------------------------------------------- | --------------------------- | ------------------------------------------------------------ |
-| Never set            | None                                                                 | None                        | None                                                         |
-| `{}`                 | Generated                                                            | Work                        | Sign in with a passkey                                       |
-| `{ enabled: false }` | Kept                                                                 | Kept, but don't work        | Can't sign in until it's back on                             |
-| Removed later        | See [how to stop using passkeys](/docs/database#stop-using-passkeys) | Deleted by your migration   | Have to be dealt with first                                  |
+| `passkey`            | Tables                                                               | Passkeys                  |
+| -------------------- | -------------------------------------------------------------------- | ------------------------- |
+| Never set            | None                                                                 | None                      |
+| `{}`                 | Generated                                                            | Work                      |
+| `{ enabled: false }` | Kept                                                                 | Kept, but don't work      |
+| Removed later        | See [how to stop using passkeys](/docs/database#stop-using-passkeys) | Deleted by your migration |
 
-If passkeys are the only way into some accounts, turning them off keeps those people out. It never lets them in another way.
+Ordinary passkeys need nothing else. Two more rows matter if you let people [allow only passkeys](/docs/account/passkey-only):
+
+| `passkey`                                    | Tables                     | People who only allow passkeys   |
+| -------------------------------------------- | -------------------------- | -------------------------------- |
+| `{ allowPasskeyOnly: true }`                 | More for this and recovery | Sign in with a passkey           |
+| `{ enabled: false, allowPasskeyOnly: true }` | Kept                       | Can't sign in until it's back on |
+
+Turning passkeys off never lets them in another way. Read [how to stop allowing it](/docs/database#stop-allowing-passkey-only-accounts) before you remove `allowPasskeyOnly`.
 
 ## Other options
 

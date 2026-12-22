@@ -1,13 +1,12 @@
-import type { Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
 import { renewAuthSessionTokenCookie } from "./cookies"
-import { isConstraintError } from "./database"
+import { type DatabaseStatement, isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError, PasskeyRequiredError } from "./errors"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { generateItemId } from "./random"
-import { createNotPasskeyOnlyCondition, createPasskeyOnlyLockStatements } from "./signin_method"
+import { createNotPasskeyOnlyCondition, createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 
 export interface AuthSession {
@@ -99,29 +98,34 @@ export async function createAuthSession(
     userAgent: server.userAgent
   }
 
-  let results: Rows[]
+  const insertStatement: DatabaseStatement = {
+    statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
+SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM user WHERE id = ? ${createNotPasskeyOnlyCondition(server)}
+RETURNING id`,
+    params: [
+      authSession.id,
+      authSession.secretHash,
+      toUnixSeconds(authSession.createdAt),
+      toUnixSeconds(authSession.updatedAt),
+      toUnixSeconds(authSession.expiresAt),
+      authSession.ipAddress,
+      authSession.ipCountry,
+      authSession.userAgent,
+      authSession.userId
+    ]
+  }
+
+  let rows
 
   try {
-    results = await server.database.transaction([
-      ...createPasskeyOnlyLockStatements(server, userId),
-      {
-        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
-SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM user WHERE id = ? AND ${createNotPasskeyOnlyCondition(server)}
-RETURNING id`,
-        params: [
-          authSession.id,
-          authSession.secretHash,
-          toUnixSeconds(authSession.createdAt),
-          toUnixSeconds(authSession.updatedAt),
-          toUnixSeconds(authSession.expiresAt),
-          authSession.ipAddress,
-          authSession.ipCountry,
-          authSession.userAgent,
-          authSession.userId
-        ]
-      },
-      { statement: "SELECT id FROM user WHERE id = ?", params: [authSession.userId] }
-    ])
+    if (server.passkeyOnlyTables) {
+      ;[, rows] = await server.database.transaction([
+        createSigninMethodLockStatement(userId),
+        insertStatement
+      ])
+    } else {
+      rows = await server.database.query(insertStatement.statement, insertStatement.params)
+    }
   } catch (error) {
     if (isConstraintError(error)) {
       throw new ItemConflictError()
@@ -130,14 +134,8 @@ RETURNING id`,
     throw new Error(`failed to insert into auth_session table: ${String(error)}`)
   }
 
-  const [authSessionRows, userRows] = results.slice(-2)
-
-  if (userRows === undefined || userRows.count() < 1) {
-    throw new ItemNotFoundError()
-  }
-
-  if (authSessionRows === undefined || authSessionRows.count() < 1) {
-    throw new PasskeyRequiredError()
+  if (rows === undefined || rows.count() < 1) {
+    throw server.passkeyOnlyTables ? new PasskeyRequiredError() : new ItemNotFoundError()
   }
 
   return { authSession, authSessionSecret: secret }
@@ -305,9 +303,8 @@ export function getAuthSessionTables(server: SharedServer): string[] {
     ...(server.phoneNumber ? ["phone_number_update_session"] : []),
     ...(server.username ? ["username_update_session"] : []),
     ...(password ? ["password_update_session"] : []),
-    ...(passkey
-      ? ["passkey_registration_session", "passkey_deletion_session", "passkey_only_update_session"]
-      : []),
+    ...(passkey ? ["passkey_registration_session", "passkey_deletion_session"] : []),
+    ...(server.passkeyOnlyTables ? ["passkey_only_update_session"] : []),
     ...(server.recoveryCodeTables ? ["recovery_code_generation_session"] : []),
     ...(oauth ? ["oauth_account_connection_session", "oauth_account_disconnection_session"] : []),
     ...(server.identityVerificationTable ? ["identity_verification_session"] : [])

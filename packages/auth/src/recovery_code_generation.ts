@@ -226,7 +226,7 @@ export async function completeRecoveryCodeGeneration(
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
     ...statements,
-    ...(server.authMethods.passkey
+    ...(server.passkeyOnlyTables
       ? [
           {
             statement: `DELETE FROM account_recovery_session WHERE user_id = ? AND ${condition}`,

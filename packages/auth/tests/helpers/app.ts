@@ -77,6 +77,7 @@ export interface TestAppOptions extends Pick<
 > {
   methods?: AuthMethod[]
   disabledMethods?: Exclude<AuthMethod, "oauth">[]
+  allowPasskeyOnly?: boolean
   // Replaces the test provider, which is called acme.
   oauth?: Record<string, OAuthProvider>
   // Whether the app can send emails.
@@ -159,6 +160,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
   const {
     methods = allMethods,
     disabledMethods = [],
+    allowPasskeyOnly = false,
     oauth,
     emailAddress = true,
     phoneNumber = false,
@@ -179,6 +181,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       signinCode: configured.includes("signinCode"),
       oauth: configured.includes("oauth")
     },
+    passkeyOnly: configured.includes("passkey") && allowPasskeyOnly,
     emailAddress,
     phoneNumber,
     username,
@@ -276,19 +279,15 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
         sendPasswordRemovedEmail: send("sendPasswordRemovedEmail")
       })
     }),
-    passkey: getMethod(
-      "passkey",
-      notices
-        ? {
-            sendPasskeyRegisteredNotificationEmail: send("sendPasskeyRegisteredNotificationEmail"),
-            sendPasskeyDeletedNotificationEmail: send("sendPasskeyDeletedNotificationEmail"),
-            sendPasskeyOnlyUpdatedNotificationEmail: send(
-              "sendPasskeyOnlyUpdatedNotificationEmail"
-            ),
-            sendAccountRecoveredNotificationEmail: send("sendAccountRecoveredNotificationEmail")
-          }
-        : {}
-    ),
+    passkey: getMethod("passkey", {
+      ...(allowPasskeyOnly && { allowPasskeyOnly }),
+      ...(notices && {
+        sendPasskeyRegisteredNotificationEmail: send("sendPasskeyRegisteredNotificationEmail"),
+        sendPasskeyDeletedNotificationEmail: send("sendPasskeyDeletedNotificationEmail"),
+        sendPasskeyOnlyUpdatedNotificationEmail: send("sendPasskeyOnlyUpdatedNotificationEmail"),
+        sendAccountRecoveredNotificationEmail: send("sendAccountRecoveredNotificationEmail")
+      })
+    }),
     signinCode: getMethod("signinCode", {
       sendSigninEmailCode: send("sendSigninEmailCode"),
       sendSigninPhoneCode: sendText("sendSigninPhoneCode")

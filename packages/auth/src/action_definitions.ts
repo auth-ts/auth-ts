@@ -1293,6 +1293,7 @@ export type ActionOption =
   | "emailAddress"
   | "phoneNumber"
   | "username"
+  | "passkeyOnly"
   | "recoveryCodes"
   | "signupEmailAddress"
   | "signupPhoneNumber"
@@ -1344,9 +1345,17 @@ const actionOptionsByName = {
   send_phone_number_update_new_phone_number_verification_code: ["phoneNumber"],
   verify_email_address_update_new_email_address_verification_code: ["emailAddress"],
   verify_phone_number_update_new_phone_number_verification_code: ["phoneNumber"],
+  start_passkey_only_update: ["passkeyOnly"],
+  cancel_passkey_only_update: ["passkeyOnly"],
+  confirm_passkey_only_update: ["passkeyOnly"],
   start_recovery_code_generation: ["recoveryCodes"],
   cancel_recovery_code_generation: ["recoveryCodes"],
   confirm_recovery_code_generation: ["recoveryCodes"],
+  start_account_recovery: ["passkeyOnly"],
+  cancel_account_recovery: ["passkeyOnly"],
+  set_account_recovery_passkey_webauthn_credential: ["passkeyOnly"],
+  verify_account_recovery_passkey_webauthn_signature: ["passkeyOnly"],
+  set_account_recovery_passkey_name: ["passkeyOnly"],
   start_password_reset: ["passwordResetEmailCode", "passwordResetPhoneCode"],
   cancel_password_reset: ["passwordResetEmailCode", "passwordResetPhoneCode"],
   verify_password_reset_email_code: ["passwordResetEmailCode"],

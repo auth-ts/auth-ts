@@ -9,7 +9,11 @@ import { generateHashingSalt } from "./hashing"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
-import { createNotPasskeyOnlyCondition, createPasskeyOnlyLockStatements } from "./signin_method"
+import {
+  createNotPasskeyOnlyCondition,
+  createPasskeyOnlyLockStatements,
+  createUserIdNotPasskeyOnlyCondition
+} from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 
 export interface PhoneCodeSigninSession {
@@ -53,7 +57,7 @@ export async function createPhoneCodeSigninSessionFromUserPhoneNumber(
       `INSERT INTO phone_code_signin_session (id, user_id, secret_hash, phone_code_hash, phone_code_salt, created_at)
 SELECT ?, user.id, ?, ?, ?, ? FROM user
 WHERE user.phone_number = ?
-AND ${createNotPasskeyOnlyCondition(server)}
+${createNotPasskeyOnlyCondition(server)}
 RETURNING user_id`,
       [id, secretHash, phoneCodeHash, phoneCodeSalt, toUnixSeconds(now), userPhoneNumber]
     )
@@ -208,7 +212,7 @@ export async function completePhoneCodeSigninSession(
       {
         statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
 SELECT ?, user_id, ?, ?, ?, ?, ?, ?, ? FROM phone_code_signin_session WHERE id = ?
-AND user_id IN (SELECT id FROM user WHERE ${createNotPasskeyOnlyCondition(server)})
+${createUserIdNotPasskeyOnlyCondition(server)}
 RETURNING id`,
         params: [
           authSessionId,

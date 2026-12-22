@@ -75,10 +75,14 @@ export function createOtherSigninMethodCondition(
 
   if (conditions.length > 0) {
     alternatives.push(
-      `((${conditions.join(" OR ")}) AND EXISTS (SELECT 1 FROM user WHERE id = ? AND ${createNotPasskeyOnlyCondition(server)}))`
+      server.passkeyOnlyTables
+        ? `((${conditions.join(" OR ")}) AND EXISTS (SELECT 1 FROM user WHERE id = ? AND passkey_only = 0))`
+        : conditions.join(" OR ")
     )
 
-    params.push(userId)
+    if (server.passkeyOnlyTables) {
+      params.push(userId)
+    }
   }
 
   if (passkey) {
@@ -112,15 +116,21 @@ export function createSigninMethodLockStatement(userId: string): DatabaseStateme
   return { statement: "UPDATE user SET created_at = created_at WHERE id = ?", params: [userId] }
 }
 
-// The column is there when passkeys are configured, even while they are turned off.
+// These add nothing without allowPasskeyOnly. The column is there even while passkeys are off.
 export function createNotPasskeyOnlyCondition(server: Server): string {
-  return server.authMethods.passkey ? "user.passkey_only = 0" : "1 = 1"
+  return server.passkeyOnlyTables ? "AND user.passkey_only = 0" : ""
 }
 
-// Sign-in has to wait for a change to passkey-only sign-in, which only exists with passkeys.
+export function createUserIdNotPasskeyOnlyCondition(server: Server): string {
+  return server.passkeyOnlyTables
+    ? "AND user_id IN (SELECT id FROM user WHERE passkey_only = 0)"
+    : ""
+}
+
+// Sign-in has to wait for a change to passkey-only sign-in.
 export function createPasskeyOnlyLockStatements(
   server: Server,
   userId: string
 ): DatabaseStatement[] {
-  return server.authMethods.passkey ? [createSigninMethodLockStatement(userId)] : []
+  return server.passkeyOnlyTables ? [createSigninMethodLockStatement(userId)] : []
 }

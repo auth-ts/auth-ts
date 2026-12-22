@@ -19,6 +19,7 @@ interface Column {
   references?: string
   default?: number
   authMethod?: AuthMethod
+  passkeyOnly?: boolean
   // Null for people who use the other one, when both are on.
   identifier?: Identifier
 }
@@ -26,6 +27,7 @@ interface Column {
 interface Table {
   name: string
   authMethods?: AuthMethod[]
+  passkeyOnly?: boolean
   identifiers?: Identifier[]
   columns: Column[]
   indexes?: { name: string; columns: string[]; unique?: boolean }[]
@@ -34,6 +36,7 @@ interface Table {
 export interface SchemaOptions extends AuthDatabaseNames {
   dialect: Dialect
   authMethods: Record<AuthMethod, boolean>
+  passkeyOnly: boolean
   emailAddress: boolean
   phoneNumber: boolean
   username: boolean
@@ -58,7 +61,7 @@ const tables: Table[] = [
         type: "INTEGER",
         notNull: true,
         default: 0,
-        authMethod: "passkey"
+        passkeyOnly: true
       },
       { name: "created_at", type: "TIME", notNull: true }
     ]
@@ -291,7 +294,7 @@ const tables: Table[] = [
   },
   {
     name: "passkey_only_update_session",
-    authMethods: ["passkey"],
+    passkeyOnly: true,
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
@@ -306,7 +309,7 @@ const tables: Table[] = [
   },
   {
     name: "recovery_code",
-    authMethods: ["passkey"],
+    passkeyOnly: true,
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "user_id", type: "TEXT", notNull: true, references: "user" },
@@ -317,7 +320,7 @@ const tables: Table[] = [
   },
   {
     name: "recovery_code_generation_session",
-    authMethods: ["passkey"],
+    passkeyOnly: true,
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
@@ -334,7 +337,7 @@ const tables: Table[] = [
   },
   {
     name: "account_recovery_session",
-    authMethods: ["passkey"],
+    passkeyOnly: true,
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "user_id", type: "TEXT", notNull: true, references: "user" },
@@ -509,8 +512,9 @@ const tables: Table[] = [
 function getTables(options: SchemaOptions): Table[] {
   return tables
     .filter(
-      ({ name, authMethods, identifiers }) =>
+      ({ name, authMethods, passkeyOnly, identifiers }) =>
         (name !== "rate_limit" || options.rateLimitsInDatabase) &&
+        (passkeyOnly !== true || options.passkeyOnly) &&
         (identifiers === undefined || identifiers.some((identifier) => options[identifier])) &&
         (authMethods === undefined ||
           authMethods.some((authMethod) => options.authMethods[authMethod]))
@@ -519,7 +523,8 @@ function getTables(options: SchemaOptions): Table[] {
       name: renameTable(name, options),
       columns: columns
         .filter(
-          ({ authMethod, identifier }) =>
+          ({ authMethod, passkeyOnly, identifier }) =>
+            (passkeyOnly !== true || options.passkeyOnly) &&
             (authMethod === undefined || options.authMethods[authMethod]) &&
             (identifier === undefined || options[identifier])
         )

@@ -54,6 +54,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
   async function createApp() {
     app = await createTestApp({
       methods: allMethodsWithOAuth,
+      allowPasskeyOnly: true,
       phoneNumber: true,
       username: true,
       rateLimit: false,

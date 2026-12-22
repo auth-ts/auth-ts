@@ -43,6 +43,7 @@ test.each([
 ])("deletes everything the account has, and nothing else, %s", async (_, createDatabase) => {
   const app = await createTestApp({
     methods: allMethodsWithOAuth,
+    allowPasskeyOnly: true,
     username: true,
     createDatabase,
     rateLimit: false
@@ -104,6 +105,7 @@ test.each(["sign_out", "sign_out_all_devices"] as const)(
   async (action) => {
     const app = await createTestApp({
       methods: allMethodsWithOAuth,
+      allowPasskeyOnly: true,
       createDatabase: createSQLiteDatabaseWithoutForeignKeys
     })
 

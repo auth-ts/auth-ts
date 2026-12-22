@@ -108,7 +108,8 @@ const optionNames: Record<ActionOption, string> = {
   signinEmailCode: inline("signinCode.sendSigninEmailCode"),
   signinPhoneCode: inline("signinCode.sendSigninPhoneCode"),
   passwordResetEmailCode: inline("password.sendPasswordResetEmailCodeEmail"),
-  recoveryCodes: "[passkeys](/docs/account/recovery-codes)",
+  passkeyOnly: "[passkey.allowPasskeyOnly](/docs/account/passkey-only)",
+  recoveryCodes: "[passkey.allowPasskeyOnly](/docs/account/passkey-only)",
   passwordResetPhoneCode: inline("password.sendPasswordResetPhoneCode")
 }
 
@@ -339,7 +340,7 @@ for (const m of members("index", "Auth")) {
             getUserPasskeys:
               "List registered passkeys for an authenticated user. Return only the IDs and names to the UI.",
             getUserRecoveryCodeCount:
-              "Count the unused recovery codes. Show a warning when few are left. The codes themselves can’t be read. [Recovery codes](/docs/account/recovery-codes)",
+              "Count the unused recovery codes. Show a warning when few are left. The codes themselves can’t be read. Needs [allowPasskeyOnly](/docs/account/passkey-only). [Recovery codes](/docs/account/recovery-codes)",
             getUserPasskeyCount:
               "Check the number of registered passkeys before displaying the add button.",
             getPasskey:
@@ -428,6 +429,7 @@ const sql = generateSQL({
   emailAddress: true,
   phoneNumber: true,
   username: true,
+  passkeyOnly: true,
   authMethods: { password: true, passkey: true, signinCode: true, oauth: true },
   rateLimitsInDatabase: true
 })

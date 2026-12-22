@@ -3,7 +3,15 @@ title: "Allow only passkeys"
 description: "Let people turn off every other way into their account."
 ---
 
-Each person decides this for their own account. They need a passkey and [recovery codes](/docs/account/recovery-codes) first, and confirm with a passkey.
+This is an optional extension inspired by [Pilcrow's book](https://auth.pilcrowonpaper.com), which suggests letting people require passkeys. [Ordinary passkeys](/docs/account/add-passkey) don't need it. Turn it on in `createAuth`, then [update your tables](/docs/database#passkey-tables):
+
+```ts
+passkey: {
+  allowPasskeyOnly: true
+}
+```
+
+Nobody's account changes until they choose it. Each person decides this for their own account. They need a passkey and [recovery codes](/docs/account/recovery-codes) first, and confirm with a passkey.
 
 <Walkthrough id="account/passkey-only" />
 
@@ -29,4 +37,4 @@ A recovery code lets them [register a new passkey](/docs/account/recover). **Wit
 
 ## If you turn passkeys off
 
-With `passkey: { enabled: false }`, people who only allow passkeys can't sign in until you turn it back on. They never fall back to a password or a code. Before you do this for good, read [how to stop using passkeys](/docs/database#stop-using-passkeys).
+With `passkey: { enabled: false, allowPasskeyOnly: true }`, people who only allow passkeys can't sign in until you turn it back on. They never fall back to a password or a code. Before you remove `allowPasskeyOnly`, read [how to stop allowing it](/docs/database#stop-allowing-passkey-only-accounts).

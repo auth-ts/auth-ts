@@ -9,7 +9,11 @@ import { generateHashingSalt } from "./hashing"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
-import { createNotPasskeyOnlyCondition, createPasskeyOnlyLockStatements } from "./signin_method"
+import {
+  createNotPasskeyOnlyCondition,
+  createPasskeyOnlyLockStatements,
+  createUserIdNotPasskeyOnlyCondition
+} from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 
 export interface EmailCodeSigninSession {
@@ -53,7 +57,7 @@ export async function createEmailCodeSigninSessionFromUserEmailAddress(
       `INSERT INTO email_code_signin_session (id, user_id, secret_hash, email_code_hash, email_code_salt, created_at)
 SELECT ?, user.id, ?, ?, ?, ? FROM user
 WHERE user.email_address = ?
-AND ${createNotPasskeyOnlyCondition(server)}
+${createNotPasskeyOnlyCondition(server)}
 RETURNING user_id`,
       [id, secretHash, emailCodeHash, emailCodeSalt, toUnixSeconds(now), userEmailAddress]
     )
@@ -208,7 +212,7 @@ export async function completeEmailCodeSigninSession(
       {
         statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
 SELECT ?, user_id, ?, ?, ?, ?, ?, ?, ? FROM email_code_signin_session WHERE id = ?
-AND user_id IN (SELECT id FROM user WHERE ${createNotPasskeyOnlyCondition(server)})
+${createUserIdNotPasskeyOnlyCondition(server)}
 RETURNING id`,
         params: [
           authSessionId,

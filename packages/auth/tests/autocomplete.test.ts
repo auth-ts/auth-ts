@@ -126,7 +126,53 @@ test("a typed client suggests only configured actions", () => {
       passkey: {}
     })
 
-    const p = createAuthClient<typeof withPasskeys>()
+    const o = createAuthClient<typeof withPasskeys>()
+    await o.sendAction("start_passkey_registration")
+    await o.sendAction("rename_passkey", { passkeyId: "a", passkeyName: "Laptop" })
+    // @ts-expect-error passkey-only accounts are off by default
+    await o.sendAction("start_passkey_only_update", { passkeyOnly: true })
+    // @ts-expect-error passkey-only accounts are off by default
+    await o.sendAction("start_recovery_code_generation")
+    // @ts-expect-error passkey-only accounts are off by default
+    await o.sendAction("start_account_recovery", { recoveryCode: "A" })
+
+    const withoutPasskeyOnly = createAuth({
+      database,
+      phoneNumber,
+      signinCode: { sendSigninPhoneCode: send },
+      passkey: { allowPasskeyOnly: false }
+    })
+
+    // @ts-expect-error passkey-only accounts are off
+    await createAuthClient<typeof withoutPasskeyOnly>().sendAction("cancel_account_recovery")
+
+    const turnedOff = createAuth({
+      database,
+      phoneNumber,
+      signinCode: { sendSigninPhoneCode: send },
+      passkey: { enabled: false, allowPasskeyOnly: true }
+    })
+
+    // @ts-expect-error passkeys are turned off
+    await createAuthClient<typeof turnedOff>().sendAction("confirm_passkey_only_update")
+
+    const withFlag = createAuth({
+      database,
+      phoneNumber,
+      signinCode: { sendSigninPhoneCode: send },
+      passkey: { allowPasskeyOnly: Date.now() > 0 }
+    })
+
+    await createAuthClient<typeof withFlag>().sendAction("confirm_passkey_only_update")
+
+    const withPasskeyOnly = createAuth({
+      database,
+      phoneNumber,
+      signinCode: { sendSigninPhoneCode: send },
+      passkey: { allowPasskeyOnly: true }
+    })
+
+    const p = createAuthClient<typeof withPasskeyOnly>()
     await p.sendAction("rename_passkey", { passkeyId: "a", passkeyName: "Laptop" })
     await p.sendAction("start_passkey_only_update", { passkeyOnly: true })
     // @ts-expect-error choose whether to turn it on

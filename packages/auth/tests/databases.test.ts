@@ -277,6 +277,7 @@ describe.each(cases)("$name, with $sessions", ({ createDatabase, options }) => {
   test("manages every credential", async () => {
     app = await createTestApp({
       methods: allMethodsWithOAuth,
+      allowPasskeyOnly: true,
       username: true,
       phoneNumber: true,
       rateLimit: false,

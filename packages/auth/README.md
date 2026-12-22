@@ -1200,7 +1200,15 @@ Removing someone's password isn't the same as turning passwords off for your app
 
 ## Allow only passkeys
 
-With `passkey` on, people can turn off every other way into their account. They need a passkey and recovery codes first.
+This is optional, and inspired by Pilcrow's book. Ordinary passkeys don't need it. It lets people turn off every other way into their account:
+
+```ts
+passkey: {
+  allowPasskeyOnly: true
+}
+```
+
+Create the tables again after adding it. People need a passkey and recovery codes before they can turn it on.
 
 ### Recovery codes
 
@@ -1246,7 +1254,7 @@ Codes only work for accounts that only allow passkeys. Other people can sign in 
 
 ### Turning passkeys off later
 
-With `passkey: { enabled: false }`, people who only allow passkeys can't sign in until you turn it back on. Before you remove `passkey` from `createAuth`, follow [these steps](https://authts.dev/docs/database#stop-using-passkeys). Otherwise the server refuses every action while someone still needs a passkey.
+With `passkey: { enabled: false, allowPasskeyOnly: true }`, people who only allow passkeys can't sign in until you turn it back on. Before you remove `allowPasskeyOnly`, follow [these steps](https://authts.dev/docs/database#stop-allowing-passkey-only-accounts). Otherwise the server refuses every action while someone still needs a passkey.
 
 ## Devices
 
@@ -1575,7 +1583,15 @@ passkey: {
       "A passkey was deleted from your account",
       `Your passkey "${passkeyName}" was deleted from your account. If you did not make this change, please secure your account by signing in to your account immediately.`
     )
-  },
+  }
+}
+```
+
+If you let people [allow only passkeys](#allow-only-passkeys), you can also set these:
+
+```ts
+passkey: {
+  allowPasskeyOnly: true,
   sendPasskeyOnlyUpdatedNotificationEmail: async (emailAddress, passkeyOnly) => {
     await sendEmail(
       emailAddress,

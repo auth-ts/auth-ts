@@ -25,6 +25,7 @@ const emailAddress = "user@example.com"
 test("deletes what has expired, and keeps accounts", async () => {
   const app = await createTestApp({
     methods: allMethodsWithOAuth,
+    allowPasskeyOnly: true,
     phoneNumber: true,
     username: true,
     rateLimit: false
@@ -88,6 +89,7 @@ test.each([
 ])("deletes account changes that outlive a short session, on %s", async (_, createDatabase) => {
   const app = await createTestApp({
     methods: allMethodsWithOAuth,
+    allowPasskeyOnly: true,
     phoneNumber: true,
     username: true,
     rateLimit: false,

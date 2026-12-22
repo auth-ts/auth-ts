@@ -19,6 +19,7 @@ function createOptions(
       signinCode: methods.includes("signinCode"),
       oauth: methods.includes("oauth")
     },
+    passkeyOnly: methods.includes("passkey"),
     emailAddress: true,
     phoneNumber: false,
     username: false,
@@ -100,6 +101,19 @@ test.each<[AuthMethod[], string[]]>([
 ])("%j has the tables it needs", (methods, missing) => {
   const expected = everyTable.filter((table) => !missing.includes(table))
   expect(getTables(createOptions(methods)).sort()).toEqual(expected.sort())
+})
+
+const passkeyOnlyTables = [
+  "passkey_only_update_session",
+  "recovery_code",
+  "recovery_code_generation_session",
+  "account_recovery_session"
+]
+
+test("ordinary passkeys have no tables for passkey-only accounts", () => {
+  expect(getTables(createOptions(undefined, { passkeyOnly: false })).sort()).toEqual(
+    everyTable.filter((table) => !passkeyOnlyTables.includes(table)).sort()
+  )
 })
 
 test("the rate limit table is only there when limits are in the database", () => {
@@ -258,10 +272,15 @@ describe.each(cases)("$dialect, plural: $plural, camelCase: $camelCase", (names)
 })
 
 describe.each<Dialect>(["sqlite", "postgresql"])("passkeys in the %s schema", (dialect) => {
-  test("add everything about passkey-only accounts and recovery codes", () => {
+  test("add everything about passkey-only accounts and recovery codes when they are on", () => {
     const options = createOptions(["passkey", "signinCode"], { dialect })
     expect(generateSQL(options).replaceAll('"', "")).toMatch(/ passkey_only \w+ NOT NULL DEFAULT 0/)
     expect(generateDrizzleSchema(options)).toContain('integer("passkey_only").notNull().default(0)')
+
+    const withoutPasskeyOnly = { ...options, passkeyOnly: false }
+    expect(generateSQL(withoutPasskeyOnly)).not.toMatch(/passkey_only|recovery/)
+    expect(generateDrizzleSchema(withoutPasskeyOnly)).not.toMatch(/passkey_?only|recovery/i)
+    expect(getTables(withoutPasskeyOnly)).toContain("passkey_deletion_session")
   })
 
   test("leave nothing behind in an app that never had them", () => {

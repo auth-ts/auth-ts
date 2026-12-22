@@ -63,6 +63,7 @@ describe.each(actions.filter(({ sessions }) => sessions.length > 0))("$name", (a
   test("refuses a session that is missing or made up", async () => {
     const app = await createTestApp({
       methods: allMethodsWithOAuth,
+      allowPasskeyOnly: true,
       phoneNumber: true,
       username: true
     })
@@ -97,6 +98,7 @@ const flowActions = actions.filter(({ sessions }) => sessions.length === 2)
 test.each(flowActions)("$name refuses another user's session", async ({ sessions, run }) => {
   const app = await createTestApp({
     methods: allMethodsWithOAuth,
+    allowPasskeyOnly: true,
     phoneNumber: true,
     username: true
   })
@@ -115,6 +117,7 @@ test.each(actions)(
   async ({ name, run }) => {
     const app = await createTestApp({
       methods: allMethodsWithOAuth,
+      allowPasskeyOnly: true,
       phoneNumber: true,
       username: true
     })
@@ -143,6 +146,7 @@ const repeatedActions = actions.filter(({ name }) => !withoutConflict.includes(n
 test.each(repeatedActions)("$name can be sent four times at once", async ({ run }) => {
   const app = await createTestApp({
     methods: allMethodsWithOAuth,
+    allowPasskeyOnly: true,
     phoneNumber: true,
     username: true
   })
@@ -165,6 +169,7 @@ test.each(repeatedActions)("$name can be sent four times at once", async ({ run 
 test("the functions for pages refuse a visitor without a session", async () => {
   const app = await createTestApp({
     methods: allMethodsWithOAuth,
+    allowPasskeyOnly: true,
     phoneNumber: true,
     username: true
   })
@@ -248,6 +253,7 @@ const finishingActions = actions.filter(({ name }) => lastActions.includes(name)
 test.each(finishingActions)("$name succeeds once when sent four times at once", async ({ run }) => {
   const app = await createTestApp({
     methods: allMethodsWithOAuth,
+    allowPasskeyOnly: true,
     phoneNumber: true,
     username: true
   })

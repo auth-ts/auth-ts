@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from "vitest"
+import type { AuthMethod } from "../src/action_definitions"
 import { AuthDatabase } from "../src/database"
 import {
   advanceTime,
@@ -27,7 +28,11 @@ import {
   verifyIdentityWithOAuth,
   verifyIdentityWithPasskey
 } from "./helpers/app"
-import { createDrizzlePostgresDatabase, createSQLiteDatabase } from "./helpers/databases"
+import {
+  createDrizzleD1Database,
+  createDrizzlePostgresDatabase,
+  createSQLiteDatabase
+} from "./helpers/databases"
 import { createPasskey, type TestPasskey } from "./helpers/passkey"
 
 const emailAddress = "user@example.com"
@@ -36,6 +41,7 @@ const username = "Davey"
 
 const everything: TestAppOptions = {
   methods: allMethodsWithOAuth,
+  allowPasskeyOnly: true,
   phoneNumber: true,
   username: true,
   rateLimit: false
@@ -403,17 +409,15 @@ test.each(["cancel_identity_verification", "cancel_passkey_only_update"] as cons
   }
 )
 
-const withoutPasskeys: TestAppOptions = {
-  ...everything,
-  methods: ["password", "signinCode", "oauth"]
-}
+const otherMethods: AuthMethod[] = ["password", "signinCode", "oauth"]
 
 test("stays on if the app turns passkeys off", async () => {
   const app = await createTestApp(everything)
-  const { userId } = await createAccount(app)
+  const { passkey, userId } = await createAccount(app)
 
   const laterApp = await createTestApp({
-    ...withoutPasskeys,
+    ...everything,
+    methods: otherMethods,
     disabledMethods: ["passkey"],
     createDatabase: async () => app.database
   })
@@ -429,14 +433,42 @@ test("stays on if the app turns passkeys off", async () => {
   expect(await signInWithOAuth(laterApp, visitor, { id: "1", emailAddress })).toBe(
     "passkey_required"
   )
+
+  // The state is still there when passkeys are turned on again.
+  await laterApp.auth.cleanDatabase()
+  await createTestApp({ ...everything, createDatabase: async () => app.database })
+  expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(10)
+  await expectOk(signInWithPasskey(app, app.openBrowser(), passkey))
 })
 
-describe.each([
+const databases = [
   ["SQLite", createSQLiteDatabase, {}],
   ["SQLite with other names", createSQLiteDatabase, { plural: true, camelCase: true }],
+  ["D1", createDrizzleD1Database, {}],
   ["Postgres", createDrizzlePostgresDatabase, {}],
   ["Postgres with other names", createDrizzlePostgresDatabase, { plural: true, camelCase: true }]
-])("without passkeys in the config (%s)", (_, createDatabase, names) => {
+] as const
+
+const configs: { config: string; options: TestAppOptions }[] = [
+  { config: "no passkeys", options: { methods: otherMethods } },
+  { config: "ordinary passkeys", options: { methods: allMethodsWithOAuth } },
+  {
+    config: "ordinary passkeys turned off",
+    options: { methods: otherMethods, disabledMethods: ["passkey"] }
+  }
+]
+
+describe.each(
+  databases.flatMap(([name, createDatabase, names]) =>
+    configs.map(({ config, options }) => ({
+      name,
+      config,
+      createDatabase,
+      names,
+      withoutPasskeyOnly: { ...everything, ...options, allowPasskeyOnly: false }
+    }))
+  )
+)("with $config ($name)", ({ createDatabase, names, withoutPasskeyOnly }) => {
   test("nothing is served while accounts still need one", async () => {
     const app = await createTestApp({ ...everything, createDatabase, names })
     const browser = app.openBrowser()
@@ -447,7 +479,7 @@ describe.each([
     await updatePasskeyOnly(app, browser, passkey, true)
 
     const laterApp = await createTestApp({
-      ...withoutPasskeys,
+      ...withoutPasskeyOnly,
       names,
       createDatabase: async () => app.database
     })
@@ -459,7 +491,9 @@ describe.each([
 
     expect(laterApp.logs[0]).toMatchObject({
       type: "action_internal_error",
-      message: expect.stringContaining("passkey is missing from createAuth")
+      message: expect.stringContaining(
+        "createAuth doesn't have passkey: { allowPasskeyOnly: true }"
+      )
     })
 
     const callback = await visitor.visit(
@@ -474,8 +508,10 @@ describe.each([
   })
 
   test("everything else works without the column", async () => {
-    const app = await createTestApp({ ...withoutPasskeys, createDatabase, names })
+    const app = await createTestApp({ ...withoutPasskeyOnly, createDatabase, names })
     const queryOne = vi.spyOn(AuthDatabase.prototype, "queryOne")
+    const query = vi.spyOn(AuthDatabase.prototype, "query")
+    const transaction = vi.spyOn(AuthDatabase.prototype, "transaction")
     const browser = app.openBrowser()
     const userId = await signUp(app, browser)
     expect((await app.auth.getUser(userId)).passkeyOnly).toBe(false)
@@ -501,6 +537,17 @@ describe.each([
 
     await expectOk(emailBrowser.run("set_password_reset_new_password", { newPassword }))
     expect(await signInWithOAuth(app, app.openBrowser(), { id: "1", emailAddress })).toBe("ok")
+
+    if (withoutPasskeyOnly.methods?.includes("passkey")) {
+      const passkey = createPasskey()
+      const passkeyId = await registerPasskey(app, browser, passkey)
+      await expectOk(browser.run("rename_passkey", { passkeyId, passkeyName: "Phone" }))
+      await expectOk(signInWithPasskey(app, app.openBrowser(), passkey))
+      await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
+      await verifyIdentityWithPasskey(app, browser, passkey)
+      await expectOk(browser.run("confirm_passkey_deletion"))
+      expect(await app.auth.getUserPasskeyCount(userId)).toBe(0)
+    }
 
     await expectOk(browser.run("start_password_update"))
 
@@ -530,6 +577,15 @@ describe.each([
     )
 
     expect(checks).toHaveLength(1)
+
+    const statements = [
+      ...[...queryOne.mock.calls, ...query.mock.calls].map(([statement]) => statement),
+      ...transaction.mock.calls.flatMap(([statements]) =>
+        statements.map(({ statement }) => statement)
+      )
+    ].map((statement) => statement.replace("0 AS passkey_only", ""))
+
+    expect(statements.filter((statement) => /passkey_only|recovery/.test(statement))).toEqual([])
     await app.database.close()
   })
 })

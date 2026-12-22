@@ -118,7 +118,7 @@ function getOptionalUserColumns(server: SharedServer): string {
       ? "password_hash, password_salt"
       : "NULL AS password_hash, NULL AS password_salt",
     server.username ? "username, display_username" : "NULL AS username, NULL AS display_username",
-    server.authMethods.passkey ? "passkey_only" : "0 AS passkey_only"
+    server.passkeyOnlyTables ? "passkey_only" : "0 AS passkey_only"
   ].join(", ")
 }
 

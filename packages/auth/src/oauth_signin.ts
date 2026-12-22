@@ -343,7 +343,7 @@ async function createOAuthSigninAuthSession(
     results = await server.database.transaction([
       ...createPasskeyOnlyLockStatements(server, userId),
       // Without the session, the statements below change nothing.
-      ...(server.authMethods.passkey
+      ...(server.passkeyOnlyTables
         ? [
             {
               statement:

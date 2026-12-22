@@ -151,7 +151,15 @@ passkey: {
       "A passkey was deleted from your account",
       `Your passkey "${passkeyName}" was deleted from your account. If you did not make this change, please secure your account by signing in to your account immediately.`
     )
-  },
+  }
+}
+```
+
+If you let people [allow only passkeys](/docs/account/passkey-only), you can also set these:
+
+```ts
+passkey: {
+  allowPasskeyOnly: true,
   sendPasskeyOnlyUpdatedNotificationEmail: async (emailAddress, passkeyOnly) => {
     await sendEmail(
       emailAddress,

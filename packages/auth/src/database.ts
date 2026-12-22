@@ -84,10 +84,10 @@ const passwordSessionTables = ["password_update_session", "password_reset_sessio
 const passkeySessionTables = [
   "passkey_signin_attempt",
   "passkey_registration_session",
-  "passkey_deletion_session",
-  "passkey_only_update_session",
-  "account_recovery_session"
+  "passkey_deletion_session"
 ]
+
+const passkeyOnlySessionTables = ["passkey_only_update_session", "account_recovery_session"]
 
 const recoveryCodeSessionTables = ["recovery_code_generation_session"]
 
@@ -204,6 +204,7 @@ export async function cleanDatabase(server: SharedServer): Promise<void> {
     ...(server.username ? usernameSessionTables : []),
     ...(password ? passwordSessionTables : []),
     ...(passkey ? passkeySessionTables : []),
+    ...(server.passkeyOnlyTables ? passkeyOnlySessionTables : []),
     ...(server.recoveryCodeTables ? recoveryCodeSessionTables : []),
     ...(signinCode && server.emailAddress ? emailCodeSessionTables : []),
     ...(signinCode && server.phoneNumber ? phoneCodeSessionTables : []),

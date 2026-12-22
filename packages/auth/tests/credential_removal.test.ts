@@ -746,7 +746,7 @@ test("passkeys can be renamed by their owner", async () => {
 })
 
 test("an account with only a username and password has to add an email address before other methods", async () => {
-  const app = await createTestApp(everything)
+  const app = await createTestApp({ ...everything, allowPasskeyOnly: true })
   const browser = app.openBrowser()
   const userId = await signUp(app, browser)
   await expectOk(browser.run("set_username", { username }))

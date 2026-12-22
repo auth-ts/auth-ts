@@ -26,6 +26,8 @@ See [account deletion](/docs/account/delete#verify-with-google) for a provider r
 | Disconnect an account                   | `start_oauth_account_disconnection` | `confirm_oauth_account_disconnection`                  |
 | Sign out other devices                  | `start_auth_session_deletion`       | `confirm_auth_session_deletion`                        |
 
+Allowing only passkeys and recovery codes need [`allowPasskeyOnly`](/docs/account/passkey-only).
+
 Three changes need no check: choosing a first username, [renaming a passkey](/docs/account/rename-passkey) and signing out. Changing or removing a password always takes the current one.
 
 Turning passkey-only sign-in on or off takes a passkey. If the account [only allows passkeys](/docs/account/passkey-only), so does everything else here, and the other methods return `passkey_required`.

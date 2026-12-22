@@ -16,6 +16,8 @@ export interface PasswordOptions {
 
 export interface PasskeyOptions {
   enabled?: boolean
+  /** Lets each user turn off every other way to sign in, and adds recovery codes. */
+  allowPasskeyOnly?: boolean
   sendPasskeyRegisteredNotificationEmail?: (
     emailAddress: string,
     passkeyName: string

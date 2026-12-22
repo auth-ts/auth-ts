@@ -223,22 +223,10 @@ export async function setPasswordUpdateSessionAsUserIdentityVerified(
   server: Server,
   passwordUpdateSessionId: string
 ): Promise<void> {
-  await server.database.transaction([
-    {
-      statement:
-        "UPDATE password_update_session SET identity_verified = 1 WHERE id = ? AND identity_verified = 0",
-      params: [passwordUpdateSessionId]
-    },
-    ...(server.identityVerificationTable
-      ? [
-          {
-            statement:
-              "DELETE FROM identity_verification_session WHERE verifying_action = 'password_update' AND verifying_action_id = ?",
-            params: [passwordUpdateSessionId]
-          }
-        ]
-      : [])
-  ])
+  await server.database.execute(
+    "UPDATE password_update_session SET identity_verified = 1 WHERE id = ? AND identity_verified = 0",
+    [passwordUpdateSessionId]
+  )
 }
 
 export async function completePasswordUpdateSession(
@@ -261,7 +249,7 @@ WHERE user.id = auth_session.user_id
 AND password_update_session.id = ?
 AND password_update_session.identity_verified = 1
 AND (password_update_session.initial_password = 0 OR user.password_hash IS NULL)
-AND ${createNotPasskeyOnlyCondition(server)}
+${createNotPasskeyOnlyCondition(server)}
 RETURNING user.id`,
         params: [newUserPasswordHash, newUserPasswordSalt, passwordUpdateSessionId]
       },
@@ -289,11 +277,11 @@ export async function completePasswordRemoval(
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
     {
-      statement: `SELECT id FROM user WHERE id = ? AND password_hash IS NOT NULL AND ${createNotPasskeyOnlyCondition(server)}`,
+      statement: `SELECT id FROM user WHERE id = ? AND password_hash IS NOT NULL ${createNotPasskeyOnlyCondition(server)}`,
       params: [userId]
     },
     {
-      statement: `UPDATE user SET password_hash = NULL, password_salt = NULL WHERE id = ? AND password_hash IS NOT NULL AND ${createNotPasskeyOnlyCondition(server)}
+      statement: `UPDATE user SET password_hash = NULL, password_salt = NULL WHERE id = ? AND password_hash IS NOT NULL ${createNotPasskeyOnlyCondition(server)}
 AND EXISTS (SELECT 1 FROM password_update_session WHERE id = ? AND identity_verified = 1 AND initial_password = 0)
 AND ${condition}
 RETURNING id`,

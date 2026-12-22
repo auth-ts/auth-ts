@@ -176,7 +176,7 @@ Ours:
 
 ## Passkey-only accounts and recovery codes
 
-His book suggests giving security-conscious users the option to require passkeys, but not how. His two apps don't have it. The book says nothing about recovery codes. Without the `passkey` option, no recovery actions, tables or columns exist.
+His book suggests giving security-conscious users the option to require passkeys, but not how. His two apps don't have it. The book says nothing about recovery codes. It is an optional extension, off unless the app sets `passkey: { allowPasskeyOnly: true }`. Without that, its 11 actions, four tables and `user.passkey_only` don't exist, and ordinary passkeys work as in his app.
 
 From him:
 
@@ -187,7 +187,7 @@ Ours, with [OWASP](https://cheatsheetseries.owasp.org) where it has advice:
 
 - **You need a passkey and recovery codes to turn it on.** Turning it on or off takes a passkey, and signs out your other devices when turning it on.
 - **While it's on, every other method is refused** with `passkey_required`, including password resets and other identity checks. They are kept for when you turn it off.
-- **If the app sets `enabled: false`,** these accounts can't sign in. They never go back to another method by themselves. If `passkey` is missing from the options while such an account exists, every action is refused and the reason is logged. `generate` doesn't drop the tables unless you pass `--allow-removal`.
+- **If the app sets `enabled: false`** next to `allowPasskeyOnly`, these accounts can't sign in. They never go back to another method by themselves. If `allowPasskeyOnly` is missing while such an account exists, every action is refused and the reason is logged. `generate` doesn't drop the tables unless you pass `--allow-removal`.
 - **There are 10 recovery codes** of 24 characters, with 120 random bits. They're stored as SHA-256 hashes, like his session secrets, because they can't be guessed. Each works once, and generating new ones replaces the whole set.
 - **They only work for passkey-only accounts.** For other accounts the code is refused without using it up.
 - **A code doesn't sign you in.** It starts a recovery that can only register a passkey. You have to use that passkey once before the old ones are deleted, which his registration doesn't ask for. Then every device is signed out and you get new codes.

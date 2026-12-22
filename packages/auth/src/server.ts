@@ -77,7 +77,7 @@ export type AuthOptions = BaseAuthOptions &
     | {
         phoneNumber: PhoneNumberOptions & IdentityVerificationPhoneOptions
         password?: PasswordPhoneOptions
-        passkey?: Pick<PasskeyOptions, "enabled">
+        passkey?: Pick<PasskeyOptions, "enabled" | "allowPasskeyOnly">
         signinCode?: SigninPhoneCodeOptions
         oauth?: Record<string, OAuthProvider>
         emailAddress?: undefined
@@ -110,7 +110,7 @@ export type AuthOptions = BaseAuthOptions &
         emailAddress?: undefined
         phoneNumber?: undefined
         password?: undefined
-        passkey?: Pick<PasskeyOptions, "enabled">
+        passkey?: Pick<PasskeyOptions, "enabled" | "allowPasskeyOnly">
         signinCode?: undefined
         oauth: Record<string, OAuthProvider>
       }
@@ -122,6 +122,7 @@ export interface SharedServer extends Record<ActionOption, boolean> {
   enabledAuthMethods: Record<AuthMethod, boolean>
   identityVerification: boolean
   identityVerificationTable: boolean
+  passkeyOnlyTables: boolean
   recoveryCodeTables: boolean
   oauthProviders: Record<string, OAuthProvider>
   trustedOrigins: string[]
@@ -179,6 +180,7 @@ export function getAuthDatabase({ database }: AuthOptions): AuthDatabase {
 export function createSharedServer(options: AuthOptions): SharedServer {
   const password = Boolean(options.password)
   const passkey = Boolean(options.passkey)
+  const passkeyOnly = options.passkey?.allowPasskeyOnly === true
   const signinCode = Boolean(options.signinCode)
   const oauthProviders = options.oauth ?? {}
   const oauth = Object.keys(oauthProviders).length > 0
@@ -282,8 +284,10 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     identityVerification:
       enabledAuthMethods.passkey || enabledAuthMethods.signinCode || enabledAuthMethods.oauth,
     identityVerificationTable: passkey || signinCode || oauth,
-    recoveryCodes: enabledAuthMethods.passkey,
-    recoveryCodeTables: passkey,
+    passkeyOnly: enabledAuthMethods.passkey && passkeyOnly,
+    passkeyOnlyTables: passkeyOnly,
+    recoveryCodes: enabledAuthMethods.passkey && passkeyOnly,
+    recoveryCodeTables: passkeyOnly,
     oauthProviders,
     trustedOrigins: (options.trustedOrigins ?? []).map(parseOrigin),
     cookieDomain: options.cookieDomain ?? null,

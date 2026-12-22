@@ -54,6 +54,7 @@ export const auth = createAuth({
     sendPasswordRemovedEmail
   },
   passkey: {
+    allowPasskeyOnly: true,
     sendPasskeyRegisteredNotificationEmail,
     sendPasskeyDeletedNotificationEmail,
     sendPasskeyOnlyUpdatedNotificationEmail,
