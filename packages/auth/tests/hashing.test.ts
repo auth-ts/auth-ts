@@ -20,13 +20,14 @@ async function hash(passwords: string[]): Promise<string[]> {
 
 test("Argon2 gives the same hash natively, in WebAssembly and in JavaScript", async () => {
   const passwords = ["correct horse battery", "~".repeat(100), "a"]
+  const instantiate = vi.spyOn(WebAssembly, "Instance")
   const native = await hash(passwords)
+  expect(instantiate).not.toHaveBeenCalled()
   expect(new Set(native).size).toBe(3)
 
   // Argon2id with 16 MiB, 3 iterations and 1 thread, as in his book.
   expect(native[0]).toBe("7fcefdc02cd8fdc115d806a07a9f6c87319bf02c855283d04d92e76513ef56e1")
 
-  const instantiate = vi.spyOn(WebAssembly, "Instance")
   vi.doMock("node:crypto", () => ({}))
   expect(await hash(passwords)).toEqual(native)
   expect(instantiate).toHaveBeenCalled()
