@@ -365,7 +365,13 @@ AND EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NOT NULL${conta
 updated_at = CASE WHEN two_factor_method = ? THEN updated_at ELSE ? END
 WHERE id = ? AND ${condition}
 RETURNING id`,
-      params: [twoFactorMethod, twoFactorMethod, toUnixSeconds(now), userId, ...conditionParams]
+      params: [
+        twoFactorMethod,
+        twoFactorMethod,
+        toUnixSeconds(new Date()),
+        userId,
+        ...conditionParams
+      ]
     },
     createVerificationDeletionStatement(
       "verification.id = ? AND verification.action = 'two_factor_registration' AND verification.identity_verified = 1",

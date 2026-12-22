@@ -1,20 +1,10 @@
-import { execFile } from "node:child_process"
 import { openAsBlob } from "node:fs"
-import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
 import { DatabaseSync } from "node:sqlite"
-import { promisify } from "node:util"
 import { PGlite } from "@electric-sql/pglite"
 import { describe, expect, inject, test } from "vitest"
 import type { AuthDatabaseNames, Dialect } from "../src/database_names"
 import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "../src/schema"
-
-// Runs the drizzle-kit of the example, so this is what an app gets.
-const exampleModules = resolve(
-  import.meta.dirname,
-  "../../../examples/tanstack-start-d1/node_modules"
-)
+import { generateMigrations } from "./helpers/migrations"
 
 const everything = {
   emailAddress: true,
@@ -90,46 +80,6 @@ changes.push({
   on: everything
 })
 
-// One migration for each schema, in order.
-async function generateMigrations(dialect: Dialect, schemas: string[]): Promise<string[]> {
-  const directory = await mkdtemp(join(tmpdir(), "auth-ts-"))
-  const migrations = join(directory, "migrations")
-
-  try {
-    await symlink(exampleModules, join(directory, "node_modules"), "dir")
-    const applied: string[] = []
-    const statements: string[] = []
-
-    for (const [index, schema] of schemas.entries()) {
-      await writeFile(join(directory, "auth-schema.ts"), schema)
-
-      await promisify(execFile)(
-        process.execPath,
-        [
-          join(exampleModules, "drizzle-kit/bin.js"),
-          "generate",
-          `--dialect=${dialect}`,
-          "--schema=./auth-schema.ts",
-          "--out=./migrations",
-          // The time in front of it is in seconds, and drizzle-kit continues from the last one.
-          `--name=${index}`
-        ],
-        { cwd: directory }
-      )
-
-      const created = (await readdir(migrations)).filter((name) => !applied.includes(name))
-      applied.push(...created)
-
-      const files = created.map((name) => readFile(join(migrations, name, "migration.sql"), "utf8"))
-      statements.push((await Promise.all(files)).join("\n"))
-    }
-
-    return statements
-  } finally {
-    await rm(directory, { recursive: true })
-  }
-}
-
 interface MigratedDatabase {
   run(statements: string): Promise<unknown>
   query(statement: string): Promise<Record<string, unknown>[]>
@@ -196,8 +146,12 @@ async function readRows(database: MigratedDatabase, dialect: Dialect): Promise<R
   return rows
 }
 
-// Two rows in every table, with a value in every column.
-async function fillTables(database: MigratedDatabase, dialect: Dialect): Promise<void> {
+// A row for each number in every table, with a value in every column.
+async function fillTables(
+  database: MigratedDatabase,
+  dialect: Dialect,
+  numbers: number[]
+): Promise<void> {
   const columns = await database.query(databases[dialect].columns)
   const tables = [...new Set(columns.map(({ table }) => String(table)))]
   const order = (table: string) => ["user", "session"].indexOf(table.replace(/s$/, "")) >>> 0
@@ -205,7 +159,7 @@ async function fillTables(database: MigratedDatabase, dialect: Dialect): Promise
   for (const table of tables.toSorted((a, b) => order(a) - order(b))) {
     const names = columns.filter((column) => column.table === table)
 
-    for (const row of [1, 2]) {
+    for (const row of numbers) {
       const values = names.map(({ column, type }) => {
         const [, reference] = /^(user|session)_?id$/i.exec(String(column)) ?? []
 
@@ -280,7 +234,7 @@ describe.each<{ dialect: Dialect; names: AuthDatabaseNames }>([
 
       const database = await databases[dialect].create()
       await database.run(first!)
-      await fillTables(database, dialect)
+      await fillTables(database, dialect, [1, 2])
       const before = await readRows(database, dialect)
       expect(before.get(names.plural === true ? "users" : "user")).toHaveLength(2)
 
@@ -292,10 +246,22 @@ describe.each<{ dialect: Dialect; names: AuthDatabaseNames }>([
       await fresh.run(generateSQL(withOption))
       expect(await describeTables(database, dialect)).toEqual(await describeTables(fresh, dialect))
 
+      // The option is in use before it's turned off.
+      await fillTables(database, dialect, [3, 4])
+      const used = await readRows(database, dialect)
       await migrate(database, turnOff!)
-      const after = await readRows(database, dialect)
-      expect([...after.keys()]).toEqual([...before.keys()])
-      expectSameRows(before, after)
+      expectSameRows(used, await readRows(database, dialect))
+
+      const freshWithoutOption = await databases[dialect].create()
+      await freshWithoutOption.run(generateSQL(withoutOption))
+
+      expect(await describeTables(database, dialect)).toEqual(
+        await describeTables(freshWithoutOption, dialect)
+      )
+
+      // To make a table again, SQLite drops the old one and everything that refers to it.
+      expect(`${turnOn}${turnOff}`).not.toContain("__new_")
+      await freshWithoutOption.close()
       await fresh.close()
       await database.close()
     }

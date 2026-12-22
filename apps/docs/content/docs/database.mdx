@@ -94,7 +94,7 @@ Both columns are in whole seconds since 1970, like every time in these tables ex
 UPDATE "user" SET name = 'Ada', updated_at = unixepoch() WHERE id = 'the user ID'
 ```
 
-On Postgres, use `floor(extract(epoch FROM now()))` instead. If your own code creates users, set both columns to the same time.
+On Postgres, use `floor(extract(epoch FROM now()))` instead. If your own code creates users, set both columns to the same time. `updated_at` is `0` if you leave it out.
 
 ## Add a method later
 
@@ -220,10 +220,18 @@ Removing only one method works the same way, with its name in the query: `WHERE 
 Tables from before `user.updated_at` also have `user.image`, which is now `user.picture`. New apps can skip this. To keep the pictures and give everyone an `updated_at`:
 
 1. **Back up your database.** Try the migration on a copy first.
-2. **Generate the schema and the migration** as above. Don't use `drizzle-kit push` for this, because it can **delete your users**. drizzle-kit asks whether `picture` is new or was renamed. Choose **rename** from `image`. As a new column, it would be empty and `image` would be deleted. `updated_at` is a new column.
-3. **Change the new `migration.sql`.** drizzle-kit adds `updated_at` as `NOT NULL` without a value, and the database refuses that once you have users. Everyone starts with the time their account was created.
+2. **Change nothing else at the same time.** Keep the options, the Drizzle version and your own tables as they are, and change those in a later migration. If you already have other changes, apply them first.
+3. **Generate the schema and the migration** as above. Don't use `drizzle-kit push` for this, because it can **delete your users' sessions and passkeys**. drizzle-kit asks whether `picture` is new or was renamed. Choose **rename** from `image`. As a new column, it would be empty and `image` would be deleted. `updated_at` is a new column.
+4. **Change the new `migration.sql`.** Everyone starts with the time their account was created.
 
-   On SQLite and D1, replace the whole file with this. drizzle-kit 1.0 wants to create the `user` table again, and dropping the old one **deletes every session, passkey and connected account**. Leave out the indexes for tables and columns you don't have. On Drizzle 0.45, keep the `DROP INDEX` lines it wrote, at the top.
+   On Postgres, and on SQLite and D1 with Drizzle 0.45, keep what drizzle-kit wrote and add this at the end:
+
+   ```sql
+   --> statement-breakpoint
+   UPDATE "user" SET updated_at = created_at;
+   ```
+
+   On SQLite and D1 with Drizzle 1.0, replace the whole file with this. drizzle-kit wants to create the `user` table again, and dropping the old one **deletes every session, passkey and connected account**. Leave out the indexes for tables and columns you don't have.
 
    ```sql
    ALTER TABLE "user" RENAME COLUMN image TO picture;--> statement-breakpoint
@@ -237,29 +245,32 @@ Tables from before `user.updated_at` also have `user.image`, which is now `user.
    CREATE UNIQUE INDEX recovery_code_code_hash_index ON recovery_code (code_hash);
    ```
 
-   On Postgres, only replace the lines for `picture` and `updated_at`, and keep the rest:
-
-   ```sql
-   ALTER TABLE "user" RENAME COLUMN image TO picture;--> statement-breakpoint
-   ALTER TABLE "user" ADD COLUMN updated_at BIGINT;--> statement-breakpoint
-   UPDATE "user" SET updated_at = created_at;--> statement-breakpoint
-   ALTER TABLE "user" ALTER COLUMN updated_at SET NOT NULL;
-   ```
-
    Use your own names if you set `plural` or `camelCase`, such as `"users"`, `"updatedAt"` and `"usersEmailAddressIndex"`. `auth-schema.ts` has them all.
 
-4. **Apply the migration and deploy right after it.** The old version reads `image` and the new one reads `picture`, so auth.ts returns `unexpected_error` in between.
-5. **Update your own code.** `getUser` in your providers returns `picture` instead of `image`, and so do `auth.getUser` and `auth.getDeviceAuthSessions`.
+   Without Drizzle, run those statements on SQLite. On Postgres, only the first three are needed, with `BIGINT` instead of `INTEGER`.
+
+5. **Apply the migration and deploy right after it.** The old version reads `image` and the new one reads `picture`, so auth.ts returns `unexpected_error` in between.
+6. **Update your own code.** `getUser` in your providers returns `picture` instead of `image`, and so do `auth.getUser` and `auth.getDeviceAuthSessions`.
 
 This is only needed once, and later migrations need no changes on Postgres or on SQLite tables from Drizzle 0.45.
 
 On SQLite and D1 tables from Drizzle 1.0 or `--sql`, `email_address`, `phone_number` and `username` stay unique columns, and SQLite refuses to drop those:
 
-- **If you remove one of these options later,** take the `DROP COLUMN` for that column out of the migration. It stays in the table with everything in it.
-- **If you add the option back after that,** take the `ADD` for that column out too. The old values are there again.
+- **If you remove one of these options later,** take the `DROP COLUMN` for that column out of the migration. For `username`, do the same for `display_username`. They stay in the table with everything in them.
+- **If you add the option back after that,** take the same columns out of that migration too. The old values are there again.
 - **Keep using migrations.** `drizzle-kit push` would create the `user` table again.
 
-SQLite can only add a `NOT NULL` column with a default, so `0` stays as the default of `updated_at` there. auth.ts never uses it.
+## Upgrade from Drizzle 0.45 to 1.0
+
+Do this in a migration of its own. `drizzle-kit up` moves each migration to a folder, so its name changes.
+
+D1 remembers migrations by name, and would run them all again. Before you apply the next one, change each name in the `d1_migrations` table to the new folder and file:
+
+```sql
+UPDATE d1_migrations SET name = '20261222132556_auth/migration.sql' WHERE name = '0000_auth.sql'
+```
+
+The next migration also drops three indexes of `verification` and creates them again. That's expected, so keep all six lines.
 
 ## Table and column names
 
