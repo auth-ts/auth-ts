@@ -32,6 +32,7 @@ const messages: Record<string, string> = {
   rate_limited: "Too many attempts. Please try again later.",
   recovery_codes_not_set: "Please generate recovery codes first.",
   session_mismatch: "Your session has expired.",
+  signup_not_allowed: "Registration is currently unavailable.",
   user_not_found: "No account found with this email address, phone number or username.",
   username_already_used: "This username is already taken.",
   username_already_set: "Your account already has a username.",

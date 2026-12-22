@@ -460,7 +460,10 @@ describe.each([
       message: expect.stringContaining("passkey is missing from createAuth")
     })
 
-    const callback = await visitor.visit("https://example.com/auth/callback/acme?state=a&code=a")
+    const callback = await visitor.visit(
+      "https://example.com/api/auth/callback/acme?state=a&code=a"
+    )
+
     expect(callback.headers.get("Location")).toContain("error=unexpected_error")
 
     await app.database.query("UPDATE user SET passkey_only = 0")

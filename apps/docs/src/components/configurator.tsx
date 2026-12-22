@@ -65,6 +65,17 @@ export function Configurator() {
             </span>
             Usernames
           </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={config.allowSignup}
+              onChange={(e) => set({ ...config, allowSignup: e.target.checked })}
+            />
+            <span>
+              <Check width={14} height={14} />
+            </span>
+            Allow sign-up
+          </label>
         </fieldset>
         <label>
           Database
@@ -134,6 +145,12 @@ export function Configurator() {
                 )}
               </p>
             )}
+            {!config.allowSignup && (
+              <p>
+                Only people who already have an account can sign in. You can also{" "}
+                <Link {...docsLink("sign-up/restrict")}>choose who can sign up</Link>.
+              </p>
+            )}
             {delivery && (
               <p>
                 Development only. Replace the terminal logs with{" "}
@@ -156,12 +173,12 @@ export function Configurator() {
             )}
             {config.google && (
               <p>
-                <code>/auth/callback/google</code> · GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET
+                <code>/api/auth/callback/google</code> · GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET
               </p>
             )}
             {config.github && (
               <p>
-                <code>/auth/callback/github</code> · GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET
+                <code>/api/auth/callback/github</code> · GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET
               </p>
             )}
             <Code code={migrate} title="Create the tables" />

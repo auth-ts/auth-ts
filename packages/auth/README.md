@@ -85,13 +85,13 @@ signinCode: {
 }
 ```
 
-`src/routes/auth/$.ts`
+`src/routes/api/auth/$.ts`
 
 ```ts
 import { createFileRoute } from "@tanstack/react-router"
-import { auth } from "../../lib/auth"
+import { auth } from "../../../lib/auth"
 
-export const Route = createFileRoute("/auth/$")({
+export const Route = createFileRoute("/api/auth/$")({
   server: {
     handlers: {
       ANY: auth.handleRequest
@@ -642,7 +642,7 @@ You configure each provider in `createAuth`. There is no list of supported provi
 Create an OAuth client in the [Google Cloud console](https://console.cloud.google.com/auth/clients). Add this as an authorized redirect URI, and the same path on your own domain:
 
 ```text
-http://localhost:3000/auth/callback/google
+http://localhost:3000/api/auth/callback/google
 ```
 
 Put the client ID and secret in your environment variables. Then add this in `src/lib/auth.ts`:
@@ -698,7 +698,7 @@ Google only knows for sure who owns an address if it's a Gmail or Google Workspa
 Create an OAuth app in your [GitHub settings](https://github.com/settings/developers), with this as the callback URL:
 
 ```text
-http://localhost:3000/auth/callback/github
+http://localhost:3000/api/auth/callback/github
 ```
 
 Then add this next to `google`:
@@ -794,6 +794,7 @@ If something goes wrong, they come back to `errorURL` with `?error=` and one of 
 | Error                        | What it means                                                                                                                         |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `email_address_already_used` | The provider hasn't verified the email address, and it has an account. They can sign in to it another way, then connect the provider. |
+| `signup_not_allowed`         | They have no account, and your [`allowSignup` option](#restrict-sign-up) refused a new one.                                           |
 | `access_denied`              | They cancelled.                                                                                                                       |
 | `invalid_state`              | They took too long, or opened an old link. If we can't tell where they started, they come back to `/` instead.                        |
 | Any other                    | Ask them to try again.                                                                                                                |
@@ -1086,7 +1087,7 @@ The tokens are encrypted with a key made from `clientSecret`. If you change the 
 
 ### Add your own provider
 
-Pick a name for it, such as `acme`. Its callback URL is then `/auth/callback/acme`. The name is stored with each account, so don't change it later.
+Pick a name for it, such as `acme`. Its callback URL is then `/api/auth/callback/acme`. The name is stored with each account, so don't change it later.
 
 ```ts
 acme: {
@@ -1481,10 +1482,11 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 | Option                  | Default                 | What it does                                                                                          |
 | ----------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------- |
 | `database`              | Required                | Your Drizzle database, as `{ db }`.                                                                   |
-| `basePath`              | `/auth`                 | Where the auth route lives. Set the same value in `createAuthClient`.                                 |
+| `basePath`              | `/api/auth`             | Where the auth route lives. Set the same value in `createAuthClient`.                                 |
 | `trustedOrigins`        | `[]`                    | The addresses of other apps that can call this auth server.                                           |
 | `setCookie`             | None                    | Your framework's function for setting a cookie. Renews the session cookie.                            |
 | `cookieDomain`          | The current domain      | Shares the cookies between subdomains, such as `example.com`.                                         |
+| `allowSignup`           | `true`                  | Who can create an account. See [Restrict sign-up](#restrict-sign-up).                                 |
 | `rateLimit`             | `"database"`            | Where attempts are counted. See [Rate limits](#rate-limits).                                          |
 | `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare.                   |
 | `clientIPCountryHeader` | None                    | The header with the visitor's country, such as `CF-IPCountry` on Cloudflare. See [Devices](#devices). |
@@ -1512,6 +1514,20 @@ export const auth = createAuth({
 | Both        | `authSessions`  | `emailAddress`  |
 
 If you change these, [create the tables](#2-create-the-tables) again.
+
+## Restrict sign-up
+
+Anyone can sign up by default. To close sign-up, set `allowSignup: false`. To choose who can sign up, pass a function that returns `true` or `false`. It can be async:
+
+```ts
+allowSignup: ({ emailAddress }) => emailAddress?.endsWith("@example.com") ?? false
+```
+
+It gets `emailAddress`, `phoneNumber`, `provider` and `providerUserId`, and the ones that don't apply are `null`. When someone signs up with an email address or phone number, the function runs before they verify it and again before the account is created. With OAuth, it runs once, only for new accounts, and `emailAddress` is `null` unless the provider has verified it. Only read data in the function, because it can run several times.
+
+Someone who isn't allowed gets the error `signup_not_allowed`. If your function throws, nobody gets an account.
+
+People who already have an account aren't affected, and can change their email address to any other. [The guide](https://authts.dev/docs/sign-up/restrict) has examples for invitations, a waitlist, one provider and phone numbers.
 
 ## Rate limits
 
@@ -1587,7 +1603,7 @@ It writes every table each time, so add new ones to a later migration yourself.
 
 ## Several apps, one set of accounts
 
-Give every app the same database and its own `/auth` route, as in [step 1](#1-create-the-auth-server). Accounts are shared, and it works on any domain. People sign in to each app separately, and a passkey only works on the domain it was created on.
+Give every app the same database and its own `/api/auth` route, as in [step 1](#1-create-the-auth-server). Accounts are shared, and it works on any domain. People sign in to each app separately, and a passkey only works on the domain it was created on.
 
 ### Subdomains
 
@@ -1629,7 +1645,7 @@ Send requests with the platform's native HTTP client, such as `URLSession` in Sw
 Add the header `Sec-Fetch-Site: same-origin` to each request. Browsers send it themselves, and the server answers 403 without it. In Swift:
 
 ```swift
-var request = URLRequest(url: URL(string: "https://example.com/auth/action")!)
+var request = URLRequest(url: URL(string: "https://example.com/api/auth/action")!)
 request.httpMethod = "POST"
 request.setValue("same-origin", forHTTPHeaderField: "Sec-Fetch-Site")
 request.setValue("application/json", forHTTPHeaderField: "Content-Type")

@@ -35,6 +35,7 @@ import {
 } from "./ratelimit"
 import type { SetCookie } from "./cookies"
 import { Semaphore } from "./semaphore"
+import type { AllowSignup } from "./signup"
 import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
 interface BaseAuthOptions {
@@ -44,6 +45,7 @@ interface BaseAuthOptions {
   setCookie?: SetCookie
   basePath?: string
   rateLimit?: RateLimitConfig
+  allowSignup?: AllowSignup
   logs?: Partial<LoggingOptions>
   clientIPAddressHeader?: string
   clientIPCountryHeader?: string
@@ -123,6 +125,7 @@ export interface SharedServer extends Record<ActionOption, boolean> {
   trustedOrigins: string[]
   cookieDomain: string | null
   setCookie: SetCookie | null
+  allowSignup: AllowSignup
   basePath: string
   emails: Emails
   phoneMessages: PhoneMessages
@@ -282,7 +285,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     trustedOrigins: (options.trustedOrigins ?? []).map(parseOrigin),
     cookieDomain: options.cookieDomain ?? null,
     setCookie: options.setCookie ?? null,
-    basePath: options.basePath ?? "/auth",
+    allowSignup: options.allowSignup ?? true,
+    basePath: options.basePath ?? "/api/auth",
     emails,
     phoneMessages,
     logging: {

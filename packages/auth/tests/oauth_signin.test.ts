@@ -27,14 +27,14 @@ const createApp = (options: TestAppOptions = {}) =>
 
 describe("signing in", () => {
   test("sends the browser to the provider with state and PKCE", async () => {
-    const app = await createApp({ basePath: "/api/auth" })
+    const app = await createApp({ basePath: "/custom" })
     const authorizationURL = new URL(await startOAuthSignin(app.openBrowser()))
     expect(authorizationURL.origin + authorizationURL.pathname).toBe("https://acme.test/authorize")
 
     expect(Object.fromEntries(authorizationURL.searchParams)).toEqual({
       response_type: "code",
       client_id: "client-id",
-      redirect_uri: `${origin}/api/auth/callback/acme`,
+      redirect_uri: `${origin}/custom/callback/acme`,
       state: expect.stringMatching(/^[0-9a-f]{64}$/),
       code_challenge: expect.stringMatching(/^[\w-]{43}$/),
       code_challenge_method: "S256",
@@ -354,7 +354,7 @@ describe("the callback refuses", () => {
 
   test("a POST request", async () => {
     const app = await createApp()
-    const request = new Request(`${origin}/auth/callback/acme`, { method: "POST" })
+    const request = new Request(`${origin}/api/auth/callback/acme`, { method: "POST" })
     expect((await app.auth.handleRequest({ request })).status).toBe(404)
   })
 })
@@ -440,7 +440,7 @@ describe("starting", () => {
       )
     }
 
-    expect((await browser.visit(`${origin}/auth/callback/other`)).status).toBe(404)
+    expect((await browser.visit(`${origin}/api/auth/callback/other`)).status).toBe(404)
   })
 
   test("only redirects to the site itself and trusted origins", async () => {
@@ -503,7 +503,7 @@ describe("starting", () => {
     })
 
     const { searchParams } = new URL(await startOAuthSignin(browser))
-    expect(searchParams.get("redirect_uri")).toBe("https://example.com/auth/callback/acme")
+    expect(searchParams.get("redirect_uri")).toBe("https://example.com/api/auth/callback/acme")
   })
 })
 
@@ -521,7 +521,7 @@ describe("provider options", () => {
           client_secret: "client-secret",
           code: expect.any(String),
           code_verifier: expect.stringMatching(/^[0-9a-f]{64}$/),
-          redirect_uri: `${origin}/auth/callback/acme`
+          redirect_uri: `${origin}/api/auth/callback/acme`
         }
       }
     ])
@@ -567,7 +567,7 @@ describe("provider options", () => {
         acme: {
           ...config,
           scopes: [],
-          callbackURL: "https://login.example.com/auth/callback/acme",
+          callbackURL: "https://login.example.com/api/auth/callback/acme",
           authorizationParams: { prompt: "consent", state: "mine", code_challenge_method: "plain" }
         }
       }
@@ -578,7 +578,10 @@ describe("provider options", () => {
     expect(searchParams.getAll("state")).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/)])
     expect(searchParams.getAll("code_challenge_method")).toEqual(["S256"])
     expect(searchParams.has("scope")).toBe(false)
-    expect(searchParams.get("redirect_uri")).toBe("https://login.example.com/auth/callback/acme")
+
+    expect(searchParams.get("redirect_uri")).toBe(
+      "https://login.example.com/api/auth/callback/acme"
+    )
   })
 })
 

@@ -237,7 +237,7 @@ export {
   type RecoveryCodeGenerationSession,
   InvalidRecoveryCodeGenerationSessionTokenError
 } from "./recovery_code_generation"
-export { type SignupSession, InvalidSignupSessionTokenError } from "./signup"
+export { type SignupInfo, type SignupSession, InvalidSignupSessionTokenError } from "./signup"
 
 export interface Auth<TOAuthUser extends OAuthUser = OAuthUser> {
   handleRequest(context: { request: Request }): Promise<Response>

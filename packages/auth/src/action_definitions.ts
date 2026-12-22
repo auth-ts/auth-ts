@@ -28,6 +28,7 @@ export interface Actions {
       | "invalid_email_address"
       | "invalid_phone_number"
       | "unexpected_error"
+      | "signup_not_allowed"
       | "email_address_already_used"
       | "phone_number_already_used"
       | "rate_limited"
@@ -43,6 +44,7 @@ export interface Actions {
     errorCode:
       | "invalid_signup_session_token"
       | "unexpected_error"
+      | "signup_not_allowed"
       | "email_address_already_verified"
       | "email_address_not_set"
       | "rate_limited"
@@ -64,6 +66,7 @@ export interface Actions {
     errorCode:
       | "invalid_signup_session_token"
       | "unexpected_error"
+      | "signup_not_allowed"
       | "phone_number_already_verified"
       | "phone_number_not_set"
       | "rate_limited"
@@ -85,6 +88,7 @@ export interface Actions {
     errorCode:
       | "invalid_signup_session_token"
       | "unexpected_error"
+      | "signup_not_allowed"
       | "email_address_not_verified"
       | "phone_number_not_verified"
       | "passkey_webauthn_credential_set"
@@ -101,6 +105,7 @@ export interface Actions {
     errorCode:
       | "invalid_signup_session_token"
       | "unexpected_error"
+      | "signup_not_allowed"
       | "email_address_not_verified"
       | "phone_number_not_verified"
       | "passkey_webauthn_credential_set"
@@ -127,6 +132,7 @@ export interface Actions {
     errorCode:
       | "invalid_signup_session_token"
       | "unexpected_error"
+      | "signup_not_allowed"
       | "email_address_not_verified"
       | "phone_number_not_verified"
       | "passkey_webauthn_credential_not_set"
@@ -1167,6 +1173,7 @@ export type OAuthCallbackErrorCode =
   | "unexpected_error"
   | "conflict"
   | "email_address_already_used"
+  | "signup_not_allowed"
   | "invalid_auth_session_token"
   | "session_mismatch"
   | "oauth_account_already_used"

@@ -223,9 +223,9 @@ test("fails when an email with a code can't be sent", async () => {
 })
 
 test("moves the endpoint with basePath", async () => {
-  const app = await createTestApp({ basePath: "/api/auth" })
+  const app = await createTestApp({ basePath: "/custom" })
   await verifySignupEmailAddress(app, app.openBrowser(), emailAddress)
-  const request = new Request("https://example.com/auth/action", { method: "POST" })
+  const request = new Request("https://example.com/api/auth/action", { method: "POST" })
   expect((await app.auth.handleRequest({ request })).status).toBe(404)
 })
 

@@ -64,6 +64,7 @@ export type TextType =
 
 export interface TestAppOptions extends Pick<
   AuthOptions,
+  | "allowSignup"
   | "basePath"
   | "clientIPAddressHeader"
   | "clientIPCountryHeader"

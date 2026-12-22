@@ -104,6 +104,7 @@ import {
   InvalidSignupSessionTokenError,
   comparePhoneNumberVerificationCode,
   createPhoneNumberSignupSession,
+  isSignupAllowed,
   replaceSignupSessionPhoneNumberVerificationCode,
   setSignupSessionAsPhoneNumberVerified,
   validateSignupSessionToken
@@ -177,6 +178,26 @@ export async function startPhoneNumberSignupAction(
 ): Promise<ActionResult<"start_signup">> {
   if (!verifyPhoneNumberPattern(phoneNumber)) {
     return { errorCode: "invalid_phone_number" }
+  }
+
+  let signupAllowed: boolean
+
+  try {
+    signupAllowed = await isSignupAllowed(server, { phoneNumber })
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionStartSignup,
+      `failed to check if signup is allowed: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (!signupAllowed) {
+    return { errorCode: "signup_not_allowed" }
   }
 
   let phoneNumberAvailable: boolean
@@ -306,6 +327,26 @@ export async function sendSignupPhoneNumberVerificationCodeAction(
     signupSession.phoneNumberVerificationCodeCreatedAt === null
   ) {
     return { errorCode: "phone_number_not_set" }
+  }
+
+  let signupAllowed: boolean
+
+  try {
+    signupAllowed = await isSignupAllowed(server, signupSession)
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionSendSignupPhoneNumberVerificationCode,
+      `failed to check if signup is allowed: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (!signupAllowed) {
+    return { errorCode: "signup_not_allowed" }
   }
 
   if (

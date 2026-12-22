@@ -83,7 +83,7 @@ These are ours, in the style of his apps:
 
 - **Nine actions.** `start_oauth_signin`, `cancel_oauth_signin`, `issue_identity_verification_oauth_authorization_url`, and three each to connect and disconnect an account. They have his kind of names, checks, error codes and log events.
 - **Connecting and disconnecting need his identity check,** as adding and deleting a passkey do. The new verifying actions are `oauth_account_connection` and `oauth_account_disconnection`. Connecting can take up to an hour in all, like his other flows.
-- **`GET /auth/callback/:provider`** is the only endpoint that redirects, because the provider sends the browser there. The URLs it redirects to come from the start action, and have to be on your site or in `trustedOrigins`.
+- **`GET /api/auth/callback/:provider`** is the only endpoint that redirects, because the provider sends the browser there. The URLs it redirects to come from the start action, and have to be on your site or in `trustedOrigins`.
 - **State and PKCE are always both used.** His examples use one or the other. They are kept in the database, and a cookie holds a session token as in his other flows. His examples keep them in cookies.
 - **Connected accounts are found by the provider's user ID.** A new email address at the provider doesn't change the one in your app.
 - **On the first sign-in with a provider account,** we look up its email address if it passes the same checks as at sign-up. If it matches an existing account, we connect the two when the provider has verified the address and refuse the sign-in when it hasn't.
@@ -126,6 +126,16 @@ His two apps only have email addresses, so everything here is an addition. Witho
 | `phone_number_update_session` | `email_address_update_session` |
 
 `user`, `signup_session`, `identity_verification_session` and `password_reset_session` get phone columns next to the email ones. If both options are on, the email columns of `signup_session` and `password_reset_session` can be empty.
+
+## Restricting sign-up
+
+Anyone can sign up in his apps, and his book has nothing about it. `allowSignup` is an addition. Without it, nothing changes.
+
+- **It's `true`, `false` or your own function,** which gets the email address, phone number, or provider and provider user ID. The library has no invitations, waitlist or list of domains.
+- **It's checked** right after the format of the email address or phone number when signing up starts, before a code is sent again, and as the last check before the account is created. His own checks keep their order. With OAuth, it's checked after looking for an account to sign in to or connect to.
+- **`signup_not_allowed` is the only new error code.** If your function throws, it's logged and you get `unexpected_error`. The sign-up can still be cancelled.
+- **Refused attempts to set a password still count towards that limit,** because the limit comes first. When signing up starts or a code is sent again, a refusal doesn't count.
+- **Existing accounts aren't affected.**
 
 ## Usernames
 
@@ -176,7 +186,7 @@ Ours:
 
 ## Endpoint
 
-- **The endpoint is `POST /auth/action`.** His is `/action`. `basePath` changes the `/auth` part.
+- **The endpoint is `POST /api/auth/action`.** His is `/action`. `basePath` changes the `/api/auth` part.
 - **`trustedOrigins`** lets apps on other subdomains call one auth server. His apps only accept `Sec-Fetch-Site: same-origin`. We also accept an `Origin` on that list, which is how his book says to do it.
 - **`createAuthClient`** gives you a typed `sendAction` and takes `baseURL`, `basePath` and `fetch`. By default your editor suggests every action. With `createAuthClient<typeof auth>()` it only suggests the ones you've set up on the server.
 - **The site's address comes from the request.** His passwordless app reads it from an `ORIGIN` setting. It is used to check passkeys.
@@ -231,4 +241,5 @@ Expired data is deleted by `auth.cleanDatabase()`, which your host runs every ni
 - **The [live demo](https://demo.authts.dev)** has no email or text message provider, so you sign up with GitHub. You can add a passkey and sign in with it next time.
 - **Entering your password to confirm it's you:** "Cancel" goes back to the other ways to confirm.
 - **Resetting a password with a username** shows "the email address on your account" or "the phone number on your account". For other resets the pages show the address or number you entered.
+- **Naming your passkey while signing up** has a "Cancel" button, in case sign-up has closed by then.
 - **Left out:** the footer, the notices about his demos, and the request ID on the error page.

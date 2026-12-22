@@ -8,13 +8,13 @@ afterEach(() => {
 const respond = (body: unknown, status = 200) =>
   vi.fn(async (_url: string, _init: RequestInit) => Response.json(body, { status }))
 
-test("sends an action to /auth/action", async () => {
+test("sends an action to /api/auth/action", async () => {
   const fetch = respond({ ok: true, requestId: "a", values: {} })
   vi.stubGlobal("fetch", fetch)
   const values = { emailAddress: "user@example.com" }
   expect(await createAuthClient().sendAction("start_signup", values)).toMatchObject({ ok: true })
 
-  expect(fetch).toHaveBeenCalledExactlyOnceWith("/auth/action", {
+  expect(fetch).toHaveBeenCalledExactlyOnceWith("/api/auth/action", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
@@ -25,9 +25,9 @@ test("sends an action to /auth/action", async () => {
 test("takes baseURL, basePath and fetch", async () => {
   const fetch = respond({ ok: true, requestId: "a", values: {} })
   const baseURL = "https://auth.example.com/"
-  await createAuthClient({ baseURL, basePath: "/api/auth", fetch }).sendAction("sign_out")
+  await createAuthClient({ baseURL, basePath: "/custom", fetch }).sendAction("sign_out")
   const [url, init] = fetch.mock.calls[0]!
-  expect(url).toBe("https://auth.example.com/api/auth/action")
+  expect(url).toBe("https://auth.example.com/custom/action")
   expect(init.body).toBe('{"action":"sign_out","values":{}}')
 })
 

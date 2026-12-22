@@ -14,7 +14,7 @@ You configure each provider in `createAuth`. There is no list of supported provi
 Create an OAuth client in the [Google Cloud console](https://console.cloud.google.com/auth/clients). Add this as an authorized redirect URI, and the same path on your own domain:
 
 ```text
-http://localhost:3000/auth/callback/google
+http://localhost:3000/api/auth/callback/google
 ```
 
 Put the client ID and secret in your environment variables. Then add this in `src/lib/auth.ts`:
@@ -70,7 +70,7 @@ Google only knows for sure who owns an address if it's a Gmail or Google Workspa
 Create an OAuth app in your [GitHub settings](https://github.com/settings/developers), with this as the callback URL:
 
 ```text
-http://localhost:3000/auth/callback/github
+http://localhost:3000/api/auth/callback/github
 ```
 
 Then add this next to `google`:
@@ -157,7 +157,7 @@ async function signInWithGoogle() {
 </button>
 ```
 
-They come back to `redirectURL` signed in. New people get an account. If someone already has an account with the same email address, and the provider has verified it, the two are connected.
+They come back to `redirectURL` signed in. New people get an account, unless you [restrict sign-up](/docs/sign-up/restrict). If someone already has an account with the same email address, and the provider has verified it, the two are connected.
 
 A new account only gets an email address if the provider has verified it. Otherwise `emailAddress` is `null` on the user, so your pages need to handle that. An address with uppercase letters isn't stored either. They can [add an email address](/docs/account/email) later.
 
@@ -166,6 +166,7 @@ If something goes wrong, they come back to `errorURL` with `?error=` and one of 
 | Error                        | What it means                                                                                                                         |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `email_address_already_used` | The provider hasn't verified the email address, and it has an account. They can sign in to it another way, then connect the provider. |
+| `signup_not_allowed`         | They have no account, and your [`allowSignup` option](/docs/sign-up/restrict) refused a new one.                                      |
 | `access_denied`              | They cancelled.                                                                                                                       |
 | `invalid_state`              | They took too long, or opened an old link. If we can't tell where they started, they come back to `/` instead.                        |
 | Any other                    | Ask them to try again.                                                                                                                |
@@ -208,7 +209,7 @@ The tokens are encrypted with a key made from `clientSecret`. If you change the 
 
 ## Add your own provider
 
-Pick a name for it, such as `acme`. Its callback URL is then `/auth/callback/acme`. The name is stored with each account, so don't change it later.
+Pick a name for it, such as `acme`. Its callback URL is then `/api/auth/callback/acme`. The name is stored with each account, so don't change it later.
 
 ```ts
 acme: {

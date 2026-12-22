@@ -12,11 +12,13 @@ export const methods = {
 export const databases = ["SQLite", "Postgres", "Cloudflare D1", "Custom adapter"] as const
 export type Config = Record<keyof typeof methods, boolean> & {
   username: boolean
+  allowSignup: boolean
   database: (typeof databases)[number]
   login: "email" | "phone" | "both"
 }
 export const initial: Config = {
   username: false,
+  allowSignup: true,
   email: true,
   phone: false,
   password: false,
@@ -119,6 +121,8 @@ export function configure(c: Config) {
     guides.push("account/username")
   }
 
+  if (!c.allowSignup) parts.push("allowSignup: false")
+
   if (d1) {
     parts.push('clientIPAddressHeader: "CF-Connecting-IP"')
     parts.push('clientIPCountryHeader: "CF-IPCountry"')
@@ -176,10 +180,10 @@ export const auth = createAuth({
 import type { auth } from "./auth"
 
 export const authClient = createAuthClient<typeof auth>()`,
-    "src/routes/auth/$.ts": `import { createFileRoute } from "@tanstack/react-router"
-import { auth } from "../../lib/auth"
+    "src/routes/api/auth/$.ts": `import { createFileRoute } from "@tanstack/react-router"
+import { auth } from "../../../lib/auth"
 
-export const Route = createFileRoute("/auth/$")({
+export const Route = createFileRoute("/api/auth/$")({
   server: { handlers: { ANY: auth.handleRequest } }
 })`,
     "src/lib/database.ts": db
@@ -195,7 +199,7 @@ export default defineConfig({
 })`
   return {
     files,
-    guides,
+    guides: c.allowSignup ? guides : guides.filter((guide) => !guide.startsWith("sign-up/")),
     install,
     migrate,
     valid: email || phone || oauth,
