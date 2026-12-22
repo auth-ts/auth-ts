@@ -187,6 +187,7 @@ import {
 import { InvalidActionValuesError } from "./errors"
 import { handleOAuthCallback } from "./oauth_callback"
 import { generateLongItemId } from "./random"
+import { getClientIPAddressRateLimitKey } from "./ratelimit"
 import { getCookie } from "./session"
 import {
   createServer,
@@ -308,7 +309,10 @@ async function route(shared: SharedServer, request: Request): Promise<Response> 
   const requestId = generateLongItemId()
   const clientIPAddress = getClientIPAddress(shared, request)
 
-  if (clientIPAddress !== "" && !(await shared.requestRateLimit.consume(clientIPAddress))) {
+  if (
+    clientIPAddress !== "" &&
+    !(await shared.requestRateLimit.consume(getClientIPAddressRateLimitKey(clientIPAddress)))
+  ) {
     return new Response(null, { status: 429 })
   }
 

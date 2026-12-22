@@ -1606,6 +1606,8 @@ The key is the name of the limit and who it is for, such as `userPasswordAuthent
 
 With the built-in limits, a text refused by the number's own limits doesn't count for the IP address. With your own function, it does. A text that your provider fails to send always counts.
 
+IPv6 addresses are counted by network, so the key ends in something like `2001:db8:1:2::/64`. Otherwise one person could switch between the addresses on their network and never reach the limit.
+
 To turn off every limit, such as in automated tests, set `rateLimit: false`. Don't do this on a live site: the limits stop people from guessing passwords and codes.
 
 ## Without Drizzle

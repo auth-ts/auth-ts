@@ -229,6 +229,8 @@ Sign-in and password reset codes have their own limit: 5 emails, then 1 a minute
 
 Texts have the same limits as emails, counted separately. They cost money, so there are two more: one text every 30 seconds to a number, and 10 for each IP address, then 1 every 10 minutes. Codes to confirm it's you have their own 30 seconds, so a stranger can't hold them up.
 
+Both IP address limits count an IPv6 network (`/64`) as one address, because anyone on it can switch between its addresses. His apps count each address by itself.
+
 The IP address limits only work if your host sends the header. With the built-in limits, a text refused by the number's own limits doesn't count for the IP address. With your own `rateLimit` function, it does. A text your provider fails to send counts either way.
 
 ## Cleanup

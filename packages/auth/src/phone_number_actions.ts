@@ -68,7 +68,7 @@ import {
   setPhoneNumberUpdateSessionNewPhoneNumber,
   validatePhoneNumberUpdateSessionToken
 } from "./phone_number_update"
-import { type RateLimiter } from "./ratelimit"
+import { getClientIPAddressRateLimitKey, type RateLimiter } from "./ratelimit"
 import {
   logIdentityVerificationPhoneCodeIssuedRequestEvent,
   logIdentityVerificationPhoneCodeVerificationCompletedRequestEvent,
@@ -138,12 +138,13 @@ async function consumePhoneMessageRateLimit(
   key: string
 ): Promise<boolean> {
   const clientIPAddressRateLimit = server.phoneMessageClientIPAddressRateLimit
+  const clientIPAddressKey = getClientIPAddressRateLimitKey(clientIPAddress)
 
   // A blocked IP address can't hold up a number.
   if (clientIPAddress !== "") {
     const allowed = clientIPAddressRateLimit.check
-      ? await clientIPAddressRateLimit.check(clientIPAddress)
-      : await clientIPAddressRateLimit.consume(clientIPAddress)
+      ? await clientIPAddressRateLimit.check(clientIPAddressKey)
+      : await clientIPAddressRateLimit.consume(clientIPAddressKey)
 
     if (!allowed) {
       return false
@@ -158,7 +159,7 @@ async function consumePhoneMessageRateLimit(
   return (
     clientIPAddress === "" ||
     !clientIPAddressRateLimit.check ||
-    (await clientIPAddressRateLimit.consume(clientIPAddress))
+    (await clientIPAddressRateLimit.consume(clientIPAddressKey))
   )
 }
 
