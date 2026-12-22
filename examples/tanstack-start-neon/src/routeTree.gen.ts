@@ -12,7 +12,6 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountRouteImport } from './routes/account'
 import { Route as SetUsernameRouteImport } from './routes/set-username'
-import { Route as AuthSplatRouteImport } from './routes/auth/$'
 import { Route as ConnectAccountConfirmRouteImport } from './routes/connect-account/confirm'
 import { Route as DeleteAccountConfirmRouteImport } from './routes/delete-account/confirm'
 import { Route as DeleteAccountVerifyPasswordRouteImport } from './routes/delete-account/verify-password'
@@ -44,6 +43,7 @@ import { Route as UpdatePhoneNumberVerifyPasswordRouteImport } from './routes/up
 import { Route as VerifyIdentityIndexRouteImport } from './routes/verify-identity/index'
 import { Route as VerifyIdentityVerifyEmailCodeRouteImport } from './routes/verify-identity/verify-email-code'
 import { Route as VerifyIdentityVerifyPhoneCodeRouteImport } from './routes/verify-identity/verify-phone-code'
+import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as SignUpRegisterPasskeyIndexRouteImport } from './routes/sign-up/register-passkey/index'
 import { Route as SignUpRegisterPasskeySetPasskeyNameRouteImport } from './routes/sign-up/register-passkey/set-passkey-name'
 
@@ -60,11 +60,6 @@ const AccountRoute = AccountRouteImport.update({
 const SetUsernameRoute = SetUsernameRouteImport.update({
   id: '/set-username',
   path: '/set-username',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AuthSplatRoute = AuthSplatRouteImport.update({
-  id: '/auth/$',
-  path: '/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConnectAccountConfirmRoute = ConnectAccountConfirmRouteImport.update({
@@ -241,6 +236,11 @@ const VerifyIdentityVerifyPhoneCodeRoute =
     path: '/verify-identity/verify-phone-code',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
+  id: '/api/auth/$',
+  path: '/api/auth/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SignUpRegisterPasskeyIndexRoute =
   SignUpRegisterPasskeyIndexRouteImport.update({
     id: '/sign-up/register-passkey/',
@@ -258,7 +258,6 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/set-username': typeof SetUsernameRoute
-  '/auth/$': typeof AuthSplatRoute
   '/connect-account/confirm': typeof ConnectAccountConfirmRoute
   '/delete-account/confirm': typeof DeleteAccountConfirmRoute
   '/delete-account/verify-password': typeof DeleteAccountVerifyPasswordRoute
@@ -290,6 +289,7 @@ export interface FileRoutesByFullPath {
   '/sign-in/': typeof SignInIndexRoute
   '/sign-up/': typeof SignUpIndexRoute
   '/verify-identity/': typeof VerifyIdentityIndexRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
   '/sign-up/register-passkey/set-passkey-name': typeof SignUpRegisterPasskeySetPasskeyNameRoute
   '/sign-up/register-passkey/': typeof SignUpRegisterPasskeyIndexRoute
 }
@@ -297,7 +297,6 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/set-username': typeof SetUsernameRoute
-  '/auth/$': typeof AuthSplatRoute
   '/connect-account/confirm': typeof ConnectAccountConfirmRoute
   '/delete-account/confirm': typeof DeleteAccountConfirmRoute
   '/delete-account/verify-password': typeof DeleteAccountVerifyPasswordRoute
@@ -329,6 +328,7 @@ export interface FileRoutesByTo {
   '/sign-in': typeof SignInIndexRoute
   '/sign-up': typeof SignUpIndexRoute
   '/verify-identity': typeof VerifyIdentityIndexRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
   '/sign-up/register-passkey/set-passkey-name': typeof SignUpRegisterPasskeySetPasskeyNameRoute
   '/sign-up/register-passkey': typeof SignUpRegisterPasskeyIndexRoute
 }
@@ -337,7 +337,6 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/set-username': typeof SetUsernameRoute
-  '/auth/$': typeof AuthSplatRoute
   '/connect-account/confirm': typeof ConnectAccountConfirmRoute
   '/delete-account/confirm': typeof DeleteAccountConfirmRoute
   '/delete-account/verify-password': typeof DeleteAccountVerifyPasswordRoute
@@ -369,6 +368,7 @@ export interface FileRoutesById {
   '/sign-in/': typeof SignInIndexRoute
   '/sign-up/': typeof SignUpIndexRoute
   '/verify-identity/': typeof VerifyIdentityIndexRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
   '/sign-up/register-passkey/set-passkey-name': typeof SignUpRegisterPasskeySetPasskeyNameRoute
   '/sign-up/register-passkey/': typeof SignUpRegisterPasskeyIndexRoute
 }
@@ -378,7 +378,6 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/set-username'
-    | '/auth/$'
     | '/connect-account/confirm'
     | '/delete-account/confirm'
     | '/delete-account/verify-password'
@@ -410,6 +409,7 @@ export interface FileRouteTypes {
     | '/sign-in/'
     | '/sign-up/'
     | '/verify-identity/'
+    | '/api/auth/$'
     | '/sign-up/register-passkey/set-passkey-name'
     | '/sign-up/register-passkey/'
   fileRoutesByTo: FileRoutesByTo
@@ -417,7 +417,6 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/set-username'
-    | '/auth/$'
     | '/connect-account/confirm'
     | '/delete-account/confirm'
     | '/delete-account/verify-password'
@@ -449,6 +448,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/sign-up'
     | '/verify-identity'
+    | '/api/auth/$'
     | '/sign-up/register-passkey/set-passkey-name'
     | '/sign-up/register-passkey'
   id:
@@ -456,7 +456,6 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/set-username'
-    | '/auth/$'
     | '/connect-account/confirm'
     | '/delete-account/confirm'
     | '/delete-account/verify-password'
@@ -488,6 +487,7 @@ export interface FileRouteTypes {
     | '/sign-in/'
     | '/sign-up/'
     | '/verify-identity/'
+    | '/api/auth/$'
     | '/sign-up/register-passkey/set-passkey-name'
     | '/sign-up/register-passkey/'
   fileRoutesById: FileRoutesById
@@ -496,7 +496,6 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccountRoute: typeof AccountRoute
   SetUsernameRoute: typeof SetUsernameRoute
-  AuthSplatRoute: typeof AuthSplatRoute
   ConnectAccountConfirmRoute: typeof ConnectAccountConfirmRoute
   DeleteAccountConfirmRoute: typeof DeleteAccountConfirmRoute
   DeleteAccountVerifyPasswordRoute: typeof DeleteAccountVerifyPasswordRoute
@@ -528,6 +527,7 @@ export interface RootRouteChildren {
   SignInIndexRoute: typeof SignInIndexRoute
   SignUpIndexRoute: typeof SignUpIndexRoute
   VerifyIdentityIndexRoute: typeof VerifyIdentityIndexRoute
+  ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   SignUpRegisterPasskeySetPasskeyNameRoute: typeof SignUpRegisterPasskeySetPasskeyNameRoute
   SignUpRegisterPasskeyIndexRoute: typeof SignUpRegisterPasskeyIndexRoute
 }
@@ -553,13 +553,6 @@ declare module '@tanstack/react-router' {
       path: '/set-username'
       fullPath: '/set-username'
       preLoaderRoute: typeof SetUsernameRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/auth/$': {
-      id: '/auth/$'
-      path: '/auth/$'
-      fullPath: '/auth/$'
-      preLoaderRoute: typeof AuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/connect-account/confirm': {
@@ -779,6 +772,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof VerifyIdentityVerifyPhoneCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/auth/$': {
+      id: '/api/auth/$'
+      path: '/api/auth/$'
+      fullPath: '/api/auth/$'
+      preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sign-up/register-passkey/': {
       id: '/sign-up/register-passkey/'
       path: '/sign-up/register-passkey'
@@ -800,7 +800,6 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccountRoute: AccountRoute,
   SetUsernameRoute: SetUsernameRoute,
-  AuthSplatRoute: AuthSplatRoute,
   ConnectAccountConfirmRoute: ConnectAccountConfirmRoute,
   DeleteAccountConfirmRoute: DeleteAccountConfirmRoute,
   DeleteAccountVerifyPasswordRoute: DeleteAccountVerifyPasswordRoute,
@@ -836,6 +835,7 @@ const rootRouteChildren: RootRouteChildren = {
   SignInIndexRoute: SignInIndexRoute,
   SignUpIndexRoute: SignUpIndexRoute,
   VerifyIdentityIndexRoute: VerifyIdentityIndexRoute,
+  ApiAuthSplatRoute: ApiAuthSplatRoute,
   SignUpRegisterPasskeySetPasskeyNameRoute:
     SignUpRegisterPasskeySetPasskeyNameRoute,
   SignUpRegisterPasskeyIndexRoute: SignUpRegisterPasskeyIndexRoute,

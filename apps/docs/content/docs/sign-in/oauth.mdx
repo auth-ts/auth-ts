@@ -14,7 +14,7 @@ You configure each provider in `createAuth`. There is no list of supported provi
 Create an OAuth client in the [Google Cloud console](https://console.cloud.google.com/auth/clients). Add this as an authorized redirect URI, and the same path on your own domain:
 
 ```text
-http://localhost:3000/auth/callback/google
+http://localhost:3000/api/auth/callback/google
 ```
 
 Put the client ID and secret in your environment variables. Then add this in `src/lib/auth.ts`:
@@ -70,7 +70,7 @@ Google only knows for sure who owns an address if it's a Gmail or Google Workspa
 Create an OAuth app in your [GitHub settings](https://github.com/settings/developers), with this as the callback URL:
 
 ```text
-http://localhost:3000/auth/callback/github
+http://localhost:3000/api/auth/callback/github
 ```
 
 Then add this next to `google`:
@@ -208,7 +208,7 @@ The tokens are encrypted with a key made from `clientSecret`. If you change the 
 
 ## Add your own provider
 
-Pick a name for it, such as `acme`. Its callback URL is then `/auth/callback/acme`. The name is stored with each account, so don't change it later.
+Pick a name for it, such as `acme`. Its callback URL is then `/api/auth/callback/acme`. The name is stored with each account, so don't change it later.
 
 ```ts
 acme: {

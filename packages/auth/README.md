@@ -85,13 +85,13 @@ signinCode: {
 }
 ```
 
-`src/routes/auth/$.ts`
+`src/routes/api/auth/$.ts`
 
 ```ts
 import { createFileRoute } from "@tanstack/react-router"
-import { auth } from "../../lib/auth"
+import { auth } from "../../../lib/auth"
 
-export const Route = createFileRoute("/auth/$")({
+export const Route = createFileRoute("/api/auth/$")({
   server: {
     handlers: {
       ANY: auth.handleRequest
@@ -642,7 +642,7 @@ You configure each provider in `createAuth`. There is no list of supported provi
 Create an OAuth client in the [Google Cloud console](https://console.cloud.google.com/auth/clients). Add this as an authorized redirect URI, and the same path on your own domain:
 
 ```text
-http://localhost:3000/auth/callback/google
+http://localhost:3000/api/auth/callback/google
 ```
 
 Put the client ID and secret in your environment variables. Then add this in `src/lib/auth.ts`:
@@ -698,7 +698,7 @@ Google only knows for sure who owns an address if it's a Gmail or Google Workspa
 Create an OAuth app in your [GitHub settings](https://github.com/settings/developers), with this as the callback URL:
 
 ```text
-http://localhost:3000/auth/callback/github
+http://localhost:3000/api/auth/callback/github
 ```
 
 Then add this next to `google`:
@@ -1086,7 +1086,7 @@ The tokens are encrypted with a key made from `clientSecret`. If you change the 
 
 ### Add your own provider
 
-Pick a name for it, such as `acme`. Its callback URL is then `/auth/callback/acme`. The name is stored with each account, so don't change it later.
+Pick a name for it, such as `acme`. Its callback URL is then `/api/auth/callback/acme`. The name is stored with each account, so don't change it later.
 
 ```ts
 acme: {
@@ -1481,7 +1481,7 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 | Option                  | Default                 | What it does                                                                                          |
 | ----------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------- |
 | `database`              | Required                | Your Drizzle database, as `{ db }`.                                                                   |
-| `basePath`              | `/auth`                 | Where the auth route lives. Set the same value in `createAuthClient`.                                 |
+| `basePath`              | `/api/auth`             | Where the auth route lives. Set the same value in `createAuthClient`.                                 |
 | `trustedOrigins`        | `[]`                    | The addresses of other apps that can call this auth server.                                           |
 | `setCookie`             | None                    | Your framework's function for setting a cookie. Renews the session cookie.                            |
 | `cookieDomain`          | The current domain      | Shares the cookies between subdomains, such as `example.com`.                                         |
@@ -1587,7 +1587,7 @@ It writes every table each time, so add new ones to a later migration yourself.
 
 ## Several apps, one set of accounts
 
-Give every app the same database and its own `/auth` route, as in [step 1](#1-create-the-auth-server). Accounts are shared, and it works on any domain. People sign in to each app separately, and a passkey only works on the domain it was created on.
+Give every app the same database and its own `/api/auth` route, as in [step 1](#1-create-the-auth-server). Accounts are shared, and it works on any domain. People sign in to each app separately, and a passkey only works on the domain it was created on.
 
 ### Subdomains
 
@@ -1629,7 +1629,7 @@ Send requests with the platform's native HTTP client, such as `URLSession` in Sw
 Add the header `Sec-Fetch-Site: same-origin` to each request. Browsers send it themselves, and the server answers 403 without it. In Swift:
 
 ```swift
-var request = URLRequest(url: URL(string: "https://example.com/auth/action")!)
+var request = URLRequest(url: URL(string: "https://example.com/api/auth/action")!)
 request.httpMethod = "POST"
 request.setValue("same-origin", forHTTPHeaderField: "Sec-Fetch-Site")
 request.setValue("application/json", forHTTPHeaderField: "Content-Type")

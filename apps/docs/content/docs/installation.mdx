@@ -71,11 +71,11 @@ This prints the codes in the terminal. [Send emails](/docs/production/delivery) 
 
 ## Mount the handler
 
-```ts title="src/routes/auth/$.ts"
+```ts title="src/routes/api/auth/$.ts"
 import { createFileRoute } from "@tanstack/react-router"
-import { auth } from "../../lib/auth"
+import { auth } from "../../../lib/auth"
 
-export const Route = createFileRoute("/auth/$")({
+export const Route = createFileRoute("/api/auth/$")({
   server: {
     handlers: {
       ANY: auth.handleRequest
@@ -101,6 +101,6 @@ Next, [create the database tables](/docs/database). To start from a different se
 
 ## Can I use another framework?
 
-Your server needs to pass a Web `Request` to `auth.handleRequest({ request })` and return its `Response` with all `Set-Cookie` headers intact. Mount the route under `/auth` for actions and provider callbacks. Supply a `setCookie` callback to renew cookies from server loaders.
+Your server needs to pass a Web `Request` to `auth.handleRequest({ request })` and return its `Response` with all `Set-Cookie` headers intact. Mount the route under `/api/auth` for actions and provider callbacks. Supply a `setCookie` callback to renew cookies from server loaders.
 
 The file routes, `createServerFn` and `setCookie` import in these guides are specific to TanStack Start. The browser client uses `fetch`.
