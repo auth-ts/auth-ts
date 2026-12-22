@@ -75,7 +75,7 @@ If your server stops at the wrong moment, a function may never run. For somethin
 
 ## The request
 
-`request` is the standard [`Request`](https://developer.mozilla.org/en-US/docs/Web/API/Request) that your auth route got. [`allowSignin`](/docs/sign-in/restrict) gets it too. Use it to read a header:
+`request` is the standard [`Request`](https://developer.mozilla.org/en-US/docs/Web/API/Request) that your auth route got. [`allowSignup`](/docs/sign-up/restrict) and [`allowSignin`](/docs/sign-in/restrict) get it too. Use it to read a header:
 
 ```ts
 onSignin: async ({ userId, request }) => {

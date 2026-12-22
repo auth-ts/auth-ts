@@ -27,6 +27,8 @@ export interface SignupInfo {
   /** The key in `oauth`, such as `google`. */
   provider: string | null
   providerUserId: string | null
+  /** The body has already been read. */
+  request: Request
 }
 
 export type AllowSignup = boolean | ((info: SignupInfo) => boolean | Promise<boolean>)
@@ -38,12 +40,12 @@ export async function isSignupAllowed(
     phoneNumber = null,
     provider = null,
     providerUserId = null
-  }: Partial<SignupInfo>
+  }: Partial<Omit<SignupInfo, "request">>
 ): Promise<boolean> {
-  const { allowSignup } = server
+  const { allowSignup, request } = server
 
   return typeof allowSignup === "function"
-    ? await allowSignup({ emailAddress, phoneNumber, provider, providerUserId })
+    ? await allowSignup({ emailAddress, phoneNumber, provider, providerUserId, request })
     : allowSignup
 }
 

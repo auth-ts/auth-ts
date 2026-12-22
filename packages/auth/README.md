@@ -1818,7 +1818,7 @@ Anyone can sign up by default. To close sign-up, set `allowSignup: false`. To ch
 allowSignup: ({ emailAddress }) => emailAddress?.endsWith("@example.com") ?? false
 ```
 
-It gets `emailAddress`, `phoneNumber`, `provider` and `providerUserId`, and the ones that don't apply are `null`. When someone signs up with an email address or phone number, the function runs before they verify it and again before the account is created. With OAuth, it runs once, only for new accounts, and `emailAddress` is `null` unless the provider has verified it. Only read data in the function, because it can run several times.
+It gets `emailAddress`, `phoneNumber`, `provider` and `providerUserId`, and the ones that don't apply are `null`. It also gets the [`request`](#run-your-own-code). When someone signs up with an email address or phone number, the function runs before they verify it and again before the account is created. With OAuth, it runs once, only for new accounts, and `emailAddress` is `null` unless the provider has verified it. Only read data in the function, because it can run several times.
 
 Someone who isn't allowed gets the error `signup_not_allowed`. If your function throws, nobody gets an account.
 
@@ -1865,7 +1865,7 @@ onAccountDeleted: async ({ userId }) => {
 }
 ```
 
-They also get `request`, and so does `allowSignin`. Use it to read a header, such as `request.headers.get("User-Agent")`. Its body has already been read.
+They also get `request`, and so do `allowSignup` and `allowSignin`. Use it to read a header, such as `request.headers.get("User-Agent")`. Its body has already been read.
 
 A sign-up never calls `onSignin`. A password reset and account recovery do, because they sign people in. With two-step verification, it runs after the second step.
 
