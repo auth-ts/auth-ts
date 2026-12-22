@@ -207,38 +207,30 @@ describe.each([
     }
   })
 
-  test("can allow one email domain, one provider or only phone numbers", async () => {
-    const run = async (allowSignup: TestAppOptions["allowSignup"]) => {
-      const app = await createApp({ allowSignup })
+  test.each<[string, TestAppOptions["allowSignup"], boolean[]]>([
+    [
+      "one email domain",
+      ({ emailAddress }) => emailAddress?.endsWith("@example.com") ?? false,
+      [true, false, false, false, true]
+    ],
+    ["one provider", ({ provider }) => provider === "acme", [false, false, false, true, true]],
+    [
+      "only phone numbers",
+      ({ phoneNumber }) => phoneNumber !== null,
+      [false, false, true, false, false]
+    ]
+  ])("can allow %s", async (_, allowSignup, expected) => {
+    const app = await createApp({ allowSignup })
 
-      return [
-        await app.openBrowser().run("start_signup", { emailAddress }),
-        await app.openBrowser().run("start_signup", { emailAddress: "user@example.org" }),
-        await app.openBrowser().run("start_signup", { phoneNumber }),
-        await signInWithOAuth(app, app.openBrowser(), { emailAddressVerified: false }),
-        await signInWithOAuth(app, app.openBrowser(), { id: "2" })
-      ].map((result) => result === "ok")
-    }
+    const results = [
+      await app.openBrowser().run("start_signup", { emailAddress }),
+      await app.openBrowser().run("start_signup", { emailAddress: "user@example.org" }),
+      await app.openBrowser().run("start_signup", { phoneNumber }),
+      await signInWithOAuth(app, app.openBrowser(), { emailAddressVerified: false }),
+      await signInWithOAuth(app, app.openBrowser(), { id: "2" })
+    ]
 
-    expect(
-      await run(({ emailAddress }) => emailAddress?.endsWith("@example.com") ?? false)
-    ).toEqual([true, false, false, false, true])
-
-    expect(await run(({ provider }) => provider === "acme")).toEqual([
-      false,
-      false,
-      false,
-      true,
-      true
-    ])
-
-    expect(await run(({ phoneNumber }) => phoneNumber !== null)).toEqual([
-      false,
-      false,
-      true,
-      false,
-      false
-    ])
+    expect(results).toEqual(expected.map((allowed) => (allowed ? "ok" : "signup_not_allowed")))
   })
 
   test("starting a sign-up that is refused doesn't count towards the limits", async () => {
