@@ -1,3 +1,4 @@
+import type * as NodeCrypto from "node:crypto"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 const salt = Uint8Array.from({ length: 32 }, (_, index) => index)
@@ -22,7 +23,14 @@ test("Argon2 gives the same hash natively, in WebAssembly and in JavaScript", as
   const passwords = ["correct horse battery", "~".repeat(100), "a"]
   const instantiate = vi.spyOn(WebAssembly, "Instance")
   const native = await hash(passwords)
-  expect(instantiate).not.toHaveBeenCalled()
+  const { argon2 } = await vi.importActual<Partial<typeof NodeCrypto>>("node:crypto")
+
+  // Node 22 has no built-in Argon2.
+  if (argon2 !== undefined) {
+    expect(instantiate).not.toHaveBeenCalled()
+  }
+
+  instantiate.mockClear()
   expect(new Set(native).size).toBe(3)
 
   // Argon2id with 16 MiB, 3 iterations and 1 thread, as in his book.
