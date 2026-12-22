@@ -152,7 +152,7 @@ describe.each([
     const sessionCount = await app.database.count("session")
 
     await app.database.query(`UPDATE user SET passkey_only = 1 WHERE id = '${userId}'`)
-    expect(await complete()).not.toBe("ok")
+    expect(await complete()).toBe("conflict")
     expect(await app.database.count("session")).toBe(sessionCount)
 
     await app.database.query("UPDATE user SET passkey_only = 0")
@@ -185,7 +185,7 @@ describe.each([
       return this.transaction(statements)
     })
 
-    expect(await complete()).not.toBe("ok")
+    expect(await complete()).toBe("conflict")
     expect(await app.database.count("session")).toBe(sessionCount)
 
     await app.database.query("UPDATE user SET two_factor_method = NULL")
