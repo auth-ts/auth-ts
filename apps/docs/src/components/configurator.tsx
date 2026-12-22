@@ -76,6 +76,19 @@ export function Configurator() {
             </span>
             Allow sign-up
           </label>
+          {(config.google || config.github) && (
+            <label>
+              <input
+                type="checkbox"
+                checked={config.implicitLinking}
+                onChange={(e) => set({ ...config, implicitLinking: e.target.checked })}
+              />
+              <span>
+                <Check width={14} height={14} />
+              </span>
+              Connect accounts by email
+            </label>
+          )}
         </fieldset>
         <label>
           Stay signed in for
@@ -189,6 +202,16 @@ export function Configurator() {
               <p>
                 Set the client ID and secret on your server for each provider. Register the
                 following callback paths on your public origin.
+              </p>
+            )}
+            {(config.google || config.github) && !config.implicitLinking && (
+              <p>
+                If the email address already has an account, people sign in to it first and then{" "}
+                <Link {...docsLink("account/connect")}>connect the provider</Link>.{" "}
+                <Link {...docsLink("sign-in/oauth")} hash="dont-connect-accounts-automatically">
+                  Choose this for each provider
+                </Link>
+                .
               </p>
             )}
             {config.google && (

@@ -31,7 +31,13 @@ test("consumers can emit compact declarations from the published entry points", 
     await writeFile(
       join(dir, "auth.ts"),
       `
-import {createAuth, type AuthDatabase, type SessionOptions, type SignupInfo} from "@auth-ts/auth"
+import {
+  createAuth,
+  type AuthDatabase,
+  type OAuthProvider,
+  type SessionOptions,
+  type SignupInfo
+} from "@auth-ts/auth"
 
 declare const database: AuthDatabase
 const send = async () => {}
@@ -39,6 +45,8 @@ const send = async () => {}
 export const isInvited = async ({ emailAddress }: SignupInfo) => emailAddress !== null
 
 export const session: SessionOptions = { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 }
+
+declare const google: OAuthProvider
 
 export const auth = createAuth({
   database,
@@ -49,7 +57,8 @@ export const auth = createAuth({
     sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
     sendIdentityVerificationEmailCode: send
   },
-  signinCode: { sendSigninEmailCode: send }
+  signinCode: { sendSigninEmailCode: send },
+  oauth: { google: { ...google, disableImplicitLinking: true } }
 })
 
 export const signedOut: Promise<void> = auth.deleteUserAuthSessions("a")

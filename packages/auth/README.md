@@ -785,19 +785,40 @@ async function signInWithGoogle() {
 </button>
 ```
 
-They come back to `redirectURL` signed in. New people get an account. If someone already has an account with the same email address, and the provider has verified it, the two are connected.
+They come back to `redirectURL` signed in. New people get an account. If someone already has an account with the same email address, and the provider has verified it, the two are connected. You can [turn that off](#dont-connect-accounts-automatically).
 
 A new account only gets an email address if the provider has verified it. Otherwise `emailAddress` is `null` on the user, so your pages need to handle that. An address with uppercase letters isn't stored either. They can [add an email address](#add-an-email-address-later) later.
 
 If something goes wrong, they come back to `errorURL` with `?error=` and one of these:
 
-| Error                        | What it means                                                                                                                         |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `email_address_already_used` | The provider hasn't verified the email address, and it has an account. They can sign in to it another way, then connect the provider. |
-| `signup_not_allowed`         | They have no account, and your [`allowSignup` option](#restrict-sign-up) refused a new one.                                           |
-| `access_denied`              | They cancelled.                                                                                                                       |
-| `invalid_state`              | They took too long, or opened an old link. If we can't tell where they started, they come back to `/` instead.                        |
-| Any other                    | Ask them to try again.                                                                                                                |
+| Error                        | What it means                                                                                                                                                                                  |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `email_address_already_used` | The email address has an account, and the provider hasn't verified it or [can't connect to it](#dont-connect-accounts-automatically). They can sign in another way, then connect the provider. |
+| `signup_not_allowed`         | They have no account, and your [`allowSignup` option](#restrict-sign-up) refused a new one.                                                                                                    |
+| `access_denied`              | They cancelled.                                                                                                                                                                                |
+| `invalid_state`              | They took too long, or opened an old link. If we can't tell where they started, they come back to `/` instead.                                                                                 |
+| Any other                    | Ask them to try again.                                                                                                                                                                         |
+
+### Don't connect accounts automatically
+
+By default, someone who signs in with a new provider gets the account that has the same verified email address. To turn that off for one provider, add this to its settings:
+
+```ts
+google: {
+  disableImplicitLinking: true
+  // the rest stays the same
+}
+```
+
+If the address already has an account, they now come back with `email_address_already_used`, and nothing changes in that account. Tell them to sign in the way they usually do, then [connect the provider](#connect-and-disconnect-accounts) from their account settings.
+
+It only stops connecting by email address:
+
+- Accounts that are already connected can still sign in and confirm it's them.
+- New people can still sign up with the provider, if [`allowSignup`](#restrict-sign-up) lets them. If their email address already has an account, they get `email_address_already_used`, even while sign-up is closed.
+- People can still connect and disconnect accounts themselves.
+
+An address that the provider hasn't verified is never connected, whatever you set.
 
 ### Only Google, GitHub and others
 
@@ -1024,7 +1045,7 @@ await authClient.sendAction("verify_identity_verification_email_code", { emailCo
 await authClient.sendAction("confirm_oauth_account_disconnection")
 ```
 
-Check `result.ok` after each one, as on the other pages. If they sign in with the provider again and it has the same verified email address, the account is connected again.
+Check `result.ok` after each one, as on the other pages. If they sign in with the provider again and it has the same verified email address, the account is connected again, unless you set [`disableImplicitLinking`](#dont-connect-accounts-automatically).
 
 ### Add an email address later
 
@@ -1139,6 +1160,7 @@ These settings are optional:
 | Setting                   | What it does                                                                                                                       |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `enabled`                 | `false` turns the provider off for a while. The accounts stay connected, and people can still disconnect them.                     |
+| `disableImplicitLinking`  | `true` stops connecting [by email address](#dont-connect-accounts-automatically).                                                  |
 | `authorizationParams`     | Extra parameters for `authorizationURL`.                                                                                           |
 | `tokenEndpointAuthMethod` | `"client_secret_basic"` sends the client secret in a header. By default it goes in the body.                                       |
 | `callbackURL`             | The full callback URL. Set it if your proxy doesn't send `X-Forwarded-Proto`, so the provider would get `http` instead of `https`. |

@@ -69,6 +69,17 @@ test("the session length is only in the settings when it isn't the default", () 
   )
 })
 
+test("providers connect accounts by email unless that is turned off", () => {
+  const providers = { ...initial, google: true, github: true }
+  expect(configure(providers).files["src/lib/auth.ts"]).not.toContain("disableImplicitLinking")
+
+  expect(
+    configure({ ...providers, implicitLinking: false }).files["src/lib/auth.ts"].match(
+      /(google|github): \{\n      disableImplicitLinking: true,\n/g
+    )
+  ).toHaveLength(2)
+})
+
 test("each generated call sends only the identifier chosen in the guide", () => {
   expect(actions.start_signup.calls.map((sample) => sample.args)).toEqual([
     ["emailAddress"],
@@ -135,7 +146,7 @@ test("generated server and client compile and filter editor suggestions", () => 
       { email: false, google: true, github: true, username: true },
       { password: true, phone: true, passkey: true, github: true, google: true, username: true },
       { allowSignup: false },
-      { session: "1 hour" }
+      { session: "1 hour", google: true, implicitLinking: false }
     ]
 
     const paths: string[] = []

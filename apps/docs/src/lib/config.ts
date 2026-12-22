@@ -19,6 +19,7 @@ export const sessionLengths = {
 export type Config = Record<keyof typeof methods, boolean> & {
   username: boolean
   allowSignup: boolean
+  implicitLinking: boolean
   session: keyof typeof sessionLengths
   database: (typeof databases)[number]
   login: "email" | "phone" | "both"
@@ -26,6 +27,7 @@ export type Config = Record<keyof typeof methods, boolean> & {
 export const initial: Config = {
   username: false,
   allowSignup: true,
+  implicitLinking: true,
   session: "7 days",
   email: true,
   phone: false,
@@ -117,6 +119,11 @@ export function configure(c: Config) {
       "oauth: {\n" +
         [c.google ? providers.google : "", c.github ? providers.github : ""]
           .filter(Boolean)
+          .map((provider) =>
+            c.implicitLinking
+              ? provider
+              : provider.replace("{\n", "{\n      disableImplicitLinking: true,\n")
+          )
           .join(",\n") +
         "\n  }"
     )

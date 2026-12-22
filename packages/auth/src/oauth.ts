@@ -13,6 +13,8 @@ export interface OAuthUser {
 
 export interface OAuthProvider {
   enabled?: boolean
+  /** Refuse to connect a new provider account to an existing user by email address. */
+  disableImplicitLinking?: boolean
   clientId: string
   clientSecret: string
   authorizationURL: string
