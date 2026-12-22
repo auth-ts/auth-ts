@@ -33,9 +33,13 @@ test("consumers can emit compact declarations from the published entry points", 
       `
 import {
   createAuth,
+  type AccountDeletedInfo,
   type AuthDatabase,
   type OAuthProvider,
   type SessionOptions,
+  type SigninCompletedInfo,
+  type SigninInfo,
+  type SignupCompletedInfo,
   type SignupInfo,
   type TwoFactorMethod
 } from "@auth-ts/auth"
@@ -44,6 +48,10 @@ declare const database: AuthDatabase
 const send = async () => {}
 
 export const isInvited = async ({ emailAddress }: SignupInfo) => emailAddress !== null
+export const isActive = async ({ userId, request }: SigninInfo) => userId !== request.url
+export const onSignup = ({ userId }: SignupCompletedInfo) => void userId
+export const onSignin = async ({ authSessionId, clientIPAddress }: SigninCompletedInfo) => {}
+export const onAccountDeleted = async ({ userId }: AccountDeletedInfo) => {}
 
 export const session: SessionOptions = { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 }
 
@@ -53,6 +61,10 @@ export const auth = createAuth({
   database,
   session,
   allowSignup: async (info) => info.provider === "google" || (await isInvited(info)),
+  allowSignin: isActive,
+  onSignup,
+  onSignin,
+  onAccountDeleted,
   emailAddress: {
     sendSignupEmailAddressVerificationCodeEmail: send,
     sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
@@ -142,6 +154,7 @@ configuredClient.sendAction("cancel_application_action", { operationId: "a" })
     const server = await readFile(join(dir, "auth.d.ts"), "utf8")
     expect(server).toContain("ClientCapabilities")
     expect(server).toContain("SignupInfo")
+    expect(server).toContain("SigninCompletedInfo")
     expect(server).toContain("session: SessionOptions")
     expect(server).toContain('readonly ["export_data", "delete_project"]')
     expect(client.match(/TypedAuthClient/g)).toHaveLength(2)

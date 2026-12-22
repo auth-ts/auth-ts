@@ -23,6 +23,7 @@ import {
   type IdentityVerificationOAuthAttempt,
   isIdentityVerificationOAuthAttemptExpired
 } from "./identity_verification_oauth"
+import { callOnSignin, callOnSignup, isSigninAllowed } from "./lifecycle"
 import {
   emailTypeOAuthAccountConnectedNotification,
   logActionErrorResult,
@@ -313,6 +314,8 @@ async function signIn(
       throw new OAuthCallbackError("passkey_required")
     }
 
+    await checkSigninAllowed(context, user.id)
+
     const { authSession, authSessionSecret } = await completeOAuthSignin(
       server,
       oauthSigninSession.id,
@@ -333,6 +336,16 @@ async function signIn(
     )
 
     await notifySignedIn(server, requestId, clientIPAddress, routeOAuthCallback, user)
+
+    await callOnSignin(
+      server,
+      requestId,
+      clientIPAddress,
+      routeOAuthCallback,
+      user.id,
+      authSession.id
+    )
+
     return signedIn(authSession, authSessionSecret)
   }
 
@@ -353,6 +366,8 @@ async function signIn(
   }
 
   if (user !== null) {
+    await checkSigninAllowed(context, user.id)
+
     const { oauthAccountId, authSession, authSessionSecret } =
       await completeOAuthSigninWithAccountConnection(
         server,
@@ -374,6 +389,16 @@ async function signIn(
 
     await notifyOAuthAccountConnected(context, user, oauthSigninSession.provider, label)
     await notifySignedIn(server, requestId, clientIPAddress, routeOAuthCallback, user)
+
+    await callOnSignin(
+      server,
+      requestId,
+      clientIPAddress,
+      routeOAuthCallback,
+      user.id,
+      authSession.id
+    )
+
     return signedIn(authSession, authSessionSecret)
   }
 
@@ -413,7 +438,28 @@ async function signIn(
     authSession.id
   )
 
+  await callOnSignup(server, requestId, clientIPAddress, routeOAuthCallback, {
+    id: authSession.userId,
+    emailAddress: verifiedEmailAddress,
+    phoneNumber: null
+  })
+
   return signedIn(authSession, authSessionSecret)
+}
+
+async function checkSigninAllowed(context: CallbackContext, userId: string): Promise<void> {
+  let signinAllowed: boolean
+
+  try {
+    signinAllowed = await isSigninAllowed(context.server, userId)
+  } catch (error) {
+    logCallbackError(context, `failed to check if signin is allowed: ${String(error)}`)
+    throw new OAuthCallbackError("unexpected_error")
+  }
+
+  if (!signinAllowed) {
+    throw new OAuthCallbackError("signin_not_allowed")
+  }
 }
 
 async function completeAccountConnection(

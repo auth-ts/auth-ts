@@ -136,11 +136,32 @@ His two apps only have email addresses, so everything here is an addition. Witho
 
 Anyone can sign up in his apps, and his book has nothing about it. `allowSignup` is an addition. Without it, nothing changes.
 
-- **It's `true`, `false` or your own function,** which gets the email address, phone number, or provider and provider user ID. The library has no invitations, waitlist or list of domains.
+- **It's `true`, `false` or your own function,** which gets the email address, phone number, or provider and provider user ID, and the request. The library has no invitations, waitlist or list of domains.
 - **It's checked** right after the format of the email address or phone number when signing up starts, before a code is sent again, and as the last check before the account is created. His own checks keep their order. With OAuth, it's checked after looking for an account to sign in to or connect to.
 - **`signup_not_allowed` is the only new error code.** If your function throws, it's logged and you get `unexpected_error`. The sign-up can still be cancelled.
 - **Refused attempts to set a password still count towards that limit,** because the limit comes first. When signing up starts or a code is sent again, a refusal doesn't count.
 - **Existing accounts aren't affected.**
+
+## Restricting sign-in
+
+Everyone with an account can sign in to his apps, and his book has nothing about suspending one. `allowSignin` is an addition. Without it, nothing changes.
+
+- **It's `true`, `false` or your own function,** which gets the user ID and the request. Your app stores who is suspended and why. There are no new columns, roles or admin actions.
+- **It's checked once someone has proven the account is theirs,** and before anything is saved. His own checks and rate limits come first and keep their order, so a visitor can't use it to find out who is suspended.
+- **It's checked again at each later step that signs in or uses something up:** the second step, the new password in a reset, and the start and end of account recovery. A refusal changes nothing on the account, and doesn't use up the code it came with.
+- **Starting a sign-in or password reset isn't refused.** At that point nobody has proven anything.
+- **`signin_not_allowed` is the only new error code.** If your function throws, it's logged and you get `unexpected_error`.
+- **It doesn't affect signing up, open sessions or identity checks.** `deleteUserAuthSessions` ends the open sessions.
+
+## Callbacks
+
+His examples are whole apps, so you can add your own code to his functions. A library can't be edited like that, so `onSignup`, `onSignin` and `onAccountDeleted` are the places to add it. The names are ours.
+
+- **They're called by name at the end of each flow.** There are no events, plugins or hooks on the database.
+- **They run after the change is saved,** and after the notice emails. An action waits for them.
+- **If one throws, it's logged and the action still succeeds,** like a failed notice email. It isn't tried again.
+- **A new account only calls `onSignup`,** although it also gets a session.
+- **They get IDs, contact details and the request,** never the user row, tokens or codes of the library. The request's body has already been read, but its cookies are there.
 
 ## Usernames
 
@@ -392,4 +413,5 @@ Expired data is deleted by `auth.cleanDatabase()`, which your host runs every ni
 - **Entering your password to confirm it's you:** "Cancel" goes back to the other ways to confirm.
 - **Resetting a password with a username** shows "the email address on your account" or "the phone number on your account". For other resets the pages show the address or number you entered.
 - **Naming your passkey while signing up** has a "Cancel" button, in case sign-up has closed by then.
+- **Naming your new passkey while recovering an account** has a "Cancel" button, in case sign-in isn't allowed by then.
 - **Left out:** the footer, the notices about his demos, and the request ID on the error page.

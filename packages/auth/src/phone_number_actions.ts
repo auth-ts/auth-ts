@@ -32,6 +32,7 @@ import {
   issueIdentityVerificationSessionPhoneCode,
   revokeIdentityVerificationSessionPhoneCode
 } from "./identity_verification_phone"
+import { callOnSignin, isSigninAllowed } from "./lifecycle"
 import {
   logActionInternalError,
   logRequestPhoneMessage,
@@ -525,6 +526,26 @@ export async function signInUserAction(
     return { errorCode: "incorrect_password" }
   }
 
+  let signinAllowed: boolean
+
+  try {
+    signinAllowed = await isSigninAllowed(server, user.id)
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionSignIn,
+      `failed to check if signin is allowed: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (!signinAllowed) {
+    return { errorCode: "signin_not_allowed" }
+  }
+
   if (user.twoFactorMethod !== null) {
     return await startTwoFactorVerification(
       server,
@@ -560,6 +581,8 @@ export async function signInUserAction(
   logSignedInRequestEvent(server, requestId, clientIPAddress, user.id, authSession.id)
 
   await notifySignedIn(server, requestId, clientIPAddress, actionSignIn, user)
+
+  await callOnSignin(server, requestId, clientIPAddress, actionSignIn, user.id, authSession.id)
 
   return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
 }
@@ -802,6 +825,26 @@ export async function verifyPhoneCodeSigninPhoneCodeAction(
     return { errorCode: "incorrect_phone_code" }
   }
 
+  let signinAllowed: boolean
+
+  try {
+    signinAllowed = await isSigninAllowed(server, phoneCodeSigninSession.userId)
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionVerifyPhoneCodeSigninPhoneCode,
+      `failed to check if signin is allowed: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (!signinAllowed) {
+    return { errorCode: "signin_not_allowed" }
+  }
+
   let authSession
   let authSessionSecret: Uint8Array
 
@@ -843,6 +886,15 @@ export async function verifyPhoneCodeSigninPhoneCodeAction(
     clientIPAddress,
     actionVerifyPhoneCodeSigninPhoneCode,
     user
+  )
+
+  await callOnSignin(
+    server,
+    requestId,
+    clientIPAddress,
+    actionVerifyPhoneCodeSigninPhoneCode,
+    phoneCodeSigninSession.userId,
+    authSession.id
   )
 
   return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }

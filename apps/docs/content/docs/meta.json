@@ -13,6 +13,7 @@
     "sign-in",
     "account",
     "sessions",
+    "callbacks",
     "production",
     "---API---",
     "reference"

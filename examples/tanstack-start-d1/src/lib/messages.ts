@@ -35,6 +35,7 @@ const messages: Record<string, string> = {
   recovery_code_required: "Please use one of your recovery codes.",
   recovery_codes_not_set: "Please generate recovery codes first.",
   session_mismatch: "Your session has expired.",
+  signin_not_allowed: "You can't sign in right now.",
   signup_not_allowed: "Registration is currently unavailable.",
   two_factor_method_mismatch: "Your two-step verification method was changed. Please try again.",
   two_factor_not_set: "Your account doesn't use two-step verification.",

@@ -25,6 +25,7 @@ import type {
   TwoFactorPhoneOptions,
   TwoFactorSenders
 } from "./two_factor_options"
+import type { AllowSignin, LifecycleOptions } from "./lifecycle"
 import type { LoggingOptions } from "./logging"
 import {
   backgroundJobClearData,
@@ -46,7 +47,7 @@ import { Semaphore } from "./semaphore"
 import type { AllowSignup } from "./signup"
 import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
-interface BaseAuthOptions {
+interface BaseAuthOptions extends LifecycleOptions {
   database: DrizzleDatabaseOptions | AuthDatabase
   trustedOrigins?: string[]
   cookieDomain?: string
@@ -55,6 +56,7 @@ interface BaseAuthOptions {
   basePath?: string
   rateLimit?: RateLimitConfig
   allowSignup?: AllowSignup
+  allowSignin?: AllowSignin
   logs?: Partial<LoggingOptions>
   clientIPAddressHeader?: string
   clientIPCountryHeader?: string
@@ -140,7 +142,7 @@ export type AuthOptions = BaseAuthOptions &
       }
   )
 
-export interface SharedServer extends Record<ActionOption, boolean> {
+export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOptions {
   database: AuthDatabase
   authMethods: Record<AuthMethod, boolean>
   enabledAuthMethods: Record<AuthMethod, boolean>
@@ -162,6 +164,7 @@ export interface SharedServer extends Record<ActionOption, boolean> {
   cookieDomain: string | null
   setCookie: SetCookie | null
   allowSignup: AllowSignup
+  allowSignin: AllowSignin
   session: Required<SessionOptions>
   basePath: string
   emails: Emails
@@ -204,6 +207,7 @@ export interface SharedServer extends Record<ActionOption, boolean> {
 }
 
 export interface Server extends SharedServer {
+  request: Request
   origin: string
   requestOrigin: string
   webauthnRelyingPartyId: string
@@ -403,6 +407,10 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     cookieDomain: options.cookieDomain ?? null,
     setCookie: options.setCookie ?? null,
     allowSignup: options.allowSignup ?? true,
+    allowSignin: options.allowSignin ?? true,
+    onSignup: options.onSignup,
+    onSignin: options.onSignin,
+    onAccountDeleted: options.onAccountDeleted,
     session: resolveSessionOptions(options.session),
     basePath: options.basePath ?? "/api/auth",
     emails,
@@ -541,6 +549,7 @@ export function getWebauthnAuthenticatorName(
 export async function createServer(shared: SharedServer, request: Request): Promise<Server> {
   const origin = getTrustedOrigin(shared, request) ?? getRequestOrigin(request)
   return Object.assign(Object.create(shared) as SharedServer, {
+    request,
     origin,
     requestOrigin: getCallbackOrigin(request),
     webauthnRelyingPartyId: new URL(origin).hostname,

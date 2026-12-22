@@ -71,6 +71,7 @@ export type TextType =
 
 export interface TestAppOptions extends Pick<
   AuthOptions,
+  | "allowSignin"
   | "allowSignup"
   | "applicationActions"
   | "basePath"
@@ -78,6 +79,9 @@ export interface TestAppOptions extends Pick<
   | "clientIPCountryHeader"
   | "cookieDomain"
   | "logs"
+  | "onAccountDeleted"
+  | "onSignin"
+  | "onSignup"
   | "rateLimit"
   | "session"
   | "setCookie"
