@@ -45,7 +45,7 @@ onAccountDeleted: async ({ userId }) => {
 }
 ```
 
-The user is already gone from the database, so you only get their ID. If you need more than that, save it in your own table with the user ID. Deleting a user from the database yourself doesn't call this.
+The user is already gone from the database, so you get their ID and the [request](#the-request), but no email address or other details. If you need more, save it in your own table with the user ID. Deleting a user from the database yourself doesn't call this.
 
 ## When they run
 
