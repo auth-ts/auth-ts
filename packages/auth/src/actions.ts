@@ -2883,6 +2883,10 @@ export async function issueIdentityVerificationEmailCodeAction(
       identityVerificationSession.id
     ))
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     if (error instanceof EmailAddressNotSetError) {
       return { errorCode: "email_address_not_set" }
     }
@@ -3703,6 +3707,10 @@ export async function setEmailAddressUpdateNewEmailAddressAction(
       newEmailAddress
     )
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -3822,6 +3830,10 @@ export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeActio
         emailAddressUpdateSession.id
       )
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -5532,6 +5544,10 @@ export async function cancelPasswordUpdateSessionAction(
   try {
     await deletePasswordUpdateSession(server, passwordUpdateSession.id)
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -5665,6 +5681,10 @@ export async function verifyPasswordUpdateSessionUserPasswordAction(
   try {
     await setPasswordUpdateSessionAsUserIdentityVerified(server, passwordUpdateSession.id)
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -6036,6 +6056,10 @@ export async function cancelPasswordResetAction(
   try {
     await deletePasswordResetSession(server, passwordResetSession.id)
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,

@@ -336,11 +336,39 @@ test("a first password can't replace one that was set in the meantime", async ()
 
   await expectOk(resetBrowser.run("set_password_reset_new_password", { newPassword: password }))
 
-  expect(await browser.run("set_password_update_new_password", { newPassword })).toBe(
-    "invalid_password_update_session_token"
-  )
+  const cookies = new Map(browser.cookies)
+
+  // It can't be removed without the current password either.
+  for (const value of [newPassword, null]) {
+    cookies.forEach((token, name) => browser.cookies.set(name, token))
+
+    expect(await browser.run("set_password_update_new_password", { newPassword: value })).toBe(
+      "invalid_password_update_session_token"
+    )
+  }
 
   await expectOk(app.openBrowser().run("sign_in", { emailAddress, password }))
+
+  // One that was only added in the database doesn't end anything, so the action has to notice.
+  const otherBrowser = app.openBrowser()
+
+  const otherUserId = await signUp(app, otherBrowser, {
+    emailAddress: "b@example.com",
+    password: null
+  })
+
+  await expectOk(otherBrowser.run("start_password_update"))
+  await verifyIdentityWithEmailCode(app, otherBrowser)
+
+  await app.database.query(
+    `UPDATE user SET password_hash = (SELECT password_hash FROM user WHERE password_hash IS NOT NULL), password_salt = (SELECT password_salt FROM user WHERE password_salt IS NOT NULL) WHERE id = '${otherUserId}'`
+  )
+
+  expect(await remove(otherBrowser, "password")).toBe("conflict")
+
+  expect(await otherBrowser.run("set_password_update_new_password", { newPassword })).toBe(
+    "conflict"
+  )
 })
 
 test("changing a password still needs the current one", async () => {

@@ -1744,6 +1744,10 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
       newPhoneNumber
     )
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -1867,6 +1871,10 @@ export async function sendPhoneNumberUpdateNewPhoneNumberVerificationCodeAction(
         phoneNumberUpdateSession.id
       )
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,

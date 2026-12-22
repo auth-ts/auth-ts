@@ -21,7 +21,7 @@ import { createUserTwoFactorMethodCondition } from "./two_factor"
 import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
   anyUserActionCondition,
-  createUserIdentityVerifiedStatements,
+  setUserIdentityVerified,
   createUserVerificationInsertStatement,
   createVerificationDeletionStatement,
   deleteUserVerification,
@@ -200,17 +200,7 @@ export async function setEmailAddressUpdateAsUserIdentityVerified(
   server: Server,
   emailAddressUpdateSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction(
-    createUserIdentityVerifiedStatements(
-      server,
-      emailAddressUpdateSessionId,
-      "email_address_update"
-    )
-  )
-
-  if (results[0] === undefined || results[0].count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await setUserIdentityVerified(server, emailAddressUpdateSessionId, "email_address_update")
 }
 
 export async function setEmailAddressUpdateSessionNewEmailAddress(

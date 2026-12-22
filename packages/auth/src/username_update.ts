@@ -16,7 +16,7 @@ import { createOtherSigninMethodCondition, createSigninMethodLockStatement } fro
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
-  createUserIdentityVerifiedStatements,
+  setUserIdentityVerified,
   createUserVerificationInsertStatement,
   createVerificationDeletionStatement,
   deleteUserVerification,
@@ -180,13 +180,7 @@ export async function setUsernameUpdateSessionAsUserIdentityVerified(
   server: Server,
   usernameUpdateSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction(
-    createUserIdentityVerifiedStatements(server, usernameUpdateSessionId, "username_update")
-  )
-
-  if (results[0] === undefined || results[0].count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await setUserIdentityVerified(server, usernameUpdateSessionId, "username_update")
 }
 
 export async function completeUsernameUpdate(

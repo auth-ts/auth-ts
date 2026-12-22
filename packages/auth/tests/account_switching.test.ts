@@ -679,15 +679,18 @@ describe("adding an account", () => {
   test("still works if the other sessions can't be updated", async () => {
     const { app, browser, firstId } = await setup()
     const database = app.database.database as AuthDatabase
-    const execute = database.execute.bind(database)
+    const transaction = database.transaction.bind(database)
 
-    database.execute = async (statement, params) => {
-      if (statement.startsWith("DELETE")) throw new Error("the database is down")
-      await execute(statement, params)
+    database.transaction = async (statements) => {
+      if (statements.some(({ statement }) => statement.startsWith("DELETE"))) {
+        throw new Error("the database is down")
+      }
+
+      return await transaction(statements)
     }
 
     await expectOk(browser.run("switch_account", { authSessionId: firstId }))
-    database.execute = execute
+    database.transaction = transaction
     expect(await getAccounts(app, browser)).toEqual([`*${first}`, second])
     expect(app.logs).toMatchObject([{ type: "action_internal_error", action: "switch_account" }])
   })
@@ -764,13 +767,13 @@ describe("queries", () => {
     const [, { id }] = (await app.auth.getDeviceAuthSessions(browser.openPage())) as [any, any]
     vi.clearAllMocks()
     await expectOk(browser.run("switch_account", { authSessionId: id }))
-    expect(count()).toEqual({ reads: 2, transactions: [] })
+    expect(count()).toEqual({ reads: 2, transactions: [2] })
   })
 
   test("signing out of all accounts takes one transaction", async () => {
     const { app, browser, count } = await setupAccounts()
     await expectOk(browser.run("sign_out_all_accounts"))
-    expect(count()).toEqual({ reads: 1, transactions: [2] })
+    expect(count()).toEqual({ reads: 1, transactions: [3] })
     expect(await app.database.count("session")).toBe(0)
   })
 })

@@ -1,5 +1,9 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { InvalidAuthSessionTokenError, validateRequestAuthSessionToken } from "./auth_session"
+import {
+  createAuthSessionUsersLockStatement,
+  InvalidAuthSessionTokenError,
+  validateRequestAuthSessionToken
+} from "./auth_session"
 import { sendSessionTokenCookies, serializeCookie } from "./cookies"
 import { constantTimeCompare } from "./crypto"
 import { ItemNotFoundError } from "./errors"
@@ -24,7 +28,7 @@ import {
 } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
-  createUserIdentityVerifiedStatements,
+  setUserIdentityVerified,
   createVerificationDeletionStatement,
   createVerificationExpiration,
   deleteUserVerification,
@@ -105,7 +109,7 @@ export async function createApplicationActionSession(
       now
     )
 
-  await insertUserVerification(server, [
+  const statements = [
     // Changes nothing, but another start or a sign-out has to wait until this one is finished.
     {
       statement: "UPDATE session SET user_id = user_id WHERE id = ? RETURNING id",
@@ -132,7 +136,13 @@ SELECT ?, 'application', ?, user_id, id, ?, ?, ?, ? FROM session WHERE id = ?`,
     ...(server.identityVerification
       ? [createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)]
       : [])
-  ])
+  ]
+
+  await insertUserVerification(
+    server,
+    statements,
+    createAuthSessionUsersLockStatement([authSessionId])
+  )
 
   return {
     applicationActionSession,
@@ -245,13 +255,7 @@ export async function setApplicationActionSessionAsUserIdentityVerified(
   server: Server,
   applicationActionSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction(
-    createUserIdentityVerifiedStatements(server, applicationActionSessionId, "application_action")
-  )
-
-  if (results[0] === undefined || results[0].count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await setUserIdentityVerified(server, applicationActionSessionId, "application_action")
 }
 
 export async function completeApplicationActionSession(
