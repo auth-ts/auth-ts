@@ -2,12 +2,12 @@ import {
   type ActionResult,
   actionSignIn,
   actionStartPasswordReset,
-  actionStartSignup
+  actionStartSignup,
+  signInUserAction
 } from "./actions"
 import {
   type AuthSession,
   InvalidAuthSessionTokenError,
-  createAuthSession,
   validateAuthSessionToken
 } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
@@ -17,8 +17,7 @@ import {
   ItemConflictError,
   ItemNotFoundError,
   LastSigninMethodError,
-  PhoneNumberNotSetError,
-  PasskeyRequiredError
+  PhoneNumberNotSetError
 } from "./errors"
 import {
   type IdentityVerificationSession,
@@ -97,13 +96,10 @@ import {
   logPhoneNumberUpdateStartedRequestEvent,
   logPhoneNumberUpdateUserPasswordVerificationFailedRequestEvent,
   logPhoneNumberUpdateUserPasswordVerifiedRequestEvent,
-  logSignedInRequestEvent,
-  logSigninPasswordVerificationFailedRequestEvent,
   logSignupPhoneNumberVerificationFailedRequestEvent,
   logSignupPhoneNumberVerifiedRequestEvent
 } from "./request_events"
 import { type Server } from "./server"
-import { type RememberedDevice, validateRequestRememberedDeviceToken } from "./remembered_device"
 import { createSessionToken } from "./session"
 import {
   InvalidSignupSessionTokenError,
@@ -117,8 +113,7 @@ import {
   checkUserPhoneNumberAvailability,
   getUser,
   getUserByPhoneNumber,
-  hashUserPassword,
-  type User
+  hashUserPassword
 } from "./user"
 
 export const actionSendSignupPhoneNumberVerificationCode =
@@ -507,121 +502,6 @@ export async function signInWithPhoneNumberAction(
   }
 
   return await signInUserAction(server, requestId, clientIPAddress, user, password)
-}
-
-// The part of sign_in that is the same for phone numbers and usernames.
-export async function signInUserAction(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  user: User,
-  password: string
-): Promise<ActionResult<"sign_in">> {
-  if (user.passkeyOnly) {
-    return { errorCode: "passkey_required" }
-  }
-
-  if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
-    return { errorCode: "rate_limited" }
-  }
-
-  if (user.passwordHash === null || user.passwordSalt === null) {
-    logSigninPasswordVerificationFailedRequestEvent(server, requestId, clientIPAddress, user.id)
-    return { errorCode: "incorrect_password" }
-  }
-
-  const passwordHash = await hashUserPassword(server, password, user.passwordSalt)
-
-  if (!constantTimeCompare(user.passwordHash, passwordHash)) {
-    logSigninPasswordVerificationFailedRequestEvent(server, requestId, clientIPAddress, user.id)
-    return { errorCode: "incorrect_password" }
-  }
-
-  let signinAllowed: boolean
-
-  try {
-    signinAllowed = await isSigninAllowed(server, user.id)
-  } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSignIn,
-      `failed to check if signin is allowed: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (!signinAllowed) {
-    return { errorCode: "signin_not_allowed" }
-  }
-
-  if (await isAccountLimitReached(server, user.id)) {
-    return { errorCode: "account_limit_reached" }
-  }
-
-  let rememberedDevice: RememberedDevice | null = null
-
-  if (user.twoFactorMethod !== null) {
-    rememberedDevice = await validateRequestRememberedDeviceToken(server, user.id)
-
-    if (rememberedDevice === null) {
-      return await startTwoFactorVerification(
-        server,
-        requestId,
-        clientIPAddress,
-        actionSignIn,
-        user.id,
-        null
-      )
-    }
-  }
-
-  let authSession
-  let authSessionSecret: Uint8Array
-
-  try {
-    ;({ authSession, authSessionSecret } = await createAuthSession(
-      server,
-      user.id,
-      rememberedDevice?.id
-    ))
-  } catch (error) {
-    if (error instanceof PasskeyRequiredError) {
-      return { errorCode: "passkey_required" }
-    }
-
-    // It was forgotten in the meantime.
-    if (error instanceof ItemNotFoundError && rememberedDevice !== null) {
-      return await startTwoFactorVerification(
-        server,
-        requestId,
-        clientIPAddress,
-        actionSignIn,
-        user.id,
-        null
-      )
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSignIn,
-      `failed to create session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  logSignedInRequestEvent(server, requestId, clientIPAddress, user.id, authSession.id)
-
-  await notifySignedIn(server, requestId, clientIPAddress, actionSignIn, user)
-
-  await callOnSignin(server, requestId, clientIPAddress, actionSignIn, user.id, authSession.id)
-
-  return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
 }
 
 export async function startPhoneCodeSigninAction(

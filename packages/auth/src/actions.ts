@@ -50,6 +50,7 @@ import {
   sendPasskeyRegisteredNotificationEmail,
   sendPasswordResetEmailCodeEmail,
   sendPasswordUpdatedEmail,
+  notifySignedIn,
   sendSignedInNotificationEmail,
   sendSigninEmailCode,
   sendSignupEmailAddressVerificationCodeEmail,
@@ -158,6 +159,7 @@ import {
   setPasswordUpdateSessionAsUserIdentityVerified,
   validatePasswordUpdateSessionToken
 } from "./password_update"
+import { type RememberedDevice, validateRequestRememberedDeviceToken } from "./remembered_device"
 import {
   logAccountDeletionCompletedRequestEvent,
   logAccountDeletionStartedRequestEvent,
@@ -204,7 +206,6 @@ import {
 } from "./request_events"
 import type { Server } from "./server"
 import { checkOtherSigninMethod } from "./signin_method"
-import { type RememberedDevice, validateRequestRememberedDeviceToken } from "./remembered_device"
 import { createSessionToken } from "./session"
 import {
   checkSignupSessionIdentifierAvailability,
@@ -224,6 +225,7 @@ import {
   getUser,
   getUserByEmailAddress,
   hashUserPassword,
+  type User,
   verifyUserPasswordPattern,
   verifyUserPasswordStrength
 } from "./user"
@@ -1279,6 +1281,17 @@ export async function signInAction(
     return { errorCode: "unexpected_error" }
   }
 
+  return await signInUserAction(server, requestId, clientIPAddress, user, password)
+}
+
+// The part of sign_in that is the same for every identifier.
+export async function signInUserAction(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  user: User,
+  password: string
+): Promise<ActionResult<"sign_in">> {
   if (user.passkeyOnly) {
     return { errorCode: "passkey_required" }
   }
@@ -1379,27 +1392,7 @@ export async function signInAction(
 
   logSignedInRequestEvent(server, requestId, clientIPAddress, user.id, authSession.id)
 
-  try {
-    await sendSignedInNotificationEmail(server, user.emailAddress)
-
-    if (server.emails.sendSignedInNotificationEmail) {
-      logRequestEmail(
-        server,
-        requestId,
-        clientIPAddress,
-        user.emailAddress,
-        emailTypeSignedInNotification
-      )
-    }
-  } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSignIn,
-      `failed to send signed in email: ${String(error)}`
-    )
-  }
+  await notifySignedIn(server, requestId, clientIPAddress, actionSignIn, user)
 
   await callOnSignin(server, requestId, clientIPAddress, actionSignIn, user.id, authSession.id)
 
