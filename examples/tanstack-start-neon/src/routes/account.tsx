@@ -260,7 +260,7 @@ function AccountPage() {
           <h2>Two-step verification</h2>
           <p id="two-factor-description">
             {twoFactorEnabled
-              ? "On. After your password, we ask for a code. You can use any of these methods."
+              ? "On. After your password, we ask for a code. These methods are set up."
               : "After your password, also enter a code from an authenticator app, email or text message."}{" "}
             It doesn't change signing in without your password.
           </p>

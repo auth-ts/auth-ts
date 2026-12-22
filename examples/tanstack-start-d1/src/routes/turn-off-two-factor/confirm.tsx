@@ -92,7 +92,7 @@ function TurnOffTwoFactorConfirmPage() {
       <p>
         {lastTwoFactorMethod
           ? `This is your last method (${twoFactorMethodNames[twoFactorMethod]}), so we will no longer ask for a code after your password. Anyone who gets your password can then sign in to your account.`
-          : "You can no longer use it for two-step verification. Your other methods keep working."}
+          : "You can no longer use it for two-step verification. Two-step verification stays on."}
       </p>
       <div id="controls">
         <button

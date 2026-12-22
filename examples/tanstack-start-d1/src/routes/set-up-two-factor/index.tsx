@@ -160,7 +160,7 @@ function SetUpTwoFactorPage() {
         <h1>Set up your authenticator app</h1>
         <p>
           Scan this QR code with your authenticator app, then enter the code it shows.
-          {twoFactorMethods.includes("totp") ? " Your current app keeps working until then." : ""}
+          {twoFactorMethods.includes("totp") ? " Your current app isn't replaced until then." : ""}
         </p>
         <QRCode value={totpKey.totpKeyURI} label="QR code for your authenticator app" />
         <p>Can't scan it? Enter this key in your app instead:</p>
@@ -203,9 +203,7 @@ function SetUpTwoFactorPage() {
       <p>
         Choose how you get your codes. An authenticator app is the safest of the three, because
         nobody can take over your codes with your email inbox or phone number.
-        {twoFactorMethods.length < 1
-          ? ""
-          : " The methods you already have keep working, and you can use any of them to sign in."}
+        {twoFactorMethods.length < 1 ? "" : " The methods you already have stay set up."}
       </p>
       <div id="controls">
         <button
