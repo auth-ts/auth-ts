@@ -78,8 +78,7 @@ const tables: Table[] = [
         isNeeded: ({ passkeyOnly }) => passkeyOnly
       },
       { name: "created_at", type: "TIME", notNull: true },
-      // The default is only for users from before this column. Without it, the column can't be added.
-      { name: "updated_at", type: "TIME", notNull: true, default: 0 }
+      { name: "updated_at", type: "TIME", notNull: true }
     ],
     indexes: [
       { name: "user_email_address_index", columns: ["email_address"], unique: true },

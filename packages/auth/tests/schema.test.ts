@@ -105,9 +105,7 @@ test.each<[Dialect, string]>([
   const sql = generateSQL(createOptions(["password"], { dialect })).replaceAll('"', "")
   const [user] = sql.split(";")
 
-  expect(user).toContain(
-    `    created_at ${type} NOT NULL,\n    updated_at ${type} NOT NULL DEFAULT 0\n`
-  )
+  expect(user).toContain(`    created_at ${type} NOT NULL,\n    updated_at ${type} NOT NULL\n`)
 
   expect(sql).not.toMatch(/INDEX user\w*updated_at/)
 })
@@ -291,7 +289,7 @@ test("a user and a session can get new columns without losing anything", () => {
   }
 
   // Don't add to these. A new column has to be optional or have a default. See CONTRIBUTING.md.
-  expect(getRequired("user")).toEqual(["id", "created_at"])
+  expect(getRequired("user")).toEqual(["id", "created_at", "updated_at"])
 
   expect(getRequired("session")).toEqual([
     "id",

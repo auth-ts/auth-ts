@@ -25,7 +25,7 @@ export const users = sqliteTable(
     twoFactorMethod: text("twoFactorMethod"),
     passkeyOnly: integer("passkeyOnly").notNull().default(0),
     createdAt: integer("createdAt").notNull(),
-    updatedAt: integer("updatedAt").notNull().default(0)
+    updatedAt: integer("updatedAt").notNull()
   },
   (table) => [
     primaryKey({ columns: [table.id] }),
