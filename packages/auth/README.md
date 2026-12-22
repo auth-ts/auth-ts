@@ -1297,6 +1297,16 @@ If they chose something else in another tab since, confirming returns `conflict`
 
 `cancel_auth_session_deletion` takes the same `authSessionDeletionSessionId` and stops it. For the current device use `sign_out`, and for every device `sign_out_all_devices`. Neither needs a confirmation.
 
+### Sign someone out from your server
+
+`sign_out_all_devices` lets users sign themselves out everywhere. To end someone's sessions yourself, for example when an admin suspends them or they report a stolen account, call this on the server:
+
+```ts
+await auth.deleteUserAuthSessions(userId)
+```
+
+It doesn't check who is calling, so check first that they're allowed to. It also ends the user's unfinished account changes. The user can still sign in again. To keep them out, store that they're suspended in your own table and check it each time you load the signed-in user.
+
 ## Send emails
 
 auth.ts tells you when to send an email, and you write it. These examples call a `sendEmail` function that you write with your email provider:

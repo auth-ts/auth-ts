@@ -159,6 +159,7 @@ From his apps:
 - **`sign_out` and `sign_out_all_devices`** are unchanged, and need no identity check.
 - **The flow is a copy of deleting an account.** It has the same four actions, checks, error codes and log events: `start_auth_session_deletion`, `cancel_auth_session_deletion`, `verify_auth_session_deletion_user_password` and `confirm_auth_session_deletion`. The new verifying action is `auth_session_deletion`.
 - **`getUserAuthSessions`** is named after his `getUserPasskeys`.
+- **`deleteUserAuthSessions`** is his function. Ours is also on `auth`, so your server can sign someone out everywhere, and it deletes the unfinished changes tied to those sessions.
 
 From his book:
 

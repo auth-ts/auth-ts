@@ -243,7 +243,7 @@ export async function validateRequestAuthSessionToken(
 }
 
 // Some databases don't enforce foreign keys, so these rows are deleted with their auth session.
-export function getAuthSessionTables(server: Server): string[] {
+export function getAuthSessionTables(server: SharedServer): string[] {
   const { password, passkey, oauth } = server.authMethods
 
   return [
@@ -289,7 +289,7 @@ export async function deleteAuthSession(server: Server, authSessionId: string): 
   }
 }
 
-export async function deleteUserAuthSessions(server: Server, userId: string): Promise<void> {
+export async function deleteUserAuthSessions(server: SharedServer, userId: string): Promise<void> {
   await server.database.transaction([
     ...[...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
       statement: `DELETE FROM ${table} WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = ?)`,
