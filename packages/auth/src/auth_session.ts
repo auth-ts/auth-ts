@@ -31,11 +31,39 @@ export interface AuthSessionInfo {
   userAgent: string | null
 }
 
-export const authSessionDurationSeconds: number = 60 * 60 * 24 * 7
-const authSessionRefreshIntervalSeconds: number = 60 * 60
+export interface SessionOptions {
+  /** Seconds until a session ends if it isn't used. 7 days by default. */
+  expiresIn?: number
+  /** Seconds before a session in use can be extended again. An hour by default. */
+  updateAge?: number
+}
 
-export function createAuthSessionExpiration(now: Date): Date {
-  return new Date(now.getTime() + authSessionDurationSeconds * 1000)
+const maxSessionOptionSeconds = 60 * 60 * 24 * 365 * 100
+
+export function resolveSessionOptions({
+  expiresIn = 60 * 60 * 24 * 7,
+  updateAge
+}: SessionOptions = {}): Required<SessionOptions> {
+  for (const [name, seconds] of Object.entries({ expiresIn, updateAge })) {
+    if (
+      seconds !== undefined &&
+      (!Number.isInteger(seconds) || seconds < 1 || seconds > maxSessionOptionSeconds)
+    ) {
+      throw new Error(
+        `session.${name} must be a whole number of seconds, from 1 to ${maxSessionOptionSeconds}`
+      )
+    }
+  }
+
+  if (updateAge !== undefined && updateAge >= expiresIn) {
+    throw new Error(`session.updateAge must be less than session.expiresIn, which is ${expiresIn}`)
+  }
+
+  return { expiresIn, updateAge: updateAge ?? Math.min(60 * 60, Math.floor(expiresIn / 2)) }
+}
+
+export function createAuthSessionExpiration(server: Server, now: Date): Date {
+  return new Date(now.getTime() + server.session.expiresIn * 1000)
 }
 
 export const authSessionTokenCookieName: string = sessionTokenCookieNames.authSessionToken
@@ -58,7 +86,7 @@ export async function createAuthSession(
     secretHash: hashSessionSecret(secret),
     createdAt: now,
     updatedAt: now,
-    expiresAt: createAuthSessionExpiration(now),
+    expiresAt: createAuthSessionExpiration(server, now),
     ipAddress: server.ipAddress,
     ipCountry: server.ipCountry,
     userAgent: server.userAgent
@@ -183,10 +211,10 @@ export async function validateAuthSessionToken(
 
   const now = getCurrentTimeSecondPrecision()
 
-  if (now.getTime() >= authSession.updatedAt.getTime() + authSessionRefreshIntervalSeconds * 1000) {
+  if (now.getTime() >= authSession.updatedAt.getTime() + server.session.updateAge * 1000) {
     const previouslyUpdatedAt = authSession.updatedAt
     authSession.updatedAt = now
-    authSession.expiresAt = createAuthSessionExpiration(now)
+    authSession.expiresAt = createAuthSessionExpiration(server, now)
     authSession.ipAddress = server.ipAddress
     authSession.ipCountry = server.ipCountry
     authSession.userAgent = server.userAgent

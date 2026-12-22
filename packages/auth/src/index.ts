@@ -153,7 +153,8 @@ export {
 export {
   type AuthSession,
   type AuthSessionInfo,
-  InvalidAuthSessionTokenError
+  InvalidAuthSessionTokenError,
+  type SessionOptions
 } from "./auth_session"
 export {
   type AuthSessionDeletionSession,

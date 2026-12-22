@@ -2,7 +2,7 @@ import { docsLink } from "~/lib/links"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 import { Check, ArrowRotateLeft } from "@gravity-ui/icons"
-import { configure, databases, methods, initial, type Config } from "../lib/config"
+import { configure, databases, methods, initial, sessionLengths, type Config } from "../lib/config"
 import { flows } from "../lib/flows"
 import { Code } from "./code"
 
@@ -78,6 +78,17 @@ export function Configurator() {
           </label>
         </fieldset>
         <label>
+          Stay signed in for
+          <select
+            value={config.session}
+            onChange={(e) => set({ ...config, session: e.target.value as Config["session"] })}
+          >
+            {Object.keys(sessionLengths).map((length) => (
+              <option key={length}>{length}</option>
+            ))}
+          </select>
+        </label>
+        <label>
           Database
           <select
             value={config.database}
@@ -149,6 +160,15 @@ export function Configurator() {
               <p>
                 Only people who already have an account can sign in. You can also{" "}
                 <Link {...docsLink("sign-up/restrict")}>choose who can sign up</Link>.
+              </p>
+            )}
+            {config.session !== "7 days" && (
+              <p>
+                Sessions end after {config.session} without use.{" "}
+                <Link {...docsLink("sessions")} hash="change-how-long-sessions-last">
+                  Change how often they are extended
+                </Link>
+                .
               </p>
             )}
             {delivery && (

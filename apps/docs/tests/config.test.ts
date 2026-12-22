@@ -61,6 +61,14 @@ test("sign-up is open unless it is turned off", () => {
   expect(guides).toEqual(["sign-in/email"])
 })
 
+test("the session length is only in the settings when it isn't the default", () => {
+  expect(configure(initial).files["src/lib/auth.ts"]).not.toContain("session:")
+
+  expect(configure({ ...initial, session: "30 days" }).files["src/lib/auth.ts"]).toContain(
+    "expiresIn: 60 * 60 * 24 * 30"
+  )
+})
+
 test("each generated call sends only the identifier chosen in the guide", () => {
   expect(actions.start_signup.calls.map((sample) => sample.args)).toEqual([
     ["emailAddress"],
@@ -126,7 +134,8 @@ test("generated server and client compile and filter editor suggestions", () => 
       { email: false, password: true, login: "phone" },
       { email: false, google: true, github: true, username: true },
       { password: true, phone: true, passkey: true, github: true, google: true, username: true },
-      { allowSignup: false }
+      { allowSignup: false },
+      { session: "1 hour" }
     ]
 
     const paths: string[] = []

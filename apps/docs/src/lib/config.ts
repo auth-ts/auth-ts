@@ -10,15 +10,23 @@ export const methods = {
   github: "GitHub"
 }
 export const databases = ["SQLite", "Postgres", "Cloudflare D1", "Custom adapter"] as const
+export const sessionLengths = {
+  "1 hour": "60 * 60",
+  "1 day": "60 * 60 * 24",
+  "7 days": null,
+  "30 days": "60 * 60 * 24 * 30"
+}
 export type Config = Record<keyof typeof methods, boolean> & {
   username: boolean
   allowSignup: boolean
+  session: keyof typeof sessionLengths
   database: (typeof databases)[number]
   login: "email" | "phone" | "both"
 }
 export const initial: Config = {
   username: false,
   allowSignup: true,
+  session: "7 days",
   email: true,
   phone: false,
   password: false,
@@ -122,6 +130,8 @@ export function configure(c: Config) {
   }
 
   if (!c.allowSignup) parts.push("allowSignup: false")
+  const expiresIn = sessionLengths[c.session]
+  if (expiresIn !== null) parts.push(block("session", ["expiresIn: " + expiresIn]))
 
   if (d1) {
     parts.push('clientIPAddressHeader: "CF-Connecting-IP"')

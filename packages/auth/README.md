@@ -1159,7 +1159,7 @@ return authSessions.map((userAuthSession) => ({
 
 Each one is a sign-in in one browser, so a laptop with two browsers has two. It has an `id`, `createdAt`, `updatedAt`, `expiresAt`, `ipAddress`, `ipCountry` and `userAgent`. The last three can be null.
 
-A session ends after 7 days without use. While it's used, it's extended at most once an hour. `updatedAt` is when that last happened, so it's only roughly when they were last active. The IP address, country and browser are recorded when they sign in and each time the session is extended.
+A session ends after 7 days without use. While it's used, it's extended at most once an hour. [You can change both](#change-how-long-sessions-last). `updatedAt` is when it was last extended, so it's only roughly when they were last active. The IP address, country and browser are recorded when they sign in and each time the session is extended.
 
 The country needs a header from your host. On Cloudflare, turn on **IP Geolocation** under **Network** and set this:
 
@@ -1168,6 +1168,17 @@ clientIPCountryHeader: "CF-IPCountry"
 ```
 
 Only set headers that your proxy always sets or removes itself, or visitors can send their own. Browsers can send any `userAgent`, and a VPN changes the country, so use these to help people recognize a device and not to decide who gets in. They can be personal data, so mention them in your privacy policy. They're deleted with the session.
+
+### Change how long sessions last
+
+```ts
+session: {
+  expiresIn: 60 * 60 * 24 * 30,
+  updateAge: 60 * 60 * 24
+}
+```
+
+Both are in seconds. `expiresIn` is how long a session lasts from when it's created or extended, 7 days by default. `updateAge` is how long to wait before extending it again, an hour by default. If `expiresIn` is under 2 hours and you leave out `updateAge`, it's half of `expiresIn`. [The guide](https://authts.dev/docs/sessions#change-how-long-sessions-last) covers the limits, and what happens to sessions that already exist.
 
 ### Sign out other devices
 
@@ -1497,6 +1508,7 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 | `setCookie`             | None                    | Your framework's function for setting a cookie. Renews the session cookie.                            |
 | `cookieDomain`          | The current domain      | Shares the cookies between subdomains, such as `example.com`.                                         |
 | `allowSignup`           | `true`                  | Who can create an account. See [Restrict sign-up](#restrict-sign-up).                                 |
+| `session`               | 7 days, extended hourly | [How long sessions last](#change-how-long-sessions-last), as `{ expiresIn, updateAge }` in seconds.   |
 | `rateLimit`             | `"database"`            | Where attempts are counted. See [Rate limits](#rate-limits).                                          |
 | `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare.                   |
 | `clientIPCountryHeader` | None                    | The header with the visitor's country, such as `CF-IPCountry` on Cloudflare. See [Devices](#devices). |
