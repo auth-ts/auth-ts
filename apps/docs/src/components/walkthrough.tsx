@@ -91,6 +91,7 @@ const samples: Record<string, string | boolean> = {
   authSessionId: "k3v9x2m7q4w8",
   allOtherDevices: true,
   authSessionDeletionSessionId: "p6t2n8c5z1r7",
+  operationId: "0b1c9f5e-6d0a-4a53-9a0e-2f5d1c7b8e64",
   provider: "google",
   redirectURL: "/account",
   errorURL: "/sign-in"
@@ -187,6 +188,13 @@ export function Walkthrough({ id }: { id: FlowKey }) {
   const label = (action: ActionName) =>
     remove && action.startsWith("set_") ? "Remove it" : stepLabels[action]
 
+  const pending =
+    id === "account/verify"
+      ? "account_deletion"
+      : id === "account/application-actions"
+        ? "application_action"
+        : path[0].replace("start_", "")
+
   const jump = (i: number) => {
     go(i)
     mark(false)
@@ -251,7 +259,7 @@ export function Walkthrough({ id }: { id: FlowKey }) {
               remove={remove}
               name={name}
               inputs={args}
-              pending={id === "account/verify" ? "account_deletion" : path[0].replace("start_", "")}
+              pending={pending}
             />
           )}
           <div className="walk-actions">

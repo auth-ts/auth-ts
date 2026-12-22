@@ -233,6 +233,25 @@ Ours:
 - **`auth_session_not_found`** is returned for an expired session, another user's and the current one.
 - **`auth_session_deletion_session`** is a copy of `account_deletion_session` with `target_auth_session_id` and `all_other_devices`.
 
+## Application actions
+
+His apps have a session for each of their own sensitive changes, such as `account_deletion_session`. They have none for what your app does. `applicationActions` is an addition, and without it none of this exists.
+
+From his apps:
+
+- **`application_action_session` is a copy of `account_deletion_session`** with two more columns, `action` and `operation_id`. It has the same `identity_verified` column and lasts an hour from when it started.
+- **It uses his identity check.** The new verifying action is `application_action`.
+- **`verify_application_action_user_password` and `cancel_application_action`** are copies of the ones for deleting an account, with the same checks, error codes and log events.
+
+Ours:
+
+- **Your server starts and finishes it,** with `startApplicationAction` and `consumeApplicationAction`. They aren't actions, because the browser can't be trusted to say what is being confirmed. They only accept a `POST` request that would also be allowed at `/api/auth/action`.
+- **`consumeApplicationAction` needs the same `action` and `operationId` as the start.** It deletes the session in one statement that checks everything again, so it works once.
+- **Both client actions take the `operationId` the page shows.** If another tab has started a new one, they return `conflict`, as when signing out a device.
+- **Starting one ends the one before** in the same browser session, with its identity check. His other flows leave the old row until it expires.
+- **You can cancel at any time,** with any sign-in methods. Cancelling the identity check, as in his passwordless app, works too but can't tell which one an old tab means.
+- **Only the action's name is logged,** not the `operationId`.
+
 ## Go to TypeScript
 
 - **Errors are thrown** instead of returned.
@@ -268,6 +287,7 @@ These are in our tables but not in his:
 | `auth_session.expires_at`                                           | Sessions expire. It also has an index.                      |
 | `auth_session.updated_at`, `ip_address`, `ip_country`, `user_agent` | See [Devices](#devices).                                    |
 | `auth_session_deletion_session` table                               | See [Devices](#devices).                                    |
+| `application_action_session` table                                  | See [Application actions](#application-actions).            |
 | `user.name`, `user.image`                                           | See [OAuth](#oauth). Both can be empty.                     |
 | `rate_limit` table                                                  | Attempts are counted in the database. See the next section. |
 

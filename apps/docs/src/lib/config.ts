@@ -22,6 +22,7 @@ export type Config = Record<keyof typeof methods, boolean> & {
   allowSignup: boolean
   allowAutomaticLinking: boolean
   session: keyof typeof sessionLengths
+  applicationActions: boolean
   database: (typeof databases)[number]
   login: "email" | "phone" | "both"
 }
@@ -31,6 +32,7 @@ export const initial: Config = {
   allowSignup: true,
   allowAutomaticLinking: true,
   session: "7 days",
+  applicationActions: false,
   email: true,
   phone: false,
   password: false,
@@ -140,6 +142,11 @@ export function configure(c: Config) {
   if (c.username) {
     parts.push("username: {}")
     guides.push("account/username")
+  }
+
+  if (c.applicationActions) {
+    parts.push('applicationActions: ["export_data"]')
+    guides.push("account/application-actions")
   }
 
   if (!c.allowSignup) parts.push("allowSignup: false")

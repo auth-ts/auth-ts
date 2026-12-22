@@ -52,6 +52,10 @@ Continue to [your first sign-in](/docs/first-sign-in).
 
 If you enable [usernames](/docs/account/username), regenerate the schema and apply the migration before serving the new configuration. Existing accounts start with `username` and `display_username` set to `null`. With passwords enabled, `password_reset_session.started_with_username` records which [reset screens](/docs/account/reset#reset-by-username) should hide the destination.
 
+## Application actions table
+
+If you add your first name to [`applicationActions`](/docs/account/application-actions), regenerate the schema and apply the migration before serving the new configuration. This creates `application_action_session`. More names need no migration.
+
 ## Passkey tables
 
 `passkey` adds the tables for passkeys. [Every table](/docs/reference/database) is in the reference.

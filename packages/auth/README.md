@@ -1431,6 +1431,32 @@ await auth.deleteUserAuthSessions(userId)
 
 It doesn't check who is calling, so check first that they're allowed to. It also ends the user's unfinished account changes. The user can still sign in again. To keep them out, store that they're suspended in your own table and check it each time you load the signed-in user.
 
+## Confirm your own actions
+
+Ask people to confirm it's them before something your own app does, such as deleting a project. List the names in `src/lib/auth.ts`, then [create the tables](#2-create-the-tables) again:
+
+```ts
+applicationActions: ["delete_project"]
+```
+
+**1. Start it on your server,** in a `POST` request. Save what they're about to do under a new ID, then send them to the page where they [confirm it's them](#confirm-its-them):
+
+```ts
+await auth.startApplicationAction(request, { action: "delete_project", operationId })
+```
+
+**2. Ask if they're sure.** Your page gets the ID from `auth.validateRequestApplicationActionSessionToken(request)` and shows what will happen. To cancel, send `cancel_application_action` with the `operationId`. To confirm with a password, send `verify_application_action_user_password` with the `operationId` and `password`.
+
+**3. Finish it on your server,** in a `POST` request with the ID the page showed, right before you do the work:
+
+```ts
+await auth.consumeApplicationAction(request, { action: "delete_project", operationId })
+```
+
+This throws unless they confirmed this one in the last hour, in the same session, and it works once. It doesn't check that they may delete the project, so check that yourself, both times. If your work fails afterwards, they have to start again.
+
+Without `setCookie`, add the returned `headers` to your response. [The guide](https://authts.dev/docs/account/application-actions) has a complete example.
+
 ## Send emails
 
 auth.ts tells you when to send an email, and you write it. These examples call a `sendEmail` function that you write with your email provider:
@@ -1656,20 +1682,21 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 
 ## Options
 
-| Option                  | Default                 | What it does                                                                                          |
-| ----------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------- |
-| `database`              | Required                | Your Drizzle database, as `{ db }`.                                                                   |
-| `basePath`              | `/api/auth`             | Where the auth route lives. Set the same value in `createAuthClient`.                                 |
-| `trustedOrigins`        | `[]`                    | The addresses of other apps that can call this auth server.                                           |
-| `setCookie`             | None                    | Your framework's function for setting a cookie. Renews the session cookie.                            |
-| `cookieDomain`          | The current domain      | Shares the cookies between subdomains, such as `example.com`.                                         |
-| `allowSignup`           | `true`                  | Who can create an account. See [Restrict sign-up](#restrict-sign-up).                                 |
-| `session`               | 7 days, extended hourly | [How long sessions last](#change-how-long-sessions-last), as `{ expiresIn, updateAge }` in seconds.   |
-| `rateLimit`             | `"database"`            | Where attempts are counted. See [Rate limits](#rate-limits).                                          |
-| `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare.                   |
-| `clientIPCountryHeader` | None                    | The header with the visitor's country, such as `CF-IPCountry` on Cloudflare. See [Devices](#devices). |
-| `username`              | Off                     | Pass `{}` to turn on [usernames](#usernames).                                                         |
-| `logs`                  | Errors and cleanup runs | Which events are logged.                                                                              |
+| Option                  | Default                 | What it does                                                                                             |
+| ----------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------- |
+| `database`              | Required                | Your Drizzle database, as `{ db }`.                                                                      |
+| `basePath`              | `/api/auth`             | Where the auth route lives. Set the same value in `createAuthClient`.                                    |
+| `trustedOrigins`        | `[]`                    | The addresses of other apps that can call this auth server.                                              |
+| `setCookie`             | None                    | Your framework's function for setting a cookie. Renews the session cookie.                               |
+| `cookieDomain`          | The current domain      | Shares the cookies between subdomains, such as `example.com`.                                            |
+| `allowSignup`           | `true`                  | Who can create an account. See [Restrict sign-up](#restrict-sign-up).                                    |
+| `session`               | 7 days, extended hourly | [How long sessions last](#change-how-long-sessions-last), as `{ expiresIn, updateAge }` in seconds.      |
+| `applicationActions`    | None                    | Your own actions that need an identity check. See [Confirm your own actions](#confirm-your-own-actions). |
+| `rateLimit`             | `"database"`            | Where attempts are counted. See [Rate limits](#rate-limits).                                             |
+| `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare.                      |
+| `clientIPCountryHeader` | None                    | The header with the visitor's country, such as `CF-IPCountry` on Cloudflare. See [Devices](#devices).    |
+| `username`              | Off                     | Pass `{}` to turn on [usernames](#usernames).                                                            |
+| `logs`                  | Errors and cleanup runs | Which events are logged.                                                                                 |
 
 `createAuthClient` takes `basePath`, `baseURL` and `fetch`. `baseURL` is the auth server's URL and defaults to the current site. Pass your own `fetch` to add headers, a timeout or logging.
 

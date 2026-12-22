@@ -36,6 +36,7 @@ export const stepLabels: Partial<Record<ActionName, string>> = {
   start_auth_session_deletion: "Choose what to sign out",
   verify_auth_session_deletion_user_password: "Confirm your password",
   confirm_auth_session_deletion: "Sign out",
+  verify_application_action_user_password: "Confirm your password",
   start_account_deletion: "Start account deletion",
   confirm_account_deletion: "Delete the account",
   verify_account_deletion_user_password: "Confirm your password",
@@ -312,6 +313,17 @@ export const flows = {
       "verify-identity/index",
       "verify-identity/verify-email-code",
       "verify-identity/verify-phone-code"
+    ]
+  },
+  "account/application-actions": {
+    title: "Confirm your own actions",
+    paths: { ...checks, Password: ["verify_application_action_user_password"] },
+    related: ["cancel_application_action"],
+    files: [
+      "account",
+      "verify-identity/index",
+      "export-data/verify-password",
+      "export-data/confirm"
     ]
   },
   "account/email": change(

@@ -2,6 +2,7 @@
   "title": "Account management",
   "pages": [
     "verify",
+    "application-actions",
     "email",
     "phone",
     "username",
