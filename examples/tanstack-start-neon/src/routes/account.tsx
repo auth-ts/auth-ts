@@ -501,7 +501,7 @@ function AccountPage() {
             )
           })}
         </ul>
-        {authSessions.length > 1 ? (
+        {authSessions.length > 1 || twoFactorMethod !== null ? (
           <button
             id="sign-out-other-devices-button"
             className="block-button"

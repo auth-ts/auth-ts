@@ -106,7 +106,7 @@ function SignOutDevicesConfirmPage() {
       {targetAuthSession === null ? (
         <p>
           Are you sure you want to sign out of all other devices? You will stay signed in on this
-          one.
+          one. If you use two-step verification, other remembered devices will also be forgotten.
         </p>
       ) : (
         <>
