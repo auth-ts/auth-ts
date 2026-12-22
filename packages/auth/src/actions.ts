@@ -3998,6 +3998,7 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
     oldUserEmailAddress = await completeEmailAddressUpdate(
       server,
       emailAddressUpdateSession.id,
+      authSession.userId,
       newEmailAddressVerificationCodeHash
     )
   } catch (error) {
