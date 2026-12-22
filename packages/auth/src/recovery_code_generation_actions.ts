@@ -1,9 +1,8 @@
 import type { ActionResult } from "./actions"
-import type { AuthSession } from "./auth_session"
+import { type AuthSession, validateActionAuthSession } from "./auth_session"
 import { sendNotificationEmail } from "./emails"
 import { ItemNotFoundError } from "./errors"
 import { emailTypeRecoveryCodesGeneratedNotification, logActionInternalError } from "./logging"
-import { validateActionAuthSession } from "./oauth_actions"
 import {
   completeRecoveryCodeGeneration,
   createRecoveryCodeGenerationSession,

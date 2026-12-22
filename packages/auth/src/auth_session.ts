@@ -3,6 +3,7 @@ import { constantTimeCompare } from "./crypto"
 import { renewAuthSessionTokenCookie } from "./cookies"
 import { type DatabaseStatement, isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError, PasskeyRequiredError } from "./errors"
+import { logActionInternalError } from "./logging"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { generateItemId } from "./random"
@@ -279,6 +280,38 @@ export async function validateAuthSessionToken(
   }
 
   return authSession
+}
+
+export async function validateActionAuthSession(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  authSessionToken: string
+): Promise<
+  { authSession: AuthSession } | { errorCode: "invalid_auth_session_token" | "unexpected_error" }
+> {
+  let authSession
+
+  try {
+    authSession = await validateAuthSessionToken(server, authSessionToken)
+  } catch (error) {
+    if (error instanceof InvalidAuthSessionTokenError) {
+      return { errorCode: "invalid_auth_session_token" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to validate auth session token: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  return { authSession }
 }
 
 export async function validateRequestAuthSessionToken(

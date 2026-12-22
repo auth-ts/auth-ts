@@ -1,6 +1,6 @@
 import type { ActionResultValues } from "./action_definitions"
 import type { ActionResult } from "./actions"
-import type { AuthSession } from "./auth_session"
+import { type AuthSession, validateActionAuthSession } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
 import { hashEmailCode } from "./email_code"
 import { sendNotificationEmail } from "./emails"
@@ -10,7 +10,6 @@ import {
   logActionInternalError,
   logRequestEvent
 } from "./logging"
-import { validateActionAuthSession } from "./oauth_actions"
 import { hashPhoneCode, isPhoneCodeExpired } from "./phone_code"
 import { consumePhoneMessageRateLimit } from "./phone_messages"
 import {
