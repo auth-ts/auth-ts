@@ -38,6 +38,13 @@ export function parseSessionToken(sessionToken: string): {
   return { sessionId, sessionSecret }
 }
 
+export function getCookieNames(request: Request): string[] {
+  return (request.headers.get("Cookie") ?? "")
+    .split(";")
+    .filter((item) => item.includes("="))
+    .map((item) => item.slice(0, item.indexOf("=")).trim())
+}
+
 export function getCookie(request: Request, name: string): string | null {
   const cookieHeader = request.headers.get("Cookie")
 

@@ -1,6 +1,6 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-import { renewAuthSessionTokenCookie } from "./cookies"
+import { renewAuthSessionTokenCookie, renewedAuthSessionTokenCookieName } from "./cookies"
 import { type DatabaseStatement, isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError, PasskeyRequiredError } from "./errors"
 import type { Server, SharedServer } from "./server"
@@ -37,11 +37,13 @@ export interface SessionOptions {
   expiresIn?: number
   /** Seconds before a session in use can be extended again. An hour by default. */
   updateAge?: number
+  /** Whether a browser can be signed in to up to five accounts and switch between them. */
+  accountSwitching?: boolean
 }
 
 const maxSessionOptionSeconds = 60 * 60 * 24 * 365 * 100
 
-function checkSeconds(name: keyof SessionOptions, seconds: number, minSeconds: number): void {
+function checkSeconds(name: "expiresIn" | "updateAge", seconds: number, minSeconds: number): void {
   if (!Number.isInteger(seconds) || seconds < minSeconds || seconds > maxSessionOptionSeconds) {
     throw new Error(
       `session.${name} must be a whole number of seconds, from ${minSeconds} to ${maxSessionOptionSeconds}`
@@ -51,7 +53,8 @@ function checkSeconds(name: keyof SessionOptions, seconds: number, minSeconds: n
 
 export function resolveSessionOptions({
   expiresIn = 60 * 60 * 24 * 7,
-  updateAge
+  updateAge,
+  accountSwitching = false
 }: SessionOptions = {}): Required<SessionOptions> {
   // Times are stored in whole seconds, so a shorter session could never be extended.
   checkSeconds("expiresIn", expiresIn, 2)
@@ -64,7 +67,11 @@ export function resolveSessionOptions({
     throw new Error(`session.updateAge must be less than session.expiresIn, which is ${expiresIn}`)
   }
 
-  return { expiresIn, updateAge: updateAge ?? Math.min(60 * 60, Math.floor(expiresIn / 2)) }
+  return {
+    expiresIn,
+    updateAge: updateAge ?? Math.min(60 * 60, Math.floor(expiresIn / 2)),
+    accountSwitching
+  }
 }
 
 export function createAuthSessionExpiration(server: Server, now: Date): Date {
@@ -281,21 +288,25 @@ export async function validateAuthSessionToken(
   return authSession
 }
 
+export function getRequestAuthSessionToken(server: Server): string | null {
+  const authSessionToken = getCookie(server.request, authSessionTokenCookieName)
+
+  return authSessionToken === null && server.accountSwitching
+    ? getCookie(server.request, renewedAuthSessionTokenCookieName)
+    : authSessionToken
+}
+
 export async function validateRequestAuthSessionToken(
-  server: Server,
-  request: Request
+  server: Server
 ): Promise<{ authSession: AuthSession; authSessionToken: string }> {
-  const authSessionToken = getCookie(request, authSessionTokenCookieName)
+  const authSessionToken = getRequestAuthSessionToken(server)
 
   if (authSessionToken === null) {
     throw new InvalidAuthSessionTokenError()
   }
 
   const authSession = await validateAuthSessionToken(server, authSessionToken)
-
-  if (server.extendedAuthSessionToken !== null) {
-    await renewAuthSessionTokenCookie(server, server.extendedAuthSessionToken)
-  }
+  await renewAuthSessionTokenCookie(server)
 
   return { authSession, authSessionToken }
 }
@@ -320,6 +331,24 @@ export function getAuthSessionTables(server: SharedServer): string[] {
   ]
 }
 
+function createAuthSessionChangesDeleteStatements(
+  server: Server,
+  authSessionId: string
+): DatabaseStatement[] {
+  return [...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
+    statement: `DELETE FROM ${table} WHERE auth_session_id = ?`,
+    params: [authSessionId]
+  }))
+}
+
+// Ends every unfinished account change the session has started, but not the session.
+export async function cancelAuthSessionChanges(
+  server: Server,
+  authSessionId: string
+): Promise<void> {
+  await server.database.transaction(createAuthSessionChangesDeleteStatements(server, authSessionId))
+}
+
 export async function deleteAuthSession(server: Server, authSessionId: string): Promise<void> {
   const results = await server.database.transaction([
     ...(server.identityVerificationTable
@@ -331,10 +360,7 @@ export async function deleteAuthSession(server: Server, authSessionId: string): 
           }
         ]
       : []),
-    ...[...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
-      statement: `DELETE FROM ${table} WHERE auth_session_id = ?`,
-      params: [authSessionId]
-    })),
+    ...createAuthSessionChangesDeleteStatements(server, authSessionId),
     {
       statement: "DELETE FROM auth_session_deletion_session WHERE target_auth_session_id = ?",
       params: [authSessionId]

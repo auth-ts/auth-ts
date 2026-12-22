@@ -216,7 +216,12 @@ import {
   verifyApplicationActionUserPassword
 } from "./application_actions"
 import { logActionErrorResult, logActionInternalError, logActionSuccessResult } from "./logging"
-import { isSessionTokenKey, setSessionTokenCookies } from "./cookies"
+import {
+  getActionSessionTokens,
+  getAuthSessionId,
+  isSessionTokenKey,
+  setSessionTokenCookies
+} from "./cookies"
 import {
   actionStartOAuthSignin,
   actionCancelOAuthSignin,
@@ -280,6 +285,14 @@ import {
   signInWithUsernameAction,
   startUsernamePasswordResetAction
 } from "./username_actions"
+import {
+  actionSignOutAllAccounts,
+  actionSwitchAccount,
+  signOutAllAccountsAction,
+  signOutDeviceAuthSessionAction,
+  switchAccountAction
+} from "./device_auth_session_actions"
+import { getRequestAuthSessionToken, InvalidAuthSessionTokenError } from "./auth_session"
 import { InvalidActionValuesError } from "./errors"
 import { handleOAuthCallback } from "./oauth_callback"
 import { generateLongItemId } from "./random"
@@ -298,16 +311,52 @@ import {
 class ActionValues<A extends ActionName> {
   readonly sessionTokenKeys: SessionTokenKey[] = []
   private object: Record<string, unknown>
-  private request: Request
+  private server: Server
+  private pageAuthSessionId: string | undefined
 
-  constructor(object: Record<string, unknown>, request: Request) {
+  constructor(
+    object: Record<string, unknown>,
+    server: Server,
+    pageAuthSessionId: string | undefined
+  ) {
     this.object = object
-    this.request = request
+    this.server = server
+    this.pageAuthSessionId = pageAuthSessionId
   }
 
   getSessionToken(key: keyof ActionValuesOf<A> & SessionTokenKey): string {
+    if (key !== "authSessionToken") {
+      this.sessionTokenKeys.push(key)
+      return getCookie(this.server.request, sessionTokenCookieNames[key]) ?? ""
+    }
+
+    const authSessionToken = getRequestAuthSessionToken(this.server)
+
+    // The page still shows another account, so none of the cookies are for this request.
+    if (
+      this.pageAuthSessionId !== undefined &&
+      this.pageAuthSessionId !== getAuthSessionId(authSessionToken)
+    ) {
+      throw new InvalidAuthSessionTokenError()
+    }
+
     this.sessionTokenKeys.push(key)
-    return getCookie(this.request, sessionTokenCookieNames[key]) ?? ""
+    return authSessionToken ?? ""
+  }
+
+  getSignOutAuthSessionId(): string | null {
+    const { authSessionId } = this.object
+
+    if (authSessionId === undefined) {
+      return null
+    }
+
+    // Without account switching, this would sign out the wrong session.
+    if (typeof authSessionId !== "string" || !this.server.accountSwitching) {
+      throw new InvalidActionValuesError()
+    }
+
+    return authSessionId
   }
 
   getString(key: keyof ActionInput<A> & string): string {
@@ -523,10 +572,15 @@ async function actionRoute(
     return new Response(null, { status: 400 })
   }
 
-  const { action, values } = body as { action?: unknown; values?: unknown }
+  const { action, authSessionId, values } = body as {
+    action?: unknown
+    authSessionId?: unknown
+    values?: unknown
+  }
 
   if (
     typeof action !== "string" ||
+    (authSessionId !== undefined && typeof authSessionId !== "string") ||
     typeof values !== "object" ||
     values === null ||
     Array.isArray(values)
@@ -536,7 +590,7 @@ async function actionRoute(
 
   const { actionName, actionValues } = {
     actionName: action,
-    actionValues: new ActionValues(values as Record<string, unknown>, request)
+    actionValues: new ActionValues(values as Record<string, unknown>, server, authSessionId)
   } as ActionRequest
 
   if (!Object.hasOwn(actionAuthMethods, actionName)) {
@@ -696,11 +750,25 @@ async function actionRoute(
         username
       )
     } else if (actionName === actionSignOut) {
-      const authSessionToken = actionValues.getSessionToken("authSessionToken")
-      result = await signOutAction(server, requestId, clientIPAddress, authSessionToken)
+      const authSessionId = actionValues.getSignOutAuthSessionId()
+
+      result =
+        authSessionId === null
+          ? await signOutAction(
+              server,
+              requestId,
+              clientIPAddress,
+              actionValues.getSessionToken("authSessionToken")
+            )
+          : await signOutDeviceAuthSessionAction(server, requestId, clientIPAddress, authSessionId)
     } else if (actionName === actionSignOutAllDevices) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
       result = await signOutAllDevicesAction(server, requestId, clientIPAddress, authSessionToken)
+    } else if (actionName === actionSwitchAccount) {
+      const authSessionId = actionValues.getString("authSessionId")
+      result = await switchAccountAction(server, requestId, clientIPAddress, authSessionId)
+    } else if (actionName === actionSignOutAllAccounts) {
+      result = await signOutAllAccountsAction(server, requestId, clientIPAddress)
     } else if (actionName === actionStartEmailCodeSignin) {
       const emailAddress = actionValues.getString("emailAddress")
       result = await startEmailCodeSigninAction(server, requestId, clientIPAddress, emailAddress)
@@ -2071,8 +2139,12 @@ async function actionRoute(
       return new Response(null, { status: 400 })
     }
 
-    logActionInternalError(server, requestId, clientIPAddress, actionName, String(error))
-    result = { errorCode: "unexpected_error" }
+    if (error instanceof InvalidAuthSessionTokenError) {
+      result = { errorCode: "invalid_auth_session_token" }
+    } else {
+      logActionInternalError(server, requestId, clientIPAddress, actionName, String(error))
+      result = { errorCode: "unexpected_error" }
+    }
   }
 
   const headers = new Headers({
@@ -2080,7 +2152,14 @@ async function actionRoute(
     "Cache-Control": "no-cache, no-store, must-revalidate"
   })
 
-  setSessionTokenCookies(server, headers, actionName, actionValues.sessionTokenKeys, result)
+  await setSessionTokenCookies(
+    server,
+    requestId,
+    clientIPAddress,
+    actionName,
+    headers,
+    getActionSessionTokens(server, actionName, actionValues.sessionTokenKeys, result)
+  )
 
   if ("errorCode" in result) {
     logActionErrorResult(server, requestId, clientIPAddress, actionName, result.errorCode)

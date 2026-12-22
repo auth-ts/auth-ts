@@ -11,6 +11,7 @@ import {
   validateAuthSessionToken
 } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
+import { isAccountLimitReached } from "./device_auth_session"
 import { notifySignedIn } from "./emails"
 import {
   ItemConflictError,
@@ -148,6 +149,10 @@ export async function startPhoneNumberSignupAction(
 ): Promise<ActionResult<"start_signup">> {
   if (!verifyPhoneNumberPattern(phoneNumber)) {
     return { errorCode: "invalid_phone_number" }
+  }
+
+  if (await isAccountLimitReached(server, null)) {
+    return { errorCode: "account_limit_reached" }
   }
 
   let signupAllowed: boolean
@@ -525,6 +530,10 @@ export async function signInUserAction(
     return { errorCode: "incorrect_password" }
   }
 
+  if (await isAccountLimitReached(server, user.id)) {
+    return { errorCode: "account_limit_reached" }
+  }
+
   if (user.twoFactorMethod !== null) {
     return await startTwoFactorVerification(
       server,
@@ -800,6 +809,10 @@ export async function verifyPhoneCodeSigninPhoneCodeAction(
     )
 
     return { errorCode: "incorrect_phone_code" }
+  }
+
+  if (await isAccountLimitReached(server, user.id)) {
+    return { errorCode: "account_limit_reached" }
   }
 
   let authSession

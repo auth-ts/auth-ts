@@ -10,6 +10,7 @@ import {
   validateAccountRecoverySessionToken
 } from "./account_recovery"
 import type { AuthSession } from "./auth_session"
+import { isAccountLimitReached } from "./device_auth_session"
 import { sendNotificationEmail } from "./emails"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { emailTypeAccountRecoveredNotification, logActionInternalError } from "./logging"
@@ -129,6 +130,10 @@ export async function startAccountRecoveryAction(
   // Anyone else has another way to sign in, so the code isn't spent.
   if (!user.passkeyOnly) {
     return { errorCode: "account_recovery_not_available" }
+  }
+
+  if (await isAccountLimitReached(server, user.id)) {
+    return { errorCode: "account_limit_reached" }
   }
 
   let accountRecoverySession
@@ -476,6 +481,10 @@ export async function setAccountRecoveryPasskeyNameAction(
     )
 
     return { errorCode: "unexpected_error" }
+  }
+
+  if (await isAccountLimitReached(server, user.id)) {
+    return { errorCode: "account_limit_reached" }
   }
 
   let passkeyId: string

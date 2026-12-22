@@ -1,12 +1,13 @@
 import type { OAuthCallbackErrorCode, SessionTokenKey } from "./action_definitions"
 import {
   type AuthSession,
-  authSessionTokenCookieName,
+  getRequestAuthSessionToken,
   InvalidAuthSessionTokenError,
   validateAuthSessionToken
 } from "./auth_session"
-import { serializeSessionTokenCookie } from "./cookies"
+import { setSessionTokenCookies } from "./cookies"
 import { constantTimeCompareStrings } from "./crypto"
+import { isAccountLimitReached } from "./device_auth_session"
 import { verifyAccountIdentifierEmailAddressPattern } from "./email_address"
 import { notifySignedIn, sendOAuthAccountConnectedNotificationEmail } from "./emails"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
@@ -72,7 +73,7 @@ import {
 } from "./request_events"
 import { checkRemovedConfiguration } from "./removed_configuration"
 import type { Server } from "./server"
-import { createSessionToken, getCookie } from "./session"
+import { createSessionToken } from "./session"
 import { isSignupAllowed } from "./signup"
 import { getUser, getUserByEmailAddress, type User } from "./user"
 
@@ -141,13 +142,13 @@ export async function handleOAuthCallback(
     identityVerification = await getRequestIdentityVerificationSession(server, request)
   } catch (error) {
     logCallbackError(context, String(error))
-    return redirect(context, "/", { errorCode: "unexpected_error", sessionTokens: {} })
+    return await redirect(context, "/", { errorCode: "unexpected_error", sessionTokens: {} })
   }
 
   if (oauthSigninSession !== null && matches(oauthSigninSession)) {
     const { redirectURL, errorURL } = oauthSigninSession
     const result = await completeSignin(context, params, provider, oauthSigninSession)
-    return redirect(context, result.errorCode === undefined ? redirectURL : errorURL, result)
+    return await redirect(context, result.errorCode === undefined ? redirectURL : errorURL, result)
   }
 
   if (oauthAccountConnectionSession !== null && matches(oauthAccountConnectionSession)) {
@@ -155,13 +156,12 @@ export async function handleOAuthCallback(
 
     const result = await completeAccountConnection(
       context,
-      request,
       params,
       provider,
       oauthAccountConnectionSession
     )
 
-    return redirect(context, result.errorCode === undefined ? redirectURL : errorURL, result)
+    return await redirect(context, result.errorCode === undefined ? redirectURL : errorURL, result)
   }
 
   if (identityVerification !== null && matches(identityVerification.attempt)) {
@@ -169,21 +169,20 @@ export async function handleOAuthCallback(
 
     const result = await completeOAuthIdentityVerification(
       context,
-      request,
       params,
       provider,
       identityVerificationSession,
       attempt
     )
 
-    return redirect(
+    return await redirect(
       context,
       result.errorCode === undefined ? attempt.redirectURL : attempt.errorURL,
       result
     )
   }
 
-  return redirect(context, "/", { errorCode: "invalid_state", sessionTokens: {} })
+  return await redirect(context, "/", { errorCode: "invalid_state", sessionTokens: {} })
 }
 
 async function getRequestOAuthSigninSession(
@@ -313,6 +312,8 @@ async function signIn(
       throw new OAuthCallbackError("passkey_required")
     }
 
+    await checkAccountLimit(server, user.id)
+
     const { authSession, authSessionSecret } = await completeOAuthSignin(
       server,
       oauthSigninSession.id,
@@ -351,6 +352,8 @@ async function signIn(
   if (user !== null && user.passkeyOnly) {
     throw new OAuthCallbackError("passkey_required")
   }
+
+  await checkAccountLimit(server, user === null ? null : user.id)
 
   if (user !== null) {
     const { oauthAccountId, authSession, authSessionSecret } =
@@ -416,9 +419,14 @@ async function signIn(
   return signedIn(authSession, authSessionSecret)
 }
 
+async function checkAccountLimit(server: Server, userId: string | null): Promise<void> {
+  if (await isAccountLimitReached(server, userId)) {
+    throw new OAuthCallbackError("account_limit_reached")
+  }
+}
+
 async function completeAccountConnection(
   context: CallbackContext,
-  request: Request,
   params: URLSearchParams,
   provider: OAuthProvider,
   oauthAccountConnectionSession: OAuthAccountConnectionSession
@@ -439,7 +447,7 @@ async function completeAccountConnection(
   try {
     const authSession = await validateAuthSessionToken(
       server,
-      getCookie(request, authSessionTokenCookieName) ?? ""
+      getRequestAuthSessionToken(server) ?? ""
     )
 
     if (oauthAccountConnectionSession.authSessionId !== authSession.id) {
@@ -511,7 +519,6 @@ async function completeAccountConnection(
 
 async function completeOAuthIdentityVerification(
   context: CallbackContext,
-  request: Request,
   params: URLSearchParams,
   provider: OAuthProvider,
   identityVerificationSession: IdentityVerificationSession,
@@ -533,7 +540,7 @@ async function completeOAuthIdentityVerification(
 
     const authSession = await validateAuthSessionToken(
       server,
-      getCookie(request, authSessionTokenCookieName) ?? ""
+      getRequestAuthSessionToken(server) ?? ""
     )
 
     if (identityVerificationSession.authSessionId !== authSession.id) {
@@ -734,7 +741,11 @@ function logCallbackError(context: CallbackContext, errorMessage: string): void 
   logActionInternalError(server, requestId, clientIPAddress, routeOAuthCallback, errorMessage)
 }
 
-function redirect(context: CallbackContext, location: string, result: CallbackResult): Response {
+async function redirect(
+  context: CallbackContext,
+  location: string,
+  result: CallbackResult
+): Promise<Response> {
   const { server, requestId, clientIPAddress } = context
   const { errorCode, sessionTokens } = result
   const url = new URL(location, server.requestOrigin)
@@ -751,19 +762,14 @@ function redirect(context: CallbackContext, location: string, result: CallbackRe
     "Cache-Control": "no-cache, no-store, must-revalidate"
   })
 
-  if (server.extendedAuthSessionToken !== null) {
-    headers.append(
-      "Set-Cookie",
-      serializeSessionTokenCookie(server, "authSessionToken", server.extendedAuthSessionToken)
-    )
-  }
-
-  for (const [key, sessionToken] of Object.entries(sessionTokens)) {
-    headers.append(
-      "Set-Cookie",
-      serializeSessionTokenCookie(server, key as SessionTokenKey, sessionToken)
-    )
-  }
+  await setSessionTokenCookies(
+    server,
+    requestId,
+    clientIPAddress,
+    routeOAuthCallback,
+    headers,
+    sessionTokens
+  )
 
   return new Response(null, { status: 302, headers })
 }

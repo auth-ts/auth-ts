@@ -30,6 +30,10 @@ type AllowsPasskeyOnly<C> = [On<C, "passkey">] extends [never]
     ? never
     : "passkeyOnly" | "recoveryCodes"
 
+type AccountSwitching<C, S = Field<C, "session">> = [Field<S, "accountSwitching">] extends [false]
+  ? never
+  : Has<S, "accountSwitching">
+
 type TwoFactorMethods<T> =
   | ([Has<T, "sendTwoFactorEmailCode">] extends [never] ? never : "EmailCode")
   | ([Has<T, "sendTwoFactorPhoneCode">] extends [never] ? never : "PhoneCode")
@@ -81,6 +85,7 @@ type Enabled<C> =
   | Has<C, "phoneNumber">
   | Has<C, "username">
   | AllowsPasskeyOnly<C>
+  | AccountSwitching<C>
   | TwoFactor<C>
   | IdentityVerification<C>
   | ([Field<C, "applicationActions">] extends [readonly []] ? never : Has<C, "applicationActions">)
@@ -110,26 +115,35 @@ type Intersect<U> = (U extends unknown ? (arg: U) => void : never) extends (arg:
   ? I
   : never
 
-// These two actions accept a username only when the server has opted in.
-type ParametersFor<A extends ActionName, WithUsername extends boolean> = WithUsername extends false
-  ? A extends "sign_in" | "start_password_reset"
-    ? [values: Exclude<ActionInput<A>, { username: string }>]
+// These accept a username or a chosen account only when the server has opted in.
+type ParametersFor<
+  A extends ActionName,
+  WithUsername extends boolean,
+  WithAccountSwitching extends boolean
+> = [A, WithUsername] extends ["sign_in" | "start_password_reset", false]
+  ? [values: Exclude<ActionInput<A>, { username: string }>]
+  : [A, WithAccountSwitching] extends ["sign_out", false]
+    ? [values?: Record<string, never>]
     : ActionInputParameter<A>
-  : ActionInputParameter<A>
 
-export type ArgumentsFor<A extends ActionName, WithUsername extends boolean = true> = [
-  action: A,
-  ...values: ParametersFor<A, WithUsername>
-]
+export type ArgumentsFor<
+  A extends ActionName,
+  WithUsername extends boolean = true,
+  WithAccountSwitching extends boolean = true
+> = [action: A, ...values: ParametersFor<A, WithUsername, WithAccountSwitching>]
 export type ResultFor<A extends ActionName> = Promise<ActionResult<A>>
 
 type Send<
   Names extends ActionName,
-  WithUsername extends boolean = "set_username" extends Names ? true : false
+  WithUsername extends boolean = "set_username" extends Names ? true : false,
+  WithAccountSwitching extends boolean = "switch_account" extends Names ? true : false
 > = {
   // Literal overloads carry the action documentation into signature help.
-  sendAction: Intersect<ActionHints<WithUsername>[Names]> &
-    (<A extends Names>(action: A, ...values: ParametersFor<A, WithUsername>) => ResultFor<A>)
+  sendAction: Intersect<ActionHints<WithUsername, WithAccountSwitching>[Names]> &
+    (<A extends Names>(
+      action: A,
+      ...values: ParametersFor<A, WithUsername, WithAccountSwitching>
+    ) => ResultFor<A>)
 }
 export type TypedClient<T> = typeof capabilities extends keyof T
   ? Send<AvailableActions<Extract<T[typeof capabilities], AuthMethod | ActionOption>>>

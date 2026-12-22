@@ -20,6 +20,7 @@ import {
 } from "./auth_session"
 import { deleteAuthSessionDeletionSession } from "./auth_session_deletion"
 import { constantTimeCompare } from "./crypto"
+import { isAccountLimitReached } from "./device_auth_session"
 import { verifyAccountIdentifierEmailAddressPattern } from "./email_address"
 import {
   compareNewEmailAddressVerificationCode,
@@ -270,6 +271,10 @@ export async function startSignupAction(
 ): Promise<ActionResult<"start_signup">> {
   if (!verifyAccountIdentifierEmailAddressPattern(emailAddress)) {
     return { errorCode: "invalid_email_address" }
+  }
+
+  if (await isAccountLimitReached(server, null)) {
+    return { errorCode: "account_limit_reached" }
   }
 
   let signupAllowed: boolean
@@ -675,6 +680,10 @@ export async function setSignupPasswordAction(
     }
   }
 
+  if (await isAccountLimitReached(server, null)) {
+    return { errorCode: "account_limit_reached" }
+  }
+
   let signupAllowed: boolean
 
   try {
@@ -801,6 +810,10 @@ export async function completeSignupWithoutPasskeyRegistrationAction(
           ? "email_address_already_used"
           : "phone_number_already_used"
     }
+  }
+
+  if (await isAccountLimitReached(server, null)) {
+    return { errorCode: "account_limit_reached" }
   }
 
   let signupAllowed: boolean
@@ -1113,6 +1126,10 @@ export async function setSignupPasskeyNameAction(
     return { errorCode: "webauthn_credential_id_already_used" }
   }
 
+  if (await isAccountLimitReached(server, null)) {
+    return { errorCode: "account_limit_reached" }
+  }
+
   let signupAllowed: boolean
 
   try {
@@ -1221,6 +1238,10 @@ export async function signInAction(
   if (!constantTimeCompare(user.passwordHash, passwordHash)) {
     logSigninPasswordVerificationFailedRequestEvent(server, requestId, clientIPAddress, user.id)
     return { errorCode: "incorrect_password" }
+  }
+
+  if (await isAccountLimitReached(server, user.id)) {
+    return { errorCode: "account_limit_reached" }
   }
 
   if (user.twoFactorMethod !== null) {
@@ -1575,6 +1596,10 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
     return { errorCode: "invalid_webauthn_signature" }
   }
 
+  if (await isAccountLimitReached(server, passkey.userId)) {
+    return { errorCode: "account_limit_reached" }
+  }
+
   let authSession
   let authSessionSecret: Uint8Array
 
@@ -1872,6 +1897,10 @@ export async function verifyEmailCodeSigninEmailCodeAction(
     )
 
     return { errorCode: "incorrect_email_code" }
+  }
+
+  if (await isAccountLimitReached(server, emailCodeSigninSession.userId)) {
+    return { errorCode: "account_limit_reached" }
   }
 
   let authSession
@@ -6031,6 +6060,10 @@ export async function setPasswordResetNewPasswordAction(
 
   if (!(await server.userSetPasswordRateLimit.consume(passwordResetSession.userId))) {
     return { errorCode: "rate_limited" }
+  }
+
+  if (await isAccountLimitReached(server, passwordResetSession.userId)) {
+    return { errorCode: "account_limit_reached" }
   }
 
   let authSession

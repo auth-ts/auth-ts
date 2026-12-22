@@ -199,7 +199,10 @@ export interface Server extends SharedServer {
   origin: string
   requestOrigin: string
   webauthnRelyingPartyId: string
+  request: Request
   extendedAuthSessionToken: string | null
+  // Auth session cookies to set, or to delete if the value is empty.
+  authSessionCookies: Map<string, string>
   ipAddress: string | null
   ipCountry: string | null
   userAgent: string | null
@@ -211,6 +214,7 @@ export function getAuthDatabase({ database }: AuthOptions): AuthDatabase {
 }
 
 export function createSharedServer(options: AuthOptions): SharedServer {
+  const session = resolveSessionOptions(options.session)
   const password = Boolean(options.password)
   const passkey = Boolean(options.passkey)
   const passkeyOnly = options.passkey?.allowPasskeyOnly === true
@@ -358,6 +362,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     username: Boolean(options.username),
     applicationActions: (options.applicationActions ?? []).length > 0,
     applicationActionNames: options.applicationActions ?? [],
+    accountSwitching: session.accountSwitching,
     signupEmailAddress: emailAddress && (passwordOrPasskey || signinEmailCode),
     signupPhoneNumber: phoneNumber && (passwordOrPasskey || signinPhoneCode),
     signinEmailCode,
@@ -390,7 +395,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     cookieDomain: options.cookieDomain ?? null,
     setCookie: options.setCookie ?? null,
     allowSignup: options.allowSignup ?? true,
-    session: resolveSessionOptions(options.session),
+    session,
     basePath: options.basePath ?? "/api/auth",
     emails,
     phoneMessages,
@@ -531,7 +536,9 @@ export async function createServer(shared: SharedServer, request: Request): Prom
     origin,
     requestOrigin: getCallbackOrigin(request),
     webauthnRelyingPartyId: new URL(origin).hostname,
+    request,
     extendedAuthSessionToken: null,
+    authSessionCookies: new Map(),
     ipAddress: getAuthSessionIPAddress(shared, request),
     ipCountry: getAuthSessionIPCountry(shared, request),
     userAgent: getAuthSessionUserAgent(request),
