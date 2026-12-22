@@ -203,68 +203,51 @@ export async function insertUserVerification(
   }
 }
 
-// Also finds everything that belongs to the rows. The other uses of target_id are never followed.
+// Also deletes everything that belongs to the rows. The other uses of target_id are never followed.
 // SQLite keeps the order of a CROSS JOIN, so it always looks up the related rows with the index.
-function createEndedVerificationsQuery(condition: string, otherQuery = ""): string {
-  return `WITH RECURSIVE ${otherQuery} ended AS (
-SELECT verification.id FROM verification WHERE ${condition}
-UNION
-SELECT verification.id FROM ended CROSS JOIN verification
-WHERE verification.target_id = ended.id AND ${createActionCondition(relatedActions)}
-)`
-}
-
 export function createVerificationDeletionStatement(
   condition: string,
   params: unknown[],
   returning: "" | "RETURNING id" | "RETURNING action" = ""
 ): DatabaseStatement {
   return {
-    statement: `${createEndedVerificationsQuery(condition)}
+    statement: `WITH RECURSIVE ended AS (
+SELECT verification.id FROM verification WHERE ${condition}
+UNION
+SELECT verification.id FROM ended CROSS JOIN verification
+WHERE verification.target_id = ended.id AND ${createActionCondition(relatedActions)}
+)
 DELETE FROM verification WHERE id IN (SELECT id FROM ended) ${returning}`,
     params
   }
 }
 
+// A request can still extend a session that expired while it ran. After this long none is left, and
+// everything the session started has expired too.
+const authSessionCleanupDelaySeconds = 2 * verificationDurationSeconds
+
 // For rows of many users at once, which can't all be locked. On Postgres it leaves out what another
-// request is using, so it never waits for one that waits for this.
-export function createVerificationCleanupStatements(
+// request is using, so it never waits for one that waits for this. The next cleanup finds those.
+// Whatever belongs to a verification expires with it.
+export function createCleanupStatements(
   dialect: Dialect,
   allowRememberDevice: boolean,
   now: number
 ): DatabaseStatement[] {
-  const createCondition = (expiredAuthSessions: string) =>
-    // Turning allowRememberDevice off and on again shouldn't bring them back.
-    `verification.expires_at <= ? ${allowRememberDevice ? "" : "OR verification.action = 'remembered_device'"} OR ${createAuthSessionVerificationsCondition(expiredAuthSessions)}`
-
-  if (dialect === "sqlite") {
-    return [
-      createVerificationDeletionStatement(
-        createCondition("SELECT session.id FROM session WHERE session.expires_at <= ?"),
-        [now, now, now]
-      ),
-      { statement: "DELETE FROM session WHERE expires_at <= ?", params: [now] }
-    ]
-  }
+  const lock = dialect === "postgresql" ? "FOR UPDATE SKIP LOCKED" : ""
 
   return [
-    // Another request can be extending a session that has just expired, which keeps what it started.
-    // Locking the sessions first leaves those out.
     {
-      statement: `${createEndedVerificationsQuery(
-        createCondition("SELECT expired_session.id FROM expired_session"),
-        "expired_session AS MATERIALIZED (SELECT id FROM session WHERE expires_at <= ? FOR UPDATE SKIP LOCKED),"
-      )}
-DELETE FROM verification WHERE id IN (SELECT id FROM verification WHERE id IN (SELECT id FROM ended) FOR UPDATE SKIP LOCKED)`,
-      params: [now, now]
-    },
-    // What was left out above is only found through its session, so that has to stay too. Deleting it
-    // would also delete what it started, and wait for the request that uses it.
-    {
-      statement: `DELETE FROM session WHERE id IN (SELECT id FROM session WHERE expires_at <= ?
-AND NOT EXISTS (SELECT 1 FROM verification WHERE verification.session_id = session.id)
-AND NOT EXISTS (SELECT 1 FROM verification WHERE verification.target_id = session.id AND verification.action = 'auth_session_deletion') FOR UPDATE SKIP LOCKED)`,
+      // Turning allowRememberDevice off and on again shouldn't bring them back.
+      statement: `DELETE FROM verification WHERE id IN (SELECT id FROM verification
+WHERE (expires_at <= ? ${allowRememberDevice ? "" : "OR action = 'remembered_device'"}) ${lock})`,
       params: [now]
+    },
+    // Deleting a session also deletes its verifications, and would wait for the ones left out above.
+    {
+      statement: `DELETE FROM session WHERE id IN (SELECT id FROM session
+WHERE expires_at <= ? AND NOT EXISTS (SELECT 1 FROM verification WHERE verification.session_id = session.id) ${lock})`,
+      params: [now - authSessionCleanupDelaySeconds]
     }
   ]
 }
@@ -350,6 +333,11 @@ export async function insertRelatedVerification(
   }
 }
 
+// The code is sent to the address or number that was read before. By now it can be another one.
+export function createContactCondition(column: "email_address" | "phone_number"): string {
+  return `AND EXISTS (SELECT 1 FROM user WHERE user.id = verification.user_id AND user.${column} = ?)`
+}
+
 // Emailed and texted codes are independent, so each has its own row. A new one replaces it.
 export function createCodeInsertStatement(
   ownerId: string,
@@ -357,7 +345,8 @@ export function createCodeInsertStatement(
   type: "email_code" | "phone_code",
   codeHash: Uint8Array,
   codeSalt: Uint8Array,
-  condition = ""
+  condition = "",
+  conditionParams: unknown[] = []
 ): DatabaseStatement {
   const action: RelatedAction = `${owner}_${type}`
 
@@ -367,7 +356,14 @@ SELECT ?, '${action}', verification.id, verification.user_id, verification.sessi
 WHERE verification.id = ? AND verification.action = '${owner}' ${condition}
 ON CONFLICT (id) DO UPDATE SET code_hash = excluded.code_hash, code_salt = excluded.code_salt, created_at = excluded.created_at
 RETURNING id`,
-    params: [`${ownerId}_${action}`, codeHash, codeSalt, toUnixSeconds(new Date()), ownerId]
+    params: [
+      `${ownerId}_${action}`,
+      codeHash,
+      codeSalt,
+      toUnixSeconds(new Date()),
+      ownerId,
+      ...conditionParams
+    ]
   }
 }
 

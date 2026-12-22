@@ -94,6 +94,11 @@ test.each([
 
   advanceTime(7 * day)
   await app.auth.cleanDatabase()
+  expect(await app.database.count("session")).toBeGreaterThan(0)
+
+  // A request can still extend a session that expired while it ran.
+  advanceTime(hour)
+  await app.auth.cleanDatabase()
   expect(await app.database.count("session")).toBe(0)
   expect(await app.database.count("user")).toBe(1)
   expect(await app.database.count("passkey")).toBe(1)
@@ -153,15 +158,24 @@ test.each([
   const browser = await startChanges("other@example.com")
   const all = await countRows()
 
+  // They can't be used once their session has expired, but stay until they expire too.
   advanceTime(6 * minute)
   await app.auth.cleanDatabase()
-  expect(await countRows()).toEqual(all.map((count, index) => count - expired[index]!))
+  expect(await countRows()).toEqual(all)
   await app.auth.validateRequestAccountDeletionSessionToken(browser.openPage())
 
-  advanceTime(15 * minute)
+  advanceTime(45 * minute)
+  await app.auth.cleanDatabase()
+  expect(await countRows()).toEqual(all.map((count, index) => count - expired[index]!))
+
+  advanceTime(10 * minute)
+  await app.auth.cleanDatabase()
+  expect(await countRows()).toEqual(accountOperations.map(() => 0))
+  expect(await app.database.count("verification")).toBe(0)
+
+  advanceTime(hour + 15 * minute)
   await app.auth.cleanDatabase()
   expect(await app.database.count("session")).toBe(0)
-  expect(await countRows()).toEqual(accountOperations.map(() => 0))
   expect(await app.database.count("user")).toBe(2)
   await app.database.close()
 })
@@ -208,30 +222,36 @@ test("leaves out what another request is using on Postgres", async () => {
       `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at) SELECT '${id}', '${userId}', secret_hash, 0, 0, ${expiresAt} FROM session LIMIT 1`
     )
 
-  const insertVerification = (id: string, action: string, sessionId: string, targetId = "NULL") =>
+  const insertVerification = (
+    id: string,
+    sessionId: string,
+    expiresAt: number,
+    targetId = "NULL"
+  ) =>
     app.database.query(
-      `INSERT INTO verification (id, action, user_id, session_id, target_id, created_at, expires_at) VALUES ('${id}', '${action}', '${userId}', '${sessionId}', ${targetId}, 0, ${now + 3000})`
+      `INSERT INTO verification (id, action, user_id, session_id, target_id, created_at, expires_at) VALUES ('${id}', '${targetId === "NULL" ? "application" : "auth_session_deletion"}', '${userId}', '${sessionId}', ${targetId}, 0, ${expiresAt})`
     )
 
-  // The other request is extending the session, so what it started is still needed.
-  await insertSession("test_extended", now - 1)
-  await insertVerification("test_action", "application", "test_extended")
-  await clean(["test_extended"])
-  expect(await getRows("session")).toEqual(["test_extended"])
-  expect(await getRows("verification")).toEqual(["test_action"])
-  await clean([])
-  expect(await getRows("session")).toEqual([])
-  expect(await getRows("verification")).toEqual([])
-
-  // Only the session it was going to sign out shows that this one ended.
+  // A request that started before it expired can still extend this session, and another device is
+  // confirming that it wants to sign it out.
   await insertSession("test_current", now + 3000)
-  await insertSession("test_other", now - 1)
-  await insertVerification("test_a", "auth_session_deletion", "test_current", "'test_other'")
-  await clean(["test_a"])
-  expect(await getRows("session")).toEqual(["test_current", "test_other"])
-  expect(await getRows("verification")).toEqual(["test_a"])
+  await insertSession("test_extended", now - 1)
+  await insertVerification("test_action", "test_extended", now + 3000)
+  await insertVerification("test_deletion", "test_current", now + 3000, "'test_extended'")
+  await clean(["test_deletion"])
+  expect(await getRows("session")).toEqual(["test_current", "test_extended"])
+  expect(await getRows("verification")).toEqual(["test_action", "test_deletion"])
+  await app.database.query("DELETE FROM verification")
+
+  // Deleting this session would wait for the request that uses its verification.
+  await insertSession("test_expired", now - 7200)
+  await insertVerification("test_used", "test_expired", now)
+  await insertVerification("test_unused", "test_expired", now)
+  await clean(["test_used"])
+  expect(await getRows("session")).toEqual(["test_current", "test_expired", "test_extended"])
+  expect(await getRows("verification")).toEqual(["test_used"])
   await clean([])
-  expect(await getRows("session")).toEqual(["test_current"])
+  expect(await getRows("session")).toEqual(["test_current", "test_extended"])
   expect(await getRows("verification")).toEqual([])
   await app.database.close()
 })

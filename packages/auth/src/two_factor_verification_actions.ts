@@ -395,7 +395,8 @@ export async function issueTwoFactorVerificationEmailCodeAction(
   try {
     const emailCode = await issueTwoFactorVerificationSessionEmailCode(
       server,
-      twoFactorVerificationSession.id
+      twoFactorVerificationSession.id,
+      user.emailAddress
     )
 
     await sendTwoFactorEmailCode(server, requestId, clientIPAddress, user.emailAddress, emailCode)
@@ -462,7 +463,8 @@ export async function issueTwoFactorVerificationPhoneCodeAction(
   try {
     const phoneCode = await issueTwoFactorVerificationSessionPhoneCode(
       server,
-      twoFactorVerificationSession.id
+      twoFactorVerificationSession.id,
+      user.phoneNumber
     )
 
     await sendTwoFactorPhoneCode(server, requestId, clientIPAddress, user.phoneNumber, phoneCode)

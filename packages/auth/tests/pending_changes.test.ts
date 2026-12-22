@@ -646,6 +646,55 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     }
   )
 
+  // The action has read the old one, and then another request changes it.
+  test.each([
+    { type: "email", during: "sign-in" },
+    { type: "phone", during: "sign-in" },
+    { type: "email", during: "setup" },
+    { type: "phone", during: "setup" }
+  ] as const)(
+    "no $type code of a second step goes to the old contact, during a $during",
+    async ({ type, during }) => {
+      const { browser } = await createAccount()
+      const visitor = app.openBrowser()
+
+      if (during === "setup") {
+        await expectOk(browser.run("start_two_factor_registration"))
+        await verifyIdentityWithEmailCode(app, browser)
+      } else {
+        await setTwoFactorMethods(app, ["email_code", "phone_code"])
+        expect(await visitor.run("sign_in", { emailAddress, password })).toBe("two_factor_required")
+      }
+
+      advanceTime(minute)
+      const messages = [app.emails.length, app.texts.length]
+      const transaction = AuthDatabase.prototype.transaction
+
+      vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
+        this: AuthDatabase,
+        statements
+      ) {
+        await app.database.query(
+          "UPDATE user SET email_address = 'new@example.com', phone_number = '+14155550199'"
+        )
+
+        return await transaction.call(this, statements)
+      })
+
+      const run = () =>
+        during === "setup"
+          ? browser.run(`issue_two_factor_registration_${type}_code`)
+          : visitor.run(`issue_two_factor_verification_${type}_code`)
+
+      expect(await run()).toBe("conflict")
+      vi.restoreAllMocks()
+      expect([app.emails.length, app.texts.length]).toEqual(messages)
+      expect(app.logs).toEqual([])
+      advanceTime(minute)
+      await expectOk(run())
+    }
+  )
+
   test("finishing one second step of a reset ends the others", async () => {
     await createAccount()
     await setTwoFactorMethods(app, ["phone_code"])
