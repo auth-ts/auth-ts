@@ -8,7 +8,7 @@ import {
   phoneMessageTypeTwoFactorPhoneCode
 } from "./logging"
 import { generateItemId } from "./random"
-import { hashRecoveryCode } from "./recovery_code"
+import { hashRecoveryCode, verifyRecoveryCodePattern } from "./recovery_code"
 import type { Server } from "./server"
 import { createSigninMethodLockStatement } from "./signin_method"
 import { toUnixSeconds } from "./time"
@@ -109,6 +109,10 @@ export async function verifyUserRecoveryCode(
   userId: string,
   recoveryCode: string
 ): Promise<TwoFactorProof | null> {
+  if (!verifyRecoveryCodePattern(recoveryCode)) {
+    return null
+  }
+
   const recoveryCodeHash = hashRecoveryCode(recoveryCode)
 
   const row = await server.database.queryOne(

@@ -11,7 +11,6 @@ import {
 } from "./identity_verification"
 import { logActionInternalError } from "./logging"
 import { validateActionAuthSession } from "./oauth_actions"
-import { verifyRecoveryCodePattern } from "./recovery_code"
 import {
   logIdentityVerificationTwoFactorRequestEvent,
   requestEventIdentityVerificationRecoveryCodeVerificationCompleted,
@@ -354,14 +353,8 @@ export async function verifyIdentityVerificationRecoveryCodeAction(
   let proof: TwoFactorProof | null
 
   try {
-    proof = verifyRecoveryCodePattern(recoveryCode)
-      ? await verifyUserRecoveryCode(server, user.id, recoveryCode)
-      : null
+    proof = await verifyUserRecoveryCode(server, user.id, recoveryCode)
   } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      return { errorCode: "conflict" }
-    }
-
     logActionInternalError(
       server,
       requestId,

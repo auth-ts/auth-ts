@@ -11,7 +11,7 @@ import {
 } from "./logging"
 import { hashPhoneCode, isPhoneCodeExpired } from "./phone_code"
 import { consumePhoneMessageRateLimit } from "./phone_messages"
-import { getUserRecoveryCodeCount, verifyRecoveryCodePattern } from "./recovery_code"
+import { getUserRecoveryCodeCount } from "./recovery_code"
 import {
   logSignedInRequestEvent,
   requestEventTwoFactorVerificationCompleted,
@@ -653,12 +653,10 @@ export async function verifyTwoFactorVerificationRecoveryCodeAction(
     return { errorCode: "rate_limited" }
   }
 
-  let proof: TwoFactorProof | null = null
+  let proof: TwoFactorProof | null
 
   try {
-    if (verifyRecoveryCodePattern(recoveryCode)) {
-      proof = await verifyUserRecoveryCode(server, user.id, recoveryCode)
-    }
+    proof = await verifyUserRecoveryCode(server, user.id, recoveryCode)
   } catch (error) {
     logActionInternalError(
       server,
