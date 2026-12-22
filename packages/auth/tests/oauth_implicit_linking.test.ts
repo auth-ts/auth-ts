@@ -24,9 +24,9 @@ const emailAddress = "user@example.com"
 const { config } = createProviderServer()
 
 const oauth: Record<string, OAuthProvider> = {
-  acme: { ...config, disableImplicitLinking: true },
+  acme: { ...config, allowImplicitLinking: false },
   other: config,
-  explicit: { ...config, disableImplicitLinking: false }
+  explicit: { ...config, allowImplicitLinking: true }
 }
 
 async function createApp(options: TestAppOptions = {}): Promise<TestApp> {

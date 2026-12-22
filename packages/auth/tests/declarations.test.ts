@@ -58,7 +58,7 @@ export const auth = createAuth({
     sendIdentityVerificationEmailCode: send
   },
   signinCode: { sendSigninEmailCode: send },
-  oauth: { google: { ...google, disableImplicitLinking: true } }
+  oauth: { google: { ...google, allowImplicitLinking: false } }
 })
 
 export const signedOut: Promise<void> = auth.deleteUserAuthSessions("a")
