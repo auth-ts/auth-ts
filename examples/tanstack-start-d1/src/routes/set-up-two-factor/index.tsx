@@ -38,7 +38,7 @@ const loadPage = createServerFn().handler(async () => {
   return {
     userEmailAddressSet: user.emailAddress !== null,
     userPhoneNumberSet: user.phoneNumber !== null,
-    twoFactorMethod: user.twoFactorMethod
+    twoFactorMethods: await auth.getUserTwoFactorMethods(user.id)
   }
 })
 
@@ -55,7 +55,7 @@ export const Route = createFileRoute("/set-up-two-factor/")({
 })
 
 function SetUpTwoFactorPage() {
-  const { userEmailAddressSet, userPhoneNumberSet, twoFactorMethod } = Route.useLoaderData()
+  const { userEmailAddressSet, userPhoneNumberSet, twoFactorMethods } = Route.useLoaderData()
 
   const [totpKey, setTOTPKey] = useState<{ totpKey: string; totpKeyURI: string } | null>(null)
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([])
@@ -158,7 +158,10 @@ function SetUpTwoFactorPage() {
     return (
       <>
         <h1>Set up your authenticator app</h1>
-        <p>Scan this QR code with your authenticator app, then enter the code it shows.</p>
+        <p>
+          Scan this QR code with your authenticator app, then enter the code it shows.
+          {twoFactorMethods.includes("totp") ? " Your current app isn't replaced until then." : ""}
+        </p>
         <QRCode value={totpKey.totpKeyURI} label="QR code for your authenticator app" />
         <p>Can't scan it? Enter this key in your app instead:</p>
         <p id="totp-key">{totpKey.totpKey.match(/.{4}/g)!.join(" ")}</p>
@@ -193,16 +196,14 @@ function SetUpTwoFactorPage() {
   return (
     <>
       <h1>
-        {twoFactorMethod === null
+        {twoFactorMethods.length < 1
           ? "Set up two-step verification"
-          : "Change your two-step verification method"}
+          : "Add a two-step verification method"}
       </h1>
       <p>
         Choose how you get your codes. An authenticator app is the safest of the three, because
         nobody can take over your codes with your email inbox or phone number.
-        {twoFactorMethod === null
-          ? ""
-          : " Your current method keeps working until you set up the new one."}
+        {twoFactorMethods.length < 1 ? "" : " The methods you already have stay set up."}
       </p>
       <div id="controls">
         <button
@@ -211,9 +212,9 @@ function SetUpTwoFactorPage() {
           disabled={pending !== null}
           onClick={handleChooseTOTP}
         >
-          {twoFactorMethod === "totp" ? "Use another authenticator app" : "Authenticator app"}
+          {twoFactorMethods.includes("totp") ? "Replace authenticator app" : "Authenticator app"}
         </button>
-        {userEmailAddressSet && twoFactorMethod !== "email_code" ? (
+        {userEmailAddressSet && !twoFactorMethods.includes("email_code") ? (
           <button
             id="choose-email-code-button"
             className="link-button"
@@ -223,7 +224,7 @@ function SetUpTwoFactorPage() {
             Email
           </button>
         ) : null}
-        {userPhoneNumberSet && twoFactorMethod !== "phone_code" ? (
+        {userPhoneNumberSet && !twoFactorMethods.includes("phone_code") ? (
           <button
             id="choose-phone-code-button"
             className="link-button"

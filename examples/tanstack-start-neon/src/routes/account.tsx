@@ -32,6 +32,7 @@ const loadPage = createServerFn().handler(async () => {
 
   const passkeys = await auth.getUserPasskeys(user.id)
   const oauthAccounts = await auth.getUserOAuthAccounts(user.id)
+  const twoFactorMethods = await auth.getUserTwoFactorMethods(user.id)
   const recoveryCodeCount = await auth.getUserRecoveryCodeCount(user.id)
   const authSessions = await auth.getUserAuthSessions(user.id)
 
@@ -51,7 +52,8 @@ const loadPage = createServerFn().handler(async () => {
     userDisplayUsername: user.displayUsername,
     userPasswordSet: user.passwordHash !== null,
     passkeyOnly: user.passkeyOnly,
-    twoFactorMethod: user.twoFactorMethod,
+    twoFactorEnabled: user.twoFactorEnabled,
+    twoFactorMethods,
     recoveryCodeCount,
     identityVerificationAvailable:
       methods.passkey ||
@@ -89,7 +91,8 @@ function AccountPage() {
     userDisplayUsername,
     userPasswordSet,
     passkeyOnly,
-    twoFactorMethod,
+    twoFactorEnabled,
+    twoFactorMethods,
     recoveryCodeCount,
     identityVerificationAvailable,
     passkeys,
@@ -244,7 +247,7 @@ function AccountPage() {
                 "update-password",
                 "start_password_update",
                 {},
-                twoFactorMethod === null ? "/update-password/verify-password" : "/verify-identity"
+                twoFactorEnabled ? "/verify-identity" : "/update-password/verify-password"
               )
             }
           >
@@ -252,37 +255,61 @@ function AccountPage() {
           </button>
         </section>
       ) : null}
-      {userPasswordSet && (!passkeyOnly || twoFactorMethod !== null) ? (
+      {userPasswordSet && (!passkeyOnly || twoFactorEnabled) ? (
         <section>
           <h2>Two-step verification</h2>
           <p id="two-factor-description">
-            {twoFactorMethod === null
-              ? "After your password, also enter a code from an authenticator app, email or text message."
-              : `On. After your password, we ask for a code. Method: ${twoFactorMethodNames[twoFactorMethod]}.`}{" "}
+            {twoFactorEnabled
+              ? "On. After your password, we ask for a code. These methods are set up."
+              : "After your password, also enter a code from an authenticator app, email or text message."}{" "}
             It doesn't change signing in without your password.
           </p>
-          <div className="controls">
-            {passkeyOnly ? null : (
-              <button
-                id="set-up-two-factor-button"
-                className="block-button"
-                disabled={pending !== null || !identityVerificationAvailable}
-                onClick={() => startFlow("set-up-two-factor", "start_two_factor_registration", {})}
-              >
-                {twoFactorMethod === null ? "Turn on two-step verification" : "Change method"}
-              </button>
-            )}
-            {twoFactorMethod === null ? null : (
-              <button
-                id="turn-off-two-factor-button"
-                className="link-button"
-                disabled={pending !== null}
-                onClick={() => startFlow("turn-off-two-factor", "start_two_factor_deletion", {})}
-              >
-                Turn off
-              </button>
-            )}
-          </div>
+          {twoFactorMethods.length > 0 ? (
+            <ul id="two-factor-methods-list">
+              {twoFactorMethods.map((method) => {
+                const recipient = {
+                  totp: null,
+                  email_code: userEmailAddress,
+                  phone_code: userPhoneNumber
+                }[method]
+
+                return (
+                  <li key={method}>
+                    <p>
+                      {
+                        {
+                          totp: "Authenticator app",
+                          email_code: "Email",
+                          phone_code: "Text message"
+                        }[method]
+                      }
+                      {recipient === null ? "" : `: ${recipient}`}
+                    </p>
+                    <button
+                      className="link-button"
+                      aria-label={`Remove ${twoFactorMethodNames[method]}`}
+                      disabled={pending !== null}
+                      onClick={() =>
+                        startFlow(method, "start_two_factor_deletion", { twoFactorMethod: method })
+                      }
+                    >
+                      Remove
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          ) : null}
+          {passkeyOnly ? null : (
+            <button
+              id="set-up-two-factor-button"
+              className="block-button"
+              disabled={pending !== null || !identityVerificationAvailable}
+              onClick={() => startFlow("set-up-two-factor", "start_two_factor_registration", {})}
+            >
+              {twoFactorEnabled ? "Add or replace a method" : "Turn on two-step verification"}
+            </button>
+          )}
         </section>
       ) : null}
       {!userPasswordSet && !passkeyOnly && canSendCodes ? (
@@ -360,9 +387,9 @@ function AccountPage() {
         <p id="recovery-codes-description">
           {recoveryCodeCount > 0
             ? `You have ${recoveryCodeCount} unused recovery ${recoveryCodeCount === 1 ? "code" : "codes"}.`
-            : twoFactorMethod === null
-              ? "You have no recovery codes."
-              : "You have no recovery codes left. Generate new ones, or you could lose access to your account."}{" "}
+            : twoFactorEnabled
+              ? "You have no recovery codes left. Generate new ones, or you could lose access to your account."
+              : "You have no recovery codes."}{" "}
           They get you back into your account if you can't complete two-step verification, or if you
           only allow passkeys and lose them.
         </p>
@@ -501,7 +528,7 @@ function AccountPage() {
             )
           })}
         </ul>
-        {authSessions.length > 1 || twoFactorMethod !== null ? (
+        {authSessions.length > 1 || twoFactorEnabled ? (
           <button
             id="sign-out-other-devices-button"
             className="block-button"
@@ -527,7 +554,7 @@ function AccountPage() {
           >
             Sign out
           </button>
-          {twoFactorMethod === null ? null : (
+          {twoFactorEnabled ? (
             <button
               id="sign-out-and-forget-device-button"
               className="link-button"
@@ -536,7 +563,7 @@ function AccountPage() {
             >
               Sign out and forget this device
             </button>
-          )}
+          ) : null}
           <button
             id="sign-out-all-devices-button"
             className="link-button"

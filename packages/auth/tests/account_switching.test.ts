@@ -619,8 +619,8 @@ describe("adding an account", () => {
 
     expect(await getAccounts(app, browser)).toEqual([`*${second}`, first])
     expect(recoveryCodes).toHaveLength(10)
-    const user = await app.auth.getUser(await getUserId(app, browser))
-    expect(user.twoFactorMethod).toBe(method)
+    const userId = await getUserId(app, browser)
+    expect(await app.auth.getUserTwoFactorMethods(userId)).toEqual([method])
   })
 
   test("works with sign-up, by passkey, code and OAuth", async () => {

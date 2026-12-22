@@ -25,7 +25,9 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/account", "identity_verification_session_token")
   }
 
-  if (!identityVerificationSession.userPasswordVerified) {
+  const { twoFactorMethods, userPasswordVerified } = identityVerificationSession
+
+  if (!userPasswordVerified || !twoFactorMethods.includes("totp")) {
     redirectTo("/verify-identity")
   }
 })
@@ -91,15 +93,8 @@ function VerifyIdentityVerifyTOTPPage() {
           Continue
         </button>
       </form>
-      <Link
-        id="use-recovery-code-link"
-        to="/verify-identity/verify-recovery-code"
-        className="link-button"
-      >
-        Use a recovery code
-      </Link>
-      <Link id="cancel-button" to="/verify-identity" className="link-button">
-        Cancel
+      <Link id="try-another-way-link" to="/verify-identity" className="link-button">
+        Try another way
       </Link>
     </>
   )

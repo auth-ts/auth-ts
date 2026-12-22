@@ -395,7 +395,7 @@ describe.each([
       "passkey",
       "oauth_account",
       ...(signin.options === undefined ? [] : ["recovery_code"]),
-      ...(signin.options === twoFactorOptions ? ["totp_credential"] : [])
+      ...(signin.options === twoFactorOptions ? ["two_factor"] : [])
     ]
 
     const rows = await getRows(app, tables)

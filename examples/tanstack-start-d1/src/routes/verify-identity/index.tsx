@@ -62,6 +62,7 @@ const loadPage = createServerFn().handler(async () => {
     user,
     verifyingAction,
     userPasswordVerified: identityVerificationSession.userPasswordVerified,
+    twoFactorMethods: identityVerificationSession.twoFactorMethods,
     passkeyCount,
     oauthAccounts,
     enabledOAuthProviders: getEnabledOAuthProviders(),
@@ -288,7 +289,7 @@ function VerifyIdentityPage() {
       <h1>{recoveryCode ? "Two-step verification" : "Verify your identity"}</h1>
       <p>
         {recoveryCode
-          ? "Your password is correct. Complete the second step to continue."
+          ? "Your password is correct. Choose how to complete the second step."
           : "Verify your identity to continue."}
       </p>
       <div id="controls">

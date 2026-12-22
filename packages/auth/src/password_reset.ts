@@ -24,6 +24,7 @@ import {
   createVerificationDeletionStatement,
   createVerificationExpiration,
   deleteVerification,
+  getPasswordResetMethod,
   type PasswordResetAction,
   passwordResetActions
 } from "./verification"
@@ -231,7 +232,7 @@ export async function getPasswordReset(
   const startedWithUsername =
     action === "username_password_reset" || action === "username_phone_number_password_reset"
 
-  const sentByEmail = action === "password_reset" || action === "username_password_reset"
+  const sentByEmail = getPasswordResetMethod(action) === "email_code"
 
   const passwordResetSession: PasswordResetSession = {
     id: passwordResetSessionId,
@@ -346,7 +347,7 @@ export async function setPasswordResetSessionAsUserIdentityVerified(
   server: Server,
   passwordResetSessionId: string,
   verificationMethod: "email_code" | "phone_code"
-): Promise<void> {
+): Promise<{ twoFactorVerified: boolean }> {
   const updateStatement = {
     statement: `UPDATE verification SET identity_verified = 1 WHERE id = ? AND ${createActionCondition(passwordResetActions)} AND identity_verified = 0`,
     params: [passwordResetSessionId]
@@ -354,18 +355,29 @@ export async function setPasswordResetSessionAsUserIdentityVerified(
 
   if (!server.twoFactor) {
     await server.database.execute(updateStatement.statement, updateStatement.params)
-    return
+    return { twoFactorVerified: false }
   }
 
-  await server.database.transaction([
-    // Another code to the same address or number would prove nothing new.
+  const results = await server.database.transaction([
+    // For someone with only this method, another code to the same address or number would prove
+    // nothing new. Anyone with another method has something better to show.
     createPasswordResetTwoFactorInsertStatement(
       passwordResetSessionId,
-      "verification.identity_verified = 0 AND EXISTS (SELECT 1 FROM user WHERE user.id = verification.user_id AND user.two_factor_method = ?)",
-      [verificationMethod]
+      `verification.identity_verified = 0
+AND EXISTS (SELECT 1 FROM user WHERE user.id = verification.user_id AND user.two_factor_enabled = 1)
+AND EXISTS (SELECT 1 FROM two_factor WHERE two_factor.user_id = verification.user_id AND two_factor.method = ?)
+AND NOT EXISTS (SELECT 1 FROM two_factor WHERE two_factor.user_id = verification.user_id AND two_factor.method <> ?)`,
+      [verificationMethod, verificationMethod]
     ),
-    updateStatement
+    updateStatement,
+    {
+      statement:
+        "SELECT id FROM verification WHERE target_id = ? AND action = 'password_reset_two_factor'",
+      params: [passwordResetSessionId]
+    }
   ])
+
+  return { twoFactorVerified: results[2] !== undefined && results[2].count() > 0 }
 }
 
 export async function completePasswordReset(
@@ -395,7 +407,7 @@ WHERE user.id = verification.user_id
 AND verification.id = ?
 AND ${createActionCondition(passwordResetActions)}
 AND verification.identity_verified = 1
-${createTwoFactorCondition("user.two_factor_method IS NULL")}
+${createTwoFactorCondition("user.two_factor_enabled = 0")}
 ${createNotPasskeyOnlyCondition(server)}
 RETURNING user.id`,
         params: [
@@ -411,7 +423,7 @@ SELECT ?, user_id, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} 
 WHERE id = ?
 AND ${createActionCondition(passwordResetActions)}
 AND identity_verified = 1
-${createTwoFactorCondition("EXISTS (SELECT 1 FROM user WHERE user.id = verification.user_id AND user.two_factor_method IS NULL)")}
+${createTwoFactorCondition("EXISTS (SELECT 1 FROM user WHERE user.id = verification.user_id AND user.two_factor_enabled = 0)")}
 ${createVerificationUserNotPasskeyOnlyCondition(server)}`,
         params: [
           authSession.id,

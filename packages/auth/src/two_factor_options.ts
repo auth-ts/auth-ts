@@ -34,7 +34,12 @@ interface TwoFactorNotifications {
     emailAddress: string,
     twoFactorMethod: TwoFactorMethod
   ) => Promise<void>
-  sendTwoFactorDeletedNotificationEmail?: (emailAddress: string) => Promise<void>
+  /** `twoFactorEnabled` is false when that was the last method, so two-step verification is off. */
+  sendTwoFactorDeletedNotificationEmail?: (
+    emailAddress: string,
+    twoFactorMethod: TwoFactorMethod,
+    twoFactorEnabled: boolean
+  ) => Promise<void>
   sendRecoveryCodeUsedNotificationEmail?: (
     emailAddress: string,
     remainingRecoveryCodeCount: number

@@ -11,7 +11,7 @@ const tableNames = new Set([
   "verification",
   "passkey",
   "oauth_account",
-  "totp_credential",
+  "two_factor",
   "recovery_code",
   "rate_limit"
 ])

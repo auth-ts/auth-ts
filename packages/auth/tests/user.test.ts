@@ -31,7 +31,7 @@ test.each([
   await expectOk(browser.run("set_username", { username: "Davey" }))
 
   await app.database.query(
-    `UPDATE user SET phone_number = '${phoneNumber}', name = 'Ada', picture = 'https://example.com/a.png', two_factor_method = 'email_code', created_at = 100, updated_at = 200 WHERE id = '${userId}'`
+    `UPDATE user SET phone_number = '${phoneNumber}', name = 'Ada', picture = 'https://example.com/a.png', two_factor_enabled = 1, created_at = 100, updated_at = 200 WHERE id = '${userId}'`
   )
 
   const send = async () => {}
@@ -69,7 +69,7 @@ test.each([
     passwordHash: expect.any(Uint8Array),
     passwordSalt: expect.any(Uint8Array),
     passkeyOnly: false,
-    twoFactorMethod: "email_code",
+    twoFactorEnabled: true,
     createdAt: new Date(100_000),
     updatedAt: new Date(200_000)
   } satisfies User)
@@ -97,7 +97,7 @@ test("what an app doesn't have is empty", async () => {
     passwordHash: null,
     passwordSalt: null,
     passkeyOnly: false,
-    twoFactorMethod: null,
+    twoFactorEnabled: false,
     createdAt: expect.any(Date),
     updatedAt: expect.any(Date)
   })

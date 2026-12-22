@@ -32,7 +32,7 @@ const loadPage = createServerFn().handler(async () => {
     "password_reset_session_token"
   )
 
-  if (user.twoFactorMethod !== null && !passwordResetSession.twoFactorVerified) {
+  if (user.twoFactorEnabled && !passwordResetSession.twoFactorVerified) {
     redirectTo("/verify-two-factor")
   }
 

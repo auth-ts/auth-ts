@@ -68,6 +68,8 @@ Use the [server functions](/docs/reference/server) to read a pending operation i
 
 [Every table](/docs/reference/database) is in the reference.
 
+`two_factor` has one row for each method someone [set up](/docs/account/two-factor), and `user.two_factor_enabled` is `1` while there is at least one. Signing in with a password only reads the user, so keep the two in agreement if you ever change them yourself.
+
 ## Change users in your own code
 
 `user.name` and `user.picture` are yours to change, for example on a profile page. auth.ts only fills them in from a provider while they're null, so it never replaces what you saved. [`auth.getUser(userId)`](/docs/reference/server) returns them.
@@ -77,7 +79,7 @@ It also returns two dates:
 - **`createdAt`** is when the account was created. It never changes.
 - **`updatedAt`** is when the user's row last changed. It starts out the same as `createdAt`.
 
-auth.ts updates `updated_at` when it changes the email address, phone number, username, password, two-step verification method or passkey-only sign-in, and when a provider fills in a name or picture. Nothing else changes it, such as signing in, adding a passkey or saving the same value again.
+auth.ts updates `updated_at` when it changes the email address, phone number, username, password, passkey-only sign-in or whether two-step verification is on, and when a provider fills in a name or picture. Nothing else changes it, such as signing in, adding a passkey or a second two-step method, or saving the same value again.
 
 There's no trigger, so set it yourself when your own code changes a user. Do it in the same query, and leave `created_at` alone:
 
@@ -109,20 +111,20 @@ To replace one option with another, do it in two rounds. In a single migration, 
 
 This is what each option adds:
 
-| Option                                            | Tables            | Columns                                             |
-| ------------------------------------------------- | ----------------- | --------------------------------------------------- |
-| `emailAddress`, or a provider in `oauth`          |                   | `user.email_address`                                |
-| `phoneNumber`                                     |                   | `user.phone_number`                                 |
-| `username`                                        |                   | `user.username`, `user.display_username`            |
-| `password`                                        |                   | `user.password_hash`, `user.password_salt`          |
-| `password: { twoFactor }`                         | `recovery_code`   | `user.two_factor_method`                            |
-| `password: { twoFactor: { totp } }`               | `totp_credential` | `verification.totp_key`                             |
-| `passkey`                                         | `passkey`         | The new passkey and the challenge in `verification` |
-| `passkey: { allowPasskeyOnly: true }`             | `recovery_code`   | `user.passkey_only`                                 |
-| `oauth`                                           | `oauth_account`   | The state, PKCE secret and URLs in `verification`   |
-| [`clientIPCountryHeader`](/docs/sessions/devices) |                   | `session.ip_country`                                |
+| Option                                            | Tables                        | Columns                                                                     |
+| ------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------- |
+| `emailAddress`, or a provider in `oauth`          |                               | `user.email_address`                                                        |
+| `phoneNumber`                                     |                               | `user.phone_number`                                                         |
+| `username`                                        |                               | `user.username`, `user.display_username`                                    |
+| `password`                                        |                               | `user.password_hash`, `user.password_salt`                                  |
+| `password: { twoFactor }`                         | `two_factor`, `recovery_code` | `user.two_factor_enabled`                                                   |
+| `password: { twoFactor: { totp } }`               |                               | `two_factor.key`, `two_factor.last_used_time_step`, `verification.totp_key` |
+| `passkey`                                         | `passkey`                     | The new passkey and the challenge in `verification`                         |
+| `passkey: { allowPasskeyOnly: true }`             | `recovery_code`               | `user.passkey_only`                                                         |
+| `oauth`                                           | `oauth_account`               | The state, PKCE secret and URLs in `verification`                           |
+| [`clientIPCountryHeader`](/docs/sessions/devices) |                               | `session.ip_country`                                                        |
 
-`verification` also gets `code_hash` and `code_salt` with `emailAddress` or `phoneNumber`. `user.name`, `user.picture`, `user.created_at` and `user.updated_at` are always there. New columns of `user` are empty for existing accounts, and `passkey_only` is `0`.
+`verification` also gets `code_hash` and `code_salt` with `emailAddress` or `phoneNumber`. `user.name`, `user.picture`, `user.created_at` and `user.updated_at` are always there. New columns of `user` are empty for existing accounts, and `passkey_only` and `two_factor_enabled` are `0`.
 
 `enabled: false` keeps every table and column. Names in [`applicationActions`](/docs/account/application-actions) need no migration.
 
@@ -130,16 +132,16 @@ When you remove an option, deploy the new configuration first and apply the migr
 
 Removing an option for good also deletes what your users saved with it, and they can't get it back. `generate` refuses to drop these columns and tables from your Drizzle schema unless you pass `--allow-removal`:
 
-| Option you remove                                          | What `generate` protects                                     | To pause it instead              |
-| ---------------------------------------------------------- | ------------------------------------------------------------ | -------------------------------- |
-| `phoneNumber`                                              | `user.phone_number`                                          |                                  |
-| `username`                                                 | `user.username`, `user.display_username`                     |                                  |
-| `password`                                                 | `user.password_hash`, `user.password_salt`                   | `enabled: false`                 |
-| The last provider in `oauth`                               | `oauth_account`                                              | `enabled: false` in the provider |
-| [`emailAddress`](#stop-using-email-addresses)              | `user.email_address`                                         |                                  |
-| [`passkey`](#stop-using-passkeys)                          | `passkey`                                                    | `enabled: false`                 |
-| [`allowPasskeyOnly`](#stop-allowing-passkey-only-accounts) | `user.passkey_only`, `recovery_code`                         | `enabled: false` in `passkey`    |
-| [`twoFactor`](#stop-using-two-step-verification)           | `user.two_factor_method`, `totp_credential`, `recovery_code` | `enabled: false`                 |
+| Option you remove                                          | What `generate` protects                                 | To pause it instead              |
+| ---------------------------------------------------------- | -------------------------------------------------------- | -------------------------------- |
+| `phoneNumber`                                              | `user.phone_number`                                      |                                  |
+| `username`                                                 | `user.username`, `user.display_username`                 |                                  |
+| `password`                                                 | `user.password_hash`, `user.password_salt`               | `enabled: false`                 |
+| The last provider in `oauth`                               | `oauth_account`                                          | `enabled: false` in the provider |
+| [`emailAddress`](#stop-using-email-addresses)              | `user.email_address`                                     |                                  |
+| [`passkey`](#stop-using-passkeys)                          | `passkey`                                                | `enabled: false`                 |
+| [`allowPasskeyOnly`](#stop-allowing-passkey-only-accounts) | `user.passkey_only`, `recovery_code`                     | `enabled: false` in `passkey`    |
+| [`twoFactor`](#stop-using-two-step-verification)           | `user.two_factor_enabled`, `two_factor`, `recovery_code` | `enabled: false`                 |
 
 Check that everyone has another way to sign in first, and that nobody still gets their [second step](#remove-only-one-method) by the email address or phone number you're removing. `--sql` never replaces a file, so it doesn't check this.
 
@@ -179,11 +181,7 @@ To pause passkeys, set `enabled: false` in `passkey` and keep the table. To remo
 Removing the last of these deletes the email address of every user, and you can't get them back from the database. Anyone who only signs in by email is locked out.
 
 1. **Check that everyone has another way to sign in,** and export the addresses if you need them.
-2. **Check that nobody gets their second step by email,** if you use two-step verification. They could only get in with a recovery code:
-
-   ```sql
-   SELECT id FROM "user" WHERE two_factor_method = 'email_code'
-   ```
+2. **Check that nobody gets their second step only by email,** if you use two-step verification. They could only get in with a recovery code. Use [this query](#remove-only-one-method) with `email_code`.
 
 3. **Remove `emailAddress` and `oauth` from `createAuth` and deploy.**
 4. **Delete the column** with `--allow-removal` as above. Without it, `generate` refuses to drop `email_address` from your Drizzle schema.
@@ -197,13 +195,14 @@ To pause it, set `enabled: false` in `twoFactor`. That stops new setups, and peo
 1. **Set `enabled: false` and deploy.** Ask the people who use it to turn it off.
 
    ```sql
-   SELECT id, two_factor_method FROM "user" WHERE two_factor_method IS NOT NULL
+   SELECT id FROM "user" WHERE two_factor_enabled = 1
    ```
 
-2. **Decide about anyone left.** After this, their password is enough to get in, so tell them first:
+2. **Decide about anyone left.** After this, their password is enough to get in, so tell them first. Run both together:
 
    ```sql
-   UPDATE "user" SET two_factor_method = NULL, updated_at = unixepoch() WHERE two_factor_method IS NOT NULL
+   UPDATE "user" SET two_factor_enabled = 0, updated_at = unixepoch() WHERE two_factor_enabled = 1;
+   DELETE FROM two_factor;
    ```
 
    On Postgres, use `floor(extract(epoch FROM now()))` instead of `unixepoch()`.
@@ -211,19 +210,30 @@ To pause it, set `enabled: false` in `twoFactor`. That stops new setups, and peo
 3. **Remove `twoFactor` from `createAuth` and deploy.**
 4. **Delete the columns and tables** with `--allow-removal` as above. This deletes every authenticator app, and the recovery codes too unless you allow passkey-only accounts.
 
-If you skip a step, every action returns `unexpected_error` while someone still has two-step verification, and the log says why. Without `--allow-removal`, `generate` refuses to drop `two_factor_method` and `totp_credential`. Neither can help if you write migrations by hand and drop the column first. Then nothing knows who had it, and their password is enough.
+If you skip a step, every action returns `unexpected_error` while someone still has two-step verification, and the log says why. Without `--allow-removal`, `generate` refuses to drop `two_factor_enabled` and `two_factor`. Neither can help if you write migrations by hand and drop the column first. Then nothing knows who had it, and their password is enough.
 
 ### Remove only one method
 
-You don't need the steps above. Removing one method lets nobody in with only a password: the people who use it need a recovery code until they choose another method. Removing `emailAddress` or `phoneNumber` removes its method too.
+You don't need the steps above. Removing one method lets nobody in with only a password: people keep using their other methods, and those who have no other need a recovery code until they set one up. Removing `emailAddress` or `phoneNumber` removes its method too.
 
-Find them first, and ask them to choose another method while they still can. The names are `totp` for authenticator apps, `email_code` for email and `phone_code` for text messages:
+Find the people who have nothing else first, and ask them to set up another method while they still can. The names are `totp` for authenticator apps, `email_code` for email and `phone_code` for text messages. This finds who only has email, in an app that keeps the other two:
 
 ```sql
-SELECT id FROM "user" WHERE two_factor_method = 'totp'
+SELECT user_id FROM two_factor WHERE method = 'email_code' AND user_id NOT IN (
+  SELECT user_id FROM two_factor WHERE method = 'totp' AND key IS NOT NULL
+  UNION
+  SELECT two_factor.user_id FROM two_factor INNER JOIN "user" ON "user".id = two_factor.user_id
+  WHERE two_factor.method = 'phone_code' AND "user".phone_number IS NOT NULL
+)
 ```
 
-Don't change `two_factor_method` for anyone left. Without it, their password is enough to get in.
+Only list methods inside the brackets that your app still offers afterwards. What people set up stays in `two_factor` when you take out its method, but they can't use it. For email, copy the part for text messages with `email_code` and `email_address`. If nothing is left to list, leave out everything from `AND user_id`.
+
+The other conditions matter if you ever removed an option with its columns and added it again. Then the key, address or number is gone, and the method doesn't work until people set it up again.
+
+Don't change `two_factor_enabled` for anyone left. Without it, their password is enough to get in.
+
+Removing `totp` also deletes the key of every authenticator app, so `generate` asks for `--allow-removal`. The keys don't come back if you add `totp` again later. People then have to set up their app again.
 
 ## Upgrade from Drizzle 0.45 to 1.0
 

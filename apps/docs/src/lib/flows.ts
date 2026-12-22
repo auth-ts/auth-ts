@@ -82,8 +82,8 @@ export const stepLabels: Partial<Record<ActionName, string>> = {
   verify_two_factor_registration_email_code: "Check the email code",
   issue_two_factor_registration_phone_code: "Send a text",
   verify_two_factor_registration_phone_code: "Check the text code",
-  start_two_factor_deletion: "Start turning it off",
-  confirm_two_factor_deletion: "Turn it off",
+  start_two_factor_deletion: "Start removing a method",
+  confirm_two_factor_deletion: "Remove it",
   verify_two_factor_verification_totp: "Enter the app’s code",
   issue_two_factor_verification_email_code: "Send the second code",
   verify_two_factor_verification_email_code: "Check it and finish",
@@ -340,13 +340,13 @@ export const flows = {
         "issue_two_factor_registration_phone_code",
         "verify_two_factor_registration_phone_code"
       ],
-      "Switch from email to app": [
+      "Add an app to email": [
         "start_two_factor_registration",
         ...twoStepChecks["Two-step email"],
         "issue_two_factor_registration_totp_key",
         "verify_two_factor_registration_totp"
       ],
-      ...twoStepPaths("start_two_factor_deletion", ["confirm_two_factor_deletion"], "Turn off · ")
+      ...twoStepPaths("start_two_factor_deletion", ["confirm_two_factor_deletion"], "Remove · ")
     },
     related: [
       "cancel_identity_verification",

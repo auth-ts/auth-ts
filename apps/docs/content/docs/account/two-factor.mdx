@@ -51,11 +51,48 @@ Every code can be phished: a fake site can ask for it and use it right away. Sug
 
 <Walkthrough id="account/two-factor" />
 
-People confirm it's them, choose a method and enter a code from it. Only a method that worked is turned on. Everyone has one method at a time. Changing it takes the same steps, and the old one works until the new one does.
+People confirm it's them, choose a method and enter a code from it. Only a method that worked is turned on. Having an email address or phone number on the account doesn't turn on its codes.
+
+To add another method, they do the same again. They confirm it's them with one they already have, or a passkey. Every other method stays, and people [choose one](/docs/sign-in/two-factor#let-people-choose) when they sign in. An account has one authenticator app at a time, so setting one up again replaces it, and the old one works until the new one does.
+
+Suggest a second method. Someone who loses their phone can then still use their email.
 
 The last step returns `recoveryCodes` if they had none left. [Show them once](/docs/account/recovery-codes#show-them-once) before you continue.
 
-`auth.getUser(user.id)` returns the method as `twoFactorMethod`, or `null`.
+### Show what's set up
+
+`auth.getUser(user.id)` returns `twoFactorEnabled`, which is `true` with at least one method. For your account settings, this returns the methods themselves, such as `["totp", "email_code"]`:
+
+```ts
+const twoFactorMethods = await auth.getUserTwoFactorMethods(user.id)
+```
+
+It also returns the ones you no longer offer, so people can remove them. Only call it with the ID of the signed-in user. Never show someone's methods before their password is right.
+
+### Remove a method
+
+`start_two_factor_deletion` takes the `twoFactorMethod` to remove. People confirm it's them with any of their methods, and then finish with `confirm_two_factor_deletion`. Only that method goes.
+
+Removing the last one turns two-step verification off. Say so on the page before they confirm. Your server can read what the page needs from the pending removal:
+
+```ts
+const { twoFactorDeletionSession } =
+  await auth.validateRequestTwoFactorDeletionSessionToken(request)
+
+const {
+  id: twoFactorDeletionSessionId,
+  twoFactorMethod,
+  lastTwoFactorMethod
+} = twoFactorDeletionSession
+```
+
+Send the ID back when they confirm or cancel. If another tab has started removing something else, you get `conflict` instead of the wrong method being removed, so load the page again:
+
+```ts
+await authClient.sendAction("confirm_two_factor_deletion", { twoFactorDeletionSessionId })
+```
+
+Adding or removing a method ends the account's other pending second steps, setups and removals, and any password reset where the code was already entered. They were allowed with the methods from before.
 
 ### Show a QR code
 
@@ -84,13 +121,13 @@ export function QRCode({ value }: { value: string }) {
 
 ## What needs both steps
 
-- [Signing in](/docs/sign-in/two-factor) with a password, and resetting it. If both codes would go to the same place, the reset code is enough.
+- [Signing in](/docs/sign-in/two-factor) with a password, and resetting it. If their only method gets its codes in the same place, the reset code is enough.
 - Changing or removing the password. A passkey doesn't replace this.
 - Every other [identity check](/docs/account/verify), such as changing the email address, registering a passkey or deleting the account. A passkey also works for these.
 
 An email code, text or provider alone no longer confirms it's them.
 
-The email address or phone number that gets the codes can be changed but not removed. That returns `used_for_two_factor`. Removing the password also turns two-step verification off.
+An email address or phone number that gets the codes can be changed but not removed. That returns `used_for_two_factor` until they remove its method. Removing the password also turns two-step verification off.
 
 ## Remember a device
 
@@ -118,16 +155,16 @@ A remembered device isn't a signed-in session. A session signs someone in. A rem
 
 ### When it's forgotten
 
-| What happens                                                                                                 | Remembered devices                                                    |
-| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| They sign out, their session expires, or they switch accounts                                                | Kept                                                                  |
-| They [sign out and forget this device](/docs/sessions/sign-out#forget-this-device)                           | This one is forgotten, for that account                               |
-| They [sign out another device](/docs/sessions/sign-out-device)                                               | That one is forgotten, if they last signed in there with the password |
-| They [sign out all other devices](/docs/sessions/sign-out-others)                                            | All but this one are forgotten                                        |
-| They [sign out everywhere](/docs/sessions/everywhere), or your server calls `deleteUserAuthSessions`         | All are forgotten                                                     |
-| The password is changed, removed or reset                                                                    | All are forgotten                                                     |
-| The second step is changed or turned off, or the email address or phone number that gets the code is changed | All are forgotten                                                     |
-| They recover the account or [allow only passkeys](/docs/account/passkey-only)                                | All are forgotten                                                     |
+| What happens                                                                                                | Remembered devices                                                    |
+| ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| They sign out, their session expires, or they switch accounts                                               | Kept                                                                  |
+| They [sign out and forget this device](/docs/sessions/sign-out#forget-this-device)                          | This one is forgotten, for that account                               |
+| They [sign out another device](/docs/sessions/sign-out-device)                                              | That one is forgotten, if they last signed in there with the password |
+| They [sign out all other devices](/docs/sessions/sign-out-others)                                           | All but this one are forgotten                                        |
+| They [sign out everywhere](/docs/sessions/everywhere), or your server calls `deleteUserAuthSessions`        | All are forgotten                                                     |
+| The password is changed, removed or reset                                                                   | All are forgotten                                                     |
+| A method is added, replaced or removed, or the email address or phone number that gets its codes is changed | All are forgotten                                                     |
+| They recover the account or [allow only passkeys](/docs/account/passkey-only)                               | All are forgotten                                                     |
 
 ### Before you turn it on
 
@@ -145,11 +182,13 @@ DELETE FROM verification WHERE action = 'remembered_device'
 
 A [recovery code](/docs/account/recovery-codes) replaces the second step once. Two-step verification stays on. Show how many are left, and warn people who have none.
 
-Someone who loses their method and their recovery codes can still use another way to sign in, such as a passkey. To help anyone else, check that it's them, then turn it off in your database. This also deletes the lost codes, so they get new ones when they set it up again:
+Someone who loses all their methods and their recovery codes can still use another way to sign in, such as a passkey. To help anyone else, check that it's them, then turn it off in your database. Run all four together. This also deletes the lost codes, so they get new ones when they set it up again. The last one ends everything they started and haven't finished, and forgets their remembered devices. They stay signed in where they are:
 
 ```sql
-UPDATE "user" SET two_factor_method = NULL, updated_at = unixepoch() WHERE id = 'the user ID';
+UPDATE "user" SET two_factor_enabled = 0, updated_at = unixepoch() WHERE id = 'the user ID';
+DELETE FROM two_factor WHERE user_id = 'the user ID';
 DELETE FROM recovery_code WHERE user_id = 'the user ID';
+DELETE FROM verification WHERE user_id = 'the user ID';
 ```
 
 On Postgres, use `floor(extract(epoch FROM now()))` instead of `unixepoch()`.
@@ -181,4 +220,4 @@ twoFactor: {
 }
 ```
 
-If you take out one method, the people who use it need a recovery code. They are never let in with just a password. To remove two-step verification for good, follow [these steps](/docs/database#stop-using-two-step-verification).
+If you take out one method, people keep using their other ones. Those who have no other need a recovery code. They are never let in with just a password. To remove two-step verification for good, follow [these steps](/docs/database#stop-using-two-step-verification).

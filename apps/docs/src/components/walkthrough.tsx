@@ -93,8 +93,10 @@ const samples: Record<string, string | boolean> = {
   allOtherDevices: true,
   forgetDevice: true,
   authSessionDeletionSessionId: "p6t2n8c5z1r7",
+  twoFactorDeletionSessionId: "h7d3w9f2x5k8",
   operationId: "0b1c9f5e-6d0a-4a53-9a0e-2f5d1c7b8e64",
-  provider: "google"
+  provider: "google",
+  twoFactorMethod: "totp"
 }
 
 function Simulation({

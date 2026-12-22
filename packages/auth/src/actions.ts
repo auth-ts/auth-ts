@@ -241,7 +241,9 @@ import {
   parseClientDataJSON
 } from "./webauthn/parse"
 import { encodeBase64 } from "@oslojs/encoding"
+import { getUserTwoFactorMethods } from "./two_factor"
 import { deleteTwoFactorDeletionSession } from "./two_factor_deletion"
+import type { TwoFactorMethod } from "./two_factor_options"
 import { deleteTwoFactorRegistrationSession } from "./two_factor_registration"
 import { startTwoFactorVerification } from "./two_factor_verification_actions"
 
@@ -1338,7 +1340,7 @@ export async function signInUserAction(
 
   let rememberedDevice: RememberedDevice | null = null
 
-  if (user.twoFactorMethod !== null) {
+  if (user.twoFactorEnabled) {
     rememberedDevice = await validateRequestRememberedDeviceToken(server, user.id)
 
     if (rememberedDevice === null) {
@@ -2861,7 +2863,7 @@ export async function issueIdentityVerificationEmailCodeAction(
     user,
     identityVerificationSession.verifyingAction,
     "email_code",
-    identityVerificationSession.userPasswordVerified
+    identityVerificationSession
   )
 
   if (methodErrorCode !== null) {
@@ -3118,7 +3120,7 @@ export async function verifyIdentityVerificationEmailCodeAction(
     user,
     identityVerificationSession.verifyingAction,
     "email_code",
-    identityVerificationSession.userPasswordVerified
+    identityVerificationSession
   )
 
   if (methodErrorCode !== null) {
@@ -3577,9 +3579,14 @@ export async function setEmailAddressUpdateNewEmailAddressAction(
 
   if (newEmailAddress === null) {
     let user
+    let twoFactorMethods: TwoFactorMethod[] = []
 
     try {
       user = await getUser(server, authSession.userId)
+
+      if (user.twoFactorEnabled) {
+        twoFactorMethods = await getUserTwoFactorMethods(server, user.id)
+      }
     } catch (error) {
       if (error instanceof ItemNotFoundError) {
         return { errorCode: "conflict" }
@@ -3600,7 +3607,7 @@ export async function setEmailAddressUpdateNewEmailAddressAction(
       return { errorCode: "email_address_not_set" }
     }
 
-    if (user.twoFactorMethod === "email_code") {
+    if (twoFactorMethods.includes("email_code")) {
       return { errorCode: "used_for_two_factor" }
     }
 
@@ -5414,7 +5421,7 @@ export async function startPasswordUpdateSessionAction(
       server,
       authSession.id,
       initialPassword,
-      user.twoFactorMethod !== null
+      user.twoFactorEnabled
     ))
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
@@ -5609,7 +5616,7 @@ export async function verifyPasswordUpdateSessionUserPasswordAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (user.twoFactorMethod !== null) {
+  if (user.twoFactorEnabled) {
     return { errorCode: "two_factor_required" }
   }
 
@@ -6123,12 +6130,14 @@ export async function verifyPasswordResetEmailCodeAction(
     userEmailAddress
   )
 
+  let twoFactorVerified: boolean
+
   try {
-    await setPasswordResetSessionAsUserIdentityVerified(
+    ;({ twoFactorVerified } = await setPasswordResetSessionAsUserIdentityVerified(
       server,
       passwordResetSession.id,
       "email_code"
-    )
+    ))
   } catch (error) {
     logActionInternalError(
       server,
@@ -6161,7 +6170,7 @@ export async function verifyPasswordResetEmailCodeAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (user.twoFactorMethod !== null && user.twoFactorMethod !== "email_code") {
+  if (user.twoFactorEnabled && !twoFactorVerified) {
     return await startTwoFactorVerification(
       server,
       requestId,
@@ -6226,7 +6235,7 @@ export async function setPasswordResetNewPasswordAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (user.twoFactorMethod !== null && !passwordResetSession.twoFactorVerified) {
+  if (user.twoFactorEnabled && !passwordResetSession.twoFactorVerified) {
     return { errorCode: "two_factor_not_verified" }
   }
 

@@ -1,4 +1,4 @@
-import type { User } from "@auth-ts/auth"
+import type { TwoFactorMethod, User } from "@auth-ts/auth"
 
 export const verifiedActionPaths: Record<string, string> = {
   email_address_update: "/update-email-address/set-new-email-address",
@@ -29,11 +29,12 @@ const passwordVerificationPaths: Record<string, string> = {
 }
 
 // A password on its own only works for the changes in passwordVerificationPaths. With two-step
-// verification it works for every change, followed by the second step.
+// verification it works for every change, followed by any of the methods in twoFactorMethods.
 export function getIdentityVerificationMethods(options: {
   user: User
   verifyingAction?: string
   userPasswordVerified?: boolean
+  twoFactorMethods?: TwoFactorMethod[]
   passkeyCount: number
   oauthAccounts: { provider: string }[]
   enabledOAuthProviders: string[]
@@ -48,17 +49,18 @@ export function getIdentityVerificationMethods(options: {
   oauthProviders: string[]
 } {
   const { user, verifyingAction, userPasswordVerified, passkeyCount, oauthAccounts } = options
+  const twoFactorMethods = options.twoFactorMethods ?? []
   const passkeyRequired = user.passkeyOnly || verifyingAction === "passkey_only_update"
 
-  if (user.twoFactorMethod !== null && !passkeyRequired) {
+  if (user.twoFactorEnabled && !passkeyRequired) {
     const secondStep = userPasswordVerified === true
 
     return {
       passkey: passkeyCount > 0 && verifyingAction !== "password_update",
       passwordVerificationPath: secondStep ? undefined : "/verify-identity/verify-password",
-      totp: secondStep && user.twoFactorMethod === "totp",
-      emailCode: secondStep && user.twoFactorMethod === "email_code",
-      phoneCode: secondStep && user.twoFactorMethod === "phone_code",
+      totp: secondStep && twoFactorMethods.includes("totp"),
+      emailCode: secondStep && twoFactorMethods.includes("email_code"),
+      phoneCode: secondStep && twoFactorMethods.includes("phone_code"),
       recoveryCode: secondStep,
       oauthProviders: []
     }

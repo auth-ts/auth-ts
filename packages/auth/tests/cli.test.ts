@@ -563,21 +563,29 @@ test("only removes two-step verification when asked", async () => {
   await write("auth.ts", withTOTP)
   expect((await run("generate")).code).toBe(0)
   const schema = await read("auth-schema.ts")
-  expect(schema).toContain('"two_factor_method"')
-  expect(schema).toContain('"totp_credential"')
+  expect(schema).toContain('"two_factor_enabled"')
+  expect(schema).toContain('"two_factor"')
+  expect(schema).toContain('"last_used_time_step"')
+
+  // Turned off, they stay.
+  await write("auth.ts", withTOTP.replace("twoFactor: {", "twoFactor: { enabled: false,"))
+  expect((await run("generate")).code).toBe(0)
+  expect(await read("auth-schema.ts")).toBe(schema)
 
   await write("auth.ts", getConfig(""))
   const withoutTOTP = await run("generate")
   expect(withoutTOTP.code).toBe(1)
-  expect(withoutTOTP.output).toContain("no longer needs totp_credential,")
+  expect(withoutTOTP.output).toContain("no longer needs two_factor.key,")
   expect(withoutTOTP.output).toContain("add password: { twoFactor: { totp } } back")
+  // It has no setting of its own for that.
+  expect(withoutTOTP.output).not.toContain("enabled: false")
 
   await write("auth.ts", config)
   const withoutTwoFactor = await run("generate")
   expect(withoutTwoFactor.code).toBe(1)
 
   expect(withoutTwoFactor.output).toContain(
-    "no longer needs recovery_code, two_factor_method, totp_credential,"
+    "no longer needs recovery_code, two_factor_enabled, two_factor, two_factor.key,"
   )
 
   expect(withoutTwoFactor.output).toContain("add password: { twoFactor } back")

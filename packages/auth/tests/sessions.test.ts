@@ -18,14 +18,10 @@ import {
   type TestApp,
   type TestAppOptions
 } from "./helpers/app"
+import { setTwoFactorMethods } from "./helpers/two_factor"
 
 const emailAddress = "user@example.com"
 const twoFactor: TestAppOptions["twoFactor"] = { methods: ["email_code", "phone_code", "totp"] }
-
-async function setTwoFactorMethod(app: TestApp, twoFactorMethod: string | null): Promise<void> {
-  const value = twoFactorMethod === null ? "NULL" : `'${twoFactorMethod}'`
-  await app.database.query(`UPDATE user SET two_factor_method = ${value}`)
-}
 
 async function startEveryFlow(
   app: TestApp,
@@ -61,10 +57,10 @@ async function startEveryFlow(
   await expectOk(browser.run("start_account_deletion"))
   await expectOk(browser.run("start_password_update"))
   await expectOk(browser.run("start_two_factor_registration"))
-  await setTwoFactorMethod(app, "email_code")
-  await expectOk(browser.run("start_two_factor_deletion"))
+  await setTwoFactorMethods(app, ["email_code"])
+  await expectOk(browser.run("start_two_factor_deletion", { twoFactorMethod: "email_code" }))
   expect(await browser.run("sign_in", { emailAddress, password })).toBe("two_factor_required")
-  await setTwoFactorMethod(app, null)
+  await setTwoFactorMethods(app, [])
   await expectOk(browser.run("start_password_reset", { emailAddress }))
   await expectOk(browser.run("start_email_code_signin", { emailAddress }))
   await expectOk(browser.run("start_phone_code_signin", { phoneNumber }))
@@ -90,7 +86,7 @@ describe.each(actions.filter(({ sessions }) => sessions.length > 0))("$name", (a
     const browser = await startEveryFlow(app, emailAddress)
 
     if (action.name.includes("two_factor")) {
-      await setTwoFactorMethod(app, "email_code")
+      await setTwoFactorMethods(app, ["email_code"])
     }
 
     const cookies = new Map(browser.cookies)
@@ -310,7 +306,7 @@ test.each(finishingActions)(
     await app.database.query("UPDATE verification SET identity_verified = 1")
 
     if (name.includes("two_factor")) {
-      await setTwoFactorMethod(app, "email_code")
+      await setTwoFactorMethods(app, ["email_code"])
     }
 
     const results = await Promise.all(Array.from({ length: 4 }, () => run(browser)))

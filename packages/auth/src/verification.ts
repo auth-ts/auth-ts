@@ -17,6 +17,13 @@ export const passwordResetActions = [
 
 export type PasswordResetAction = (typeof passwordResetActions)[number]
 
+// How the code of the password reset was sent.
+export function getPasswordResetMethod(action: PasswordResetAction): "email_code" | "phone_code" {
+  return action === "password_reset" || action === "username_password_reset"
+    ? "email_code"
+    : "phone_code"
+}
+
 // What a signed-in user has to verify their identity for.
 export type UserAction =
   | Exclude<VerifyingAction, "application_action">
@@ -101,32 +108,40 @@ export interface UserVerification {
   secretHash: Uint8Array
   // Has to belong to the same user.
   target?: { table: "passkey" | "oauth_account" | "session"; id: string } | null
+  // Something else the change is about, which has no row to point to.
+  identifier?: string
+  // Has to be true for the session when the row is inserted.
+  condition?: { condition: string; params: unknown[] }
   createdAt: Date
 }
 
-// Inserts nothing if the auth session is gone.
+// Inserts nothing if the auth session is gone or the condition isn't met.
 export function createUserVerificationInsertStatement({
   id,
   action,
   authSessionId,
   secretHash,
   target = null,
+  identifier,
+  condition,
   createdAt
 }: UserVerification): DatabaseStatement {
   return {
-    statement: `INSERT INTO verification (id, action, target_id, user_id, session_id, secret_hash, created_at, expires_at)
-SELECT ?, ?, ${target === null ? "NULL" : "target.id"}, session.user_id, session.id, ?, ?, ? FROM session
+    statement: `INSERT INTO verification (id, action, target_id, user_id, session_id, secret_hash${identifier === undefined ? "" : ", identifier"}, created_at, expires_at)
+SELECT ?, ?, ${target === null ? "NULL" : "target.id"}, session.user_id, session.id, ?${identifier === undefined ? "" : ", ?"}, ?, ? FROM session
 ${target === null ? "" : `INNER JOIN ${target.table} AS target ON target.id = ? AND target.user_id = session.user_id`}
-WHERE session.id = ?
+WHERE session.id = ? ${condition === undefined ? "" : `AND ${condition.condition}`}
 RETURNING id`,
     params: [
       id,
       action,
       secretHash,
+      ...(identifier === undefined ? [] : [identifier]),
       toUnixSeconds(createdAt),
       toUnixSeconds(createVerificationExpiration(createdAt)),
       ...(target === null ? [] : [target.id]),
-      authSessionId
+      authSessionId,
+      ...(condition?.params ?? [])
     ]
   }
 }
@@ -134,12 +149,16 @@ RETURNING id`,
 // The first statement has to return the row it inserted.
 export async function insertUserVerification(
   server: Server,
-  statements: DatabaseStatement[]
+  statements: DatabaseStatement[],
+  // Runs first, when the condition depends on something that another change can remove.
+  lockStatement: DatabaseStatement | null = null
 ): Promise<void> {
   let results
 
   try {
-    results = await server.database.transaction(statements)
+    results = await server.database.transaction(
+      lockStatement === null ? statements : [lockStatement, ...statements]
+    )
   } catch (error) {
     if (isConstraintError(error)) {
       throw new ItemNotFoundError()
@@ -148,7 +167,9 @@ export async function insertUserVerification(
     throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
-  if (results[0] === undefined || results[0].count() < 1) {
+  const insertedRows = results[lockStatement === null ? 0 : 1]
+
+  if (insertedRows === undefined || insertedRows.count() < 1) {
     throw new ItemNotFoundError()
   }
 }
@@ -314,5 +335,5 @@ RETURNING id`,
 }
 
 export function createTwoFactorVerifiedCondition(): string {
-  return "EXISTS (SELECT 1 FROM verification AS two_factor WHERE two_factor.target_id = verification.id AND two_factor.action = 'password_reset_two_factor' AND two_factor.identity_verified = 1)"
+  return "EXISTS (SELECT 1 FROM verification AS second_step WHERE second_step.target_id = verification.id AND second_step.action = 'password_reset_two_factor' AND second_step.identity_verified = 1)"
 }

@@ -9,6 +9,8 @@ import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds, toUnixSeconds } from "./time"
+import { getUserAvailableTwoFactorMethods } from "./two_factor"
+import type { TwoFactorMethod } from "./two_factor_options"
 import type { User } from "./user"
 import {
   createCodeInsertStatement,
@@ -28,6 +30,9 @@ export interface IdentityVerificationSession {
   passkeyVerificationChallenge: Uint8Array | null
   // Users with two-step verification still need their second step.
   userPasswordVerified: boolean
+  // What they can use for it, apart from a recovery code. Empty while two-step verification is off, and
+  // when only a passkey works.
+  twoFactorMethods: TwoFactorMethod[]
   emailCodeHash: Uint8Array | null
   emailCodeSalt: Uint8Array | null
   phoneCodeHash: Uint8Array | null
@@ -71,7 +76,8 @@ export function getIdentityVerificationMethodErrorCode(
   user: User,
   verifyingAction: VerifyingAction,
   method: IdentityVerificationMethod,
-  userPasswordVerified = false
+  // Only the methods that can be a second step need it.
+  identityVerificationSession: IdentityVerificationSession | null = null
 ): "passkey_required" | "two_factor_required" | null {
   if (method === "passkey") {
     // Changing a password always needs the current one.
@@ -88,11 +94,17 @@ export function getIdentityVerificationMethodErrorCode(
     return "passkey_required"
   }
 
-  if (user.twoFactorMethod === null) {
+  if (!user.twoFactorEnabled) {
     return method === "totp" || method === "recovery_code" ? "two_factor_required" : null
   }
 
-  return userPasswordVerified && (method === user.twoFactorMethod || method === "recovery_code")
+  if (identityVerificationSession === null || !identityVerificationSession.userPasswordVerified) {
+    return "two_factor_required"
+  }
+
+  const { twoFactorMethods } = identityVerificationSession
+
+  return method === "recovery_code" || twoFactorMethods.some((name) => name === method)
     ? null
     : "two_factor_required"
 }
@@ -124,6 +136,7 @@ export function createIdentityVerificationSession(
     verifyingActionId,
     passkeyVerificationChallenge: server.enabledAuthMethods.passkey ? generateChallenge() : null,
     userPasswordVerified: false,
+    twoFactorMethods: [],
     emailCodeHash: null,
     emailCodeSalt: null,
     phoneCodeHash: null,
@@ -163,8 +176,10 @@ export async function getIdentityVerificationSession(
 
   const row = await server.database.queryOne(
     `SELECT verification.session_id, verification.secret_hash, verification.identifier, verification.target_id, ${server.authMethods.passkey ? "verification.passkey_verification_challenge" : "NULL AS passkey_verification_challenge"}, verification.created_at, ${codes.columns},
-CASE WHEN EXISTS (SELECT 1 FROM verification AS user_password WHERE user_password.target_id = verification.id AND user_password.action = 'identity_verification_user_password' AND user_password.identity_verified = 1) THEN 1 ELSE 0 END AS user_password_verified
+CASE WHEN EXISTS (SELECT 1 FROM verification AS user_password WHERE user_password.target_id = verification.id AND user_password.action = 'identity_verification_user_password' AND user_password.identity_verified = 1) THEN 1 ELSE 0 END AS user_password_verified,
+verification.user_id, ${server.twoFactor ? "user.two_factor_enabled" : "0 AS two_factor_enabled"}, ${server.twoFactor && server.passkeyOnlyTables ? "user.passkey_only" : "0 AS passkey_only"}
 FROM verification
+${server.twoFactor ? "INNER JOIN user ON verification.user_id = user.id" : ""}
 ${codes.joins}
 WHERE verification.id = ? AND verification.action = 'identity_verification' AND verification.expires_at > ?`,
     [identityVerificationSessionId, toUnixSeconds(new Date())]
@@ -174,14 +189,24 @@ WHERE verification.id = ? AND verification.action = 'identity_verification' AND 
     throw new ItemNotFoundError()
   }
 
+  const verifyingAction = row.string(2) as VerifyingAction
+
+  const passkeyRequired =
+    Boolean(row.number(14)) ||
+    verifyingAction === identityVerificationSessionVerifyingActionPasskeyOnlyUpdate
+
   const identityVerificationSession: IdentityVerificationSession = {
     id: identityVerificationSessionId,
     authSessionId: row.string(0),
     secretHash: row.bytes(1),
-    verifyingAction: row.string(2) as VerifyingAction,
+    verifyingAction,
     verifyingActionId: row.string(3),
     passkeyVerificationChallenge: row.bytesNullable(4),
     userPasswordVerified: Boolean(row.number(11)),
+    twoFactorMethods:
+      row.number(13) && !passkeyRequired
+        ? await getUserAvailableTwoFactorMethods(server, row.string(12))
+        : [],
     emailCodeHash: row.bytesNullable(6),
     emailCodeSalt: row.bytesNullable(7),
     phoneCodeHash: row.bytesNullable(8),
