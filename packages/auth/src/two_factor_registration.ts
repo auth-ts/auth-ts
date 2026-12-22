@@ -26,6 +26,7 @@ import type { TwoFactorMethod } from "./two_factor_options"
 import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
   createCodeInsertStatement,
+  createContactCondition,
   createCodeQuery,
   createUserVerificationInsertStatement,
   deleteUserVerification,
@@ -252,7 +253,8 @@ export async function getTwoFactorRegistrationSessionTOTPKey(
 
 export async function issueTwoFactorRegistrationSessionEmailCode(
   server: Server,
-  twoFactorRegistrationSessionId: string
+  twoFactorRegistrationSessionId: string,
+  userEmailAddress: string
 ): Promise<string> {
   const emailCode = generateEmailCode()
   const emailCodeSalt = generateHashingSalt()
@@ -267,7 +269,8 @@ export async function issueTwoFactorRegistrationSessionEmailCode(
       "email_code",
       emailCodeHash,
       emailCodeSalt,
-      "AND verification.identity_verified = 1"
+      `AND verification.identity_verified = 1 ${createContactCondition("email_address")}`,
+      [userEmailAddress]
     )
   )
 
@@ -276,7 +279,8 @@ export async function issueTwoFactorRegistrationSessionEmailCode(
 
 export async function issueTwoFactorRegistrationSessionPhoneCode(
   server: Server,
-  twoFactorRegistrationSessionId: string
+  twoFactorRegistrationSessionId: string,
+  userPhoneNumber: string
 ): Promise<string> {
   const phoneCode = generatePhoneCode()
   const phoneCodeSalt = generateHashingSalt()
@@ -291,7 +295,8 @@ export async function issueTwoFactorRegistrationSessionPhoneCode(
       "phone_code",
       phoneCodeHash,
       phoneCodeSalt,
-      "AND verification.identity_verified = 1"
+      `AND verification.identity_verified = 1 ${createContactCondition("phone_number")}`,
+      [userPhoneNumber]
     )
   )
 

@@ -407,10 +407,9 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     const { browser } = await setup()
     const expiresAt = Math.floor(Date.now() / 1000) + 60 * 60
 
-    // The related rows expire later, so they are only deleted with the ones they belong to.
     const values = Array.from({ length: 500 }, (_, index) => [
       `('reset${index}', 'password_reset', NULL, 0, ${expiresAt})`,
-      `('step${index}', 'password_reset_two_factor', 'reset${index}', 0, ${expiresAt + 60 * 60})`
+      `('step${index}', 'password_reset_two_factor', 'reset${index}', 0, ${expiresAt})`
     ]).flat()
 
     await app.database.query(

@@ -20,6 +20,7 @@ import type { TwoFactorMethod } from "./two_factor_options"
 import {
   createActionCondition,
   createCodeInsertStatement,
+  createContactCondition,
   createCodeQuery,
   createPasswordResetTwoFactorInsertStatement,
   createTwoFactorVerifiedCondition,
@@ -234,7 +235,8 @@ export async function validateRequestTwoFactorVerificationSessionToken(
 
 export async function issueTwoFactorVerificationSessionEmailCode(
   server: Server,
-  twoFactorVerificationSessionId: string
+  twoFactorVerificationSessionId: string,
+  userEmailAddress: string
 ): Promise<string> {
   const emailCode = generateEmailCode()
   const emailCodeSalt = generateHashingSalt()
@@ -248,7 +250,9 @@ export async function issueTwoFactorVerificationSessionEmailCode(
       "two_factor_verification",
       "email_code",
       emailCodeHash,
-      emailCodeSalt
+      emailCodeSalt,
+      createContactCondition("email_address"),
+      [userEmailAddress]
     )
   )
 
@@ -257,7 +261,8 @@ export async function issueTwoFactorVerificationSessionEmailCode(
 
 export async function issueTwoFactorVerificationSessionPhoneCode(
   server: Server,
-  twoFactorVerificationSessionId: string
+  twoFactorVerificationSessionId: string,
+  userPhoneNumber: string
 ): Promise<string> {
   const phoneCode = generatePhoneCode()
   const phoneCodeSalt = generateHashingSalt()
@@ -271,7 +276,9 @@ export async function issueTwoFactorVerificationSessionPhoneCode(
       "two_factor_verification",
       "phone_code",
       phoneCodeHash,
-      phoneCodeSalt
+      phoneCodeSalt,
+      createContactCondition("phone_number"),
+      [userPhoneNumber]
     )
   )
 

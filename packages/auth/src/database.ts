@@ -8,7 +8,7 @@ import {
   toDialectStatement
 } from "./database_names"
 import type { SharedServer } from "./server"
-import { createVerificationCleanupStatements } from "./verification"
+import { createCleanupStatements } from "./verification"
 
 export interface DatabaseStatement {
   statement: string
@@ -162,7 +162,7 @@ export async function cleanDatabase(server: SharedServer): Promise<void> {
   const now = Math.floor(Date.now() / 1000)
 
   await server.database.transaction(
-    createVerificationCleanupStatements(server.database.dialect, server.allowRememberDevice, now)
+    createCleanupStatements(server.database.dialect, server.allowRememberDevice, now)
   )
 }
 
