@@ -70,7 +70,7 @@ const tables: Table[] = [
       { name: "username", type: "TEXT", unique: true, isNeeded: ({ username }) => username },
       { name: "display_username", type: "TEXT", isNeeded: ({ username }) => username },
       { name: "name", type: "TEXT" },
-      { name: "image", type: "TEXT" },
+      { name: "picture", type: "TEXT" },
       { name: "password_hash", type: "BLOB", isNeeded: hasPassword },
       { name: "password_salt", type: "BLOB", isNeeded: hasPassword },
       { name: "two_factor_method", type: "TEXT", isNeeded: ({ twoFactor }) => twoFactor },
@@ -81,7 +81,8 @@ const tables: Table[] = [
         default: 0,
         isNeeded: ({ passkeyOnly }) => passkeyOnly
       },
-      { name: "created_at", type: "TIME", notNull: true }
+      { name: "created_at", type: "TIME", notNull: true },
+      { name: "updated_at", type: "TIME", notNull: true }
     ]
   },
   {

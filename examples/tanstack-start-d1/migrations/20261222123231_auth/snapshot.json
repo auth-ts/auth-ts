@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "a09c76c8-9d07-42f7-885c-75bc9b856711",
+  "id": "89e8babf-4c0f-47e4-b027-6d1914981234",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -478,7 +478,7 @@
     },
     {
       "table": "users",
-      "name": "image",
+      "name": "picture",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -529,6 +529,16 @@
     {
       "table": "users",
       "name": "createdAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "users",
+      "name": "updatedAt",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,

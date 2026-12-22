@@ -128,6 +128,8 @@ Leave out `--local` for the deployed database. On Drizzle 0.45, leave out `--dir
 
 Run all three again when you turn a sign-in method on or off, or update `@auth-ts/auth`. The first one replaces `auth-schema.ts`, so keep your own tables in another file. If your config isn't in a file named `auth.ts`, pass it with `--config`.
 
+You can change `name` and `picture` in the `user` table yourself. Set `updated_at` in the same query, because there's no trigger that does it. [The guide](https://authts.dev/docs/database#change-users-in-your-own-code) has an example.
+
 ### 3. Call it from the browser
 
 `src/lib/auth-client.ts`
@@ -689,7 +691,7 @@ export const auth = createAuth({
             user.email_verified === true &&
             (user.email?.endsWith("@gmail.com") === true || Boolean(user.hd)),
           name: user.name,
-          image: user.picture
+          picture: user.picture
         }
       }
     }
@@ -754,7 +756,7 @@ github: {
       emailAddress: primaryEmail?.email ?? null,
       emailAddressVerified: primaryEmail?.verified === true,
       name: user.name,
-      image: user.avatar_url
+      picture: user.avatar_url
     }
   }
 }
@@ -884,7 +886,7 @@ export const auth = createAuth({
             user.email_verified === true &&
             (user.email?.endsWith("@gmail.com") === true || Boolean(user.hd)),
           name: user.name,
-          image: user.picture
+          picture: user.picture
         }
       }
     }
@@ -965,7 +967,7 @@ export const auth = createAuth({
             user.email_verified === true &&
             (user.email?.endsWith("@gmail.com") === true || Boolean(user.hd)),
           name: user.name,
-          image: user.picture
+          picture: user.picture
         }
       }
     }
@@ -1099,7 +1101,7 @@ If someone loses access to their Google account, Google has to help them get it 
 
 ### Get up-to-date info
 
-`label` is updated each time someone signs in with the provider. If their `name` or `image` is empty in your `user` table, it's filled in then too. To do this at any time, call this on the server:
+`label` is updated each time someone signs in with the provider. If their `name` or `picture` is empty in your `user` table, it's filled in then too. To do this at any time, call this on the server:
 
 ```ts
 const oauthUser = await auth.getOAuthUser(oauthAccount.id)
@@ -1162,7 +1164,7 @@ acme: {
       emailAddress: user.email,
       emailAddressVerified: user.email_verified,
       name: user.name,
-      image: user.avatar_url
+      picture: user.avatar_url
     }
   }
 }
@@ -1173,7 +1175,7 @@ acme: {
 - `id` is the provider's ID for them. Use one that never changes, not a username or an email address.
 - `label` is what you show in their list of accounts.
 - `emailAddress` is `null` if the provider doesn't give one.
-- `name` and `image` are optional. `auth.getUser(userId)` returns them, and they're `null` until someone signs in with a provider that has them. They never replace a name or image that's already there.
+- `name` and `picture` are optional. `auth.getUser(userId)` returns them, and they're `null` until someone signs in with a provider that has them. They never replace a name or picture that's already there.
 - `emailAddressVerified` must only be `true` if the provider has checked that the address is theirs. It signs them in to the account with that address, so a wrong `true` lets people into other accounts.
 
 These settings are optional:

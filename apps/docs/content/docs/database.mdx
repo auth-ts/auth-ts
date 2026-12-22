@@ -68,6 +68,34 @@ Use the [server functions](/docs/reference/server) to read a pending operation i
 
 [Every table](/docs/reference/database) is in the reference.
 
+## Change users in your own code
+
+`user.name` and `user.picture` are yours to change, for example on a profile page. auth.ts only fills them in from a provider while they're null, so it never replaces what you saved. [`auth.getUser(userId)`](/docs/reference/server) returns them.
+
+It also returns two dates:
+
+- **`createdAt`** is when the account was created. It never changes.
+- **`updatedAt`** is when the user's row last changed. It starts out the same as `createdAt`.
+
+auth.ts updates `updated_at` when it changes the email address, phone number, username, password, two-step verification method or passkey-only sign-in, and when a provider fills in a name or picture. Signing in doesn't change it, and neither does adding a passkey, connecting an account or saving the same value again.
+
+There's no trigger, so set it yourself when your own code changes a user. Do it in the same query, and leave `created_at` alone:
+
+```ts
+await db
+  .update(user)
+  .set({ name, updatedAt: Math.floor(Date.now() / 1000) })
+  .where(eq(user.id, authSession.userId))
+```
+
+Both columns are in whole seconds since 1970, like every time in these tables except the ones in `rate_limit`. If you write the SQL yourself, use `unixepoch()` on SQLite and D1:
+
+```sql
+UPDATE "user" SET name = 'Ada', updated_at = unixepoch() WHERE id = 'the user ID'
+```
+
+On Postgres, use `floor(extract(epoch FROM now()))` instead. If your own code creates users, set both columns to the same time.
+
 ## Add a method later
 
 Regenerate the schema and apply the migration before serving the new configuration. If nothing changed, there is nothing to apply. This is what each option adds:
@@ -85,7 +113,7 @@ Regenerate the schema and apply the migration before serving the new configurati
 | `oauth`                                           | `oauth_account`   | The state, PKCE secret and URLs in `verification`   |
 | [`clientIPCountryHeader`](/docs/sessions/devices) |                   | `session.ip_country`                                |
 
-`verification` also gets `code_hash` and `code_salt` with `emailAddress` or `phoneNumber`. `user.name` and `user.image` are always there. New columns of `user` are empty for existing accounts, and `passkey_only` is `0`.
+`verification` also gets `code_hash` and `code_salt` with `emailAddress` or `phoneNumber`. `user.name`, `user.picture`, `user.created_at` and `user.updated_at` are always there. New columns of `user` are empty for existing accounts, and `passkey_only` is `0`.
 
 `enabled: false` keeps every table and column. Names in [`applicationActions`](/docs/account/application-actions) need no migration.
 
@@ -116,7 +144,7 @@ Skip this if you never set `allowPasskeyOnly`. To pause it together with passkey
    SELECT id FROM "user" WHERE passkey_only = 1
    ```
 
-2. **Decide about anyone left.** Setting their `passkey_only` to `0` lets in whoever has their password, inbox or phone, so check that it's them first. They also need another way to sign in if you're removing passkeys too.
+2. **Decide about anyone left.** Setting their `passkey_only` to `0` lets in whoever has their password, inbox or phone, so check that it's them first. [Set `updated_at`](#change-users-in-your-own-code) in the same query. They also need another way to sign in if you're removing passkeys too.
 3. **Run the query again.** Once it finds nobody, remove `allowPasskeyOnly` from `createAuth` and deploy.
 4. **Delete the column and table.** Generate the schema, then create and apply the migration as above. This deletes every recovery code.
 
@@ -160,8 +188,10 @@ To pause it, set `enabled: false` in `twoFactor`. That stops new setups, and peo
 2. **Decide about anyone left.** After this, their password is enough to get in, so tell them first:
 
    ```sql
-   UPDATE "user" SET two_factor_method = NULL
+   UPDATE "user" SET two_factor_method = NULL, updated_at = unixepoch() WHERE two_factor_method IS NOT NULL
    ```
+
+   On Postgres, use `floor(extract(epoch FROM now()))` instead of `unixepoch()`.
 
 3. **Remove `twoFactor` from `createAuth` and deploy.**
 4. **Delete the columns and tables** with `--allow-removal` as above. This deletes every authenticator app, and the recovery codes too unless you allow passkey-only accounts.
@@ -169,6 +199,38 @@ To pause it, set `enabled: false` in `twoFactor`. That stops new setups, and peo
 If you skip a step, every action returns `unexpected_error` while someone still has two-step verification, and the log says why. Without `--allow-removal`, `generate` refuses to drop `two_factor_method` and `totp_credential`. Neither can help if you write migrations by hand and drop the column first. Then nothing knows who had it, and their password is enough.
 
 Removing only `totp` works the same way with `WHERE two_factor_method = 'totp'`. Until those people choose another method, they need a recovery code.
+
+## Move from `image` to `picture`
+
+Tables from before `user.updated_at` also have `user.image`, which is now `user.picture`. New apps can skip this. To keep the pictures and give everyone an `updated_at`:
+
+1. **Back up your database.** Try the migration on a copy first.
+2. **Generate the schema and the migration** as above. drizzle-kit asks whether `picture` is new or was renamed. Choose **rename** from `image`. As a new column, it would be empty and `image` would be deleted. `updated_at` is a new column.
+3. **Replace the SQL for these two columns** in the new `migration.sql`. drizzle-kit adds `updated_at` as `NOT NULL` without a value, and the database refuses that once you have users. Everyone starts with the time their account was created.
+
+   On SQLite and D1:
+
+   ```sql
+   ALTER TABLE "user" RENAME COLUMN image TO picture;--> statement-breakpoint
+   ALTER TABLE "user" ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;--> statement-breakpoint
+   UPDATE "user" SET updated_at = created_at;
+   ```
+
+   On Postgres:
+
+   ```sql
+   ALTER TABLE "user" RENAME COLUMN image TO picture;--> statement-breakpoint
+   ALTER TABLE "user" ADD COLUMN updated_at BIGINT;--> statement-breakpoint
+   UPDATE "user" SET updated_at = created_at;--> statement-breakpoint
+   ALTER TABLE "user" ALTER COLUMN updated_at SET NOT NULL;
+   ```
+
+   Use your own names if you set `plural` or `camelCase`, such as `"users"` and `"updatedAt"`.
+
+4. **Apply the migration and deploy right after it.** The old version reads `image` and the new one reads `picture`, so auth.ts returns `unexpected_error` in between.
+5. **Update your own code.** `getUser` in your providers returns `picture` instead of `image`, and so do `auth.getUser` and `auth.getDeviceAuthSessions`.
+
+SQLite can only add a `NOT NULL` column with a default, so `0` stays as the default there. auth.ts never uses it. Don't create the `user` table again to get rid of it: dropping the old one can delete every session, passkey and connected account with it.
 
 ## Table and column names
 

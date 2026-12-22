@@ -66,7 +66,46 @@ test("everything takes eight tables", () => {
   ])
 
   const columns = getTables(options).flatMap((table) => getColumns(options, table))
-  expect(columns).toHaveLength(71)
+  expect(columns).toHaveLength(72)
+})
+
+test("a user takes up to 13 columns", () => {
+  expect(getColumns(createOptions(undefined, everyFeature), "user")).toEqual([
+    "id",
+    "email_address",
+    "phone_number",
+    "username",
+    "display_username",
+    "name",
+    "picture",
+    "password_hash",
+    "password_salt",
+    "two_factor_method",
+    "passkey_only",
+    "created_at",
+    "updated_at"
+  ])
+
+  const smallest = createOptions(["signinCode"], { emailAddress: false, phoneNumber: true })
+
+  expect(getColumns(smallest, "user")).toEqual([
+    "id",
+    "phone_number",
+    "name",
+    "picture",
+    "created_at",
+    "updated_at"
+  ])
+})
+
+test.each<[Dialect, string]>([
+  ["sqlite", "INTEGER"],
+  ["postgresql", "BIGINT"]
+])("a user's timestamps are always there and stored the same in %s", (dialect, type) => {
+  const sql = generateSQL(createOptions(["password"], { dialect })).replaceAll('"', "")
+  const [user] = sql.split(";")
+  expect(user).toContain(`    created_at ${type} NOT NULL,\n    updated_at ${type} NOT NULL\n`)
+  expect(sql).not.toMatch(/INDEX user\w*updated_at/)
 })
 
 const alwaysNeeded = [

@@ -360,8 +360,12 @@ AND EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NOT NULL${conta
       conditionParams
     ),
     {
-      statement: `UPDATE user SET two_factor_method = ? WHERE id = ? AND ${condition} RETURNING id`,
-      params: [twoFactorMethod, userId, ...conditionParams]
+      // Setting up the same method again only replaces its credential.
+      statement: `UPDATE user SET two_factor_method = ?,
+updated_at = CASE WHEN two_factor_method = ? THEN updated_at ELSE ? END
+WHERE id = ? AND ${condition}
+RETURNING id`,
+      params: [twoFactorMethod, twoFactorMethod, toUnixSeconds(now), userId, ...conditionParams]
     },
     createVerificationDeletionStatement(
       "verification.id = ? AND verification.action = 'two_factor_registration' AND verification.identity_verified = 1",

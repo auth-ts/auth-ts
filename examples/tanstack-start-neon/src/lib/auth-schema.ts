@@ -13,12 +13,13 @@ export const user = pgTable("user", {
   username: text("username").unique(),
   displayUsername: text("display_username"),
   name: text("name"),
-  image: text("image"),
+  picture: text("picture"),
   passwordHash: bytea("password_hash"),
   passwordSalt: bytea("password_salt"),
   twoFactorMethod: text("two_factor_method"),
   passkeyOnly: integer("passkey_only").notNull().default(0),
-  createdAt: bigint("created_at", { mode: "number" }).notNull()
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  updatedAt: bigint("updated_at", { mode: "number" }).notNull()
 })
 
 export const session = pgTable(

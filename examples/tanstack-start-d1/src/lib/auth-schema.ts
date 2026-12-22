@@ -19,12 +19,13 @@ export const users = sqliteTable(
     username: text("username").unique(),
     displayUsername: text("displayUsername"),
     name: text("name"),
-    image: text("image"),
+    picture: text("picture"),
     passwordHash: blob("passwordHash", { mode: "buffer" }),
     passwordSalt: blob("passwordSalt", { mode: "buffer" }),
     twoFactorMethod: text("twoFactorMethod"),
     passkeyOnly: integer("passkeyOnly").notNull().default(0),
-    createdAt: integer("createdAt").notNull()
+    createdAt: integer("createdAt").notNull(),
+    updatedAt: integer("updatedAt").notNull()
   },
   (table) => [primaryKey({ columns: [table.id] })]
 )

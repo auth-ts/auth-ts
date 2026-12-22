@@ -66,12 +66,13 @@ CREATE TABLE `users` (
 	`username` text UNIQUE,
 	`displayUsername` text,
 	`name` text,
-	`image` text,
+	`picture` text,
 	`passwordHash` blob,
 	`passwordSalt` blob,
 	`twoFactorMethod` text,
 	`passkeyOnly` integer DEFAULT 0 NOT NULL,
-	`createdAt` integer NOT NULL
+	`createdAt` integer NOT NULL,
+	`updatedAt` integer NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE `verifications` (
