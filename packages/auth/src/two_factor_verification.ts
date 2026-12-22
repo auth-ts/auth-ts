@@ -24,6 +24,7 @@ import {
   createPasswordResetTwoFactorInsertStatement,
   createVerificationDeletionStatement,
   createVerificationExpiration,
+  createVerificationUserLockStatement,
   getPasswordResetMethod,
   type PasswordResetAction,
   passwordResetActions
@@ -368,15 +369,16 @@ export async function deleteTwoFactorVerificationSession(
   server: Server,
   { id, passwordResetSessionId }: TwoFactorVerificationSession
 ): Promise<void> {
-  const { statement, params } = createVerificationDeletionStatement(
-    `(verification.id = ? AND verification.action = 'two_factor_verification') OR (verification.id = ? AND ${createActionCondition(passwordResetActions)})`,
-    [id, passwordResetSessionId ?? ""],
-    "RETURNING id"
-  )
+  const results = await server.database.transaction([
+    createVerificationUserLockStatement(id),
+    createVerificationDeletionStatement(
+      `(verification.id = ? AND verification.action = 'two_factor_verification') OR (verification.id = ? AND ${createActionCondition(passwordResetActions)})`,
+      [id, passwordResetSessionId ?? ""],
+      "RETURNING id"
+    )
+  ])
 
-  const result = await server.database.query(statement, params)
-
-  if (!Array.from(result).some((row) => row.string(0) === id)) {
+  if (!Array.from(results[1] ?? []).some((row) => row.string(0) === id)) {
     throw new ItemNotFoundError()
   }
 }

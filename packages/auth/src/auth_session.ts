@@ -12,7 +12,11 @@ import { createRememberedDeviceDeletionStatement } from "./remembered_device"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { generateItemId } from "./random"
-import { createNotPasskeyOnlyCondition, createPasskeyOnlyLockStatements } from "./signin_method"
+import {
+  createNotPasskeyOnlyCondition,
+  createPasskeyOnlyLockStatements,
+  createSigninMethodLockStatement
+} from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   createAuthSessionVerificationsCondition,
@@ -388,12 +392,23 @@ export async function validateRequestAuthSessionToken(
   return { authSession, authSessionToken }
 }
 
+// Runs before the rows of these sessions end, for the same reason as the one for a verification.
+export function createAuthSessionUsersLockStatement(authSessionIds: string[]): DatabaseStatement {
+  return {
+    statement: `UPDATE user SET created_at = created_at WHERE id IN (SELECT user_id FROM session WHERE id IN (${authSessionIds.map(() => "?").join(", ")}))`,
+    params: authSessionIds
+  }
+}
+
 // Ends every unfinished account change the session has started, but not the session.
 export async function cancelAuthSessionChanges(
   server: Server,
   authSessionId: string
 ): Promise<void> {
-  await server.database.execute("DELETE FROM verification WHERE session_id = ?", [authSessionId])
+  await server.database.transaction([
+    createAuthSessionUsersLockStatement([authSessionId]),
+    { statement: "DELETE FROM verification WHERE session_id = ?", params: [authSessionId] }
+  ])
 }
 
 export async function deleteAuthSession(
@@ -415,6 +430,7 @@ export async function deleteAuthSessions(
   const placeholders = authSessionIds.map(() => "?").join(", ")
 
   const results = await server.database.transaction([
+    createAuthSessionUsersLockStatement(authSessionIds),
     ...(forgottenUserId === null
       ? []
       : [createRememberedDeviceDeletionStatement(server, forgottenUserId, authSessionIds)]),
@@ -438,6 +454,7 @@ export async function deleteAuthSessions(
 
 export async function deleteUserAuthSessions(server: SharedServer, userId: string): Promise<void> {
   await server.database.transaction([
+    createSigninMethodLockStatement(userId),
     {
       statement:
         "DELETE FROM verification WHERE user_id = ? AND (session_id IS NOT NULL OR action = 'remembered_device')",

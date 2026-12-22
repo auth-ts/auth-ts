@@ -21,12 +21,13 @@ import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
   anyUserActionCondition,
   createPhoneNumberVerificationCodeInsertStatement,
-  createUserIdentityVerifiedStatements,
   createUserVerificationInsertStatement,
   createVerificationDeletionStatement,
+  createVerificationUserLockStatement,
   deleteUserVerification,
   insertUserVerification,
-  phoneNumberVerificationCodeCondition
+  phoneNumberVerificationCodeCondition,
+  setUserIdentityVerified
 } from "./verification"
 
 export interface PhoneNumberUpdateSession {
@@ -201,13 +202,7 @@ export async function setPhoneNumberUpdateAsUserIdentityVerified(
   server: Server,
   phoneNumberUpdateSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction(
-    createUserIdentityVerifiedStatements(server, phoneNumberUpdateSessionId, "phone_number_update")
-  )
-
-  if (results[0] === undefined || results[0].count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await setUserIdentityVerified(server, phoneNumberUpdateSessionId, "phone_number_update")
 }
 
 export async function setPhoneNumberUpdateSessionNewPhoneNumber(
@@ -225,6 +220,7 @@ export async function setPhoneNumberUpdateSessionNewPhoneNumber(
   )
 
   const results = await server.database.transaction([
+    createVerificationUserLockStatement(phoneNumberUpdateSessionId),
     {
       statement:
         "UPDATE verification SET identifier = ? WHERE id = ? AND action = 'phone_number_update' AND identifier IS NULL RETURNING id",
@@ -241,7 +237,7 @@ export async function setPhoneNumberUpdateSessionNewPhoneNumber(
     )
   ])
 
-  if (results[0] === undefined || results[0].count() < 1) {
+  if (results[1] === undefined || results[1].count() < 1) {
     throw new ItemNotFoundError()
   }
 

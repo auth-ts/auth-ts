@@ -213,20 +213,31 @@ DELETE FROM verification WHERE id IN (SELECT id FROM ended) ${returning}`,
   }
 }
 
+// Runs first when several rows of a user change or end. Ending unfinished changes does the same, and
+// on Postgres each could otherwise have rows that the other one waits for. Does nothing without a user.
+export function createVerificationUserLockStatement(id: string): DatabaseStatement {
+  return {
+    statement:
+      "UPDATE user SET created_at = created_at WHERE id = (SELECT user_id FROM verification WHERE id = ?)",
+    params: [id]
+  }
+}
+
 export async function deleteVerification(
   server: Server,
   id: string,
   actions: readonly VerificationAction[]
 ): Promise<void> {
-  const { statement, params } = createVerificationDeletionStatement(
-    `verification.id = ? AND ${createActionCondition(actions)}`,
-    [id],
-    "RETURNING id"
-  )
+  const results = await server.database.transaction([
+    createVerificationUserLockStatement(id),
+    createVerificationDeletionStatement(
+      `verification.id = ? AND ${createActionCondition(actions)}`,
+      [id],
+      "RETURNING id"
+    )
+  ])
 
-  const result = await server.database.query(statement, params)
-
-  if (result.count() < 1) {
+  if (results[1] === undefined || results[1].count() < 1) {
     throw new ItemNotFoundError()
   }
 }
@@ -240,12 +251,13 @@ export async function deleteUserVerification(
 }
 
 // For when the user verified their identity without the identity verification session.
-export function createUserIdentityVerifiedStatements(
+export async function setUserIdentityVerified(
   server: Server,
   id: string,
   verifyingAction: VerifyingAction
-): DatabaseStatement[] {
-  return [
+): Promise<void> {
+  const results = await server.database.transaction([
+    createVerificationUserLockStatement(id),
     {
       statement: `UPDATE verification SET identity_verified = 1 WHERE id = ? AND ${createUserActionCondition(verifyingAction)} AND identity_verified = 0 RETURNING id`,
       params: [id]
@@ -258,7 +270,11 @@ export function createUserIdentityVerifiedStatements(
           )
         ]
       : [])
-  ]
+  ])
+
+  if (results[1] === undefined || results[1].count() < 1) {
+    throw new ItemNotFoundError()
+  }
 }
 
 // Emailed and texted codes are independent, so each has its own row. A new one replaces it.

@@ -26,7 +26,7 @@ import { hashUserPassword } from "./user"
 import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
   createUserActionsDeletionStatement,
-  createUserIdentityVerifiedStatements,
+  setUserIdentityVerified,
   createUserVerificationInsertStatement,
   createVerificationDeletionStatement,
   deleteUserVerification,
@@ -199,9 +199,7 @@ export async function setPasswordUpdateSessionAsUserIdentityVerified(
   server: Server,
   passwordUpdateSessionId: string
 ): Promise<void> {
-  await server.database.transaction(
-    createUserIdentityVerifiedStatements(server, passwordUpdateSessionId, "password_update")
-  )
+  await setUserIdentityVerified(server, passwordUpdateSessionId, "password_update")
 }
 
 export async function completePasswordUpdateSession(

@@ -16,7 +16,8 @@ import {
   createCodeInsertStatement,
   createCodeQuery,
   createUserActionCondition,
-  createVerificationDeletionStatement
+  createVerificationDeletionStatement,
+  createVerificationUserLockStatement
 } from "./verification"
 import { generateChallenge } from "./webauthn/parse"
 
@@ -417,6 +418,7 @@ export async function completeIdentityVerification(
 
   try {
     results = await server.database.transaction([
+      createVerificationUserLockStatement(identityVerificationSessionId),
       {
         statement: `UPDATE verification SET identity_verified = 1
 WHERE id = (SELECT target_id FROM verification AS identity WHERE identity.id = ? AND identity.action = 'identity_verification' AND identity.identifier = ?)
@@ -436,7 +438,7 @@ AND EXISTS (SELECT 1 FROM verification AS target WHERE target.id = verification.
     )
   }
 
-  if (results[0] === undefined || results[0].count() < 1) {
+  if (results[1] === undefined || results[1].count() < 1) {
     throw new ItemNotFoundError()
   }
 }
