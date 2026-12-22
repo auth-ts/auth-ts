@@ -163,6 +163,45 @@ test("doesn't replace a file it didn't write", async () => {
   expect(await read("auth-schema.ts")).toBe("mine")
 })
 
+test("doesn't replace a schema with user.image without a warning", async () => {
+  await write("src/lib/auth.ts", config)
+  expect((await run("generate")).output).not.toContain("migration")
+  const schema = await read("src/lib/auth-schema.ts")
+  const oldSchema = schema.replace('picture: text("picture")', 'image: text("image")')
+  expect(oldSchema).not.toBe(schema)
+  await write("src/lib/auth-schema.ts", oldSchema)
+
+  const { code, output } = await run("generate")
+  expect(code).toBe(1)
+  expect(output).toContain("can delete every session, passkey and connected account")
+  expect(output).toContain("https://authts.dev/docs/database#move-from-image-to-picture")
+  expect(await read("src/lib/auth-schema.ts")).toBe(oldSchema)
+
+  // The edited migration would leave these out.
+  await write("src/lib/auth.ts", config.replace("rateLimit:", "username: {}, rateLimit:"))
+  const withUsername = await run("generate", "--allow-removal")
+  expect(withUsername.code).toBe(1)
+  expect(withUsername.output).toContain("also adds or removes username, display_username.")
+
+  await write(
+    "src/lib/auth.ts",
+    config.replace(
+      "transaction: env.DB.transaction",
+      "transaction: env.DB.transaction, plural: true"
+    )
+  )
+
+  expect((await run("generate", "--allow-removal")).output).toContain("also adds or removes user,")
+  expect(await read("src/lib/auth-schema.ts")).toBe(oldSchema)
+
+  await write("src/lib/auth.ts", config)
+  const allowed = await run("generate", "--allow-removal")
+  expect(allowed.code).toBe(0)
+  expect(allowed.output).toContain("Don't apply the next migration before you edit it")
+  expect(await read("src/lib/auth-schema.ts")).toBe(schema)
+  expect((await run("generate")).output).not.toContain("migration")
+})
+
 test("only removes passkeys and recovery codes when asked", async () => {
   const getConfig = (passkey: string) =>
     config
