@@ -44,13 +44,24 @@ export interface ApplicationActionSession<TApplicationAction extends string = st
 export interface ApplicationAction<TApplicationAction extends string = string> {
   /** One of the names in applicationActions. */
   action: TApplicationAction
-  /** A unique ID your server made for this one operation. Its details must not change later. */
+  /** The ID of the operation the user confirmed, as your page showed it. */
   operationId: string
+}
+
+export interface ApplicationActionStart<TApplicationAction extends string = string> {
+  /** One of the names in applicationActions. */
+  action: TApplicationAction
+  /** The ID of the details your server saved for this one operation. They must not change later. Without it, a new ID is made. */
+  operationId?: string
 }
 
 export interface ApplicationActionResult {
   /** The cookies to add to your response if you haven't set setCookie. */
   headers: Headers
+}
+
+export interface ApplicationActionStartResult extends ApplicationActionResult {
+  operationId: string
 }
 
 function compareSecretAgainstHash(
@@ -299,7 +310,7 @@ export async function startApplicationAction(
   server: Server,
   request: Request,
   { action, operationId }: ApplicationAction
-): Promise<ApplicationActionResult> {
+): Promise<ApplicationActionStartResult> {
   const { authSession } = await validateRequestAuthSessionToken(server)
 
   let applicationActionSession: ApplicationActionSession
@@ -346,7 +357,7 @@ export async function startApplicationAction(
     })
   })
 
-  return { headers }
+  return { operationId, headers }
 }
 
 export async function completeApplicationAction(

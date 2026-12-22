@@ -727,15 +727,16 @@ export async function connectOAuthAccount(
 export async function startApplicationAction(
   app: TestApp,
   browser: Browser,
-  operationId: string,
+  operationId?: string,
   action = "export_data"
-): Promise<void> {
-  const { headers } = await app.auth.startApplicationAction(browser.submitPage(), {
+): Promise<string> {
+  const { headers, ...result } = await app.auth.startApplicationAction(browser.submitPage(), {
     action,
     operationId
   })
 
   browser.saveCookies(headers)
+  return result.operationId
 }
 
 // The auth session of the active account.

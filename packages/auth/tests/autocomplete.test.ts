@@ -115,7 +115,14 @@ test("a typed client suggests only configured actions", () => {
 
     const operation = { action: "export_data", operationId: "a" } as const
     await app.startApplicationAction(request, operation)
-    await app.completeApplicationAction(request, operation)
+    const completed = await app.completeApplicationAction(request, operation)
+    expectTypeOf(completed).toEqualTypeOf<{ headers: Headers }>()
+    const started = await app.startApplicationAction(request, { action: "export_data" })
+    expectTypeOf(started).toEqualTypeOf<{ operationId: string; headers: Headers }>()
+    // @ts-expect-error not in applicationActions
+    await app.startApplicationAction(request, { action: "export" })
+    // @ts-expect-error not a string
+    await app.startApplicationAction(request, { action: "export_data", operationId: null })
     // @ts-expect-error not in applicationActions
     await app.startApplicationAction(request, { action: "export", operationId: "a" })
     // @ts-expect-error not in applicationActions

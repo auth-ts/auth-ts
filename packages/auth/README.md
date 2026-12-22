@@ -1544,16 +1544,25 @@ To add an account, link to your sign-in page. `sign_out` signs out the active ac
 
 ## Confirm your own actions
 
-Ask people to confirm it's them before something your own app does, such as deleting a project. List the names in `src/lib/auth.ts`:
+Ask people to confirm it's them before something your own app does, such as exporting data or deleting a project. List the names in `src/lib/auth.ts`:
 
 ```ts
-applicationActions: ["delete_project"]
+applicationActions: ["export_data", "delete_project"]
 ```
 
-**1. Start it on your server,** in a `POST` request. Save what they're about to do under a new ID, then send them to the page where they [confirm it's them](#confirm-its-them):
+**1. Start it on your server,** in a `POST` request, then send them to the page where they [confirm it's them](#confirm-its-them):
 
 ```ts
-await auth.startApplicationAction(request, { action: "delete_project", operationId })
+const { operationId } = await auth.startApplicationAction(request, { action: "export_data" })
+```
+
+Every start gets a new `operationId`. If you need to remember more, such as which project to delete, save it on your server first and pass its ID:
+
+```ts
+await auth.startApplicationAction(request, {
+  action: "delete_project",
+  operationId: projectDeletion.id
+})
 ```
 
 **2. Ask if they're sure.** Your page gets the ID from `auth.validateRequestApplicationActionSessionToken(request)` and shows what will happen. To cancel, send `cancel_application_action` with the `operationId`. To confirm with a password, send `verify_application_action_user_password` with the `operationId` and `password`.
@@ -1561,12 +1570,12 @@ await auth.startApplicationAction(request, { action: "delete_project", operation
 **3. Finish it on your server,** in a `POST` request with the ID the page showed, right before you do the work:
 
 ```ts
-await auth.completeApplicationAction(request, { action: "delete_project", operationId })
+await auth.completeApplicationAction(request, { action: "export_data", operationId })
 ```
 
-This throws unless they confirmed this one in the last hour, in the same session, and it works once. It doesn't check that they may delete the project, so check that yourself, both times. If your work fails afterwards, they have to start again.
+This throws unless they confirmed this one in the last hour, in the same session, and it works once. It doesn't check that they may do it, such as whether the project is theirs, so check that yourself, both times. If your work fails afterwards, they have to start again.
 
-Without `setCookie`, add the returned `headers` to your response. [The guide](https://authts.dev/docs/account/application-actions) has a complete example.
+Without `setCookie`, add the returned `headers` to your response. [The guide](https://authts.dev/docs/account/application-actions) has complete examples.
 
 ## Send emails
 

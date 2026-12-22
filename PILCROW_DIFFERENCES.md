@@ -351,6 +351,7 @@ From his apps:
 Ours:
 
 - **Your server starts and finishes it,** with `startApplicationAction` and `completeApplicationAction`. They aren't actions, because the browser can't be trusted to say what is being confirmed. They only accept a `POST` request that would also be allowed at `/api/auth/action`.
+- **Starting makes the operation ID if you don't pass one,** for operations without details to save. Finishing always needs it from the page.
 - **`completeApplicationAction` needs the same `action` and `operationId` as the start.** It deletes the session in one statement that checks everything again, so it works once.
 - **Both client actions take the `operationId` the page shows.** If another tab has started a new one, they return `conflict`, as when signing out a device.
 - **Starting one ends the one before** in the same browser session, with its identity check. His other flows leave the old row until it expires.

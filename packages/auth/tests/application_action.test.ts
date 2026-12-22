@@ -124,6 +124,24 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     await app.database.close()
   })
 
+  test("makes an operation ID when it isn't given one", async () => {
+    const { app, browser } = await setup({ createDatabase })
+    const first = await startApplicationAction(app, browser)
+    const second = await startApplicationAction(app, browser)
+    expect(first).toMatch(/^[a-z2-9]{16}$/)
+    expect(second).toMatch(/^[a-z2-9]{16}$/)
+    expect(second).not.toBe(first)
+    expect(await getSession(app, browser)).toMatchObject({ operationId: second })
+
+    await verifyIdentityWithEmailCode(app, browser)
+    await expect(complete(app, browser, first)).rejects.toThrow(invalid)
+    const cookies = new Map(browser.cookies)
+    await complete(app, browser, second)
+    cookies.forEach((value, name) => browser.cookies.set(name, value))
+    await expect(complete(app, browser, second)).rejects.toThrow(invalid)
+    await app.database.close()
+  })
+
   test("only one of four requests completes it", async () => {
     const { app, browser } = await setup({ createDatabase })
     await startApplicationAction(app, browser, "a")
@@ -329,6 +347,22 @@ test("lasts an hour from the start, however late it is verified", async () => {
   cookies.forEach((value, name) => browser.cookies.set(name, value))
   await app.auth.cleanDatabase()
   expect(await app.database.countOperations("application_action")).toBe(0)
+})
+
+test("ends the same way when the operation ID was made for it", async () => {
+  const { app, browser } = await setup()
+
+  for (const end of [
+    (operationId: string) => expectOk(browser.run("cancel_application_action", { operationId })),
+    () => Promise.resolve(advanceTime(hour))
+  ]) {
+    const operationId = await startApplicationAction(app, browser)
+    await verifyIdentityWithEmailCode(app, browser)
+    const cookies = new Map(browser.cookies)
+    await end(operationId)
+    cookies.forEach((value, name) => browser.cookies.set(name, value))
+    await expect(complete(app, browser, operationId)).rejects.toThrow(invalid)
+  }
 })
 
 test("can still be completed just before the hour is over", async () => {
@@ -542,6 +576,23 @@ describe("only the verified operation can be completed", () => {
     await complete(app, browser, "a")
   })
 
+  test("not without saying which one", async () => {
+    const { app, browser } = await setup()
+
+    for (const givenId of [undefined, "a"]) {
+      const operationId = await startApplicationAction(app, browser, givenId)
+      await verifyIdentityWithEmailCode(app, browser)
+      const values = { action: "export_data" } as ApplicationAction
+
+      await expect(
+        app.auth.completeApplicationAction(browser.submitPage(), values)
+      ).rejects.toThrow("operationId must be a string")
+
+      expect(await getSession(app, browser)).toMatchObject({ operationId, identityVerified: true })
+      await complete(app, browser, operationId)
+    }
+  })
+
   test("not from another session or account", async () => {
     const { app, browser } = await setup()
     await startApplicationAction(app, browser, "a")
@@ -680,7 +731,32 @@ describe("the request", () => {
     expect(await app.database.countOperations("application_action")).toBe(1)
   })
 
-  test("needs a known action, an operation ID and a session", async () => {
+  test("returns the operation ID, and only the headers when completed", async () => {
+    const { app, browser } = await setup()
+
+    for (const values of [
+      operation,
+      { action: "export_data" },
+      { action: "export_data", operationId: undefined }
+    ]) {
+      const started = await app.auth.startApplicationAction(browser.submitPage(), values)
+      const { operationId } = started
+      expect(started).toEqual({ operationId: expect.any(String), headers: expect.any(Headers) })
+      browser.saveCookies(started.headers)
+      expect(operationId === "a").toBe(values === operation)
+      expect(await getSession(app, browser)).toMatchObject({ operationId })
+      await verifyIdentityWithEmailCode(app, browser)
+
+      expect(
+        await app.auth.completeApplicationAction(browser.submitPage(), {
+          action: "export_data",
+          operationId
+        })
+      ).toEqual({ headers: expect.any(Headers) })
+    }
+  })
+
+  test("needs a known action, a valid operation ID and a session", async () => {
     const { app, browser } = await setup()
 
     for (const name of ["startApplicationAction", "completeApplicationAction"] as const) {
@@ -688,8 +764,11 @@ describe("the request", () => {
         app.auth[name](browser.submitPage(), { ...operation, ...values })
 
       await expect(run({ action: "other" })).rejects.toThrow("'other' is not in applicationActions")
-      await expect(run({ operationId: "" })).rejects.toThrow("operationId must be a string")
-      await expect(run({ operationId: undefined })).rejects.toThrow("operationId must be a string")
+
+      for (const operationId of ["", null, 1, {}]) {
+        await expect(run({ operationId })).rejects.toThrow("operationId must be a string")
+      }
+
       const request = app.openBrowser().submitPage()
       await expect(app.auth[name](request, operation)).rejects.toThrow(InvalidAuthSessionTokenError)
     }

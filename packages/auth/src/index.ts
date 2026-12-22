@@ -8,6 +8,8 @@ import {
   type ApplicationAction,
   type ApplicationActionResult,
   type ApplicationActionSession,
+  type ApplicationActionStart,
+  type ApplicationActionStartResult,
   checkApplicationActionRequest,
   completeApplicationAction,
   IdentityNotVerifiedError,
@@ -143,7 +145,7 @@ import {
   InvalidTwoFactorDeletionSessionTokenError,
   validateRequestTwoFactorDeletionSessionToken
 } from "./two_factor_deletion"
-import { generateLongItemId } from "./random"
+import { generateItemId, generateLongItemId } from "./random"
 import { getUserRecoveryCodeCount } from "./recovery_code"
 import { handleRequest } from "./routes"
 import {
@@ -212,6 +214,8 @@ export {
   type ApplicationAction,
   type ApplicationActionResult,
   type ApplicationActionSession,
+  type ApplicationActionStart,
+  type ApplicationActionStartResult,
   IdentityNotVerifiedError,
   InvalidApplicationActionSessionTokenError
 } from "./application_action"
@@ -407,8 +411,8 @@ export interface Auth<
   /** Begin an identity check for one operation of your own. Only in POST requests. Next, send the user to your identity verification page. */
   startApplicationAction(
     request: Request,
-    operation: ApplicationAction<TApplicationAction>
-  ): Promise<ApplicationActionResult>
+    operation: ApplicationActionStart<TApplicationAction>
+  ): Promise<ApplicationActionStartResult>
   /** Use up the identity check for this exact operation. Only in POST requests. Check that the user is allowed to do it first, then do it once this resolves. */
   completeApplicationAction(
     request: Request,
@@ -524,12 +528,12 @@ export function createAuth(options: AuthOptions): Auth {
       )
   }
 
-  async function runApplicationAction(
+  async function runApplicationAction<T>(
     name: string,
     request: Request,
     operation: ApplicationAction,
-    handle: typeof startApplicationAction
-  ): Promise<ApplicationActionResult> {
+    handle: (server: Server, request: Request, operation: ApplicationAction) => Promise<T>
+  ): Promise<T> {
     const server = await createServer(shared, request)
     // Outside of run, so the message reaches whoever is writing the call.
     checkApplicationActionRequest(server, request, operation)
@@ -635,8 +639,13 @@ export function createAuth(options: AuthOptions): Auth {
       "validateRequestTwoFactorDeletionSessionToken",
       validateRequestTwoFactorDeletionSessionToken
     ),
-    startApplicationAction: (request, operation) =>
-      runApplicationAction("startApplicationAction", request, operation, startApplicationAction),
+    startApplicationAction: async (request, { action, operationId = generateItemId() }) =>
+      await runApplicationAction(
+        "startApplicationAction",
+        request,
+        { action, operationId },
+        startApplicationAction
+      ),
     completeApplicationAction: (request, operation) =>
       runApplicationAction(
         "completeApplicationAction",

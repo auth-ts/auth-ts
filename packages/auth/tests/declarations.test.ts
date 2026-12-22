@@ -93,9 +93,12 @@ export const exportData = async (request: Request, operationId: string) => {
   // @ts-expect-error not in applicationActions
   await auth.startApplicationAction(request, { action: "export", operationId })
   await auth.startApplicationAction(request, { action: "export_data", operationId })
+  const started: string = (await auth.startApplicationAction(request, { action: "export_data" })).operationId
+  // @ts-expect-error say which operation was verified
+  await auth.completeApplicationAction(request, { action: "export_data" })
   const { applicationActionSession } = await auth.validateRequestApplicationActionSessionToken(request)
   const { headers } = await auth.completeApplicationAction(request, { action: "export_data", operationId })
-  return { action: applicationActionSession.action, headers }
+  return { action: applicationActionSession.action, started, headers }
 }
 `
     )
