@@ -1855,7 +1855,7 @@ export async function startEmailCodeSigninAction(
 
   try {
     ;({ emailCodeSigninSession, emailCodeSigninSessionSecret, emailCode } =
-      await createEmailCodeSigninSessionFromUserEmailAddress(server, user.emailAddress))
+      await createEmailCodeSigninSessionFromUserEmailAddress(server, user.id, user.emailAddress))
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
       return { errorCode: "conflict" }
@@ -5975,7 +5975,12 @@ export async function startPasswordResetAction(
 
   try {
     ;({ passwordResetSession, passwordResetSessionSecret, emailCode } =
-      await createPasswordResetFromUserEmailAddress(server, user.emailAddress, startedWithUsername))
+      await createPasswordResetFromUserEmailAddress(
+        server,
+        user.id,
+        user.emailAddress,
+        startedWithUsername
+      ))
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
       return { errorCode: "conflict" }

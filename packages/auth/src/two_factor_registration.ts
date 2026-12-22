@@ -29,6 +29,7 @@ import {
   createCodeQuery,
   createUserVerificationInsertStatement,
   deleteUserVerification,
+  insertRelatedVerification,
   insertUserVerification
 } from "./verification"
 
@@ -257,20 +258,18 @@ export async function issueTwoFactorRegistrationSessionEmailCode(
   const emailCodeSalt = generateHashingSalt()
   const emailCodeHash = await hashEmailCode(server, emailCode, emailCodeSalt)
 
-  const { statement, params } = createCodeInsertStatement(
+  await insertRelatedVerification(
+    server,
     twoFactorRegistrationSessionId,
-    "two_factor_registration",
-    "email_code",
-    emailCodeHash,
-    emailCodeSalt,
-    "AND verification.identity_verified = 1"
+    createCodeInsertStatement(
+      twoFactorRegistrationSessionId,
+      "two_factor_registration",
+      "email_code",
+      emailCodeHash,
+      emailCodeSalt,
+      "AND verification.identity_verified = 1"
+    )
   )
-
-  const result = await server.database.query(statement, params)
-
-  if (result.count() < 1) {
-    throw new ItemNotFoundError()
-  }
 
   return emailCode
 }
@@ -283,20 +282,18 @@ export async function issueTwoFactorRegistrationSessionPhoneCode(
   const phoneCodeSalt = generateHashingSalt()
   const phoneCodeHash = await hashPhoneCode(server, phoneCode, phoneCodeSalt)
 
-  const { statement, params } = createCodeInsertStatement(
+  await insertRelatedVerification(
+    server,
     twoFactorRegistrationSessionId,
-    "two_factor_registration",
-    "phone_code",
-    phoneCodeHash,
-    phoneCodeSalt,
-    "AND verification.identity_verified = 1"
+    createCodeInsertStatement(
+      twoFactorRegistrationSessionId,
+      "two_factor_registration",
+      "phone_code",
+      phoneCodeHash,
+      phoneCodeSalt,
+      "AND verification.identity_verified = 1"
+    )
   )
-
-  const result = await server.database.query(statement, params)
-
-  if (result.count() < 1) {
-    throw new ItemNotFoundError()
-  }
 
   return phoneCode
 }

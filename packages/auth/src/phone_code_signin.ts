@@ -10,9 +10,9 @@ import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import {
-  createContactLockStatement,
   createNotPasskeyOnlyCondition,
   createPasskeyOnlyLockStatements,
+  createSigninMethodLockStatement,
   createVerificationUserNotPasskeyOnlyCondition
 } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
@@ -36,6 +36,7 @@ function compareSecretAgainstHash(
 
 export async function createPhoneCodeSigninSessionFromUserPhoneNumber(
   server: Server,
+  userId: string,
   userPhoneNumber: string
 ): Promise<{
   phoneCodeSigninSession: PhoneCodeSigninSession
@@ -56,11 +57,11 @@ export async function createPhoneCodeSigninSessionFromUserPhoneNumber(
 
   try {
     const results = await server.database.transaction([
-      createContactLockStatement("phone_number", userPhoneNumber),
+      createSigninMethodLockStatement(userId),
       {
         statement: `INSERT INTO verification (id, action, user_id, secret_hash, code_hash, code_salt, created_at, expires_at)
 SELECT ?, 'phone_code_signin', user.id, ?, ?, ?, ?, ? FROM user
-WHERE user.phone_number = ?
+WHERE user.id = ? AND user.phone_number = ?
 ${createNotPasskeyOnlyCondition(server)}
 RETURNING user_id`,
         params: [
@@ -70,6 +71,7 @@ RETURNING user_id`,
           phoneCodeSalt,
           toUnixSeconds(now),
           toUnixSeconds(createVerificationExpiration(now)),
+          userId,
           userPhoneNumber
         ]
       }

@@ -1,4 +1,5 @@
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
+import { AuthDatabase } from "../src/database"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -162,6 +163,76 @@ test.each([
   expect(await app.database.count("session")).toBe(0)
   expect(await countRows()).toEqual(accountOperations.map(() => 0))
   expect(await app.database.count("user")).toBe(2)
+  await app.database.close()
+})
+
+// The test database has one connection, so this leaves out the rows another one would have locked.
+test("leaves out what another request is using on Postgres", async () => {
+  const app = await createTestApp({
+    createDatabase: createDrizzlePostgresDatabase,
+    applicationActions: ["export_data"]
+  })
+
+  const browser = app.openBrowser()
+  const userId = await signUp(app, browser)
+  const now = Math.floor(Date.now() / 1000)
+  const transaction = AuthDatabase.prototype.transaction
+
+  const clean = async (locked: string[]) => {
+    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: AuthDatabase,
+      statements
+    ) {
+      const ids = ["none", ...locked].map((id) => `'${id}'`).join(", ")
+
+      return await transaction.call(
+        this,
+        statements.map(({ statement, params }) => ({
+          statement: statement.replaceAll("FOR UPDATE SKIP LOCKED", `AND id NOT IN (${ids})`),
+          params
+        }))
+      )
+    })
+
+    await app.auth.cleanDatabase()
+    vi.restoreAllMocks()
+  }
+
+  const getRows = async (table: string) => {
+    const rows = await app.database.query(`SELECT id FROM ${table} WHERE id LIKE 'test_%'`)
+    return rows.map(({ id }) => String(id)).sort()
+  }
+
+  const insertSession = (id: string, expiresAt: number) =>
+    app.database.query(
+      `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at) SELECT '${id}', '${userId}', secret_hash, 0, 0, ${expiresAt} FROM session LIMIT 1`
+    )
+
+  const insertVerification = (id: string, action: string, sessionId: string, targetId = "NULL") =>
+    app.database.query(
+      `INSERT INTO verification (id, action, user_id, session_id, target_id, created_at, expires_at) VALUES ('${id}', '${action}', '${userId}', '${sessionId}', ${targetId}, 0, ${now + 3000})`
+    )
+
+  // The other request is extending the session, so what it started is still needed.
+  await insertSession("test_extended", now - 1)
+  await insertVerification("test_action", "application", "test_extended")
+  await clean(["test_extended"])
+  expect(await getRows("session")).toEqual(["test_extended"])
+  expect(await getRows("verification")).toEqual(["test_action"])
+  await clean([])
+  expect(await getRows("session")).toEqual([])
+  expect(await getRows("verification")).toEqual([])
+
+  // Only the session it was going to sign out shows that this one ended.
+  await insertSession("test_current", now + 3000)
+  await insertSession("test_other", now - 1)
+  await insertVerification("test_a", "auth_session_deletion", "test_current", "'test_other'")
+  await clean(["test_a"])
+  expect(await getRows("session")).toEqual(["test_current", "test_other"])
+  expect(await getRows("verification")).toEqual(["test_a"])
+  await clean([])
+  expect(await getRows("session")).toEqual(["test_current"])
+  expect(await getRows("verification")).toEqual([])
   await app.database.close()
 })
 

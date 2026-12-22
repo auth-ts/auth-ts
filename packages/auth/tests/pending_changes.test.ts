@@ -613,27 +613,156 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
   )
 
   test.each([
-    { type: "email address", identifier: { emailAddress } },
-    { type: "phone number", identifier: { phoneNumber } }
-  ])("a reset can't start once the $type has changed", async ({ identifier }) => {
-    await createAccount()
-    const transaction = AuthDatabase.prototype.transaction
+    { action: "start_password_reset", identifier: { emailAddress } },
+    { action: "start_password_reset", identifier: { phoneNumber } },
+    { action: "start_email_code_signin", identifier: { emailAddress } },
+    { action: "start_phone_code_signin", identifier: { phoneNumber } }
+  ] as const)(
+    "$action with $identifier stops once another user has it",
+    async ({ action, identifier }) => {
+      const { userId } = await createAccount()
+      await signUp(app, app.openBrowser(), { emailAddress: "neighbor@example.com" })
+      const transaction = AuthDatabase.prototype.transaction
 
+      vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
+        this: AuthDatabase,
+        statements
+      ) {
+        await app.database.query(
+          `UPDATE user SET email_address = NULL, phone_number = NULL WHERE id = '${userId}'`
+        )
+
+        await app.database.query(
+          `UPDATE user SET email_address = '${emailAddress}', phone_number = '${phoneNumber}' WHERE id <> '${userId}'`
+        )
+
+        return await transaction.call(this, statements)
+      })
+
+      expect(await app.openBrowser().run(action, identifier as never)).toBe("conflict")
+      vi.restoreAllMocks()
+      expect(app.logs).toEqual([])
+      expect(await app.database.count("verification")).toBe(0)
+    }
+  )
+
+  test("finishing one second step of a reset ends the others", async () => {
+    await createAccount()
+    await setTwoFactorMethods(app, ["phone_code"])
+    const visitor = app.openBrowser()
+    const otherTab = app.openBrowser()
+    await expectOk(visitor.run("start_password_reset", { emailAddress }))
+
+    otherTab.cookies.set(
+      "password_reset_session_token",
+      visitor.cookies.get("password_reset_session_token")!
+    )
+
+    const emailCode = app.lastCode("sendPasswordResetEmailCodeEmail")
+
+    const verify = (browser: Browser) =>
+      browser.run("verify_password_reset_email_code", { emailCode })
+
+    const transaction = AuthDatabase.prototype.transaction
+    let other = ""
+
+    // Both have read the reset before one of them saves that the code was right.
     vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
       this: AuthDatabase,
       statements
     ) {
-      await app.database.query(
-        "UPDATE user SET email_address = 'new@example.com', phone_number = '+14155550199'"
-      )
-
+      other = await verify(otherTab)
       return await transaction.call(this, statements)
     })
 
-    expect(await app.openBrowser().run("start_password_reset", identifier)).toBe("conflict")
+    expect(await verify(visitor)).toBe("two_factor_required")
     vi.restoreAllMocks()
-    expect(app.logs).toEqual([])
-    expect(await app.database.count("verification")).toBe(0)
+    expect(other).toBe("two_factor_required")
+    expect(await app.database.countOperations("two_factor_verification")).toBe(2)
+    await expectOk(visitor.run("issue_two_factor_verification_phone_code"))
+    const phoneCode = app.lastCode("sendTwoFactorPhoneCode")
+    await expectOk(visitor.run("verify_two_factor_verification_phone_code", { phoneCode }))
+    expect(await app.database.countOperations("two_factor_verification")).toBe(0)
+
+    expect(await otherTab.run("cancel_two_factor_verification")).toBe(
+      "invalid_two_factor_verification_session_token"
+    )
+
+    await expectOk(visitor.run("set_password_reset_new_password", { newPassword }))
+  })
+
+  // On Postgres, ending a change could otherwise miss a row that is being added to it.
+  test("whatever adds to a change locks the user first", async () => {
+    const { browser } = await createAccount()
+    const transactions = vi.spyOn(AuthDatabase.prototype, "transaction")
+    const queries = vi.spyOn(AuthDatabase.prototype, "query")
+
+    const expectLock = async (run: () => Promise<string>) => {
+      transactions.mockClear()
+      queries.mockClear()
+      await expectOk(run())
+
+      const lists = transactions.mock.calls
+        .map(([statements]) => statements.map(({ statement }) => statement))
+        .filter((statements) =>
+          statements.some((statement) => /INTO (verification|passkey) /.test(statement))
+        )
+
+      expect(lists).toHaveLength(1)
+      expect(lists[0]![0]).toMatch(/^UPDATE user SET created_at = created_at WHERE id /)
+      expect(queries.mock.calls.filter(([text]) => /INTO verification/.test(text))).toEqual([])
+    }
+
+    await expectOk(browser.run("start_phone_number_update"))
+    await expectLock(() => browser.run("issue_identity_verification_email_code"))
+    await expectLock(() => browser.run("issue_identity_verification_phone_code"))
+
+    await expectLock(() =>
+      browser.run("issue_identity_verification_oauth_authorization_url", {
+        provider: "acme",
+        ...oauthURLs
+      })
+    )
+
+    await expectOk(browser.run("verify_phone_number_update_user_password", { password }))
+
+    await expectOk(
+      browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber: "+14155550199" })
+    )
+
+    advanceTime(minute)
+
+    await expectLock(() =>
+      browser.run("send_phone_number_update_new_phone_number_verification_code")
+    )
+
+    await expectOk(browser.run("start_two_factor_registration"))
+    await verifyIdentityWithEmailCode(app, browser)
+    advanceTime(minute)
+    await expectLock(() => browser.run("issue_two_factor_registration_email_code"))
+    await expectLock(() => browser.run("issue_two_factor_registration_phone_code"))
+    await setTwoFactorMethods(app, ["email_code", "phone_code"])
+    await expectOk(browser.run("start_account_deletion"))
+
+    await expectLock(() => browser.run("verify_identity_verification_user_password", { password }))
+
+    const visitor = app.openBrowser()
+    expect(await visitor.run("sign_in", { emailAddress, password })).toBe("two_factor_required")
+    advanceTime(minute)
+    await expectLock(() => visitor.run("issue_two_factor_verification_email_code"))
+    await expectLock(() => visitor.run("issue_two_factor_verification_phone_code"))
+    await setTwoFactorMethods(app, [])
+    transactions.mockClear()
+    await registerPasskey(app, browser)
+
+    const completion = transactions.mock.calls
+      .map(([statements]) => statements.map(({ statement }) => statement))
+      .find((statements) => statements.some((statement) => /INTO passkey /.test(statement)))
+
+    // Two at the same moment could also exceed the limit.
+    expect(completion![0]).toMatch(/^UPDATE user SET created_at = created_at WHERE id /)
+    transactions.mockRestore()
+    queries.mockRestore()
   })
 
   test("cancelling the second step late keeps the reset that finished it", async () => {

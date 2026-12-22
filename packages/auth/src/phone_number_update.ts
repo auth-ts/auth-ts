@@ -25,6 +25,7 @@ import {
   createVerificationDeletionStatement,
   createVerificationUserLockStatement,
   deleteUserVerification,
+  insertRelatedVerification,
   insertUserVerification,
   phoneNumberVerificationCodeCondition,
   setUserIdentityVerified
@@ -257,20 +258,18 @@ export async function replacePhoneNumberUpdateSessionNewPhoneNumberVerificationC
     newPhoneNumberVerificationCodeSalt
   )
 
-  const { statement, params } = createPhoneNumberVerificationCodeInsertStatement(
+  await insertRelatedVerification(
+    server,
     phoneNumberUpdateSessionId,
-    "phone_number_update",
-    newPhoneNumberVerificationCodeHash,
-    newPhoneNumberVerificationCodeSalt,
-    new Date(),
-    "AND verification.identifier IS NOT NULL"
+    createPhoneNumberVerificationCodeInsertStatement(
+      phoneNumberUpdateSessionId,
+      "phone_number_update",
+      newPhoneNumberVerificationCodeHash,
+      newPhoneNumberVerificationCodeSalt,
+      new Date(),
+      "AND verification.identifier IS NOT NULL"
+    )
   )
-
-  const result = await server.database.query(statement, params)
-
-  if (result.count() < 1) {
-    throw new ItemNotFoundError()
-  }
 
   return newPhoneNumberVerificationCode
 }
