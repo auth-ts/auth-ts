@@ -15,7 +15,8 @@ import {
   type TestAppOptions,
   updatePasskeyOnly,
   verifyIdentityWithEmailCode,
-  verifyIdentityWithPasskey
+  verifyIdentityWithPasskey,
+  getTwoFactorDeletionValues
 } from "./helpers/app"
 import {
   createDrizzleD1Database,
@@ -225,7 +226,9 @@ describe.each(
         lastTwoFactorMethod: left.length === 0
       })
 
-      await expectOk(browser.run("confirm_two_factor_deletion"))
+      await expectOk(
+        browser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(browser))
+      )
 
       expect(app.lastCode("sendTwoFactorDeletedNotificationEmail")).toBe(
         `${method} ${String(left.length > 0)}`
@@ -273,7 +276,9 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
     }
 
     const results = await Promise.all(
-      browsers.map((browser) => browser.run("confirm_two_factor_deletion"))
+      browsers.map((browser) =>
+        browser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(browser))
+      )
     )
 
     // The other one could have turned it off without saying so.
@@ -299,7 +304,10 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
     const phoneCode = app.lastCode("sendTwoFactorPhoneCode")
 
     const [deletion, registration] = await Promise.all([
-      deletingBrowser.run("confirm_two_factor_deletion"),
+      deletingBrowser.run(
+        "confirm_two_factor_deletion",
+        getTwoFactorDeletionValues(deletingBrowser)
+      ),
       registeringBrowser.run("verify_two_factor_registration_phone_code", { phoneCode })
     ])
 
@@ -367,11 +375,15 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
     advanceTime(minute)
     await startDeletion(account, "email_code", "email_code")
     failTransaction()
-    expect(await browser.run("confirm_two_factor_deletion")).toBe("unexpected_error")
+
+    expect(
+      await browser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(browser))
+    ).toBe("unexpected_error")
+
     expect(await getTwoFactorMethods(app, userId)).toEqual(["email_code"])
     expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(recoveryCodeCount)
 
-    await expectOk(browser.run("confirm_two_factor_deletion"))
+    await expectOk(browser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(browser)))
     expect(await getTwoFactorMethods(app, userId)).toEqual([])
   })
 })
@@ -421,7 +433,14 @@ describe("replacing a method", () => {
 
     // Nor after another method was added or removed.
     await startDeletion(account, "email_code", "email_code")
-    await expectOk(account.browser.run("confirm_two_factor_deletion"))
+
+    await expectOk(
+      account.browser.run(
+        "confirm_two_factor_deletion",
+        getTwoFactorDeletionValues(account.browser)
+      )
+    )
+
     await expectOk(visitor.run("start_account_deletion"))
     await expectOk(visitor.run("verify_identity_verification_user_password", { password }))
 
@@ -510,7 +529,13 @@ describe("password sign-in", () => {
     await expectOk(visitor.run("sign_out"))
     advanceTime(minute)
     await startDeletion(account, "email_code", "phone_code")
-    await expectOk(account.browser.run("confirm_two_factor_deletion"))
+
+    await expectOk(
+      account.browser.run(
+        "confirm_two_factor_deletion",
+        getTwoFactorDeletionValues(account.browser)
+      )
+    )
 
     expect(await visitor.run("sign_in", { emailAddress, password })).toBe("two_factor_required")
   })
@@ -619,8 +644,35 @@ describe("password reset", () => {
     await verifyTwoFactorRegistration(app, browser, "phone_code")
 
     expect(await visitor.run("set_password_reset_new_password", { newPassword })).toBe(
-      "two_factor_not_verified"
+      "invalid_password_reset_session_token"
     )
+
+    expect(await app.database.countOperations("password_reset")).toBe(0)
+    advanceTime(minute)
+    expect((await startReset("email_code")).result).toBe("two_factor_required")
+  })
+})
+
+describe("removing a method", () => {
+  test("a page can only confirm or cancel the removal it shows", async () => {
+    app = await createTestApp(everything)
+    const account = await createAccount(["email_code", "phone_code"])
+    const { browser, userId } = account
+    await startDeletion(account, "email_code", "email_code")
+    const firstPage = getTwoFactorDeletionValues(browser)
+    advanceTime(minute)
+    // In another tab of the same browser.
+    await startDeletion(account, "phone_code", "email_code")
+
+    for (const action of ["confirm_two_factor_deletion", "cancel_two_factor_deletion"] as const) {
+      expect(await browser.run(action, firstPage)).toBe("conflict")
+    }
+
+    expect(await getTwoFactorMethods(app, userId)).toEqual(["email_code", "phone_code"])
+
+    await expectOk(browser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(browser)))
+
+    expect(await getTwoFactorMethods(app, userId)).toEqual(["email_code"])
   })
 })
 
@@ -663,8 +715,36 @@ describe("the options", () => {
       laterBrowser.run("verify_identity_verification_totp", { totp: getTOTP(account.totpKey) })
     )
 
-    await expectOk(laterBrowser.run("confirm_two_factor_deletion"))
+    await expectOk(
+      laterBrowser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(laterBrowser))
+    )
+
     expect(await getTwoFactorMethods(app, userId)).toEqual(["totp"])
+  })
+
+  test("an authenticator app that lost its key has to be set up again", async () => {
+    app = await createTestApp(everything)
+    const account = await createAccount(["totp", "email_code"])
+    // What removing totp from the options and the tables, and adding it again, leaves.
+    await app.database.query("UPDATE two_factor SET key = NULL, last_used_time_step = NULL")
+    expect(await getTwoFactorMethods(app, account.userId)).toEqual(["totp", "email_code"])
+    const visitor = await startSignin()
+
+    expect(await getVerificationSession(visitor)).toMatchObject({
+      twoFactorMethods: ["email_code"],
+      recoveryCodeRequired: false
+    })
+
+    expect(await visitor.run("verify_two_factor_verification_totp", { totp: "123456" })).toBe(
+      "two_factor_method_mismatch"
+    )
+
+    const { browser } = account
+    await expectOk(browser.run("start_two_factor_registration"))
+    await expectOk(verifyIdentity(browser, "email_code", ""))
+    const { totpKey } = await verifyTwoFactorRegistration(app, browser, "totp")
+    advanceTime(minute)
+    expect(await verifySecondStep(app, await startSignin(), "totp", totpKey)).toBe("ok")
   })
 
   test("a password alone is never enough when the flag has no methods", async () => {
@@ -707,7 +787,7 @@ describe("changes to the account", () => {
     // The number can go once its method is gone.
     advanceTime(minute)
     await startDeletion(account, "phone_code", "totp")
-    await expectOk(browser.run("confirm_two_factor_deletion"))
+    await expectOk(browser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(browser)))
     advanceTime(minute)
     await app.database.query(`UPDATE user SET email_address = '${emailAddress}'`)
     await expectOk(browser.run("start_phone_number_update"))
@@ -757,13 +837,28 @@ describe("changes to the account", () => {
       advanceTime(minute)
     }
 
+    await expectOk(browser.run("start_passkey_only_update", { passkeyOnly: true }))
+
+    const { identityVerificationSession } =
+      await app.auth.validateRequestIdentityVerificationSessionToken(browser.openPage())
+
+    expect(identityVerificationSession.twoFactorMethods).toEqual([])
     await updatePasskeyOnly(app, browser, passkey, true)
     expect(await getTwoFactorMethods(app, userId)).toEqual(["email_code", "phone_code"])
 
     for (const twoFactorMethod of ["email_code", "phone_code"] as const) {
       await expectOk(browser.run("start_two_factor_deletion", { twoFactorMethod }))
+
+      const { identityVerificationSession } =
+        await app.auth.validateRequestIdentityVerificationSessionToken(browser.openPage())
+
+      // They are set up, but only the passkey works.
+      expect(identityVerificationSession.twoFactorMethods).toEqual([])
       await verifyIdentityWithPasskey(app, browser, passkey)
-      await expectOk(browser.run("confirm_two_factor_deletion"))
+
+      await expectOk(
+        browser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(browser))
+      )
     }
 
     expect(await getTwoFactorMethods(app, userId)).toEqual([])

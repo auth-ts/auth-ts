@@ -1,5 +1,5 @@
 import { InvalidTwoFactorDeletionSessionTokenError } from "@auth-ts/auth"
-import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
@@ -28,8 +28,8 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/verify-identity")
   }
 
-  const { twoFactorMethod, lastTwoFactorMethod } = twoFactorDeletionSession
-  return { twoFactorMethod, lastTwoFactorMethod }
+  const { id, twoFactorMethod, lastTwoFactorMethod } = twoFactorDeletionSession
+  return { twoFactorDeletionSessionId: id, twoFactorMethod, lastTwoFactorMethod }
 })
 
 export const Route = createFileRoute("/turn-off-two-factor/confirm")({
@@ -42,13 +42,15 @@ export const Route = createFileRoute("/turn-off-two-factor/confirm")({
 })
 
 function TurnOffTwoFactorConfirmPage() {
-  const { twoFactorMethod, lastTwoFactorMethod } = Route.useLoaderData()
+  const { twoFactorDeletionSessionId, twoFactorMethod, lastTwoFactorMethod } = Route.useLoaderData()
+
   const navigate = useNavigate()
+  const router = useRouter()
   const { pending, run } = useAction()
 
   function send(action: "confirm_two_factor_deletion" | "cancel_two_factor_deletion") {
     void run(action, async () => {
-      const result = await authClient.sendAction(action)
+      const result = await authClient.sendAction(action, { twoFactorDeletionSessionId })
 
       if (!result.ok) {
         if (result.errorCode === "invalid_auth_session_token") {
@@ -63,6 +65,13 @@ function TurnOffTwoFactorConfirmPage() {
         ) {
           alert("Your session has expired.")
           await navigate({ to: "/account" })
+          return
+        }
+
+        // Another tab may have chosen another method.
+        if (result.errorCode === "conflict") {
+          alert("This request has changed. Please check it again.")
+          await router.invalidate()
           return
         }
 

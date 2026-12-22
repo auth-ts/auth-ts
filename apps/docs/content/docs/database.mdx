@@ -177,7 +177,7 @@ You can also remove only one method. This finds the people who have nothing else
 SELECT user_id FROM two_factor GROUP BY user_id HAVING MIN(method) = 'totp' AND MAX(method) = 'totp'
 ```
 
-Until they set up another method, they need a recovery code. Everyone else keeps using their other methods. Removing `totp` also deletes the key of every authenticator app, so `generate` asks for `--allow-removal`.
+Until they set up another method, they need a recovery code. Everyone else keeps using their other methods. Removing `totp` also deletes the key of every authenticator app, so `generate` asks for `--allow-removal`. The keys don't come back if you add `totp` again later. People then have to set up their app again.
 
 ## Move accounts to more than one method
 
@@ -217,7 +217,12 @@ Tables from before accounts could have [more than one method](/docs/account/two-
    SELECT LOWER(HEX(RANDOMBLOB(10))), id, two_factor_method, UNIXEPOCH() FROM "user"
    WHERE two_factor_method IN ('email_code', 'phone_code');--> statement-breakpoint
    UPDATE "user" SET two_factor_enabled = 1 WHERE two_factor_method IS NOT NULL;--> statement-breakpoint
-   DELETE FROM verification WHERE action = 'two_factor_deletion';--> statement-breakpoint
+   WITH RECURSIVE ended AS (
+     SELECT id FROM verification WHERE action = 'two_factor_deletion'
+     UNION
+     SELECT verification.id FROM ended INNER JOIN verification ON verification.target_id = ended.id
+   )
+   DELETE FROM verification WHERE id IN (SELECT id FROM ended);--> statement-breakpoint
    DROP TABLE totp_credential;--> statement-breakpoint
    ALTER TABLE "user" DROP COLUMN two_factor_method;
    ```
@@ -242,7 +247,12 @@ Tables from before accounts could have [more than one method](/docs/account/two-
    SELECT REPLACE(CAST(GEN_RANDOM_UUID() AS TEXT), '-', ''), id, two_factor_method, FLOOR(EXTRACT(EPOCH FROM NOW())) FROM "user"
    WHERE two_factor_method IN ('email_code', 'phone_code');--> statement-breakpoint
    UPDATE "user" SET two_factor_enabled = 1 WHERE two_factor_method IS NOT NULL;--> statement-breakpoint
-   DELETE FROM verification WHERE action = 'two_factor_deletion';--> statement-breakpoint
+   WITH RECURSIVE ended AS (
+     SELECT id FROM verification WHERE action = 'two_factor_deletion'
+     UNION
+     SELECT verification.id FROM ended INNER JOIN verification ON verification.target_id = ended.id
+   )
+   DELETE FROM verification WHERE id IN (SELECT id FROM ended);--> statement-breakpoint
    DROP TABLE totp_credential;--> statement-breakpoint
    ALTER TABLE "user" DROP COLUMN two_factor_method;
    ```

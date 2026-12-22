@@ -571,12 +571,12 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"start_two_factor_deletion">
   ): ResultFor<"start_two_factor_deletion">
 
-  /** Keep the method. While still confirming identity, use cancel_identity_verification. */
+  /** Keep the method. Pass the ID the page shows. While still confirming identity, use cancel_identity_verification. */
   cancel_two_factor_deletion(
     ...args: ArgumentsFor<"cancel_two_factor_deletion">
   ): ResultFor<"cancel_two_factor_deletion">
 
-  /** Remove the method. Two-step verification turns off when it was the last one. */
+  /** Remove the method. Pass the ID from validateRequestTwoFactorDeletionSessionToken, so it is the method the user was shown. Two-step verification turns off when it was the last one. */
   confirm_two_factor_deletion(
     ...args: ArgumentsFor<"confirm_two_factor_deletion">
   ): ResultFor<"confirm_two_factor_deletion">

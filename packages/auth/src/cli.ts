@@ -218,13 +218,7 @@ async function generate(options: {
       const password = removed.includes("password_hash") || removed.includes("password_salt")
       const oauth = removed.includes("oauth_account")
 
-      const passwordOption = twoFactor
-        ? ["password: { twoFactor }"]
-        : removed.includes("two_factor.key")
-          ? ["password: { twoFactor: { totp } }"]
-          : password
-            ? ["password"]
-            : []
+      const passwordOption = twoFactor ? ["password: { twoFactor }"] : password ? ["password"] : []
 
       const passkeyOption = passkeyOnly
         ? ["passkey: { allowPasskeyOnly: true }"]
@@ -263,6 +257,10 @@ async function generate(options: {
         ...(removed.includes("phone_number") ? ["phoneNumber"] : []),
         ...(removed.includes("username") || removed.includes("display_username")
           ? ["username"]
+          : []),
+        // It can't be turned off on its own.
+        ...(removed.includes("two_factor.key") && !twoFactor
+          ? ["password: { twoFactor: { totp } }"]
           : [])
       ]
 

@@ -550,6 +550,8 @@ test("only removes two-step verification when asked", async () => {
   expect(withoutTOTP.code).toBe(1)
   expect(withoutTOTP.output).toContain("no longer needs two_factor.key,")
   expect(withoutTOTP.output).toContain("add password: { twoFactor: { totp } } back")
+  // It has no setting of its own for that.
+  expect(withoutTOTP.output).not.toContain("enabled: false")
 
   await write("auth.ts", config)
   const withoutTwoFactor = await run("generate")

@@ -12,7 +12,8 @@ import {
   password,
   signUp,
   type TestApp,
-  type TestAppOptions
+  type TestAppOptions,
+  getTwoFactorDeletionValues
 } from "./helpers/app"
 import {
   type CreateTestDatabase,
@@ -224,6 +225,7 @@ created_at ${time} NOT NULL
     )
 
     await migrate()
+    expect(await app.database.countOrphans()).toBe(0)
     app.logs.length = 0
 
     for (const { method, userId } of accounts) {
@@ -249,9 +251,12 @@ created_at ${time} NOT NULL
     await expectOk(rememberedBrowser.run("sign_in", { emailAddress, password }))
     await expectOk(verifySecondStep(app, pendingBrowser, "email_code", ""))
 
-    expect(await deletingBrowser.run("confirm_two_factor_deletion")).toBe(
-      "invalid_two_factor_deletion_session_token"
-    )
+    expect(
+      await deletingBrowser.run(
+        "confirm_two_factor_deletion",
+        getTwoFactorDeletionValues(deletingBrowser)
+      )
+    ).toBe("invalid_two_factor_deletion_session_token")
 
     advanceTime(minute)
 

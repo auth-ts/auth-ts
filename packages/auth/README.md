@@ -1324,7 +1324,7 @@ if (result.ok && result.values.recoveryCodes) {
 
 Show the recovery codes once and ask people to save them. For emails and texts, use `issue_` and `verify_two_factor_registration_email_code` or `_phone_code`. Do the same again to add another method. The others stay, and an email address or phone number is never added by itself.
 
-`auth.getUser(userId)` returns `twoFactorEnabled`, and `auth.getUserTwoFactorMethods(userId)` returns what is set up, such as `["totp", "email_code"]`. To remove one, pass it to `start_two_factor_deletion` as `twoFactorMethod`, then use `confirm_two_factor_deletion`. Removing the last one turns two-step verification off.
+`auth.getUser(userId)` returns `twoFactorEnabled`, and `auth.getUserTwoFactorMethods(userId)` returns what is set up, such as `["totp", "email_code"]`. To remove one, pass it to `start_two_factor_deletion` as `twoFactorMethod`, then use `confirm_two_factor_deletion` with the `id` of `auth.validateRequestTwoFactorDeletionSessionToken(request)` as `twoFactorDeletionSessionId`. Removing the last one turns two-step verification off.
 
 ### Sign in with two steps
 

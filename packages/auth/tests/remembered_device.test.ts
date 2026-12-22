@@ -20,7 +20,8 @@ import {
   type TestAppOptions,
   updatePasskeyOnly,
   verifySignupPhoneNumber,
-  verifyIdentityWithEmailCode
+  verifyIdentityWithEmailCode,
+  getTwoFactorDeletionValues
 } from "./helpers/app"
 import {
   createDrizzleD1Database,
@@ -905,7 +906,10 @@ describe("changes to the account", () => {
       async ({ browser, totpKey }) => {
         await expectOk(browser.run("start_two_factor_deletion", { twoFactorMethod: "totp" }))
         await verifyIdentity(browser, totpKey)
-        await expectOk(browser.run("confirm_two_factor_deletion"))
+
+        await expectOk(
+          browser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(browser))
+        )
       },
       0
     ],

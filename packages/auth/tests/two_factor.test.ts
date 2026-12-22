@@ -24,7 +24,8 @@ import {
   updatePasskeyOnly,
   verifyIdentityWithEmailCode,
   verifyIdentityWithOAuth,
-  verifyIdentityWithPasskey
+  verifyIdentityWithPasskey,
+  getTwoFactorDeletionValues
 } from "./helpers/app"
 import {
   createDrizzleD1Database,
@@ -205,7 +206,11 @@ describe.each(
     advanceTime(minute)
     await expectOk(resetBrowser.run("start_two_factor_deletion", { twoFactorMethod: method }))
     expect(await verifyIdentity(app, resetBrowser, method, totpKey)).toBe("ok")
-    await expectOk(resetBrowser.run("confirm_two_factor_deletion"))
+
+    await expectOk(
+      resetBrowser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(resetBrowser))
+    )
+
     expect(await getTwoFactorMethods(app, userId)).toEqual([])
     expect(app.emails.at(-1)!.type).toBe("sendTwoFactorDeletedNotificationEmail")
     expect(await app.database.count("two_factor")).toBe(0)
@@ -921,7 +926,7 @@ describe("password reset", () => {
     )
   })
 
-  test("a reset that started before registration needs the second step", async () => {
+  test("a reset that started before registration has to start over", async () => {
     app = await createTestApp(everything)
     const { browser } = await createUser(app)
     const visitor = app.openBrowser()
@@ -939,8 +944,11 @@ describe("password reset", () => {
     await verifyTwoFactorRegistration(app, browser, "totp")
 
     expect(await visitor.run("set_password_reset_new_password", { newPassword })).toBe(
-      "two_factor_not_verified"
+      "invalid_password_reset_session_token"
     )
+
+    advanceTime(minute)
+    await startReset({ emailAddress })
   })
 })
 
@@ -983,7 +991,12 @@ describe("identity checks", () => {
       ).toBe("two_factor_required")
 
       await verifyIdentityWithRecoveryCode(browser, recoveryCodes[index]!)
-      await expectOk(browser.run(cancel))
+
+      await expectOk(
+        cancel === "cancel_two_factor_deletion"
+          ? browser.run(cancel, getTwoFactorDeletionValues(browser))
+          : browser.run(cancel)
+      )
     }
 
     expect(await app.auth.getUserRecoveryCodeCount(await getOnlyUserId())).toBe(1)
@@ -1070,7 +1083,10 @@ describe("identity checks", () => {
       "incorrect_totp"
     )
 
-    expect(await browser.run("confirm_two_factor_deletion")).toBe("identity_not_verified")
+    expect(
+      await browser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(browser))
+    ).toBe("identity_not_verified")
+
     await expectOk(browser.run("cancel_identity_verification"))
     expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
     expect(await app.database.countOperations("two_factor_deletion")).toBe(0)
@@ -1213,7 +1229,7 @@ describe("changes to the account", () => {
     await expectOk(browser.run("cancel_identity_verification"))
     await expectOk(browser.run("start_two_factor_deletion", { twoFactorMethod: "email_code" }))
     await verifyIdentityWithPasskey(app, browser, passkey)
-    await expectOk(browser.run("confirm_two_factor_deletion"))
+    await expectOk(browser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(browser)))
     expect(await getTwoFactorMethods(app, userId)).toEqual([])
     // They recover the account.
     expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(9)
@@ -1246,7 +1262,7 @@ describe("recovery codes", () => {
     await expectOk(browser.run("start_two_factor_deletion", { twoFactorMethod: "email_code" }))
     advanceTime(minute)
     expect(await verifyIdentity(app, browser, "email_code", "")).toBe("ok")
-    await expectOk(browser.run("confirm_two_factor_deletion"))
+    await expectOk(browser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(browser)))
     expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(0)
   })
 
@@ -1305,7 +1321,7 @@ describe("the options", () => {
     browser.cookies.forEach((value, name) => visitor.cookies.set(name, value))
     await expectOk(visitor.run("start_two_factor_deletion", { twoFactorMethod: "totp" }))
     expect(await verifyIdentity(laterApp, visitor, "totp", totpKey)).toBe("ok")
-    await expectOk(visitor.run("confirm_two_factor_deletion"))
+    await expectOk(visitor.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(visitor)))
   })
 
   test.each(methods)("a recovery code replaces %s when it's removed", async (method) => {

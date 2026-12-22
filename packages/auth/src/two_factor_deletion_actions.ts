@@ -34,7 +34,8 @@ async function validateActionTwoFactorDeletionSession(
   clientIPAddress: string,
   actionName: string,
   authSessionToken: string,
-  twoFactorDeletionSessionToken: string
+  twoFactorDeletionSessionToken: string,
+  twoFactorDeletionSessionId: string
 ): Promise<
   | {
       authSession: AuthSession
@@ -96,6 +97,11 @@ async function validateActionTwoFactorDeletionSession(
 
   if (twoFactorDeletionSession.authSessionId !== authSession.id) {
     return { errorCode: "session_mismatch" }
+  }
+
+  // Another tab started a new one, so this isn't what the user was asked about.
+  if (twoFactorDeletionSession.id !== twoFactorDeletionSessionId) {
+    return { errorCode: "conflict" }
   }
 
   if (!twoFactorDeletionSession.identityVerified) {
@@ -182,7 +188,8 @@ export async function cancelTwoFactorDeletionAction(
   requestId: string,
   clientIPAddress: string,
   authSessionToken: string,
-  twoFactorDeletionSessionToken: string
+  twoFactorDeletionSessionToken: string,
+  twoFactorDeletionSessionId: string
 ): Promise<ActionResult<"cancel_two_factor_deletion">> {
   const validated = await validateActionTwoFactorDeletionSession(
     server,
@@ -190,7 +197,8 @@ export async function cancelTwoFactorDeletionAction(
     clientIPAddress,
     actionCancelTwoFactorDeletion,
     authSessionToken,
-    twoFactorDeletionSessionToken
+    twoFactorDeletionSessionToken,
+    twoFactorDeletionSessionId
   )
 
   if ("errorCode" in validated) {
@@ -223,7 +231,8 @@ export async function confirmTwoFactorDeletionAction(
   requestId: string,
   clientIPAddress: string,
   authSessionToken: string,
-  twoFactorDeletionSessionToken: string
+  twoFactorDeletionSessionToken: string,
+  twoFactorDeletionSessionId: string
 ): Promise<ActionResult<"confirm_two_factor_deletion">> {
   const validated = await validateActionTwoFactorDeletionSession(
     server,
@@ -231,7 +240,8 @@ export async function confirmTwoFactorDeletionAction(
     clientIPAddress,
     actionConfirmTwoFactorDeletion,
     authSessionToken,
-    twoFactorDeletionSessionToken
+    twoFactorDeletionSessionToken,
+    twoFactorDeletionSessionId
   )
 
   if ("errorCode" in validated) {

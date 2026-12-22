@@ -2133,12 +2133,15 @@ async function actionRoute(
         "twoFactorDeletionSessionToken"
       )
 
+      const twoFactorDeletionSessionId = actionValues.getString("twoFactorDeletionSessionId")
+
       result = await cancelTwoFactorDeletionAction(
         server,
         requestId,
         clientIPAddress,
         authSessionToken,
-        twoFactorDeletionSessionToken
+        twoFactorDeletionSessionToken,
+        twoFactorDeletionSessionId
       )
     } else if (actionName === actionConfirmTwoFactorDeletion) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
@@ -2147,12 +2150,15 @@ async function actionRoute(
         "twoFactorDeletionSessionToken"
       )
 
+      const twoFactorDeletionSessionId = actionValues.getString("twoFactorDeletionSessionId")
+
       result = await confirmTwoFactorDeletionAction(
         server,
         requestId,
         clientIPAddress,
         authSessionToken,
-        twoFactorDeletionSessionToken
+        twoFactorDeletionSessionToken,
+        twoFactorDeletionSessionId
       )
     } else {
       actionName satisfies never

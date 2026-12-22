@@ -15,7 +15,12 @@ import { toUnixSeconds } from "./time"
 import { verifyTOTP } from "./totp"
 import { decryptTOTPKey, encryptTOTPKey } from "./totp_key_encryption"
 import type { TwoFactorMethod } from "./two_factor_options"
-import { createUserActionCondition, createVerificationDeletionStatement } from "./verification"
+import {
+  createActionCondition,
+  createUserActionCondition,
+  createVerificationDeletionStatement,
+  passwordResetActions
+} from "./verification"
 
 // A verified code. Accepting it and using it up happen in one transaction, so it only works once.
 export interface TwoFactorProof {
@@ -43,9 +48,18 @@ export async function getUserTwoFactorMethods(
     return []
   }
 
-  const rows = await server.database.query("SELECT method FROM two_factor WHERE user_id = ?", [
-    userId
-  ])
+  return await getEnrolledTwoFactorMethods(server, userId, "")
+}
+
+async function getEnrolledTwoFactorMethods(
+  server: SharedServer,
+  userId: string,
+  condition: string
+): Promise<TwoFactorMethod[]> {
+  const rows = await server.database.query(
+    `SELECT method FROM two_factor WHERE user_id = ? ${condition}`,
+    [userId]
+  )
 
   const enrolledMethods = new Set(Array.from(rows, (row) => row.string(0)))
   return twoFactorMethods.filter((method) => enrolledMethods.has(method))
@@ -62,7 +76,19 @@ export async function getUserAvailableTwoFactorMethods(
     phone_code: server.twoFactorPhoneCode
   }
 
-  return (await getUserTwoFactorMethods(server, userId)).filter((method) => available[method])
+  if (!server.twoFactor) {
+    return []
+  }
+
+  // Removing totp from the options and the tables deletes every key. Someone who had an app then has
+  // to set it up again, even if totp comes back.
+  const enrolledMethods = await getEnrolledTwoFactorMethods(
+    server,
+    userId,
+    server.twoFactorTOTP ? "AND (method <> 'totp' OR key IS NOT NULL)" : ""
+  )
+
+  return enrolledMethods.filter((method) => available[method])
 }
 
 // For a query that reads the user.
@@ -229,14 +255,16 @@ export function createTwoFactorVerificationSessionsDeletionStatements(
 
 // Runs when the enrolled methods change. Everything here was allowed or checked with the methods
 // before that. Another pending change could otherwise add a method without a second step, or remove
-// one that became the last without saying so.
+// one that became the last without saying so. A password reset whose code was used can't ask for a second
+// step again, so it has to start over.
 export function createTwoFactorChangeDeletionStatement(
   userId: string,
   condition: string,
   conditionParams: unknown[]
 ): DatabaseStatement {
   return createVerificationDeletionStatement(
-    `verification.user_id = ? AND verification.action IN ('two_factor_verification', 'two_factor_registration', 'two_factor_deletion', 'password_reset_two_factor', 'remembered_device') AND ${condition}`,
+    `verification.user_id = ? AND (verification.action IN ('two_factor_verification', 'two_factor_registration', 'two_factor_deletion', 'remembered_device')
+OR (${createActionCondition(passwordResetActions)} AND verification.identity_verified = 1)) AND ${condition}`,
     [userId, ...conditionParams]
   )
 }

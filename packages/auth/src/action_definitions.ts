@@ -1464,7 +1464,11 @@ export interface Actions {
     errorCode: "invalid_auth_session_token" | "unexpected_error" | "two_factor_not_set" | "conflict"
   }
   cancel_two_factor_deletion: {
-    values: { authSessionToken: string; twoFactorDeletionSessionToken: string }
+    values: {
+      authSessionToken: string
+      twoFactorDeletionSessionToken: string
+      twoFactorDeletionSessionId: string
+    }
     result: {}
     errorCode:
       | "invalid_auth_session_token"
@@ -1475,7 +1479,11 @@ export interface Actions {
       | "conflict"
   }
   confirm_two_factor_deletion: {
-    values: { authSessionToken: string; twoFactorDeletionSessionToken: string }
+    values: {
+      authSessionToken: string
+      twoFactorDeletionSessionToken: string
+      twoFactorDeletionSessionId: string
+    }
     result: {}
     errorCode:
       | "invalid_auth_session_token"
