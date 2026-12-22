@@ -137,9 +137,7 @@ Add this to your sign-in page:
 ```tsx
 async function signInWithGoogle() {
   const result = await authClient.sendAction("start_oauth_signin", {
-    provider: "google",
-    redirectURL: "/account",
-    errorURL: "/sign-in"
+    provider: "google"
   })
 
   if (!result.ok) {
@@ -157,11 +155,27 @@ async function signInWithGoogle() {
 </button>
 ```
 
-They come back to `redirectURL` signed in. New people get an account, unless you [restrict sign-up](/docs/sign-up/restrict). If someone already has an account with the same email address, and the provider has verified it, the two are connected. You can [turn that off](#dont-connect-accounts-automatically).
+They come back to `/`, signed in or with an [error](#if-something-goes-wrong). To send them somewhere else, add either URL, or both:
+
+```ts
+const result = await authClient.sendAction("start_oauth_signin", {
+  provider: "google",
+  redirectURL: "/account",
+  errorURL: "/sign-in"
+})
+```
+
+`redirectURL` is for when it works, and `errorURL` for when it doesn't. Each one is `/` if you leave it out, even if you set the other. They have to be on your site or in `trustedOrigins`. If an app on another site in `trustedOrigins` starts the sign-in, `/` is that app's home page.
+
+These aren't the callback URL you gave the provider. The provider always sends people to `/api/auth/callback/google` first. auth.ts finishes the sign-in there, then sends them to one of these.
+
+New people get an account, unless you [restrict sign-up](/docs/sign-up/restrict). If someone already has an account with the same email address, and the provider has verified it, the two are connected. You can [turn that off](#dont-connect-accounts-automatically).
 
 A new account only gets an email address if the provider has verified it. Otherwise `emailAddress` is `null` on the user, so your pages need to handle that. An address with uppercase letters isn't stored either. They can [add an email address](/docs/account/email) later.
 
-If something goes wrong, they come back to `errorURL` with `?error=` and one of these:
+### If something goes wrong
+
+They come back to `errorURL` with `?error=` and one of these. Show a message on that page, which is your home page if you left `errorURL` out:
 
 | Error                        | What it means                                                                                                                                                                                  |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -280,10 +294,10 @@ acme: {
 
 These settings are optional:
 
-| Setting                   | What it does                                                                                                                       |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `enabled`                 | `false` turns the provider off for a while. The accounts stay connected, and people can still disconnect them.                     |
-| `automaticLinking`        | `false` stops connecting [by email address](#dont-connect-accounts-automatically).                                                 |
-| `authorizationParams`     | Extra parameters for `authorizationURL`.                                                                                           |
-| `tokenEndpointAuthMethod` | `"client_secret_basic"` sends the client secret in a header. By default it goes in the body.                                       |
-| `callbackURL`             | The full callback URL. Set it if your proxy doesn't send `X-Forwarded-Proto`, so the provider would get `http` instead of `https`. |
+| Setting                   | What it does                                                                                                                                                                              |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `enabled`                 | `false` turns the provider off for a while. The accounts stay connected, and people can still disconnect them.                                                                            |
+| `automaticLinking`        | `false` stops connecting [by email address](#dont-connect-accounts-automatically).                                                                                                        |
+| `authorizationParams`     | Extra parameters for `authorizationURL`.                                                                                                                                                  |
+| `tokenEndpointAuthMethod` | `"client_secret_basic"` sends the client secret in a header. By default it goes in the body.                                                                                              |
+| `callbackURL`             | The full URL the provider sends people to, not where they end up in your app. Set it if your proxy doesn't send `X-Forwarded-Proto`, so the provider would get `http` instead of `https`. |

@@ -139,7 +139,8 @@ const identifierLabels: Record<string, string> = {
   username: "Username",
   authSessionId: "One device",
   allOtherDevices: "All other devices",
-  remove: "Remove it"
+  remove: "Remove it",
+  destinations: "Custom destinations"
 }
 
 const actions = Object.fromEntries(
@@ -202,6 +203,7 @@ const actions = Object.fromEntries(
       )?.name
 
     const optional = name === "sign_out"
+    const destinations = ["redirectURL", "errorURL"].filter((key) => inputs.includes(key))
 
     const ids = nullable
       ? ["", "remove"]
@@ -209,11 +211,15 @@ const actions = Object.fromEntries(
         ? identifiers
         : optional
           ? ["", ...identifiers]
-          : [""]
+          : destinations.length
+            ? ["", "destinations"]
+            : [""]
 
     const calls = ids.map((id) => {
       const args = inputs.filter(
-        (k) => (!multiple && !optional) || !identifiers.includes(k) || k === id
+        (k) =>
+          ((!multiple && !optional) || !identifiers.includes(k) || k === id) &&
+          (id === "destinations" || !destinations.includes(k))
       )
 
       const call =
@@ -294,6 +300,9 @@ const actions = Object.fromEntries(
               (id ? "### " + (optional ? "Another account" : identifierLabels[id]) : "") +
               (id && optional
                 ? "\n\nEnable [account switching](/docs/sessions/account-switching) to sign out an account in this browser that isn't active."
+                : "") +
+              (id === "destinations"
+                ? "\n\nBoth are optional. Each one is `/` if you leave it out. [Where people come back](/docs/sign-in/oauth#add-the-button)"
                 : "") +
               (id === "username"
                 ? "\n\nEnable [usernames](/docs/account/username) to use this form."

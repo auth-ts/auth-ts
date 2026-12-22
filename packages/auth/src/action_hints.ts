@@ -165,7 +165,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"verify_identity_verification_phone_code">
   ): ResultFor<"verify_identity_verification_phone_code">
 
-  /** Confirm with a connected account. Navigate to authorizationURL and resume the pending change after the callback. */
+  /** Confirm with a connected account. Navigate to authorizationURL. Resume the pending change on redirectURL, or show the ?error= on errorURL. Both default to /. */
   issue_identity_verification_oauth_authorization_url(
     ...args: ArgumentsFor<"issue_identity_verification_oauth_authorization_url">
   ): ResultFor<"issue_identity_verification_oauth_authorization_url">
@@ -360,7 +360,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"set_password_reset_new_password">
   ): ResultFor<"set_password_reset_new_password">
 
-  /** Get authorizationURL for a provider. Navigate there to sign in or create an account. */
+  /** Get authorizationURL for a provider. Navigate there to sign in or create an account. The user comes back to redirectURL, or to errorURL with ?error=. Both default to /. */
   start_oauth_signin(...args: ArgumentsFor<"start_oauth_signin">): ResultFor<"start_oauth_signin">
 
   /** End the current OAuth sign-in attempt. */
@@ -368,7 +368,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"cancel_oauth_signin">
   ): ResultFor<"cancel_oauth_signin">
 
-  /** Begin connecting a provider account. Verify identity before continuing. */
+  /** Begin connecting a provider account. Verify identity before continuing. The user comes back from the provider to redirectURL, or to errorURL with ?error=. Both default to /. */
   start_oauth_account_connection(
     ...args: ArgumentsFor<"start_oauth_account_connection">
   ): ResultFor<"start_oauth_account_connection">

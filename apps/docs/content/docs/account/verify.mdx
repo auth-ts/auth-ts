@@ -7,7 +7,7 @@ Start the account change first, then verify identity with a method the user alre
 
 <Walkthrough id="account/verify" />
 
-For a code or passkey, use `verifiedAction` to resume the pending change. A provider returns the user to your redirect URL.
+For a code or passkey, use `verifiedAction` to resume the pending change. A provider returns the user to `redirectURL`, which is `/` if you leave it out. Set it to the page that continues the change.
 
 See [account deletion](/docs/account/delete#verify-with-google) for a provider redirect. Each change has its own start and continuation actions.
 

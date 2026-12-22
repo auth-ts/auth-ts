@@ -373,6 +373,10 @@ class ActionValues<A extends ActionName> {
     return this.object[key] === null ? null : this.getString(key)
   }
 
+  getStringOrDefault(key: keyof ActionInput<A> & string, defaultValue: string): string {
+    return this.object[key] === undefined ? defaultValue : this.getString(key)
+  }
+
   getUserIdentifier(options: { emailAddress: boolean; phoneNumber: boolean }): UserIdentifier {
     const { emailAddress, phoneNumber } = this.object
 
@@ -1523,8 +1527,8 @@ async function actionRoute(
       )
     } else if (actionName === actionStartOAuthSignin) {
       const provider = actionValues.getString("provider")
-      const redirectURL = actionValues.getString("redirectURL")
-      const errorURL = actionValues.getString("errorURL")
+      const redirectURL = actionValues.getStringOrDefault("redirectURL", "/")
+      const errorURL = actionValues.getStringOrDefault("errorURL", "/")
 
       result = await startOAuthSigninAction(
         server,
@@ -1551,8 +1555,8 @@ async function actionRoute(
       )
 
       const provider = actionValues.getString("provider")
-      const redirectURL = actionValues.getString("redirectURL")
-      const errorURL = actionValues.getString("errorURL")
+      const redirectURL = actionValues.getStringOrDefault("redirectURL", "/")
+      const errorURL = actionValues.getStringOrDefault("errorURL", "/")
 
       result = await issueIdentityVerificationOAuthAuthorizationURLAction(
         server,
@@ -1567,8 +1571,8 @@ async function actionRoute(
     } else if (actionName === actionStartOAuthAccountConnection) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
       const provider = actionValues.getString("provider")
-      const redirectURL = actionValues.getString("redirectURL")
-      const errorURL = actionValues.getString("errorURL")
+      const redirectURL = actionValues.getStringOrDefault("redirectURL", "/")
+      const errorURL = actionValues.getStringOrDefault("errorURL", "/")
 
       result = await startOAuthAccountConnectionAction(
         server,

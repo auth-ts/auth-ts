@@ -138,6 +138,23 @@ test("a typed client suggests only configured actions", () => {
     const appClient = createAuthClient<typeof app>()
     await appClient.sendAction("cancel_application_action", { operationId: "a" })
 
+    for (const action of [
+      "start_oauth_signin",
+      "start_oauth_account_connection",
+      "issue_identity_verification_oauth_authorization_url"
+    ] as const) {
+      await appClient.sendAction(action, { provider: "acme" })
+      await appClient.sendAction(action, { provider: "acme", redirectURL: "/account" })
+      await appClient.sendAction(action, { provider: "acme", errorURL: "/sign-in" })
+      await appClient.sendAction(action, { provider: "acme", redirectURL: "/", errorURL: "/" })
+      // @ts-expect-error choose a provider
+      await appClient.sendAction(action, { redirectURL: "/account" })
+      // @ts-expect-error not a string
+      await appClient.sendAction(action, { provider: "acme", redirectURL: null })
+      // @ts-expect-error not a string
+      await appClient.sendAction(action, { provider: "acme", errorURL: 1 })
+    }
+
     // @ts-expect-error no password method
     await appClient.sendAction("verify_application_action_user_password", {
       operationId: "a",

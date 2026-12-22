@@ -24,7 +24,7 @@ if (!result.ok) return getErrorMessage(result.errorCode)
 window.location.assign(result.values.authorizationURL)
 ```
 
-On return, show the account being deleted. Run the final action only after the user clicks **Delete account**.
+If you leave out `redirectURL` or `errorURL`, they come back to `/` instead. On return, show the account being deleted. Run the final action only after the user clicks **Delete account**.
 
 ```ts
 const result = await authClient.sendAction("confirm_account_deletion")
