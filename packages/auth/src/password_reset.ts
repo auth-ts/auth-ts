@@ -11,7 +11,6 @@ import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import {
-  createContactLockStatement,
   createNotPasskeyOnlyCondition,
   createSigninMethodLockStatement,
   createVerificationUserNotPasskeyOnlyCondition
@@ -72,6 +71,7 @@ export async function hashPasswordResetEmailCode(
 
 export async function createPasswordResetFromUserEmailAddress(
   server: Server,
+  userId: string,
   userEmailAddress: string,
   startedWithUsername: boolean
 ): Promise<{
@@ -97,11 +97,11 @@ export async function createPasswordResetFromUserEmailAddress(
 
   try {
     const results = await server.database.transaction([
-      createContactLockStatement("email_address", userEmailAddress),
+      createSigninMethodLockStatement(userId),
       {
         statement: `INSERT INTO verification (id, action, user_id, secret_hash, code_hash, code_salt, created_at, expires_at)
 SELECT ?, ?, user.id, ?, ?, ?, ?, ? FROM user
-WHERE user.email_address = ?
+WHERE user.id = ? AND user.email_address = ?
 ${createNotPasskeyOnlyCondition(server)}
 RETURNING user_id`,
         params: [
@@ -112,6 +112,7 @@ RETURNING user_id`,
           emailCodeSalt,
           toUnixSeconds(now),
           toUnixSeconds(createVerificationExpiration(now)),
+          userId,
           userEmailAddress
         ]
       }
@@ -149,6 +150,7 @@ RETURNING user_id`,
 
 export async function createPasswordResetFromUserPhoneNumber(
   server: Server,
+  userId: string,
   userPhoneNumber: string,
   startedWithUsername: boolean
 ): Promise<{
@@ -174,11 +176,11 @@ export async function createPasswordResetFromUserPhoneNumber(
 
   try {
     const results = await server.database.transaction([
-      createContactLockStatement("phone_number", userPhoneNumber),
+      createSigninMethodLockStatement(userId),
       {
         statement: `INSERT INTO verification (id, action, user_id, secret_hash, code_hash, code_salt, created_at, expires_at)
 SELECT ?, ?, user.id, ?, ?, ?, ?, ? FROM user
-WHERE user.phone_number = ?
+WHERE user.id = ? AND user.phone_number = ?
 ${createNotPasskeyOnlyCondition(server)}
 RETURNING user_id`,
         params: [
@@ -189,6 +191,7 @@ RETURNING user_id`,
           phoneCodeSalt,
           toUnixSeconds(now),
           toUnixSeconds(createVerificationExpiration(now)),
+          userId,
           userPhoneNumber
         ]
       }

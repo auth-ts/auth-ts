@@ -17,6 +17,7 @@ import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from ".
 import {
   createUserVerificationInsertStatement,
   createVerificationDeletionStatement,
+  createVerificationUserLockStatement,
   deleteUserVerification,
   insertUserVerification
 } from "./verification"
@@ -221,6 +222,8 @@ export async function completePasskeyRegistration(
 
   try {
     results = await server.database.transaction([
+      // On Postgres, two at the same moment could otherwise both count the same passkeys.
+      createVerificationUserLockStatement(passkeyRegistrationSessionId),
       {
         statement: `SELECT count(*) AS count FROM passkey
 WHERE user_id = (SELECT user_id FROM verification WHERE id = ? AND action = 'passkey_registration')`,
@@ -258,8 +261,8 @@ RETURNING user_id, webauthn_credential_id, cose_public_key, webauthn_authenticat
     throw new Error(`failed to complete passkey registration: ${String(error)}`)
   }
 
-  const [passkeyCountRow] = results[0] ?? []
-  const [row] = results[1] ?? []
+  const [passkeyCountRow] = results[1] ?? []
+  const [row] = results[2] ?? []
 
   if (row === undefined) {
     if (passkeyCountRow !== undefined && passkeyCountRow.number(0) >= maxPasskeyCountLimit) {

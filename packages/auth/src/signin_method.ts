@@ -116,17 +116,6 @@ export function createSigninMethodLockStatement(userId: string): DatabaseStateme
   return { statement: "UPDATE user SET created_at = created_at WHERE id = ?", params: [userId] }
 }
 
-// The same for starting something with a code, which ends when the address or number changes.
-export function createContactLockStatement(
-  column: "email_address" | "phone_number",
-  value: string
-): DatabaseStatement {
-  return {
-    statement: `UPDATE user SET created_at = created_at WHERE ${column} = ?`,
-    params: [value]
-  }
-}
-
 // These add nothing without allowPasskeyOnly. The column is there even while passkeys are off.
 export function createNotPasskeyOnlyCondition(server: Server): string {
   return server.passkeyOnlyTables ? "AND user.passkey_only = 0" : ""

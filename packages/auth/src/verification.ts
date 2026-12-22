@@ -205,8 +205,8 @@ export async function insertUserVerification(
 
 // Also finds everything that belongs to the rows. The other uses of target_id are never followed.
 // SQLite keeps the order of a CROSS JOIN, so it always looks up the related rows with the index.
-function createEndedVerificationsQuery(condition: string): string {
-  return `WITH RECURSIVE ended AS (
+function createEndedVerificationsQuery(condition: string, otherQuery = ""): string {
+  return `WITH RECURSIVE ${otherQuery} ended AS (
 SELECT verification.id FROM verification WHERE ${condition}
 UNION
 SELECT verification.id FROM ended CROSS JOIN verification
@@ -227,30 +227,43 @@ DELETE FROM verification WHERE id IN (SELECT id FROM ended) ${returning}`,
 }
 
 // For rows of many users at once, which can't all be locked. On Postgres it leaves out what another
-// request is using, so it never waits for one that waits for this. The next cleanup finds those.
+// request is using, so it never waits for one that waits for this.
 export function createVerificationCleanupStatements(
   dialect: Dialect,
-  condition: string,
-  params: unknown[],
+  allowRememberDevice: boolean,
   now: number
 ): DatabaseStatement[] {
+  const createCondition = (expiredAuthSessions: string) =>
+    // Turning allowRememberDevice off and on again shouldn't bring them back.
+    `verification.expires_at <= ? ${allowRememberDevice ? "" : "OR verification.action = 'remembered_device'"} OR ${createAuthSessionVerificationsCondition(expiredAuthSessions)}`
+
   if (dialect === "sqlite") {
     return [
-      createVerificationDeletionStatement(condition, params),
+      createVerificationDeletionStatement(
+        createCondition("SELECT session.id FROM session WHERE session.expires_at <= ?"),
+        [now, now, now]
+      ),
       { statement: "DELETE FROM session WHERE expires_at <= ?", params: [now] }
     ]
   }
 
   return [
+    // Another request can be extending a session that has just expired, which keeps what it started.
+    // Locking the sessions first leaves those out.
     {
-      statement: `${createEndedVerificationsQuery(condition)}
+      statement: `${createEndedVerificationsQuery(
+        createCondition("SELECT expired_session.id FROM expired_session"),
+        "expired_session AS MATERIALIZED (SELECT id FROM session WHERE expires_at <= ? FOR UPDATE SKIP LOCKED),"
+      )}
 DELETE FROM verification WHERE id IN (SELECT id FROM verification WHERE id IN (SELECT id FROM ended) FOR UPDATE SKIP LOCKED)`,
-      params
+      params: [now, now]
     },
-    // Deleting a session also deletes its verifications, and would wait for the ones left out above.
+    // What was left out above is only found through its session, so that has to stay too. Deleting it
+    // would also delete what it started, and wait for the request that uses it.
     {
       statement: `DELETE FROM session WHERE id IN (SELECT id FROM session WHERE expires_at <= ?
-AND NOT EXISTS (SELECT 1 FROM verification WHERE verification.session_id = session.id) FOR UPDATE SKIP LOCKED)`,
+AND NOT EXISTS (SELECT 1 FROM verification WHERE verification.session_id = session.id)
+AND NOT EXISTS (SELECT 1 FROM verification WHERE verification.target_id = session.id AND verification.action = 'auth_session_deletion') FOR UPDATE SKIP LOCKED)`,
       params: [now]
     }
   ]
@@ -313,6 +326,23 @@ export async function setUserIdentityVerified(
           )
         ]
       : [])
+  ])
+
+  if (results[1] === undefined || results[1].count() < 1) {
+    throw new ItemNotFoundError()
+  }
+}
+
+// The statement has to return the row it inserted for the owner. On Postgres, ending the owner at the
+// same moment would otherwise miss that row.
+export async function insertRelatedVerification(
+  server: Server,
+  ownerId: string,
+  statement: DatabaseStatement
+): Promise<void> {
+  const results = await server.database.transaction([
+    createVerificationUserLockStatement(ownerId),
+    statement
   ])
 
   if (results[1] === undefined || results[1].count() < 1) {

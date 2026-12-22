@@ -10,9 +10,9 @@ import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import {
-  createContactLockStatement,
   createNotPasskeyOnlyCondition,
   createPasskeyOnlyLockStatements,
+  createSigninMethodLockStatement,
   createVerificationUserNotPasskeyOnlyCondition
 } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
@@ -36,6 +36,7 @@ function compareSecretAgainstHash(
 
 export async function createEmailCodeSigninSessionFromUserEmailAddress(
   server: Server,
+  userId: string,
   userEmailAddress: string
 ): Promise<{
   emailCodeSigninSession: EmailCodeSigninSession
@@ -56,11 +57,11 @@ export async function createEmailCodeSigninSessionFromUserEmailAddress(
 
   try {
     const results = await server.database.transaction([
-      createContactLockStatement("email_address", userEmailAddress),
+      createSigninMethodLockStatement(userId),
       {
         statement: `INSERT INTO verification (id, action, user_id, secret_hash, code_hash, code_salt, created_at, expires_at)
 SELECT ?, 'email_code_signin', user.id, ?, ?, ?, ?, ? FROM user
-WHERE user.email_address = ?
+WHERE user.id = ? AND user.email_address = ?
 ${createNotPasskeyOnlyCondition(server)}
 RETURNING user_id`,
         params: [
@@ -70,6 +71,7 @@ RETURNING user_id`,
           emailCodeSalt,
           toUnixSeconds(now),
           toUnixSeconds(createVerificationExpiration(now)),
+          userId,
           userEmailAddress
         ]
       }

@@ -2,6 +2,7 @@ import { ItemNotFoundError } from "./errors"
 import { generateOAuthSecret } from "./oauth"
 import type { Server } from "./server"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import { insertRelatedVerification } from "./verification"
 
 export interface IdentityVerificationOAuthAttempt {
   provider: string
@@ -23,13 +24,13 @@ export async function issueIdentityVerificationSessionOAuthState(
   const codeVerifier = generateOAuthSecret()
 
   // A new attempt replaces the last one.
-  const result = await server.database.query(
-    `INSERT INTO verification (id, action, target_id, user_id, session_id, identifier, state, code_verifier, redirect_url, error_url, created_at, expires_at)
+  await insertRelatedVerification(server, identityVerificationSessionId, {
+    statement: `INSERT INTO verification (id, action, target_id, user_id, session_id, identifier, state, code_verifier, redirect_url, error_url, created_at, expires_at)
 SELECT ?, 'identity_verification_oauth', id, user_id, session_id, ?, ?, ?, ?, ?, ?, expires_at FROM verification
 WHERE id = ? AND action = 'identity_verification'
 ON CONFLICT (id) DO UPDATE SET identifier = excluded.identifier, state = excluded.state, code_verifier = excluded.code_verifier, redirect_url = excluded.redirect_url, error_url = excluded.error_url, created_at = excluded.created_at
 RETURNING id`,
-    [
+    params: [
       `${identityVerificationSessionId}_identity_verification_oauth`,
       provider,
       state,
@@ -39,11 +40,7 @@ RETURNING id`,
       toUnixSeconds(getCurrentTimeSecondPrecision()),
       identityVerificationSessionId
     ]
-  )
-
-  if (result.count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  })
 
   return { state, codeVerifier }
 }

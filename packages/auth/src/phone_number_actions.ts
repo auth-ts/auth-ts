@@ -558,7 +558,7 @@ export async function startPhoneCodeSigninAction(
 
   try {
     ;({ phoneCodeSigninSession, phoneCodeSigninSessionSecret, phoneCode } =
-      await createPhoneCodeSigninSessionFromUserPhoneNumber(server, user.phoneNumber))
+      await createPhoneCodeSigninSessionFromUserPhoneNumber(server, user.id, user.phoneNumber))
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
       return { errorCode: "conflict" }
@@ -2138,7 +2138,12 @@ export async function startPhoneNumberPasswordResetAction(
 
   try {
     ;({ passwordResetSession, passwordResetSessionSecret, phoneCode } =
-      await createPasswordResetFromUserPhoneNumber(server, user.phoneNumber, startedWithUsername))
+      await createPasswordResetFromUserPhoneNumber(
+        server,
+        user.id,
+        user.phoneNumber,
+        startedWithUsername
+      ))
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
       return { errorCode: "conflict" }
