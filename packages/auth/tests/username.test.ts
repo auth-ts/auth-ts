@@ -32,6 +32,12 @@ async function getUsernames(app: TestApp, userId: string): Promise<(string | nul
   return [user.username, user.displayUsername]
 }
 
+async function updateUsername(browser: Browser, newUsername: string): Promise<void> {
+  await expectOk(browser.run("start_username_update"))
+  await expectOk(browser.run("verify_username_update_user_password", { password }))
+  await expectOk(browser.run("set_username_update_new_username", { newUsername }))
+}
+
 describe.each([
   ["SQLite", createSQLiteDatabase],
   ["Postgres", createDrizzlePostgresDatabase]
@@ -51,7 +57,8 @@ describe.each([
       expect(await getUserId(app, otherBrowser)).toBe(userId)
     }
 
-    await expectOk(browser.run("set_username", { username: "new-name" }))
+    expect(await browser.run("set_username", { username: "new-name" })).toBe("username_already_set")
+    await updateUsername(browser, "new-name")
     expect(await getUsernames(app, userId)).toEqual(["new-name", "new-name"])
 
     expect(await app.openBrowser().run("sign_in", { username, password })).toBe("user_not_found")
@@ -174,13 +181,22 @@ test("can be changed 5 times, then once a minute", async () => {
   const browser = app.openBrowser()
   await signUp(app, browser)
 
-  for (let index = 0; index < 5; index++) {
-    await expectOk(browser.run("set_username", { username: `name-${index}` }))
+  await expectOk(browser.run("set_username", { username }))
+
+  for (let index = 0; index < 4; index++) {
+    await updateUsername(browser, `name-${index}`)
   }
 
-  expect(await browser.run("set_username", { username })).toBe("rate_limited")
+  await expectOk(browser.run("start_username_update"))
+  await expectOk(browser.run("verify_username_update_user_password", { password }))
+
+  expect(await browser.run("set_username_update_new_username", { newUsername: "last" })).toBe(
+    "rate_limited"
+  )
+
+  expect(await browser.run("set_username", { username: "NAME-3" })).toBe("rate_limited")
   advanceTime(minute)
-  await expectOk(browser.run("set_username", { username }))
+  await expectOk(browser.run("set_username_update_new_username", { newUsername: "last" }))
 })
 
 test("sign_in and start_password_reset take one identifier", async () => {

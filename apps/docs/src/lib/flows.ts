@@ -9,6 +9,9 @@ export const stepLabels: Partial<Record<ActionName, string>> = {
   set_phone_number_update_new_phone_number: "Enter the new number",
   verify_phone_number_update_new_phone_number_verification_code: "Verify the new number",
   verify_phone_number_update_user_password: "Confirm your password",
+  start_username_update: "Start username change",
+  verify_username_update_user_password: "Confirm your password",
+  set_username_update_new_username: "Save the new username",
   start_password_update: "Start password change",
   verify_password_update_user_password: "Check the current password",
   set_password_update_new_password: "Save the new password",
@@ -17,6 +20,15 @@ export const stepLabels: Partial<Record<ActionName, string>> = {
   set_passkey_registration_passkey_name: "Name the passkey",
   start_passkey_deletion: "Choose a passkey",
   confirm_passkey_deletion: "Delete the passkey",
+  rename_passkey: "Save the new name",
+  start_passkey_only_update: "Choose on or off",
+  confirm_passkey_only_update: "Apply the change",
+  start_recovery_code_generation: "Start generating codes",
+  confirm_recovery_code_generation: "Show the new codes",
+  start_account_recovery: "Use a recovery code",
+  set_account_recovery_passkey_webauthn_credential: "Create a passkey",
+  verify_account_recovery_passkey_webauthn_signature: "Check that it works",
+  set_account_recovery_passkey_name: "Name it and sign in",
   start_oauth_account_connection: "Choose a provider",
   issue_oauth_account_connection_authorization_url: "Continue to the provider",
   start_oauth_account_disconnection: "Choose a connected account",
@@ -65,7 +77,7 @@ export interface Flow {
   paths: Record<string, ActionName[]>
   identifiers?: Record<
     string,
-    "emailAddress" | "phoneNumber" | "username" | "authSessionId" | "allOtherDevices"
+    "emailAddress" | "phoneNumber" | "username" | "authSessionId" | "allOtherDevices" | "remove"
   >
   related?: ActionName[]
   files: string[]
@@ -167,6 +179,14 @@ const signOutDevices = (title: string, identifier: "authSessionId" | "allOtherDe
   }
 }
 
+const emailCheck = checks["Email code"]
+
+const passkeyOnlyUpdate: ActionName[] = [
+  "start_passkey_only_update",
+  ...checks.Passkey,
+  "confirm_passkey_only_update"
+]
+
 export const flows = {
   "sign-up/email": signup("email"),
   "sign-up/phone": signup("phone"),
@@ -223,9 +243,62 @@ export const flows = {
     title: "Choose or change a username",
     paths: {
       "Check first": ["check_username_availability", "set_username"],
-      "Save directly": ["set_username"]
+      "Save directly": ["set_username"],
+      "Change it": [
+        "start_username_update",
+        "verify_username_update_user_password",
+        "set_username_update_new_username"
+      ]
     },
-    files: ["set-username", "account"]
+    related: ["cancel_username_update"],
+    files: [
+      "set-username",
+      "update-username/verify-password",
+      "update-username/set-new-username",
+      "account"
+    ]
+  },
+  "account/remove": {
+    title: "Remove a sign-in method",
+    paths: {
+      "Email address": [
+        "start_email_address_update",
+        ...emailCheck,
+        "set_email_address_update_new_email_address"
+      ],
+      "Phone number": [
+        "start_phone_number_update",
+        ...emailCheck,
+        "set_phone_number_update_new_phone_number"
+      ],
+      Username: ["start_username_update", ...emailCheck, "set_username_update_new_username"],
+      Password: [
+        "start_password_update",
+        "verify_password_update_user_password",
+        "set_password_update_new_password"
+      ]
+    },
+    identifiers: {
+      "Email address": "remove",
+      "Phone number": "remove",
+      Username: "remove",
+      Password: "remove"
+    },
+    related: [
+      "cancel_identity_verification",
+      "cancel_email_address_update",
+      "cancel_phone_number_update",
+      "cancel_username_update",
+      "cancel_password_update"
+    ],
+    files: [
+      "account",
+      "verify-identity/index",
+      "update-email-address/set-new-email-address",
+      "update-phone-number/set-new-phone-number",
+      "update-username/set-new-username",
+      "update-password/set-new-password"
+    ]
   },
   "account/verify": {
     title: "Verify identity",
@@ -275,11 +348,16 @@ export const flows = {
     "verify_phone_number_update_user_password"
   ),
   "account/password": {
-    title: "Change a password",
+    title: "Set or change a password",
     paths: {
-      Password: [
+      Change: [
         "start_password_update",
         "verify_password_update_user_password",
+        "set_password_update_new_password"
+      ],
+      "Set a first one": [
+        "start_password_update",
+        ...emailCheck,
         "set_password_update_new_password"
       ]
     },
@@ -320,6 +398,41 @@ export const flows = {
     ["cancel_passkey_deletion"],
     ["delete-passkey/confirm"]
   ),
+  "account/rename-passkey": {
+    title: "Rename a passkey",
+    paths: { Rename: ["rename_passkey"] },
+    files: ["rename-passkey/$passkeyId", "account"]
+  },
+  "account/recovery-codes": change(
+    "Generate recovery codes",
+    "start_recovery_code_generation",
+    ["confirm_recovery_code_generation"],
+    ["cancel_recovery_code_generation"],
+    ["recovery-codes/generate"]
+  ),
+  "account/passkey-only": {
+    title: "Allow only passkeys",
+    paths: { "Turn on or off": passkeyOnlyUpdate },
+    related: ["cancel_identity_verification", "cancel_passkey_only_update"],
+    files: ["account", "verify-identity/index", "passkey-only/confirm"]
+  },
+  "account/recover": {
+    title: "Recover an account",
+    paths: {
+      "Recovery code": [
+        "start_account_recovery",
+        "set_account_recovery_passkey_webauthn_credential",
+        "verify_account_recovery_passkey_webauthn_signature",
+        "set_account_recovery_passkey_name"
+      ]
+    },
+    related: ["cancel_account_recovery"],
+    files: [
+      "recover-account/index",
+      "recover-account/register-passkey",
+      "recover-account/set-passkey-name"
+    ]
+  },
   "account/connect": change(
     "Connect an account",
     "start_oauth_account_connection",

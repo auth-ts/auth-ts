@@ -49,7 +49,6 @@ The book doesn't give a number of days for sessions. 7 is our choice. It suggest
 
 - **Password hashing can run on the main thread.** His book says to move it off the main thread in JavaScript. Node versions with built-in Argon2 do that. Cloudflare Workers, Bun and older Node versions don't have it, so the hash runs in WebAssembly or JavaScript on the main thread.
 - **Resetting a password takes one code,** by email as in his basic app, or by text. His book says to generally ask for a second factor too.
-- **There's no setting to require passkeys,** which his book suggests considering. A passkey can still be your only way to sign in. For example, in an app with just OAuth and passkeys, you can add a passkey and disconnect your last connected account.
 
 ## Cookies
 
@@ -62,10 +61,10 @@ The book doesn't give a number of days for sessions. 7 is our choice. It suggest
 
 - **Sign-in methods are options.** `password`, `passkey`, `signinCode` and `oauth` are off until you add them, and `enabled: false` turns one off for a while. At least one of `password`, `signinCode` and an OAuth provider has to be on. His apps each have a fixed set.
 - **One sign-up covers both apps.** After verifying your email address or phone number you can add a passkey or set a password. You can skip both only if you can get a sign-in code at that address or number.
-- **You can confirm it's you** with a passkey, a code by email or text, or a connected account. Your password also works for changing your email address or phone number and deleting your account.
+- **You can confirm it's you** with a passkey, a code by email or text, or a connected account. Your password also works for changing or removing your email address, phone number and username, removing your password and deleting your account.
 - **The passwordless app's names win** where the two apps use different names or error codes for the same thing.
 - **Emails are functions you pass in,** with his names. His apps have the text built in and send it with Amazon SES. His text is in our examples and README. They are grouped under `emailAddress`, `password`, `passkey` and `signinCode`, and the ones for OAuth are under `emailAddress`. The notices, such as "new sign-in", are optional. His apps always send them.
-- **Accounts can have no password.** Signing in to one with a password returns `incorrect_password`, because he has no error code for it. "Forgot password" adds one.
+- **Accounts can have no password.** Signing in to one with a password returns `incorrect_password`, because he has no error code for it. "Forgot password" adds one, and so does [setting one while signed in](#managing-sign-in-methods).
 - **A password-only app can cancel at any time.** `cancel_email_address_update` and `cancel_account_deletion` work before you enter your password, as in his basic app. So does `cancel_phone_number_update`. With passkeys, sign-in codes or OAuth, they return `identity_not_verified` until you confirm it's you. You can cancel the identity check instead, as in his passwordless app.
 - **No pages.** His server also renders HTML and redirects. The library exposes the functions his pages call, such as `validateRequestAuthSessionToken` and `getUser`, and your app does the rest. If something unexpected fails, they log it and throw an error with a request ID.
 
@@ -90,7 +89,7 @@ These are ours, in the style of his apps:
 - **Users can have no email address.** A new account only gets an address if it passes those checks and the provider has verified it. `user.email_address` is empty otherwise, where his is always set. It's still unique. The user can add one later with his email address update if you've set `emailAddress`.
 - **`emailAddress` can be left out.** His email actions are then refused and `email_address_update_session` isn't created. If you leave out `phoneNumber` too, OAuth is the only way to sign up and `signup_session` isn't created either.
 - **A connected account can confirm it's you.** Any account you've connected from that provider works. It uses his `identity_verification_session`, and the state lasts 10 minutes. The provider may not ask you to sign in again.
-- **The last way to sign in can't be removed.** Deleting a passkey or disconnecting an account returns `last_signin_method` if nothing else is left. His app doesn't need this, because everyone has an email address. It's checked at the start and again when it's removed, so two removals at once can't both succeed.
+- **The last way to sign in can't be removed.** Removing something returns `last_signin_method` if nothing else is left. See [Managing sign-in methods](#managing-sign-in-methods). His app doesn't need this, because everyone has an email address. It's checked when it's removed, so two removals at once can't both succeed.
 - **Several accounts from one provider** can be connected to one user. `label` tells them apart.
 - **Provider tokens are stored,** encrypted with AES-256-GCM. The key is made from the provider's client secret. `getOAuthAccessToken` returns one and refreshes it when needed. Only one request at a time can refresh an account's token, because some providers cancel every token when a refresh token is used twice. That request sets `refresh_lock_expires_at`, and the others wait for its tokens. If its server stops, another request can take over after 30 seconds.
 - **`getOAuthUser` asks the provider for the user's current info** with your `getUser`, and updates the stored label.
@@ -141,14 +140,69 @@ Anyone can sign up in his apps, and his book has nothing about it. `allowSignup`
 
 His two apps don't have usernames, and his book has no rules for them. Without the `username` option, none of this exists.
 
-- **Two actions,** `set_username` and `check_username_availability`. Choosing a username isn't part of signing up, so his sign-up is unchanged.
+- **`set_username` and `check_username_availability`** choose the first one. Choosing a username isn't part of signing up, so his sign-up is unchanged.
 - **`sign_in` and `start_password_reset` take a `username`** in place of the `emailAddress`. The error codes, limits and log events are the same as his, plus `invalid_username`.
 - **A password reset by username** goes by email if the user has an email address and you've set `sendPasswordResetEmailCodeEmail`. Otherwise it goes by text if the user has a phone number and you've set `sendPasswordResetPhoneCode`. If there's nowhere to send it, you get `user_not_found`.
 - **`password_reset_session` gets a `started_with_username` column,** so the page knows when to hide the email address or phone number.
 - **Usernames have 3 to 31 letters, numbers, hyphens and underscores,** as in his Lucia v3 tutorial, which only allows lowercase letters. Anything else returns `invalid_username`.
 - **`user` gets two columns:** `username`, which is lowercase and unique, and `display_username`, which is what the user typed.
 - **No sign-in codes by username.** Those pages show the email address or phone number, so anyone could look it up.
-- **Changing it** needs no identity check. It's limited to 5 times, then once a minute, like setting a password.
+- **Changing or removing it** needs an identity check, because you can sign in with it. The four actions are copies of his for an email address, without the code: `start_username_update`, `cancel_username_update`, `verify_username_update_user_password` and `set_username_update_new_username`. Changing only the capitals, or choosing a first one, needs no check.
+- **Saving a username** is limited to 5 times, then once a minute, like setting a password.
+
+## Managing sign-in methods
+
+In his apps you can change your email address and password, and add and delete passkeys. Removing the others and renaming a passkey are additions.
+
+From his apps and book:
+
+- **Changing a password still takes the current one.** Another identity check doesn't replace it.
+- **Everything else needs an identity check first,** except renaming a passkey and choosing a first username. The book asks for one before registering or deleting passkeys.
+- **Changing or removing a password doesn't sign out other devices.** His book leaves that to the user, and the example asks.
+
+Ours:
+
+- **Removing uses his update flows, unchanged until the new value is sent.** The actions that take the new email address, phone number, username or password also take `null`, which removes the current one right away. There are no extra actions or columns for it. In his apps the new value is always a string.
+- **Once a new email address or phone number is waiting for its code,** that update can't remove it anymore.
+- **Removing a password takes the current one,** as he asks for when changing it. Another identity check isn't enough, so someone who forgot it has to reset it first.
+- **`last_signin_method`** is checked in the transaction that removes it, so two removals at once can't both succeed. When removing a password, being able to reset it doesn't count as another way to sign in.
+- **A first password** uses his password update flow with an identity check. Whether it's a first one is decided at the start, so a password set in between can't be replaced.
+- **`rename_passkey`** needs no identity check, because the name is only a label.
+
+| Added                                      | Why                                        |
+| ------------------------------------------ | ------------------------------------------ |
+| `password_update_session.initial_password` | Whether there was a password at the start. |
+| `username_update_session` table            | Changing or removing a username.           |
+
+## Passkey-only accounts and recovery codes
+
+His book suggests giving security-conscious users the option to require passkeys, but not how. His two apps don't have it. The book says nothing about recovery codes. It is an optional extension, off unless the app sets `passkey: { allowPasskeyOnly: true }`. Without that, its 11 actions, four tables and `user.passkey_only` don't exist, and ordinary passkeys work as in his app.
+
+From him:
+
+- **The flows have his shape:** a session for each one, an identity check tied to it, a confirmation, and an hour to finish.
+- **Registering the replacement passkey** has the same steps and checks as his passkey registration.
+
+Ours, with [OWASP](https://cheatsheetseries.owasp.org) where it has advice:
+
+- **You need a passkey and recovery codes to turn it on.** Turning it on or off takes a passkey, and signs out your other devices when turning it on.
+- **While it's on, every other method is refused** with `passkey_required`, including password resets and other identity checks. They are kept for when you turn it off.
+- **If the app sets `enabled: false`** next to `allowPasskeyOnly`, these accounts can't sign in. They never go back to another method by themselves. If `allowPasskeyOnly` is missing while such an account exists, every action is refused and the reason is logged. `generate` doesn't drop the tables unless you pass `--allow-removal`.
+- **There are 10 recovery codes** of 24 characters, with 120 random bits. They're stored as SHA-256 hashes, like his session secrets, because they can't be guessed. Each works once, and generating new ones replaces the whole set.
+- **They only work for passkey-only accounts.** For other accounts the code is refused without using it up.
+- **A code doesn't sign you in.** It starts a recovery that can only register a passkey. You have to use that passkey once before the old ones are deleted, which his registration doesn't ask for. Then every device is signed out and you get new codes.
+- **There's no waiting period after a recovery.** The app can send a notice.
+- **Losing every passkey and every code locks you out.** There is no way around it.
+
+Turning it on or off and generating codes take three actions each, and recovering takes five.
+
+| Added                              | What it's for                             |
+| ---------------------------------- | ----------------------------------------- |
+| `user.passkey_only`                | Whether the account only allows passkeys. |
+| `passkey_only_update_session`      | Turning it on or off.                     |
+| `recovery_code`                    | The hashes of the unused codes.           |
+| `recovery_code_generation_session` | Generating codes.                         |
+| `account_recovery_session`         | A recovery and its new passkey.           |
 
 ## Devices
 
@@ -229,7 +283,9 @@ Sign-in and password reset codes have their own limit: 5 emails, then 1 a minute
 
 Texts have the same limits as emails, counted separately. They cost money, so there are two more: one text every 30 seconds to a number, and 10 for each IP address, then 1 every 10 minutes. Codes to confirm it's you have their own 30 seconds, so a stranger can't hold them up.
 
-Both IP address limits count an IPv6 network (`/64`) as one address, because anyone on it can switch between its addresses. His apps count each address by itself.
+Attempts with a recovery code are limited to 5 for each IP address, then 1 a minute.
+
+All IP address limits count an IPv6 network (`/64`) as one address, because anyone on it can switch between its addresses. His apps count each address by itself.
 
 The IP address limits only work if your host sends the header. With the built-in limits, a text refused by the number's own limits doesn't count for the IP address. With your own `rateLimit` function, it does. A text your provider fails to send counts either way.
 

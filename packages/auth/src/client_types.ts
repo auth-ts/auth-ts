@@ -24,6 +24,12 @@ type Sends<C, K extends string, F extends string, Feature extends string> = [On<
     ? never
     : Feature
 
+type AllowsPasskeyOnly<C> = [On<C, "passkey">] extends [never]
+  ? never
+  : [Field<Field<C, "passkey">, "allowPasskeyOnly">] extends [false]
+    ? never
+    : "passkeyOnly" | "recoveryCodes"
+
 type Enabled<C> =
   | On<C, "password">
   | On<C, "passkey">
@@ -32,6 +38,7 @@ type Enabled<C> =
   | Has<C, "emailAddress">
   | Has<C, "phoneNumber">
   | Has<C, "username">
+  | AllowsPasskeyOnly<C>
   | Sends<C, "signinCode", "sendSigninEmailCode", "signinEmailCode">
   | Sends<C, "signinCode", "sendSigninPhoneCode", "signinPhoneCode">
   | Sends<C, "password", "sendPasswordResetEmailCodeEmail", "passwordResetEmailCode">

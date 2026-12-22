@@ -1,0 +1,13 @@
+#signin-methods-list {
+  list-style: disc;
+  margin-top: 0.5rem;
+  padding-left: 1.5rem;
+}
+
+#confirm-button {
+  margin-top: 1.5rem;
+}
+
+#cancel-button {
+  margin-top: 1.5rem;
+}

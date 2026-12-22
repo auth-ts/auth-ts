@@ -77,7 +77,7 @@ export type AuthOptions = BaseAuthOptions &
     | {
         phoneNumber: PhoneNumberOptions & IdentityVerificationPhoneOptions
         password?: PasswordPhoneOptions
-        passkey?: Pick<PasskeyOptions, "enabled">
+        passkey?: Pick<PasskeyOptions, "enabled" | "allowPasskeyOnly">
         signinCode?: SigninPhoneCodeOptions
         oauth?: Record<string, OAuthProvider>
         emailAddress?: undefined
@@ -110,7 +110,7 @@ export type AuthOptions = BaseAuthOptions &
         emailAddress?: undefined
         phoneNumber?: undefined
         password?: undefined
-        passkey?: Pick<PasskeyOptions, "enabled">
+        passkey?: Pick<PasskeyOptions, "enabled" | "allowPasskeyOnly">
         signinCode?: undefined
         oauth: Record<string, OAuthProvider>
       }
@@ -122,6 +122,8 @@ export interface SharedServer extends Record<ActionOption, boolean> {
   enabledAuthMethods: Record<AuthMethod, boolean>
   identityVerification: boolean
   identityVerificationTable: boolean
+  passkeyOnlyTables: boolean
+  recoveryCodeTables: boolean
   oauthProviders: Record<string, OAuthProvider>
   trustedOrigins: string[]
   cookieDomain: string | null
@@ -154,6 +156,7 @@ export interface SharedServer extends Record<ActionOption, boolean> {
   phoneMessageIntervalRateLimit: RateLimiter
   userPhoneMessageIntervalRateLimit: RateLimiter
   phoneMessageClientIPAddressRateLimit: RateLimiter
+  recoveryCodeClientIPAddressRateLimit: RateLimiter
   requestRateLimit: RateLimiter
   memoryRateLimits: Limit[]
   rateLimitsInDatabase: boolean
@@ -177,6 +180,7 @@ export function getAuthDatabase({ database }: AuthOptions): AuthDatabase {
 export function createSharedServer(options: AuthOptions): SharedServer {
   const password = Boolean(options.password)
   const passkey = Boolean(options.passkey)
+  const passkeyOnly = options.passkey?.allowPasskeyOnly === true
   const signinCode = Boolean(options.signinCode)
   const oauthProviders = options.oauth ?? {}
   const oauth = Object.keys(oauthProviders).length > 0
@@ -280,6 +284,10 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     identityVerification:
       enabledAuthMethods.passkey || enabledAuthMethods.signinCode || enabledAuthMethods.oauth,
     identityVerificationTable: passkey || signinCode || oauth,
+    passkeyOnly: enabledAuthMethods.passkey && passkeyOnly,
+    passkeyOnlyTables: passkeyOnly,
+    recoveryCodes: enabledAuthMethods.passkey && passkeyOnly,
+    recoveryCodeTables: passkeyOnly,
     oauthProviders,
     trustedOrigins: (options.trustedOrigins ?? []).map(parseOrigin),
     cookieDomain: options.cookieDomain ?? null,
@@ -354,6 +362,11 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       "phoneMessageClientIPAddressRateLimit",
       10,
       10 * 60 * 1000
+    ),
+    recoveryCodeClientIPAddressRateLimit: createLimit(
+      "recoveryCodeClientIPAddressRateLimit",
+      5,
+      60 * 1000
     ),
     requestRateLimit: options.rateLimit === false ? unlimited : new Limit(10_000, 100, 1000),
     memoryRateLimits,

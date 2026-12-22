@@ -17,8 +17,14 @@ import { Route as DeleteAccountConfirmRouteImport } from './routes/delete-accoun
 import { Route as DeleteAccountVerifyPasswordRouteImport } from './routes/delete-account/verify-password'
 import { Route as DeletePasskeyConfirmRouteImport } from './routes/delete-passkey/confirm'
 import { Route as DisconnectAccountConfirmRouteImport } from './routes/disconnect-account/confirm'
+import { Route as PasskeyOnlyConfirmRouteImport } from './routes/passkey-only/confirm'
+import { Route as RecoverAccountIndexRouteImport } from './routes/recover-account/index'
+import { Route as RecoverAccountRegisterPasskeyRouteImport } from './routes/recover-account/register-passkey'
+import { Route as RecoverAccountSetPasskeyNameRouteImport } from './routes/recover-account/set-passkey-name'
+import { Route as RecoveryCodesGenerateRouteImport } from './routes/recovery-codes/generate'
 import { Route as RegisterPasskeyCreatePasskeyRouteImport } from './routes/register-passkey/create-passkey'
 import { Route as RegisterPasskeySetPasskeyNameRouteImport } from './routes/register-passkey/set-passkey-name'
+import { Route as RenamePasskeyPasskeyIdRouteImport } from './routes/rename-passkey/$passkeyId'
 import { Route as ResetPasswordIndexRouteImport } from './routes/reset-password/index'
 import { Route as ResetPasswordSetNewPasswordRouteImport } from './routes/reset-password/set-new-password'
 import { Route as ResetPasswordVerifyEmailCodeRouteImport } from './routes/reset-password/verify-email-code'
@@ -40,6 +46,8 @@ import { Route as UpdatePasswordVerifyPasswordRouteImport } from './routes/updat
 import { Route as UpdatePhoneNumberSetNewPhoneNumberRouteImport } from './routes/update-phone-number/set-new-phone-number'
 import { Route as UpdatePhoneNumberVerifyNewPhoneNumberRouteImport } from './routes/update-phone-number/verify-new-phone-number'
 import { Route as UpdatePhoneNumberVerifyPasswordRouteImport } from './routes/update-phone-number/verify-password'
+import { Route as UpdateUsernameSetNewUsernameRouteImport } from './routes/update-username/set-new-username'
+import { Route as UpdateUsernameVerifyPasswordRouteImport } from './routes/update-username/verify-password'
 import { Route as VerifyIdentityIndexRouteImport } from './routes/verify-identity/index'
 import { Route as VerifyIdentityVerifyEmailCodeRouteImport } from './routes/verify-identity/verify-email-code'
 import { Route as VerifyIdentityVerifyPhoneCodeRouteImport } from './routes/verify-identity/verify-phone-code'
@@ -89,6 +97,33 @@ const DisconnectAccountConfirmRoute =
     path: '/disconnect-account/confirm',
     getParentRoute: () => rootRouteImport,
   } as any)
+const PasskeyOnlyConfirmRoute = PasskeyOnlyConfirmRouteImport.update({
+  id: '/passkey-only/confirm',
+  path: '/passkey-only/confirm',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RecoverAccountIndexRoute = RecoverAccountIndexRouteImport.update({
+  id: '/recover-account/',
+  path: '/recover-account/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RecoverAccountRegisterPasskeyRoute =
+  RecoverAccountRegisterPasskeyRouteImport.update({
+    id: '/recover-account/register-passkey',
+    path: '/recover-account/register-passkey',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const RecoverAccountSetPasskeyNameRoute =
+  RecoverAccountSetPasskeyNameRouteImport.update({
+    id: '/recover-account/set-passkey-name',
+    path: '/recover-account/set-passkey-name',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const RecoveryCodesGenerateRoute = RecoveryCodesGenerateRouteImport.update({
+  id: '/recovery-codes/generate',
+  path: '/recovery-codes/generate',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RegisterPasskeyCreatePasskeyRoute =
   RegisterPasskeyCreatePasskeyRouteImport.update({
     id: '/register-passkey/create-passkey',
@@ -101,6 +136,11 @@ const RegisterPasskeySetPasskeyNameRoute =
     path: '/register-passkey/set-passkey-name',
     getParentRoute: () => rootRouteImport,
   } as any)
+const RenamePasskeyPasskeyIdRoute = RenamePasskeyPasskeyIdRouteImport.update({
+  id: '/rename-passkey/$passkeyId',
+  path: '/rename-passkey/$passkeyId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ResetPasswordIndexRoute = ResetPasswordIndexRouteImport.update({
   id: '/reset-password/',
   path: '/reset-password/',
@@ -219,6 +259,18 @@ const UpdatePhoneNumberVerifyPasswordRoute =
     path: '/update-phone-number/verify-password',
     getParentRoute: () => rootRouteImport,
   } as any)
+const UpdateUsernameSetNewUsernameRoute =
+  UpdateUsernameSetNewUsernameRouteImport.update({
+    id: '/update-username/set-new-username',
+    path: '/update-username/set-new-username',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const UpdateUsernameVerifyPasswordRoute =
+  UpdateUsernameVerifyPasswordRouteImport.update({
+    id: '/update-username/verify-password',
+    path: '/update-username/verify-password',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const VerifyIdentityIndexRoute = VerifyIdentityIndexRouteImport.update({
   id: '/verify-identity/',
   path: '/verify-identity/',
@@ -263,8 +315,13 @@ export interface FileRoutesByFullPath {
   '/delete-account/verify-password': typeof DeleteAccountVerifyPasswordRoute
   '/delete-passkey/confirm': typeof DeletePasskeyConfirmRoute
   '/disconnect-account/confirm': typeof DisconnectAccountConfirmRoute
+  '/passkey-only/confirm': typeof PasskeyOnlyConfirmRoute
+  '/recover-account/register-passkey': typeof RecoverAccountRegisterPasskeyRoute
+  '/recover-account/set-passkey-name': typeof RecoverAccountSetPasskeyNameRoute
+  '/recovery-codes/generate': typeof RecoveryCodesGenerateRoute
   '/register-passkey/create-passkey': typeof RegisterPasskeyCreatePasskeyRoute
   '/register-passkey/set-passkey-name': typeof RegisterPasskeySetPasskeyNameRoute
+  '/rename-passkey/$passkeyId': typeof RenamePasskeyPasskeyIdRoute
   '/reset-password/set-new-password': typeof ResetPasswordSetNewPasswordRoute
   '/reset-password/verify-email-code': typeof ResetPasswordVerifyEmailCodeRoute
   '/reset-password/verify-phone-code': typeof ResetPasswordVerifyPhoneCodeRoute
@@ -283,8 +340,11 @@ export interface FileRoutesByFullPath {
   '/update-phone-number/set-new-phone-number': typeof UpdatePhoneNumberSetNewPhoneNumberRoute
   '/update-phone-number/verify-new-phone-number': typeof UpdatePhoneNumberVerifyNewPhoneNumberRoute
   '/update-phone-number/verify-password': typeof UpdatePhoneNumberVerifyPasswordRoute
+  '/update-username/set-new-username': typeof UpdateUsernameSetNewUsernameRoute
+  '/update-username/verify-password': typeof UpdateUsernameVerifyPasswordRoute
   '/verify-identity/verify-email-code': typeof VerifyIdentityVerifyEmailCodeRoute
   '/verify-identity/verify-phone-code': typeof VerifyIdentityVerifyPhoneCodeRoute
+  '/recover-account/': typeof RecoverAccountIndexRoute
   '/reset-password/': typeof ResetPasswordIndexRoute
   '/sign-in/': typeof SignInIndexRoute
   '/sign-up/': typeof SignUpIndexRoute
@@ -302,8 +362,13 @@ export interface FileRoutesByTo {
   '/delete-account/verify-password': typeof DeleteAccountVerifyPasswordRoute
   '/delete-passkey/confirm': typeof DeletePasskeyConfirmRoute
   '/disconnect-account/confirm': typeof DisconnectAccountConfirmRoute
+  '/passkey-only/confirm': typeof PasskeyOnlyConfirmRoute
+  '/recover-account/register-passkey': typeof RecoverAccountRegisterPasskeyRoute
+  '/recover-account/set-passkey-name': typeof RecoverAccountSetPasskeyNameRoute
+  '/recovery-codes/generate': typeof RecoveryCodesGenerateRoute
   '/register-passkey/create-passkey': typeof RegisterPasskeyCreatePasskeyRoute
   '/register-passkey/set-passkey-name': typeof RegisterPasskeySetPasskeyNameRoute
+  '/rename-passkey/$passkeyId': typeof RenamePasskeyPasskeyIdRoute
   '/reset-password/set-new-password': typeof ResetPasswordSetNewPasswordRoute
   '/reset-password/verify-email-code': typeof ResetPasswordVerifyEmailCodeRoute
   '/reset-password/verify-phone-code': typeof ResetPasswordVerifyPhoneCodeRoute
@@ -322,8 +387,11 @@ export interface FileRoutesByTo {
   '/update-phone-number/set-new-phone-number': typeof UpdatePhoneNumberSetNewPhoneNumberRoute
   '/update-phone-number/verify-new-phone-number': typeof UpdatePhoneNumberVerifyNewPhoneNumberRoute
   '/update-phone-number/verify-password': typeof UpdatePhoneNumberVerifyPasswordRoute
+  '/update-username/set-new-username': typeof UpdateUsernameSetNewUsernameRoute
+  '/update-username/verify-password': typeof UpdateUsernameVerifyPasswordRoute
   '/verify-identity/verify-email-code': typeof VerifyIdentityVerifyEmailCodeRoute
   '/verify-identity/verify-phone-code': typeof VerifyIdentityVerifyPhoneCodeRoute
+  '/recover-account': typeof RecoverAccountIndexRoute
   '/reset-password': typeof ResetPasswordIndexRoute
   '/sign-in': typeof SignInIndexRoute
   '/sign-up': typeof SignUpIndexRoute
@@ -342,8 +410,13 @@ export interface FileRoutesById {
   '/delete-account/verify-password': typeof DeleteAccountVerifyPasswordRoute
   '/delete-passkey/confirm': typeof DeletePasskeyConfirmRoute
   '/disconnect-account/confirm': typeof DisconnectAccountConfirmRoute
+  '/passkey-only/confirm': typeof PasskeyOnlyConfirmRoute
+  '/recover-account/register-passkey': typeof RecoverAccountRegisterPasskeyRoute
+  '/recover-account/set-passkey-name': typeof RecoverAccountSetPasskeyNameRoute
+  '/recovery-codes/generate': typeof RecoveryCodesGenerateRoute
   '/register-passkey/create-passkey': typeof RegisterPasskeyCreatePasskeyRoute
   '/register-passkey/set-passkey-name': typeof RegisterPasskeySetPasskeyNameRoute
+  '/rename-passkey/$passkeyId': typeof RenamePasskeyPasskeyIdRoute
   '/reset-password/set-new-password': typeof ResetPasswordSetNewPasswordRoute
   '/reset-password/verify-email-code': typeof ResetPasswordVerifyEmailCodeRoute
   '/reset-password/verify-phone-code': typeof ResetPasswordVerifyPhoneCodeRoute
@@ -362,8 +435,11 @@ export interface FileRoutesById {
   '/update-phone-number/set-new-phone-number': typeof UpdatePhoneNumberSetNewPhoneNumberRoute
   '/update-phone-number/verify-new-phone-number': typeof UpdatePhoneNumberVerifyNewPhoneNumberRoute
   '/update-phone-number/verify-password': typeof UpdatePhoneNumberVerifyPasswordRoute
+  '/update-username/set-new-username': typeof UpdateUsernameSetNewUsernameRoute
+  '/update-username/verify-password': typeof UpdateUsernameVerifyPasswordRoute
   '/verify-identity/verify-email-code': typeof VerifyIdentityVerifyEmailCodeRoute
   '/verify-identity/verify-phone-code': typeof VerifyIdentityVerifyPhoneCodeRoute
+  '/recover-account/': typeof RecoverAccountIndexRoute
   '/reset-password/': typeof ResetPasswordIndexRoute
   '/sign-in/': typeof SignInIndexRoute
   '/sign-up/': typeof SignUpIndexRoute
@@ -383,8 +459,13 @@ export interface FileRouteTypes {
     | '/delete-account/verify-password'
     | '/delete-passkey/confirm'
     | '/disconnect-account/confirm'
+    | '/passkey-only/confirm'
+    | '/recover-account/register-passkey'
+    | '/recover-account/set-passkey-name'
+    | '/recovery-codes/generate'
     | '/register-passkey/create-passkey'
     | '/register-passkey/set-passkey-name'
+    | '/rename-passkey/$passkeyId'
     | '/reset-password/set-new-password'
     | '/reset-password/verify-email-code'
     | '/reset-password/verify-phone-code'
@@ -403,8 +484,11 @@ export interface FileRouteTypes {
     | '/update-phone-number/set-new-phone-number'
     | '/update-phone-number/verify-new-phone-number'
     | '/update-phone-number/verify-password'
+    | '/update-username/set-new-username'
+    | '/update-username/verify-password'
     | '/verify-identity/verify-email-code'
     | '/verify-identity/verify-phone-code'
+    | '/recover-account/'
     | '/reset-password/'
     | '/sign-in/'
     | '/sign-up/'
@@ -422,8 +506,13 @@ export interface FileRouteTypes {
     | '/delete-account/verify-password'
     | '/delete-passkey/confirm'
     | '/disconnect-account/confirm'
+    | '/passkey-only/confirm'
+    | '/recover-account/register-passkey'
+    | '/recover-account/set-passkey-name'
+    | '/recovery-codes/generate'
     | '/register-passkey/create-passkey'
     | '/register-passkey/set-passkey-name'
+    | '/rename-passkey/$passkeyId'
     | '/reset-password/set-new-password'
     | '/reset-password/verify-email-code'
     | '/reset-password/verify-phone-code'
@@ -442,8 +531,11 @@ export interface FileRouteTypes {
     | '/update-phone-number/set-new-phone-number'
     | '/update-phone-number/verify-new-phone-number'
     | '/update-phone-number/verify-password'
+    | '/update-username/set-new-username'
+    | '/update-username/verify-password'
     | '/verify-identity/verify-email-code'
     | '/verify-identity/verify-phone-code'
+    | '/recover-account'
     | '/reset-password'
     | '/sign-in'
     | '/sign-up'
@@ -461,8 +553,13 @@ export interface FileRouteTypes {
     | '/delete-account/verify-password'
     | '/delete-passkey/confirm'
     | '/disconnect-account/confirm'
+    | '/passkey-only/confirm'
+    | '/recover-account/register-passkey'
+    | '/recover-account/set-passkey-name'
+    | '/recovery-codes/generate'
     | '/register-passkey/create-passkey'
     | '/register-passkey/set-passkey-name'
+    | '/rename-passkey/$passkeyId'
     | '/reset-password/set-new-password'
     | '/reset-password/verify-email-code'
     | '/reset-password/verify-phone-code'
@@ -481,8 +578,11 @@ export interface FileRouteTypes {
     | '/update-phone-number/set-new-phone-number'
     | '/update-phone-number/verify-new-phone-number'
     | '/update-phone-number/verify-password'
+    | '/update-username/set-new-username'
+    | '/update-username/verify-password'
     | '/verify-identity/verify-email-code'
     | '/verify-identity/verify-phone-code'
+    | '/recover-account/'
     | '/reset-password/'
     | '/sign-in/'
     | '/sign-up/'
@@ -501,8 +601,13 @@ export interface RootRouteChildren {
   DeleteAccountVerifyPasswordRoute: typeof DeleteAccountVerifyPasswordRoute
   DeletePasskeyConfirmRoute: typeof DeletePasskeyConfirmRoute
   DisconnectAccountConfirmRoute: typeof DisconnectAccountConfirmRoute
+  PasskeyOnlyConfirmRoute: typeof PasskeyOnlyConfirmRoute
+  RecoverAccountRegisterPasskeyRoute: typeof RecoverAccountRegisterPasskeyRoute
+  RecoverAccountSetPasskeyNameRoute: typeof RecoverAccountSetPasskeyNameRoute
+  RecoveryCodesGenerateRoute: typeof RecoveryCodesGenerateRoute
   RegisterPasskeyCreatePasskeyRoute: typeof RegisterPasskeyCreatePasskeyRoute
   RegisterPasskeySetPasskeyNameRoute: typeof RegisterPasskeySetPasskeyNameRoute
+  RenamePasskeyPasskeyIdRoute: typeof RenamePasskeyPasskeyIdRoute
   ResetPasswordSetNewPasswordRoute: typeof ResetPasswordSetNewPasswordRoute
   ResetPasswordVerifyEmailCodeRoute: typeof ResetPasswordVerifyEmailCodeRoute
   ResetPasswordVerifyPhoneCodeRoute: typeof ResetPasswordVerifyPhoneCodeRoute
@@ -521,8 +626,11 @@ export interface RootRouteChildren {
   UpdatePhoneNumberSetNewPhoneNumberRoute: typeof UpdatePhoneNumberSetNewPhoneNumberRoute
   UpdatePhoneNumberVerifyNewPhoneNumberRoute: typeof UpdatePhoneNumberVerifyNewPhoneNumberRoute
   UpdatePhoneNumberVerifyPasswordRoute: typeof UpdatePhoneNumberVerifyPasswordRoute
+  UpdateUsernameSetNewUsernameRoute: typeof UpdateUsernameSetNewUsernameRoute
+  UpdateUsernameVerifyPasswordRoute: typeof UpdateUsernameVerifyPasswordRoute
   VerifyIdentityVerifyEmailCodeRoute: typeof VerifyIdentityVerifyEmailCodeRoute
   VerifyIdentityVerifyPhoneCodeRoute: typeof VerifyIdentityVerifyPhoneCodeRoute
+  RecoverAccountIndexRoute: typeof RecoverAccountIndexRoute
   ResetPasswordIndexRoute: typeof ResetPasswordIndexRoute
   SignInIndexRoute: typeof SignInIndexRoute
   SignUpIndexRoute: typeof SignUpIndexRoute
@@ -590,6 +698,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DisconnectAccountConfirmRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/passkey-only/confirm': {
+      id: '/passkey-only/confirm'
+      path: '/passkey-only/confirm'
+      fullPath: '/passkey-only/confirm'
+      preLoaderRoute: typeof PasskeyOnlyConfirmRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/recover-account/': {
+      id: '/recover-account/'
+      path: '/recover-account'
+      fullPath: '/recover-account/'
+      preLoaderRoute: typeof RecoverAccountIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/recover-account/register-passkey': {
+      id: '/recover-account/register-passkey'
+      path: '/recover-account/register-passkey'
+      fullPath: '/recover-account/register-passkey'
+      preLoaderRoute: typeof RecoverAccountRegisterPasskeyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/recover-account/set-passkey-name': {
+      id: '/recover-account/set-passkey-name'
+      path: '/recover-account/set-passkey-name'
+      fullPath: '/recover-account/set-passkey-name'
+      preLoaderRoute: typeof RecoverAccountSetPasskeyNameRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/recovery-codes/generate': {
+      id: '/recovery-codes/generate'
+      path: '/recovery-codes/generate'
+      fullPath: '/recovery-codes/generate'
+      preLoaderRoute: typeof RecoveryCodesGenerateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/register-passkey/create-passkey': {
       id: '/register-passkey/create-passkey'
       path: '/register-passkey/create-passkey'
@@ -602,6 +745,13 @@ declare module '@tanstack/react-router' {
       path: '/register-passkey/set-passkey-name'
       fullPath: '/register-passkey/set-passkey-name'
       preLoaderRoute: typeof RegisterPasskeySetPasskeyNameRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rename-passkey/$passkeyId': {
+      id: '/rename-passkey/$passkeyId'
+      path: '/rename-passkey/$passkeyId'
+      fullPath: '/rename-passkey/$passkeyId'
+      preLoaderRoute: typeof RenamePasskeyPasskeyIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reset-password/': {
@@ -751,6 +901,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UpdatePhoneNumberVerifyPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/update-username/set-new-username': {
+      id: '/update-username/set-new-username'
+      path: '/update-username/set-new-username'
+      fullPath: '/update-username/set-new-username'
+      preLoaderRoute: typeof UpdateUsernameSetNewUsernameRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/update-username/verify-password': {
+      id: '/update-username/verify-password'
+      path: '/update-username/verify-password'
+      fullPath: '/update-username/verify-password'
+      preLoaderRoute: typeof UpdateUsernameVerifyPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/verify-identity/': {
       id: '/verify-identity/'
       path: '/verify-identity'
@@ -805,8 +969,13 @@ const rootRouteChildren: RootRouteChildren = {
   DeleteAccountVerifyPasswordRoute: DeleteAccountVerifyPasswordRoute,
   DeletePasskeyConfirmRoute: DeletePasskeyConfirmRoute,
   DisconnectAccountConfirmRoute: DisconnectAccountConfirmRoute,
+  PasskeyOnlyConfirmRoute: PasskeyOnlyConfirmRoute,
+  RecoverAccountRegisterPasskeyRoute: RecoverAccountRegisterPasskeyRoute,
+  RecoverAccountSetPasskeyNameRoute: RecoverAccountSetPasskeyNameRoute,
+  RecoveryCodesGenerateRoute: RecoveryCodesGenerateRoute,
   RegisterPasskeyCreatePasskeyRoute: RegisterPasskeyCreatePasskeyRoute,
   RegisterPasskeySetPasskeyNameRoute: RegisterPasskeySetPasskeyNameRoute,
+  RenamePasskeyPasskeyIdRoute: RenamePasskeyPasskeyIdRoute,
   ResetPasswordSetNewPasswordRoute: ResetPasswordSetNewPasswordRoute,
   ResetPasswordVerifyEmailCodeRoute: ResetPasswordVerifyEmailCodeRoute,
   ResetPasswordVerifyPhoneCodeRoute: ResetPasswordVerifyPhoneCodeRoute,
@@ -829,8 +998,11 @@ const rootRouteChildren: RootRouteChildren = {
   UpdatePhoneNumberVerifyNewPhoneNumberRoute:
     UpdatePhoneNumberVerifyNewPhoneNumberRoute,
   UpdatePhoneNumberVerifyPasswordRoute: UpdatePhoneNumberVerifyPasswordRoute,
+  UpdateUsernameSetNewUsernameRoute: UpdateUsernameSetNewUsernameRoute,
+  UpdateUsernameVerifyPasswordRoute: UpdateUsernameVerifyPasswordRoute,
   VerifyIdentityVerifyEmailCodeRoute: VerifyIdentityVerifyEmailCodeRoute,
   VerifyIdentityVerifyPhoneCodeRoute: VerifyIdentityVerifyPhoneCodeRoute,
+  RecoverAccountIndexRoute: RecoverAccountIndexRoute,
   ResetPasswordIndexRoute: ResetPasswordIndexRoute,
   SignInIndexRoute: SignInIndexRoute,
   SignUpIndexRoute: SignUpIndexRoute,

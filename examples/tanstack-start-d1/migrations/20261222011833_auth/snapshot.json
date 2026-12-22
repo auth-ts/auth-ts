@@ -1,11 +1,15 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "0f6d2712-6324-4f65-b858-1b6033ffe49b",
+  "id": "bfdc0a4a-97cc-4f3e-9da2-611c1829dc0b",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
       "name": "accountDeletionSessions",
+      "entityType": "tables"
+    },
+    {
+      "name": "accountRecoverySessions",
       "entityType": "tables"
     },
     {
@@ -49,6 +53,10 @@
       "entityType": "tables"
     },
     {
+      "name": "passkeyOnlyUpdateSessions",
+      "entityType": "tables"
+    },
+    {
       "name": "passkeyRegistrationSessions",
       "entityType": "tables"
     },
@@ -81,7 +89,19 @@
       "entityType": "tables"
     },
     {
+      "name": "recoveryCodeGenerationSessions",
+      "entityType": "tables"
+    },
+    {
+      "name": "recoveryCodes",
+      "entityType": "tables"
+    },
+    {
       "name": "signupSessions",
+      "entityType": "tables"
+    },
+    {
+      "name": "usernameUpdateSessions",
       "entityType": "tables"
     },
     {
@@ -130,6 +150,96 @@
     },
     {
       "table": "accountDeletionSessions",
+      "name": "createdAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "accountRecoverySessions",
+      "name": "id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "accountRecoverySessions",
+      "name": "userId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "accountRecoverySessions",
+      "name": "secretHash",
+      "type": "blob",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "accountRecoverySessions",
+      "name": "passkeyVerificationChallenge",
+      "type": "blob",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "accountRecoverySessions",
+      "name": "passkeyWebauthnCredentialId",
+      "type": "blob",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "accountRecoverySessions",
+      "name": "passkeyCosePublicKey",
+      "type": "blob",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "accountRecoverySessions",
+      "name": "passkeyWebauthnAuthenticatorId",
+      "type": "blob",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "accountRecoverySessions",
+      "name": "passkeyVerified",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "accountRecoverySessions",
       "name": "createdAt",
       "type": "integer",
       "notNull": true,
@@ -1009,6 +1119,66 @@
       "entityType": "columns"
     },
     {
+      "table": "passkeyOnlyUpdateSessions",
+      "name": "id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "passkeyOnlyUpdateSessions",
+      "name": "authSessionId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "passkeyOnlyUpdateSessions",
+      "name": "secretHash",
+      "type": "blob",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "passkeyOnlyUpdateSessions",
+      "name": "passkeyOnly",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "passkeyOnlyUpdateSessions",
+      "name": "identityVerified",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "passkeyOnlyUpdateSessions",
+      "name": "createdAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
       "table": "passkeyRegistrationSessions",
       "name": "id",
       "type": "text",
@@ -1330,6 +1500,16 @@
     },
     {
       "table": "passwordUpdateSessions",
+      "name": "initialPassword",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "passwordUpdateSessions",
       "name": "createdAt",
       "type": "integer",
       "notNull": true,
@@ -1509,6 +1689,96 @@
       "entityType": "columns"
     },
     {
+      "table": "recoveryCodeGenerationSessions",
+      "name": "id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "recoveryCodeGenerationSessions",
+      "name": "authSessionId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "recoveryCodeGenerationSessions",
+      "name": "secretHash",
+      "type": "blob",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "recoveryCodeGenerationSessions",
+      "name": "identityVerified",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "recoveryCodeGenerationSessions",
+      "name": "createdAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "recoveryCodes",
+      "name": "id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "recoveryCodes",
+      "name": "userId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "recoveryCodes",
+      "name": "codeHash",
+      "type": "blob",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "recoveryCodes",
+      "name": "createdAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
       "table": "signupSessions",
       "name": "id",
       "type": "text",
@@ -1649,6 +1919,56 @@
       "entityType": "columns"
     },
     {
+      "table": "usernameUpdateSessions",
+      "name": "id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "usernameUpdateSessions",
+      "name": "authSessionId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "usernameUpdateSessions",
+      "name": "secretHash",
+      "type": "blob",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "usernameUpdateSessions",
+      "name": "identityVerified",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "usernameUpdateSessions",
+      "name": "createdAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
       "table": "users",
       "name": "id",
       "type": "text",
@@ -1740,6 +2060,16 @@
     },
     {
       "table": "users",
+      "name": "passkeyOnly",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "users",
       "name": "createdAt",
       "type": "integer",
       "notNull": true,
@@ -1754,6 +2084,20 @@
       "columns": [
         {
           "value": "authSessionId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "accountRecoverySessions",
+      "name": "accountRecoverySessionsUserIdIndex",
+      "columns": [
+        {
+          "value": "userId",
           "isExpression": false
         }
       ],
@@ -1949,6 +2293,20 @@
       "entityType": "indexes"
     },
     {
+      "table": "passkeyOnlyUpdateSessions",
+      "name": "passkeyOnlyUpdateSessionsAuthSessionIdIndex",
+      "columns": [
+        {
+          "value": "authSessionId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
       "table": "passkeyRegistrationSessions",
       "name": "passkeyRegistrationSessionsAuthSessionIdIndex",
       "columns": [
@@ -2033,10 +2391,63 @@
       "entityType": "indexes"
     },
     {
+      "table": "recoveryCodeGenerationSessions",
+      "name": "recoveryCodeGenerationSessionsAuthSessionIdIndex",
+      "columns": [
+        {
+          "value": "authSessionId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "recoveryCodes",
+      "name": "recoveryCodesUserIdIndex",
+      "columns": [
+        {
+          "value": "userId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "usernameUpdateSessions",
+      "name": "usernameUpdateSessionsAuthSessionIdIndex",
+      "columns": [
+        {
+          "value": "authSessionId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
       "table": "accountDeletionSessions",
       "name": "fk_accountDeletionSessions_authSessionId_authSessions_id_fk",
       "columns": ["authSessionId"],
       "tableTo": "authSessions",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "accountRecoverySessions",
+      "name": "fk_accountRecoverySessions_userId_users_id_fk",
+      "columns": ["userId"],
+      "tableTo": "users",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
@@ -2176,6 +2587,17 @@
       "entityType": "fks"
     },
     {
+      "table": "passkeyOnlyUpdateSessions",
+      "name": "fk_passkeyOnlyUpdateSessions_authSessionId_authSessions_id_fk",
+      "columns": ["authSessionId"],
+      "tableTo": "authSessions",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
       "table": "passkeyRegistrationSessions",
       "name": "fk_passkeyRegistrationSessions_authSessionId_authSessions_id_fk",
       "columns": ["authSessionId"],
@@ -2242,8 +2664,48 @@
       "entityType": "fks"
     },
     {
+      "table": "recoveryCodeGenerationSessions",
+      "name": "fk_recoveryCodeGenerationSessions_authSessionId_authSessions_id_fk",
+      "columns": ["authSessionId"],
+      "tableTo": "authSessions",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "recoveryCodes",
+      "name": "fk_recoveryCodes_userId_users_id_fk",
+      "columns": ["userId"],
+      "tableTo": "users",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "usernameUpdateSessions",
+      "name": "fk_usernameUpdateSessions_authSessionId_authSessions_id_fk",
+      "columns": ["authSessionId"],
+      "tableTo": "authSessions",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
       "table": "accountDeletionSessions",
       "name": "accountDeletionSessions_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "accountRecoverySessions",
+      "name": "accountRecoverySessions_pk",
       "columns": ["id"],
       "nameExplicit": false,
       "entityType": "pks"
@@ -2319,6 +2781,13 @@
       "entityType": "pks"
     },
     {
+      "table": "passkeyOnlyUpdateSessions",
+      "name": "passkeyOnlyUpdateSessions_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
       "table": "passkeyRegistrationSessions",
       "name": "passkeyRegistrationSessions_pk",
       "columns": ["id"],
@@ -2375,8 +2844,29 @@
       "entityType": "pks"
     },
     {
+      "table": "recoveryCodeGenerationSessions",
+      "name": "recoveryCodeGenerationSessions_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "recoveryCodes",
+      "name": "recoveryCodes_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
       "table": "signupSessions",
       "name": "signupSessions_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "usernameUpdateSessions",
+      "name": "usernameUpdateSessions_pk",
       "columns": ["id"],
       "nameExplicit": false,
       "entityType": "pks"
@@ -2392,6 +2882,13 @@
       "table": "passkeys",
       "name": "passkeys_webauthnCredentialId_unique",
       "columns": ["webauthnCredentialId"],
+      "nameExplicit": false,
+      "entityType": "uniques"
+    },
+    {
+      "table": "recoveryCodes",
+      "name": "recoveryCodes_codeHash_unique",
+      "columns": ["codeHash"],
       "nameExplicit": false,
       "entityType": "uniques"
     },

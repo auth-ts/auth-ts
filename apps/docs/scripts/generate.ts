@@ -108,6 +108,8 @@ const optionNames: Record<ActionOption, string> = {
   signinEmailCode: inline("signinCode.sendSigninEmailCode"),
   signinPhoneCode: inline("signinCode.sendSigninPhoneCode"),
   passwordResetEmailCode: inline("password.sendPasswordResetEmailCodeEmail"),
+  passkeyOnly: "[passkey.allowPasskeyOnly](/docs/account/passkey-only)",
+  recoveryCodes: "[passkey.allowPasskeyOnly](/docs/account/passkey-only)",
   passwordResetPhoneCode: inline("password.sendPasswordResetPhoneCode")
 }
 
@@ -116,7 +118,8 @@ const identifierLabels: Record<string, string> = {
   phoneNumber: "Phone",
   username: "Username",
   authSessionId: "One device",
-  allOtherDevices: "All other devices"
+  allOtherDevices: "All other devices",
+  remove: "Remove it"
 }
 
 const actions = Object.fromEntries(
@@ -171,7 +174,14 @@ const actions = Object.fromEntries(
     const identifiers = Object.keys(identifierLabels).filter((key) => inputs.includes(key))
     const multiple = identifiers.length > 1
 
-    const calls = (multiple ? identifiers : [""]).map((id) => {
+    // Sending null removes the current value.
+    const nullable = checker
+      .getPropertiesOfType(prop("values"))
+      .find((p) =>
+        checker.typeToString(checker.getTypeOfSymbolAtLocation(p, member)).includes("null")
+      )?.name
+
+    const calls = (nullable ? ["", "remove"] : multiple ? identifiers : [""]).map((id) => {
       const args = inputs.filter((k) => !multiple || !identifiers.includes(k) || k === id)
 
       const call =
@@ -180,7 +190,15 @@ const actions = Object.fromEntries(
         '"' +
         (args.length
           ? ", {\n  " +
-            args.map((k) => (k === "allOtherDevices" ? k + ": true" : k)).join(",\n  ") +
+            args
+              .map((k) =>
+                k === "allOtherDevices"
+                  ? k + ": true"
+                  : id === "remove" && k === nullable
+                    ? k + ": null"
+                    : k
+              )
+              .join(",\n  ") +
             "\n}"
           : "") +
         ")"
@@ -314,13 +332,15 @@ for (const m of members("index", "Auth")) {
             cleanDatabase:
               "Run from a daily scheduler to delete expired rows. A failed run rejects so the host can report it.",
             getUser:
-              "Read a user by ID. Email, phone, username, displayUsername, name and image can be null. [Username fields](/docs/account/username) explain which spelling to display. Only return the fields the UI needs.",
+              "Read a user by ID. Email, phone, username, displayUsername, name and image can be null. passkeyOnly says whether the account [only allows passkeys](/docs/account/passkey-only). [Username fields](/docs/account/username) explain which spelling to display. Only return the fields the UI needs.",
             getUserAuthSessions:
               "List the unexpired sessions of an authenticated user, last used first. It never returns secrets. [List devices](/docs/sessions/devices)",
             deleteUserAuthSessions:
               "Sign a user out on every device. Check that the caller is allowed to first. The user can sign in again. [Sign out everywhere](/docs/sessions/everywhere#from-your-server)",
             getUserPasskeys:
               "List registered passkeys for an authenticated user. Return only the IDs and names to the UI.",
+            getUserRecoveryCodeCount:
+              "Count the unused recovery codes. Show a warning when few are left. The codes themselves can’t be read. Needs [allowPasskeyOnly](/docs/account/passkey-only). [Recovery codes](/docs/account/recovery-codes)",
             getUserPasskeyCount:
               "Check the number of registered passkeys before displaying the add button.",
             getPasskey:
@@ -360,7 +380,8 @@ for (const m of members("index", "Auth")) {
   )
     group = "Sessions"
   else if (name.includes("OAuth")) group = "OAuth"
-  else if (name.includes("Passkey") || name.includes("Webauthn")) group = "Passkeys"
+  else if (name.includes("Passkey") || name.includes("RecoveryCode") || name.includes("Webauthn"))
+    group = "Passkeys"
 
   serverGroups[group].push(
     "### " + name + "\n\n" + note + resetNote + fence("interface Auth {\n  " + signature + "\n}")
@@ -408,6 +429,7 @@ const sql = generateSQL({
   emailAddress: true,
   phoneNumber: true,
   username: true,
+  passkeyOnly: true,
   authMethods: { password: true, passkey: true, signinCode: true, oauth: true },
   rateLimitsInDatabase: true
 })

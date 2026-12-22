@@ -1,7 +1,8 @@
+import type { Rows } from "@pilcrowjs/db-query"
 import { sha1 } from "./crypto"
 import { encodeHexLowerCase } from "@oslojs/encoding"
 import { isConstraintError } from "./database"
-import { ItemConflictError, ItemNotFoundError } from "./errors"
+import { ItemConflictError, ItemNotFoundError, UsernameAlreadySetError } from "./errors"
 import { argon2idKey } from "./hashing"
 import { fromUnixSeconds } from "./time"
 import type { Server, SharedServer } from "./server"
@@ -20,6 +21,8 @@ export interface User {
   image: string | null
   passwordHash: Uint8Array | null
   passwordSalt: Uint8Array | null
+  // Only a passkey can sign in or verify identity.
+  passkeyOnly: boolean
   createdAt: Date
 }
 
@@ -114,7 +117,8 @@ function getOptionalUserColumns(server: SharedServer): string {
     server.authMethods.password
       ? "password_hash, password_salt"
       : "NULL AS password_hash, NULL AS password_salt",
-    server.username ? "username, display_username" : "NULL AS username, NULL AS display_username"
+    server.username ? "username, display_username" : "NULL AS username, NULL AS display_username",
+    server.passkeyOnlyTables ? "passkey_only" : "0 AS passkey_only"
   ].join(", ")
 }
 
@@ -138,6 +142,7 @@ export async function getUser(server: SharedServer, userId: string): Promise<Use
     passwordSalt: row.bytesNullable(6),
     username: row.stringNullable(7),
     displayUsername: row.stringNullable(8),
+    passkeyOnly: Boolean(row.number(9)),
     createdAt: fromUnixSeconds(row.number(1))
   }
 }
@@ -165,6 +170,7 @@ export async function getUserByEmailAddress(
     passwordSalt: row.bytesNullable(6),
     username: row.stringNullable(7),
     displayUsername: row.stringNullable(8),
+    passkeyOnly: Boolean(row.number(9)),
     createdAt: fromUnixSeconds(row.number(1))
   }
 }
@@ -192,6 +198,7 @@ export async function getUserByPhoneNumber(
     passwordSalt: row.bytesNullable(7),
     username: row.stringNullable(8),
     displayUsername: row.stringNullable(9),
+    passkeyOnly: Boolean(row.number(10)),
     createdAt: fromUnixSeconds(row.number(1))
   }
 }
@@ -216,6 +223,7 @@ export async function getUserByUsername(server: Server, username: string): Promi
     passwordSalt: row.bytesNullable(7),
     username: row.stringNullable(8),
     displayUsername: row.stringNullable(9),
+    passkeyOnly: Boolean(row.number(10)),
     createdAt: fromUnixSeconds(row.number(1))
   }
 }
@@ -235,18 +243,23 @@ export async function checkUserUsernameAvailability(
   return row === null
 }
 
+// Only a first username or new capitalization. Another username needs an identity check.
 export async function setUserUsername(
   server: Server,
   userId: string,
   username: string
 ): Promise<void> {
-  let row
+  let results: Rows[]
 
   try {
-    row = await server.database.queryOne(
-      "UPDATE user SET username = ?, display_username = ? WHERE id = ? RETURNING id",
-      [username.toLowerCase(), username, userId]
-    )
+    results = await server.database.transaction([
+      {
+        statement:
+          "UPDATE user SET username = ?, display_username = ? WHERE id = ? AND (username IS NULL OR username = ?) RETURNING id",
+        params: [username.toLowerCase(), username, userId, username.toLowerCase()]
+      },
+      { statement: "SELECT id FROM user WHERE id = ?", params: [userId] }
+    ])
   } catch (error) {
     if (isConstraintError(error)) {
       throw new ItemConflictError()
@@ -255,7 +268,11 @@ export async function setUserUsername(
     throw new Error(`failed to update user table: ${String(error)}`)
   }
 
-  if (row === null) {
+  if (results[1] === undefined || results[1].count() < 1) {
     throw new ItemNotFoundError()
+  }
+
+  if (results[0] === undefined || results[0].count() < 1) {
+    throw new UsernameAlreadySetError()
   }
 }

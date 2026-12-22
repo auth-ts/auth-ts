@@ -1,0 +1,40 @@
+---
+title: "Allow only passkeys"
+description: "Let people turn off every other way into their account."
+---
+
+This is an optional extension inspired by [Pilcrow's book](https://auth.pilcrowonpaper.com), which suggests letting people require passkeys. [Ordinary passkeys](/docs/account/add-passkey) don't need it. Turn it on in `createAuth`, then [update your tables](/docs/database#passkey-tables):
+
+```ts
+passkey: {
+  allowPasskeyOnly: true
+}
+```
+
+Nobody's account changes until they choose it. Each person decides this for their own account. They need a passkey and [recovery codes](/docs/account/recovery-codes) first, and confirm with a passkey.
+
+<Walkthrough id="account/passkey-only" />
+
+`auth.getUser(user.id)` returns it as `passkeyOnly`.
+
+## What changes
+
+While it's on, these return `passkey_required`:
+
+- Signing in with a password, a code or a provider.
+- Resetting, setting, changing or removing the password.
+- Confirming their identity with anything except a passkey.
+
+Turning it on also signs out every other device and ends unfinished sign-ins and changes. The password, email address and connected accounts stay stored, and work again when it's turned off. Tell people which ones those are.
+
+They can still change or remove their email address, phone number, username and connected accounts, after confirming with a passkey. The last passkey can't be deleted.
+
+Set `sendPasskeyOnlyUpdatedNotificationEmail` to send a notice about each change.
+
+## If they lose their passkeys
+
+A recovery code lets them [register a new passkey](/docs/account/recover). **Without their passkeys and their recovery codes, there is no way back in.** Your support team can't verify them with an email or a text, because that is what they turned off. Suggest a second passkey on another device, and codes kept somewhere else.
+
+## If you turn passkeys off
+
+With `passkey: { enabled: false, allowPasskeyOnly: true }`, people who only allow passkeys can't sign in until you turn it back on. They never fall back to a password or a code. Before you remove `allowPasskeyOnly`, read [how to stop allowing it](/docs/database#stop-allowing-passkey-only-accounts).

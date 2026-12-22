@@ -27,9 +27,10 @@ const methodSets: AuthMethod[][] = [
 ]
 
 const identifierSets = [
-  { emailAddress: true, phoneNumber: false, username: false },
-  { emailAddress: false, phoneNumber: true, username: true },
-  { emailAddress: true, phoneNumber: true, username: true }
+  { emailAddress: true, phoneNumber: false, username: false, allowPasskeyOnly: false },
+  { emailAddress: false, phoneNumber: true, username: true, allowPasskeyOnly: true },
+  { emailAddress: true, phoneNumber: true, username: true, allowPasskeyOnly: false },
+  { emailAddress: true, phoneNumber: true, username: true, allowPasskeyOnly: true }
 ]
 
 describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods })))(
@@ -41,7 +42,7 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
     )
 
     describe.each(identifierSets)(
-      "email addresses: $emailAddress, phone numbers: $phoneNumber, usernames: $username",
+      "email addresses: $emailAddress, phone numbers: $phoneNumber, usernames: $username, passkey-only: $allowPasskeyOnly",
       (identifiers) => {
         test.each([
           ["left out", { methods }],
@@ -54,7 +55,9 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
               (authMethods?.some((method) => methods.includes(method)) ?? true) &&
               (identifiers.emailAddress || !/email/.test(name)) &&
               (identifiers.phoneNumber || !/phone/.test(name)) &&
-              (identifiers.username || !/username/.test(name))
+              (identifiers.username || !/username/.test(name)) &&
+              ((methods.includes("passkey") && identifiers.allowPasskeyOnly) ||
+                !/recovery|passkey_only/.test(name))
 
             const result = identifiers.emailAddress
               ? run(app.openBrowser())
@@ -72,7 +75,12 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
 
     test.each([
       ["left out", { methods }],
-      ["turned off", { methods, disabledMethods: otherMethods }]
+      ["turned off", { methods, disabledMethods: otherMethods }],
+      ["left out, with passkey-only accounts", { methods, allowPasskeyOnly: true }],
+      [
+        "turned off, with passkey-only accounts",
+        { methods, disabledMethods: otherMethods, allowPasskeyOnly: true }
+      ]
     ])("creates and deletes an account when the others are %s", async (_, options) => {
       const app = await createTestApp(options)
       const browser = app.openBrowser()
@@ -98,6 +106,7 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
         expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
       }
 
+      await app.auth.cleanDatabase()
       await expectOk(browser.run("start_account_deletion"))
 
       if (methods.includes("password")) {
@@ -119,12 +128,24 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
   }
 )
 
-test.each(["email_address_update", "account_deletion", "auth_session_deletion"] as const)(
+test.each([
+  "email_address_update",
+  "username_update",
+  "password_update",
+  "account_deletion",
+  "auth_session_deletion"
+] as const)(
   "cancelling %s deletes its identity check after the other methods are turned off",
   async (flow) => {
-    const app = await createTestApp({ methods: ["password", "passkey", "signinCode", "oauth"] })
+    const app = await createTestApp({
+      methods: ["password", "passkey", "signinCode", "oauth"],
+      username: true
+    })
+
     const browser = app.openBrowser()
-    await signUp(app, browser)
+    // Only a first password starts an identity check.
+    await signUp(app, browser, flow === "password_update" ? { password: null } : {})
+    await expectOk(browser.run("set_username", { username: "Davey" }))
 
     await expectOk(
       flow === "auth_session_deletion"
@@ -137,6 +158,7 @@ test.each(["email_address_update", "account_deletion", "auth_session_deletion"] 
     const laterApp = await createTestApp({
       methods: ["password"],
       disabledMethods: ["passkey", "signinCode"],
+      username: true,
       createDatabase: async () => app.database
     })
 

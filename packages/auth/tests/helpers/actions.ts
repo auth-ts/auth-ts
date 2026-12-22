@@ -224,6 +224,43 @@ const cases: Case = {
   verify_password_reset_phone_code: {
     sessions: ["passwordResetSessionToken"],
     values: { phoneCode }
+  },
+  rename_passkey: { sessions: [auth], values: { passkeyId: "a", passkeyName } },
+  start_username_update: { sessions: [auth], values: {} },
+  cancel_username_update: { sessions: [auth, "usernameUpdateSessionToken"], values: {} },
+  verify_username_update_user_password: {
+    sessions: [auth, "usernameUpdateSessionToken"],
+    values: { password }
+  },
+  set_username_update_new_username: {
+    sessions: [auth, "usernameUpdateSessionToken"],
+    values: { newUsername: "New_Name" }
+  },
+  start_passkey_only_update: { sessions: [auth], values: { passkeyOnly: true } },
+  cancel_passkey_only_update: { sessions: [auth, "passkeyOnlyUpdateSessionToken"], values: {} },
+  confirm_passkey_only_update: { sessions: [auth, "passkeyOnlyUpdateSessionToken"], values: {} },
+  start_recovery_code_generation: { sessions: [auth], values: {} },
+  cancel_recovery_code_generation: {
+    sessions: [auth, "recoveryCodeGenerationSessionToken"],
+    values: {}
+  },
+  confirm_recovery_code_generation: {
+    sessions: [auth, "recoveryCodeGenerationSessionToken"],
+    values: {}
+  },
+  start_account_recovery: { sessions: [], values: { recoveryCode: "A".repeat(24) } },
+  cancel_account_recovery: { sessions: ["accountRecoverySessionToken"], values: {} },
+  set_account_recovery_passkey_webauthn_credential: {
+    sessions: ["accountRecoverySessionToken"],
+    values: passkey.createCredential()
+  },
+  verify_account_recovery_passkey_webauthn_signature: {
+    sessions: ["accountRecoverySessionToken"],
+    values: signature
+  },
+  set_account_recovery_passkey_name: {
+    sessions: ["accountRecoverySessionToken"],
+    values: { passkeyName }
   }
 }
 

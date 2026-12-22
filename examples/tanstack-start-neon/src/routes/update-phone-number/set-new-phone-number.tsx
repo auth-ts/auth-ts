@@ -1,4 +1,4 @@
-import { InvalidPhoneNumberUpdateSessionTokenError } from "@auth-ts/auth"
+import { InvalidPhoneNumberUpdateSessionTokenError, ItemNotFoundError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
@@ -32,6 +32,15 @@ const loadPage = createServerFn().handler(async () => {
   if (phoneNumberUpdateSession.newPhoneNumber !== null) {
     redirectTo("/update-phone-number/verify-new-phone-number")
   }
+
+  const user = await redirectOnError(
+    auth.getUser(authSession.userId),
+    ItemNotFoundError,
+    "/sign-in",
+    "auth_session_token"
+  )
+
+  return { userPhoneNumber: user.phoneNumber }
 })
 
 export const Route = createFileRoute("/update-phone-number/set-new-phone-number")({
@@ -44,6 +53,7 @@ export const Route = createFileRoute("/update-phone-number/set-new-phone-number"
 })
 
 function UpdatePhoneNumberSetNewPhoneNumberPage() {
+  const { userPhoneNumber } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -60,10 +70,13 @@ function UpdatePhoneNumberSetNewPhoneNumberPage() {
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const phoneNumber = new FormData(event.currentTarget).get("new_phone_number")
 
-    const newPhoneNumber = normalizePhoneNumber(
-      new FormData(event.currentTarget).get("new_phone_number") as string
-    )
+    if (typeof phoneNumber !== "string") {
+      return
+    }
+
+    const newPhoneNumber = normalizePhoneNumber(phoneNumber)
 
     void run("submit", async () => {
       const result = await authClient.sendAction("set_phone_number_update_new_phone_number", {
@@ -80,6 +93,34 @@ function UpdatePhoneNumberSetNewPhoneNumberPage() {
       }
 
       await navigate({ to: "/update-phone-number/verify-new-phone-number" })
+    })
+  }
+
+  function handleRemove() {
+    if (
+      !confirm(
+        `Are you sure you want to remove ${userPhoneNumber} from your account? You won't be able to sign in or reset your password with it.`
+      )
+    ) {
+      return
+    }
+
+    void run("remove", async () => {
+      const result = await authClient.sendAction("set_phone_number_update_new_phone_number", {
+        newPhoneNumber: null
+      })
+
+      if (!result.ok && result.errorCode === "last_signin_method") {
+        alert(getErrorMessage(result.errorCode))
+        await navigate({ to: "/account" })
+        return
+      }
+
+      if (!result.ok) {
+        return await handleError(result.errorCode)
+      }
+
+      await navigate({ to: "/account" })
     })
   }
 
@@ -112,14 +153,26 @@ function UpdatePhoneNumberSetNewPhoneNumberPage() {
           Continue
         </button>
       </form>
-      <button
-        id="cancel-button"
-        className="link-button"
-        disabled={pending !== null}
-        onClick={handleCancel}
-      >
-        Cancel
-      </button>
+      <div id="update-controls">
+        {userPhoneNumber === null ? null : (
+          <button
+            id="remove-button"
+            className="link-button"
+            disabled={pending !== null}
+            onClick={handleRemove}
+          >
+            Remove phone number
+          </button>
+        )}
+        <button
+          id="cancel-button"
+          className="link-button"
+          disabled={pending !== null}
+          onClick={handleCancel}
+        >
+          Cancel
+        </button>
+      </div>
     </>
   )
 }

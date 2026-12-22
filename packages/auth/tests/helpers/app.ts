@@ -39,6 +39,11 @@ export type EmailType =
   | "sendSigninEmailCode"
   | "sendPasswordResetEmailCodeEmail"
   | "sendPasswordUpdatedEmail"
+  | "sendPasswordRemovedEmail"
+  | "sendEmailAddressRemovedNotificationEmail"
+  | "sendPasskeyOnlyUpdatedNotificationEmail"
+  | "sendRecoveryCodesGeneratedNotificationEmail"
+  | "sendAccountRecoveredNotificationEmail"
   | "sendPasskeyRegisteredNotificationEmail"
   | "sendPasskeyDeletedNotificationEmail"
   | "sendOAuthAccountConnectedNotificationEmail"
@@ -72,6 +77,7 @@ export interface TestAppOptions extends Pick<
 > {
   methods?: AuthMethod[]
   disabledMethods?: Exclude<AuthMethod, "oauth">[]
+  allowPasskeyOnly?: boolean
   // Replaces the test provider, which is called acme.
   oauth?: Record<string, OAuthProvider>
   // Whether the app can send emails.
@@ -154,6 +160,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
   const {
     methods = allMethods,
     disabledMethods = [],
+    allowPasskeyOnly = false,
     oauth,
     emailAddress = true,
     phoneNumber = false,
@@ -174,6 +181,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       signinCode: configured.includes("signinCode"),
       oauth: configured.includes("oauth")
     },
+    passkeyOnly: configured.includes("passkey") && allowPasskeyOnly,
     emailAddress,
     phoneNumber,
     username,
@@ -239,6 +247,12 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
             sendEmailAddressUpdatedNotificationEmail: send(
               "sendEmailAddressUpdatedNotificationEmail"
             ),
+            sendEmailAddressRemovedNotificationEmail: send(
+              "sendEmailAddressRemovedNotificationEmail"
+            ),
+            sendRecoveryCodesGeneratedNotificationEmail: send(
+              "sendRecoveryCodesGeneratedNotificationEmail"
+            ),
             sendOAuthAccountConnectedNotificationEmail: send(
               "sendOAuthAccountConnectedNotificationEmail"
             ),
@@ -260,17 +274,20 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     password: getMethod("password", {
       sendPasswordResetEmailCodeEmail: send("sendPasswordResetEmailCodeEmail"),
       sendPasswordResetPhoneCode: sendText("sendPasswordResetPhoneCode"),
-      ...(notices && { sendPasswordUpdatedEmail: send("sendPasswordUpdatedEmail") })
+      ...(notices && {
+        sendPasswordUpdatedEmail: send("sendPasswordUpdatedEmail"),
+        sendPasswordRemovedEmail: send("sendPasswordRemovedEmail")
+      })
     }),
-    passkey: getMethod(
-      "passkey",
-      notices
-        ? {
-            sendPasskeyRegisteredNotificationEmail: send("sendPasskeyRegisteredNotificationEmail"),
-            sendPasskeyDeletedNotificationEmail: send("sendPasskeyDeletedNotificationEmail")
-          }
-        : {}
-    ),
+    passkey: getMethod("passkey", {
+      ...(allowPasskeyOnly && { allowPasskeyOnly }),
+      ...(notices && {
+        sendPasskeyRegisteredNotificationEmail: send("sendPasskeyRegisteredNotificationEmail"),
+        sendPasskeyDeletedNotificationEmail: send("sendPasskeyDeletedNotificationEmail"),
+        sendPasskeyOnlyUpdatedNotificationEmail: send("sendPasskeyOnlyUpdatedNotificationEmail"),
+        sendAccountRecoveredNotificationEmail: send("sendAccountRecoveredNotificationEmail")
+      })
+    }),
     signinCode: getMethod("signinCode", {
       sendSigninEmailCode: send("sendSigninEmailCode"),
       sendSigninPhoneCode: sendText("sendSigninPhoneCode")
@@ -492,6 +509,91 @@ export async function registerPasskey(
     ({ webauthnCredentialId }) =>
       Buffer.from(webauthnCredentialId).toString("base64") === passkey.credentialId
   )!.id
+}
+
+export async function verifyIdentityWithPasskey(
+  app: TestApp,
+  browser: Browser,
+  passkey: TestPasskey
+): Promise<void> {
+  await expectOk(
+    browser.run(
+      "verify_identity_verification_passkey_webauthn_signature",
+      await signIdentityVerification(app, browser, passkey)
+    )
+  )
+}
+
+export async function generateRecoveryCodes(
+  app: TestApp,
+  browser: Browser,
+  passkey?: TestPasskey
+): Promise<string[]> {
+  await expectOk(browser.run("start_recovery_code_generation"))
+
+  if (passkey === undefined) {
+    await verifyIdentityWithEmailCode(app, browser)
+  } else {
+    await verifyIdentityWithPasskey(app, browser, passkey)
+  }
+
+  const result = await browser.sendAction("confirm_recovery_code_generation")
+
+  if (!result.ok) {
+    throw new Error(`expected the action to succeed, got ${result.errorCode}`)
+  }
+
+  return result.values.recoveryCodes
+}
+
+export async function updatePasskeyOnly(
+  app: TestApp,
+  browser: Browser,
+  passkey: TestPasskey,
+  passkeyOnly: boolean
+): Promise<void> {
+  await expectOk(browser.run("start_passkey_only_update", { passkeyOnly }))
+  await verifyIdentityWithPasskey(app, browser, passkey)
+  await expectOk(browser.run("confirm_passkey_only_update"))
+}
+
+export async function registerAccountRecoveryPasskey(
+  app: TestApp,
+  browser: Browser,
+  passkey: TestPasskey
+): Promise<void> {
+  await expectOk(
+    browser.run("set_account_recovery_passkey_webauthn_credential", passkey.createCredential())
+  )
+
+  const { accountRecoverySession } = await app.auth.validateRequestAccountRecoverySessionToken(
+    browser.openPage()
+  )
+
+  const { webauthnCredentialId: _, ...signature } = passkey.sign(
+    accountRecoverySession.passkeyVerificationChallenge
+  )
+
+  await expectOk(browser.run("verify_account_recovery_passkey_webauthn_signature", signature))
+}
+
+// The account needs a passkey. It is left with every one of these flows unfinished.
+export async function startPasskeyOnlyFlows(
+  app: TestApp,
+  browser: Browser,
+  username: string
+): Promise<void> {
+  const userId = await getUserId(app, browser)
+  await expectOk(browser.run("set_username", { username }))
+  await expectOk(browser.run("start_username_update"))
+  const [recoveryCode] = await generateRecoveryCodes(app, browser)
+
+  await app.database.query(`UPDATE user SET passkey_only = 1 WHERE id = '${userId}'`)
+  await expectOk(browser.run("start_account_recovery", { recoveryCode: recoveryCode! }))
+  await app.database.query(`UPDATE user SET passkey_only = 0 WHERE id = '${userId}'`)
+
+  await expectOk(browser.run("start_recovery_code_generation"))
+  await expectOk(browser.run("start_passkey_only_update", { passkeyOnly: true }))
 }
 
 export const allMethodsWithOAuth: AuthMethod[] = [...allMethods, "oauth"]

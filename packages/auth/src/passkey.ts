@@ -102,6 +102,22 @@ export async function getUserPasskeys(server: SharedServer, userId: string): Pro
   return passkeys
 }
 
+export async function setPasskeyName(
+  server: Server,
+  passkeyId: string,
+  userId: string,
+  passkeyName: string
+): Promise<void> {
+  const result = await server.database.query(
+    "UPDATE passkey SET name = ? WHERE id = ? AND user_id = ? RETURNING id",
+    [passkeyName, passkeyId, userId]
+  )
+
+  if (result.count() < 1) {
+    throw new ItemNotFoundError()
+  }
+}
+
 export async function checkPasskeyWebauthnCredentialIdAvailability(
   server: Server,
   webauthnCredentialId: Uint8Array

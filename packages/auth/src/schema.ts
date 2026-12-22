@@ -19,6 +19,7 @@ interface Column {
   references?: string
   default?: number
   authMethod?: AuthMethod
+  passkeyOnly?: boolean
   // Null for people who use the other one, when both are on.
   identifier?: Identifier
 }
@@ -26,6 +27,7 @@ interface Column {
 interface Table {
   name: string
   authMethods?: AuthMethod[]
+  passkeyOnly?: boolean
   identifiers?: Identifier[]
   columns: Column[]
   indexes?: { name: string; columns: string[]; unique?: boolean }[]
@@ -34,10 +36,28 @@ interface Table {
 export interface SchemaOptions extends AuthDatabaseNames {
   dialect: Dialect
   authMethods: Record<AuthMethod, boolean>
+  passkeyOnly: boolean
   emailAddress: boolean
   phoneNumber: boolean
   username: boolean
   rateLimitsInDatabase: boolean
+}
+
+// The session of a change that a signed-in user has to verify their identity for.
+// The position of identity_verified differs, so each table has its own.
+function actionSessionTable({ name, columns, indexes = [], ...table }: Table): Table {
+  return {
+    ...table,
+    name,
+    columns: [
+      { name: "id", type: "TEXT", notNull: true, primaryKey: true },
+      { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
+      { name: "secret_hash", type: "BLOB", notNull: true },
+      ...columns,
+      { name: "created_at", type: "TIME", notNull: true }
+    ],
+    indexes: [{ name: `${name}_auth_session_id_index`, columns: ["auth_session_id"] }, ...indexes]
+  }
 }
 
 const tables: Table[] = [
@@ -53,6 +73,13 @@ const tables: Table[] = [
       { name: "image", type: "TEXT" },
       { name: "password_hash", type: "BLOB", authMethod: "password" },
       { name: "password_salt", type: "BLOB", authMethod: "password" },
+      {
+        name: "passkey_only",
+        type: "INTEGER",
+        notNull: true,
+        default: 0,
+        passkeyOnly: true
+      },
       { name: "created_at", type: "TIME", notNull: true }
     ]
   },
@@ -203,117 +230,114 @@ const tables: Table[] = [
       }
     ]
   },
-  {
+  actionSessionTable({
     name: "email_address_update_session",
     identifiers: ["emailAddress"],
     columns: [
-      { name: "id", type: "TEXT", notNull: true, primaryKey: true },
-      { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
-      { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
       { name: "new_email_address", type: "TEXT" },
-      { name: "new_email_address_verification_code", type: "TEXT" },
-      { name: "created_at", type: "TIME", notNull: true }
-    ],
-    indexes: [
-      { name: "email_address_update_session_auth_session_id_index", columns: ["auth_session_id"] }
+      { name: "new_email_address_verification_code", type: "TEXT" }
     ]
-  },
-  {
+  }),
+  actionSessionTable({
     name: "phone_number_update_session",
     identifiers: ["phoneNumber"],
     columns: [
-      { name: "id", type: "TEXT", notNull: true, primaryKey: true },
-      { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
-      { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
       { name: "new_phone_number", type: "TEXT" },
       { name: "new_phone_number_verification_code", type: "TEXT" },
-      { name: "new_phone_number_verification_code_created_at", type: "TIME" },
-      { name: "created_at", type: "TIME", notNull: true }
-    ],
-    indexes: [
-      { name: "phone_number_update_session_auth_session_id_index", columns: ["auth_session_id"] }
+      { name: "new_phone_number_verification_code_created_at", type: "TIME" }
     ]
-  },
-  {
+  }),
+  actionSessionTable({
+    name: "username_update_session",
+    identifiers: ["username"],
+    columns: [{ name: "identity_verified", type: "INTEGER", notNull: true, default: 0 }]
+  }),
+  actionSessionTable({
     name: "passkey_registration_session",
     authMethods: ["passkey"],
     columns: [
-      { name: "id", type: "TEXT", notNull: true, primaryKey: true },
-      { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
-      { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
       { name: "passkey_webauthn_credential_id", type: "BLOB" },
       { name: "passkey_cose_public_key", type: "BLOB" },
-      { name: "passkey_webauthn_authenticator_id", type: "BLOB" },
-      { name: "created_at", type: "TIME", notNull: true }
-    ],
-    indexes: [
-      { name: "passkey_registration_session_auth_session_id_index", columns: ["auth_session_id"] }
+      { name: "passkey_webauthn_authenticator_id", type: "BLOB" }
     ]
-  },
-  {
+  }),
+  actionSessionTable({
     name: "passkey_deletion_session",
     authMethods: ["passkey"],
     columns: [
-      { name: "id", type: "TEXT", notNull: true, primaryKey: true },
-      { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
-      { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "passkey_id", type: "TEXT", notNull: true, references: "passkey" },
-      { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
-      { name: "created_at", type: "TIME", notNull: true }
-    ],
-    indexes: [
-      { name: "passkey_deletion_session_auth_session_id_index", columns: ["auth_session_id"] }
+      { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 }
     ]
-  },
+  }),
+  actionSessionTable({
+    name: "passkey_only_update_session",
+    passkeyOnly: true,
+    columns: [
+      { name: "passkey_only", type: "INTEGER", notNull: true },
+      { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 }
+    ]
+  }),
   {
-    name: "auth_session_deletion_session",
+    name: "recovery_code",
+    passkeyOnly: true,
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
-      { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
-      { name: "secret_hash", type: "BLOB", notNull: true },
-      { name: "target_auth_session_id", type: "TEXT", references: "auth_session" },
-      { name: "all_other_devices", type: "INTEGER", notNull: true, default: 0 },
-      { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
+      { name: "user_id", type: "TEXT", notNull: true, references: "user" },
+      { name: "code_hash", type: "BLOB", notNull: true, unique: true },
       { name: "created_at", type: "TIME", notNull: true }
     ],
+    indexes: [{ name: "recovery_code_user_id_index", columns: ["user_id"] }]
+  },
+  actionSessionTable({
+    name: "recovery_code_generation_session",
+    passkeyOnly: true,
+    columns: [{ name: "identity_verified", type: "INTEGER", notNull: true, default: 0 }]
+  }),
+  {
+    name: "account_recovery_session",
+    passkeyOnly: true,
+    columns: [
+      { name: "id", type: "TEXT", notNull: true, primaryKey: true },
+      { name: "user_id", type: "TEXT", notNull: true, references: "user" },
+      { name: "secret_hash", type: "BLOB", notNull: true },
+      { name: "passkey_verification_challenge", type: "BLOB", notNull: true },
+      { name: "passkey_webauthn_credential_id", type: "BLOB" },
+      { name: "passkey_cose_public_key", type: "BLOB" },
+      { name: "passkey_webauthn_authenticator_id", type: "BLOB" },
+      { name: "passkey_verified", type: "INTEGER", notNull: true, default: 0 },
+      { name: "created_at", type: "TIME", notNull: true }
+    ],
+    indexes: [{ name: "account_recovery_session_user_id_index", columns: ["user_id"] }]
+  },
+  actionSessionTable({
+    name: "auth_session_deletion_session",
+    columns: [
+      { name: "target_auth_session_id", type: "TEXT", references: "auth_session" },
+      { name: "all_other_devices", type: "INTEGER", notNull: true, default: 0 },
+      { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 }
+    ],
     indexes: [
-      { name: "auth_session_deletion_session_auth_session_id_index", columns: ["auth_session_id"] },
       {
         name: "auth_session_deletion_session_target_auth_session_id_index",
         columns: ["target_auth_session_id"]
       }
     ]
-  },
-  {
+  }),
+  actionSessionTable({
     name: "account_deletion_session",
-    columns: [
-      { name: "id", type: "TEXT", notNull: true, primaryKey: true },
-      { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
-      { name: "secret_hash", type: "BLOB", notNull: true },
-      { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
-      { name: "created_at", type: "TIME", notNull: true }
-    ],
-    indexes: [
-      { name: "account_deletion_session_auth_session_id_index", columns: ["auth_session_id"] }
-    ]
-  },
-  {
+    columns: [{ name: "identity_verified", type: "INTEGER", notNull: true, default: 0 }]
+  }),
+  actionSessionTable({
     name: "password_update_session",
     authMethods: ["password"],
     columns: [
-      { name: "id", type: "TEXT", notNull: true, primaryKey: true },
-      { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
-      { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
-      { name: "created_at", type: "TIME", notNull: true }
-    ],
-    indexes: [
-      { name: "password_update_session_auth_session_id_index", columns: ["auth_session_id"] }
+      { name: "initial_password", type: "INTEGER", notNull: true, default: 0 }
     ]
-  },
+  }),
   {
     name: "password_reset_session",
     authMethods: ["password"],
@@ -375,46 +399,26 @@ const tables: Table[] = [
       { name: "created_at", type: "TIME", notNull: true }
     ]
   },
-  {
+  actionSessionTable({
     name: "oauth_account_connection_session",
     authMethods: ["oauth"],
     columns: [
-      { name: "id", type: "TEXT", notNull: true, primaryKey: true },
-      { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
-      { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "provider", type: "TEXT", notNull: true },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
       { name: "state", type: "TEXT" },
       { name: "code_verifier", type: "TEXT" },
       { name: "redirect_url", type: "TEXT", notNull: true },
-      { name: "error_url", type: "TEXT", notNull: true },
-      { name: "created_at", type: "TIME", notNull: true }
-    ],
-    indexes: [
-      {
-        name: "oauth_account_connection_session_auth_session_id_index",
-        columns: ["auth_session_id"]
-      }
+      { name: "error_url", type: "TEXT", notNull: true }
     ]
-  },
-  {
+  }),
+  actionSessionTable({
     name: "oauth_account_disconnection_session",
     authMethods: ["oauth"],
     columns: [
-      { name: "id", type: "TEXT", notNull: true, primaryKey: true },
-      { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
-      { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "oauth_account_id", type: "TEXT", notNull: true, references: "oauth_account" },
-      { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
-      { name: "created_at", type: "TIME", notNull: true }
-    ],
-    indexes: [
-      {
-        name: "oauth_account_disconnection_session_auth_session_id_index",
-        columns: ["auth_session_id"]
-      }
+      { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 }
     ]
-  },
+  }),
   {
     name: "rate_limit",
     columns: [
@@ -428,8 +432,9 @@ const tables: Table[] = [
 function getTables(options: SchemaOptions): Table[] {
   return tables
     .filter(
-      ({ name, authMethods, identifiers }) =>
+      ({ name, authMethods, passkeyOnly, identifiers }) =>
         (name !== "rate_limit" || options.rateLimitsInDatabase) &&
+        (passkeyOnly !== true || options.passkeyOnly) &&
         (identifiers === undefined || identifiers.some((identifier) => options[identifier])) &&
         (authMethods === undefined ||
           authMethods.some((authMethod) => options.authMethods[authMethod]))
@@ -438,7 +443,8 @@ function getTables(options: SchemaOptions): Table[] {
       name: renameTable(name, options),
       columns: columns
         .filter(
-          ({ authMethod, identifier }) =>
+          ({ authMethod, passkeyOnly, identifier }) =>
+            (passkeyOnly !== true || options.passkeyOnly) &&
             (authMethod === undefined || options.authMethods[authMethod]) &&
             (identifier === undefined || options[identifier])
         )

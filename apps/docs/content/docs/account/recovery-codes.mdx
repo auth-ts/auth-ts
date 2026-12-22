@@ -1,0 +1,27 @@
+---
+title: "Recovery codes"
+description: "Give people a way back in before they allow only passkeys."
+---
+
+Recovery codes come with [`allowPasskeyOnly`](/docs/account/passkey-only), which is off by default. They only [recover accounts](/docs/account/recover) that [only allow passkeys](/docs/account/passkey-only), where nothing else works once the passkeys are gone.
+
+<Walkthrough id="account/recovery-codes" />
+
+## Show them once
+
+`confirm_recovery_code_generation` returns the codes, and they can't be read again. Let people copy or download them, and ask them to confirm that they saved them before they leave the page.
+
+| Detail    | Value                                                       |
+| --------- | ----------------------------------------------------------- |
+| How many  | 10. Each works once.                                        |
+| Format    | 24 letters and digits, without `I`, `O`, `0` and `1`.       |
+| Strength  | 120 random bits, so they can't be guessed.                  |
+| Stored as | A SHA-256 hash. That is enough for a random code this long. |
+
+Show them in groups of four. Remove spaces and hyphens, and change to capitals, before you send one back.
+
+## Generate new ones
+
+Generating again replaces every code, used or not. Recovering an account does that too. `auth.getUserRecoveryCodeCount(user.id)` returns how many are left.
+
+Set `sendRecoveryCodesGeneratedNotificationEmail` to send a notice.

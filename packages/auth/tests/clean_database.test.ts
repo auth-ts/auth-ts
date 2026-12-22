@@ -11,7 +11,8 @@ import {
   registerPasskey,
   minute,
   signInWithOAuth,
-  signUp
+  signUp,
+  startPasskeyOnlyFlows
 } from "./helpers/app"
 import {
   createDrizzlePostgresDatabase,
@@ -24,7 +25,9 @@ const emailAddress = "user@example.com"
 test("deletes what has expired, and keeps accounts", async () => {
   const app = await createTestApp({
     methods: allMethodsWithOAuth,
+    allowPasskeyOnly: true,
     phoneNumber: true,
+    username: true,
     rateLimit: false
   })
 
@@ -34,6 +37,7 @@ test("deletes what has expired, and keeps accounts", async () => {
   const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
   const passkeyId = await registerPasskey(app, browser)
   await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
+  await startPasskeyOnlyFlows(app, browser, "user")
   await expectOk(browser.run("start_passkey_registration"))
   await expectOk(browser.run("start_email_address_update"))
   await app.database.query(`UPDATE "user" SET phone_number = '+14155550123'`)
@@ -55,7 +59,7 @@ test("deletes what has expired, and keeps accounts", async () => {
 
   const tables = await app.database.tables()
   const flowTables = tables.filter((table) => /_(session|attempt)$/.test(table))
-  expect(flowTables).toHaveLength(17)
+  expect(flowTables).toHaveLength(21)
   const countRows = () => Promise.all(flowTables.map((table) => app.database.count(table)))
 
   const before = await countRows()
@@ -75,6 +79,7 @@ test("deletes what has expired, and keeps accounts", async () => {
   expect(await app.database.count("user")).toBe(1)
   expect(await app.database.count("passkey")).toBe(1)
   expect(await app.database.count("oauth_account")).toBe(1)
+  expect(await app.database.count("recovery_code")).toBe(9)
 })
 
 test.each([
@@ -84,7 +89,9 @@ test.each([
 ])("deletes account changes that outlive a short session, on %s", async (_, createDatabase) => {
   const app = await createTestApp({
     methods: allMethodsWithOAuth,
+    allowPasskeyOnly: true,
     phoneNumber: true,
+    username: true,
     rateLimit: false,
     session: { expiresIn: 15 * 60 },
     createDatabase
@@ -98,9 +105,12 @@ test.each([
     "oauth_account_connection_session",
     "oauth_account_disconnection_session",
     "passkey_deletion_session",
+    "passkey_only_update_session",
     "passkey_registration_session",
     "password_update_session",
-    "phone_number_update_session"
+    "phone_number_update_session",
+    "recovery_code_generation_session",
+    "username_update_session"
   ]
 
   const countRows = () => Promise.all(operationTables.map((table) => app.database.count(table)))
@@ -113,6 +123,7 @@ test.each([
     expect(await signInWithOAuth(app, app.openBrowser(), oauthUser)).toBe("ok")
     const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
     const oauthAccountId = oauthAccount!.id
+    await startPasskeyOnlyFlows(app, browser, emailAddress.split("@")[0]!)
     await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
     await expectOk(browser.run("start_passkey_registration"))
     await expectOk(browser.run("start_email_address_update"))

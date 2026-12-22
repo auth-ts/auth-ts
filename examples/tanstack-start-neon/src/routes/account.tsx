@@ -7,6 +7,7 @@ import { auth } from "../lib/auth"
 import { authClient } from "../lib/auth-client"
 import { AuthSessionDetails, describeAuthSession } from "../lib/auth-sessions"
 import { canSendCodes } from "../lib/codes"
+import { getIdentityVerificationMethods } from "../lib/identity"
 import { getErrorMessage } from "../lib/messages"
 import {
   getEnabledOAuthProviders,
@@ -30,7 +31,16 @@ const loadPage = createServerFn().handler(async () => {
 
   const passkeys = await auth.getUserPasskeys(user.id)
   const oauthAccounts = await auth.getUserOAuthAccounts(user.id)
+  const recoveryCodeCount = await auth.getUserRecoveryCodeCount(user.id)
   const authSessions = await auth.getUserAuthSessions(user.id)
+
+  const methods = getIdentityVerificationMethods({
+    user,
+    passkeyCount: passkeys.length,
+    oauthAccounts,
+    enabledOAuthProviders: getEnabledOAuthProviders(),
+    canSendCodes
+  })
 
   return {
     userId: user.id,
@@ -38,6 +48,13 @@ const loadPage = createServerFn().handler(async () => {
     userPhoneNumber: user.phoneNumber,
     userDisplayUsername: user.displayUsername,
     userPasswordSet: user.passwordHash !== null,
+    passkeyOnly: user.passkeyOnly,
+    recoveryCodeCount,
+    identityVerificationAvailable:
+      methods.passkey ||
+      methods.emailCode ||
+      methods.phoneCode ||
+      methods.oauthProviders.length > 0,
     passkeys: passkeys.map((passkey) => ({ id: passkey.id, name: passkey.name })),
     passkeyRegistrationAvailable: passkeys.length < 10,
     oauthAccounts: oauthAccounts.map(({ id, provider, label }) => ({ id, provider, label })),
@@ -66,6 +83,9 @@ function AccountPage() {
     userPhoneNumber,
     userDisplayUsername,
     userPasswordSet,
+    passkeyOnly,
+    recoveryCodeCount,
+    identityVerificationAvailable,
     passkeys,
     passkeyRegistrationAvailable,
     oauthAccounts,
@@ -88,13 +108,17 @@ function AccountPage() {
     A extends
       | "start_email_address_update"
       | "start_phone_number_update"
+      | "start_username_update"
+      | "start_password_update"
       | "start_passkey_registration"
       | "start_passkey_deletion"
+      | "start_passkey_only_update"
+      | "start_recovery_code_generation"
       | "start_oauth_account_connection"
       | "start_oauth_account_disconnection"
       | "start_auth_session_deletion"
       | "start_account_deletion"
-  >(name: string, action: A, values: ActionInput<A>) {
+  >(name: string, action: A, values: ActionInput<A>, path = "/verify-identity") {
     void run(name, async () => {
       const result = await authClient.sendAction(action, values)
 
@@ -106,23 +130,7 @@ function AccountPage() {
         return getErrorMessage(result.errorCode)
       }
 
-      await navigate({ to: "/verify-identity" })
-    })
-  }
-
-  function handleUpdatePassword() {
-    void run("update-password", async () => {
-      const result = await authClient.sendAction("start_password_update")
-
-      if (!result.ok) {
-        if (result.errorCode === "invalid_auth_session_token") {
-          return await expire()
-        }
-
-        return getErrorMessage(result.errorCode)
-      }
-
-      await navigate({ to: "/update-password/verify-password" })
+      await navigate({ to: path })
     })
   }
 
@@ -175,25 +183,56 @@ function AccountPage() {
           </>
         ) : null}
         <p id="account-info-username">Username: {userDisplayUsername ?? "None"}</p>
-        <button
-          id="set-username-button"
-          className="block-button"
-          disabled={pending !== null}
-          onClick={() => void navigate({ to: "/set-username" })}
-        >
-          {userDisplayUsername === null ? "Choose username" : "Update username"}
-        </button>
+        {userDisplayUsername === null ? (
+          <button
+            id="set-username-button"
+            className="block-button"
+            disabled={pending !== null}
+            onClick={() => void navigate({ to: "/set-username" })}
+          >
+            Choose username
+          </button>
+        ) : (
+          <button
+            id="update-username-button"
+            className="block-button"
+            disabled={pending !== null}
+            onClick={() => startFlow("update-username", "start_username_update", {})}
+          >
+            Update username
+          </button>
+        )}
       </section>
-      {userPasswordSet ? (
+      {userPasswordSet && !passkeyOnly ? (
         <section>
           <h2>Update password</h2>
           <button
             id="update-password-button"
             className="block-button"
             disabled={pending !== null}
-            onClick={handleUpdatePassword}
+            onClick={() =>
+              startFlow(
+                "update-password",
+                "start_password_update",
+                {},
+                "/update-password/verify-password"
+              )
+            }
           >
             Update password
+          </button>
+        </section>
+      ) : null}
+      {!userPasswordSet && !passkeyOnly && canSendCodes ? (
+        <section>
+          <h2>Set password</h2>
+          <button
+            id="set-password-button"
+            className="block-button"
+            disabled={pending !== null}
+            onClick={() => startFlow("set-password", "start_password_update", {})}
+          >
+            Set password
           </button>
         </section>
       ) : null}
@@ -208,31 +247,100 @@ function AccountPage() {
             {passkeys.map((passkey) => (
               <li key={passkey.id}>
                 <p>{passkey.name}</p>
-                <button
-                  className="delete-passkey-button link-button"
-                  disabled={pending !== null}
-                  onClick={() =>
-                    startFlow(passkey.id, "start_passkey_deletion", {
-                      passkeyId: passkey.id
-                    })
-                  }
-                >
-                  Delete
-                </button>
+                <div className="controls">
+                  <button
+                    className="rename-passkey-button link-button"
+                    disabled={pending !== null}
+                    onClick={() =>
+                      void navigate({
+                        to: "/rename-passkey/$passkeyId",
+                        params: { passkeyId: passkey.id }
+                      })
+                    }
+                  >
+                    Rename
+                  </button>
+                  <button
+                    className="delete-passkey-button link-button"
+                    disabled={pending !== null}
+                    onClick={() =>
+                      startFlow(passkey.id, "start_passkey_deletion", {
+                        passkeyId: passkey.id
+                      })
+                    }
+                  >
+                    Delete
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
         ) : null}
+        {identityVerificationAvailable ? null : (
+          <p className="identity-verification-unavailable">
+            To register a passkey, first add an email address or phone number. You need one of them
+            to verify your identity.
+          </p>
+        )}
         {passkeyRegistrationAvailable ? (
           <button
             id="register-passkey-button"
             className="block-button"
-            disabled={pending !== null}
+            disabled={pending !== null || !identityVerificationAvailable}
             onClick={() => startFlow("register-passkey", "start_passkey_registration", {})}
           >
             Register passkey
           </button>
         ) : null}
+      </section>
+      <section>
+        <h2>Recovery codes</h2>
+        <p id="recovery-codes-description">
+          {recoveryCodeCount > 0
+            ? `You have ${recoveryCodeCount} unused recovery ${recoveryCodeCount === 1 ? "code" : "codes"}.`
+            : "You have no recovery codes."}{" "}
+          They get you back into your account if you only allow passkeys and lose them.
+        </p>
+        {identityVerificationAvailable ? null : (
+          <p className="identity-verification-unavailable">
+            To generate recovery codes, first add an email address or phone number. You need one of
+            them to verify your identity.
+          </p>
+        )}
+        <button
+          id="generate-recovery-codes-button"
+          className="block-button"
+          disabled={pending !== null || !identityVerificationAvailable}
+          onClick={() => startFlow("recovery-codes", "start_recovery_code_generation", {})}
+        >
+          {recoveryCodeCount > 0 ? "Generate new recovery codes" : "Generate recovery codes"}
+        </button>
+      </section>
+      <section>
+        <h2>Passkey-only sign-in</h2>
+        <p id="passkey-only-description">
+          {passkeyOnly
+            ? "You can only sign in with your passkeys. Your other ways to sign in are kept, but don't work."
+            : "Only allow signing in with your passkeys. This protects your account even if someone gets your password, email inbox, phone number or connected accounts."}{" "}
+          {passkeyOnly || (passkeys.length > 0 && recoveryCodeCount > 0)
+            ? ""
+            : "Register a passkey and generate recovery codes first."}{" "}
+          {passkeys.length === 1
+            ? "We recommend registering another passkey on a different device."
+            : ""}
+        </p>
+        <button
+          id="passkey-only-button"
+          className="block-button"
+          disabled={
+            pending !== null || (!passkeyOnly && (passkeys.length < 1 || recoveryCodeCount < 1))
+          }
+          onClick={() =>
+            startFlow("passkey-only", "start_passkey_only_update", { passkeyOnly: !passkeyOnly })
+          }
+        >
+          {passkeyOnly ? "Turn off passkey-only sign-in" : "Turn on passkey-only sign-in"}
+        </button>
       </section>
       {oauthAccounts.length > 0 || oauthProviders.length > 0 ? (
         <section>
@@ -249,7 +357,7 @@ function AccountPage() {
                   </p>
                   <button
                     className="link-button"
-                    disabled={pending !== null}
+                    disabled={pending !== null || !identityVerificationAvailable}
                     onClick={() =>
                       startFlow(oauthAccount.id, "start_oauth_account_disconnection", {
                         oauthAccountId: oauthAccount.id
@@ -262,12 +370,18 @@ function AccountPage() {
               ))}
             </ul>
           ) : null}
+          {identityVerificationAvailable ? null : (
+            <p className="identity-verification-unavailable">
+              To connect or disconnect an account, first add an email address or phone number. You
+              need one of them to verify your identity.
+            </p>
+          )}
           <div id="connect-account-controls">
             {oauthProviders.map((provider) => (
               <button
                 key={provider}
                 className="block-button"
-                disabled={pending !== null}
+                disabled={pending !== null || !identityVerificationAvailable}
                 onClick={() =>
                   startFlow(provider, "start_oauth_account_connection", {
                     provider,

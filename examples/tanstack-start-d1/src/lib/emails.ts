@@ -119,6 +119,57 @@ export async function sendPasswordUpdatedEmail(emailAddress: string): Promise<vo
   await sendEmail(emailAddress, subject, body)
 }
 
+export async function sendPasswordRemovedEmail(emailAddress: string): Promise<void> {
+  const subject = "Your account password was recently removed"
+
+  const body = `The password was removed from your account. If you did not make this change, please secure your account by signing in to your account immediately.`
+
+  await sendEmail(emailAddress, subject, body)
+}
+
+export async function sendEmailAddressRemovedNotificationEmail(
+  emailAddress: string
+): Promise<void> {
+  const subject = "Your email address was removed from your account"
+
+  const body = `This email address is no longer tied to your account.`
+
+  await sendEmail(emailAddress, subject, body)
+}
+
+export async function sendRecoveryCodesGeneratedNotificationEmail(
+  emailAddress: string
+): Promise<void> {
+  const subject = "New recovery codes were generated for your account"
+
+  const body = `New recovery codes were generated for your account, and the old ones no longer work. If you did not make this change, please secure your account by signing in to your account immediately.`
+
+  await sendEmail(emailAddress, subject, body)
+}
+
+export async function sendPasskeyOnlyUpdatedNotificationEmail(
+  emailAddress: string,
+  passkeyOnly: boolean
+): Promise<void> {
+  const subject = `Passkey-only sign-in was turned ${passkeyOnly ? "on" : "off"} for your account`
+
+  const body = `${
+    passkeyOnly
+      ? "You can now only sign in to your account with a passkey."
+      : "You can now sign in to your account without a passkey again."
+  } If you did not make this change, please secure your account by signing in to your account immediately.`
+
+  await sendEmail(emailAddress, subject, body)
+}
+
+export async function sendAccountRecoveredNotificationEmail(emailAddress: string): Promise<void> {
+  const subject = "Your account was recovered with a recovery code"
+
+  const body = `A recovery code was used to replace the passkeys of your account, and all devices were signed out. If this wasn't you, please contact us immediately.`
+
+  await sendEmail(emailAddress, subject, body)
+}
+
 export async function sendOAuthAccountConnectedNotificationEmail(
   emailAddress: string,
   provider: string,

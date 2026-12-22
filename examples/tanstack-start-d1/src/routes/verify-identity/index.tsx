@@ -7,6 +7,7 @@ import { authClient } from "../../lib/auth-client"
 import { canSendCodes } from "../../lib/codes"
 import {
   getIdentityErrorRedirect,
+  getIdentityVerificationMethods,
   passwordVerificationPaths,
   verifiedActionPaths
 } from "../../lib/identity"
@@ -39,19 +40,27 @@ const loadPage = createServerFn().handler(async () => {
   const user = await auth.getUser(authSession.userId)
   const passkeyCount = await auth.getUserPasskeyCount(authSession.userId)
   const oauthAccounts = await auth.getUserOAuthAccounts(authSession.userId)
+  const { verifyingAction } = identityVerificationSession
+
+  const methods = getIdentityVerificationMethods({
+    user,
+    verifyingAction,
+    passkeyCount,
+    oauthAccounts,
+    enabledOAuthProviders: getEnabledOAuthProviders(),
+    canSendCodes
+  })
 
   return {
     identityVerificationPasskeyVerificationChallenge: encodeBase64(
       identityVerificationSession.passkeyVerificationChallenge
     ),
-    verifyingAction: identityVerificationSession.verifyingAction,
-    hasPasskeys: passkeyCount > 0,
-    userPasswordSet: user.passwordHash !== null,
-    userEmailAddressSet: canSendCodes && user.emailAddress !== null,
-    userPhoneNumberSet: canSendCodes && user.phoneNumber !== null,
-    oauthProviders: getEnabledOAuthProviders().filter((provider) =>
-      oauthAccounts.some((oauthAccount) => oauthAccount.provider === provider)
-    )
+    verifyingAction,
+    hasPasskeys: methods.passkey,
+    userPasswordSet: !user.passkeyOnly && user.passwordHash !== null,
+    userEmailAddressSet: methods.emailCode,
+    userPhoneNumberSet: methods.phoneCode,
+    oauthProviders: methods.oauthProviders
   }
 })
 

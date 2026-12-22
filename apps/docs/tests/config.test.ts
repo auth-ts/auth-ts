@@ -61,6 +61,18 @@ test("sign-up is open unless it is turned off", () => {
   expect(guides).toEqual(["sign-in/email"])
 })
 
+test("passkeys are ordinary unless passkey-only accounts are allowed", () => {
+  const guides = ["account/recovery-codes", "account/passkey-only", "account/recover"]
+  const ordinary = configure({ ...initial, passkey: true })
+  expect(ordinary.files["src/lib/auth.ts"]).toContain("passkey: {}")
+  for (const guide of guides) expect(ordinary.guides).not.toContain(guide)
+
+  const passkeyOnly = configure({ ...initial, passkey: true, allowPasskeyOnly: true })
+  expect(passkeyOnly.files["src/lib/auth.ts"]).toContain("allowPasskeyOnly: true")
+  expect(passkeyOnly.guides).toEqual(expect.arrayContaining(guides))
+  expect(configure({ ...initial, allowPasskeyOnly: true })).toEqual(configure(initial))
+})
+
 test("the session length is only in the settings when it isn't the default", () => {
   expect(configure(initial).files["src/lib/auth.ts"]).not.toContain("session:")
 
@@ -107,6 +119,18 @@ test("each generated call sends only the identifier chosen in the guide", () => 
     ["allOtherDevices"]
   ])
 
+  for (const [name, value] of [
+    ["set_email_address_update_new_email_address", "newEmailAddress"],
+    ["set_phone_number_update_new_phone_number", "newPhoneNumber"],
+    ["set_username_update_new_username", "newUsername"],
+    ["set_password_update_new_password", "newPassword"]
+  ] as const) {
+    const [change, remove] = actions[name].calls
+    expect(change.call).not.toContain("null")
+    expect(remove.id).toBe("remove")
+    expect(remove.call).toContain(value + ": null")
+  }
+
   expect(actions.check_username_availability.outputs).toEqual(["available: boolean"])
 })
 
@@ -144,7 +168,16 @@ test("generated server and client compile and filter editor suggestions", () => 
       { email: false, phone: true },
       { email: false, password: true, login: "phone" },
       { email: false, google: true, github: true, username: true },
-      { password: true, phone: true, passkey: true, github: true, google: true, username: true },
+      { passkey: true },
+      {
+        password: true,
+        phone: true,
+        passkey: true,
+        allowPasskeyOnly: true,
+        github: true,
+        google: true,
+        username: true
+      },
       { allowSignup: false },
       { session: "1 hour", google: true, allowAutomaticLinking: false }
     ]
@@ -201,6 +234,11 @@ test("generated server and client compile and filter editor suggestions", () => 
       expect(items?.includes("start_password_reset")).toBe(config.password)
       expect(items?.includes("set_username")).toBe(config.username)
       expect(items?.includes("check_username_availability")).toBe(config.username)
+      expect(items?.includes("start_username_update")).toBe(config.username)
+      expect(items?.includes("start_passkey_registration")).toBe(config.passkey)
+      expect(items?.includes("start_passkey_only_update")).toBe(config.allowPasskeyOnly)
+      expect(items?.includes("start_recovery_code_generation")).toBe(config.allowPasskeyOnly)
+      expect(items?.includes("start_account_recovery")).toBe(config.allowPasskeyOnly)
     })
   } finally {
     api.close()

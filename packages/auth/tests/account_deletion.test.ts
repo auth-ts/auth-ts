@@ -8,6 +8,7 @@ import {
   registerPasskey,
   signInWithOAuth,
   signUp,
+  startPasskeyOnlyFlows,
   verifyIdentityWithEmailCode
 } from "./helpers/app"
 import { createSQLiteDatabase, createSQLiteDatabaseWithoutForeignKeys } from "./helpers/databases"
@@ -42,6 +43,8 @@ test.each([
 ])("deletes everything the account has, and nothing else, %s", async (_, createDatabase) => {
   const app = await createTestApp({
     methods: allMethodsWithOAuth,
+    allowPasskeyOnly: true,
+    username: true,
     createDatabase,
     rateLimit: false
   })
@@ -61,6 +64,7 @@ test.each([
 
     const passkeyId = await registerPasskey(app, browser)
     await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
+    await startPasskeyOnlyFlows(app, browser, emailAddress.split("@")[0]!)
     await expectOk(browser.run("start_passkey_registration"))
     await expectOk(browser.run("start_email_address_update"))
     await expectOk(browser.run("start_password_update"))
@@ -101,6 +105,7 @@ test.each(["sign_out", "sign_out_all_devices"] as const)(
   async (action) => {
     const app = await createTestApp({
       methods: allMethodsWithOAuth,
+      allowPasskeyOnly: true,
       createDatabase: createSQLiteDatabaseWithoutForeignKeys
     })
 

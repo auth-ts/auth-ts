@@ -9,6 +9,11 @@ import { generateHashingSalt } from "./hashing"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import {
+  createNotPasskeyOnlyCondition,
+  createPasskeyOnlyLockStatements,
+  createUserIdNotPasskeyOnlyCondition
+} from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 
 export interface EmailCodeSigninSession {
@@ -52,6 +57,7 @@ export async function createEmailCodeSigninSessionFromUserEmailAddress(
       `INSERT INTO email_code_signin_session (id, user_id, secret_hash, email_code_hash, email_code_salt, created_at)
 SELECT ?, user.id, ?, ?, ?, ? FROM user
 WHERE user.email_address = ?
+${createNotPasskeyOnlyCondition(server)}
 RETURNING user_id`,
       [id, secretHash, emailCodeHash, emailCodeSalt, toUnixSeconds(now), userEmailAddress]
     )
@@ -189,7 +195,8 @@ export async function validateRequestEmailCodeSigninSessionToken(
 
 export async function completeEmailCodeSigninSession(
   server: Server,
-  emailCodeSigninSessionId: string
+  emailCodeSigninSessionId: string,
+  userId: string
 ): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
@@ -201,10 +208,12 @@ export async function completeEmailCodeSigninSession(
 
   try {
     results = await server.database.transaction([
+      ...createPasskeyOnlyLockStatements(server, userId),
       {
         statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
 SELECT ?, user_id, ?, ?, ?, ?, ?, ?, ? FROM email_code_signin_session WHERE id = ?
-RETURNING user_id`,
+${createUserIdNotPasskeyOnlyCondition(server)}
+RETURNING id`,
         params: [
           authSessionId,
           authSessionSecretHash,
@@ -230,13 +239,9 @@ RETURNING user_id`,
     throw new Error(`failed to complete email code signin session: ${String(error)}`)
   }
 
-  let userId: string | null = null
+  const authSessionRows = results.at(-2)
 
-  for (const row of results[0] ?? []) {
-    userId = row.string(0)
-  }
-
-  if (userId === null) {
+  if (authSessionRows === undefined || authSessionRows.count() < 1) {
     throw new ItemNotFoundError()
   }
 

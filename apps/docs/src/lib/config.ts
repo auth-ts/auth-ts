@@ -18,6 +18,7 @@ export const sessionLengths = {
 }
 export type Config = Record<keyof typeof methods, boolean> & {
   username: boolean
+  allowPasskeyOnly: boolean
   allowSignup: boolean
   allowAutomaticLinking: boolean
   session: keyof typeof sessionLengths
@@ -26,6 +27,7 @@ export type Config = Record<keyof typeof methods, boolean> & {
 }
 export const initial: Config = {
   username: false,
+  allowPasskeyOnly: false,
   allowSignup: true,
   allowAutomaticLinking: true,
   session: "7 days",
@@ -109,9 +111,13 @@ export function configure(c: Config) {
   }
 
   if (c.passkey) {
-    parts.push("passkey: {}")
+    parts.push(c.allowPasskeyOnly ? block("passkey", ["allowPasskeyOnly: true"]) : "passkey: {}")
     if (email || phone) guides.push("sign-up/passkey")
+
     guides.push("sign-in/passkey", "account/add-passkey")
+
+    if (c.allowPasskeyOnly)
+      guides.push("account/recovery-codes", "account/passkey-only", "account/recover")
   }
 
   if (oauth) {

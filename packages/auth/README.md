@@ -549,9 +549,9 @@ Then [create the tables](#2-create-the-tables) again. This adds two columns to `
 
 Usernames have 3 to 31 characters: letters, numbers, `-` and `_`.
 
-### Choose or change a username
+### Choose a username
 
-`set_username` works for anyone who is signed in, however they signed up:
+`set_username` saves someone's first username. It works for anyone who is signed in, however they signed up:
 
 ```ts
 const result = await authClient.sendAction("set_username", { username })
@@ -562,6 +562,12 @@ if (!result.ok && result.errorCode === "username_already_used") {
 ```
 
 To require one, check `user.username` in your pages and send people without one to your "choose a username" page.
+
+`set_username` can also change the capitals later. For a different name, first [confirm it's them](#confirm-its-them), starting with `start_username_update`. Then save it:
+
+```ts
+await authClient.sendAction("set_username_update_new_username", { newUsername })
+```
 
 ### Check a username while they type
 
@@ -980,16 +986,20 @@ await authClient.sendAction("confirm_account_deletion")
 
 The other changes work the same way. Start with the first action, and call the second when they're back:
 
-| Change                          | Start with                          | When they're back                                      |
-| ------------------------------- | ----------------------------------- | ------------------------------------------------------ |
-| Delete the account              | `start_account_deletion`            | `confirm_account_deletion`                             |
-| Add or change the email address | `start_email_address_update`        | `set_email_address_update_new_email_address`           |
-| Add or change the phone number  | `start_phone_number_update`         | `set_phone_number_update_new_phone_number`             |
-| Add a passkey                   | `start_passkey_registration`        | `set_passkey_registration_passkey_webauthn_credential` |
-| Delete a passkey                | `start_passkey_deletion`            | `confirm_passkey_deletion`                             |
-| Connect an account              | `start_oauth_account_connection`    | `issue_oauth_account_connection_authorization_url`     |
-| Disconnect an account           | `start_oauth_account_disconnection` | `confirm_oauth_account_disconnection`                  |
-| Sign out other devices          | `start_auth_session_deletion`       | `confirm_auth_session_deletion`                        |
+| Change                                  | Start with                          | When they're back                                      |
+| --------------------------------------- | ----------------------------------- | ------------------------------------------------------ |
+| Delete the account                      | `start_account_deletion`            | `confirm_account_deletion`                             |
+| Add, change or remove the email address | `start_email_address_update`        | `set_email_address_update_new_email_address`           |
+| Add, change or remove the phone number  | `start_phone_number_update`         | `set_phone_number_update_new_phone_number`             |
+| Change or remove the username           | `start_username_update`             | `set_username_update_new_username`                     |
+| Set a first password                    | `start_password_update`             | `set_password_update_new_password`                     |
+| Add a passkey                           | `start_passkey_registration`        | `set_passkey_registration_passkey_webauthn_credential` |
+| Delete a passkey                        | `start_passkey_deletion`            | `confirm_passkey_deletion`                             |
+| Allow only passkeys, or stop            | `start_passkey_only_update`         | `confirm_passkey_only_update`                          |
+| Generate recovery codes                 | `start_recovery_code_generation`    | `confirm_recovery_code_generation`                     |
+| Connect an account                      | `start_oauth_account_connection`    | `issue_oauth_account_connection_authorization_url`     |
+| Disconnect an account                   | `start_oauth_account_disconnection` | `confirm_oauth_account_disconnection`                  |
+| Sign out other devices                  | `start_auth_session_deletion`       | `confirm_auth_session_deletion`                        |
 
 Any account they've connected from that provider works. If they pick one that isn't connected, they come back to `errorURL` with `oauth_account_not_connected` and can try again.
 
@@ -1067,14 +1077,9 @@ If the address belongs to another account, the first action returns `email_addre
 
 ### Losing access
 
-People can't remove their last way to sign in. Disconnecting an account or deleting a passkey then returns `last_signin_method`. These count as another way:
+People can't disconnect their [last way to sign in](#remove-a-way-to-sign-in).
 
-- A connected account, if its provider is turned on.
-- A passkey, if `passkey` is on.
-- Their email address or phone number, if they can get a sign-in code or a password reset there.
-- Their password, together with their email address or phone number.
-
-If someone loses access to their Google account, Google has to help them get it back. There are no recovery codes. Suggest that people connect a second account, add a passkey, or add an email address or phone number.
+If someone loses access to their Google account, Google has to help them get it back. Suggest that people connect a second account, add a passkey, or add an email address or phone number.
 
 ### Get up-to-date info
 
@@ -1164,6 +1169,92 @@ These settings are optional:
 | `authorizationParams`     | Extra parameters for `authorizationURL`.                                                                                           |
 | `tokenEndpointAuthMethod` | `"client_secret_basic"` sends the client secret in a header. By default it goes in the body.                                       |
 | `callbackURL`             | The full callback URL. Set it if your proxy doesn't send `X-Forwarded-Proto`, so the provider would get `http` instead of `https`. |
+
+## Remove a way to sign in
+
+People can remove their email address, phone number, username or password. Start the same change as when updating it:
+
+```ts
+await authClient.sendAction("start_email_address_update")
+```
+
+[Confirm it's them](#confirm-its-them) and ask if they're sure. Then send `null` in place of the new value:
+
+```ts
+await authClient.sendAction("set_email_address_update_new_email_address", {
+  newEmailAddress: null
+})
+```
+
+The others are `newPhoneNumber`, `newUsername` and `newPassword`, in the action that otherwise saves the new one. Removing a password takes the current one, like changing it.
+
+People can't remove their last way to sign in. They get `last_signin_method`, also when they delete a passkey or disconnect an account. These count as another way:
+
+- A passkey, if `passkey` is on.
+- A connected account, if its provider is turned on.
+- Their email address or phone number, if they can get a sign-in code there.
+- Their email address or phone number, if they can get a password reset there. This doesn't count when they remove their password.
+- Their password, together with their email address, phone number or username.
+
+Removing someone's password isn't the same as turning passwords off for your app. For that, use `enabled: false` in `password`.
+
+## Allow only passkeys
+
+This is optional, and inspired by Pilcrow's book. Ordinary passkeys don't need it. It lets people turn off every other way into their account:
+
+```ts
+passkey: {
+  allowPasskeyOnly: true
+}
+```
+
+Create the tables again after adding it. People need a passkey and recovery codes before they can turn it on.
+
+### Recovery codes
+
+[Confirm it's them](#confirm-its-them), starting with `start_recovery_code_generation`. Then get the codes:
+
+```ts
+const result = await authClient.sendAction("confirm_recovery_code_generation")
+
+if (result.ok) {
+  setRecoveryCodes(result.values.recoveryCodes)
+}
+```
+
+There are 10 codes of 24 letters and digits, and each works once. They can't be read again, so ask people to save them. New codes replace all the old ones. `auth.getUserRecoveryCodeCount(userId)` returns how many are left.
+
+### Turn it on
+
+They confirm with a passkey, starting with this:
+
+```ts
+await authClient.sendAction("start_passkey_only_update", { passkeyOnly: true })
+```
+
+```ts
+await authClient.sendAction("confirm_passkey_only_update")
+```
+
+Their password, codes and connected accounts now return `passkey_required`, and other devices are signed out. `passkeyOnly: false` turns it off the same way. `auth.getUser(userId)` returns it as `passkeyOnly`.
+
+**Without their passkeys and their recovery codes, there is no way back in.** Tell people this before they turn it on.
+
+### Use a recovery code
+
+On a page that works without signing in:
+
+```ts
+await authClient.sendAction("start_account_recovery", { recoveryCode })
+```
+
+This doesn't sign them in yet. They register a new passkey, use it once to check that it works, and name it. That deletes the old passkeys, signs out every device and returns new recovery codes. [The guide](https://authts.dev/docs/account/recover) has every step.
+
+Codes only work for accounts that only allow passkeys. Other people can sign in another way.
+
+### Turning passkeys off later
+
+With `passkey: { enabled: false, allowPasskeyOnly: true }`, people who only allow passkeys can't sign in until you turn it back on. Before you remove `allowPasskeyOnly`, follow [these steps](https://authts.dev/docs/database#stop-allowing-passkey-only-accounts). Otherwise the server refuses every action while someone still needs a passkey.
 
 ## Devices
 
@@ -1391,6 +1482,20 @@ emailAddress: {
       "Your account email address was recently updated",
       `This email address is no longer tied to your account.`
     )
+  },
+  sendEmailAddressRemovedNotificationEmail: async (emailAddress) => {
+    await sendEmail(
+      emailAddress,
+      "Your email address was removed from your account",
+      `This email address is no longer tied to your account.`
+    )
+  },
+  sendRecoveryCodesGeneratedNotificationEmail: async (emailAddress) => {
+    await sendEmail(
+      emailAddress,
+      "New recovery codes were generated for your account",
+      `New recovery codes were generated for your account, and the old ones no longer work. If you did not make this change, please secure your account by signing in to your account immediately.`
+    )
   }
 }
 ```
@@ -1440,6 +1545,13 @@ password: {
       "Your account password was recently updated",
       `Your account password was recently updated. If you did not make this change, please secure your account by resetting your password immediately.`
     )
+  },
+  sendPasswordRemovedEmail: async (emailAddress) => {
+    await sendEmail(
+      emailAddress,
+      "Your account password was recently removed",
+      `The password was removed from your account. If you did not make this change, please secure your account by signing in to your account immediately.`
+    )
   }
 }
 ```
@@ -1470,6 +1582,28 @@ passkey: {
       emailAddress,
       "A passkey was deleted from your account",
       `Your passkey "${passkeyName}" was deleted from your account. If you did not make this change, please secure your account by signing in to your account immediately.`
+    )
+  }
+}
+```
+
+If you let people [allow only passkeys](#allow-only-passkeys), you can also set these:
+
+```ts
+passkey: {
+  allowPasskeyOnly: true,
+  sendPasskeyOnlyUpdatedNotificationEmail: async (emailAddress, passkeyOnly) => {
+    await sendEmail(
+      emailAddress,
+      `Passkey-only sign-in was turned ${passkeyOnly ? "on" : "off"} for your account`,
+      `If you did not make this change, please secure your account by signing in to your account immediately.`
+    )
+  },
+  sendAccountRecoveredNotificationEmail: async (emailAddress) => {
+    await sendEmail(
+      emailAddress,
+      "Your account was recovered with a recovery code",
+      `A recovery code was used to replace the passkeys of your account, and all devices were signed out. If this wasn't you, please contact us immediately.`
     )
   }
 }

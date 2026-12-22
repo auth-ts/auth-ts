@@ -19,6 +19,7 @@ function createOptions(
       signinCode: methods.includes("signinCode"),
       oauth: methods.includes("oauth")
     },
+    passkeyOnly: methods.includes("passkey"),
     emailAddress: true,
     phoneNumber: false,
     username: false,
@@ -42,6 +43,10 @@ const everyTable = [
   "email_address_update_session",
   "passkey_registration_session",
   "passkey_deletion_session",
+  "passkey_only_update_session",
+  "recovery_code",
+  "recovery_code_generation_session",
+  "account_recovery_session",
   "auth_session_deletion_session",
   "account_deletion_session",
   "password_update_session",
@@ -66,7 +71,11 @@ const passkeyTables = [
   "passkey",
   "passkey_signin_attempt",
   "passkey_registration_session",
-  "passkey_deletion_session"
+  "passkey_deletion_session",
+  "passkey_only_update_session",
+  "recovery_code",
+  "recovery_code_generation_session",
+  "account_recovery_session"
 ]
 
 test.each<[AuthMethod[], string[]]>([
@@ -94,9 +103,22 @@ test.each<[AuthMethod[], string[]]>([
   expect(getTables(createOptions(methods)).sort()).toEqual(expected.sort())
 })
 
+const passkeyOnlyTables = [
+  "passkey_only_update_session",
+  "recovery_code",
+  "recovery_code_generation_session",
+  "account_recovery_session"
+]
+
+test("ordinary passkeys have no tables for passkey-only accounts", () => {
+  expect(getTables(createOptions(undefined, { passkeyOnly: false })).sort()).toEqual(
+    everyTable.filter((table) => !passkeyOnlyTables.includes(table)).sort()
+  )
+})
+
 test("the rate limit table is only there when limits are in the database", () => {
   const tables = getTables(createOptions(undefined, { rateLimitsInDatabase: false }))
-  expect(tables).toHaveLength(18)
+  expect(tables).toHaveLength(22)
   expect(tables).not.toContain("rate_limit")
 })
 
@@ -127,6 +149,7 @@ test("an app without emails has no tables for them", () => {
 test("username adds its columns", () => {
   expect(generateSQL(createOptions())).not.toMatch(/username/i)
   const sql = generateSQL(createOptions(undefined, { username: true }))
+  expect(sql).toContain("CREATE TABLE username_update_session (")
   expect(sql).toContain("    username TEXT UNIQUE,\n    display_username TEXT,\n")
   expect(sql).toContain("    started_with_username INTEGER NOT NULL DEFAULT 0,\n")
 
@@ -245,5 +268,36 @@ describe.each(cases)("$dialect, plural: $plural, camelCase: $camelCase", (names)
     })
 
     expect(statements.sort(byName)).toEqual(expected.sort(byName))
+  })
+})
+
+describe.each<Dialect>(["sqlite", "postgresql"])("passkeys in the %s schema", (dialect) => {
+  test("add everything about passkey-only accounts and recovery codes when they are on", () => {
+    const options = createOptions(["passkey", "signinCode"], { dialect })
+    expect(generateSQL(options).replaceAll('"', "")).toMatch(/ passkey_only \w+ NOT NULL DEFAULT 0/)
+    expect(generateDrizzleSchema(options)).toContain('integer("passkey_only").notNull().default(0)')
+
+    const withoutPasskeyOnly = { ...options, passkeyOnly: false }
+    expect(generateSQL(withoutPasskeyOnly)).not.toMatch(/passkey_only|recovery/)
+    expect(generateDrizzleSchema(withoutPasskeyOnly)).not.toMatch(/passkey_?only|recovery/i)
+    expect(getTables(withoutPasskeyOnly)).toContain("passkey_deletion_session")
+  })
+
+  test("leave nothing behind in an app that never had them", () => {
+    const options = createOptions(["password", "signinCode", "oauth"], {
+      dialect,
+      username: true,
+      phoneNumber: true
+    })
+
+    // The challenge is on every identity check.
+    const withoutChallenge = (schema: string) =>
+      schema
+        .replace(/.*passkey_verification_challenge.*/gi, "")
+        .replace(/.*passkeyVerificationChallenge.*/g, "")
+
+    expect(withoutChallenge(generateSQL(options))).not.toMatch(/passkey|recovery/i)
+    expect(withoutChallenge(generateDrizzleSchema(options))).not.toMatch(/passkey|recovery/i)
+    expect(getTables(options)).toContain("username_update_session")
   })
 })

@@ -9,7 +9,7 @@ import {
   InvalidAuthSessionTokenError,
   validateAuthSessionToken
 } from "./auth_session"
-import { ItemConflictError, ItemNotFoundError } from "./errors"
+import { ItemConflictError, ItemNotFoundError, UsernameAlreadySetError } from "./errors"
 import { logActionInternalError } from "./logging"
 import { signInUserAction, startPhoneNumberPasswordResetAction } from "./phone_number_actions"
 import { logUsernameUpdatedRequestEvent } from "./request_events"
@@ -89,6 +89,10 @@ export async function setUsernameAction(
   } catch (error) {
     if (error instanceof ItemConflictError) {
       return { errorCode: "username_already_used" }
+    }
+
+    if (error instanceof UsernameAlreadySetError) {
+      return { errorCode: "username_already_set" }
     }
 
     if (error instanceof ItemNotFoundError) {

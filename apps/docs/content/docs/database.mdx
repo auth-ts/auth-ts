@@ -52,6 +52,41 @@ Continue to [your first sign-in](/docs/first-sign-in).
 
 If you enable [usernames](/docs/account/username), regenerate the schema and apply the migration before serving the new configuration. Existing accounts start with `username` and `display_username` set to `null`. With passwords enabled, `password_reset_session.started_with_username` records which [reset screens](/docs/account/reset#reset-by-username) should hide the destination.
 
+## Passkey tables
+
+`passkey` adds the tables for passkeys. [Every table](/docs/reference/database) is in the reference.
+
+`passkey: { allowPasskeyOnly: true }` also adds `user.passkey_only`, which is `0` for existing accounts, and tables for [recovery codes](/docs/account/recovery-codes) and [account recovery](/docs/account/recover). If you turn it on later, regenerate the schema and apply the migration first.
+
+## Stop allowing passkey-only accounts
+
+Skip this if you never set `allowPasskeyOnly`. To pause it together with passkeys, set `passkey: { enabled: false, allowPasskeyOnly: true }` and keep the tables. To remove it for good:
+
+1. **Find who needs a passkey.** Keep `allowPasskeyOnly: true` for now. In your account settings, stop offering to turn on [passkey-only sign-in](/docs/account/passkey-only), and ask the people who use it to turn it off.
+
+   ```sql
+   SELECT id FROM "user" WHERE passkey_only = 1
+   ```
+
+2. **Decide about anyone left.** Setting their `passkey_only` to `0` lets in whoever has their password, inbox or phone, so check that it's them first. They also need another way to sign in if you're removing passkeys too.
+3. **Run the query again.** Once it finds nobody, remove `allowPasskeyOnly` from `createAuth` and deploy.
+4. **Delete the column and tables.** Generate the schema, then create and apply the migration as above. This deletes every recovery code.
+
+   ```bash
+   pnpm exec auth-ts generate --allow-removal
+   ```
+
+Two checks protect you if you skip a step. If `allowPasskeyOnly` is gone while someone still only allows passkeys, every action returns `unexpected_error` and the log says why. Without `--allow-removal`, `generate` refuses to drop `passkey_only` or the `recovery_code` table from your Drizzle schema.
+
+## Stop using passkeys
+
+To pause passkeys, set `enabled: false` in `passkey` and keep the tables. To remove them for good:
+
+1. **Stop allowing passkey-only accounts** as above, if you do.
+2. **Check that everyone has another way to sign in.** Someone who only has a passkey can't sign in without it.
+3. **Remove `passkey` from `createAuth` and deploy.**
+4. **Delete the tables** with `--allow-removal` as above. This deletes every passkey.
+
 ## Table and column names
 
 Names are singular and in snake_case by default, such as `auth_session` and `email_address`. Two options change that:

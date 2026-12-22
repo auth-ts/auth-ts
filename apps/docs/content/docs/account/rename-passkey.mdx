@@ -1,0 +1,12 @@
+---
+title: "Rename a passkey"
+description: "Change the label people see in their list of passkeys."
+---
+
+Send the ID from `auth.getUserPasskeys(user.id)` with the new name.
+
+<Walkthrough id="account/rename-passkey" />
+
+Being signed in is enough. The name is only a label, so there is no identity check and the passkey keeps working. Another user's passkey returns `passkey_not_found`.
+
+This doesn't change the name in the person's password manager.

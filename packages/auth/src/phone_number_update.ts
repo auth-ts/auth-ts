@@ -2,15 +2,19 @@ import type { Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare, constantTimeCompareStrings } from "./crypto"
 import { isConstraintError } from "./database"
-import { ItemConflictError, ItemNotFoundError } from "./errors"
-import type { IdentityVerificationSession } from "./identity_verification"
-import { identityVerificationSessionVerifyingActionPhoneNumberUpdate } from "./identity_verification"
+import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
+import {
+  createIdentityVerificationSession,
+  createIdentityVerificationSessionInsertStatement,
+  type IdentityVerificationSession,
+  identityVerificationSessionVerifyingActionPhoneNumberUpdate
+} from "./identity_verification"
 import { generatePhoneCode } from "./phone_code"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { createOtherSigninMethodCondition, createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
-import { generateChallenge } from "./webauthn/parse"
 
 export interface PhoneNumberUpdateSession {
   id: string
@@ -68,22 +72,13 @@ export async function createPhoneNumberUpdateSession(
     createdAt: now
   }
 
-  const identityVerificationSessionSecret = generateSessionSecret()
-
-  const identityVerificationSession: IdentityVerificationSession = {
-    id: generateItemId(),
-    authSessionId,
-    secretHash: hashSessionSecret(identityVerificationSessionSecret),
-    verifyingAction: identityVerificationSessionVerifyingActionPhoneNumberUpdate,
-    verifyingActionId: phoneNumberUpdateSession.id,
-    passkeyVerificationChallenge: generateChallenge(),
-    emailCodeHash: null,
-    emailCodeSalt: null,
-    phoneCodeHash: null,
-    phoneCodeSalt: null,
-    phoneCodeCreatedAt: null,
-    createdAt: now
-  }
+  const { identityVerificationSession, identityVerificationSessionSecret } =
+    createIdentityVerificationSession(
+      authSessionId,
+      identityVerificationSessionVerifyingActionPhoneNumberUpdate,
+      phoneNumberUpdateSession.id,
+      now
+    )
 
   try {
     await server.database.transaction([
@@ -98,21 +93,7 @@ export async function createPhoneNumberUpdateSession(
         ]
       },
       ...(server.identityVerification
-        ? [
-            {
-              statement:
-                "INSERT INTO identity_verification_session (id, auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-              params: [
-                identityVerificationSession.id,
-                identityVerificationSession.authSessionId,
-                identityVerificationSession.secretHash,
-                identityVerificationSession.verifyingAction,
-                identityVerificationSession.verifyingActionId,
-                identityVerificationSession.passkeyVerificationChallenge,
-                toUnixSeconds(identityVerificationSession.createdAt)
-              ]
-            }
-          ]
+        ? [createIdentityVerificationSessionInsertStatement(identityVerificationSession)]
         : [])
     ])
   } catch (error) {
@@ -360,6 +341,77 @@ WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = (${complet
   if (results[0] === undefined || results[0].count() < 1) {
     throw new ItemNotFoundError()
   }
+}
+
+export async function completePhoneNumberRemoval(
+  server: Server,
+  phoneNumberUpdateSessionId: string,
+  userId: string
+): Promise<string> {
+  const { condition, params } = createOtherSigninMethodCondition(server, userId, {
+    phoneNumber: true
+  })
+
+  const removedCondition = "EXISTS (SELECT 1 FROM user WHERE id = ? AND phone_number IS NULL)"
+
+  const results = await server.database.transaction([
+    createSigninMethodLockStatement(userId),
+    {
+      statement: "SELECT phone_number FROM user WHERE id = ? AND phone_number IS NOT NULL",
+      params: [userId]
+    },
+    {
+      statement: `UPDATE user SET phone_number = NULL WHERE id = ? AND phone_number IS NOT NULL
+AND EXISTS (SELECT 1 FROM phone_number_update_session WHERE id = ? AND identity_verified = 1 AND new_phone_number IS NULL)
+AND ${condition}
+RETURNING id`,
+      params: [userId, phoneNumberUpdateSessionId, ...params]
+    },
+    {
+      statement:
+        "DELETE FROM phone_number_update_session WHERE id = ? AND identity_verified = 1 AND new_phone_number IS NULL RETURNING id",
+      params: [phoneNumberUpdateSessionId]
+    },
+    ...(server.identityVerificationTable
+      ? [
+          {
+            statement: `UPDATE identity_verification_session SET phone_code_hash = NULL, phone_code_salt = NULL, phone_code_created_at = NULL
+WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = ?) AND ${removedCondition}`,
+            params: [userId, userId]
+          }
+        ]
+      : []),
+    ...(server.authMethods.signinCode
+      ? [
+          {
+            statement: `DELETE FROM phone_code_signin_session WHERE user_id = ? AND ${removedCondition}`,
+            params: [userId, userId]
+          }
+        ]
+      : []),
+    ...(server.authMethods.password
+      ? [
+          {
+            statement: `DELETE FROM password_reset_session WHERE user_id = ? AND phone_code_hash IS NOT NULL AND ${removedCondition}`,
+            params: [userId, userId]
+          }
+        ]
+      : [])
+  ])
+
+  const [row] = results[1] ?? []
+  const [updatedRow] = results[2] ?? []
+  const [sessionRow] = results[3] ?? []
+
+  if (row === undefined || sessionRow === undefined) {
+    throw new ItemNotFoundError()
+  }
+
+  if (updatedRow === undefined) {
+    throw new LastSigninMethodError()
+  }
+
+  return row.string(0)
 }
 
 export async function deletePhoneNumberUpdateSession(

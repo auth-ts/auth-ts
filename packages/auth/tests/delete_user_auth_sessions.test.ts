@@ -12,6 +12,7 @@ import {
   registerPasskey,
   signInWithOAuth,
   signUp,
+  startPasskeyOnlyFlows,
   type TestApp,
   verifyIdentityWithEmailCode
 } from "./helpers/app"
@@ -31,9 +32,12 @@ const operationTables = [
   "oauth_account_connection_session",
   "oauth_account_disconnection_session",
   "passkey_deletion_session",
+  "passkey_only_update_session",
   "passkey_registration_session",
   "password_update_session",
-  "phone_number_update_session"
+  "phone_number_update_session",
+  "recovery_code_generation_session",
+  "username_update_session"
 ]
 
 let app: TestApp
@@ -50,7 +54,9 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
   async function createApp() {
     app = await createTestApp({
       methods: allMethodsWithOAuth,
+      allowPasskeyOnly: true,
       phoneNumber: true,
+      username: true,
       rateLimit: false,
       createDatabase
     })
@@ -115,6 +121,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     expect(await signInWithOAuth(app, app.openBrowser())).toBe("ok")
     const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
     const oauthAccountId = oauthAccount!.id
+    await startPasskeyOnlyFlows(app, browser, "Davey")
 
     await expectOk(browser.run("start_email_address_update"))
     await expectOk(browser.run("start_phone_number_update"))

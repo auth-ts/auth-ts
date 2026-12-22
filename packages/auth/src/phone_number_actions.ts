@@ -12,12 +12,20 @@ import {
 } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
 import { notifySignedIn } from "./emails"
-import { ItemConflictError, ItemNotFoundError, PhoneNumberNotSetError } from "./errors"
+import {
+  ItemConflictError,
+  ItemNotFoundError,
+  LastSigninMethodError,
+  PhoneNumberNotSetError,
+  PasskeyRequiredError
+} from "./errors"
 import {
   type IdentityVerificationSession,
   InvalidIdentityVerificationSessionTokenError,
   completeIdentityVerification,
-  validateIdentityVerificationSessionToken
+  validateIdentityVerificationSessionToken,
+  isIdentityVerificationMethodAllowed,
+  identityVerificationSessionVerifyingActionPhoneNumberUpdate
 } from "./identity_verification"
 import {
   getIdentityVerificationSessionUserPhoneNumber,
@@ -60,6 +68,7 @@ import {
   InvalidPhoneNumberUpdateSessionTokenError,
   type PhoneNumberUpdateSession,
   compareNewPhoneNumberVerificationCode,
+  completePhoneNumberRemoval,
   completePhoneNumberUpdate,
   createPhoneNumberUpdateSession,
   deletePhoneNumberUpdateSession,
@@ -80,6 +89,7 @@ import {
   logPhoneCodeSigninStartedRequestEvent,
   logPhoneNumberPasswordResetStartedRequestEvent,
   logPhoneNumberSignupStartedRequestEvent,
+  logPhoneNumberRemovalCompletedRequestEvent,
   logPhoneNumberUpdateCompletedRequestEvent,
   logPhoneNumberUpdateNewPhoneNumberVerificationFailedRequestEvent,
   logPhoneNumberUpdateStartedRequestEvent,
@@ -528,6 +538,10 @@ export async function signInUserAction(
   user: User,
   password: string
 ): Promise<ActionResult<"sign_in">> {
+  if (user.passkeyOnly) {
+    return { errorCode: "passkey_required" }
+  }
+
   if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
     return { errorCode: "rate_limited" }
   }
@@ -550,6 +564,10 @@ export async function signInUserAction(
   try {
     ;({ authSession, authSessionSecret } = await createAuthSession(server, user.id))
   } catch (error) {
+    if (error instanceof PasskeyRequiredError) {
+      return { errorCode: "passkey_required" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -596,6 +614,10 @@ export async function startPhoneCodeSigninAction(
     )
 
     return { errorCode: "unexpected_error" }
+  }
+
+  if (user.passkeyOnly) {
+    return { errorCode: "passkey_required" }
   }
 
   if (
@@ -808,7 +830,8 @@ export async function verifyPhoneCodeSigninPhoneCodeAction(
   try {
     ;({ authSession, authSessionSecret } = await completePhoneCodeSigninSession(
       server,
-      phoneCodeSigninSession.id
+      phoneCodeSigninSession.id,
+      phoneCodeSigninSession.userId
     ))
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
@@ -919,6 +942,16 @@ export async function issueIdentityVerificationPhoneCodeAction(
     )
 
     return { errorCode: "unexpected_error" }
+  }
+
+  if (
+    !isIdentityVerificationMethodAllowed(
+      user,
+      identityVerificationSession.verifyingAction,
+      "phone_code"
+    )
+  ) {
+    return { errorCode: "passkey_required" }
   }
 
   if (user.phoneNumber === null) {
@@ -1465,6 +1498,16 @@ export async function verifyPhoneNumberUpdateUserPasswordAction(
     return { errorCode: "unexpected_error" }
   }
 
+  if (
+    !isIdentityVerificationMethodAllowed(
+      user,
+      identityVerificationSessionVerifyingActionPhoneNumberUpdate,
+      "password"
+    )
+  ) {
+    return { errorCode: "passkey_required" }
+  }
+
   if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
     return { errorCode: "rate_limited" }
   }
@@ -1529,7 +1572,7 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
   clientIPAddress: string,
   authSessionToken: string,
   phoneNumberUpdateSessionToken: string,
-  newPhoneNumber: string
+  newPhoneNumber: string | null
 ): Promise<ActionResult<"set_phone_number_update_new_phone_number">> {
   let authSession: AuthSession
 
@@ -1584,6 +1627,72 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
 
   if (phoneNumberUpdateSession.newPhoneNumber !== null) {
     return { errorCode: "new_phone_number_already_set" }
+  }
+
+  if (newPhoneNumber === null) {
+    let user
+
+    try {
+      user = await getUser(server, authSession.userId)
+    } catch (error) {
+      if (error instanceof ItemNotFoundError) {
+        return { errorCode: "conflict" }
+      }
+
+      logActionInternalError(
+        server,
+        requestId,
+        clientIPAddress,
+        actionSetPhoneNumberUpdateNewPhoneNumber,
+        `failed to get user: ${String(error)}`
+      )
+
+      return { errorCode: "unexpected_error" }
+    }
+
+    if (user.phoneNumber === null) {
+      return { errorCode: "phone_number_not_set" }
+    }
+
+    let phoneNumber: string
+
+    try {
+      phoneNumber = await completePhoneNumberRemoval(
+        server,
+        phoneNumberUpdateSession.id,
+        authSession.userId
+      )
+    } catch (error) {
+      if (error instanceof LastSigninMethodError) {
+        return { errorCode: "last_signin_method" }
+      }
+
+      if (error instanceof ItemNotFoundError) {
+        return { errorCode: "conflict" }
+      }
+
+      logActionInternalError(
+        server,
+        requestId,
+        clientIPAddress,
+        actionSetPhoneNumberUpdateNewPhoneNumber,
+        `failed to complete phone number removal: ${String(error)}`
+      )
+
+      return { errorCode: "unexpected_error" }
+    }
+
+    logPhoneNumberRemovalCompletedRequestEvent(
+      server,
+      requestId,
+      clientIPAddress,
+      authSession.id,
+      authSession.userId,
+      phoneNumberUpdateSession.id,
+      phoneNumber
+    )
+
+    return { values: { phoneNumberUpdateSessionToken: "" } }
   }
 
   if (!verifyPhoneNumberPattern(newPhoneNumber)) {
@@ -1997,6 +2106,10 @@ export async function startPhoneNumberPasswordResetAction(
     )
 
     return { errorCode: "unexpected_error" }
+  }
+
+  if (user.passkeyOnly) {
+    return { errorCode: "passkey_required" }
   }
 
   if (

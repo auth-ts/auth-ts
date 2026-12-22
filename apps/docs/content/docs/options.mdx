@@ -14,6 +14,8 @@ Every sign-in method is off until you add it:
 
 The server refuses the actions of a method that is off.
 
+## Turn a method off
+
 To turn a method off for a while, set `enabled: false`. Its tables stay, so no accounts lose their password or passkeys:
 
 ```ts
@@ -24,6 +26,24 @@ signinCode: {
   }
 }
 ```
+
+| `passkey`            | Tables                                                               | Passkeys                  |
+| -------------------- | -------------------------------------------------------------------- | ------------------------- |
+| Never set            | None                                                                 | None                      |
+| `{}`                 | Generated                                                            | Work                      |
+| `{ enabled: false }` | Kept                                                                 | Kept, but don't work      |
+| Removed later        | See [how to stop using passkeys](/docs/database#stop-using-passkeys) | Deleted by your migration |
+
+Ordinary passkeys need nothing else. Two more rows matter if you let people [allow only passkeys](/docs/account/passkey-only):
+
+| `passkey`                                    | Tables                     | People who only allow passkeys   |
+| -------------------------------------------- | -------------------------- | -------------------------------- |
+| `{ allowPasskeyOnly: true }`                 | More for this and recovery | Sign in with a passkey           |
+| `{ enabled: false, allowPasskeyOnly: true }` | Kept                       | Can't sign in until it's back on |
+
+Turning passkeys off never lets them in another way. Read [how to stop allowing it](/docs/database#stop-allowing-passkey-only-accounts) before you remove `allowPasskeyOnly`.
+
+## Other options
 
 | Option                               | Default                 | What it does                                                                                                          |
 | ------------------------------------ | ----------------------- | --------------------------------------------------------------------------------------------------------------------- |

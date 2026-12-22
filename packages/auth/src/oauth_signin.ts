@@ -15,6 +15,7 @@ import type { EncryptedOAuthTokens } from "./oauth_token_encryption"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { createPasskeyOnlyLockStatements } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 
 export interface OAuthSigninSession {
@@ -340,6 +341,17 @@ async function createOAuthSigninAuthSession(
 
   try {
     results = await server.database.transaction([
+      ...createPasskeyOnlyLockStatements(server, userId),
+      // Without the session, the statements below change nothing.
+      ...(server.passkeyOnlyTables
+        ? [
+            {
+              statement:
+                "DELETE FROM oauth_signin_session WHERE id = ? AND EXISTS (SELECT 1 FROM user WHERE user.id = ? AND user.passkey_only = 1)",
+              params: [oauthSigninSessionId, userId]
+            }
+          ]
+        : []),
       ...accountStatements,
       {
         statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)

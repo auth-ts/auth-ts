@@ -1,6 +1,6 @@
 ---
 title: "Choose a username"
-description: "Let people choose or change a username after sign-up and check availability as they type."
+description: "Let people choose, change or remove a username after sign-up."
 ---
 
 Let a signed-in user choose a name, even in an OAuth-only app.
@@ -19,9 +19,9 @@ In the simulation, select **Already taken** to see a successful check with `avai
 
 The complete example above waits 300 ms after typing stops. It ignores late responses and skips the check for the current name. If the request fails, leave availability unknown. A successful check never reserves a name.
 
-## Save the name
+## Save the first name
 
-Submit `set_username` from a signed-in page. If someone else took the name, replace any earlier “available” message and check again when the input changes.
+Submit `set_username` from a signed-in page. It needs no identity check, and can also change the capitalization later. For a different name it returns `username_already_set`. If someone else took the name, replace any earlier “available” message and check again when the input changes.
 
 ```ts
 const result = await authClient.sendAction("set_username", { username })
@@ -29,6 +29,10 @@ if (!result.ok) {
   return getErrorMessage(result.errorCode)
 }
 ```
+
+## Change or remove it
+
+Someone can sign in with their username and password, so a different name needs an [identity check](/docs/account/verify). Start with `start_username_update`, then send `set_username_update_new_username`. To remove the name, send `null` instead. See [Remove a sign-in method](/docs/account/remove).
 
 Use the [error messages](/docs/reference/errors#message-dictionary) for invalid names, conflicts and rate limits. The default limit allows five attempts with valid names, then one more per minute.
 

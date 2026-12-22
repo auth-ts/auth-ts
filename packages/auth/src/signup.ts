@@ -501,6 +501,7 @@ WHERE signup_session.id = ?`,
     image: null,
     passwordHash: userPasswordHash,
     passwordSalt: userPasswordSalt,
+    passkeyOnly: false,
     createdAt: now
   }
 
@@ -616,6 +617,7 @@ WHERE signup_session.id = ?`,
     image: null,
     passwordHash: null,
     passwordSalt: null,
+    passkeyOnly: false,
     createdAt: now
   }
 

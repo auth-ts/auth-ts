@@ -50,6 +50,20 @@ emailAddress: {
       "Your account email address was recently updated",
       `This email address is no longer tied to your account.`
     )
+  },
+  sendEmailAddressRemovedNotificationEmail: async (emailAddress) => {
+    await sendEmail(
+      emailAddress,
+      "Your email address was removed from your account",
+      `This email address is no longer tied to your account.`
+    )
+  },
+  sendRecoveryCodesGeneratedNotificationEmail: async (emailAddress) => {
+    await sendEmail(
+      emailAddress,
+      "New recovery codes were generated for your account",
+      `New recovery codes were generated for your account, and the old ones no longer work. If you did not make this change, please secure your account by signing in to your account immediately.`
+    )
   }
 }
 ```
@@ -99,6 +113,13 @@ password: {
       "Your account password was recently updated",
       `Your account password was recently updated. If you did not make this change, please secure your account by resetting your password immediately.`
     )
+  },
+  sendPasswordRemovedEmail: async (emailAddress) => {
+    await sendEmail(
+      emailAddress,
+      "Your account password was recently removed",
+      `The password was removed from your account. If you did not make this change, please secure your account by signing in to your account immediately.`
+    )
   }
 }
 ```
@@ -129,6 +150,28 @@ passkey: {
       emailAddress,
       "A passkey was deleted from your account",
       `Your passkey "${passkeyName}" was deleted from your account. If you did not make this change, please secure your account by signing in to your account immediately.`
+    )
+  }
+}
+```
+
+If you let people [allow only passkeys](/docs/account/passkey-only), you can also set these:
+
+```ts
+passkey: {
+  allowPasskeyOnly: true,
+  sendPasskeyOnlyUpdatedNotificationEmail: async (emailAddress, passkeyOnly) => {
+    await sendEmail(
+      emailAddress,
+      `Passkey-only sign-in was turned ${passkeyOnly ? "on" : "off"} for your account`,
+      `If you did not make this change, please secure your account by signing in to your account immediately.`
+    )
+  },
+  sendAccountRecoveredNotificationEmail: async (emailAddress) => {
+    await sendEmail(
+      emailAddress,
+      "Your account was recovered with a recovery code",
+      `A recovery code was used to replace the passkeys of your account, and all devices were signed out. If this wasn't you, please contact us immediately.`
     )
   }
 }

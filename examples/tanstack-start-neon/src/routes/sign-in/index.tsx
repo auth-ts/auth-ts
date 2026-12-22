@@ -225,16 +225,21 @@ function SignInPage() {
         Sign in with passkeys
       </button>
       <OAuthButtons providers={data.oauthProviders} />
-      {canSendCodes ? (
-        <div id="links">
-          <Link id="create-account-link" to="/sign-up" className="link-button">
-            Create a new account
-          </Link>
-          <Link id="forgot-password-link" to="/reset-password" className="link-button">
-            Forgot password
-          </Link>
-        </div>
-      ) : null}
+      <div id="links">
+        {canSendCodes ? (
+          <>
+            <Link id="create-account-link" to="/sign-up" className="link-button">
+              Create a new account
+            </Link>
+            <Link id="forgot-password-link" to="/reset-password" className="link-button">
+              Forgot password
+            </Link>
+          </>
+        ) : null}
+        <Link id="recover-account-link" to="/recover-account" className="link-button">
+          Lost your passkeys?
+        </Link>
+      </div>
     </>
   )
 }

@@ -1,0 +1,23 @@
+---
+title: "Recover an account"
+description: "Replace lost passkeys with a recovery code."
+---
+
+This comes with [`allowPasskeyOnly`](/docs/account/passkey-only), which is off by default. Link to it from your sign-in page. It needs no email address or phone number.
+
+<Walkthrough id="account/recover" />
+
+It only works for accounts that [only allow passkeys](/docs/account/passkey-only). For any other account it returns `account_recovery_not_available` and the code isn't used up, because those people can sign in another way.
+
+## Steps
+
+1. **Enter a code.** It is used up right away, and starts a recovery that lasts an hour. Nobody is signed in yet.
+2. **Create a passkey** as on [the registration page](/docs/account/add-passkey#exclude-existing-credentials), and save it. Load the recovery on the server with `auth.validateRequestAccountRecoverySessionToken(request)`.
+3. **Use the new passkey once,** with the recovery's `passkeyVerificationChallenge`. This proves it works before the old ones are deleted.
+4. **Name it.** The user is signed in.
+
+The last step also deletes the old passkeys, signs out every device and replaces the recovery codes. It returns the new `recoveryCodes`, so [show them](/docs/account/recovery-codes#show-them-once) before you continue. The account still only allows passkeys.
+
+If someone stops halfway, nothing on the account has changed, but they need another code to start again.
+
+Set `sendAccountRecoveredNotificationEmail` to send a notice. Each IP address gets 5 attempts, then one more each minute.

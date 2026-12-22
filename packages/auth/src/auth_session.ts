@@ -1,11 +1,12 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
 import { renewAuthSessionTokenCookie } from "./cookies"
-import { isConstraintError } from "./database"
-import { ItemConflictError, ItemNotFoundError } from "./errors"
+import { type DatabaseStatement, isConstraintError } from "./database"
+import { ItemConflictError, ItemNotFoundError, PasskeyRequiredError } from "./errors"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { generateItemId } from "./random"
+import { createNotPasskeyOnlyCondition, createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 
 export interface AuthSession {
@@ -76,6 +77,7 @@ function compareSecretAgainstHash(authSession: AuthSession, secret: Uint8Array):
   return constantTimeCompare(hashSessionSecret(secret), authSession.secretHash)
 }
 
+// Passkey sign-in has its own function, so this one refuses passkey-only accounts.
 export async function createAuthSession(
   server: Server,
   userId: string
@@ -96,27 +98,51 @@ export async function createAuthSession(
     userAgent: server.userAgent
   }
 
+  const insertStatement: DatabaseStatement = {
+    statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
+SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM user WHERE id = ? ${createNotPasskeyOnlyCondition(server)}
+RETURNING id`,
+    params: [
+      authSession.id,
+      authSession.secretHash,
+      toUnixSeconds(authSession.createdAt),
+      toUnixSeconds(authSession.updatedAt),
+      toUnixSeconds(authSession.expiresAt),
+      authSession.ipAddress,
+      authSession.ipCountry,
+      authSession.userAgent,
+      authSession.userId
+    ]
+  }
+
+  let rows
+  let userRows
+
   try {
-    await server.database.execute(
-      "INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      [
-        authSession.id,
-        authSession.userId,
-        authSession.secretHash,
-        toUnixSeconds(authSession.createdAt),
-        toUnixSeconds(authSession.updatedAt),
-        toUnixSeconds(authSession.expiresAt),
-        authSession.ipAddress,
-        authSession.ipCountry,
-        authSession.userAgent
-      ]
-    )
+    if (server.passkeyOnlyTables) {
+      ;[, rows, userRows] = await server.database.transaction([
+        createSigninMethodLockStatement(userId),
+        insertStatement,
+        { statement: "SELECT id FROM user WHERE id = ?", params: [userId] }
+      ])
+    } else {
+      rows = await server.database.query(insertStatement.statement, insertStatement.params)
+    }
   } catch (error) {
     if (isConstraintError(error)) {
       throw new ItemConflictError()
     }
 
     throw new Error(`failed to insert into auth_session table: ${String(error)}`)
+  }
+
+  if (rows === undefined || rows.count() < 1) {
+    // The user still exists, so the account only allows passkeys.
+    if (userRows !== undefined && userRows.count() > 0) {
+      throw new PasskeyRequiredError()
+    }
+
+    throw new ItemNotFoundError()
   }
 
   return { authSession, authSessionSecret: secret }
@@ -282,8 +308,11 @@ export function getAuthSessionTables(server: SharedServer): string[] {
     "auth_session_deletion_session",
     ...(server.emailAddress ? ["email_address_update_session"] : []),
     ...(server.phoneNumber ? ["phone_number_update_session"] : []),
+    ...(server.username ? ["username_update_session"] : []),
     ...(password ? ["password_update_session"] : []),
     ...(passkey ? ["passkey_registration_session", "passkey_deletion_session"] : []),
+    ...(server.passkeyOnlyTables ? ["passkey_only_update_session"] : []),
+    ...(server.recoveryCodeTables ? ["recovery_code_generation_session"] : []),
     ...(oauth ? ["oauth_account_connection_session", "oauth_account_disconnection_session"] : []),
     ...(server.identityVerificationTable ? ["identity_verification_session"] : [])
   ]

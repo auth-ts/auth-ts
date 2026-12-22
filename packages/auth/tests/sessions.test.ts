@@ -11,6 +11,7 @@ import {
   registerPasskey,
   signInWithOAuth,
   signUp,
+  startPasskeyOnlyFlows,
   type TestApp
 } from "./helpers/app"
 
@@ -41,6 +42,7 @@ async function startEveryFlow(
   await expectOk(browser.run("start_oauth_signin", { provider: "acme", ...oauthURLs }))
   const passkeyId = await registerPasskey(app, browser)
   await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
+  await startPasskeyOnlyFlows(app, browser, `user-${phoneNumber.slice(-3)}`)
   await expectOk(browser.run("start_passkey_registration"))
   await expectOk(browser.run("start_email_address_update"))
   await expectOk(browser.run("start_phone_number_update"))
@@ -61,6 +63,7 @@ describe.each(actions.filter(({ sessions }) => sessions.length > 0))("$name", (a
   test("refuses a session that is missing or made up", async () => {
     const app = await createTestApp({
       methods: allMethodsWithOAuth,
+      allowPasskeyOnly: true,
       phoneNumber: true,
       username: true
     })
@@ -95,6 +98,7 @@ const flowActions = actions.filter(({ sessions }) => sessions.length === 2)
 test.each(flowActions)("$name refuses another user's session", async ({ sessions, run }) => {
   const app = await createTestApp({
     methods: allMethodsWithOAuth,
+    allowPasskeyOnly: true,
     phoneNumber: true,
     username: true
   })
@@ -113,6 +117,7 @@ test.each(actions)(
   async ({ name, run }) => {
     const app = await createTestApp({
       methods: allMethodsWithOAuth,
+      allowPasskeyOnly: true,
       phoneNumber: true,
       username: true
     })
@@ -141,6 +146,7 @@ const repeatedActions = actions.filter(({ name }) => !withoutConflict.includes(n
 test.each(repeatedActions)("$name can be sent four times at once", async ({ run }) => {
   const app = await createTestApp({
     methods: allMethodsWithOAuth,
+    allowPasskeyOnly: true,
     phoneNumber: true,
     username: true
   })
@@ -163,6 +169,7 @@ test.each(repeatedActions)("$name can be sent four times at once", async ({ run 
 test("the functions for pages refuse a visitor without a session", async () => {
   const app = await createTestApp({
     methods: allMethodsWithOAuth,
+    allowPasskeyOnly: true,
     phoneNumber: true,
     username: true
   })
@@ -185,7 +192,11 @@ test("the functions for pages refuse a visitor without a session", async () => {
     "validateRequestPasswordResetToken",
     "validateRequestOAuthSigninSessionToken",
     "validateRequestOAuthAccountConnectionSessionToken",
-    "validateRequestOAuthAccountDisconnectionSessionToken"
+    "validateRequestOAuthAccountDisconnectionSessionToken",
+    "validateRequestUsernameUpdateSessionToken",
+    "validateRequestPasskeyOnlyUpdateSessionToken",
+    "validateRequestRecoveryCodeGenerationSessionToken",
+    "validateRequestAccountRecoverySessionToken"
   ] as const
 
   for (const name of names) {
@@ -227,7 +238,14 @@ const lastActions = [
   "cancel_oauth_signin",
   "cancel_oauth_account_connection",
   "cancel_oauth_account_disconnection",
-  "confirm_oauth_account_disconnection"
+  "confirm_oauth_account_disconnection",
+  "cancel_username_update",
+  "set_username_update_new_username",
+  "cancel_passkey_only_update",
+  "confirm_passkey_only_update",
+  "cancel_recovery_code_generation",
+  "confirm_recovery_code_generation",
+  "cancel_account_recovery"
 ]
 
 const finishingActions = actions.filter(({ name }) => lastActions.includes(name))
@@ -235,6 +253,7 @@ const finishingActions = actions.filter(({ name }) => lastActions.includes(name)
 test.each(finishingActions)("$name succeeds once when sent four times at once", async ({ run }) => {
   const app = await createTestApp({
     methods: allMethodsWithOAuth,
+    allowPasskeyOnly: true,
     phoneNumber: true,
     username: true
   })
@@ -244,7 +263,11 @@ test.each(finishingActions)("$name succeeds once when sent four times at once", 
   await app.database.query("UPDATE signup_session SET email_address_verified = 1")
 
   for (const table of tables) {
-    if (/_(update|registration|deletion|reset|connection|disconnection)_session$/.test(table)) {
+    if (
+      /_(update|registration|deletion|reset|connection|disconnection|generation)_session$/.test(
+        table
+      )
+    ) {
       await app.database.query(`UPDATE ${table} SET identity_verified = 1`)
     }
   }

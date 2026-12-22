@@ -7,6 +7,19 @@ CREATE TABLE `accountDeletionSessions` (
 	CONSTRAINT `fk_accountDeletionSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
+CREATE TABLE `accountRecoverySessions` (
+	`id` text PRIMARY KEY,
+	`userId` text NOT NULL,
+	`secretHash` blob NOT NULL,
+	`passkeyVerificationChallenge` blob NOT NULL,
+	`passkeyWebauthnCredentialId` blob,
+	`passkeyCosePublicKey` blob,
+	`passkeyWebauthnAuthenticatorId` blob,
+	`passkeyVerified` integer DEFAULT 0 NOT NULL,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_accountRecoverySessions_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
 CREATE TABLE `authSessionDeletionSessions` (
 	`id` text PRIMARY KEY,
 	`authSessionId` text NOT NULL,
@@ -136,6 +149,16 @@ CREATE TABLE `passkeyDeletionSessions` (
 	CONSTRAINT `fk_passkeyDeletionSessions_passkeyId_passkeys_id_fk` FOREIGN KEY (`passkeyId`) REFERENCES `passkeys`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
+CREATE TABLE `passkeyOnlyUpdateSessions` (
+	`id` text PRIMARY KEY,
+	`authSessionId` text NOT NULL,
+	`secretHash` blob NOT NULL,
+	`passkeyOnly` integer NOT NULL,
+	`identityVerified` integer DEFAULT 0 NOT NULL,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_passkeyOnlyUpdateSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
 CREATE TABLE `passkeyRegistrationSessions` (
 	`id` text PRIMARY KEY,
 	`authSessionId` text NOT NULL,
@@ -184,6 +207,7 @@ CREATE TABLE `passwordUpdateSessions` (
 	`authSessionId` text NOT NULL,
 	`secretHash` blob NOT NULL,
 	`identityVerified` integer DEFAULT 0 NOT NULL,
+	`initialPassword` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL,
 	CONSTRAINT `fk_passwordUpdateSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
 );
@@ -216,6 +240,23 @@ CREATE TABLE `rateLimits` (
 	`lastRefilledAt` integer NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE `recoveryCodeGenerationSessions` (
+	`id` text PRIMARY KEY,
+	`authSessionId` text NOT NULL,
+	`secretHash` blob NOT NULL,
+	`identityVerified` integer DEFAULT 0 NOT NULL,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_recoveryCodeGenerationSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `recoveryCodes` (
+	`id` text PRIMARY KEY,
+	`userId` text NOT NULL,
+	`codeHash` blob NOT NULL UNIQUE,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_recoveryCodes_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
 CREATE TABLE `signupSessions` (
 	`id` text PRIMARY KEY,
 	`secretHash` blob NOT NULL,
@@ -233,6 +274,15 @@ CREATE TABLE `signupSessions` (
 	`createdAt` integer NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE `usernameUpdateSessions` (
+	`id` text PRIMARY KEY,
+	`authSessionId` text NOT NULL,
+	`secretHash` blob NOT NULL,
+	`identityVerified` integer DEFAULT 0 NOT NULL,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_usernameUpdateSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
 CREATE TABLE `users` (
 	`id` text PRIMARY KEY,
 	`emailAddress` text UNIQUE,
@@ -243,10 +293,12 @@ CREATE TABLE `users` (
 	`image` text,
 	`passwordHash` blob,
 	`passwordSalt` blob,
+	`passkeyOnly` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL
 );
 --> statement-breakpoint
 CREATE INDEX `accountDeletionSessionsAuthSessionIdIndex` ON `accountDeletionSessions` (`authSessionId`);--> statement-breakpoint
+CREATE INDEX `accountRecoverySessionsUserIdIndex` ON `accountRecoverySessions` (`userId`);--> statement-breakpoint
 CREATE INDEX `authSessionDeletionSessionsAuthSessionIdIndex` ON `authSessionDeletionSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `authSessionDeletionSessionsTargetAuthSessionIdIndex` ON `authSessionDeletionSessions` (`targetAuthSessionId`);--> statement-breakpoint
 CREATE INDEX `authSessionsUserIdIndex` ON `authSessions` (`userId`);--> statement-breakpoint
@@ -260,9 +312,13 @@ CREATE INDEX `oauthAccountDisconnectionSessionsAuthSessionIdIndex` ON `oauthAcco
 CREATE INDEX `oauthAccountsUserIdIndex` ON `oauthAccounts` (`userId`);--> statement-breakpoint
 CREATE UNIQUE INDEX `oauthAccountsProviderProviderUserIdIndex` ON `oauthAccounts` (`provider`,`providerUserId`);--> statement-breakpoint
 CREATE INDEX `passkeyDeletionSessionsAuthSessionIdIndex` ON `passkeyDeletionSessions` (`authSessionId`);--> statement-breakpoint
+CREATE INDEX `passkeyOnlyUpdateSessionsAuthSessionIdIndex` ON `passkeyOnlyUpdateSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `passkeyRegistrationSessionsAuthSessionIdIndex` ON `passkeyRegistrationSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `passkeysUserIdIndex` ON `passkeys` (`userId`);--> statement-breakpoint
 CREATE INDEX `passwordResetSessionsUserIdIndex` ON `passwordResetSessions` (`userId`);--> statement-breakpoint
 CREATE INDEX `passwordUpdateSessionsAuthSessionIdIndex` ON `passwordUpdateSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `phoneCodeSigninSessionsUserIdIndex` ON `phoneCodeSigninSessions` (`userId`);--> statement-breakpoint
-CREATE INDEX `phoneNumberUpdateSessionsAuthSessionIdIndex` ON `phoneNumberUpdateSessions` (`authSessionId`);
+CREATE INDEX `phoneNumberUpdateSessionsAuthSessionIdIndex` ON `phoneNumberUpdateSessions` (`authSessionId`);--> statement-breakpoint
+CREATE INDEX `recoveryCodeGenerationSessionsAuthSessionIdIndex` ON `recoveryCodeGenerationSessions` (`authSessionId`);--> statement-breakpoint
+CREATE INDEX `recoveryCodesUserIdIndex` ON `recoveryCodes` (`userId`);--> statement-breakpoint
+CREATE INDEX `usernameUpdateSessionsAuthSessionIdIndex` ON `usernameUpdateSessions` (`authSessionId`);

@@ -115,6 +115,55 @@ test("doesn't replace a file it didn't write", async () => {
   expect(await read("auth-schema.ts")).toBe("mine")
 })
 
+test("only removes passkeys and recovery codes when asked", async () => {
+  const getConfig = (passkey: string) =>
+    config
+      .replace("rateLimit:", `passkey: ${passkey},\n  rateLimit:`)
+      .replace(
+        "CodeEmail: send\n  },",
+        "CodeEmail: send,\n    sendIdentityVerificationEmailCode: send\n  },"
+      )
+
+  await write("auth.ts", getConfig("{}"))
+  expect((await run("generate")).code).toBe(0)
+  expect(await read("auth-schema.ts")).toContain('"passkey"')
+  expect(await read("auth-schema.ts")).not.toMatch(/passkey_only|recovery/)
+
+  await write("auth.ts", getConfig("{ enabled: false, allowPasskeyOnly: true }"))
+  expect((await run("generate")).code).toBe(0)
+  const schema = await read("auth-schema.ts")
+  expect(schema).toContain('"passkey_only"')
+  expect(schema).toContain('"recovery_code"')
+
+  await write("auth.ts", getConfig("{}"))
+  const withoutPasskeyOnly = await run("generate")
+  expect(withoutPasskeyOnly.code).toBe(1)
+  expect(withoutPasskeyOnly.output).toContain("no longer needs recovery_code, passkey_only,")
+  expect(withoutPasskeyOnly.output).toContain("add passkey: { allowPasskeyOnly: true } back")
+
+  expect(withoutPasskeyOnly.output).toContain(
+    "could then be opened with their other sign-in methods"
+  )
+
+  expect(await read("auth-schema.ts")).toBe(schema)
+
+  await write("auth.ts", config)
+  const { code, output } = await run("generate")
+  expect(code).toBe(1)
+  expect(output).toContain("Your config no longer needs passkey, recovery_code, passkey_only,")
+  expect(await read("auth-schema.ts")).toBe(schema)
+
+  // Formatters break the lines, and names can be plural.
+  await write(
+    "auth-schema.ts",
+    schema.replace(/Table\("(passkey|recovery_code)"/g, 'Table(\n  "$1s"')
+  )
+
+  expect((await run("generate")).code).toBe(1)
+  expect((await run("generate", "--allow-removal")).code).toBe(0)
+  expect(await read("auth-schema.ts")).not.toMatch(/passkey_only|"recovery_code"/)
+})
+
 test("says what is wrong", async () => {
   expect((await run()).output).toContain("Usage:")
   expect((await run("--help")).code).toBe(0)

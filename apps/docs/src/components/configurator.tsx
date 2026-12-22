@@ -76,6 +76,19 @@ export function Configurator() {
             </span>
             Allow sign-up
           </label>
+          {config.passkey && (
+            <label>
+              <input
+                type="checkbox"
+                checked={config.allowPasskeyOnly}
+                onChange={(e) => set({ ...config, allowPasskeyOnly: e.target.checked })}
+              />
+              <span>
+                <Check width={14} height={14} />
+              </span>
+              Passkey-only accounts
+            </label>
+          )}
           {(config.google || config.github) && (
             <label>
               <input
@@ -167,6 +180,17 @@ export function Configurator() {
                 ) : (
                   "Enable Password to accept a username at sign-in."
                 )}
+              </p>
+            )}
+            {config.passkey && config.allowPasskeyOnly && (
+              <p>
+                People can <Link {...docsLink("account/passkey-only")}>allow only passkeys</Link>{" "}
+                after they save <Link {...docsLink("account/recovery-codes")}>recovery codes</Link>.
+                Read{" "}
+                <Link {...docsLink("database")} hash="stop-allowing-passkey-only-accounts">
+                  how to stop allowing it
+                </Link>{" "}
+                before you remove it later.
               </p>
             )}
             {!config.allowSignup && (
