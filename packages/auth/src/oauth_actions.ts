@@ -8,7 +8,8 @@ import { sendOAuthAccountDisconnectedNotificationEmail } from "./emails"
 import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
   InvalidIdentityVerificationSessionTokenError,
-  validateIdentityVerificationSessionToken
+  validateIdentityVerificationSessionToken,
+  isIdentityVerificationMethodAllowed
 } from "./identity_verification"
 import { issueIdentityVerificationSessionOAuthState } from "./identity_verification_oauth"
 import {
@@ -66,7 +67,7 @@ export const actionStartOAuthAccountDisconnection = "start_oauth_account_disconn
 export const actionCancelOAuthAccountDisconnection = "cancel_oauth_account_disconnection"
 export const actionConfirmOAuthAccountDisconnection = "confirm_oauth_account_disconnection"
 
-async function validateActionAuthSession(
+export async function validateActionAuthSession(
   server: Server,
   requestId: string,
   clientIPAddress: string,
@@ -390,6 +391,32 @@ export async function issueIdentityVerificationOAuthAuthorizationURLAction(
 
   if (identityVerificationSession.authSessionId !== authSession.id) {
     return { errorCode: "session_mismatch" }
+  }
+
+  let user
+
+  try {
+    user = await getUser(server, authSession.userId)
+  } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionIssueIdentityVerificationOAuthAuthorizationURL,
+      `failed to get user: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (
+    !isIdentityVerificationMethodAllowed(user, identityVerificationSession.verifyingAction, "oauth")
+  ) {
+    return { errorCode: "passkey_required" }
   }
 
   const provider = getOAuthProvider(server, providerName)
@@ -718,11 +745,9 @@ export async function startOAuthAccountDisconnectionAction(
   let otherSigninMethodAvailable: boolean
 
   try {
-    otherSigninMethodAvailable = await checkOtherSigninMethod(
-      server,
-      authSession.userId,
-      oauthAccount.id
-    )
+    otherSigninMethodAvailable = await checkOtherSigninMethod(server, authSession.userId, {
+      oauthAccountId: oauthAccount.id
+    })
   } catch (error) {
     logActionInternalError(
       server,

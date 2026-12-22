@@ -9,6 +9,7 @@ import { generateHashingSalt } from "./hashing"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { createNotPasskeyOnlyCondition, createPasskeyOnlyLockStatements } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 
 export interface PhoneCodeSigninSession {
@@ -52,6 +53,7 @@ export async function createPhoneCodeSigninSessionFromUserPhoneNumber(
       `INSERT INTO phone_code_signin_session (id, user_id, secret_hash, phone_code_hash, phone_code_salt, created_at)
 SELECT ?, user.id, ?, ?, ?, ? FROM user
 WHERE user.phone_number = ?
+AND ${createNotPasskeyOnlyCondition(server)}
 RETURNING user_id`,
       [id, secretHash, phoneCodeHash, phoneCodeSalt, toUnixSeconds(now), userPhoneNumber]
     )
@@ -189,7 +191,8 @@ export async function validateRequestPhoneCodeSigninSessionToken(
 
 export async function completePhoneCodeSigninSession(
   server: Server,
-  phoneCodeSigninSessionId: string
+  phoneCodeSigninSessionId: string,
+  userId: string
 ): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
@@ -201,10 +204,12 @@ export async function completePhoneCodeSigninSession(
 
   try {
     results = await server.database.transaction([
+      ...createPasskeyOnlyLockStatements(server, userId),
       {
         statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
 SELECT ?, user_id, ?, ?, ?, ?, ?, ?, ? FROM phone_code_signin_session WHERE id = ?
-RETURNING user_id`,
+AND user_id IN (SELECT id FROM user WHERE ${createNotPasskeyOnlyCondition(server)})
+RETURNING id`,
         params: [
           authSessionId,
           authSessionSecretHash,
@@ -230,13 +235,9 @@ RETURNING user_id`,
     throw new Error(`failed to complete phone code signin session: ${String(error)}`)
   }
 
-  let userId: string | null = null
+  const authSessionRows = results.at(-2)
 
-  for (const row of results[0] ?? []) {
-    userId = row.string(0)
-  }
-
-  if (userId === null) {
+  if (authSessionRows === undefined || authSessionRows.count() < 1) {
     throw new ItemNotFoundError()
   }
 

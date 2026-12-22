@@ -3,12 +3,13 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare, constantTimeCompareStrings } from "./crypto"
 import { isConstraintError } from "./database"
 import { generateEmailAddressVerificationCode } from "./email_address_verification"
-import { ItemConflictError, ItemNotFoundError } from "./errors"
+import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
 import type { IdentityVerificationSession } from "./identity_verification"
 import { identityVerificationSessionVerifyingActionEmailAddressUpdate } from "./identity_verification"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { createOtherSigninMethodCondition, createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { generateChallenge } from "./webauthn/parse"
 
@@ -17,6 +18,8 @@ export interface EmailAddressUpdateSession {
   authSessionId: string
   secretHash: Uint8Array
   identityVerified: boolean
+  // Whether it was started to remove it instead.
+  removal: boolean
   newEmailAddress: string | null
   newEmailAddressVerificationCode: string | null
   createdAt: Date
@@ -45,7 +48,8 @@ export function compareNewEmailAddressVerificationCode(
 
 export async function createEmailAddressUpdateSession(
   server: Server,
-  authSessionId: string
+  authSessionId: string,
+  removal: boolean
 ): Promise<{
   emailAddressUpdateSession: EmailAddressUpdateSession
   emailAddressUpdateSessionSecret: Uint8Array
@@ -61,6 +65,7 @@ export async function createEmailAddressUpdateSession(
     authSessionId,
     secretHash: hashSessionSecret(emailAddressUpdateSessionSecret),
     identityVerified: false,
+    removal,
     newEmailAddress: null,
     newEmailAddressVerificationCode: null,
     createdAt: now
@@ -87,11 +92,12 @@ export async function createEmailAddressUpdateSession(
     await server.database.transaction([
       {
         statement:
-          "INSERT INTO email_address_update_session (id, auth_session_id, secret_hash, created_at) VALUES (?, ?, ?, ?)",
+          "INSERT INTO email_address_update_session (id, auth_session_id, secret_hash, removal, created_at) VALUES (?, ?, ?, ?, ?)",
         params: [
           emailAddressUpdateSession.id,
           emailAddressUpdateSession.authSessionId,
           emailAddressUpdateSession.secretHash,
+          emailAddressUpdateSession.removal ? 1 : 0,
           toUnixSeconds(emailAddressUpdateSession.createdAt)
         ]
       },
@@ -134,7 +140,7 @@ export async function getEmailAddressUpdateSession(
   emailAddressUpdateSessionId: string
 ): Promise<EmailAddressUpdateSession> {
   const row = await server.database.queryOne(
-    "SELECT auth_session_id, secret_hash, identity_verified, new_email_address, new_email_address_verification_code, created_at FROM email_address_update_session WHERE id = ?",
+    "SELECT auth_session_id, secret_hash, identity_verified, new_email_address, new_email_address_verification_code, created_at, removal FROM email_address_update_session WHERE id = ?",
     [emailAddressUpdateSessionId]
   )
 
@@ -147,6 +153,7 @@ export async function getEmailAddressUpdateSession(
     authSessionId: row.string(0),
     secretHash: row.bytes(1),
     identityVerified: Boolean(row.number(2)),
+    removal: Boolean(row.number(6)),
     newEmailAddress: row.stringNullable(3),
     newEmailAddressVerificationCode: row.stringNullable(4),
     createdAt: fromUnixSeconds(row.number(5))
@@ -354,6 +361,77 @@ WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = (${complet
   }
 
   return oldEmailAddressRow.stringNullable(0)
+}
+
+export async function completeEmailAddressRemoval(
+  server: Server,
+  emailAddressUpdateSessionId: string,
+  userId: string
+): Promise<string> {
+  const { condition, params } = createOtherSigninMethodCondition(server, userId, {
+    emailAddress: true
+  })
+
+  const removedCondition = "EXISTS (SELECT 1 FROM user WHERE id = ? AND email_address IS NULL)"
+
+  const results = await server.database.transaction([
+    createSigninMethodLockStatement(userId),
+    {
+      statement: "SELECT email_address FROM user WHERE id = ? AND email_address IS NOT NULL",
+      params: [userId]
+    },
+    {
+      statement: `UPDATE user SET email_address = NULL WHERE id = ? AND email_address IS NOT NULL
+AND EXISTS (SELECT 1 FROM email_address_update_session WHERE id = ? AND identity_verified = 1 AND removal = 1)
+AND ${condition}
+RETURNING id`,
+      params: [userId, emailAddressUpdateSessionId, ...params]
+    },
+    {
+      statement:
+        "DELETE FROM email_address_update_session WHERE id = ? AND identity_verified = 1 AND removal = 1 RETURNING id",
+      params: [emailAddressUpdateSessionId]
+    },
+    ...(server.identityVerificationTable
+      ? [
+          {
+            statement: `UPDATE identity_verification_session SET email_code_hash = NULL, email_code_salt = NULL
+WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = ?) AND ${removedCondition}`,
+            params: [userId, userId]
+          }
+        ]
+      : []),
+    ...(server.authMethods.signinCode
+      ? [
+          {
+            statement: `DELETE FROM email_code_signin_session WHERE user_id = ? AND ${removedCondition}`,
+            params: [userId, userId]
+          }
+        ]
+      : []),
+    ...(server.authMethods.password
+      ? [
+          {
+            statement: `DELETE FROM password_reset_session WHERE user_id = ? AND email_code_hash IS NOT NULL AND ${removedCondition}`,
+            params: [userId, userId]
+          }
+        ]
+      : [])
+  ])
+
+  const [row] = results[1] ?? []
+  const [updatedRow] = results[2] ?? []
+  const [sessionRow] = results[3] ?? []
+
+  if (row === undefined || sessionRow === undefined) {
+    throw new ItemNotFoundError()
+  }
+
+  if (updatedRow === undefined) {
+    throw new LastSigninMethodError()
+  }
+
+  return row.string(0)
 }
 
 export async function deleteEmailAddressUpdateSession(

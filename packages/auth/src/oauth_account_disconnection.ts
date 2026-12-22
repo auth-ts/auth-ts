@@ -221,7 +221,7 @@ export async function completeOAuthAccountDisconnection(
   userId: string,
   oauthAccountId: string
 ): Promise<{ provider: string; label: string }> {
-  const { condition, params } = createOtherSigninMethodCondition(server, userId, oauthAccountId)
+  const { condition, params } = createOtherSigninMethodCondition(server, userId, { oauthAccountId })
 
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),

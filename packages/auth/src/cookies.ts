@@ -47,6 +47,8 @@ export function setSessionTokenCookies(
     "values" in result &&
     (actionName === "cancel_email_address_update" ||
       actionName === "cancel_phone_number_update" ||
+      actionName === "cancel_username_update" ||
+      actionName === "cancel_password_update" ||
       actionName === "cancel_auth_session_deletion" ||
       actionName === "cancel_account_deletion")
   ) {

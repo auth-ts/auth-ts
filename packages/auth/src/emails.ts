@@ -11,6 +11,7 @@ export interface PasswordOptions {
   enabled?: boolean
   sendPasswordResetEmailCodeEmail: (emailAddress: string, emailCode: string) => Promise<void>
   sendPasswordUpdatedEmail?: (emailAddress: string) => Promise<void>
+  sendPasswordRemovedEmail?: (emailAddress: string) => Promise<void>
 }
 
 export interface PasskeyOptions {
@@ -20,6 +21,11 @@ export interface PasskeyOptions {
     passkeyName: string
   ) => Promise<void>
   sendPasskeyDeletedNotificationEmail?: (emailAddress: string, passkeyName: string) => Promise<void>
+  sendPasskeyOnlyUpdatedNotificationEmail?: (
+    emailAddress: string,
+    passkeyOnly: boolean
+  ) => Promise<void>
+  sendAccountRecoveredNotificationEmail?: (emailAddress: string) => Promise<void>
 }
 
 export interface EmailAddressOptions {
@@ -33,6 +39,8 @@ export interface EmailAddressOptions {
   ) => Promise<void>
   sendSignedInNotificationEmail?: (emailAddress: string) => Promise<void>
   sendEmailAddressUpdatedNotificationEmail?: (emailAddress: string) => Promise<void>
+  sendEmailAddressRemovedNotificationEmail?: (emailAddress: string) => Promise<void>
+  sendRecoveryCodesGeneratedNotificationEmail?: (emailAddress: string) => Promise<void>
   sendOAuthAccountConnectedNotificationEmail?: (
     emailAddress: string,
     provider: string,
@@ -186,6 +194,33 @@ export async function notifySignedIn(
       clientIPAddress,
       actionName,
       `failed to send signed in email: ${String(error)}`
+    )
+  }
+}
+
+export async function sendNotificationEmail(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  emailAddress: string | null,
+  emailType: string,
+  send: ((emailAddress: string) => Promise<void>) | undefined
+): Promise<void> {
+  if (emailAddress === null || send === undefined) {
+    return
+  }
+
+  try {
+    await send(emailAddress)
+    logRequestEmail(server, requestId, clientIPAddress, emailAddress, emailType)
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to send notification email: ${String(error)}`
     )
   }
 }

@@ -53,6 +53,13 @@ const tables: Table[] = [
       { name: "image", type: "TEXT" },
       { name: "password_hash", type: "BLOB", authMethod: "password" },
       { name: "password_salt", type: "BLOB", authMethod: "password" },
+      {
+        name: "passkey_only",
+        type: "INTEGER",
+        notNull: true,
+        default: 0,
+        authMethod: "passkey"
+      },
       { name: "created_at", type: "TIME", notNull: true }
     ]
   },
@@ -211,6 +218,7 @@ const tables: Table[] = [
       { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
       { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
+      { name: "removal", type: "INTEGER", notNull: true, default: 0 },
       { name: "new_email_address", type: "TEXT" },
       { name: "new_email_address_verification_code", type: "TEXT" },
       { name: "created_at", type: "TIME", notNull: true }
@@ -227,6 +235,7 @@ const tables: Table[] = [
       { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
       { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
+      { name: "removal", type: "INTEGER", notNull: true, default: 0 },
       { name: "new_phone_number", type: "TEXT" },
       { name: "new_phone_number_verification_code", type: "TEXT" },
       { name: "new_phone_number_verification_code_created_at", type: "TIME" },
@@ -234,6 +243,21 @@ const tables: Table[] = [
     ],
     indexes: [
       { name: "phone_number_update_session_auth_session_id_index", columns: ["auth_session_id"] }
+    ]
+  },
+  {
+    name: "username_update_session",
+    identifiers: ["username"],
+    columns: [
+      { name: "id", type: "TEXT", notNull: true, primaryKey: true },
+      { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
+      { name: "secret_hash", type: "BLOB", notNull: true },
+      { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
+      { name: "removal", type: "INTEGER", notNull: true, default: 0 },
+      { name: "created_at", type: "TIME", notNull: true }
+    ],
+    indexes: [
+      { name: "username_update_session_auth_session_id_index", columns: ["auth_session_id"] }
     ]
   },
   {
@@ -267,6 +291,65 @@ const tables: Table[] = [
     indexes: [
       { name: "passkey_deletion_session_auth_session_id_index", columns: ["auth_session_id"] }
     ]
+  },
+  {
+    name: "passkey_only_update_session",
+    authMethods: ["passkey"],
+    columns: [
+      { name: "id", type: "TEXT", notNull: true, primaryKey: true },
+      { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
+      { name: "secret_hash", type: "BLOB", notNull: true },
+      { name: "passkey_only", type: "INTEGER", notNull: true },
+      { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
+      { name: "created_at", type: "TIME", notNull: true }
+    ],
+    indexes: [
+      { name: "passkey_only_update_session_auth_session_id_index", columns: ["auth_session_id"] }
+    ]
+  },
+  {
+    name: "recovery_code",
+    authMethods: ["passkey"],
+    columns: [
+      { name: "id", type: "TEXT", notNull: true, primaryKey: true },
+      { name: "user_id", type: "TEXT", notNull: true, references: "user" },
+      { name: "code_hash", type: "BLOB", notNull: true, unique: true },
+      { name: "created_at", type: "TIME", notNull: true }
+    ],
+    indexes: [{ name: "recovery_code_user_id_index", columns: ["user_id"] }]
+  },
+  {
+    name: "recovery_code_generation_session",
+    authMethods: ["passkey"],
+    columns: [
+      { name: "id", type: "TEXT", notNull: true, primaryKey: true },
+      { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
+      { name: "secret_hash", type: "BLOB", notNull: true },
+      { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
+      { name: "created_at", type: "TIME", notNull: true }
+    ],
+    indexes: [
+      {
+        name: "recovery_code_generation_session_auth_session_id_index",
+        columns: ["auth_session_id"]
+      }
+    ]
+  },
+  {
+    name: "account_recovery_session",
+    authMethods: ["passkey"],
+    columns: [
+      { name: "id", type: "TEXT", notNull: true, primaryKey: true },
+      { name: "user_id", type: "TEXT", notNull: true, references: "user" },
+      { name: "secret_hash", type: "BLOB", notNull: true },
+      { name: "passkey_verification_challenge", type: "BLOB", notNull: true },
+      { name: "passkey_webauthn_credential_id", type: "BLOB" },
+      { name: "passkey_cose_public_key", type: "BLOB" },
+      { name: "passkey_webauthn_authenticator_id", type: "BLOB" },
+      { name: "passkey_verified", type: "INTEGER", notNull: true, default: 0 },
+      { name: "created_at", type: "TIME", notNull: true }
+    ],
+    indexes: [{ name: "account_recovery_session_user_id_index", columns: ["user_id"] }]
   },
   {
     name: "auth_session_deletion_session",
@@ -308,6 +391,8 @@ const tables: Table[] = [
       { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
       { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
+      { name: "initial_password", type: "INTEGER", notNull: true, default: 0 },
+      { name: "removal", type: "INTEGER", notNull: true, default: 0 },
       { name: "created_at", type: "TIME", notNull: true }
     ],
     indexes: [

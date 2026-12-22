@@ -6,7 +6,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"check_username_availability">
   ): ResultFor<"check_username_availability">
 
-  /** Set or change the signed-in user's username. Handle username_already_used even after a successful check. */
+  /** Set the signed-in user's first username, or change its capitalization. To change it, call start_username_update. */
   set_username(...args: ArgumentsFor<"set_username">): ResultFor<"set_username">
 
   /** Start sign-up with one email address or phone number. Enter the verification code before choosing a credential. */
@@ -161,7 +161,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"issue_identity_verification_oauth_authorization_url">
   ): ResultFor<"issue_identity_verification_oauth_authorization_url">
 
-  /** Begin adding or changing the email address. Verify identity before entering the new value. */
+  /** Begin changing the email address, or removing it with removal. Verify identity before continuing. */
   start_email_address_update(
     ...args: ArgumentsFor<"start_email_address_update">
   ): ResultFor<"start_email_address_update">
@@ -191,7 +191,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"verify_email_address_update_new_email_address_verification_code">
   ): ResultFor<"verify_email_address_update_new_email_address_verification_code">
 
-  /** Begin adding or changing the phone number. Verify identity before entering the new value. */
+  /** Begin changing the phone number, or removing it with removal. Verify identity before continuing. */
   start_phone_number_update(
     ...args: ArgumentsFor<"start_phone_number_update">
   ): ResultFor<"start_phone_number_update">
@@ -296,7 +296,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"confirm_account_deletion">
   ): ResultFor<"confirm_account_deletion">
 
-  /** Start a signed-in password change. Next, call verify_password_update_user_password. */
+  /** Begin changing the password, setting a first one or removing it with removal. A first password needs identity verification. */
   start_password_update(
     ...args: ArgumentsFor<"start_password_update">
   ): ResultFor<"start_password_update">
@@ -378,4 +378,102 @@ export interface ActionHints<WithUsername extends boolean> {
   confirm_oauth_account_disconnection(
     ...args: ArgumentsFor<"confirm_oauth_account_disconnection">
   ): ResultFor<"confirm_oauth_account_disconnection">
+
+  /** Change the name of a passkey. The passkey itself stays the same. */
+  rename_passkey(...args: ArgumentsFor<"rename_passkey">): ResultFor<"rename_passkey">
+
+  /** Begin changing the username, or removing it with removal. Verify identity before continuing. */
+  start_username_update(
+    ...args: ArgumentsFor<"start_username_update">
+  ): ResultFor<"start_username_update">
+
+  /** Stop changing the username. While still confirming identity, use cancel_identity_verification. */
+  cancel_username_update(
+    ...args: ArgumentsFor<"cancel_username_update">
+  ): ResultFor<"cancel_username_update">
+
+  /** Verify identity with the password. Next, choose a new username or confirm the removal. */
+  verify_username_update_user_password(
+    ...args: ArgumentsFor<"verify_username_update_user_password">
+  ): ResultFor<"verify_username_update_user_password">
+
+  /** Change the username after verification. Handle username_already_used even after a successful check. */
+  set_username_update_new_username(
+    ...args: ArgumentsFor<"set_username_update_new_username">
+  ): ResultFor<"set_username_update_new_username">
+
+  /** Remove the username after verification. Another sign-in method must remain available. */
+  confirm_username_removal(
+    ...args: ArgumentsFor<"confirm_username_removal">
+  ): ResultFor<"confirm_username_removal">
+
+  /** Remove the email address after verification. Another sign-in method must remain available. */
+  confirm_email_address_removal(
+    ...args: ArgumentsFor<"confirm_email_address_removal">
+  ): ResultFor<"confirm_email_address_removal">
+
+  /** Remove the phone number after verification. Another sign-in method must remain available. */
+  confirm_phone_number_removal(
+    ...args: ArgumentsFor<"confirm_phone_number_removal">
+  ): ResultFor<"confirm_phone_number_removal">
+
+  /** Remove the password after verification. Another sign-in method must remain available. */
+  confirm_password_removal(
+    ...args: ArgumentsFor<"confirm_password_removal">
+  ): ResultFor<"confirm_password_removal">
+
+  /** Begin turning passkey-only sign-in on or off. Turning it on needs a passkey and recovery codes. */
+  start_passkey_only_update(
+    ...args: ArgumentsFor<"start_passkey_only_update">
+  ): ResultFor<"start_passkey_only_update">
+
+  /** Stop changing passkey-only sign-in. While still confirming identity, use cancel_identity_verification. */
+  cancel_passkey_only_update(
+    ...args: ArgumentsFor<"cancel_passkey_only_update">
+  ): ResultFor<"cancel_passkey_only_update">
+
+  /** Apply the change after verifying a passkey. Turning it on signs out every other device. */
+  confirm_passkey_only_update(
+    ...args: ArgumentsFor<"confirm_passkey_only_update">
+  ): ResultFor<"confirm_passkey_only_update">
+
+  /** Begin generating recovery codes. Verify identity before continuing. */
+  start_recovery_code_generation(
+    ...args: ArgumentsFor<"start_recovery_code_generation">
+  ): ResultFor<"start_recovery_code_generation">
+
+  /** Stop generating recovery codes. While still confirming identity, use cancel_identity_verification. */
+  cancel_recovery_code_generation(
+    ...args: ArgumentsFor<"cancel_recovery_code_generation">
+  ): ResultFor<"cancel_recovery_code_generation">
+
+  /** Replace the recovery codes and get the new ones. Show them now, since they cannot be read again. */
+  confirm_recovery_code_generation(
+    ...args: ArgumentsFor<"confirm_recovery_code_generation">
+  ): ResultFor<"confirm_recovery_code_generation">
+
+  /** Use a recovery code when every passkey is lost. Only for accounts that need a passkey. Next, register a new one. */
+  start_account_recovery(
+    ...args: ArgumentsFor<"start_account_recovery">
+  ): ResultFor<"start_account_recovery">
+
+  /** End the recovery. The recovery code stays used. */
+  cancel_account_recovery(
+    ...args: ArgumentsFor<"cancel_account_recovery">
+  ): ResultFor<"cancel_account_recovery">
+
+  /** Save the registration response for the new passkey. Next, call verify_account_recovery_passkey_webauthn_signature. */
+  set_account_recovery_passkey_webauthn_credential(
+    ...args: ArgumentsFor<"set_account_recovery_passkey_webauthn_credential">
+  ): ResultFor<"set_account_recovery_passkey_webauthn_credential">
+
+  /** Check that the new passkey works. Next, call set_account_recovery_passkey_name. */
+  verify_account_recovery_passkey_webauthn_signature(
+    ...args: ArgumentsFor<"verify_account_recovery_passkey_webauthn_signature">
+  ): ResultFor<"verify_account_recovery_passkey_webauthn_signature">
+
+  /** Name the new passkey and sign in. Removes the old passkeys, signs out every device and returns new recovery codes. */
+  set_account_recovery_passkey_name(
+    ...args: ArgumentsFor<"set_account_recovery_passkey_name">
+  ): ResultFor<"set_account_recovery_passkey_name">
 }

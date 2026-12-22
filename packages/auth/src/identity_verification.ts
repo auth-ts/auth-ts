@@ -8,6 +8,7 @@ import { generateHashingSalt } from "./hashing"
 import type { Server, SharedServer } from "./server"
 import { getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds } from "./time"
+import type { User } from "./user"
 
 export interface IdentityVerificationSession {
   id: string
@@ -34,6 +35,31 @@ export const identityVerificationSessionVerifyingActionOAuthAccountConnection =
   "oauth_account_connection"
 export const identityVerificationSessionVerifyingActionOAuthAccountDisconnection =
   "oauth_account_disconnection"
+
+export const identityVerificationSessionVerifyingActionUsernameUpdate = "username_update"
+export const identityVerificationSessionVerifyingActionPasswordUpdate = "password_update"
+export const identityVerificationSessionVerifyingActionPasskeyOnlyUpdate = "passkey_only_update"
+export const identityVerificationSessionVerifyingActionRecoveryCodeGeneration =
+  "recovery_code_generation"
+
+export type IdentityVerificationMethod =
+  | "password"
+  | "passkey"
+  | "email_code"
+  | "phone_code"
+  | "oauth"
+
+export function isIdentityVerificationMethodAllowed(
+  user: User,
+  verifyingAction: VerifyingAction,
+  method: IdentityVerificationMethod
+): boolean {
+  return (
+    method === "passkey" ||
+    (!user.passkeyOnly &&
+      verifyingAction !== identityVerificationSessionVerifyingActionPasskeyOnlyUpdate)
+  )
+}
 
 function compareSecretAgainstHash(
   identityVerificationSession: IdentityVerificationSession,
@@ -339,10 +365,14 @@ export async function completeIdentityVerification(
 
   if (
     verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection ||
-    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection
+    verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection ||
+    verifyingAction === identityVerificationSessionVerifyingActionUsernameUpdate ||
+    verifyingAction === identityVerificationSessionVerifyingActionPasswordUpdate ||
+    verifyingAction === identityVerificationSessionVerifyingActionPasskeyOnlyUpdate ||
+    verifyingAction === identityVerificationSessionVerifyingActionRecoveryCodeGeneration
   ) {
     try {
-      await completeIdentityVerificationForOAuthAccount(
+      await completeIdentityVerificationForSession(
         server,
         identityVerificationSessionId,
         verifyingAction
@@ -587,10 +617,10 @@ AND EXISTS (SELECT 1 FROM account_deletion_session WHERE account_deletion_sessio
   }
 }
 
-async function completeIdentityVerificationForOAuthAccount(
+async function completeIdentityVerificationForSession(
   server: Server,
   identityVerificationSessionId: string,
-  verifyingAction: "oauth_account_connection" | "oauth_account_disconnection"
+  verifyingAction: VerifyingAction
 ): Promise<void> {
   const table = `${verifyingAction}_session`
   let results: Rows[]

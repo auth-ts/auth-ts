@@ -32,6 +32,7 @@ type Enabled<C> =
   | Has<C, "emailAddress">
   | Has<C, "phoneNumber">
   | Has<C, "username">
+  | ([On<C, "passkey">] extends [never] ? never : "recoveryCodes")
   | Sends<C, "signinCode", "sendSigninEmailCode", "signinEmailCode">
   | Sends<C, "signinCode", "sendSigninPhoneCode", "signinPhoneCode">
   | Sends<C, "password", "sendPasswordResetEmailCodeEmail", "passwordResetEmailCode">

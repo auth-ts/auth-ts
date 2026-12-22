@@ -10,6 +10,7 @@ import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { createNotPasskeyOnlyCondition } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { hashUserPassword } from "./user"
 
@@ -75,6 +76,7 @@ export async function createPasswordResetFromUserEmailAddress(
       `INSERT INTO password_reset_session (id, user_id, secret_hash, email_code_hash, email_code_salt, created_at${startedWithUsername ? ", started_with_username" : ""})
 SELECT ?, user.id, ?, ?, ?, ?${startedWithUsername ? ", 1" : ""} FROM user
 WHERE user.email_address = ?
+AND ${createNotPasskeyOnlyCondition(server)}
 RETURNING user_id`,
       [id, secretHash, emailCodeHash, emailCodeSalt, toUnixSeconds(now), userEmailAddress]
     )
@@ -132,6 +134,7 @@ export async function createPasswordResetFromUserPhoneNumber(
       `INSERT INTO password_reset_session (id, user_id, secret_hash, phone_code_hash, phone_code_salt, created_at${startedWithUsername ? ", started_with_username" : ""})
 SELECT ?, user.id, ?, ?, ?, ?${startedWithUsername ? ", 1" : ""} FROM user
 WHERE user.phone_number = ?
+AND ${createNotPasskeyOnlyCondition(server)}
 RETURNING user_id`,
       [id, secretHash, phoneCodeHash, phoneCodeSalt, toUnixSeconds(now), userPhoneNumber]
     )
@@ -329,6 +332,7 @@ export async function completePasswordReset(
 WHERE user.id = password_reset_session.user_id
 AND password_reset_session.id = ?
 AND password_reset_session.identity_verified = 1
+AND ${createNotPasskeyOnlyCondition(server)}
 RETURNING user.id`,
         params: [newUserPasswordHash, newUserPasswordSalt, passwordResetSessionId]
       },
@@ -336,7 +340,8 @@ RETURNING user.id`,
         statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
 SELECT ?, user_id, ?, ?, ?, ?, ?, ?, ? FROM password_reset_session
 WHERE id = ?
-AND identity_verified = 1`,
+AND identity_verified = 1
+AND user_id IN (SELECT id FROM user WHERE ${createNotPasskeyOnlyCondition(server)})`,
         params: [
           authSessionId,
           authSessionSecretHash,

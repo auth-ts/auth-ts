@@ -69,6 +69,7 @@ import {
   logOAuthSigninCompletedWithAccountConnectionRequestEvent,
   logOAuthSigninCompletedWithSignupRequestEvent
 } from "./request_events"
+import { checkRemovedConfiguration } from "./removed_configuration"
 import type { Server } from "./server"
 import { createSessionToken, getCookie } from "./session"
 import { getUser, getUserByEmailAddress, type User } from "./user"
@@ -132,6 +133,7 @@ export async function handleOAuthCallback(
   let identityVerification: Awaited<ReturnType<typeof getRequestIdentityVerificationSession>>
 
   try {
+    await checkRemovedConfiguration(server)
     oauthSigninSession = await getRequestOAuthSigninSession(server, request)
     oauthAccountConnectionSession = await getRequestOAuthAccountConnectionSession(server, request)
     identityVerification = await getRequestIdentityVerificationSession(server, request)
@@ -304,6 +306,10 @@ async function signIn(
   if (oauthAccount !== null) {
     const user = await getUser(server, oauthAccount.userId)
 
+    if (user.passkeyOnly) {
+      throw new OAuthCallbackError("passkey_required")
+    }
+
     const { authSession, authSessionSecret } = await completeOAuthSignin(
       server,
       oauthSigninSession.id,
@@ -337,6 +343,10 @@ async function signIn(
 
   if (user !== null && !emailAddressVerified) {
     throw new OAuthCallbackError("email_address_already_used")
+  }
+
+  if (user !== null && user.passkeyOnly) {
+    throw new OAuthCallbackError("passkey_required")
   }
 
   if (user !== null) {

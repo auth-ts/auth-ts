@@ -95,7 +95,28 @@ import {
   InvalidPhoneNumberUpdateSessionTokenError,
   validateRequestPhoneNumberUpdateSessionToken
 } from "./phone_number_update"
+import {
+  type AccountRecoverySession,
+  InvalidAccountRecoverySessionTokenError,
+  validateRequestAccountRecoverySessionToken
+} from "./account_recovery"
+import {
+  type UsernameUpdateSession,
+  InvalidUsernameUpdateSessionTokenError,
+  validateRequestUsernameUpdateSessionToken
+} from "./username_update"
+import {
+  type PasskeyOnlyUpdateSession,
+  InvalidPasskeyOnlyUpdateSessionTokenError,
+  validateRequestPasskeyOnlyUpdateSessionToken
+} from "./passkey_only_update"
+import {
+  type RecoveryCodeGenerationSession,
+  InvalidRecoveryCodeGenerationSessionTokenError,
+  validateRequestRecoveryCodeGenerationSessionToken
+} from "./recovery_code_generation"
 import { generateLongItemId } from "./random"
+import { getUserRecoveryCodeCount } from "./recovery_code"
 import { handleRequest } from "./routes"
 import {
   type AuthOptions,
@@ -200,6 +221,22 @@ export {
   type PhoneNumberUpdateSession,
   InvalidPhoneNumberUpdateSessionTokenError
 } from "./phone_number_update"
+export {
+  type AccountRecoverySession,
+  InvalidAccountRecoverySessionTokenError
+} from "./account_recovery"
+export {
+  type UsernameUpdateSession,
+  InvalidUsernameUpdateSessionTokenError
+} from "./username_update"
+export {
+  type PasskeyOnlyUpdateSession,
+  InvalidPasskeyOnlyUpdateSessionTokenError
+} from "./passkey_only_update"
+export {
+  type RecoveryCodeGenerationSession,
+  InvalidRecoveryCodeGenerationSessionTokenError
+} from "./recovery_code_generation"
 export { type SignupSession, InvalidSignupSessionTokenError } from "./signup"
 
 export interface Auth<TOAuthUser extends OAuthUser = OAuthUser> {
@@ -265,12 +302,29 @@ export interface Auth<TOAuthUser extends OAuthUser = OAuthUser> {
   validateRequestSignupSessionToken(
     request: Request
   ): Promise<{ signupSession: SignupSession; signupSessionToken: string }>
+  validateRequestAccountRecoverySessionToken(request: Request): Promise<{
+    accountRecoverySession: AccountRecoverySession
+    accountRecoverySessionToken: string
+  }>
+  validateRequestUsernameUpdateSessionToken(request: Request): Promise<{
+    usernameUpdateSession: UsernameUpdateSession
+    usernameUpdateSessionToken: string
+  }>
+  validateRequestPasskeyOnlyUpdateSessionToken(request: Request): Promise<{
+    passkeyOnlyUpdateSession: PasskeyOnlyUpdateSession
+    passkeyOnlyUpdateSessionToken: string
+  }>
+  validateRequestRecoveryCodeGenerationSessionToken(request: Request): Promise<{
+    recoveryCodeGenerationSession: RecoveryCodeGenerationSession
+    recoveryCodeGenerationSessionToken: string
+  }>
 
   getUser(userId: string): Promise<User>
   getUserAuthSessions(userId: string): Promise<AuthSessionInfo[]>
   getUserPasskeys(userId: string): Promise<Passkey[]>
   getUserPasskeyCount(userId: string): Promise<number>
   getPasskey(passkeyId: string): Promise<Passkey>
+  getUserRecoveryCodeCount(userId: string): Promise<number>
   getUserOAuthAccounts(userId: string): Promise<OAuthAccount[]>
   getOAuthAccount(oauthAccountId: string): Promise<OAuthAccount>
   getOAuthAccessToken(oauthAccountId: string): Promise<string>
@@ -307,6 +361,10 @@ const expectedErrors = [
   InvalidPasswordUpdateSessionTokenError,
   InvalidPhoneCodeSigninSessionTokenError,
   InvalidPhoneNumberUpdateSessionTokenError,
+  InvalidAccountRecoverySessionTokenError,
+  InvalidUsernameUpdateSessionTokenError,
+  InvalidPasskeyOnlyUpdateSessionTokenError,
+  InvalidRecoveryCodeGenerationSessionTokenError,
   InvalidSignupSessionTokenError
 ]
 
@@ -425,6 +483,22 @@ export function createAuth(options: AuthOptions): Auth {
       "validateRequestSignupSessionToken",
       validateRequestSignupSessionToken
     ),
+    validateRequestAccountRecoverySessionToken: validateRequest(
+      "validateRequestAccountRecoverySessionToken",
+      validateRequestAccountRecoverySessionToken
+    ),
+    validateRequestUsernameUpdateSessionToken: validateRequest(
+      "validateRequestUsernameUpdateSessionToken",
+      validateRequestUsernameUpdateSessionToken
+    ),
+    validateRequestPasskeyOnlyUpdateSessionToken: validateRequest(
+      "validateRequestPasskeyOnlyUpdateSessionToken",
+      validateRequestPasskeyOnlyUpdateSessionToken
+    ),
+    validateRequestRecoveryCodeGenerationSessionToken: validateRequest(
+      "validateRequestRecoveryCodeGenerationSessionToken",
+      validateRequestRecoveryCodeGenerationSessionToken
+    ),
     getUser: (userId) => run("getUser", getUser(shared, userId)),
     getUserAuthSessions: (userId) =>
       run("getUserAuthSessions", getUserAuthSessions(shared, userId)),
@@ -432,6 +506,8 @@ export function createAuth(options: AuthOptions): Auth {
     getUserPasskeyCount: (userId) =>
       run("getUserPasskeyCount", getUserPasskeyCount(shared, userId)),
     getPasskey: (passkeyId) => run("getPasskey", getPasskey(shared, passkeyId)),
+    getUserRecoveryCodeCount: (userId) =>
+      run("getUserRecoveryCodeCount", getUserRecoveryCodeCount(shared, userId)),
     getUserOAuthAccounts: (userId) =>
       run("getUserOAuthAccounts", getUserOAuthAccounts(shared, userId)),
     getOAuthAccount: (oauthAccountId) =>

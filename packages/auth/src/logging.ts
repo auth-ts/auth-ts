@@ -112,8 +112,12 @@ export interface RequestEventTags {
   identityVerificationSessionId?: string
   emailAddressUpdateSessionId?: string
   phoneNumberUpdateSessionId?: string
+  usernameUpdateSessionId?: string
   passkeyRegistrationSessionId?: string
   passkeyDeletionSessionId?: string
+  passkeyOnlyUpdateSessionId?: string
+  recoveryCodeGenerationSessionId?: string
+  accountRecoverySessionId?: string
   authSessionDeletionSessionId?: string
   targetAuthSessionId?: string
   accountDeletionSessionId?: string
@@ -126,6 +130,7 @@ export interface RequestEventTags {
   emailAddress?: string
   phoneNumber?: string
   username?: string
+  passkeyOnly?: boolean
 }
 
 export function logRequestEvent(
@@ -218,6 +223,12 @@ export const emailTypePasswordResetEmailCode = "password_reset_email_code"
 export const emailTypeOAuthAccountConnectedNotification = "oauth_account_connected_notification"
 export const emailTypeOAuthAccountDisconnectedNotification =
   "oauth_account_disconnected_notification"
+
+export const emailTypeEmailAddressRemovedNotification = "email_address_removed_notification"
+export const emailTypePasswordRemovedNotification = "password_removed_notification"
+export const emailTypePasskeyOnlyUpdatedNotification = "passkey_only_updated_notification"
+export const emailTypeRecoveryCodesGeneratedNotification = "recovery_codes_generated_notification"
+export const emailTypeAccountRecoveredNotification = "account_recovered_notification"
 
 export function logRequestEmail(
   server: Logger,

@@ -119,6 +119,56 @@ import {
   startAuthSessionDeletionAction,
   verifyAuthSessionDeletionUserPasswordAction
 } from "./auth_session_deletion_actions"
+import {
+  actionCancelUsernameUpdate,
+  actionConfirmUsernameRemoval,
+  actionSetUsernameUpdateNewUsername,
+  actionStartUsernameUpdate,
+  actionVerifyUsernameUpdateUserPassword,
+  cancelUsernameUpdateAction,
+  confirmUsernameRemovalAction,
+  setUsernameUpdateNewUsernameAction,
+  startUsernameUpdateAction,
+  verifyUsernameUpdateUserPasswordAction
+} from "./username_update_actions"
+import {
+  actionConfirmEmailAddressRemoval,
+  actionConfirmPasswordRemoval,
+  actionConfirmPhoneNumberRemoval,
+  confirmEmailAddressRemovalAction,
+  confirmPasswordRemovalAction,
+  confirmPhoneNumberRemovalAction
+} from "./removal_actions"
+import {
+  actionCancelPasskeyOnlyUpdate,
+  actionConfirmPasskeyOnlyUpdate,
+  actionRenamePasskey,
+  actionStartPasskeyOnlyUpdate,
+  cancelPasskeyOnlyUpdateAction,
+  confirmPasskeyOnlyUpdateAction,
+  renamePasskeyAction,
+  startPasskeyOnlyUpdateAction
+} from "./passkey_only_update_actions"
+import {
+  actionCancelRecoveryCodeGeneration,
+  actionConfirmRecoveryCodeGeneration,
+  actionStartRecoveryCodeGeneration,
+  cancelRecoveryCodeGenerationAction,
+  confirmRecoveryCodeGenerationAction,
+  startRecoveryCodeGenerationAction
+} from "./recovery_code_generation_actions"
+import {
+  actionCancelAccountRecovery,
+  actionSetAccountRecoveryPasskeyName,
+  actionSetAccountRecoveryPasskeyWebauthnCredential,
+  actionStartAccountRecovery,
+  actionVerifyAccountRecoveryPasskeyWebauthnSignature,
+  cancelAccountRecoveryAction,
+  setAccountRecoveryPasskeyNameAction,
+  setAccountRecoveryPasskeyWebauthnCredentialAction,
+  startAccountRecoveryAction,
+  verifyAccountRecoveryPasskeyWebauthnSignatureAction
+} from "./account_recovery_actions"
 import { logActionErrorResult, logActionInternalError, logActionSuccessResult } from "./logging"
 import { isSessionTokenKey, setSessionTokenCookies } from "./cookies"
 import {
@@ -187,6 +237,7 @@ import {
 import { InvalidActionValuesError } from "./errors"
 import { handleOAuthCallback } from "./oauth_callback"
 import { generateLongItemId } from "./random"
+import { checkRemovedConfiguration } from "./removed_configuration"
 import { getCookie } from "./session"
 import {
   createServer,
@@ -270,6 +321,27 @@ class ActionValues<A extends ActionName> {
     }
 
     throw new InvalidActionValuesError()
+  }
+
+  getBoolean(key: keyof ActionInput<A> & string): boolean {
+    const value = this.object[key]
+
+    if (typeof value !== "boolean") {
+      throw new InvalidActionValuesError()
+    }
+
+    return value
+  }
+
+  // Only for the updates that can also remove something.
+  getRemoval(): boolean {
+    const { removal } = this.object
+
+    if (removal !== undefined && typeof removal !== "boolean") {
+      throw new InvalidActionValuesError()
+    }
+
+    return removal === true
   }
 
   getBase64(key: keyof ActionInput<A> & string): Uint8Array {
@@ -441,6 +513,8 @@ async function actionRoute(
   let result: ActionResult
 
   try {
+    await checkRemovedConfiguration(server)
+
     if (actionName === actionStartSignup) {
       const { emailAddress, phoneNumber } = actionValues.getUserIdentifier({
         emailAddress: server.signupEmailAddress,
@@ -810,7 +884,8 @@ async function actionRoute(
         server,
         requestId,
         clientIPAddress,
-        authSessionToken
+        authSessionToken,
+        actionValues.getRemoval()
       )
     } else if (actionName === actionCancelEmailAddressUpdate) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
@@ -895,7 +970,8 @@ async function actionRoute(
         server,
         requestId,
         clientIPAddress,
-        authSessionToken
+        authSessionToken,
+        actionValues.getRemoval()
       )
     } else if (actionName === actionCancelPhoneNumberUpdate) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
@@ -1192,7 +1268,8 @@ async function actionRoute(
         server,
         requestId,
         clientIPAddress,
-        authSessionToken
+        authSessionToken,
+        actionValues.getRemoval()
       )
     } else if (actionName === actionCancelPasswordUpdate) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
@@ -1426,6 +1503,254 @@ async function actionRoute(
         clientIPAddress,
         authSessionToken,
         oauthAccountDisconnectionSessionToken
+      )
+    } else if (actionName === actionStartUsernameUpdate) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const removal = actionValues.getRemoval()
+
+      result = await startUsernameUpdateAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        removal
+      )
+    } else if (actionName === actionCancelUsernameUpdate) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const usernameUpdateSessionToken = actionValues.getSessionToken("usernameUpdateSessionToken")
+
+      result = await cancelUsernameUpdateAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        usernameUpdateSessionToken
+      )
+    } else if (actionName === actionVerifyUsernameUpdateUserPassword) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const usernameUpdateSessionToken = actionValues.getSessionToken("usernameUpdateSessionToken")
+      const password = actionValues.getString("password")
+
+      result = await verifyUsernameUpdateUserPasswordAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        usernameUpdateSessionToken,
+        password
+      )
+    } else if (actionName === actionSetUsernameUpdateNewUsername) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const usernameUpdateSessionToken = actionValues.getSessionToken("usernameUpdateSessionToken")
+      const newUsername = actionValues.getString("newUsername")
+
+      result = await setUsernameUpdateNewUsernameAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        usernameUpdateSessionToken,
+        newUsername
+      )
+    } else if (actionName === actionConfirmUsernameRemoval) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const usernameUpdateSessionToken = actionValues.getSessionToken("usernameUpdateSessionToken")
+
+      result = await confirmUsernameRemovalAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        usernameUpdateSessionToken
+      )
+    } else if (actionName === actionConfirmEmailAddressRemoval) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const emailAddressUpdateSessionToken = actionValues.getSessionToken(
+        "emailAddressUpdateSessionToken"
+      )
+
+      result = await confirmEmailAddressRemovalAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        emailAddressUpdateSessionToken
+      )
+    } else if (actionName === actionConfirmPhoneNumberRemoval) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const phoneNumberUpdateSessionToken = actionValues.getSessionToken(
+        "phoneNumberUpdateSessionToken"
+      )
+
+      result = await confirmPhoneNumberRemovalAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        phoneNumberUpdateSessionToken
+      )
+    } else if (actionName === actionConfirmPasswordRemoval) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const passwordUpdateSessionToken = actionValues.getSessionToken("passwordUpdateSessionToken")
+
+      result = await confirmPasswordRemovalAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        passwordUpdateSessionToken
+      )
+    } else if (actionName === actionRenamePasskey) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const passkeyId = actionValues.getString("passkeyId")
+      const passkeyName = actionValues.getString("passkeyName")
+
+      result = await renamePasskeyAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        passkeyId,
+        passkeyName
+      )
+    } else if (actionName === actionStartPasskeyOnlyUpdate) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+      const passkeyOnly = actionValues.getBoolean("passkeyOnly")
+
+      result = await startPasskeyOnlyUpdateAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        passkeyOnly
+      )
+    } else if (actionName === actionCancelPasskeyOnlyUpdate) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const passkeyOnlyUpdateSessionToken = actionValues.getSessionToken(
+        "passkeyOnlyUpdateSessionToken"
+      )
+
+      result = await cancelPasskeyOnlyUpdateAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        passkeyOnlyUpdateSessionToken
+      )
+    } else if (actionName === actionConfirmPasskeyOnlyUpdate) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const passkeyOnlyUpdateSessionToken = actionValues.getSessionToken(
+        "passkeyOnlyUpdateSessionToken"
+      )
+
+      result = await confirmPasskeyOnlyUpdateAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        passkeyOnlyUpdateSessionToken
+      )
+    } else if (actionName === actionStartRecoveryCodeGeneration) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      result = await startRecoveryCodeGenerationAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken
+      )
+    } else if (actionName === actionCancelRecoveryCodeGeneration) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const recoveryCodeGenerationSessionToken = actionValues.getSessionToken(
+        "recoveryCodeGenerationSessionToken"
+      )
+
+      result = await cancelRecoveryCodeGenerationAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        recoveryCodeGenerationSessionToken
+      )
+    } else if (actionName === actionConfirmRecoveryCodeGeneration) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const recoveryCodeGenerationSessionToken = actionValues.getSessionToken(
+        "recoveryCodeGenerationSessionToken"
+      )
+
+      result = await confirmRecoveryCodeGenerationAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        recoveryCodeGenerationSessionToken
+      )
+    } else if (actionName === actionStartAccountRecovery) {
+      const recoveryCode = actionValues.getString("recoveryCode")
+
+      result = await startAccountRecoveryAction(server, requestId, clientIPAddress, recoveryCode)
+    } else if (actionName === actionCancelAccountRecovery) {
+      const accountRecoverySessionToken = actionValues.getSessionToken(
+        "accountRecoverySessionToken"
+      )
+
+      result = await cancelAccountRecoveryAction(
+        server,
+        requestId,
+        clientIPAddress,
+        accountRecoverySessionToken
+      )
+    } else if (actionName === actionSetAccountRecoveryPasskeyWebauthnCredential) {
+      const accountRecoverySessionToken = actionValues.getSessionToken(
+        "accountRecoverySessionToken"
+      )
+
+      const webauthnAuthenticatorData = actionValues.getBase64("webauthnAuthenticatorData")
+
+      result = await setAccountRecoveryPasskeyWebauthnCredentialAction(
+        server,
+        requestId,
+        clientIPAddress,
+        accountRecoverySessionToken,
+        webauthnAuthenticatorData
+      )
+    } else if (actionName === actionVerifyAccountRecoveryPasskeyWebauthnSignature) {
+      const accountRecoverySessionToken = actionValues.getSessionToken(
+        "accountRecoverySessionToken"
+      )
+
+      const webauthnAuthenticatorData = actionValues.getBase64("webauthnAuthenticatorData")
+      const webauthnClientDataJSON = actionValues.getBase64("webauthnClientDataJSON")
+      const webauthnSignature = actionValues.getBase64("webauthnSignature")
+
+      result = await verifyAccountRecoveryPasskeyWebauthnSignatureAction(
+        server,
+        requestId,
+        clientIPAddress,
+        accountRecoverySessionToken,
+        webauthnAuthenticatorData,
+        webauthnClientDataJSON,
+        webauthnSignature
+      )
+    } else if (actionName === actionSetAccountRecoveryPasskeyName) {
+      const accountRecoverySessionToken = actionValues.getSessionToken(
+        "accountRecoverySessionToken"
+      )
+
+      const passkeyName = actionValues.getString("passkeyName")
+
+      result = await setAccountRecoveryPasskeyNameAction(
+        server,
+        requestId,
+        clientIPAddress,
+        accountRecoverySessionToken,
+        passkeyName
       )
     } else {
       actionName satisfies never

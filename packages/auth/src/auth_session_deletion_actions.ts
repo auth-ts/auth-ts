@@ -1,3 +1,7 @@
+import {
+  isIdentityVerificationMethodAllowed,
+  identityVerificationSessionVerifyingActionAuthSessionDeletion
+} from "./identity_verification"
 import type { ActionResult } from "./actions"
 import {
   getAuthSession,
@@ -307,6 +311,16 @@ export async function verifyAuthSessionDeletionUserPasswordAction(
     )
 
     return { errorCode: "unexpected_error" }
+  }
+
+  if (
+    !isIdentityVerificationMethodAllowed(
+      user,
+      identityVerificationSessionVerifyingActionAuthSessionDeletion,
+      "password"
+    )
+  ) {
+    return { errorCode: "passkey_required" }
   }
 
   if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {

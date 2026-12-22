@@ -118,6 +118,7 @@ export interface SharedServer extends Record<ActionOption, boolean> {
   enabledAuthMethods: Record<AuthMethod, boolean>
   identityVerification: boolean
   identityVerificationTable: boolean
+  recoveryCodeTables: boolean
   oauthProviders: Record<string, OAuthProvider>
   trustedOrigins: string[]
   cookieDomain: string | null
@@ -148,6 +149,7 @@ export interface SharedServer extends Record<ActionOption, boolean> {
   phoneMessageIntervalRateLimit: RateLimiter
   userPhoneMessageIntervalRateLimit: RateLimiter
   phoneMessageClientIPAddressRateLimit: RateLimiter
+  recoveryCodeClientIPAddressRateLimit: RateLimiter
   requestRateLimit: RateLimiter
   memoryRateLimits: Limit[]
   rateLimitsInDatabase: boolean
@@ -274,6 +276,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     identityVerification:
       enabledAuthMethods.passkey || enabledAuthMethods.signinCode || enabledAuthMethods.oauth,
     identityVerificationTable: passkey || signinCode || oauth,
+    recoveryCodes: enabledAuthMethods.passkey,
+    recoveryCodeTables: passkey,
     oauthProviders,
     trustedOrigins: (options.trustedOrigins ?? []).map(parseOrigin),
     cookieDomain: options.cookieDomain ?? null,
@@ -346,6 +350,11 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       "phoneMessageClientIPAddressRateLimit",
       10,
       10 * 60 * 1000
+    ),
+    recoveryCodeClientIPAddressRateLimit: createLimit(
+      "recoveryCodeClientIPAddressRateLimit",
+      5,
+      60 * 1000
     ),
     requestRateLimit: options.rateLimit === false ? unlimited : new Limit(10_000, 100, 1000),
     memoryRateLimits,

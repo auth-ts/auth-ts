@@ -88,7 +88,8 @@ export async function deletePasskeySigninAttempt(
 export async function completePasskeySignin(
   server: Server,
   passkeySigninAttemptId: string,
-  userId: string
+  userId: string,
+  passkeyId: string
 ): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
@@ -103,6 +104,7 @@ export async function completePasskeySignin(
       {
         statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
 SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? FROM passkey_signin_attempt WHERE id = ?
+AND EXISTS (SELECT 1 FROM passkey WHERE passkey.id = ?)
 RETURNING id`,
         params: [
           authSessionId,
@@ -114,7 +116,8 @@ RETURNING id`,
           server.ipAddress,
           server.ipCountry,
           server.userAgent,
-          passkeySigninAttemptId
+          passkeySigninAttemptId,
+          passkeyId
         ]
       },
       {

@@ -1,5 +1,12 @@
 import { type AsyncAdapter, AsyncDatabase, Row, Rows } from "@pilcrowjs/db-query"
-import { type AuthDatabaseNames, type Dialect, toDialectStatement } from "./database_names"
+import {
+  type AuthDatabaseNames,
+  type Dialect,
+  quoteName,
+  renameColumn,
+  renameTable,
+  toDialectStatement
+} from "./database_names"
 import type { SharedServer } from "./server"
 
 export interface DatabaseStatement {
@@ -69,13 +76,19 @@ const emailAddressSessionTables = ["email_address_update_session"]
 
 const phoneNumberSessionTables = ["phone_number_update_session"]
 
+const usernameSessionTables = ["username_update_session"]
+
 const passwordSessionTables = ["password_update_session", "password_reset_session"]
 
 const passkeySessionTables = [
   "passkey_signin_attempt",
   "passkey_registration_session",
-  "passkey_deletion_session"
+  "passkey_deletion_session",
+  "passkey_only_update_session",
+  "account_recovery_session"
 ]
+
+const recoveryCodeSessionTables = ["recovery_code_generation_session"]
 
 const emailCodeSessionTables = ["email_code_signin_session"]
 
@@ -159,6 +172,25 @@ export function isConstraintError(error: unknown): boolean {
   )
 }
 
+export async function checkColumnExists(
+  database: AuthDatabase,
+  table: string,
+  column: string
+): Promise<boolean> {
+  // Names in capitals aren't renamed.
+  const row = await database.queryOne(
+    database.dialect === "postgresql"
+      ? "SELECT 1 FROM PG_ATTRIBUTE WHERE ATTRELID = TO_REGCLASS(?) AND ATTNAME = ?"
+      : "SELECT 1 FROM PRAGMA_TABLE_INFO(?) WHERE NAME = ?",
+    [
+      quoteName(renameTable(table, database.names), database.dialect),
+      renameColumn(column, database.names)
+    ]
+  )
+
+  return row !== null
+}
+
 export async function cleanDatabase(server: SharedServer): Promise<void> {
   const { password, passkey, signinCode, oauth } = server.authMethods
   const identityVerification = passkey || signinCode || oauth
@@ -168,8 +200,10 @@ export async function cleanDatabase(server: SharedServer): Promise<void> {
     ...(server.emailAddress || server.phoneNumber ? signupSessionTables : []),
     ...(server.emailAddress ? emailAddressSessionTables : []),
     ...(server.phoneNumber ? phoneNumberSessionTables : []),
+    ...(server.username ? usernameSessionTables : []),
     ...(password ? passwordSessionTables : []),
     ...(passkey ? passkeySessionTables : []),
+    ...(server.recoveryCodeTables ? recoveryCodeSessionTables : []),
     ...(signinCode && server.emailAddress ? emailCodeSessionTables : []),
     ...(signinCode && server.phoneNumber ? phoneCodeSessionTables : []),
     ...(oauth ? oauthSessionTables : []),

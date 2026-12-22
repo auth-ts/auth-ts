@@ -208,7 +208,7 @@ export async function completePasskeyDeletion(
   userId: string,
   passkeyId: string
 ): Promise<string> {
-  const { condition, params } = createOtherSigninMethodCondition(server, userId, passkeyId)
+  const { condition, params } = createOtherSigninMethodCondition(server, userId, { passkeyId })
 
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),

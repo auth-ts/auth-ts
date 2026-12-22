@@ -16,6 +16,12 @@ export class LastSigninMethodError extends Error {
   }
 }
 
+export class PasskeyRequiredError extends Error {
+  constructor() {
+    super("passkey required")
+  }
+}
+
 export class EmailAddressNotSetError extends Error {
   constructor() {
     super("email address not set")
@@ -25,6 +31,12 @@ export class EmailAddressNotSetError extends Error {
 export class PhoneNumberNotSetError extends Error {
   constructor() {
     super("phone number not set")
+  }
+}
+
+export class UsernameAlreadySetError extends Error {
+  constructor() {
+    super("username already set")
   }
 }
 
