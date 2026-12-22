@@ -19,6 +19,34 @@ import {
   hashUserPassword
 } from "./user"
 
+export interface SignupInfo {
+  /** Not verified yet when sign-up starts. */
+  emailAddress: string | null
+  /** Not verified yet when sign-up starts. */
+  phoneNumber: string | null
+  /** The key in `oauth`, such as `google`. */
+  provider: string | null
+  providerUserId: string | null
+}
+
+export type AllowSignup = boolean | ((info: SignupInfo) => boolean | Promise<boolean>)
+
+export async function isSignupAllowed(
+  server: Server,
+  {
+    emailAddress = null,
+    phoneNumber = null,
+    provider = null,
+    providerUserId = null
+  }: Partial<SignupInfo>
+): Promise<boolean> {
+  const { allowSignup } = server
+
+  return typeof allowSignup === "function"
+    ? await allowSignup({ emailAddress, phoneNumber, provider, providerUserId })
+    : allowSignup
+}
+
 export interface SignupSession {
   id: string
   secretHash: Uint8Array

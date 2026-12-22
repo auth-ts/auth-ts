@@ -53,6 +53,14 @@ test("usernames can be added to any setup but cannot create accounts on their ow
   }
 })
 
+test("sign-up is open unless it is turned off", () => {
+  expect(configure(initial).files["src/lib/auth.ts"]).not.toContain("allowSignup")
+  const { files, guides, valid } = configure({ ...initial, allowSignup: false })
+  expect(valid).toBe(true)
+  expect(files["src/lib/auth.ts"]).toContain("allowSignup: false")
+  expect(guides).toEqual(["sign-in/email"])
+})
+
 test("each generated call sends only the identifier chosen in the guide", () => {
   expect(actions.start_signup.calls.map((sample) => sample.args)).toEqual([
     ["emailAddress"],
@@ -117,7 +125,8 @@ test("generated server and client compile and filter editor suggestions", () => 
       { email: false, phone: true },
       { email: false, password: true, login: "phone" },
       { email: false, google: true, github: true, username: true },
-      { password: true, phone: true, passkey: true, github: true, google: true, username: true }
+      { password: true, phone: true, passkey: true, github: true, google: true, username: true },
+      { allowSignup: false }
     ]
 
     const paths: string[] = []

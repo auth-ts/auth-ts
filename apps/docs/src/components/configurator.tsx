@@ -65,6 +65,17 @@ export function Configurator() {
             </span>
             Usernames
           </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={config.allowSignup}
+              onChange={(e) => set({ ...config, allowSignup: e.target.checked })}
+            />
+            <span>
+              <Check width={14} height={14} />
+            </span>
+            Allow sign-up
+          </label>
         </fieldset>
         <label>
           Database
@@ -132,6 +143,12 @@ export function Configurator() {
                 ) : (
                   "Enable Password to accept a username at sign-in."
                 )}
+              </p>
+            )}
+            {!config.allowSignup && (
+              <p>
+                Only people who already have an account can sign in. You can also{" "}
+                <Link {...docsLink("sign-up/restrict")}>choose who can sign up</Link>.
               </p>
             )}
             {delivery && (

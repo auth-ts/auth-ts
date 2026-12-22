@@ -127,6 +127,15 @@ His two apps only have email addresses, so everything here is an addition. Witho
 
 `user`, `signup_session`, `identity_verification_session` and `password_reset_session` get phone columns next to the email ones. If both options are on, the email columns of `signup_session` and `password_reset_session` can be empty.
 
+## Restricting sign-up
+
+Anyone can sign up in his apps, and his book has nothing about it. `allowSignup` is an addition. Without it, nothing changes.
+
+- **It's `true`, `false` or your own function,** which gets the email address, phone number, or provider and provider user ID. The library has no invitations, waitlist or list of domains.
+- **It's checked** right after the format of the email address or phone number when signing up starts, before a code is sent again, and as the last check before the account is created. His own checks keep their order. With OAuth, it's checked after looking for an account to sign in to or connect to.
+- **`signup_not_allowed` is the only new error code.** If your function throws, it's logged and you get `unexpected_error`. The sign-up can still be cancelled.
+- **Existing accounts aren't affected.**
+
 ## Usernames
 
 His two apps don't have usernames, and his book has no rules for them. Without the `username` option, none of this exists.

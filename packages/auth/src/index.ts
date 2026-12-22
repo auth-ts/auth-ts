@@ -200,7 +200,7 @@ export {
   type PhoneNumberUpdateSession,
   InvalidPhoneNumberUpdateSessionTokenError
 } from "./phone_number_update"
-export { type SignupSession, InvalidSignupSessionTokenError } from "./signup"
+export { type SignupInfo, type SignupSession, InvalidSignupSessionTokenError } from "./signup"
 
 export interface Auth<TOAuthUser extends OAuthUser = OAuthUser> {
   handleRequest(context: { request: Request }): Promise<Response>

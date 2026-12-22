@@ -1,4 +1,4 @@
 {
   "title": "Sign up",
-  "pages": ["email", "phone", "password", "passkey"]
+  "pages": ["email", "phone", "password", "passkey", "restrict"]
 }
