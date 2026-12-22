@@ -447,6 +447,7 @@ test("names a passkey after its password manager or device", async () => {
   )
 
   expect(app.auth.getWebauthnAuthenticatorName(Buffer.alloc(16))).toBeNull()
+  expect(app.auth.getWebauthnAuthenticatorName(Buffer.from("toString", "base64"))).toBeNull()
 })
 
 test("an expired cleanup never touches accounts, however old", async () => {

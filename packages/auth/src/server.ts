@@ -1,4 +1,4 @@
-import { decodeBase64 } from "@oslojs/encoding"
+import { encodeBase64 } from "@oslojs/encoding"
 import type { ActionOption, AuthMethod } from "./action_definitions"
 import { resolveSessionOptions, type SessionOptions } from "./auth_session"
 import { type AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
@@ -169,7 +169,6 @@ export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOp
   logging: LoggingOptions
   clientIPAddressHeader: string
   clientIPCountryHeader: string | null
-  webauthnAuthenticatorNames: Map<string, string>
   cpuIntensiveSemaphore: Semaphore
 
   userEmailCodeVerificationAuthenticationRateLimit: RateLimiter
@@ -325,15 +324,6 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   const database = getAuthDatabase(options)
 
-  const webauthnAuthenticatorNames = new Map<string, string>()
-
-  for (const [encodedAuthenticatorId, authenticatorName] of Object.entries(
-    webauthnAuthenticatorsJSON
-  )) {
-    const authenticatorId = decodeBase64(encodedAuthenticatorId)
-    webauthnAuthenticatorNames.set(authenticatorIdKey(authenticatorId), authenticatorName)
-  }
-
   const memoryRateLimits: Limit[] = []
 
   function createLimit(
@@ -422,7 +412,6 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     },
     clientIPAddressHeader: options.clientIPAddressHeader ?? "X-Real-IP",
     clientIPCountryHeader: options.clientIPCountryHeader ?? null,
-    webauthnAuthenticatorNames,
     cpuIntensiveSemaphore: new Semaphore(navigator.hardwareConcurrency),
     userEmailCodeVerificationAuthenticationRateLimit: createLimit(
       "userEmailCodeVerificationAuthenticationRateLimit",
@@ -531,15 +520,12 @@ function checkTOTPEncryptionKey(totp: TOTPOptions | undefined): void {
   }
 }
 
-export function authenticatorIdKey(authenticatorId: Uint8Array): string {
-  return Array.from(authenticatorId, (byte) => byte.toString(16).padStart(2, "0")).join("")
-}
+export function getWebauthnAuthenticatorName(authenticatorId: Uint8Array): string | null {
+  const encodedAuthenticatorId = encodeBase64(authenticatorId)
 
-export function getWebauthnAuthenticatorName(
-  server: SharedServer,
-  authenticatorId: Uint8Array
-): string | null {
-  return server.webauthnAuthenticatorNames.get(authenticatorIdKey(authenticatorId)) ?? null
+  return Object.hasOwn(webauthnAuthenticatorsJSON, encodedAuthenticatorId)
+    ? webauthnAuthenticatorsJSON[encodedAuthenticatorId]!
+    : null
 }
 
 export async function createServer(shared: SharedServer, request: Request): Promise<Server> {

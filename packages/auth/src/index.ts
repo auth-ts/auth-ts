@@ -693,8 +693,7 @@ export function createAuth(options: AuthOptions): Auth {
         "getPasswordResetUserPhoneNumber",
         getPasswordResetUserPhoneNumber(shared, passwordResetSessionId)
       ),
-    getWebauthnAuthenticatorName: (authenticatorId) =>
-      getWebauthnAuthenticatorName(shared, authenticatorId),
+    getWebauthnAuthenticatorName,
     createPasskeySigninAttempt: () =>
       run("createPasskeySigninAttempt", createPasskeySigninAttempt(shared))
   }
