@@ -363,6 +363,8 @@ test.each([
     .replace(/Table\("(\w+)"/g, 'Table(\n  "$1"')
     .replaceAll('"', "'")
 
+  const withBackticks = schema.replace(/(?<!from )'(\w+)'/g, "`$1`")
+
   expect(schema).toContain(camelCase ? "'displayUsername'" : "'display_username'")
   expect(schema).toMatch(plural ? /'oauth(_a|A)ccounts'/ : /'oauth(_a|A)ccount'/)
   await write("auth-schema.ts", schema)
@@ -384,11 +386,45 @@ test.each([
   )
 
   expect(await read("auth-schema.ts")).toBe(schema)
+
+  expect(withBackticks).toMatch(/Table\(\s*`/)
+  await write("auth-schema.ts", withBackticks)
+  expect(await run("generate")).toEqual({ code, output })
+  expect(await read("auth-schema.ts")).toBe(withBackticks)
   expect((await run("generate", "--allow-removal")).code).toBe(0)
 
   expect(await read("auth-schema.ts")).not.toMatch(
     /"(phone_?number|(display_?)?username|password_?(hash|salt)|oauth_?accounts?)"/i
   )
+})
+
+test("says what else a password needs when only a provider is left", async () => {
+  const provider = "oauth: { acme: { getUser: send } }, rateLimit:"
+  const emailAndPassword = config.replace("rateLimit:", provider)
+  const [emailAddress] = /  emailAddress: \{[^}]*\},\n/.exec(config)!
+  const passwordOption = "  password: { sendPasswordResetEmailCodeEmail: send },\n"
+  expect(config).toContain(passwordOption)
+
+  await write("auth.ts", emailAndPassword)
+  await run("generate")
+  const schema = await read("auth-schema.ts")
+
+  await write("auth.ts", emailAndPassword.replace(emailAddress, "").replace(passwordOption, ""))
+  const { code, output } = await run("generate")
+  expect(code).toBe(1)
+  expect(output).toContain("no longer needs password_hash, password_salt,")
+
+  expect(output).toContain(
+    "To keep it, add emailAddress or phoneNumber (password needs one) back. Also add password back, with enabled: false to keep it turned off."
+  )
+
+  await write(
+    "auth.ts",
+    emailAndPassword.replace(passwordOption, passwordOption.replace("{", "{ enabled: false,"))
+  )
+
+  expect((await run("generate")).code).toBe(0)
+  expect(await read("auth-schema.ts")).toBe(schema)
 })
 
 test("a provider keeps email addresses and accounts", async () => {
