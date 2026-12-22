@@ -137,12 +137,16 @@ const passkeyOnlyActions = [
   "set_account_recovery_passkey_name"
 ]
 
+// And confirming the operations of the app itself.
+const applicationActions = ["cancel_application_action", "verify_application_action_user_password"]
+
 const otherActions = [
   ...phoneNumberActions,
   ...usernameActions,
   ...authSessionDeletionActions,
   ...credentialActions,
-  ...passkeyOnlyActions
+  ...passkeyOnlyActions,
+  ...applicationActions
 ]
 
 function getActions(methods: AuthMethod[]): string[] {
@@ -166,7 +170,7 @@ test("there are no other actions", () => {
   expect(actions.size).toBe(48)
   expect(getActions(["password", "passkey", "signinCode"])).toEqual([...actions].sort())
 
-  expect(Object.keys(actionAuthMethods)).toHaveLength(94)
+  expect(Object.keys(actionAuthMethods)).toHaveLength(96)
 
   expect(getActions(["password", "passkey", "signinCode", "oauth"])).toEqual(
     [...actions, ...oauthActions].sort()

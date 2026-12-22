@@ -24,6 +24,7 @@ const tableNames = new Set([
   "recovery_code_generation_session",
   "account_recovery_session",
   "auth_session_deletion_session",
+  "application_action_session",
   "account_deletion_session",
   "password_update_session",
   "password_reset_session",

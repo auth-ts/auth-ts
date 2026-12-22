@@ -71,6 +71,8 @@ export class AuthDatabase extends AsyncDatabase<unknown> {
 
 const hourlySessionTables = ["auth_session_deletion_session", "account_deletion_session"]
 
+const applicationActionSessionTables = ["application_action_session"]
+
 const signupSessionTables = ["signup_session"]
 
 const emailAddressSessionTables = ["email_address_update_session"]
@@ -198,6 +200,7 @@ export async function cleanDatabase(server: SharedServer): Promise<void> {
 
   const sessionTables = [
     ...hourlySessionTables,
+    ...(server.applicationActions ? applicationActionSessionTables : []),
     ...(server.emailAddress || server.phoneNumber ? signupSessionTables : []),
     ...(server.emailAddress ? emailAddressSessionTables : []),
     ...(server.phoneNumber ? phoneNumberSessionTables : []),

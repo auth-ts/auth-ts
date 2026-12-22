@@ -11,6 +11,7 @@ export type VerifyingAction =
   | "password_update"
   | "passkey_only_update"
   | "recovery_code_generation"
+  | "application_action"
 
 export type UserIdentifier =
   | { emailAddress: string; phoneNumber?: undefined }
@@ -888,6 +889,39 @@ export interface Actions {
       | "identity_not_verified"
       | "conflict"
   }
+  cancel_application_action: {
+    values: {
+      authSessionToken: string
+      applicationActionSessionToken: string
+      operationId: string
+    }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_application_action_session_token"
+      | "session_mismatch"
+      | "conflict"
+  }
+  verify_application_action_user_password: {
+    values: {
+      authSessionToken: string
+      applicationActionSessionToken: string
+      operationId: string
+      password: string
+    }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_application_action_session_token"
+      | "session_mismatch"
+      | "user_identity_already_verified"
+      | "passkey_required"
+      | "conflict"
+      | "rate_limited"
+      | "incorrect_password"
+  }
   start_account_deletion: {
     values: { authSessionToken: string }
     result: { accountDeletionSessionToken: string; identityVerificationSessionToken?: string }
@@ -1164,6 +1198,7 @@ export const sessionTokenCookieNames: Record<SessionTokenKey, string> = {
   recoveryCodeGenerationSessionToken: "recovery_code_generation_session_token",
   accountRecoverySessionToken: "account_recovery_session_token",
   authSessionDeletionSessionToken: "auth_session_deletion_session_token",
+  applicationActionSessionToken: "application_action_session_token",
   accountDeletionSessionToken: "account_deletion_session_token",
   passwordUpdateSessionToken: "password_update_session_token",
   passwordResetSessionToken: "password_reset_session_token",
@@ -1184,7 +1219,8 @@ export const verifyingActionSessionTokenKeys: Record<VerifyingAction, SessionTok
   username_update: "usernameUpdateSessionToken",
   password_update: "passwordUpdateSessionToken",
   passkey_only_update: "passkeyOnlyUpdateSessionToken",
-  recovery_code_generation: "recoveryCodeGenerationSessionToken"
+  recovery_code_generation: "recoveryCodeGenerationSessionToken",
+  application_action: "applicationActionSessionToken"
 }
 
 export type AuthMethod = "password" | "passkey" | "signinCode" | "oauth"
@@ -1263,6 +1299,8 @@ const actionAuthMethodsByName = {
   cancel_auth_session_deletion: null,
   verify_auth_session_deletion_user_password: ["password"],
   confirm_auth_session_deletion: null,
+  cancel_application_action: null,
+  verify_application_action_user_password: ["password"],
   start_account_deletion: null,
   cancel_account_deletion: null,
   verify_account_deletion_user_password: ["password"],
@@ -1301,6 +1339,7 @@ export type ActionOption =
   | "signinPhoneCode"
   | "passwordResetEmailCode"
   | "passwordResetPhoneCode"
+  | "applicationActions"
 
 // An action needs one of these to be on.
 const actionOptionsByName = {
@@ -1356,6 +1395,8 @@ const actionOptionsByName = {
   set_account_recovery_passkey_webauthn_credential: ["passkeyOnly"],
   verify_account_recovery_passkey_webauthn_signature: ["passkeyOnly"],
   set_account_recovery_passkey_name: ["passkeyOnly"],
+  cancel_application_action: ["applicationActions"],
+  verify_application_action_user_password: ["applicationActions"],
   start_password_reset: ["passwordResetEmailCode", "passwordResetPhoneCode"],
   cancel_password_reset: ["passwordResetEmailCode", "passwordResetPhoneCode"],
   verify_password_reset_email_code: ["passwordResetEmailCode"],
@@ -1442,6 +1483,8 @@ export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey
   cancel_auth_session_deletion: ["authSessionDeletionSessionToken"],
   verify_auth_session_deletion_user_password: ["identityVerificationSessionToken"],
   confirm_auth_session_deletion: ["authSessionDeletionSessionToken"],
+  cancel_application_action: ["applicationActionSessionToken"],
+  verify_application_action_user_password: ["identityVerificationSessionToken"],
   start_account_deletion: [],
   cancel_account_deletion: ["accountDeletionSessionToken"],
   verify_account_deletion_user_password: ["identityVerificationSessionToken"],

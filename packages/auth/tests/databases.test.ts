@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "vitest"
+import { InvalidApplicationActionSessionTokenError } from "../src/index"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -15,6 +16,7 @@ import {
   registerPasskey,
   signInWithOAuth,
   signUp,
+  startApplicationAction,
   type TestApp,
   updatePasskeyOnly,
   verifyIdentityWithEmailCode,
@@ -68,6 +70,7 @@ describe.each(cases)("$name, with $sessions", ({ createDatabase, options, sessio
       methods: allMethodsWithOAuth,
       createDatabase,
       names: options,
+      applicationActions: ["export_data"],
       clientIPCountryHeader: "CF-IPCountry"
     })
 
@@ -122,6 +125,20 @@ describe.each(cases)("$name, with $sessions", ({ createDatabase, options, sessio
         verificationCode: app.lastCode("sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail")
       })
     )
+
+    const exportData = { action: "export_data", operationId: "a" }
+    await startApplicationAction(app, browser, "replaced")
+    await startApplicationAction(app, browser, "a")
+
+    await expectOk(
+      browser.run("verify_application_action_user_password", { operationId: "a", password })
+    )
+
+    await app.auth.completeApplicationAction(browser.submitPage(), exportData)
+
+    await expect(
+      app.auth.completeApplicationAction(browser.submitPage(), exportData)
+    ).rejects.toThrow(InvalidApplicationActionSessionTokenError)
 
     await expectOk(browser.run("start_password_update"))
     await expectOk(browser.run("verify_password_update_user_password", { password }))

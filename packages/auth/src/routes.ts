@@ -159,6 +159,12 @@ import {
   startAccountRecoveryAction,
   verifyAccountRecoveryPasskeyWebauthnSignatureAction
 } from "./account_recovery_actions"
+import {
+  actionCancelApplicationAction,
+  actionVerifyApplicationActionUserPassword,
+  cancelApplicationAction,
+  verifyApplicationActionUserPassword
+} from "./application_actions"
 import { logActionErrorResult, logActionInternalError, logActionSuccessResult } from "./logging"
 import { isSessionTokenKey, setSessionTokenCookies } from "./cookies"
 import {
@@ -234,6 +240,7 @@ import {
   createServer,
   getClientIPAddress,
   getTrustedOrigin,
+  isTrustedRequest,
   type Server,
   type SharedServer
 } from "./server"
@@ -428,10 +435,7 @@ async function actionRoute(
   requestId: string,
   clientIPAddress: string
 ): Promise<Response> {
-  if (
-    request.headers.get("Sec-Fetch-Site") !== "same-origin" &&
-    getTrustedOrigin(server, request) === null
-  ) {
+  if (!isTrustedRequest(server, request)) {
     return new Response(null, { status: 403 })
   }
 
@@ -1191,6 +1195,42 @@ async function actionRoute(
         authSessionToken,
         authSessionDeletionSessionToken,
         authSessionDeletionSessionId
+      )
+    } else if (actionName === actionCancelApplicationAction) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const applicationActionSessionToken = actionValues.getSessionToken(
+        "applicationActionSessionToken"
+      )
+
+      const operationId = actionValues.getString("operationId")
+
+      result = await cancelApplicationAction(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        applicationActionSessionToken,
+        operationId
+      )
+    } else if (actionName === actionVerifyApplicationActionUserPassword) {
+      const authSessionToken = actionValues.getSessionToken("authSessionToken")
+
+      const applicationActionSessionToken = actionValues.getSessionToken(
+        "applicationActionSessionToken"
+      )
+
+      const operationId = actionValues.getString("operationId")
+      const password = actionValues.getString("password")
+
+      result = await verifyApplicationActionUserPassword(
+        server,
+        requestId,
+        clientIPAddress,
+        authSessionToken,
+        applicationActionSessionToken,
+        operationId,
+        password
       )
     } else if (actionName === actionStartAccountDeletion) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")

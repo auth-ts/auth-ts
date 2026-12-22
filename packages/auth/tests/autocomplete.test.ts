@@ -1,9 +1,13 @@
-import { expect, test } from "vitest"
-import { createAuth, type AuthDatabase } from "../src/index"
+import { expect, expectTypeOf, test } from "vitest"
+import { createAuth, type AuthDatabase, type OAuthProvider, type OAuthUser } from "../src/index"
 import { createAuthClient } from "../src/client"
 
 test("a typed client suggests only configured actions", () => {
-  const check = async (database: AuthDatabase) => {
+  const check = async (
+    database: AuthDatabase,
+    oauthProvider: OAuthProvider,
+    oauthUser: OAuthUser
+  ) => {
     const send = async () => {}
 
     const phoneNumber = {
@@ -87,6 +91,59 @@ test("a typed client suggests only configured actions", () => {
       redirectURL: "/",
       errorURL: "/"
     })
+
+    // @ts-expect-error application actions are off by default
+    await client.sendAction("cancel_application_action", { operationId: "a" })
+
+    const request = new Request("https://example.com")
+    // @ts-expect-error there are no names to choose from
+    await auth.startApplicationAction(request, { action: "export_data", operationId: "a" })
+
+    const app = createAuth({
+      database,
+      phoneNumber,
+      signinCode: { sendSigninPhoneCode: send },
+      oauth: { acme: { ...oauthProvider, getUser: async () => ({ ...oauthUser, plan: "pro" }) } },
+      applicationActions: ["export_data", "delete_project"]
+    })
+
+    const operation = { action: "export_data", operationId: "a" } as const
+    await app.startApplicationAction(request, operation)
+    await app.completeApplicationAction(request, operation)
+    // @ts-expect-error not in applicationActions
+    await app.startApplicationAction(request, { action: "export", operationId: "a" })
+    // @ts-expect-error not in applicationActions
+    await app.completeApplicationAction(request, { action: "export", operationId: "a" })
+    // @ts-expect-error say which operation was verified
+    await app.completeApplicationAction(request, { action: "export_data" })
+
+    const { applicationActionSession } =
+      await app.validateRequestApplicationActionSessionToken(request)
+
+    expectTypeOf(applicationActionSession.action).toEqualTypeOf<"export_data" | "delete_project">()
+    expectTypeOf((await app.getOAuthUser("a")).plan).toEqualTypeOf<string>()
+    const appClient = createAuthClient<typeof app>()
+    await appClient.sendAction("cancel_application_action", { operationId: "a" })
+
+    // @ts-expect-error no password method
+    await appClient.sendAction("verify_application_action_user_password", {
+      operationId: "a",
+      password: "example"
+    })
+
+    // @ts-expect-error there is no client action that starts one
+    await appClient.sendAction("start_application_action", { operationId: "a" })
+
+    const names: string[] = ["export_data"]
+
+    const widened = createAuth({
+      database,
+      phoneNumber,
+      signinCode: { sendSigninPhoneCode: send },
+      applicationActions: names
+    })
+
+    await widened.startApplicationAction(request, { action: "anything", operationId: "a" })
 
     // @ts-expect-error usernames are off by default
     await client.sendAction("check_username_availability", { username: "Ada" })

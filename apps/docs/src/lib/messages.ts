@@ -22,6 +22,7 @@ export const messages = {
   invalid_auth_session_token: "Your session has ended. Sign in again.",
   invalid_auth_session_deletion_session_token: "Choose what to sign out again.",
   invalid_account_recovery_session_token: "Start again with another recovery code.",
+  invalid_application_action_session_token: "This request has expired. Start again.",
   invalid_account_deletion_session_token: "Start deleting your account again.",
   invalid_email_address: "Enter a valid lowercase email address.",
   invalid_email_address_update_session_token: "Start the email change again.",

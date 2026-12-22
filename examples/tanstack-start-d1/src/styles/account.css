@@ -97,6 +97,7 @@ h2 {
   flex-wrap: wrap;
 }
 
+#export-data-description,
 #delete-account-description {
   margin-bottom: 1rem;
 }

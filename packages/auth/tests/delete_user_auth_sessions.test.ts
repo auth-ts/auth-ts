@@ -13,6 +13,7 @@ import {
   signInWithOAuth,
   signUp,
   startPasskeyOnlyFlows,
+  startApplicationAction,
   type TestApp,
   verifyIdentityWithEmailCode
 } from "./helpers/app"
@@ -26,6 +27,7 @@ const emailAddress = "user@example.com"
 
 const operationTables = [
   "account_deletion_session",
+  "application_action_session",
   "auth_session_deletion_session",
   "email_address_update_session",
   "identity_verification_session",
@@ -57,6 +59,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       allowPasskeyOnly: true,
       phoneNumber: true,
       username: true,
+      applicationActions: ["export_data"],
       rateLimit: false,
       createDatabase
     })
@@ -135,6 +138,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     )
 
     await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await startApplicationAction(app, browser, "a")
     await expectOk(browser.run("start_account_deletion"))
 
     for (const table of operationTables) {

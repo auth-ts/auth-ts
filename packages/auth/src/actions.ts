@@ -68,6 +68,7 @@ import {
   getIdentityVerificationSessionUserEmailAddress,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionAccountDeletion,
+  identityVerificationSessionVerifyingActionApplicationAction,
   identityVerificationSessionVerifyingActionAuthSessionDeletion,
   identityVerificationSessionVerifyingActionEmailAddressUpdate,
   identityVerificationSessionVerifyingActionOAuthAccountConnection,
@@ -2164,6 +2165,9 @@ export async function cancelIdentityVerificationAction(
       }
 
       break
+    // Another tab may have started it, so this needs cancel_application_action with its operation ID.
+    case identityVerificationSessionVerifyingActionApplicationAction:
+      return { errorCode: "conflict" }
     case identityVerificationSessionVerifyingActionOAuthAccountConnection:
       try {
         await deleteOAuthAccountConnectionSession(

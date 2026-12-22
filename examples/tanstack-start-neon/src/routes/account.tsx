@@ -7,6 +7,7 @@ import { auth } from "../lib/auth"
 import { authClient } from "../lib/auth-client"
 import { AuthSessionDetails, describeAuthSession } from "../lib/auth-sessions"
 import { canSendCodes } from "../lib/codes"
+import { startDataExport } from "../lib/data-export"
 import { getIdentityVerificationMethods } from "../lib/identity"
 import { getErrorMessage } from "../lib/messages"
 import {
@@ -131,6 +132,18 @@ function AccountPage() {
       }
 
       await navigate({ to: path })
+    })
+  }
+
+  function handleExportData() {
+    void run("export-data", async () => {
+      const { errorCode } = await startDataExport()
+
+      if (errorCode !== null) {
+        return await expire()
+      }
+
+      await navigate({ to: "/verify-identity" })
     })
   }
 
@@ -471,6 +484,20 @@ function AccountPage() {
             Sign out of all devices
           </button>
         </div>
+      </section>
+      <section>
+        <h2>Export your data</h2>
+        <p id="export-data-description">
+          Download your account information, passkeys, connected accounts and active sessions.
+        </p>
+        <button
+          id="export-data-button"
+          className="block-button"
+          disabled={pending !== null}
+          onClick={handleExportData}
+        >
+          Export data
+        </button>
       </section>
       <section>
         <h2>Delete your account</h2>
