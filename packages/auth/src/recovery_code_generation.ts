@@ -186,37 +186,41 @@ export async function completeRecoveryCodeGeneration(
   recoveryCodeGenerationSessionId: string,
   userId: string
 ): Promise<string[]> {
-  const condition =
-    "EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'recovery_code_generation' AND identity_verified = 1)"
+  // Without passkey-only accounts, the codes only replace the second step. It can be off by now.
+  const twoFactorCondition = server.passkeyOnlyTables
+    ? ""
+    : "AND EXISTS (SELECT 1 FROM user WHERE id = ? AND two_factor_enabled = 1)"
+
+  const condition = `EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'recovery_code_generation' AND identity_verified = 1) ${twoFactorCondition}`
+
+  const params = [recoveryCodeGenerationSessionId, ...(server.passkeyOnlyTables ? [] : [userId])]
 
   const { recoveryCodes, statements } = createRecoveryCodes(
     userId,
     condition,
-    [recoveryCodeGenerationSessionId],
+    params,
     getCurrentTimeSecondPrecision()
   )
 
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
+    { statement: `SELECT id FROM user WHERE id = ? AND ${condition}`, params: [userId, ...params] },
     ...statements,
     ...(server.passkeyOnlyTables
       ? [
           {
             statement: `DELETE FROM verification WHERE user_id = ? AND action = 'account_recovery' AND ${condition}`,
-            params: [userId, recoveryCodeGenerationSessionId]
+            params: [userId, ...params]
           }
         ]
       : []),
     createVerificationDeletionStatement(
       "verification.id = ? AND verification.action = 'recovery_code_generation' AND verification.identity_verified = 1",
-      [recoveryCodeGenerationSessionId],
-      "RETURNING id"
+      [recoveryCodeGenerationSessionId]
     )
   ])
 
-  const sessionRows = results.at(-1)
-
-  if (sessionRows === undefined || sessionRows.count() < 1) {
+  if (results[1] === undefined || results[1].count() < 1) {
     throw new ItemNotFoundError()
   }
 

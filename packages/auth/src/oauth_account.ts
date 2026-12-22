@@ -16,6 +16,7 @@ import {
 } from "./oauth_token_encryption"
 import type { Server, SharedServer } from "./server"
 import { fromUnixSeconds, toUnixSeconds } from "./time"
+import { createUserUpdatedAtAssignment } from "./user_updated_at"
 
 export interface OAuthAccount {
   id: string
@@ -132,16 +133,18 @@ export function createUserNameAndPictureStatement(
   oauthAccountId: string,
   { name, picture }: OAuthUser
 ): DatabaseStatement {
+  const updatedAt = createUserUpdatedAtAssignment(new Date())
+
   return {
     // Leaves the row alone when there is nothing to fill in. Postgres only knows the type of a
     // parameter next to a column, so each one is in a COALESCE.
-    statement: `UPDATE user SET name = COALESCE(name, ?), picture = COALESCE(picture, ?), updated_at = ?
+    statement: `UPDATE user SET name = COALESCE(name, ?), picture = COALESCE(picture, ?), ${updatedAt.assignment}
 WHERE id IN (SELECT user_id FROM oauth_account WHERE id = ?)
 AND ((name IS NULL AND COALESCE(name, ?) IS NOT NULL) OR (picture IS NULL AND COALESCE(picture, ?) IS NOT NULL))`,
     params: [
       name || null,
       picture || null,
-      toUnixSeconds(new Date()),
+      ...updatedAt.params,
       oauthAccountId,
       name || null,
       picture || null

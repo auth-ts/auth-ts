@@ -23,6 +23,7 @@ import {
   createTwoFactorVerificationSessionsDeletionStatements
 } from "./two_factor"
 import { hashUserPassword } from "./user"
+import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
   createUserIdentityVerifiedStatements,
   createUserVerificationInsertStatement,
@@ -211,32 +212,35 @@ export async function completePasswordUpdateSession(
   const newUserPasswordSalt = generateHashingSalt()
   const newUserPasswordHash = await hashUserPassword(server, newUserPassword, newUserPasswordSalt)
 
+  const updatedAt = createUserUpdatedAtAssignment(new Date())
+
+  const condition = `EXISTS (SELECT 1 FROM verification
+INNER JOIN user ON user.id = verification.user_id
+WHERE verification.id = ?
+AND verification.identity_verified = 1
+AND (verification.action = 'password_update' OR (verification.action = 'initial_password_update' AND user.password_hash IS NULL))
+${createNotPasskeyOnlyCondition(server)})`
+
   let results: Rows[]
 
   try {
     results = await server.database.transaction([
+      createSigninMethodLockStatement(userId),
+      // Before the password is saved, while the condition still shows whether it will be. If another
+      // request saved a first password already, sign-ins with that one have to stay.
+      ...createTwoFactorVerificationSessionsDeletionStatements(server, userId, condition, [
+        passwordUpdateSessionId
+      ]),
       {
-        statement: `UPDATE user SET password_hash = ?, password_salt = ?, updated_at = ?
-FROM verification
-WHERE user.id = verification.user_id
-AND verification.id = ?
-AND verification.identity_verified = 1
-AND (verification.action = 'password_update' OR (verification.action = 'initial_password_update' AND user.password_hash IS NULL))
-${createNotPasskeyOnlyCondition(server)}
-RETURNING user.id`,
+        statement: `UPDATE user SET password_hash = ?, password_salt = ?, ${updatedAt.assignment} WHERE id = ? AND ${condition} RETURNING id`,
         params: [
           newUserPasswordHash,
           newUserPasswordSalt,
-          toUnixSeconds(new Date()),
+          ...updatedAt.params,
+          userId,
           passwordUpdateSessionId
         ]
       },
-      ...createTwoFactorVerificationSessionsDeletionStatements(
-        server,
-        userId,
-        "EXISTS (SELECT 1 FROM verification WHERE id = ? AND action IN ('password_update', 'initial_password_update') AND identity_verified = 1)",
-        [passwordUpdateSessionId]
-      ),
       createVerificationDeletionStatement(
         "verification.id = ? AND verification.action IN ('password_update', 'initial_password_update') AND verification.identity_verified = 1",
         [passwordUpdateSessionId]
@@ -246,7 +250,9 @@ RETURNING user.id`,
     throw new Error(`failed to complete password update: ${String(error)}`)
   }
 
-  if (results[0] === undefined || results[0].count() < 1) {
+  const updatedRows = results.at(-2)
+
+  if (updatedRows === undefined || updatedRows.count() < 1) {
     throw new ItemNotFoundError()
   }
 }
@@ -256,6 +262,7 @@ export async function completePasswordRemoval(
   passwordUpdateSessionId: string,
   userId: string
 ): Promise<void> {
+  const updatedAt = createUserUpdatedAtAssignment(new Date())
   const otherSigninMethod = createOtherSigninMethodCondition(server, userId, { password: true })
 
   const condition = `EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NOT NULL ${createNotPasskeyOnlyCondition(server)})
@@ -272,8 +279,8 @@ AND ${otherSigninMethod.condition}`
     },
     ...createTwoFactorCleanupStatements(server, userId, condition, params),
     {
-      statement: `UPDATE user SET password_hash = NULL, password_salt = NULL${server.twoFactor ? ", two_factor_enabled = 0" : ""}, updated_at = ? WHERE id = ? AND ${condition} RETURNING id`,
-      params: [toUnixSeconds(new Date()), userId, ...params]
+      statement: `UPDATE user SET password_hash = NULL, password_salt = NULL${server.twoFactor ? ", two_factor_enabled = 0" : ""}, ${updatedAt.assignment} WHERE id = ? AND ${condition} RETURNING id`,
+      params: [...updatedAt.params, userId, ...params]
     },
     createVerificationDeletionStatement(
       "verification.id = ? AND verification.action = 'password_update' AND verification.identity_verified = 1",

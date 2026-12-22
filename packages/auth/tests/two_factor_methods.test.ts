@@ -393,6 +393,117 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
     expect(await getTwoFactorMethods(app, userId)).toEqual(["email_code"])
   })
 
+  test("setting a first password too late keeps a newer sign-in", async () => {
+    app = await createTestApp({ ...everything, ...options })
+    const browser = app.openBrowser()
+    const userId = await signUp(app, browser, { password: null })
+    const otherBrowser = app.openBrowser()
+    await expectOk(otherBrowser.run("start_email_code_signin", { emailAddress }))
+
+    await expectOk(
+      otherBrowser.run("verify_email_code_signin_email_code", {
+        emailCode: app.lastCode("sendSigninEmailCode")
+      })
+    )
+
+    for (const page of [browser, otherBrowser]) {
+      await expectOk(page.run("start_password_update"))
+      await verifyIdentityWithEmailCode(app, page)
+      advanceTime(minute)
+    }
+
+    let visitor: Browser | undefined
+
+    // The first request has checked everything, but not saved its password yet.
+    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: AuthDatabase,
+      statements
+    ) {
+      await expectOk(
+        otherBrowser.run("set_password_update_new_password", { newPassword: password })
+      )
+
+      await expectOk(otherBrowser.run("start_two_factor_registration"))
+      await verifyIdentityWithEmailCode(app, otherBrowser)
+      await verifyTwoFactorRegistration(app, otherBrowser, "email_code")
+      visitor = await startSignin()
+
+      return await this.transaction(statements)
+    })
+
+    expect(await browser.run("set_password_update_new_password", { newPassword })).toBe("conflict")
+    expect(await getTwoFactorMethods(app, userId)).toEqual(["email_code"])
+    expect(await verifySecondStep(app, visitor!, "email_code", "")).toBe("ok")
+  })
+
+  test("recovery codes can't be generated once the last method is gone", async () => {
+    app = await createTestApp({ ...everything, ...options })
+    const account = await createAccount(["email_code"])
+    const { browser, userId } = account
+
+    const [verifiedBrowser, startingBrowser] = (await startChanges(account, "email_code", 3)).slice(
+      1
+    ) as [Browser, Browser]
+
+    await expectOk(verifiedBrowser.run("start_recovery_code_generation"))
+    await expectOk(verifyIdentity(verifiedBrowser, "email_code", ""))
+    await startDeletion(account, "email_code", "email_code")
+
+    // The other browser has read that two-step verification is on, but not saved anything yet.
+    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: AuthDatabase,
+      statements
+    ) {
+      await expectOk(
+        browser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(browser))
+      )
+
+      return await this.transaction(statements)
+    })
+
+    await expectOk(startingBrowser.run("start_recovery_code_generation"))
+    await verifyIdentityWithEmailCode(app, startingBrowser)
+
+    expect(await startingBrowser.run("confirm_recovery_code_generation")).toBe("conflict")
+
+    expect(await verifiedBrowser.run("confirm_recovery_code_generation")).toBe(
+      "invalid_recovery_code_generation_session_token"
+    )
+
+    expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(0)
+    expect(await app.database.countOperations("recovery_code_generation")).toBe(0)
+  })
+
+  test("recovery codes need the second step that was set up in the meantime", async () => {
+    // Passkey-only accounts use the same codes, so nobody needs two-step verification for them.
+    app = await createTestApp({ ...everything, ...options, allowPasskeyOnly: true })
+    const browser = app.openBrowser()
+    const userId = await signUp(app, browser)
+    const otherBrowser = app.openBrowser()
+    await expectOk(otherBrowser.run("sign_in", { emailAddress, password }))
+    await expectOk(otherBrowser.run("start_recovery_code_generation"))
+    await verifyIdentityWithEmailCode(app, otherBrowser)
+    advanceTime(minute)
+
+    await expectOk(browser.run("start_two_factor_registration"))
+    await verifyIdentityWithEmailCode(app, browser)
+    const { recoveryCodes } = await verifyTwoFactorRegistration(app, browser, "email_code")
+
+    // These would replace the second step without ever having asked for it.
+    expect(await otherBrowser.run("confirm_recovery_code_generation")).toBe(
+      "invalid_recovery_code_generation_session_token"
+    )
+
+    expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(10)
+    const visitor = await startSignin()
+
+    await expectOk(
+      visitor.run("verify_two_factor_verification_recovery_code", {
+        recoveryCode: recoveryCodes![0]!
+      })
+    )
+  })
+
   test("adding a method while the last one goes", async () => {
     app = await createTestApp({ ...everything, ...options })
     const account = await createAccount(["email_code"])

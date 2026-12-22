@@ -17,6 +17,7 @@ import {
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createTwoFactorVerificationSessionsDeletionStatements } from "./two_factor"
 import { hashUserPassword } from "./user"
+import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
   createActionCondition,
   createPasswordResetTwoFactorInsertStatement,
@@ -389,8 +390,9 @@ export async function completePasswordReset(
   const newUserPasswordSalt = generateHashingSalt()
   const newUserPasswordHash = await hashUserPassword(server, newUserPassword, newUserPasswordSalt)
 
-  // Hashing takes a while. From before it, updated_at could go back past another change.
+  // After hashing, which takes a while.
   const now = getCurrentTimeSecondPrecision()
+  const updatedAt = createUserUpdatedAtAssignment(now)
 
   const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
 
@@ -402,7 +404,7 @@ export async function completePasswordReset(
   try {
     results = await server.database.transaction([
       {
-        statement: `UPDATE user SET password_hash = ?, password_salt = ?, updated_at = ? FROM verification
+        statement: `UPDATE user SET password_hash = ?, password_salt = ?, ${updatedAt.assignment} FROM verification
 WHERE user.id = verification.user_id
 AND verification.id = ?
 AND ${createActionCondition(passwordResetActions)}
@@ -413,7 +415,7 @@ RETURNING user.id`,
         params: [
           newUserPasswordHash,
           newUserPasswordSalt,
-          toUnixSeconds(now),
+          ...updatedAt.params,
           passwordResetSessionId
         ]
       },

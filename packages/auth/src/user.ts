@@ -4,8 +4,9 @@ import { encodeHexLowerCase } from "@oslojs/encoding"
 import { isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError, UsernameAlreadySetError } from "./errors"
 import { argon2idKey } from "./hashing"
-import { fromUnixSeconds, toUnixSeconds } from "./time"
+import { fromUnixSeconds } from "./time"
 import type { Server, SharedServer } from "./server"
+import { createUserUpdatedAtAssignment } from "./user_updated_at"
 
 export interface User {
   id: string
@@ -227,22 +228,24 @@ export async function setUserUsername(
   userId: string,
   username: string
 ): Promise<void> {
+  // Saving the same username again isn't a change.
+  const updatedAt = createUserUpdatedAtAssignment(new Date(), {
+    condition: "username = ? AND display_username = ?",
+    params: [username.toLowerCase(), username]
+  })
+
   let results: Rows[]
 
   try {
     results = await server.database.transaction([
       {
-        // Saving the same username again isn't a change.
-        statement: `UPDATE user SET username = ?, display_username = ?,
-updated_at = CASE WHEN username = ? AND display_username = ? THEN updated_at ELSE ? END
+        statement: `UPDATE user SET username = ?, display_username = ?, ${updatedAt.assignment}
 WHERE id = ? AND (username IS NULL OR username = ?)
 RETURNING id`,
         params: [
           username.toLowerCase(),
           username,
-          username.toLowerCase(),
-          username,
-          toUnixSeconds(new Date()),
+          ...updatedAt.params,
           userId,
           username.toLowerCase()
         ]

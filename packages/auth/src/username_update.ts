@@ -14,6 +14,7 @@ import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { createOtherSigninMethodCondition, createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
   createUserIdentityVerifiedStatements,
   createUserVerificationInsertStatement,
@@ -194,22 +195,24 @@ export async function completeUsernameUpdate(
   userId: string,
   newUsername: string
 ): Promise<void> {
+  const updatedAt = createUserUpdatedAtAssignment(new Date(), {
+    condition: "username = ? AND display_username = ?",
+    params: [newUsername.toLowerCase(), newUsername]
+  })
+
   let results: Rows[]
 
   try {
     results = await server.database.transaction([
       {
-        statement: `UPDATE user SET username = ?, display_username = ?,
-updated_at = CASE WHEN username = ? AND display_username = ? THEN updated_at ELSE ? END
+        statement: `UPDATE user SET username = ?, display_username = ?, ${updatedAt.assignment}
 WHERE id = ?
 AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'username_update' AND identity_verified = 1)
 RETURNING id`,
         params: [
           newUsername.toLowerCase(),
           newUsername,
-          newUsername.toLowerCase(),
-          newUsername,
-          toUnixSeconds(new Date()),
+          ...updatedAt.params,
           userId,
           usernameUpdateSessionId
         ]
@@ -238,6 +241,7 @@ export async function completeUsernameRemoval(
   userId: string
 ): Promise<void> {
   const { condition, params } = createOtherSigninMethodCondition(server, userId, { username: true })
+  const updatedAt = createUserUpdatedAtAssignment(new Date())
 
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
@@ -246,11 +250,11 @@ export async function completeUsernameRemoval(
       params: [userId]
     },
     {
-      statement: `UPDATE user SET username = NULL, display_username = NULL, updated_at = ? WHERE id = ? AND username IS NOT NULL
+      statement: `UPDATE user SET username = NULL, display_username = NULL, ${updatedAt.assignment} WHERE id = ? AND username IS NOT NULL
 AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'username_update' AND identity_verified = 1)
 AND ${condition}
 RETURNING id`,
-      params: [toUnixSeconds(new Date()), userId, usernameUpdateSessionId, ...params]
+      params: [...updatedAt.params, userId, usernameUpdateSessionId, ...params]
     },
     createVerificationDeletionStatement(
       "verification.id = ? AND verification.action = 'username_update' AND verification.identity_verified = 1",

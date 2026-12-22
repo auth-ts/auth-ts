@@ -253,7 +253,8 @@ export function createTwoFactorVerificationSessionsDeletionStatements(
 
 // Runs when the enrolled methods change. Everything here was allowed or checked with the methods
 // before that. Another pending change could otherwise add a method without a second step, or remove
-// one that became the last without saying so. A password reset whose code was used can't ask for a second
+// one that became the last without saying so. Recovery codes replace the second step, so making them
+// takes the methods of now. A password reset whose code was used can't ask for a second
 // step again, so it has to start over.
 export function createTwoFactorChangeDeletionStatement(
   userId: string,
@@ -261,7 +262,7 @@ export function createTwoFactorChangeDeletionStatement(
   conditionParams: unknown[]
 ): DatabaseStatement {
   return createVerificationDeletionStatement(
-    `verification.user_id = ? AND (verification.action IN ('two_factor_verification', 'two_factor_registration', 'two_factor_deletion', 'remembered_device')
+    `verification.user_id = ? AND (verification.action IN ('two_factor_verification', 'two_factor_registration', 'two_factor_deletion', 'recovery_code_generation', 'remembered_device')
 OR (${createActionCondition(passwordResetActions)} AND verification.identity_verified = 1)) AND ${condition}`,
     [userId, ...conditionParams]
   )

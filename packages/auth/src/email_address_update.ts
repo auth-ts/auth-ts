@@ -18,6 +18,7 @@ import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken 
 import { createOtherSigninMethodCondition, createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createUserTwoFactorMethodCondition } from "./two_factor"
+import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
   createUserIdentityVerifiedStatements,
   createUserVerificationInsertStatement,
@@ -284,16 +285,21 @@ AND verification.code_hash = ?`
 
   const params = [emailAddressUpdateSessionId, newEmailAddressVerificationCodeHash]
 
+  // Another session can have saved the same one first.
+  const updatedAt = createUserUpdatedAtAssignment(new Date(), {
+    condition: "user.email_address = verification.identifier",
+    params: []
+  })
+
   return [
     {
-      // Another session can have saved the same one first.
       statement: `UPDATE user SET email_address = verification.identifier,
-updated_at = CASE WHEN user.email_address = verification.identifier THEN user.updated_at ELSE ? END
+${updatedAt.assignment}
 FROM verification
 WHERE user.id = verification.user_id
 AND ${completable}
 RETURNING user.id`,
-      params: [toUnixSeconds(new Date()), ...params]
+      params: [...updatedAt.params, ...params]
     },
     // Codes sent to the old email address stop working, and so does what they were used for.
     createVerificationDeletionStatement(
@@ -358,6 +364,8 @@ export async function completeEmailAddressRemoval(
     emailAddress: true
   })
 
+  const updatedAt = createUserUpdatedAtAssignment(new Date())
+
   const removedCondition = "EXISTS (SELECT 1 FROM user WHERE id = ? AND email_address IS NULL)"
 
   const results = await server.database.transaction([
@@ -367,12 +375,12 @@ export async function completeEmailAddressRemoval(
       params: [userId]
     },
     {
-      statement: `UPDATE user SET email_address = NULL, updated_at = ? WHERE id = ? AND email_address IS NOT NULL
+      statement: `UPDATE user SET email_address = NULL, ${updatedAt.assignment} WHERE id = ? AND email_address IS NOT NULL
 ${server.twoFactor ? `AND NOT ${createUserTwoFactorMethodCondition("email_code")}` : ""}
 AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'email_address_update' AND identity_verified = 1 AND identifier IS NULL)
 AND ${condition}
 RETURNING id`,
-      params: [toUnixSeconds(new Date()), userId, emailAddressUpdateSessionId, ...params]
+      params: [...updatedAt.params, userId, emailAddressUpdateSessionId, ...params]
     },
     createVerificationDeletionStatement(
       "verification.id = ? AND verification.action = 'email_address_update' AND verification.identity_verified = 1 AND verification.identifier IS NULL",

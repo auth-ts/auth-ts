@@ -17,6 +17,7 @@ import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken 
 import { createOtherSigninMethodCondition, createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createUserTwoFactorMethodCondition } from "./two_factor"
+import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
   createPhoneNumberVerificationCodeInsertStatement,
   createUserIdentityVerifiedStatements,
@@ -290,16 +291,21 @@ AND ${phoneNumberVerificationCodeCondition}`
 
   const params = [phoneNumberUpdateSessionId, newPhoneNumberVerificationCodeHash]
 
+  // Another session can have saved the same one first.
+  const updatedAt = createUserUpdatedAtAssignment(new Date(), {
+    condition: "user.phone_number = verification.identifier",
+    params: []
+  })
+
   return [
     {
-      // Another session can have saved the same one first.
       statement: `UPDATE user SET phone_number = verification.identifier,
-updated_at = CASE WHEN user.phone_number = verification.identifier THEN user.updated_at ELSE ? END
+${updatedAt.assignment}
 FROM verification
 WHERE user.id = verification.user_id
 AND ${completable}
 RETURNING user.id`,
-      params: [toUnixSeconds(new Date()), ...params]
+      params: [...updatedAt.params, ...params]
     },
     // Codes sent to the old phone number stop working, and so does what they were used for.
     createVerificationDeletionStatement(
@@ -350,6 +356,8 @@ export async function completePhoneNumberRemoval(
     phoneNumber: true
   })
 
+  const updatedAt = createUserUpdatedAtAssignment(new Date())
+
   const removedCondition = "EXISTS (SELECT 1 FROM user WHERE id = ? AND phone_number IS NULL)"
 
   const results = await server.database.transaction([
@@ -359,12 +367,12 @@ export async function completePhoneNumberRemoval(
       params: [userId]
     },
     {
-      statement: `UPDATE user SET phone_number = NULL, updated_at = ? WHERE id = ? AND phone_number IS NOT NULL
+      statement: `UPDATE user SET phone_number = NULL, ${updatedAt.assignment} WHERE id = ? AND phone_number IS NOT NULL
 ${server.twoFactor ? `AND NOT ${createUserTwoFactorMethodCondition("phone_code")}` : ""}
 AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'phone_number_update' AND identity_verified = 1 AND identifier IS NULL)
 AND ${condition}
 RETURNING id`,
-      params: [toUnixSeconds(new Date()), userId, phoneNumberUpdateSessionId, ...params]
+      params: [...updatedAt.params, userId, phoneNumberUpdateSessionId, ...params]
     },
     createVerificationDeletionStatement(
       "verification.id = ? AND verification.action = 'phone_number_update' AND verification.identity_verified = 1 AND verification.identifier IS NULL",
