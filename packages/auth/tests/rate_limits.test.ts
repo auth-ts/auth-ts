@@ -272,6 +272,7 @@ test("limits requests to 100 a second per IP address", async () => {
 })
 
 test("counts an IPv6 network as one IP address", async () => {
+  advanceTime(0)
   const app = await createTestApp()
 
   const send = async (clientIPAddress: string) => {

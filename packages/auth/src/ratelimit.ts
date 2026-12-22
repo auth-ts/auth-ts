@@ -204,6 +204,10 @@ RETURNING token_count`,
 
 // Anyone on an IPv6 network can switch between its addresses, so the network is counted as one.
 export function getClientIPAddressRateLimitKey(clientIPAddress: string): string {
+  if (!clientIPAddress.includes(":")) {
+    return clientIPAddress
+  }
+
   let hostname: string
 
   try {
