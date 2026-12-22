@@ -279,11 +279,11 @@ His older Lucia examples have two-step verification with authenticator apps: [on
 - **Texted codes have the same limit as codes from an app:** 5 tries, then one every 30 minutes. At one a minute, someone with the password could guess 6 digits if they kept trying for a year. Email codes are longer and keep one a minute.
 - **`enabled: false`** stops new setups and nothing else. If a method is left out, its users need a recovery code. If `twoFactor` is missing while someone still uses it, every action is refused and the reason is logged. `generate` doesn't drop the columns and tables unless you pass `--allow-removal`.
 
-| Added                    | What it's for                                    | Where it comes from |
-| ------------------------ | ------------------------------------------------ | ------------------- |
-| `totp_credential`        | The encrypted keys of authenticator apps.        | His older example   |
-| `user.two_factor_method` | The method, or empty.                            | Ours                |
-| `verification.totp_key`  | The encrypted key of an app that's being set up. | Ours                |
+| Added                    | What it's for                                    | Where it comes from                                   |
+| ------------------------ | ------------------------------------------------ | ----------------------------------------------------- |
+| `totp_credential`        | The encrypted keys of authenticator apps.        | His older example                                     |
+| `user.two_factor_method` | The method, or empty.                            | Ours                                                  |
+| `verification.totp_key`  | The encrypted key of an app that's being set up. | His older `user.totp_key`, which holds the key in use |
 
 Only the columns and tables of the methods an app offers exist. Without authenticator apps there is no `totp_credential` and no `totp_key`.
 
