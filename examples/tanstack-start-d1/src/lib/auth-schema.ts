@@ -51,7 +51,6 @@ export const verifications = sqliteTable(
     expiresAt: integer("expiresAt").notNull(),
     identityVerified: integer("identityVerified").notNull().default(0),
     identifier: text("identifier"),
-    code: text("code"),
     codeHash: blob("codeHash", { mode: "buffer" }),
     codeSalt: blob("codeSalt", { mode: "buffer" }),
     passkeyVerificationChallenge: blob("passkeyVerificationChallenge", { mode: "buffer" }),

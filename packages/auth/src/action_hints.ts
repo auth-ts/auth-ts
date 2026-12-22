@@ -16,7 +16,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
   /** End this sign-up. Start again with start_signup. */
   cancel_signup(...args: ArgumentsFor<"cancel_signup">): ResultFor<"cancel_signup">
 
-  /** Resend the sign-up code by email. Next, call verify_signup_email_address_verification_code. */
+  /** Send a new sign-up code by email. The last one stops working. Next, call verify_signup_email_address_verification_code. */
   send_signup_email_address_verification_code(
     ...args: ArgumentsFor<"send_signup_email_address_verification_code">
   ): ResultFor<"send_signup_email_address_verification_code">
@@ -26,7 +26,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"verify_signup_email_address_verification_code">
   ): ResultFor<"verify_signup_email_address_verification_code">
 
-  /** Resend the sign-up code by text. Next, call verify_signup_phone_number_verification_code. */
+  /** Send a new sign-up code by text. The last one stops working. Next, call verify_signup_phone_number_verification_code. */
   send_signup_phone_number_verification_code(
     ...args: ArgumentsFor<"send_signup_phone_number_verification_code">
   ): ResultFor<"send_signup_phone_number_verification_code">
@@ -190,7 +190,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"set_email_address_update_new_email_address">
   ): ResultFor<"set_email_address_update_new_email_address">
 
-  /** Resend the code to the proposed email address. The existing identifier is unchanged. */
+  /** Send a new code to the proposed email address. The last one stops working. The existing identifier is unchanged. */
   send_email_address_update_new_email_address_verification_code(
     ...args: ArgumentsFor<"send_email_address_update_new_email_address_verification_code">
   ): ResultFor<"send_email_address_update_new_email_address_verification_code">
@@ -220,7 +220,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"set_phone_number_update_new_phone_number">
   ): ResultFor<"set_phone_number_update_new_phone_number">
 
-  /** Resend the code to the proposed phone number. The existing identifier is unchanged. */
+  /** Send a new code to the proposed phone number. The last one stops working. The existing identifier is unchanged. */
   send_phone_number_update_new_phone_number_verification_code(
     ...args: ArgumentsFor<"send_phone_number_update_new_phone_number_verification_code">
   ): ResultFor<"send_phone_number_update_new_phone_number_verification_code">

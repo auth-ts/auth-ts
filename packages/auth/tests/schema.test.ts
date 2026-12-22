@@ -19,8 +19,6 @@ function createOptions(
       signinCode: methods.includes("signinCode"),
       oauth: methods.includes("oauth")
     },
-    passwordResetEmailCode: methods.includes("password") && options.emailAddress !== false,
-    passwordResetPhoneCode: methods.includes("password") && options.phoneNumber === true,
     passkeyOnly: methods.includes("passkey"),
     emailAddress: true,
     phoneNumber: false,
@@ -68,7 +66,7 @@ test("everything takes eight tables", () => {
   ])
 
   const columns = getTables(options).flatMap((table) => getColumns(options, table))
-  expect(columns).toHaveLength(72)
+  expect(columns).toHaveLength(71)
 })
 
 const alwaysNeeded = [
@@ -84,7 +82,7 @@ const alwaysNeeded = [
   "identifier"
 ]
 
-const codeColumns = ["code", "code_hash", "code_salt"]
+const codeColumns = ["code_hash", "code_salt"]
 const passkeyColumns = ["webauthn_credential_id", "webauthn_authenticator_id", "cose_public_key"]
 const oauthColumns = ["state", "code_verifier", "redirect_url", "error_url"]
 
@@ -153,30 +151,19 @@ test.each<Dialect>(["sqlite", "postgresql"])(
   }
 )
 
-test("a code is only stored where the app sends one", () => {
+test("codes are hashed wherever there is an email address or phone number", () => {
   const getCodes = (methods: AuthMethod[], options: Partial<SchemaOptions>) =>
-    getColumns(createOptions(methods, options)).filter((column) => codeColumns.includes(column))
+    getColumns(createOptions(methods, options)).filter((column) => column.includes("code"))
 
-  expect(getCodes(["passkey", "oauth"], { emailAddress: false })).toEqual([])
+  const oauthOnly = { emailAddress: false, phoneNumber: false }
+  expect(getCodes(["oauth"], oauthOnly)).toEqual(["code_verifier"])
+  expect(getCodes(["passkey", "oauth"], oauthOnly)).toEqual(["code_verifier"])
 
-  // A phone number to confirm, and to send a code to.
-  expect(getCodes(["oauth"], { emailAddress: false, phoneNumber: true })).toEqual(codeColumns)
-  expect(getCodes(["oauth"], {})).toEqual(codeColumns)
-
-  // Without another method, the password is what confirms it's you.
-  const withoutReset = { passwordResetEmailCode: false, passwordResetPhoneCode: false }
-  expect(getCodes(["password"], withoutReset)).toEqual(["code"])
-  expect(getCodes(["password"], { ...withoutReset, twoFactor: true })).toEqual(codeColumns)
-
-  expect(getCodes(["password"], { ...withoutReset, passwordResetEmailCode: true })).toEqual(
-    codeColumns
-  )
-
-  expect(getCodes(["password"], { ...withoutReset, passwordResetPhoneCode: true })).toEqual(
-    codeColumns
-  )
-
-  expect(getCodes(["signinCode"], withoutReset)).toEqual(codeColumns)
+  for (const methods of [["password"], ["signinCode"], ["password", "passkey"]] as AuthMethod[][]) {
+    expect(getCodes(methods, {})).toEqual(codeColumns)
+    expect(getCodes(methods, { emailAddress: false, phoneNumber: true })).toEqual(codeColumns)
+    expect(getCodes(methods, { phoneNumber: true })).toEqual(codeColumns)
+  }
 })
 
 test("username and phone number only add columns to the user", () => {

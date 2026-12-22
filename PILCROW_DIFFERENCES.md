@@ -56,6 +56,16 @@ The book doesn't give a number of days for sessions. 7 is our choice. It suggest
 - **Password hashing can run on the main thread.** His book says to move it off the main thread in JavaScript. Node versions with built-in Argon2 do that. Cloudflare Workers, Bun and older Node versions don't have it, so the hash runs in WebAssembly or JavaScript on the main thread.
 - **Resetting a password takes one code** if the account has no two-step verification, by email as in his basic app, or by text. His book says to generally ask for a second factor too. Accounts with two-step verification need both, [with one exception](#two-step-verification).
 
+## Verification codes
+
+His apps store the code for a sign-up or a new email address as it is, and send the same one again. His book [allows that](https://auth.pilcrowonpaper.com/email-address-verification-codes), but says to use a longer code and hash it if people gain something from verifying a particular address. A library can't know what your app gives them, so ours are hashed.
+
+- **They're hashed like his sign-in codes,** with Argon2id and a new salt for every code. The same goes for the codes for phone numbers. No code is stored in plain text.
+- **They keep his eight digits,** and six by text.
+- **Sending one again makes a new code,** because the last one can't be read back. The last one stops working right away, even if the new one can't be delivered. The operation doesn't get more time, and the attempts aren't reset.
+- **A code that is replaced while it's being checked is refused.** Sign-ups return `incorrect_verification_code`, and new email addresses and phone numbers return `conflict`.
+- **The functions that read a session** return the hash and salt, such as `emailAddressVerificationCodeHash`, where his return the code.
+
 ## Cookies
 
 - **The server sets the cookies, as `HttpOnly`.** In his apps, page scripts set them and send the tokens in the request body. Ours reads the tokens from the cookies, and they never reach the browser's JavaScript.
@@ -118,7 +128,6 @@ His two apps only have email addresses, so everything here is an addition. Witho
 - **You can set `emailAddress`, `phoneNumber` or both.** An account can have either one or both. Neither can be shared between accounts, and accounts are never merged.
 - **`signinCode` and `password` work by email, text or both,** depending on which functions you pass in. An action without its function is refused. You can't sign up with a phone number or email address that you couldn't sign in with later.
 - **Texted codes are six digits and last 10 minutes.** The sign-up, password reset or change they belong to still lasts an hour. An expired code returns the same error code as a wrong one. Email codes are unchanged.
-- **Sending a verification code again** sends the same one, as his does, until it expires. Then a new one is made. It doesn't reset the attempts.
 - **Phone numbers are a plus sign and 7 to 15 digits,** such as `+14155550123`. The first digit can't be zero. Anything else returns `invalid_phone_number`.
 - **A phone number counts as a way to sign in,** as an email address does, if it can get a sign-in code or password reset, or if the user already has a password.
 - **Changing a phone number ends the codes sent to the old one,** as his email address update does. Neither one ends the other's codes.
@@ -408,8 +417,7 @@ Only the storage is shared. Each operation is still a session of its own, with h
 | `expires_at`                                                             | An hour after it started. His apps calculate it from `created_at`.                                                    | Lucia v3                                                                                |
 | `identity_verified`                                                      | Whether this step is verified. For a sign-up, it's the email address or phone number.                                 | His apps                                                                                |
 | `identifier`                                                             | The email address, phone number, provider, or name of an action.                                                      | Ours                                                                                    |
-| `code`                                                                   | A code that confirms a new email address or phone number.                                                             | His older examples                                                                      |
-| `code_hash`, `code_salt`                                                 | A code that signs in, resets a password or confirms it's you.                                                         | His `email_code_hash`, shortened                                                        |
+| `code_hash`, `code_salt`                                                 | Every emailed or texted code.                                                                                         | His `email_code_hash`, shortened                                                        |
 | `passkey_verification_challenge`                                         | The challenge for a passkey.                                                                                          | His `identity_verification_session`. His `passkey_signin_attempt` calls it `challenge`. |
 | `webauthn_credential_id`, `webauthn_authenticator_id`, `cose_public_key` | A passkey that is being registered.                                                                                   | His `passkey` table                                                                     |
 

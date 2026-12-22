@@ -199,7 +199,7 @@ describe("connecting", () => {
 
   test("a failing notice doesn't stop it", async () => {
     const { app, browser } = await createSignedInApp()
-    app.failingEmails.add("sendOAuthAccountConnectedNotificationEmail")
+    app.failingMessages.add("sendOAuthAccountConnectedNotificationEmail")
     expect(await connectOAuthAccount(app, browser)).toBe("ok")
     expect(app.logs).toHaveLength(1)
   })
@@ -373,7 +373,7 @@ describe("disconnecting", () => {
     await expectOk(browser.run("cancel_oauth_account_disconnection"))
     expect(await app.auth.getUserOAuthAccounts(userId)).toHaveLength(1)
 
-    app.failingEmails.add("sendOAuthAccountDisconnectedNotificationEmail")
+    app.failingMessages.add("sendOAuthAccountDisconnectedNotificationEmail")
     await expectOk(browser.run("start_oauth_account_disconnection", { oauthAccountId }))
     await verifyIdentityWithEmailCode(app, browser)
     await expectOk(browser.run("confirm_oauth_account_disconnection"))

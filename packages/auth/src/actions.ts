@@ -23,7 +23,6 @@ import { constantTimeCompare } from "./crypto"
 import { isAccountLimitReached, signOutDeviceAccount } from "./device_auth_session"
 import { verifyAccountIdentifierEmailAddressPattern } from "./email_address"
 import {
-  compareNewEmailAddressVerificationCode,
   completeEmailAddressRemoval,
   completeEmailAddressUpdate,
   createEmailAddressUpdateSession,
@@ -32,7 +31,8 @@ import {
   InvalidEmailAddressUpdateSessionTokenError,
   setEmailAddressUpdateAsUserIdentityVerified,
   setEmailAddressUpdateSessionNewEmailAddress,
-  validateEmailAddressUpdateSessionToken
+  validateEmailAddressUpdateSessionToken,
+  replaceEmailAddressUpdateSessionNewEmailAddressVerificationCode
 } from "./email_address_update"
 import {
   completeEmailCodeSigninSession,
@@ -206,7 +206,6 @@ import type { Server } from "./server"
 import { checkOtherSigninMethod } from "./signin_method"
 import { createSessionToken } from "./session"
 import {
-  compareEmailAddressVerificationCode,
   checkSignupSessionIdentifierAvailability,
   completeSignupWithoutPasskeyRegistration,
   completeSignupWithPasskeyRegistration,
@@ -216,7 +215,8 @@ import {
   isSignupAllowed,
   setSignupSessionAsEmailAddressVerified,
   setSignupSessionPasskeyWebauthnCredential,
-  validateSignupSessionToken
+  validateSignupSessionToken,
+  replaceSignupSessionEmailAddressVerificationCode
 } from "./signup"
 import {
   checkUserEmailAddressAvailability,
@@ -324,9 +324,11 @@ export async function startSignupAction(
 
   let signupSession
   let signupSessionSecret: Uint8Array
+  let emailAddressVerificationCode: string
 
   try {
-    ;({ signupSession, signupSessionSecret } = await createSignupSession(server, emailAddress))
+    ;({ signupSession, signupSessionSecret, emailAddressVerificationCode } =
+      await createSignupSession(server, emailAddress))
   } catch (error) {
     logActionInternalError(
       server,
@@ -351,7 +353,7 @@ export async function startSignupAction(
     await sendSignupEmailAddressVerificationCodeEmail(
       server,
       signupSession.emailAddress,
-      signupSession.emailAddressVerificationCode
+      emailAddressVerificationCode
     )
   } catch (error) {
     logActionInternalError(
@@ -455,7 +457,7 @@ export async function sendSignupEmailAddressVerificationCodeAction(
     return { errorCode: "email_address_already_verified" }
   }
 
-  if (signupSession.emailAddress === null || signupSession.emailAddressVerificationCode === null) {
+  if (signupSession.emailAddress === null) {
     return { errorCode: "email_address_not_set" }
   }
 
@@ -483,11 +485,30 @@ export async function sendSignupEmailAddressVerificationCodeAction(
     return { errorCode: "rate_limited" }
   }
 
+  let emailAddressVerificationCode: string
+
+  try {
+    emailAddressVerificationCode = await replaceSignupSessionEmailAddressVerificationCode(
+      server,
+      signupSession.id
+    )
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionSendSignupEmailAddressVerificationCode,
+      `failed to replace signup email address verification code: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
   try {
     await sendSignupEmailAddressVerificationCodeEmail(
       server,
       signupSession.emailAddress,
-      signupSession.emailAddressVerificationCode
+      emailAddressVerificationCode
     )
   } catch (error) {
     logActionInternalError(
@@ -543,7 +564,11 @@ export async function verifySignupEmailAddressVerificationCodeAction(
     return { errorCode: "email_address_already_verified" }
   }
 
-  if (signupSession.emailAddress === null) {
+  if (
+    signupSession.emailAddress === null ||
+    signupSession.emailAddressVerificationCodeHash === null ||
+    signupSession.emailAddressVerificationCodeSalt === null
+  ) {
     return { errorCode: "email_address_not_set" }
   }
 
@@ -551,7 +576,18 @@ export async function verifySignupEmailAddressVerificationCodeAction(
     return { errorCode: "rate_limited" }
   }
 
-  if (!compareEmailAddressVerificationCode(signupSession, verificationCode)) {
+  const emailAddressVerificationCodeHash = await hashEmailCode(
+    server,
+    verificationCode,
+    signupSession.emailAddressVerificationCodeSalt
+  )
+
+  if (
+    !constantTimeCompare(
+      signupSession.emailAddressVerificationCodeHash,
+      emailAddressVerificationCodeHash
+    )
+  ) {
     logSignupEmailAddressVerificationFailedRequestEvent(
       server,
       requestId,
@@ -564,8 +600,17 @@ export async function verifySignupEmailAddressVerificationCodeAction(
   }
 
   try {
-    await setSignupSessionAsEmailAddressVerified(server, signupSession.id)
+    await setSignupSessionAsEmailAddressVerified(
+      server,
+      signupSession.id,
+      emailAddressVerificationCodeHash
+    )
   } catch (error) {
+    // Another code may have been sent in the meantime.
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "incorrect_verification_code" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -3732,18 +3777,6 @@ export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeActio
     return { errorCode: "new_email_address_not_set" }
   }
 
-  if (emailAddressUpdateSession.newEmailAddressVerificationCode === null) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSendEmailAddressUpdateNewEmailAddressVerificationCode,
-      "new email address verification code not defined"
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
   if (
     !(await server.unverifiedEmailAddressEmailRateLimit.consume(
       emailAddressUpdateSession.newEmailAddress
@@ -3752,11 +3785,31 @@ export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeActio
     return { errorCode: "rate_limited" }
   }
 
+  let newEmailAddressVerificationCode: string
+
+  try {
+    newEmailAddressVerificationCode =
+      await replaceEmailAddressUpdateSessionNewEmailAddressVerificationCode(
+        server,
+        emailAddressUpdateSession.id
+      )
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionSendEmailAddressUpdateNewEmailAddressVerificationCode,
+      `failed to replace new email address verification code: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
   try {
     await sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail(
       server,
       emailAddressUpdateSession.newEmailAddress,
-      emailAddressUpdateSession.newEmailAddressVerificationCode
+      newEmailAddressVerificationCode
     )
   } catch (error) {
     logActionInternalError(
@@ -3844,7 +3897,10 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
     return { errorCode: "new_email_address_not_set" }
   }
 
-  if (emailAddressUpdateSession.newEmailAddressVerificationCode === null) {
+  if (
+    emailAddressUpdateSession.newEmailAddressVerificationCodeHash === null ||
+    emailAddressUpdateSession.newEmailAddressVerificationCodeSalt === null
+  ) {
     logActionInternalError(
       server,
       requestId,
@@ -3864,7 +3920,18 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
     return { errorCode: "rate_limited" }
   }
 
-  if (!compareNewEmailAddressVerificationCode(emailAddressUpdateSession, verificationCode)) {
+  const newEmailAddressVerificationCodeHash = await hashEmailCode(
+    server,
+    verificationCode,
+    emailAddressUpdateSession.newEmailAddressVerificationCodeSalt
+  )
+
+  if (
+    !constantTimeCompare(
+      emailAddressUpdateSession.newEmailAddressVerificationCodeHash,
+      newEmailAddressVerificationCodeHash
+    )
+  ) {
     logEmailAddressUpdateNewEmailAddressVerificationFailedRequestEvent(
       server,
       requestId,
@@ -3904,7 +3971,11 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
   let oldUserEmailAddress: string | null
 
   try {
-    oldUserEmailAddress = await completeEmailAddressUpdate(server, emailAddressUpdateSession.id)
+    oldUserEmailAddress = await completeEmailAddressUpdate(
+      server,
+      emailAddressUpdateSession.id,
+      newEmailAddressVerificationCodeHash
+    )
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
       return { errorCode: "conflict" }

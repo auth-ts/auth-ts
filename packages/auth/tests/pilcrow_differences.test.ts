@@ -276,7 +276,7 @@ describe("a notice that can't be sent doesn't fail the action", () => {
     const app = await createTestApp({ logs: { requestEmail: true } })
     const browser = app.openBrowser()
     await signUp(app, browser)
-    app.failingEmails.add(type)
+    app.failingMessages.add(type)
     app.logs.length = 0
 
     expect(await run(app, browser)).toBe("ok")
@@ -380,9 +380,9 @@ test("a new email address can be sent its code again after the first one fails",
   const action = "set_email_address_update_new_email_address"
   const newEmailAddress = "new@example.com"
   const email = "sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail"
-  app.failingEmails.add(email)
+  app.failingMessages.add(email)
   expect(await browser.run(action, { newEmailAddress })).toBe("unexpected_error")
-  app.failingEmails.delete(email)
+  app.failingMessages.delete(email)
   expect(await browser.run(action, { newEmailAddress })).toBe("new_email_address_already_set")
 
   await expectOk(browser.run("send_email_address_update_new_email_address_verification_code"))

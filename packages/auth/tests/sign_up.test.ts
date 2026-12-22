@@ -106,13 +106,13 @@ test("refuses a wrong verification code", async () => {
   expect(await browser.run("set_signup_password", { password })).toBe("email_address_not_verified")
 })
 
-test("sends the same verification code again", async () => {
+test("sends a new verification code when asked again", async () => {
   const app = await createTestApp()
   const browser = app.openBrowser()
   await expectOk(browser.run("start_signup", { emailAddress: "user@example.com" }))
   await expectOk(browser.run("send_signup_email_address_verification_code"))
   expect(app.emails).toHaveLength(2)
-  expect(app.emails[1]).toEqual(app.emails[0])
+  expect(app.emails[1]!.value).not.toBe(app.emails[0]!.value)
 
   await expectOk(
     browser.run("verify_signup_email_address_verification_code", {

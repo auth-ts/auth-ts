@@ -552,11 +552,11 @@ describe("the second step", () => {
 
     await expectOk(browser.run("start_two_factor_registration"))
     expect(await verifyIdentity(app, browser, "phone_code", "")).toBe("ok")
-    app.failingEmails.add("sendTwoFactorEmailCode")
+    app.failingMessages.add("sendTwoFactorEmailCode")
     expect(await browser.run("issue_two_factor_registration_email_code")).toBe("unexpected_error")
     expect(getLogs()).toHaveLength(2)
 
-    app.failingEmails.clear()
+    app.failingMessages.clear()
     advanceTime(minute)
     await verifyTwoFactorRegistration(app, browser, "email_code")
     const nextVisitor = app.openBrowser()

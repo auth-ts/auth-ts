@@ -259,7 +259,7 @@ test("skips the notices that are left out", async () => {
 test("fails when an email with a code can't be sent", async () => {
   const app = await createTestApp()
   const browser = app.openBrowser()
-  app.failingEmails.add("sendSignupEmailAddressVerificationCodeEmail")
+  app.failingMessages.add("sendSignupEmailAddressVerificationCodeEmail")
   expect(await browser.run("start_signup", { emailAddress })).toBe("unexpected_error")
 
   expect(app.logs).toMatchObject([

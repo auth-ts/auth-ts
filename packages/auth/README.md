@@ -517,7 +517,7 @@ await authClient.sendAction("verify_phone_number_update_new_phone_number_verific
 
 ### Codes and limits
 
-Texted codes are six digits and last 10 minutes. Sending one again during a sign-up or a number change sends the same code, and it doesn't last longer. After 10 minutes, people get a new one.
+Texted codes are six digits and last 10 minutes. Sending one again makes a new code, and the last one stops working. This is the same for emailed codes.
 
 Texts cost money, so there are extra limits. A number gets one text every 30 seconds. Codes to [confirm it's them](#confirm-its-them) have their own 30 seconds, so a stranger who asks for sign-in codes can't hold them up. An IP address can ask for 10 texts, then one every 10 minutes. The limit for IP addresses only works if your app gets the visitor's IP address, so check `clientIPAddressHeader` in the [options](#options).
 

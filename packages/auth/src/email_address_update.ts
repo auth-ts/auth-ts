@@ -1,9 +1,11 @@
 import type { Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
-import { constantTimeCompare, constantTimeCompareStrings } from "./crypto"
+import { constantTimeCompare } from "./crypto"
 import { type DatabaseStatement, isConstraintError } from "./database"
 import { generateEmailAddressVerificationCode } from "./email_address_verification"
+import { hashEmailCode } from "./email_code"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
+import { generateHashingSalt } from "./hashing"
 import {
   createIdentityVerificationSession,
   createIdentityVerificationSessionInsertStatement,
@@ -29,7 +31,8 @@ export interface EmailAddressUpdateSession {
   secretHash: Uint8Array
   identityVerified: boolean
   newEmailAddress: string | null
-  newEmailAddressVerificationCode: string | null
+  newEmailAddressVerificationCodeHash: Uint8Array | null
+  newEmailAddressVerificationCodeSalt: Uint8Array | null
   createdAt: Date
 }
 
@@ -38,20 +41,6 @@ function compareSecretAgainstHash(
   secret: Uint8Array
 ): boolean {
   return constantTimeCompare(hashSessionSecret(secret), emailAddressUpdateSession.secretHash)
-}
-
-export function compareNewEmailAddressVerificationCode(
-  emailAddressUpdateSession: EmailAddressUpdateSession,
-  newEmailAddressVerificationCode: string
-): boolean {
-  if (emailAddressUpdateSession.newEmailAddressVerificationCode === null) {
-    return false
-  }
-
-  return constantTimeCompareStrings(
-    newEmailAddressVerificationCode,
-    emailAddressUpdateSession.newEmailAddressVerificationCode
-  )
 }
 
 export async function createEmailAddressUpdateSession(
@@ -73,7 +62,8 @@ export async function createEmailAddressUpdateSession(
     secretHash: hashSessionSecret(emailAddressUpdateSessionSecret),
     identityVerified: false,
     newEmailAddress: null,
-    newEmailAddressVerificationCode: null,
+    newEmailAddressVerificationCodeHash: null,
+    newEmailAddressVerificationCodeSalt: null,
     createdAt: now
   }
 
@@ -112,7 +102,7 @@ export async function getEmailAddressUpdateSession(
   emailAddressUpdateSessionId: string
 ): Promise<EmailAddressUpdateSession> {
   const row = await server.database.queryOne(
-    "SELECT session_id, secret_hash, identity_verified, identifier, code, created_at FROM verification WHERE id = ? AND action = 'email_address_update' AND expires_at > ?",
+    "SELECT session_id, secret_hash, identity_verified, identifier, code_hash, code_salt, created_at FROM verification WHERE id = ? AND action = 'email_address_update' AND expires_at > ?",
     [emailAddressUpdateSessionId, toUnixSeconds(new Date())]
   )
 
@@ -126,8 +116,9 @@ export async function getEmailAddressUpdateSession(
     secretHash: row.bytes(1),
     identityVerified: Boolean(row.number(2)),
     newEmailAddress: row.stringNullable(3),
-    newEmailAddressVerificationCode: row.stringNullable(4),
-    createdAt: fromUnixSeconds(row.number(5))
+    newEmailAddressVerificationCodeHash: row.bytesNullable(4),
+    newEmailAddressVerificationCodeSalt: row.bytesNullable(5),
+    createdAt: fromUnixSeconds(row.number(6))
   }
 
   return emailAddressUpdateSession
@@ -225,10 +216,22 @@ export async function setEmailAddressUpdateSessionNewEmailAddress(
   newEmailAddress: string
 ): Promise<string> {
   const newEmailAddressVerificationCode = generateEmailAddressVerificationCode()
+  const newEmailAddressVerificationCodeSalt = generateHashingSalt()
+
+  const newEmailAddressVerificationCodeHash = await hashEmailCode(
+    server,
+    newEmailAddressVerificationCode,
+    newEmailAddressVerificationCodeSalt
+  )
 
   const result = await server.database.query(
-    "UPDATE verification SET identifier = ?, code = ? WHERE id = ? AND action = 'email_address_update' AND identifier IS NULL RETURNING id",
-    [newEmailAddress, newEmailAddressVerificationCode, emailAddressUpdateSessionId]
+    "UPDATE verification SET identifier = ?, code_hash = ?, code_salt = ? WHERE id = ? AND action = 'email_address_update' AND identifier IS NULL RETURNING id",
+    [
+      newEmailAddress,
+      newEmailAddressVerificationCodeHash,
+      newEmailAddressVerificationCodeSalt,
+      emailAddressUpdateSessionId
+    ]
   )
 
   if (result.count() < 1) {
@@ -238,11 +241,46 @@ export async function setEmailAddressUpdateSessionNewEmailAddress(
   return newEmailAddressVerificationCode
 }
 
-function createCompletionStatements(emailAddressUpdateSessionId: string): DatabaseStatement[] {
+export async function replaceEmailAddressUpdateSessionNewEmailAddressVerificationCode(
+  server: Server,
+  emailAddressUpdateSessionId: string
+): Promise<string> {
+  const newEmailAddressVerificationCode = generateEmailAddressVerificationCode()
+  const newEmailAddressVerificationCodeSalt = generateHashingSalt()
+
+  const newEmailAddressVerificationCodeHash = await hashEmailCode(
+    server,
+    newEmailAddressVerificationCode,
+    newEmailAddressVerificationCodeSalt
+  )
+
+  const result = await server.database.query(
+    "UPDATE verification SET code_hash = ?, code_salt = ? WHERE id = ? AND action = 'email_address_update' AND identifier IS NOT NULL RETURNING id",
+    [
+      newEmailAddressVerificationCodeHash,
+      newEmailAddressVerificationCodeSalt,
+      emailAddressUpdateSessionId
+    ]
+  )
+
+  if (result.count() < 1) {
+    throw new ItemNotFoundError()
+  }
+
+  return newEmailAddressVerificationCode
+}
+
+function createCompletionStatements(
+  emailAddressUpdateSessionId: string,
+  newEmailAddressVerificationCodeHash: Uint8Array
+): DatabaseStatement[] {
   const completable = `verification.id = ?
 AND verification.action = 'email_address_update'
 AND verification.identifier IS NOT NULL
-AND verification.identity_verified = 1`
+AND verification.identity_verified = 1
+AND verification.code_hash = ?`
+
+  const params = [emailAddressUpdateSessionId, newEmailAddressVerificationCodeHash]
 
   return [
     {
@@ -250,22 +288,23 @@ AND verification.identity_verified = 1`
 WHERE user.id = verification.user_id
 AND ${completable}
 RETURNING user.id`,
-      params: [emailAddressUpdateSessionId]
+      params
     },
     // Codes sent to the old email address stop working.
     createVerificationDeletionStatement(
       `verification.user_id = (SELECT verification.user_id FROM verification WHERE ${completable})
 AND (verification.action IN ('identity_verification_email_code', 'two_factor_verification_email_code', 'two_factor_registration_email_code', 'email_code_signin')
 OR (verification.action IN ('password_reset', 'username_password_reset') AND verification.identity_verified = 0))`,
-      [emailAddressUpdateSessionId]
+      params
     ),
-    createVerificationDeletionStatement(completable, [emailAddressUpdateSessionId])
+    createVerificationDeletionStatement(completable, params)
   ]
 }
 
 export async function completeEmailAddressUpdate(
   server: Server,
-  emailAddressUpdateSessionId: string
+  emailAddressUpdateSessionId: string,
+  newEmailAddressVerificationCodeHash: Uint8Array
 ): Promise<string | null> {
   let results: Rows[]
 
@@ -277,7 +316,10 @@ INNER JOIN user ON verification.user_id = user.id
 WHERE verification.id = ? AND verification.action = 'email_address_update'`,
         params: [emailAddressUpdateSessionId]
       },
-      ...createCompletionStatements(emailAddressUpdateSessionId)
+      ...createCompletionStatements(
+        emailAddressUpdateSessionId,
+        newEmailAddressVerificationCodeHash
+      )
     ])
   } catch (error) {
     if (isConstraintError(error)) {

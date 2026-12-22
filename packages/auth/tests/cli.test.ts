@@ -121,7 +121,6 @@ test("keeps the columns of a method that is turned off", async () => {
   const schema = await read("auth-schema.ts")
 
   for (const column of [
-    "code",
     "code_hash",
     "code_salt",
     "passkey_verification_challenge",

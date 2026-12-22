@@ -1,13 +1,14 @@
 import type { Row, Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
 import { type AuthSession, createAuthSessionExpiration } from "./auth_session"
-import { constantTimeCompare, constantTimeCompareStrings } from "./crypto"
+import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
+import { hashEmailCode } from "./email_code"
 import { generateEmailAddressVerificationCode } from "./email_address_verification"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import type { Passkey } from "./passkey"
-import { generatePhoneCode } from "./phone_code"
+import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
@@ -23,7 +24,8 @@ import {
   createPhoneNumberVerificationCodeInsertStatement,
   createVerificationDeletionStatement,
   createVerificationExpiration,
-  deleteVerification
+  deleteVerification,
+  phoneNumberVerificationCodeCondition
 } from "./verification"
 
 export interface SignupInfo {
@@ -62,10 +64,12 @@ export interface SignupSession {
   targetUserId: string
   // A signup has either an email address or a phone number.
   emailAddress: string | null
-  emailAddressVerificationCode: string | null
+  emailAddressVerificationCodeHash: Uint8Array | null
+  emailAddressVerificationCodeSalt: Uint8Array | null
   emailAddressVerified: boolean
   phoneNumber: string | null
-  phoneNumberVerificationCode: string | null
+  phoneNumberVerificationCodeHash: Uint8Array | null
+  phoneNumberVerificationCodeSalt: Uint8Array | null
   phoneNumberVerificationCodeCreatedAt: Date | null
   phoneNumberVerified: boolean
   passkeyWebauthnCredentialId: Uint8Array | null
@@ -78,40 +82,13 @@ function compareSecretAgainstHash(signupSession: SignupSession, secret: Uint8Arr
   return constantTimeCompare(hashSessionSecret(secret), signupSession.secretHash)
 }
 
-export function compareEmailAddressVerificationCode(
-  signupSession: SignupSession,
-  emailAddressVerificationCode: string
-): boolean {
-  if (signupSession.emailAddressVerificationCode === null) {
-    return false
-  }
-
-  return constantTimeCompareStrings(
-    emailAddressVerificationCode,
-    signupSession.emailAddressVerificationCode
-  )
-}
-
-export function comparePhoneNumberVerificationCode(
-  signupSession: SignupSession,
-  phoneNumberVerificationCode: string
-): boolean {
-  if (signupSession.phoneNumberVerificationCode === null) {
-    return false
-  }
-
-  return constantTimeCompareStrings(
-    phoneNumberVerificationCode,
-    signupSession.phoneNumberVerificationCode
-  )
-}
-
 export async function createSignupSession(
   server: Server,
   emailAddress: string
 ): Promise<{
-  signupSession: SignupSession & { emailAddress: string; emailAddressVerificationCode: string }
+  signupSession: SignupSession & { emailAddress: string }
   signupSessionSecret: Uint8Array
+  emailAddressVerificationCode: string
 }> {
   const now = getCurrentTimeSecondPrecision()
 
@@ -119,15 +96,26 @@ export async function createSignupSession(
   const secret = generateSessionSecret()
   const secretHash = hashSessionSecret(secret)
 
+  const emailAddressVerificationCode = generateEmailAddressVerificationCode()
+  const emailAddressVerificationCodeSalt = generateHashingSalt()
+
+  const emailAddressVerificationCodeHash = await hashEmailCode(
+    server,
+    emailAddressVerificationCode,
+    emailAddressVerificationCodeSalt
+  )
+
   const signupSession = {
     id,
     secretHash,
     targetUserId: generateItemId(),
     emailAddress,
-    emailAddressVerificationCode: generateEmailAddressVerificationCode(),
+    emailAddressVerificationCodeHash,
+    emailAddressVerificationCodeSalt,
     emailAddressVerified: false,
     phoneNumber: null,
-    phoneNumberVerificationCode: null,
+    phoneNumberVerificationCodeHash: null,
+    phoneNumberVerificationCodeSalt: null,
     phoneNumberVerificationCodeCreatedAt: null,
     phoneNumberVerified: false,
     passkeyWebauthnCredentialId: null,
@@ -138,13 +126,14 @@ export async function createSignupSession(
 
   try {
     await server.database.execute(
-      "INSERT INTO verification (id, action, target_id, secret_hash, identifier, code, created_at, expires_at) VALUES (?, 'signup', ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO verification (id, action, target_id, secret_hash, identifier, code_hash, code_salt, created_at, expires_at) VALUES (?, 'signup', ?, ?, ?, ?, ?, ?, ?)",
       [
         signupSession.id,
         signupSession.targetUserId,
         signupSession.secretHash,
         signupSession.emailAddress,
-        signupSession.emailAddressVerificationCode,
+        emailAddressVerificationCodeHash,
+        emailAddressVerificationCodeSalt,
         toUnixSeconds(signupSession.createdAt),
         toUnixSeconds(createVerificationExpiration(signupSession.createdAt))
       ]
@@ -157,15 +146,16 @@ export async function createSignupSession(
     throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
-  return { signupSession, signupSessionSecret: secret }
+  return { signupSession, signupSessionSecret: secret, emailAddressVerificationCode }
 }
 
 export async function createPhoneNumberSignupSession(
   server: Server,
   phoneNumber: string
 ): Promise<{
-  signupSession: SignupSession & { phoneNumber: string; phoneNumberVerificationCode: string }
+  signupSession: SignupSession & { phoneNumber: string }
   signupSessionSecret: Uint8Array
+  phoneNumberVerificationCode: string
 }> {
   const now = getCurrentTimeSecondPrecision()
 
@@ -173,15 +163,26 @@ export async function createPhoneNumberSignupSession(
   const secret = generateSessionSecret()
   const secretHash = hashSessionSecret(secret)
 
+  const phoneNumberVerificationCode = generatePhoneCode()
+  const phoneNumberVerificationCodeSalt = generateHashingSalt()
+
+  const phoneNumberVerificationCodeHash = await hashPhoneCode(
+    server,
+    phoneNumberVerificationCode,
+    phoneNumberVerificationCodeSalt
+  )
+
   const signupSession = {
     id,
     secretHash,
     targetUserId: generateItemId(),
     emailAddress: null,
-    emailAddressVerificationCode: null,
+    emailAddressVerificationCodeHash: null,
+    emailAddressVerificationCodeSalt: null,
     emailAddressVerified: false,
     phoneNumber,
-    phoneNumberVerificationCode: generatePhoneCode(),
+    phoneNumberVerificationCodeHash,
+    phoneNumberVerificationCodeSalt,
     phoneNumberVerificationCodeCreatedAt: now,
     phoneNumberVerified: false,
     passkeyWebauthnCredentialId: null,
@@ -207,7 +208,8 @@ export async function createPhoneNumberSignupSession(
       createPhoneNumberVerificationCodeInsertStatement(
         signupSession.id,
         "phone_number_signup",
-        signupSession.phoneNumberVerificationCode,
+        phoneNumberVerificationCodeHash,
+        phoneNumberVerificationCodeSalt,
         signupSession.phoneNumberVerificationCodeCreatedAt
       )
     ])
@@ -219,7 +221,7 @@ export async function createPhoneNumberSignupSession(
     throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
-  return { signupSession, signupSessionSecret: secret }
+  return { signupSession, signupSessionSecret: secret, phoneNumberVerificationCode }
 }
 
 function createSignupActionCondition(server: Server): string {
@@ -238,7 +240,7 @@ export async function getSignupSession(
     : "NULL AS webauthn_credential_id, NULL AS cose_public_key, NULL AS webauthn_authenticator_id"
 
   const row = await server.database.queryOne(
-    `SELECT verification.secret_hash, verification.target_id, verification.created_at, verification.action, verification.identifier, verification.code, verification.identity_verified, ${passkeyColumns}, phone_code.code AS phone_code, phone_code.created_at AS phone_code_created_at FROM verification
+    `SELECT verification.secret_hash, verification.target_id, verification.created_at, verification.action, verification.identifier, verification.code_hash, verification.code_salt, verification.identity_verified, ${passkeyColumns}, phone_code.code_hash AS phone_code_hash, phone_code.code_salt AS phone_code_salt, phone_code.created_at AS phone_code_created_at FROM verification
 LEFT JOIN verification AS phone_code ON phone_code.target_id = verification.id AND phone_code.action = 'phone_number_verification_code'
 WHERE verification.id = ? AND ${createSignupActionCondition(server)} AND verification.expires_at > ?`,
     [signupSessionId, toUnixSeconds(new Date())]
@@ -249,23 +251,25 @@ WHERE verification.id = ? AND ${createSignupActionCondition(server)} AND verific
   }
 
   const phoneNumberSignup = row.string(3) === "phone_number_signup"
-  const verified = Boolean(row.number(6))
+  const verified = Boolean(row.number(7))
 
   const signupSession: SignupSession = {
     id: signupSessionId,
     secretHash: row.bytes(0),
     targetUserId: row.string(1),
     emailAddress: phoneNumberSignup ? null : row.string(4),
-    emailAddressVerificationCode: row.stringNullable(5),
+    emailAddressVerificationCodeHash: row.bytesNullable(5),
+    emailAddressVerificationCodeSalt: row.bytesNullable(6),
     emailAddressVerified: !phoneNumberSignup && verified,
     phoneNumber: phoneNumberSignup ? row.string(4) : null,
-    phoneNumberVerificationCode: row.stringNullable(10),
+    phoneNumberVerificationCodeHash: row.bytesNullable(11),
+    phoneNumberVerificationCodeSalt: row.bytesNullable(12),
     phoneNumberVerificationCodeCreatedAt:
-      row.get(11) === null ? null : fromUnixSeconds(row.number(11)),
+      row.get(13) === null ? null : fromUnixSeconds(row.number(13)),
     phoneNumberVerified: phoneNumberSignup && verified,
-    passkeyWebauthnCredentialId: row.bytesNullable(7),
-    passkeyCOSEPublicKey: row.bytesNullable(8),
-    passkeyWebauthnAuthenticatorId: row.bytesNullable(9),
+    passkeyWebauthnCredentialId: row.bytesNullable(8),
+    passkeyCOSEPublicKey: row.bytesNullable(9),
+    passkeyWebauthnAuthenticatorId: row.bytesNullable(10),
     createdAt: fromUnixSeconds(row.number(2))
   }
 
@@ -327,13 +331,39 @@ export async function validateRequestSignupSessionToken(
   return { signupSession, signupSessionToken }
 }
 
-export async function setSignupSessionAsEmailAddressVerified(
+export async function replaceSignupSessionEmailAddressVerificationCode(
   server: Server,
   signupSessionId: string
+): Promise<string> {
+  const emailAddressVerificationCode = generateEmailAddressVerificationCode()
+  const emailAddressVerificationCodeSalt = generateHashingSalt()
+
+  const emailAddressVerificationCodeHash = await hashEmailCode(
+    server,
+    emailAddressVerificationCode,
+    emailAddressVerificationCodeSalt
+  )
+
+  const result = await server.database.query(
+    "UPDATE verification SET code_hash = ?, code_salt = ? WHERE id = ? AND action = 'signup' AND identity_verified = 0 RETURNING id",
+    [emailAddressVerificationCodeHash, emailAddressVerificationCodeSalt, signupSessionId]
+  )
+
+  if (result.count() < 1) {
+    throw new ItemNotFoundError()
+  }
+
+  return emailAddressVerificationCode
+}
+
+export async function setSignupSessionAsEmailAddressVerified(
+  server: Server,
+  signupSessionId: string,
+  emailAddressVerificationCodeHash: Uint8Array
 ): Promise<void> {
   const result = await server.database.query(
-    "UPDATE verification SET identity_verified = 1 WHERE id = ? AND action = 'signup' AND identity_verified = 0 RETURNING id",
-    [signupSessionId]
+    "UPDATE verification SET identity_verified = 1 WHERE id = ? AND action = 'signup' AND identity_verified = 0 AND code_hash = ? RETURNING id",
+    [signupSessionId, emailAddressVerificationCodeHash]
   )
 
   if (result.count() < 1) {
@@ -346,11 +376,19 @@ export async function replaceSignupSessionPhoneNumberVerificationCode(
   signupSessionId: string
 ): Promise<string> {
   const phoneNumberVerificationCode = generatePhoneCode()
+  const phoneNumberVerificationCodeSalt = generateHashingSalt()
+
+  const phoneNumberVerificationCodeHash = await hashPhoneCode(
+    server,
+    phoneNumberVerificationCode,
+    phoneNumberVerificationCodeSalt
+  )
 
   const { statement, params } = createPhoneNumberVerificationCodeInsertStatement(
     signupSessionId,
     "phone_number_signup",
-    phoneNumberVerificationCode,
+    phoneNumberVerificationCodeHash,
+    phoneNumberVerificationCodeSalt,
     new Date(),
     "AND verification.identity_verified = 0"
   )
@@ -366,11 +404,12 @@ export async function replaceSignupSessionPhoneNumberVerificationCode(
 
 export async function setSignupSessionAsPhoneNumberVerified(
   server: Server,
-  signupSessionId: string
+  signupSessionId: string,
+  phoneNumberVerificationCodeHash: Uint8Array
 ): Promise<void> {
   const result = await server.database.query(
-    "UPDATE verification SET identity_verified = 1 WHERE id = ? AND action = 'phone_number_signup' AND identity_verified = 0 RETURNING id",
-    [signupSessionId]
+    `UPDATE verification SET identity_verified = 1 WHERE id = ? AND action = 'phone_number_signup' AND identity_verified = 0 AND ${phoneNumberVerificationCodeCondition} RETURNING id`,
+    [signupSessionId, phoneNumberVerificationCodeHash]
   )
 
   if (result.count() < 1) {

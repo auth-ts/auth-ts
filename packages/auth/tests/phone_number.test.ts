@@ -487,11 +487,11 @@ describe("codes last 10 minutes", () => {
     const [text] = app.texts
     advanceTime(9 * minute)
     await expectOk(browser.run("send_signup_phone_number_verification_code"))
-    expect(app.texts[1]).toEqual(text)
+    expect(app.texts[1]!.value).not.toBe(text!.value)
 
-    advanceTime(minute)
+    advanceTime(10 * minute)
 
-    expect(await browser.run(verify, { verificationCode: text!.value })).toBe(
+    expect(await browser.run(verify, { verificationCode: app.texts[1]!.value })).toBe(
       "incorrect_verification_code"
     )
 
@@ -516,11 +516,10 @@ describe("codes last 10 minutes", () => {
     await expectOk(browser.run("start_phone_number_update"))
     await expectOk(browser.run("verify_phone_number_update_user_password", { password }))
     await expectOk(browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber }))
-    const verificationCode = app.lastCode(type)
     advanceTime(9 * minute)
     await expectOk(browser.run(resend))
-    expect(app.lastCode(type)).toBe(verificationCode)
-    advanceTime(minute)
+    const verificationCode = app.lastCode(type)
+    advanceTime(10 * minute)
     expect(await browser.run(verify, { verificationCode })).toBe("incorrect_verification_code")
     await expectOk(browser.run(resend))
     await expectOk(browser.run(verify, { verificationCode: app.lastCode(type) }))

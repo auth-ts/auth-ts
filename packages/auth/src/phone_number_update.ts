@@ -1,15 +1,16 @@
 import type { Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
-import { constantTimeCompare, constantTimeCompareStrings } from "./crypto"
+import { constantTimeCompare } from "./crypto"
 import { type DatabaseStatement, isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
+import { generateHashingSalt } from "./hashing"
 import {
   createIdentityVerificationSession,
   createIdentityVerificationSessionInsertStatement,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionPhoneNumberUpdate
 } from "./identity_verification"
-import { generatePhoneCode } from "./phone_code"
+import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
@@ -21,7 +22,8 @@ import {
   createUserVerificationInsertStatement,
   createVerificationDeletionStatement,
   deleteUserVerification,
-  insertUserVerification
+  insertUserVerification,
+  phoneNumberVerificationCodeCondition
 } from "./verification"
 
 export interface PhoneNumberUpdateSession {
@@ -30,7 +32,8 @@ export interface PhoneNumberUpdateSession {
   secretHash: Uint8Array
   identityVerified: boolean
   newPhoneNumber: string | null
-  newPhoneNumberVerificationCode: string | null
+  newPhoneNumberVerificationCodeHash: Uint8Array | null
+  newPhoneNumberVerificationCodeSalt: Uint8Array | null
   newPhoneNumberVerificationCodeCreatedAt: Date | null
   createdAt: Date
 }
@@ -40,20 +43,6 @@ function compareSecretAgainstHash(
   secret: Uint8Array
 ): boolean {
   return constantTimeCompare(hashSessionSecret(secret), phoneNumberUpdateSession.secretHash)
-}
-
-export function compareNewPhoneNumberVerificationCode(
-  phoneNumberUpdateSession: PhoneNumberUpdateSession,
-  newPhoneNumberVerificationCode: string
-): boolean {
-  if (phoneNumberUpdateSession.newPhoneNumberVerificationCode === null) {
-    return false
-  }
-
-  return constantTimeCompareStrings(
-    newPhoneNumberVerificationCode,
-    phoneNumberUpdateSession.newPhoneNumberVerificationCode
-  )
 }
 
 export async function createPhoneNumberUpdateSession(
@@ -75,7 +64,8 @@ export async function createPhoneNumberUpdateSession(
     secretHash: hashSessionSecret(phoneNumberUpdateSessionSecret),
     identityVerified: false,
     newPhoneNumber: null,
-    newPhoneNumberVerificationCode: null,
+    newPhoneNumberVerificationCodeHash: null,
+    newPhoneNumberVerificationCodeSalt: null,
     newPhoneNumberVerificationCodeCreatedAt: null,
     createdAt: now
   }
@@ -115,7 +105,7 @@ export async function getPhoneNumberUpdateSession(
   phoneNumberUpdateSessionId: string
 ): Promise<PhoneNumberUpdateSession> {
   const row = await server.database.queryOne(
-    `SELECT verification.session_id, verification.secret_hash, verification.identity_verified, verification.identifier, phone_code.code, phone_code.created_at AS phone_code_created_at, verification.created_at FROM verification
+    `SELECT verification.session_id, verification.secret_hash, verification.identity_verified, verification.identifier, phone_code.code_hash, phone_code.code_salt, phone_code.created_at AS phone_code_created_at, verification.created_at FROM verification
 LEFT JOIN verification AS phone_code ON phone_code.target_id = verification.id AND phone_code.action = 'phone_number_verification_code'
 WHERE verification.id = ? AND verification.action = 'phone_number_update' AND verification.expires_at > ?`,
     [phoneNumberUpdateSessionId, toUnixSeconds(new Date())]
@@ -131,10 +121,11 @@ WHERE verification.id = ? AND verification.action = 'phone_number_update' AND ve
     secretHash: row.bytes(1),
     identityVerified: Boolean(row.number(2)),
     newPhoneNumber: row.stringNullable(3),
-    newPhoneNumberVerificationCode: row.stringNullable(4),
+    newPhoneNumberVerificationCodeHash: row.bytesNullable(4),
+    newPhoneNumberVerificationCodeSalt: row.bytesNullable(5),
     newPhoneNumberVerificationCodeCreatedAt:
-      row.get(5) === null ? null : fromUnixSeconds(row.number(5)),
-    createdAt: fromUnixSeconds(row.number(6))
+      row.get(6) === null ? null : fromUnixSeconds(row.number(6)),
+    createdAt: fromUnixSeconds(row.number(7))
   }
 
   return phoneNumberUpdateSession
@@ -222,6 +213,13 @@ export async function setPhoneNumberUpdateSessionNewPhoneNumber(
   newPhoneNumber: string
 ): Promise<string> {
   const newPhoneNumberVerificationCode = generatePhoneCode()
+  const newPhoneNumberVerificationCodeSalt = generateHashingSalt()
+
+  const newPhoneNumberVerificationCodeHash = await hashPhoneCode(
+    server,
+    newPhoneNumberVerificationCode,
+    newPhoneNumberVerificationCodeSalt
+  )
 
   const results = await server.database.transaction([
     {
@@ -233,7 +231,8 @@ export async function setPhoneNumberUpdateSessionNewPhoneNumber(
     createPhoneNumberVerificationCodeInsertStatement(
       phoneNumberUpdateSessionId,
       "phone_number_update",
-      newPhoneNumberVerificationCode,
+      newPhoneNumberVerificationCodeHash,
+      newPhoneNumberVerificationCodeSalt,
       new Date(),
       "AND NOT EXISTS (SELECT 1 FROM verification AS code WHERE code.target_id = verification.id AND code.action = 'phone_number_verification_code')"
     )
@@ -251,11 +250,19 @@ export async function replacePhoneNumberUpdateSessionNewPhoneNumberVerificationC
   phoneNumberUpdateSessionId: string
 ): Promise<string> {
   const newPhoneNumberVerificationCode = generatePhoneCode()
+  const newPhoneNumberVerificationCodeSalt = generateHashingSalt()
+
+  const newPhoneNumberVerificationCodeHash = await hashPhoneCode(
+    server,
+    newPhoneNumberVerificationCode,
+    newPhoneNumberVerificationCodeSalt
+  )
 
   const { statement, params } = createPhoneNumberVerificationCodeInsertStatement(
     phoneNumberUpdateSessionId,
     "phone_number_update",
-    newPhoneNumberVerificationCode,
+    newPhoneNumberVerificationCodeHash,
+    newPhoneNumberVerificationCodeSalt,
     new Date(),
     "AND verification.identifier IS NOT NULL"
   )
@@ -269,11 +276,17 @@ export async function replacePhoneNumberUpdateSessionNewPhoneNumberVerificationC
   return newPhoneNumberVerificationCode
 }
 
-function createCompletionStatements(phoneNumberUpdateSessionId: string): DatabaseStatement[] {
+function createCompletionStatements(
+  phoneNumberUpdateSessionId: string,
+  newPhoneNumberVerificationCodeHash: Uint8Array
+): DatabaseStatement[] {
   const completable = `verification.id = ?
 AND verification.action = 'phone_number_update'
 AND verification.identifier IS NOT NULL
-AND verification.identity_verified = 1`
+AND verification.identity_verified = 1
+AND ${phoneNumberVerificationCodeCondition}`
+
+  const params = [phoneNumberUpdateSessionId, newPhoneNumberVerificationCodeHash]
 
   return [
     {
@@ -281,28 +294,29 @@ AND verification.identity_verified = 1`
 WHERE user.id = verification.user_id
 AND ${completable}
 RETURNING user.id`,
-      params: [phoneNumberUpdateSessionId]
+      params
     },
     // Codes sent to the old phone number stop working.
     createVerificationDeletionStatement(
       `verification.user_id = (SELECT verification.user_id FROM verification WHERE ${completable})
 AND (verification.action IN ('identity_verification_phone_code', 'two_factor_verification_phone_code', 'two_factor_registration_phone_code', 'phone_code_signin')
 OR (verification.action IN ('phone_number_password_reset', 'username_phone_number_password_reset') AND verification.identity_verified = 0))`,
-      [phoneNumberUpdateSessionId]
+      params
     ),
-    createVerificationDeletionStatement(completable, [phoneNumberUpdateSessionId])
+    createVerificationDeletionStatement(completable, params)
   ]
 }
 
 export async function completePhoneNumberUpdate(
   server: Server,
-  phoneNumberUpdateSessionId: string
+  phoneNumberUpdateSessionId: string,
+  newPhoneNumberVerificationCodeHash: Uint8Array
 ): Promise<void> {
   let results: Rows[]
 
   try {
     results = await server.database.transaction(
-      createCompletionStatements(phoneNumberUpdateSessionId)
+      createCompletionStatements(phoneNumberUpdateSessionId, newPhoneNumberVerificationCodeHash)
     )
   } catch (error) {
     if (isConstraintError(error)) {

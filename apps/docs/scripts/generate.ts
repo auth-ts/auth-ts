@@ -474,8 +474,6 @@ const sql = generateSQL({
   phoneNumber: true,
   username: true,
   ipCountry: true,
-  passwordResetEmailCode: true,
-  passwordResetPhoneCode: true,
   passkeyOnly: true,
   twoFactor: true,
   twoFactorTOTP: true,

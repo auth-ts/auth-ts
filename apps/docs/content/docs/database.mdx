@@ -82,7 +82,7 @@ Regenerate the schema and apply the migration before serving the new configurati
 | `oauth`                                           | `oauth_account`   | The state, PKCE secret and URLs in `verification`   |
 | [`clientIPCountryHeader`](/docs/sessions/devices) |                   | `session.ip_country`                                |
 
-`verification` also gets columns for codes if one of your methods uses them. `user.name` and `user.image` are always there. New columns of `user` are empty for existing accounts, and `passkey_only` is `0`.
+`verification` also gets `code_hash` and `code_salt` with `emailAddress` or `phoneNumber`. `user.name` and `user.image` are always there. New columns of `user` are empty for existing accounts, and `passkey_only` is `0`.
 
 `enabled: false` keeps every table and column. Names in [`applicationActions`](/docs/account/application-actions) need no migration.
 

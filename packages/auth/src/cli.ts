@@ -4,8 +4,6 @@ import { dirname, join, relative, resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { createJiti } from "jiti"
 import * as library from "./index"
-import type { PasswordEmailSenders } from "./emails"
-import type { PasswordPhoneSenders } from "./phone_messages"
 import { getAuthDatabase } from "./server"
 import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "./schema"
 
@@ -135,7 +133,6 @@ async function readConfig(file: string): Promise<SchemaOptions> {
   }
 
   const { dialect, names } = getAuthDatabase(config)
-  const password: Partial<PasswordEmailSenders & PasswordPhoneSenders> = config.password ?? {}
 
   return {
     authMethods: {
@@ -144,8 +141,6 @@ async function readConfig(file: string): Promise<SchemaOptions> {
       signinCode: Boolean(config.signinCode),
       oauth: Object.keys(config.oauth ?? {}).length > 0
     },
-    passwordResetEmailCode: Boolean(password.sendPasswordResetEmailCodeEmail),
-    passwordResetPhoneCode: Boolean(password.sendPasswordResetPhoneCode),
     passkeyOnly: config.passkey?.allowPasskeyOnly === true,
     twoFactor: Boolean(config.password?.twoFactor),
     twoFactorTOTP: Boolean(config.password?.twoFactor?.totp),

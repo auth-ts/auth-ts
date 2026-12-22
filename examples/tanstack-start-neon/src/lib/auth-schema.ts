@@ -55,7 +55,6 @@ export const verification = pgTable(
     expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
     identityVerified: integer("identity_verified").notNull().default(0),
     identifier: text("identifier"),
-    code: text("code"),
     codeHash: bytea("code_hash"),
     codeSalt: bytea("code_salt"),
     passkeyVerificationChallenge: bytea("passkey_verification_challenge"),

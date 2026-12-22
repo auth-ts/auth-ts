@@ -85,7 +85,6 @@ CREATE TABLE `verifications` (
 	`expiresAt` integer NOT NULL,
 	`identityVerified` integer DEFAULT 0 NOT NULL,
 	`identifier` text,
-	`code` text,
 	`codeHash` blob,
 	`codeSalt` blob,
 	`passkeyVerificationChallenge` blob,

@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "056b086f-e600-402e-9e9c-1845ddebc128",
+  "id": "3f10045d-9a39-4692-b853-de5da7747221",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -629,16 +629,6 @@
     {
       "table": "verifications",
       "name": "identifier",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "verifications",
-      "name": "code",
       "type": "text",
       "notNull": false,
       "autoincrement": false,

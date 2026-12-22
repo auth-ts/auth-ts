@@ -15,8 +15,6 @@ function createOptions(dialect: Dialect, plural: boolean, camelCase: boolean): S
     plural,
     camelCase,
     authMethods: { password: true, passkey: true, signinCode: true, oauth: true },
-    passwordResetEmailCode: true,
-    passwordResetPhoneCode: true,
     passkeyOnly: true,
     twoFactor: true,
     twoFactorTOTP: true,

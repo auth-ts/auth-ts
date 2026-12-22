@@ -29,8 +29,6 @@ interface Table {
 export interface SchemaOptions extends AuthDatabaseNames {
   dialect: Dialect
   authMethods: Record<AuthMethod, boolean>
-  passwordResetEmailCode: boolean
-  passwordResetPhoneCode: boolean
   passkeyOnly: boolean
   twoFactor: boolean
   twoFactorTOTP: boolean
@@ -48,17 +46,8 @@ const hasOAuth = ({ authMethods }: SchemaOptions): boolean => authMethods.oauth
 const hasRecoveryCode = ({ passkeyOnly, twoFactor }: SchemaOptions): boolean =>
   passkeyOnly || twoFactor
 
-const hasIdentityVerification = ({ authMethods, twoFactor }: SchemaOptions): boolean =>
-  authMethods.passkey || authMethods.signinCode || authMethods.oauth || twoFactor
-
-// Contact details are confirmed with a code that isn't hashed.
 const hasCode = ({ emailAddress, phoneNumber }: SchemaOptions): boolean =>
   emailAddress || phoneNumber
-
-const hasCodeHash = (options: SchemaOptions): boolean =>
-  options.passwordResetEmailCode ||
-  options.passwordResetPhoneCode ||
-  (hasIdentityVerification(options) && hasCode(options))
 
 const tables: Table[] = [
   {
@@ -128,9 +117,8 @@ const tables: Table[] = [
       { name: "expires_at", type: "TIME", notNull: true },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
       { name: "identifier", type: "TEXT" },
-      { name: "code", type: "TEXT", isNeeded: hasCode },
-      { name: "code_hash", type: "BLOB", isNeeded: hasCodeHash },
-      { name: "code_salt", type: "BLOB", isNeeded: hasCodeHash },
+      { name: "code_hash", type: "BLOB", isNeeded: hasCode },
+      { name: "code_salt", type: "BLOB", isNeeded: hasCode },
       { name: "passkey_verification_challenge", type: "BLOB", isNeeded: hasPasskey },
       { name: "webauthn_credential_id", type: "BLOB", isNeeded: hasPasskey },
       { name: "webauthn_authenticator_id", type: "BLOB", isNeeded: hasPasskey },

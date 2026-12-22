@@ -157,8 +157,8 @@ describe("signing in", () => {
   test("a failing notice doesn't stop the sign-in", async () => {
     const app = await createApp()
     await signUp(app, app.openBrowser())
-    app.failingEmails.add("sendOAuthAccountConnectedNotificationEmail")
-    app.failingEmails.add("sendSignedInNotificationEmail")
+    app.failingMessages.add("sendOAuthAccountConnectedNotificationEmail")
+    app.failingMessages.add("sendSignedInNotificationEmail")
     expect(await signInWithOAuth(app, app.openBrowser())).toBe("ok")
     expect(app.logs).toHaveLength(2)
 

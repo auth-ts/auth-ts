@@ -266,19 +266,30 @@ export function createCodeQuery(
 export function createPhoneNumberVerificationCodeInsertStatement(
   ownerId: string,
   owner: "phone_number_signup" | "phone_number_update",
-  code: string,
+  codeHash: Uint8Array,
+  codeSalt: Uint8Array,
   createdAt: Date,
   condition = ""
 ): DatabaseStatement {
   return {
-    statement: `INSERT INTO verification (id, action, target_id, user_id, session_id, code, created_at, expires_at)
-SELECT ?, 'phone_number_verification_code', verification.id, verification.user_id, verification.session_id, ?, ?, verification.expires_at FROM verification
+    statement: `INSERT INTO verification (id, action, target_id, user_id, session_id, code_hash, code_salt, created_at, expires_at)
+SELECT ?, 'phone_number_verification_code', verification.id, verification.user_id, verification.session_id, ?, ?, ?, verification.expires_at FROM verification
 WHERE verification.id = ? AND verification.action = '${owner}' ${condition}
-ON CONFLICT (id) DO UPDATE SET code = excluded.code, created_at = excluded.created_at
+ON CONFLICT (id) DO UPDATE SET code_hash = excluded.code_hash, code_salt = excluded.code_salt, created_at = excluded.created_at
 RETURNING id`,
-    params: [`${ownerId}_phone_number_verification_code`, code, toUnixSeconds(createdAt), ownerId]
+    params: [
+      `${ownerId}_phone_number_verification_code`,
+      codeHash,
+      codeSalt,
+      toUnixSeconds(createdAt),
+      ownerId
+    ]
   }
 }
+
+// Sending another code while one is being checked makes the first one useless. Takes its hash.
+export const phoneNumberVerificationCodeCondition =
+  "EXISTS (SELECT 1 FROM verification AS phone_code WHERE phone_code.target_id = verification.id AND phone_code.action = 'phone_number_verification_code' AND phone_code.code_hash = ?)"
 
 // The second step of a password reset is verified separately from the first.
 export function createPasswordResetTwoFactorInsertStatement(

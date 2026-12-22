@@ -132,7 +132,8 @@ export interface TestApp {
   database: TestDatabase
   emails: Email[]
   texts: Text[]
-  failingEmails: Set<EmailType>
+  // The emails and texts that can't be delivered.
+  failingMessages: Set<EmailType | TextType>
   logs: Record<string, any>[]
   provider: ProviderServer
   openBrowser(options?: BrowserOptions): Browser
@@ -192,7 +193,6 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
   } = options
 
   const configured = [...methods, ...disabledMethods]
-  const sends = (type: EmailType | TextType) => !leftOut.includes(type)
 
   const database = await createDatabase({
     authMethods: {
@@ -201,9 +201,6 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       signinCode: configured.includes("signinCode"),
       oauth: configured.includes("oauth")
     },
-    passwordResetEmailCode:
-      configured.includes("password") && sends("sendPasswordResetEmailCodeEmail"),
-    passwordResetPhoneCode: configured.includes("password") && sends("sendPasswordResetPhoneCode"),
     passkeyOnly: configured.includes("passkey") && allowPasskeyOnly,
     twoFactor: configured.includes("password") && twoFactor !== undefined,
     twoFactorTOTP:
@@ -226,7 +223,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
 
   const emails: Email[] = []
   const texts: Text[] = []
-  const failingEmails = new Set<EmailType>()
+  const failingMessages = new Set<EmailType | TextType>()
   const logs: Record<string, any>[] = []
 
   vi.spyOn(console, "log").mockImplementation((line: string) => {
@@ -242,7 +239,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     }
 
     return async (emailAddress: string, ...values: (string | number)[]) => {
-      if (failingEmails.has(type)) {
+      if (failingMessages.has(type)) {
         throw new Error("the email provider is down")
       }
 
@@ -254,6 +251,10 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     return leftOut.includes(type)
       ? undefined
       : async (phoneNumber: string, value: string) => {
+          if (failingMessages.has(type)) {
+            throw new Error("the text provider is down")
+          }
+
           texts.push({ type, phoneNumber, value })
         }
   }
@@ -423,7 +424,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     database,
     emails,
     texts,
-    failingEmails,
+    failingMessages,
     logs,
     provider,
     openBrowser,
