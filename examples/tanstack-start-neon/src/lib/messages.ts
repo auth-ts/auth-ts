@@ -9,7 +9,8 @@ const messages: Record<string, string> = {
   incorrect_password: "Incorrect password.",
   incorrect_phone_code: "Incorrect or expired text message code.",
   incorrect_recovery_code: "Incorrect recovery code.",
-  incorrect_totp: "Incorrect code. Please enter the code your authenticator app shows now.",
+  incorrect_totp:
+    "Incorrect code. Each code works once, so wait for the next one if you just used it.",
   incorrect_verification_code: "Incorrect verification code.",
   invalid_email_address: "Please enter a valid email address.",
   invalid_or_unsupported_public_key: "This device is not supported.",
