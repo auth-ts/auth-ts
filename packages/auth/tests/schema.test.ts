@@ -66,7 +66,48 @@ test("everything takes eight tables", () => {
   ])
 
   const columns = getTables(options).flatMap((table) => getColumns(options, table))
-  expect(columns).toHaveLength(72)
+  expect(columns).toHaveLength(73)
+})
+
+test("a user takes up to 13 columns", () => {
+  expect(getColumns(createOptions(undefined, everyFeature), "user")).toEqual([
+    "id",
+    "email_address",
+    "phone_number",
+    "username",
+    "display_username",
+    "name",
+    "picture",
+    "password_hash",
+    "password_salt",
+    "two_factor_enabled",
+    "passkey_only",
+    "created_at",
+    "updated_at"
+  ])
+
+  const smallest = createOptions(["signinCode"], { emailAddress: false, phoneNumber: true })
+
+  expect(getColumns(smallest, "user")).toEqual([
+    "id",
+    "phone_number",
+    "name",
+    "picture",
+    "created_at",
+    "updated_at"
+  ])
+})
+
+test.each<[Dialect, string]>([
+  ["sqlite", "INTEGER"],
+  ["postgresql", "BIGINT"]
+])("a user's timestamps are always there and stored the same in %s", (dialect, type) => {
+  const sql = generateSQL(createOptions(["password"], { dialect })).replaceAll('"', "")
+  const [user] = sql.split(";")
+
+  expect(user).toContain(`    created_at ${type} NOT NULL,\n    updated_at ${type} NOT NULL\n`)
+
+  expect(sql).not.toMatch(/INDEX user\w*updated_at/)
 })
 
 const alwaysNeeded = [
@@ -145,7 +186,7 @@ test.each<Dialect>(["sqlite", "postgresql"])(
   "nothing about OAuth is in the %s schema without it",
   (dialect) => {
     const options = createOptions(["password", "passkey", "signinCode"], { dialect })
-    const oauth = /oauth|unique ?index|"state"|\bstate\b|code_?verifier|redirect_?url|error_?url/i
+    const oauth = /oauth|provider|"state"|\bstate\b|code_?verifier|redirect_?url|error_?url/i
     expect(generateSQL(options)).not.toMatch(oauth)
     expect(generateDrizzleSchema(options)).not.toMatch(oauth)
   }
@@ -174,8 +215,10 @@ test("username and phone number only add columns to the user", () => {
   expect(getTables(both)).toEqual(getTables(without))
   expect(getColumns(both)).toEqual(getColumns(without))
   const sql = generateSQL(both)
-  expect(sql).toContain("    phone_number TEXT UNIQUE,\n")
-  expect(sql).toContain("    username TEXT UNIQUE,\n    display_username TEXT,\n")
+  expect(sql).toContain("    phone_number TEXT,\n")
+  expect(sql).toContain("    username TEXT,\n    display_username TEXT,\n")
+  expect(sql).toContain("CREATE UNIQUE INDEX user_phone_number_index ON user(phone_number);")
+  expect(sql).toContain("CREATE UNIQUE INDEX user_username_index ON user(username);")
 
   expect(
     generateDrizzleSchema(createOptions(undefined, { username: true, camelCase: true }))
@@ -216,8 +259,71 @@ test("names can be plural and in camel case", () => {
 })
 
 test("a user's email address is unique, but can be missing", () => {
-  expect(generateSQL(createOptions())).toContain("    email_address TEXT UNIQUE,\n")
-  expect(generateDrizzleSchema(createOptions())).toContain('text("email_address").unique(),')
+  const sql = generateSQL(createOptions())
+  expect(sql).toContain("    email_address TEXT,\n")
+  expect(sql).toContain("CREATE UNIQUE INDEX user_email_address_index ON user(email_address);")
+
+  expect(generateDrizzleSchema(createOptions())).toContain(
+    'uniqueIndex("user_email_address_index").on(table.emailAddress)'
+  )
+})
+
+// Other tables refer to these two. If SQLite has to create one again, it deletes everything that
+// does, and it has to for any column that is unique, or that is added to a table with rows and is
+// required without a default.
+test("a user and a session can get new columns without losing anything", () => {
+  const getDefinitions = (table: string) =>
+    new RegExp(`CREATE TABLE ${table} \\(\\n([^;]*?)\\n\\)`)
+      .exec(generateSQL(createOptions(undefined, everyFeature)))![1]!
+      .split(",\n")
+      .map((line) => line.trim())
+
+  const getRequired = (table: string) =>
+    getDefinitions(table)
+      .filter((line) => line.includes("NOT NULL") && !line.includes("DEFAULT"))
+      .map((line) => line.split(" ")[0])
+
+  // drizzle-kit 1.0 can't migrate a unique column that an older version made either.
+  for (const table of getTables(createOptions(undefined, everyFeature))) {
+    expect(getDefinitions(table).filter((line) => line.includes("UNIQUE"))).toEqual([])
+  }
+
+  // Don't add to these. A new column has to be optional or have a default. See CONTRIBUTING.md.
+  expect(getRequired("user")).toEqual(["id", "created_at", "updated_at"])
+
+  expect(getRequired("session")).toEqual([
+    "id",
+    "user_id",
+    "secret_hash",
+    "created_at",
+    "updated_at",
+    "expires_at"
+  ])
+
+  // Everyone who is already there gets the default, so it can't be unique.
+  const uniqueColumns = [
+    ...generateSQL(createOptions(undefined, everyFeature)).matchAll(
+      /UNIQUE INDEX \w+ ON (\w+)\((.*)\)/g
+    )
+  ].flatMap(([, table, columns]) =>
+    columns!.split(", ").map((column) => ({ table: table!, column }))
+  )
+
+  expect(uniqueColumns).toContainEqual({ table: "user", column: "username" })
+
+  for (const { table, column } of uniqueColumns) {
+    const definition = getDefinitions(table).find((line) => line.startsWith(`${column} `))
+    expect(definition).not.toContain("DEFAULT")
+  }
+
+  // SQLite can't drop a column with a foreign key either, so an option can't add one to them.
+  const getReferences = (table: string) =>
+    getDefinitions(table)
+      .filter((line) => line.includes("REFERENCES"))
+      .map((line) => line.split(" ")[0])
+
+  expect(getReferences("user")).toEqual([])
+  expect(getReferences("session")).toEqual(["user_id"])
 })
 
 const cases = (["sqlite", "postgresql"] as Dialect[]).flatMap((dialect) =>

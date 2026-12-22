@@ -10,7 +10,7 @@ import {
   identityVerificationSessionVerifyingActionOAuthAccountConnection
 } from "./identity_verification"
 import { generateOAuthSecret, type OAuthUser } from "./oauth"
-import { createUserNameAndImageStatement, type OAuthAccount } from "./oauth_account"
+import { createUserNameAndPictureStatement, type OAuthAccount } from "./oauth_account"
 import type { EncryptedOAuthTokens } from "./oauth_token_encryption"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
@@ -280,7 +280,7 @@ RETURNING user_id, provider`,
         "verification.id = ? AND verification.action = 'oauth_account_connection' AND EXISTS (SELECT 1 FROM oauth_account WHERE id = ?)",
         [oauthAccountConnectionSessionId, oauthAccountId]
       ),
-      createUserNameAndImageStatement(oauthAccountId, oauthUser)
+      createUserNameAndPictureStatement(oauthAccountId, oauthUser)
     ])
   } catch (error) {
     if (isConstraintError(error)) {

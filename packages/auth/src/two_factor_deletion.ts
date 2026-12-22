@@ -215,10 +215,10 @@ export async function completeTwoFactorDeletion(
       params: [userId, twoFactorMethod, ...verifiedParams]
     },
     {
-      statement: `UPDATE user SET two_factor_enabled = 0 WHERE id = ? AND two_factor_enabled = 1
+      statement: `UPDATE user SET two_factor_enabled = 0, updated_at = ? WHERE id = ? AND two_factor_enabled = 1
 AND NOT EXISTS (SELECT 1 FROM two_factor WHERE user_id = ?) AND ${verifiedCondition}
 RETURNING id`,
-      params: [userId, userId, ...verifiedParams]
+      params: [toUnixSeconds(new Date()), userId, userId, ...verifiedParams]
     },
     ...createTwoFactorCleanupStatements(
       server,

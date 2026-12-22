@@ -13,7 +13,6 @@ interface Column {
   type: "TEXT" | "BLOB" | "INTEGER" | "TIME"
   notNull?: boolean
   primaryKey?: boolean
-  unique?: boolean
   references?: string
   default?: number
   isNeeded?: (options: SchemaOptions) => boolean
@@ -23,6 +22,9 @@ interface Table {
   name: string
   isNeeded?: (options: SchemaOptions) => boolean
   columns: Column[]
+  // A unique column gets a unique index. SQLite can't add or drop a column that is unique by itself,
+  // so drizzle-kit would make a new table and drop the old one. That deletes every row that refers to
+  // it, such as the sessions and passkeys of every user.
   indexes?: { name: string; columns: string[]; unique?: boolean; whereNotNull?: string }[]
 }
 
@@ -57,20 +59,14 @@ const tables: Table[] = [
       {
         name: "email_address",
         type: "TEXT",
-        unique: true,
         // Providers have email addresses too.
         isNeeded: ({ emailAddress, authMethods }) => emailAddress || authMethods.oauth
       },
-      {
-        name: "phone_number",
-        type: "TEXT",
-        unique: true,
-        isNeeded: ({ phoneNumber }) => phoneNumber
-      },
-      { name: "username", type: "TEXT", unique: true, isNeeded: ({ username }) => username },
+      { name: "phone_number", type: "TEXT", isNeeded: ({ phoneNumber }) => phoneNumber },
+      { name: "username", type: "TEXT", isNeeded: ({ username }) => username },
       { name: "display_username", type: "TEXT", isNeeded: ({ username }) => username },
       { name: "name", type: "TEXT" },
-      { name: "image", type: "TEXT" },
+      { name: "picture", type: "TEXT" },
       { name: "password_hash", type: "BLOB", isNeeded: hasPassword },
       { name: "password_salt", type: "BLOB", isNeeded: hasPassword },
       {
@@ -87,7 +83,13 @@ const tables: Table[] = [
         default: 0,
         isNeeded: ({ passkeyOnly }) => passkeyOnly
       },
-      { name: "created_at", type: "TIME", notNull: true }
+      { name: "created_at", type: "TIME", notNull: true },
+      { name: "updated_at", type: "TIME", notNull: true }
+    ],
+    indexes: [
+      { name: "user_email_address_index", columns: ["email_address"], unique: true },
+      { name: "user_phone_number_index", columns: ["phone_number"], unique: true },
+      { name: "user_username_index", columns: ["username"], unique: true }
     ]
   },
   {
@@ -157,13 +159,20 @@ const tables: Table[] = [
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "user_id", type: "TEXT", notNull: true, references: "user" },
-      { name: "webauthn_credential_id", type: "BLOB", notNull: true, unique: true },
+      { name: "webauthn_credential_id", type: "BLOB", notNull: true },
       { name: "webauthn_authenticator_id", type: "BLOB", notNull: true },
       { name: "cose_public_key", type: "BLOB", notNull: true },
       { name: "name", type: "TEXT", notNull: true },
       { name: "created_at", type: "TIME", notNull: true }
     ],
-    indexes: [{ name: "passkey_user_id_index", columns: ["user_id"] }]
+    indexes: [
+      { name: "passkey_user_id_index", columns: ["user_id"] },
+      {
+        name: "passkey_webauthn_credential_id_index",
+        columns: ["webauthn_credential_id"],
+        unique: true
+      }
+    ]
   },
   {
     name: "oauth_account",
@@ -215,10 +224,13 @@ const tables: Table[] = [
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "user_id", type: "TEXT", notNull: true, references: "user" },
-      { name: "code_hash", type: "BLOB", notNull: true, unique: true },
+      { name: "code_hash", type: "BLOB", notNull: true },
       { name: "created_at", type: "TIME", notNull: true }
     ],
-    indexes: [{ name: "recovery_code_user_id_index", columns: ["user_id"] }]
+    indexes: [
+      { name: "recovery_code_user_id_index", columns: ["user_id"] },
+      { name: "recovery_code_code_hash_index", columns: ["code_hash"], unique: true }
+    ]
   },
   {
     name: "rate_limit",
@@ -234,29 +246,37 @@ const tables: Table[] = [
 function getTables(options: SchemaOptions): Table[] {
   return tables
     .filter(({ isNeeded }) => isNeeded === undefined || isNeeded(options))
-    .map(({ name, columns, indexes = [] }) => ({
-      name: renameTable(name, options),
-      columns: columns
-        .filter(({ isNeeded }) => isNeeded === undefined || isNeeded(options))
-        .map((column) => ({
+    .map(({ name, columns, indexes }) => {
+      const neededColumns = columns.filter(
+        ({ isNeeded }) => isNeeded === undefined || isNeeded(options)
+      )
+
+      const neededIndexes = (indexes ?? []).filter((index) =>
+        index.columns.every((column) => neededColumns.some(({ name }) => name === column))
+      )
+
+      return {
+        name: renameTable(name, options),
+        columns: neededColumns.map((column) => ({
           ...column,
           name: renameColumn(column.name, options),
           ...(column.references !== undefined && {
             references: renameTable(column.references, options)
           })
         })),
-      indexes: indexes.map((index) => ({
-        name: renameColumn(
-          index.name.replace(name, renameTable(name, { ...options, camelCase: false })),
-          options
-        ),
-        columns: index.columns.map((column) => renameColumn(column, options)),
-        unique: index.unique,
-        ...(index.whereNotNull !== undefined && {
-          whereNotNull: renameColumn(index.whereNotNull, options)
-        })
-      }))
-    }))
+        indexes: neededIndexes.map((index) => ({
+          name: renameColumn(
+            index.name.replace(name, renameTable(name, { ...options, camelCase: false })),
+            options
+          ),
+          columns: index.columns.map((column) => renameColumn(column, options)),
+          unique: index.unique,
+          ...(index.whereNotNull !== undefined && {
+            whereNotNull: renameColumn(index.whereNotNull, options)
+          })
+        }))
+      }
+    })
 }
 
 const sqlColumnTypes: Record<Dialect, Record<Column["type"], string>> = {
@@ -276,7 +296,6 @@ export function generateSQL(options: SchemaOptions): string {
             `    ${quote(column.name)} ${sqlColumnTypes[dialect][column.type]}`,
             column.notNull && "NOT NULL",
             column.primaryKey && "PRIMARY KEY",
-            column.unique && "UNIQUE",
             column.references && `REFERENCES ${quote(column.references)}(id) ON DELETE CASCADE`,
             column.default !== undefined && `DEFAULT ${column.default}`
           ]
@@ -346,7 +365,6 @@ export function generateDrizzleSchema(options: SchemaOptions): string {
         `  ${toCamelCase(column.name)}: ${drizzle.columns[column.type](column.name)}`,
         column.notNull && ".notNull()",
         column.primaryKey && drizzle.primaryKey === "column" && ".primaryKey()",
-        column.unique && ".unique()",
         column.references &&
           `.references(() => ${toCamelCase(column.references)}.id, { onDelete: "cascade" })`,
         column.default !== undefined && `.default(${column.default})`

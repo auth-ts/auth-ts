@@ -47,7 +47,7 @@ export const Route = createRootRoute({
 | `emailAddress`    | The user's email address, or null.              |
 | `phoneNumber`     | The user's phone number, or null.               |
 | `displayUsername` | The username as they typed it, or null.         |
-| `name`, `image`   | From their OAuth provider or your app, or null. |
+| `name`, `picture` | From their OAuth provider or your app, or null. |
 | `current`         | Whether it's the active account.                |
 
 All of the last five can be null, so have something to show for an account without any of them. The list has no secrets, and loading it doesn't keep any session alive.

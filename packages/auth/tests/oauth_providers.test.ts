@@ -74,7 +74,7 @@ async function signIn(
 
 async function getOnlyAccount(app: TestApp): Promise<Record<string, unknown>> {
   const [row] = await app.database.query(
-    "SELECT user.email_address, user.name, user.image, oauth_account.provider_user_id, oauth_account.label FROM oauth_account INNER JOIN user ON user.id = oauth_account.user_id"
+    "SELECT user.email_address, user.name, user.picture, oauth_account.provider_user_id, oauth_account.label FROM oauth_account INNER JOIN user ON user.id = oauth_account.user_id"
   )
 
   return { ...row }
@@ -112,7 +112,7 @@ describe.each(Object.entries(sources))("%s", (_, read) => {
       expect(await getOnlyAccount(app)).toEqual({
         email_address: emailAddress,
         name: "Ada",
-        image: "https://google.test/ada.png",
+        picture: "https://google.test/ada.png",
         provider_user_id: "1234",
         label: user.email ?? "1234"
       })
@@ -155,7 +155,7 @@ describe.each(Object.entries(sources))("%s", (_, read) => {
       expect(await getOnlyAccount(app)).toEqual({
         email_address: emailAddress,
         name: null,
-        image: "https://github.test/1",
+        picture: "https://github.test/1",
         provider_user_id: "1234",
         label: "octocat"
       })

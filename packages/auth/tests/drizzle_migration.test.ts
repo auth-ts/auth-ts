@@ -5,7 +5,7 @@ import { join, resolve } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { promisify } from "node:util"
 import { expect, test } from "vitest"
-import { type AuthDatabaseNames, renameTable } from "../src/database_names"
+import { type AuthDatabaseNames, renameColumn, renameTable } from "../src/database_names"
 import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "../src/schema"
 
 const exampleDirectory = resolve(import.meta.dirname, "../../../examples/tanstack-start-d1")
@@ -116,8 +116,15 @@ function expectTablesOfSQL(migration: string, names: AuthDatabaseNames): void {
   }
 
   const user = renameTable("user", names)
-  const createdAt = names.camelCase === true ? "createdAt" : "created_at"
-  const insert = migrated.prepare(`INSERT INTO "${user}" (id, "${createdAt}") VALUES (?, 0)`)
+
+  const [createdAt, updatedAt] = ["created_at", "updated_at"].map((name) =>
+    renameColumn(name, names)
+  )
+
+  const insert = migrated.prepare(
+    `INSERT INTO "${user}" (id, "${createdAt}", "${updatedAt}") VALUES (?, 0, 0)`
+  )
+
   insert.run("a")
   expect(() => insert.run("a")).toThrow(`UNIQUE constraint failed: ${user}.id`)
   migrated.close()

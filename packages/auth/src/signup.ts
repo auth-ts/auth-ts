@@ -499,14 +499,15 @@ export async function completeSignupWithoutPasskeyRegistration(
   try {
     results = await server.database.transaction([
       {
-        statement: `INSERT INTO user (id, ${columns}, created_at${server.authMethods.password ? ", password_hash, password_salt" : ""})
-SELECT target_id, ${values}, ?${server.authMethods.password ? ", ?, ?" : ""} FROM verification
+        statement: `INSERT INTO user (id, ${columns}, created_at, updated_at${server.authMethods.password ? ", password_hash, password_salt" : ""})
+SELECT target_id, ${values}, ?, ?${server.authMethods.password ? ", ?, ?" : ""} FROM verification
 WHERE id = ?
 AND ${createSignupActionCondition(server)}
 AND identity_verified = 1
 ${server.authMethods.passkey ? "AND webauthn_credential_id IS NULL" : ""}
 RETURNING id, ${returning}`,
         params: [
+          toUnixSeconds(now),
           toUnixSeconds(now),
           ...(server.authMethods.password ? [userPasswordHash, userPasswordSalt] : []),
           signupSessionId
@@ -560,12 +561,13 @@ AND ${createSignupActionCondition(server)}`,
     username: null,
     displayUsername: null,
     name: null,
-    image: null,
+    picture: null,
     passwordHash: userPasswordHash,
     passwordSalt: userPasswordSalt,
     passkeyOnly: false,
     twoFactorEnabled: false,
-    createdAt: now
+    createdAt: now,
+    updatedAt: now
   }
 
   const authSession: AuthSession = {
@@ -607,14 +609,14 @@ export async function completeSignupWithPasskeyRegistration(
   try {
     results = await server.database.transaction([
       {
-        statement: `INSERT INTO user (id, ${columns}, created_at)
-SELECT target_id, ${values}, ? FROM verification
+        statement: `INSERT INTO user (id, ${columns}, created_at, updated_at)
+SELECT target_id, ${values}, ?, ? FROM verification
 WHERE id = ?
 AND ${createSignupActionCondition(server)}
 AND identity_verified = 1
 AND webauthn_credential_id IS NOT NULL
 RETURNING id, ${returning}`,
-        params: [toUnixSeconds(now), signupSessionId]
+        params: [toUnixSeconds(now), toUnixSeconds(now), signupSessionId]
       },
       {
         statement: `INSERT INTO passkey (id, user_id, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name, created_at)
@@ -679,12 +681,13 @@ AND ${createSignupActionCondition(server)}`,
     username: null,
     displayUsername: null,
     name: null,
-    image: null,
+    picture: null,
     passwordHash: null,
     passwordSalt: null,
     passkeyOnly: false,
     twoFactorEnabled: false,
-    createdAt: now
+    createdAt: now,
+    updatedAt: now
   }
 
   const passkey: Passkey = {

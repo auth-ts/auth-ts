@@ -187,7 +187,7 @@ export async function completePasskeyOnlyUpdate(
 
   const results = await server.database.transaction([
     {
-      statement: `UPDATE user SET passkey_only = ? WHERE id = ? AND passkey_only <> ?
+      statement: `UPDATE user SET passkey_only = ?, updated_at = ? WHERE id = ? AND passkey_only <> ?
 AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = ? AND identity_verified = 1)${
         passkeyOnly
           ? `
@@ -198,6 +198,7 @@ AND EXISTS (SELECT 1 FROM recovery_code WHERE user_id = ?)`
 RETURNING id`,
       params: [
         value,
+        toUnixSeconds(new Date()),
         userId,
         value,
         passkeyOnlyUpdateSessionId,

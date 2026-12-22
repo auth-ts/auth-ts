@@ -4,7 +4,7 @@ import { encodeHexLowerCase } from "@oslojs/encoding"
 import { isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError, UsernameAlreadySetError } from "./errors"
 import { argon2idKey } from "./hashing"
-import { fromUnixSeconds } from "./time"
+import { fromUnixSeconds, toUnixSeconds } from "./time"
 import type { Server, SharedServer } from "./server"
 
 export interface User {
@@ -18,7 +18,7 @@ export interface User {
   // The username the way the user typed it.
   displayUsername: string | null
   name: string | null
-  image: string | null
+  picture: string | null
   passwordHash: Uint8Array | null
   passwordSalt: Uint8Array | null
   // Only a passkey can sign in or verify identity.
@@ -26,6 +26,8 @@ export interface User {
   // A password sign-in needs a second step.
   twoFactorEnabled: boolean
   createdAt: Date
+  // When something in this row last changed, not when the user last signed in.
+  updatedAt: Date
 }
 
 export async function hashUserPassword(
@@ -117,7 +119,7 @@ function getUserColumns(server: SharedServer): string {
   return [
     "id",
     server.emailAddressColumn ? "email_address" : "NULL AS email_address",
-    "name, image, created_at",
+    "name, picture, created_at, updated_at",
     server.phoneNumber ? "phone_number" : "NULL AS phone_number",
     server.username ? "username, display_username" : "NULL AS username, NULL AS display_username",
     server.authMethods.password
@@ -133,15 +135,16 @@ function mapUserRow(row: Row): User {
     id: row.string(0),
     emailAddress: row.stringNullable(1),
     name: row.stringNullable(2),
-    image: row.stringNullable(3),
+    picture: row.stringNullable(3),
     createdAt: fromUnixSeconds(row.number(4)),
-    phoneNumber: row.stringNullable(5),
-    username: row.stringNullable(6),
-    displayUsername: row.stringNullable(7),
-    passwordHash: row.bytesNullable(8),
-    passwordSalt: row.bytesNullable(9),
-    passkeyOnly: Boolean(row.number(10)),
-    twoFactorEnabled: Boolean(row.number(11))
+    updatedAt: fromUnixSeconds(row.number(5)),
+    phoneNumber: row.stringNullable(6),
+    username: row.stringNullable(7),
+    displayUsername: row.stringNullable(8),
+    passwordHash: row.bytesNullable(9),
+    passwordSalt: row.bytesNullable(10),
+    passkeyOnly: Boolean(row.number(11)),
+    twoFactorEnabled: Boolean(row.number(12))
   }
 }
 
@@ -229,9 +232,20 @@ export async function setUserUsername(
   try {
     results = await server.database.transaction([
       {
-        statement:
-          "UPDATE user SET username = ?, display_username = ? WHERE id = ? AND (username IS NULL OR username = ?) RETURNING id",
-        params: [username.toLowerCase(), username, userId, username.toLowerCase()]
+        // Saving the same username again isn't a change.
+        statement: `UPDATE user SET username = ?, display_username = ?,
+updated_at = CASE WHEN username = ? AND display_username = ? THEN updated_at ELSE ? END
+WHERE id = ? AND (username IS NULL OR username = ?)
+RETURNING id`,
+        params: [
+          username.toLowerCase(),
+          username,
+          username.toLowerCase(),
+          username,
+          toUnixSeconds(new Date()),
+          userId,
+          username.toLowerCase()
+        ]
       },
       { statement: "SELECT id FROM user WHERE id = ?", params: [userId] }
     ])

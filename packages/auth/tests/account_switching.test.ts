@@ -203,7 +203,7 @@ describe.each([
         emailAddress: second,
         displayUsername: "Second_Name",
         name: null,
-        image: null,
+        picture: null,
         current: true
       },
       {
@@ -212,7 +212,7 @@ describe.each([
         userId: firstUserId,
         emailAddress: first,
         name: null,
-        image: null,
+        picture: null,
         current: false
       }
     ])
@@ -221,8 +221,8 @@ describe.each([
     expect(await getUserId(app, browser)).toBe(firstUserId)
     expect(await getAccounts(app, browser)).toEqual([`*${first}`, second])
 
-    const name = { name: "A", image: "/a.png" }
-    await app.database.query(`UPDATE user SET name = 'A', image = '/a.png'`)
+    const name = { name: "A", picture: "/a.png" }
+    await app.database.query(`UPDATE user SET name = 'A', picture = '/a.png'`)
     expect(await app.auth.getDeviceAuthSessions(browser.openPage())).toMatchObject([name, name])
 
     await verifySignupPhoneNumber(app, browser, phoneNumber)
@@ -436,7 +436,7 @@ test.each([
     phoneNumber: null,
     displayUsername: null,
     name: null,
-    image: null,
+    picture: null,
     current: true
   })
 })

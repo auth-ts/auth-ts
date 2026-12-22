@@ -346,10 +346,10 @@ AND EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NOT NULL${conta
       conditionParams
     ),
     ...(newRecoveryCodes?.statements ?? []),
-    // Another method may have turned it on already.
+    // Another method may have turned it on already. Then nothing in this row changes.
     {
-      statement: `UPDATE user SET two_factor_enabled = 1 WHERE id = ? AND two_factor_enabled = 0 AND ${condition}`,
-      params: [userId, ...conditionParams]
+      statement: `UPDATE user SET two_factor_enabled = 1, updated_at = ? WHERE id = ? AND two_factor_enabled = 0 AND ${condition}`,
+      params: [toUnixSeconds(new Date()), userId, ...conditionParams]
     },
     createTwoFactorChangeDeletionStatement(userId, condition, conditionParams)
   ])
