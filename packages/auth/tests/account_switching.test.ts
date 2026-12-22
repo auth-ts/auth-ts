@@ -38,7 +38,8 @@ import {
 import {
   createDrizzleD1Database,
   createDrizzlePostgresDatabase,
-  createSQLiteDatabase
+  createSQLiteDatabase,
+  createSQLiteDatabaseWithoutForeignKeys
 } from "./helpers/databases"
 import { createPasskey, type TestPasskey } from "./helpers/passkey"
 import { getTOTP, verifyTwoFactorRegistration } from "./helpers/two_factor"
@@ -365,6 +366,25 @@ describe.each([
     expect(onSignin).not.toHaveBeenCalled()
     expect(app.emails).toHaveLength(emails)
   })
+})
+
+test("an account that is signed out while allowSignin runs doesn't become active", async () => {
+  let revoke: (() => Promise<void>) | undefined
+
+  const { app, browser, firstId, firstUserId } = await setup({
+    allowSignin: async () => {
+      await revoke?.()
+      return true
+    }
+  })
+
+  revoke = () => app.auth.deleteUserAuthSessions(firstUserId)
+
+  expect(await browser.run("switch_account", { authSessionId: firstId })).toBe(
+    "auth_session_not_found"
+  )
+
+  expect(await getAccounts(app, browser)).toEqual([`*${second}`])
 })
 
 test("allowSignin refuses an account before the limit does", async () => {
@@ -706,6 +726,53 @@ describe("account recovery", () => {
     await expectOk(browser.run("sign_out"))
     await expectOk(browser.run("set_account_recovery_passkey_name", { passkeyName }))
     expect((await getAccounts(app, browser))[0]).toBe(`*${third}`)
+  })
+})
+
+describe("queries", () => {
+  async function setupAccounts() {
+    const app = await createApp({
+      phoneNumber: true,
+      username: true,
+      applicationActions: ["export_data"],
+      twoFactor: { methods: ["totp"] },
+      allowPasskeyOnly: true
+    })
+
+    const browser = app.openBrowser()
+
+    for (const name of ["a", "b", "c", "d", "e"]) {
+      await signUp(app, browser, { emailAddress: `${name}@example.com` })
+    }
+
+    const database = app.database.database as AuthDatabase
+    const query = vi.spyOn(database, "query")
+    const queryOne = vi.spyOn(database, "queryOne")
+    const transaction = vi.spyOn(database, "transaction")
+
+    const count = () => ({
+      reads: [...query.mock.calls, ...queryOne.mock.calls].filter(([statement]) =>
+        /^SELECT[^]+FROM auth_session/.test(statement)
+      ).length,
+      transactions: transaction.mock.calls.map(([statements]) => statements.length)
+    })
+
+    return { app, browser, count }
+  }
+
+  test("switching reads the sessions twice", async () => {
+    const { app, browser, count } = await setupAccounts()
+    const [, { id }] = (await app.auth.getDeviceAuthSessions(browser.openPage())) as [any, any]
+    vi.clearAllMocks()
+    await expectOk(browser.run("switch_account", { authSessionId: id }))
+    expect(count()).toEqual({ reads: 2, transactions: [16] })
+  })
+
+  test("signing out of all accounts takes one transaction", async () => {
+    const { app, browser, count } = await setupAccounts()
+    await expectOk(browser.run("sign_out_all_accounts"))
+    expect(count()).toEqual({ reads: 1, transactions: [19] })
+    expect(await app.database.count("auth_session")).toBe(0)
   })
 })
 
@@ -1073,6 +1140,18 @@ describe("signing out", () => {
     await expectOk(browser.run("sign_out_all_accounts"))
   })
 
+  test("of all accounts here signs out all of them or none", async () => {
+    const { app, browser } = await setup()
+    const cookies = new Map(browser.cookies)
+    const database = app.database.database as AuthDatabase
+    vi.spyOn(database, "transaction").mockRejectedValueOnce(new Error("the database is down"))
+    expect(await browser.run("sign_out_all_accounts")).toBe("unexpected_error")
+    expect(browser.cookies).toEqual(cookies)
+    expect(await getAccounts(app, browser)).toEqual([`*${second}`, first])
+    await expectOk(browser.run("sign_out_all_accounts"))
+    expect(browser.cookies.size).toBe(0)
+  })
+
   test("of all devices only affects the current account", async () => {
     const { app, browser } = await setup()
     const phone = app.openBrowser()
@@ -1180,6 +1259,54 @@ describe("unfinished account changes", () => {
     }
 
     expect(await getAccounts(app, browser)).toHaveLength(2)
+  })
+
+  test.each([
+    ["SQLite without foreign keys", createSQLiteDatabaseWithoutForeignKeys],
+    ["Drizzle on D1", createDrizzleD1Database],
+    ["Drizzle on Postgres", createDrizzlePostgresDatabase]
+  ])("of every account end when signing out of all, on %s", async (_, createDatabase) => {
+    const { app, browser, firstId, secondId } = await setup({ ...options, createDatabase })
+    const phone = app.openBrowser()
+    await expectOk(phone.run("sign_in", { emailAddress: first, password }))
+    await expectOk(phone.run("start_account_deletion"))
+    await expectOk(phone.run("start_auth_session_deletion", { authSessionId: firstId }))
+
+    for (const authSessionId of [firstId, secondId]) {
+      const page = copyBrowser(app, browser)
+      page.cookies.set(mainCookie, browser.cookies.get(`${mainCookie}_${authSessionId}`)!)
+      const username = authSessionId === firstId ? "first" : "second"
+      await expectOk(page.run("set_username", { username }))
+      await registerPasskey(app, page)
+      await generateRecoveryCodes(app, page)
+
+      for (const [action, values] of starts) {
+        await expectOk(page.run(action, values as never))
+      }
+    }
+
+    expect(await app.database.count("account_deletion_session")).toBe(3)
+    await expectOk(browser.run("sign_out_all_accounts"))
+
+    const kept = ["user", "auth_session", "passkey", "recovery_code"]
+    const ofThePhone = ["account_deletion_session", "identity_verification_session"]
+
+    const tables = (await app.database.tables()).filter(
+      (table) => !kept.includes(table) && !ofThePhone.includes(table)
+    )
+
+    for (const table of tables) {
+      expect(await app.database.count(table), table).toBe(0)
+    }
+
+    // The phone keeps its session and the change that isn't about this browser.
+    expect(await getAccounts(app, phone)).toEqual([`*${first}`])
+    expect(await app.database.count("auth_session")).toBe(1)
+    expect(await app.database.count("account_deletion_session")).toBe(1)
+
+    expect(
+      await app.database.query("SELECT verifying_action FROM identity_verification_session")
+    ).toEqual([{ verifying_action: "account_deletion" }])
   })
 
   test("end when another account is added", async () => {

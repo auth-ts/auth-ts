@@ -2,6 +2,7 @@ import { decodeBase64 } from "@oslojs/encoding"
 import type { ActionOption, AuthMethod } from "./action_definitions"
 import { resolveSessionOptions, type SessionOptions } from "./auth_session"
 import { type AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
+import type { DeviceAuthSession } from "./device_auth_session"
 import { createDrizzleAuthDatabase, type DrizzleDatabaseOptions } from "./drizzle"
 import type {
   EmailAddressOptions,
@@ -214,6 +215,8 @@ export interface Server extends SharedServer {
   extendedAuthSessionToken: string | null
   // Auth session cookies to set, or to delete if the value is empty.
   authSessionCookies: Map<string, string>
+  // The sessions on this device, once switching has read them.
+  deviceAuthSessions: DeviceAuthSession[] | null
   ipAddress: string | null
   ipCountry: string | null
   userAgent: string | null
@@ -559,6 +562,7 @@ export async function createServer(shared: SharedServer, request: Request): Prom
     webauthnRelyingPartyId: new URL(origin).hostname,
     extendedAuthSessionToken: null,
     authSessionCookies: new Map(),
+    deviceAuthSessions: null,
     ipAddress: getAuthSessionIPAddress(shared, request),
     ipCountry: getAuthSessionIPCountry(shared, request),
     userAgent: getAuthSessionUserAgent(request),

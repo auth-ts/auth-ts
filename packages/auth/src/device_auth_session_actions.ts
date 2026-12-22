@@ -1,8 +1,8 @@
 import type { ActionResult } from "./actions"
 import { InvalidAuthSessionTokenError, validateAuthSessionToken } from "./auth_session"
 import {
-  deleteDeviceAuthSessions,
   getDeviceAuthSession,
+  signOutAllDeviceAccounts,
   signOutDeviceAccount
 } from "./device_auth_session"
 import { ItemNotFoundError } from "./errors"
@@ -42,6 +42,7 @@ export async function switchAccountAction(
       return { errorCode: "signin_not_allowed" }
     }
 
+    // allowSignin can take a while, so the session may have ended by now.
     await validateAuthSessionToken(server, authSessionToken)
     return { values: { authSessionToken } }
   } catch (error) {
@@ -95,7 +96,7 @@ export async function signOutAllAccountsAction(
   clientIPAddress: string
 ): Promise<ActionResult<"sign_out_all_accounts">> {
   try {
-    await deleteDeviceAuthSessions(server)
+    await signOutAllDeviceAccounts(server)
   } catch (error) {
     logActionInternalError(
       server,

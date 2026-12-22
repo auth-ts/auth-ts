@@ -377,11 +377,13 @@ export function getAuthSessionTables(server: SharedServer): string[] {
 
 function createAuthSessionChangesDeleteStatements(
   server: Server,
-  authSessionId: string
+  authSessionIds: string[]
 ): DatabaseStatement[] {
+  const placeholders = authSessionIds.map(() => "?").join(", ")
+
   return [...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
-    statement: `DELETE FROM ${table} WHERE auth_session_id = ?`,
-    params: [authSessionId]
+    statement: `DELETE FROM ${table} WHERE auth_session_id IN (${placeholders})`,
+    params: authSessionIds
   }))
 }
 
@@ -390,36 +392,45 @@ export async function cancelAuthSessionChanges(
   server: Server,
   authSessionId: string
 ): Promise<void> {
-  await server.database.transaction(createAuthSessionChangesDeleteStatements(server, authSessionId))
+  await server.database.transaction(
+    createAuthSessionChangesDeleteStatements(server, [authSessionId])
+  )
 }
 
 export async function deleteAuthSession(server: Server, authSessionId: string): Promise<void> {
+  if ((await deleteAuthSessions(server, [authSessionId])) < 1) {
+    throw new ItemNotFoundError()
+  }
+}
+
+// Returns how many of them still existed.
+export async function deleteAuthSessions(
+  server: Server,
+  authSessionIds: string[]
+): Promise<number> {
+  const placeholders = authSessionIds.map(() => "?").join(", ")
+
   const results = await server.database.transaction([
     ...(server.identityVerificationTable
       ? [
           {
-            statement:
-              "DELETE FROM identity_verification_session WHERE verifying_action = 'auth_session_deletion' AND verifying_action_id IN (SELECT id FROM auth_session_deletion_session WHERE target_auth_session_id = ?)",
-            params: [authSessionId]
+            statement: `DELETE FROM identity_verification_session WHERE verifying_action = 'auth_session_deletion' AND verifying_action_id IN (SELECT id FROM auth_session_deletion_session WHERE target_auth_session_id IN (${placeholders}))`,
+            params: authSessionIds
           }
         ]
       : []),
-    ...createAuthSessionChangesDeleteStatements(server, authSessionId),
+    ...createAuthSessionChangesDeleteStatements(server, authSessionIds),
     {
-      statement: "DELETE FROM auth_session_deletion_session WHERE target_auth_session_id = ?",
-      params: [authSessionId]
+      statement: `DELETE FROM auth_session_deletion_session WHERE target_auth_session_id IN (${placeholders})`,
+      params: authSessionIds
     },
     {
-      statement: "DELETE FROM auth_session WHERE id = ? RETURNING id",
-      params: [authSessionId]
+      statement: `DELETE FROM auth_session WHERE id IN (${placeholders}) RETURNING id`,
+      params: authSessionIds
     }
   ])
 
-  const authSessionRows = results.at(-1)
-
-  if (authSessionRows === undefined || authSessionRows.count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  return results.at(-1)?.count() ?? 0
 }
 
 export async function deleteUserAuthSessions(server: SharedServer, userId: string): Promise<void> {
