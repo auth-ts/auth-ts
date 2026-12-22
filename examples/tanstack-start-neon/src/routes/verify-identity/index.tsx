@@ -127,8 +127,8 @@ function VerifyIdentityPage() {
       return "This passkey has been deleted."
     }
 
-    // Another tab may have started a new export, which this must not cancel.
-    if (errorCode === "conflict" && operationId !== null) {
+    // Another tab may have started something else, which this must not cancel.
+    if (errorCode === "conflict") {
       alert("This request has changed. Please check it again.")
       await router.invalidate()
       return

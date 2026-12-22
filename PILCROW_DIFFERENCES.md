@@ -249,7 +249,7 @@ Ours:
 - **`consumeApplicationAction` needs the same `action` and `operationId` as the start.** It deletes the session in one statement that checks everything again, so it works once.
 - **Both client actions take the `operationId` the page shows.** If another tab has started a new one, they return `conflict`, as when signing out a device.
 - **Starting one ends the one before** in the same browser session, with its identity check. His other flows leave the old row until it expires.
-- **You can cancel at any time,** with any sign-in methods. Cancelling the identity check, as in his passwordless app, works too but can't tell which one an old tab means.
+- **You can cancel at any time,** with any sign-in methods. `cancel_identity_verification` returns `conflict` for an application action, because it can't tell which one an old tab means.
 - **Only the action's name is logged,** not the `operationId`.
 
 ## Go to TypeScript

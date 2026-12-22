@@ -1,7 +1,6 @@
 import { deleteRecoveryCodeGenerationSession } from "./recovery_code_generation"
 import { deletePasskeyOnlyUpdateSession } from "./passkey_only_update"
 import { deleteUsernameUpdateSession } from "./username_update"
-import { deleteApplicationActionSession } from "./application_action"
 import {
   completeAccountDeletion,
   createAccountDeletionSession,
@@ -2166,26 +2165,9 @@ export async function cancelIdentityVerificationAction(
       }
 
       break
+    // Another tab may have started it, so this needs cancel_application_action with its operation ID.
     case identityVerificationSessionVerifyingActionApplicationAction:
-      try {
-        await deleteApplicationActionSession(server, identityVerificationSession.verifyingActionId)
-      } catch (error) {
-        if (error instanceof ItemNotFoundError) {
-          return { errorCode: "conflict" }
-        }
-
-        logActionInternalError(
-          server,
-          requestId,
-          clientIPAddress,
-          actionCancelIdentityVerification,
-          `failed to delete application action session: ${String(error)}`
-        )
-
-        return { errorCode: "unexpected_error" }
-      }
-
-      break
+      return { errorCode: "conflict" }
     case identityVerificationSessionVerifyingActionOAuthAccountConnection:
       try {
         await deleteOAuthAccountConnectionSession(

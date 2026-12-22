@@ -116,7 +116,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"get_webauthn_credential_ids">
   ): ResultFor<"get_webauthn_credential_ids">
 
-  /** Cancel the identity check and its pending change. cancelledAction identifies that change. */
+  /** Cancel the identity check and its pending change. cancelledAction identifies that change. For an application action, use cancel_application_action. */
   cancel_identity_verification(
     ...args: ArgumentsFor<"cancel_identity_verification">
   ): ResultFor<"cancel_identity_verification">

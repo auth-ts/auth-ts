@@ -1,13 +1,10 @@
-import type { Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
 import { InvalidAuthSessionTokenError, validateRequestAuthSessionToken } from "./auth_session"
 import { sendSessionTokenCookies, serializeSessionTokenCookie } from "./cookies"
 import { constantTimeCompare } from "./crypto"
-import { isConstraintError } from "./database"
 import { ItemNotFoundError } from "./errors"
 import {
   createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStatement,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionApplicationAction
 } from "./identity_verification"
@@ -90,52 +87,56 @@ export async function createApplicationActionSession(
       now
     )
 
-  let results: Rows[]
-
-  try {
-    results = await server.database.transaction([
-      // Changes nothing, but another start or a sign-out has to wait until this one is finished.
-      {
-        statement: "UPDATE auth_session SET user_id = user_id WHERE id = ? RETURNING id",
-        params: [authSessionId]
-      },
-      // The cookies only hold one operation, so the newest one ends the others.
-      ...(server.identityVerificationTable
-        ? [
-            {
-              statement:
-                "DELETE FROM identity_verification_session WHERE verifying_action = 'application_action' AND auth_session_id = ?",
-              params: [authSessionId]
-            }
-          ]
-        : []),
-      {
-        statement: "DELETE FROM application_action_session WHERE auth_session_id = ?",
-        params: [authSessionId]
-      },
-      {
-        statement:
-          "INSERT INTO application_action_session (id, auth_session_id, secret_hash, action, operation_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-        params: [
-          applicationActionSession.id,
-          applicationActionSession.authSessionId,
-          applicationActionSession.secretHash,
-          applicationActionSession.action,
-          applicationActionSession.operationId,
-          toUnixSeconds(applicationActionSession.createdAt)
+  const results = await server.database.transaction([
+    // Changes nothing, but another start or a sign-out has to wait until this one is finished.
+    {
+      statement: "UPDATE auth_session SET user_id = user_id WHERE id = ? RETURNING id",
+      params: [authSessionId]
+    },
+    // The cookies only hold one operation, so the newest one ends the others.
+    ...(server.identityVerificationTable
+      ? [
+          {
+            statement:
+              "DELETE FROM identity_verification_session WHERE verifying_action = 'application_action' AND auth_session_id = ?",
+            params: [authSessionId]
+          }
         ]
-      },
-      ...(server.identityVerification
-        ? [createIdentityVerificationSessionInsertStatement(identityVerificationSession)]
-        : [])
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemNotFoundError()
-    }
-
-    throw new Error(`failed to create application action session: ${String(error)}`)
-  }
+      : []),
+    {
+      statement: "DELETE FROM application_action_session WHERE auth_session_id = ?",
+      params: [authSessionId]
+    },
+    {
+      statement: `INSERT INTO application_action_session (id, auth_session_id, secret_hash, action, operation_id, created_at)
+SELECT ?, id, ?, ?, ?, ? FROM auth_session WHERE id = ?`,
+      params: [
+        applicationActionSession.id,
+        applicationActionSession.secretHash,
+        applicationActionSession.action,
+        applicationActionSession.operationId,
+        toUnixSeconds(applicationActionSession.createdAt),
+        authSessionId
+      ]
+    },
+    ...(server.identityVerification
+      ? [
+          {
+            statement: `INSERT INTO identity_verification_session (id, auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at)
+SELECT ?, id, ?, ?, ?, ?, ? FROM auth_session WHERE id = ?`,
+            params: [
+              identityVerificationSession.id,
+              identityVerificationSession.secretHash,
+              identityVerificationSession.verifyingAction,
+              identityVerificationSession.verifyingActionId,
+              identityVerificationSession.passkeyVerificationChallenge,
+              toUnixSeconds(identityVerificationSession.createdAt),
+              authSessionId
+            ]
+          }
+        ]
+      : [])
+  ])
 
   if (results[0] === undefined || results[0].count() < 1) {
     throw new ItemNotFoundError()

@@ -200,6 +200,30 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     await app.database.close()
   })
 
+  test("a tab that started something else can't cancel it, or the other way round", async () => {
+    const { app, browser } = await setup({ createDatabase, phoneNumber: true })
+    await expectOk(browser.run("start_email_address_update"))
+    await startApplicationAction(app, browser, "a")
+    const cookies = new Map(browser.cookies)
+    expect(await browser.run("cancel_identity_verification")).toBe("conflict")
+    expect(browser.cookies).toEqual(cookies)
+    expect(await app.database.count("email_address_update_session")).toBe(1)
+    await verifyIdentityWithEmailCode(app, browser)
+    await consume(app, browser, "a")
+
+    await startApplicationAction(app, browser, "b")
+    await expectOk(browser.run("start_phone_number_update"))
+    await expectOk(browser.run("cancel_application_action", { operationId: "b" }))
+    expect(await app.database.count("application_action_session")).toBe(0)
+    await verifyIdentityWithEmailCode(app, browser)
+
+    const { phoneNumberUpdateSession } =
+      await app.auth.validateRequestPhoneNumberUpdateSessionToken(browser.openPage())
+
+    expect(phoneNumberUpdateSession.identityVerified).toBe(true)
+    await app.database.close()
+  })
+
   test("signing out, being signed out and deleting the account all end it", async () => {
     const { app, browser } = await setup({ createDatabase })
 
@@ -572,12 +596,6 @@ describe("only the verified operation can be consumed", () => {
       expect(await app.database.count("application_action_session")).toBe(0)
       expect(await app.database.count("identity_verification_session")).toBe(0)
     }
-
-    await startApplicationAction(app, browser, "a")
-    const result = await browser.sendAction("cancel_identity_verification")
-    expect(result).toMatchObject({ values: { cancelledAction: "application_action" } })
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
-    expect(await app.database.count("application_action_session")).toBe(0)
   })
 })
 
@@ -835,9 +853,6 @@ test("nothing starts for a session that has just been deleted", async () => {
     InvalidAuthSessionTokenError
   )
 
-  expect(browser.cookies.has(cookie)).toBe(false)
-  advanceTime(hour)
-  await app.auth.cleanDatabase()
   expect(await app.database.count("application_action_session")).toBe(0)
   expect(await app.database.count("identity_verification_session")).toBe(0)
 })
