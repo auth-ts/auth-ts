@@ -15,7 +15,7 @@ import {
   createUserIdNotPasskeyOnlyCondition
 } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
-import type { TwoFactorProof } from "./two_factor"
+import { getTwoFactorCodeColumns, type TwoFactorProof } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
 
 export interface TwoFactorVerificationSession {
@@ -92,15 +92,7 @@ export async function getTwoFactorVerificationSession(
   twoFactorVerificationSessionId: string
 ): Promise<TwoFactorVerificationSession> {
   const row = await server.database.queryOne(
-    `SELECT two_factor_verification_session.user_id, two_factor_verification_session.secret_hash, two_factor_verification_session.verifying_action, two_factor_verification_session.password_reset_session_id, two_factor_verification_session.created_at, user.two_factor_method, ${
-      server.twoFactorEmailCode
-        ? "two_factor_verification_session.email_code_hash, two_factor_verification_session.email_code_salt"
-        : "NULL AS email_code_hash, NULL AS email_code_salt"
-    }, ${
-      server.twoFactorPhoneCode
-        ? "two_factor_verification_session.phone_code_hash, two_factor_verification_session.phone_code_salt, two_factor_verification_session.phone_code_created_at"
-        : "NULL AS phone_code_hash, NULL AS phone_code_salt, NULL AS phone_code_created_at"
-    } FROM two_factor_verification_session
+    `SELECT two_factor_verification_session.user_id, two_factor_verification_session.secret_hash, two_factor_verification_session.verifying_action, two_factor_verification_session.password_reset_session_id, two_factor_verification_session.created_at, user.two_factor_method, ${getTwoFactorCodeColumns(server)} FROM two_factor_verification_session
 INNER JOIN user ON two_factor_verification_session.user_id = user.id
 WHERE two_factor_verification_session.id = ?`,
     [twoFactorVerificationSessionId]

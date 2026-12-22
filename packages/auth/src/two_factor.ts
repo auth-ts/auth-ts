@@ -29,6 +29,19 @@ export const sentCodeProof: TwoFactorProof = {
   createUseStatements: () => []
 }
 
+// The sessions only have the columns of the codes an app offers.
+export function getTwoFactorCodeColumns(server: Server): string {
+  const emailCodeColumns = server.twoFactorEmailCode
+    ? "email_code_hash, email_code_salt"
+    : "NULL AS email_code_hash, NULL AS email_code_salt"
+
+  const phoneCodeColumns = server.twoFactorPhoneCode
+    ? "phone_code_hash, phone_code_salt, phone_code_created_at"
+    : "NULL AS phone_code_hash, NULL AS phone_code_salt, NULL AS phone_code_created_at"
+
+  return `${emailCodeColumns}, ${phoneCodeColumns}`
+}
+
 export async function sendTwoFactorEmailCode(
   server: Server,
   requestId: string,

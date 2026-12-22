@@ -21,7 +21,8 @@ import { generateTOTPKey } from "./totp"
 import { decryptTOTPKey, encryptTOTPKey } from "./totp_key_encryption"
 import {
   createTOTPCredentialInsertStatement,
-  createTwoFactorVerificationSessionsDeletionStatements
+  createTwoFactorVerificationSessionsDeletionStatements,
+  getTwoFactorCodeColumns
 } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
 
@@ -95,17 +96,11 @@ export async function getTwoFactorRegistrationSession(
   twoFactorRegistrationSessionId: string
 ): Promise<TwoFactorRegistrationSession> {
   const row = await server.database.queryOne(
-    `SELECT auth_session_id, secret_hash, identity_verified, created_at, ${[
+    `SELECT auth_session_id, secret_hash, identity_verified, created_at, ${
       server.twoFactorTOTP
         ? "CASE WHEN encrypted_totp_key IS NULL THEN 0 ELSE 1 END AS totp_key_issued"
-        : "0 AS totp_key_issued",
-      server.twoFactorEmailCode
-        ? "email_code_hash, email_code_salt"
-        : "NULL AS email_code_hash, NULL AS email_code_salt",
-      server.twoFactorPhoneCode
-        ? "phone_code_hash, phone_code_salt, phone_code_created_at"
-        : "NULL AS phone_code_hash, NULL AS phone_code_salt, NULL AS phone_code_created_at"
-    ].join(", ")} FROM two_factor_registration_session WHERE id = ?`,
+        : "0 AS totp_key_issued"
+    }, ${getTwoFactorCodeColumns(server)} FROM two_factor_registration_session WHERE id = ?`,
     [twoFactorRegistrationSessionId]
   )
 
