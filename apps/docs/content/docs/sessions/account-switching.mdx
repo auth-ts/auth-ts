@@ -1,0 +1,158 @@
+---
+title: "Account switching"
+description: "Let people stay signed in to several accounts in one browser and switch between them."
+---
+
+Use this when the same person has more than one account in your app, such as one for work and one of their own. Each account keeps its own session. Switching chooses which one the browser uses, without signing in again.
+
+## Turn it on
+
+```ts
+session: {
+  accountSwitching: true
+}
+```
+
+It's off by default. There are no tables or columns to add. Signing in to another account now adds it instead of replacing the current one, and makes it active. People can be signed in to five accounts in one browser.
+
+These are the calls your pages make:
+
+<Walkthrough id="sessions/account-switching" />
+
+With `createAuthClient<typeof auth>()`, your editor only suggests them when the option is on.
+
+## List the accounts
+
+`auth.getDeviceAuthSessions(request)` returns the accounts signed in on the browser that sent the request, the active one first. Load them for your header:
+
+```tsx title="src/routes/__root.tsx"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../lib/auth"
+
+const loadAccounts = createServerFn().handler(() => auth.getDeviceAuthSessions(getRequest()))
+
+export const Route = createRootRoute({
+  // Load the accounts again on every navigation, together with the page.
+  loader: { handler: () => loadAccounts(), staleReloadMode: "blocking" },
+  shouldReload: true
+  // your other settings
+})
+```
+
+| Property          | What it is                                      |
+| ----------------- | ----------------------------------------------- |
+| `id`              | The session to switch to or sign out.           |
+| `userId`          | The user it belongs to.                         |
+| `emailAddress`    | The user's email address, or null.              |
+| `phoneNumber`     | The user's phone number, or null.               |
+| `displayUsername` | The username as they typed it, or null.         |
+| `name`, `image`   | From their OAuth provider or your app, or null. |
+| `current`         | Whether it's the active account.                |
+
+All of the last five can be null, so have something to show for an account without any of them. The list has no secrets, and loading it doesn't keep any session alive.
+
+## Switch
+
+```ts
+const result = await authClient.sendAction("switch_account", { authSessionId })
+if (result.ok) window.location.assign("/account")
+```
+
+Load a new page afterwards, so nothing from the other account stays on the screen or in your app's memory. If that account has expired or was signed out, you get `auth_session_not_found` and the active account doesn't change.
+
+Switching isn't a sign-in. It sends no "new sign-in" email and asks for no second step. It extends the chosen session like any other request does.
+
+## Add an account
+
+There is no action for this. Link to your sign-in page:
+
+```tsx
+<Link to="/sign-in" search={{ addAccount: true }}>
+  Add another account
+</Link>
+```
+
+If that page sends signed-in people away, let them through when `addAccount` is set. Every way to sign in or sign up works, and so do a password reset and [account recovery](/docs/account/recover). The new account becomes active when it's finished. If they cancel or something goes wrong, the current account stays active.
+
+For OAuth, keep `addAccount` in the `errorURL`, so someone who cancels at the provider comes back to the same page.
+
+Signing in to an account that's already in the list replaces its session. A sixth account is refused with `account_limit_reached`. Ask them to sign out of one first.
+
+## Sign out
+
+| Action                                              | What it signs out                                                    |
+| --------------------------------------------------- | -------------------------------------------------------------------- |
+| [`sign_out`](/docs/sessions/sign-out)               | The active account, in this browser.                                 |
+| `sign_out` with an `authSessionId`                  | That account, in this browser. It doesn't have to be active.         |
+| `sign_out_all_accounts`                             | Every account in this browser. They stay signed in on other devices. |
+| [`sign_out_all_devices`](/docs/sessions/everywhere) | The active account, everywhere. The others stay signed in.           |
+
+```ts
+await authClient.sendAction("sign_out", { authSessionId })
+```
+
+Signing out of the active account never switches to another one, and neither does its session ending. Until the user picks one, `validateRequestAuthSessionToken` throws `InvalidAuthSessionTokenError` as for anyone who is signed out. `getDeviceAuthSessions` still returns the others, so you can show them on your sign-in page.
+
+To sign out an account on another device, use [the device list](/docs/sessions/sign-out-device).
+
+## Other tabs
+
+The active account is the same for the whole browser. After switching in one tab, the others show the old account until they load something again.
+
+Tell the client which account the page shows, so an old tab can't change the wrong one:
+
+```ts title="src/lib/auth-client.ts"
+import { createAuthClient } from "@auth-ts/auth/client"
+import type { auth } from "./auth"
+
+let shownAuthSessionId: string | undefined
+
+export function setShownAuthSessionId(authSessionId: string | undefined) {
+  shownAuthSessionId = authSessionId
+}
+
+export const authClient = createAuthClient<typeof auth>({
+  getAuthSessionId: () => shownAuthSessionId
+})
+```
+
+```tsx title="src/routes/__root.tsx"
+const accounts = Route.useLoaderData()
+const shownAuthSessionId = accounts.find((account) => account.current)?.id
+useEffect(() => setShownAuthSessionId(shownAuthSessionId), [shownAuthSessionId])
+```
+
+If another account is active by then, the action returns `invalid_auth_session_token` and changes nothing. Without `getAuthSessionId`, a start button in an old tab acts on the account that's active now.
+
+Do the same in your own server functions. Send the ID with the request and compare it:
+
+```ts
+const { authSession } = await auth.validateRequestAuthSessionToken(getRequest())
+if (authSession.id !== authSessionId) throw new Error("another account is active")
+```
+
+Unfinished changes, such as a new email address that isn't verified yet, are cancelled when the user switches or adds an account. An identity check for one account never counts for another. If you cache account data in the browser, clear it when the account changes or put the user ID in the key.
+
+## When sessions end
+
+Each session ends [on its own](/docs/sessions#change-how-long-sessions-last), 7 days after it was last used by default. Only the active one is in use, so an account nobody switches to for a week drops off the list. So does an account that's deleted or signed out from somewhere else.
+
+To suspend someone, [end their sessions from your server](/docs/sessions/everywhere#from-your-server). Also check whether they're suspended each time you load the [current user](/docs/sessions/current), because they can sign in again.
+
+## Shared computers
+
+Anyone who can use the browser can switch to every account in the list, without a password. Show "Sign out of all accounts" where people can find it, and don't turn this on for apps used on shared computers.
+
+## Turn it on or off later
+
+- **On:** people stay signed in, and their account is the first in the list.
+- **Off:** the active account stays signed in, and signing in replaces it again. The other accounts can't be used from that browser anymore, but their sessions stay in your database and the device list until they expire. If you turn it on again before that, they come back.
+
+## Cookies
+
+Each account has its own `HttpOnly` cookie, `auth_session_token_` and the session's ID. `auth_session_token` still holds the active one, so [loading the current user](/docs/sessions/current) works the same. When a session is extended, its new cookie is sent as `auth_session_token_renewed`, so a slow response can't undo a switch. They have the same settings as the other cookies.
+
+If you delete `auth_session_token` in your own code when a session is invalid, stop doing that. A slow response could delete the account the user just chose. auth.ts ignores a cookie that no longer works.
+
+The [example app](https://github.com/auth-ts/auth-ts/blob/main/examples/tanstack-start-d1/src/lib/account-switcher.tsx) has a complete account switcher.

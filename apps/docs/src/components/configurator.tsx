@@ -137,6 +137,17 @@ export function Configurator() {
             </span>
             Confirm your own actions
           </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={config.accountSwitching}
+              onChange={(e) => set({ ...config, accountSwitching: e.target.checked })}
+            />
+            <span>
+              <Check width={14} height={14} />
+            </span>
+            Account switching
+          </label>
         </fieldset>
         {config.password && config.twoFactor && (
           <fieldset>
@@ -285,6 +296,15 @@ export function Configurator() {
                 Sessions end after {config.session} without use.{" "}
                 <Link {...docsLink("sessions")} hash="change-how-long-sessions-last">
                   Change how often they are extended
+                </Link>
+                .
+              </p>
+            )}
+            {config.accountSwitching && (
+              <p>
+                People can stay signed in to five accounts in one browser.{" "}
+                <Link {...docsLink("sessions/account-switching")}>
+                  Build the account switcher and protect other tabs
                 </Link>
                 .
               </p>

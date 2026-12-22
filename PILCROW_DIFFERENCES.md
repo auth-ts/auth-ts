@@ -298,6 +298,26 @@ Ours:
 - **`auth_session_not_found`** is returned for an expired session, another user's and the current one.
 - **`auth_session_deletion_session`** is a copy of `account_deletion_session` with `target_auth_session_id` and `all_other_devices`.
 
+## Account switching
+
+His apps keep one account signed in for each browser, and his book has nothing about switching. It's an addition, off unless the app sets `session: { accountSwitching: true }`. Without it nothing changes. It uses his `auth_session` table as it is, with no new tables or columns.
+
+From his apps:
+
+- **Every sign-in makes its own session,** with his token and checks. Accounts in the same browser aren't connected to each other.
+- **`sign_out` and `sign_out_all_devices`** still act on the current account.
+
+Ours:
+
+- **Two actions,** `switch_account` and `sign_out_all_accounts`. `sign_out` also takes an `authSessionId`, for another account in this browser. It needs no identity check, because the browser has that session's token. His device flow is for the other devices.
+- **`getDeviceAuthSessions`** returns the accounts in this browser. It doesn't extend their sessions.
+- **Each account has its own cookie,** named `auth_session_token_` and the session's ID. `auth_session_token` is still the active one.
+- **An extended session is sent as `auth_session_token_renewed`,** and only signing in, switching and signing out change `auth_session_token`. Otherwise a slow response could undo a switch.
+- **Five accounts at most.** One more returns `account_limit_reached`, before anything is created or used up. Two sign-ins at the same moment can end up with six.
+- **Signing in again to an account that's already there** ends its old session in this browser.
+- **Switching ends unfinished account changes** of the account you leave, and so does adding one.
+- **`createAuthClient` takes `getAuthSessionId`,** the session a page was loaded with. If another one is active, the action returns `invalid_auth_session_token` and no cookies are cleared.
+
 ## Application actions
 
 His apps have a session for each of their own sensitive changes, such as `account_deletion_session`. They have none for what your app does. `applicationActions` is an addition, and without it none of this exists.
@@ -327,7 +347,7 @@ Ours:
 
 - **The endpoint is `POST /api/auth/action`.** His is `/action`. `basePath` changes the `/api/auth` part.
 - **`trustedOrigins`** lets apps on other subdomains call one auth server. His apps only accept `Sec-Fetch-Site: same-origin`. We also accept an `Origin` on that list, which is how his book says to do it.
-- **`createAuthClient`** gives you a typed `sendAction` and takes `baseURL`, `basePath` and `fetch`. By default your editor suggests every action. With `createAuthClient<typeof auth>()` it only suggests the ones you've set up on the server.
+- **`createAuthClient`** gives you a typed `sendAction` and takes `baseURL`, `basePath` and `fetch`, and `getAuthSessionId` for [account switching](#account-switching). By default your editor suggests every action. With `createAuthClient<typeof auth>()` it only suggests the ones you've set up on the server.
 - **The site's address comes from the request.** His passwordless app reads it from an `ORIGIN` setting. It is used to check passkeys.
 - **Request IDs are always random.** His come from Railway's header when there is one.
 - **`clientIPAddressHeader`** changes which header has the visitor's IP address. The default is his, `X-Real-IP`.
@@ -380,6 +400,7 @@ Expired data is deleted by `auth.cleanDatabase()`, which your host runs every ni
 
 ## Example pages
 
+- **Accounts:** the header has a menu to switch, add and sign out accounts. Signing in or switching loads a new page. The pages don't delete the sign-in cookie when a session is invalid, because that could undo a switch.
 - **Theme:** both examples follow the system by default. The header lets people choose Light, Dark or System with `next-themes`.
 - **Signing in** with the password empty sends a code to the email address or phone number you entered. With a username you have to enter your password.
 - **The [live demo](https://demo.authts.dev)** has no email or text message provider, so you sign up with GitHub. You can add a passkey and sign in with it next time.

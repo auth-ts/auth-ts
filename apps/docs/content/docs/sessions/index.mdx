@@ -32,6 +32,8 @@ session: {
 | `expiresIn` | `604800`, 7 days | Seconds a session lasts from when it's created or last extended.     |
 | `updateAge` | `3600`, an hour  | Seconds that have to pass before a session in use is extended again. |
 
+`session` also has [`accountSwitching`](/docs/sessions/account-switching), which keeps people signed in to several accounts at once.
+
 - **Use whole seconds.** `expiresIn` has to be at least 2 and `updateAge` at least 1. Both can be up to 3,153,600,000, which is 100 years. `updateAge` has to be less than `expiresIn`. Otherwise `createAuth` throws an error.
 - **You can set just one.** If `expiresIn` is under 2 hours and you leave out `updateAge`, it's half of `expiresIn`, rounded down.
 - **Keep `updateAge` well below `expiresIn`.** A visit before `updateAge` has passed doesn't extend the session, so it can end up to that much sooner than `expiresIn` after someone's last visit.
@@ -44,7 +46,7 @@ Only signed-in sessions change. Sign-ups, codes, password resets and account cha
 
 The server sets an `HttpOnly` cookie for each session. The browser sends it automatically. The signed-in cookie has a maximum age of 400 days and the temporary cookies have a maximum age of one day. The server checks the database lifetimes on every validation, so a cookie that outlives its session is refused.
 
-`session` doesn't change the cookies. The signed-in cookie is sent again each time the session is extended, and is gone 400 days after that. So a longer `expiresIn` doesn't keep people signed in for longer, and with an `updateAge` of 400 days or more, even people who use your app every day are signed out.
+`expiresIn` and `updateAge` don't change the cookies. The signed-in cookie is sent again each time the session is extended, and is gone 400 days after that. So a longer `expiresIn` doesn't keep people signed in for longer, and with an `updateAge` of 400 days or more, even people who use your app every day are signed out.
 
 Pass your framework’s `setCookie` function to [renew the cookie](/docs/installation#create-the-auth-server) when loading the [current user](/docs/sessions/current). Completing or canceling a flow clears its cookie. [Nightly cleanup](/docs/production/cleanup) removes expired records.
 

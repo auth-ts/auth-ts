@@ -19,7 +19,7 @@ const loadDevices = createServerFn().handler(async () => {
 
 Redirect visitors without a session as on [the current user page](/docs/sessions/current).
 
-A session is one sign-in in one browser, not a physical device. A laptop with two browsers has two. Signing in again in the same browser starts another one, and the old one stays until it expires.
+A session is one sign-in in one browser, not a physical device. A laptop with two browsers has two. Signing in again in the same browser starts another one, and the old one stays until it expires. With [account switching](/docs/sessions/account-switching), it replaces the old one of that account.
 
 ## What each session has
 

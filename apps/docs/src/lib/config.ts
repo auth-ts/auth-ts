@@ -29,6 +29,7 @@ export type Config = Record<keyof typeof methods, boolean> & {
   allowSignup: boolean
   automaticLinking: boolean
   session: keyof typeof sessionLengths
+  accountSwitching: boolean
   applicationActions: boolean
   database: (typeof databases)[number]
   login: "email" | "phone" | "both"
@@ -41,6 +42,7 @@ export const initial: Config = {
   allowSignup: true,
   automaticLinking: true,
   session: "7 days",
+  accountSwitching: false,
   applicationActions: false,
   email: true,
   phone: false,
@@ -190,7 +192,15 @@ export function configure(c: Config) {
 
   if (!c.allowSignup) parts.push("allowSignup: false")
   const expiresIn = sessionLengths[c.session]
-  if (expiresIn !== null) parts.push(block("session", ["expiresIn: " + expiresIn]))
+
+  if (expiresIn !== null || c.accountSwitching)
+    parts.push(
+      block("session", [
+        ...(expiresIn === null ? [] : ["expiresIn: " + expiresIn]),
+        ...(c.accountSwitching ? ["accountSwitching: true"] : [])
+      ])
+    )
+  if (c.accountSwitching) guides.push("sessions/account-switching")
 
   if (d1) {
     parts.push('clientIPAddressHeader: "CF-Connecting-IP"')

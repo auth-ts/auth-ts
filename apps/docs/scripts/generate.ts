@@ -107,6 +107,7 @@ const twoFactorEnabled = (option: string) =>
 
 const optionNames: Record<ActionOption, string> = {
   username: "[username](/docs/account/username)",
+  accountSwitching: "[session.accountSwitching](/docs/sessions/account-switching)",
   applicationActions: "[applicationActions](/docs/account/application-actions)",
   emailAddress: "emailAddress",
   phoneNumber: "phoneNumber",
@@ -200,8 +201,20 @@ const actions = Object.fromEntries(
         checker.typeToString(checker.getTypeOfSymbolAtLocation(p, member)).includes("null")
       )?.name
 
-    const calls = (nullable ? ["", "remove"] : multiple ? identifiers : [""]).map((id) => {
-      const args = inputs.filter((k) => !multiple || !identifiers.includes(k) || k === id)
+    const optional = name === "sign_out"
+
+    const ids = nullable
+      ? ["", "remove"]
+      : multiple
+        ? identifiers
+        : optional
+          ? ["", ...identifiers]
+          : [""]
+
+    const calls = ids.map((id) => {
+      const args = inputs.filter(
+        (k) => (!multiple && !optional) || !identifiers.includes(k) || k === id
+      )
 
       const call =
         'await authClient.sendAction("' +
@@ -278,7 +291,10 @@ const actions = Object.fromEntries(
         calls
           .map(
             ({ id, call }) =>
-              (id ? "### " + identifierLabels[id] : "") +
+              (id ? "### " + (optional ? "Another account" : identifierLabels[id]) : "") +
+              (id && optional
+                ? "\n\nEnable [account switching](/docs/sessions/account-switching) to sign out an account in this browser that isn't active."
+                : "") +
               (id === "username"
                 ? "\n\nEnable [usernames](/docs/account/username) to use this form."
                 : "") +
@@ -359,6 +375,8 @@ for (const m of members("index", "Auth")) {
               "Read a user by ID. Email, phone, username, displayUsername, name and image can be null. passkeyOnly says whether the account [only allows passkeys](/docs/account/passkey-only). twoFactorMethod is email_code, phone_code or totp, or null without [two-step verification](/docs/account/two-factor). [Username fields](/docs/account/username) explain which spelling to display. Only return the fields the UI needs.",
             getUserAuthSessions:
               "List the unexpired sessions of an authenticated user, last used first. It never returns secrets. [List devices](/docs/sessions/devices)",
+            getDeviceAuthSessions:
+              "List the accounts signed in on the browser that sent the request, the active one first. It never returns secrets and doesn’t extend the sessions. Without [account switching](/docs/sessions/account-switching) it returns the current account only.",
             deleteUserAuthSessions:
               "Sign a user out on every device. Check that the caller is allowed to first. The user can sign in again. [Sign out everywhere](/docs/sessions/everywhere#from-your-server)",
             getUserPasskeys:
@@ -399,6 +417,7 @@ for (const m of members("index", "Auth")) {
   else if (
     name.startsWith("validateRequest") ||
     name === "getUserAuthSessions" ||
+    name === "getDeviceAuthSessions" ||
     name === "deleteUserAuthSessions" ||
     name.endsWith("Address") ||
     name.endsWith("PhoneNumber")
