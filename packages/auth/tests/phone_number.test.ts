@@ -660,6 +660,22 @@ describe.each(["database", "memory"] as const)("limits texts (%s)", (rateLimit) 
     expect(await start(12)).toBe("rate_limited")
   })
 
+  test("10 for each IPv6 network", async () => {
+    const app = await createPhoneApp({ rateLimit })
+
+    const start = (index: number, clientIPAddress: string) =>
+      app
+        .openBrowser({ headers: { "X-Real-IP": clientIPAddress } })
+        .run("start_signup", { phoneNumber: `+141555502${String(index).padStart(2, "0")}` })
+
+    for (let index = 0; index < 10; index++) {
+      expect(await start(index, `2001:db8:1:2::${index}`)).toBe("ok")
+    }
+
+    expect(await start(10, "2001:db8:1:2:3:4:5:6")).toBe("rate_limited")
+    expect(await start(10, "2001:db8:1:3::1")).toBe("ok")
+  })
+
   test("30 seconds apart, even after a longer wait", async () => {
     advanceTime(0)
     const app = await createPhoneApp({ rateLimit })
