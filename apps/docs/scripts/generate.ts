@@ -473,16 +473,11 @@ const sql = generateSQL({
   emailAddress: true,
   phoneNumber: true,
   username: true,
-  signinEmailCode: true,
-  signinPhoneCode: true,
   passwordResetEmailCode: true,
   passwordResetPhoneCode: true,
   passkeyOnly: true,
   twoFactor: true,
-  twoFactorEmailCode: true,
-  twoFactorPhoneCode: true,
   twoFactorTOTP: true,
-  applicationActions: true,
   authMethods: { password: true, passkey: true, signinCode: true, oauth: true },
   rateLimitsInDatabase: true
 })

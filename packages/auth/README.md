@@ -1542,7 +1542,7 @@ To add an account, link to your sign-in page. `sign_out` signs out the active ac
 
 ## Confirm your own actions
 
-Ask people to confirm it's them before something your own app does, such as deleting a project. List the names in `src/lib/auth.ts`, then [create the tables](#2-create-the-tables) again:
+Ask people to confirm it's them before something your own app does, such as deleting a project. List the names in `src/lib/auth.ts`:
 
 ```ts
 applicationActions: ["delete_project"]
@@ -1813,7 +1813,7 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 
 ## Table and column names
 
-Names are singular and in snake_case by default, such as `auth_session` and `email_address`. Two options change that:
+Names are singular and in snake_case by default, such as `recovery_code` and `email_address`. Two options change that:
 
 ```ts
 export const auth = createAuth({
@@ -1822,12 +1822,12 @@ export const auth = createAuth({
 })
 ```
 
-| Options     | Table           | Column          |
-| ----------- | --------------- | --------------- |
-| Neither     | `auth_session`  | `email_address` |
-| `plural`    | `auth_sessions` | `email_address` |
-| `camelCase` | `authSession`   | `emailAddress`  |
-| Both        | `authSessions`  | `emailAddress`  |
+| Options     | Table            | Column          |
+| ----------- | ---------------- | --------------- |
+| Neither     | `recovery_code`  | `email_address` |
+| `plural`    | `recovery_codes` | `email_address` |
+| `camelCase` | `recoveryCode`   | `emailAddress`  |
+| Both        | `recoveryCodes`  | `emailAddress`  |
 
 If you change these, [create the tables](#2-create-the-tables) again.
 

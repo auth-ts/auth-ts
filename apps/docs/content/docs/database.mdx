@@ -48,29 +48,39 @@ Run all three again when you turn a sign-in method on or off, or update `@auth-t
 
 Continue to [your first sign-in](/docs/first-sign-in).
 
-## Tables for codes
+## Sessions and verifications
 
-Your database only stores the codes your app sends. `sendSigninEmailCode` and `sendSigninPhoneCode` each add a table. `sendPasswordResetEmailCodeEmail` and `sendPasswordResetPhoneCode` each add two columns to `password_reset_session`. If you add one of these functions later, regenerate the schema and apply the migration first. `enabled: false` keeps them.
+An app with email addresses and passwords has four tables:
 
-## Username columns
+- **`user`** has the accounts.
+- **`session`** has the people who are signed in, one row for each browser.
+- **`verification`** has what isn't finished yet, such as a sign-up, a password reset or a new email address.
+- **`rate_limit`** counts attempts. You don't have it if you [count them somewhere else](/docs/production/rate-limits).
 
-If you enable [usernames](/docs/account/username), regenerate the schema and apply the migration before serving the new configuration. Existing accounts start with `username` and `display_username` set to `null`. With passwords enabled, `password_reset_session.started_with_username` records which [reset screens](/docs/account/reset#reset-by-username) should hide the destination.
+A row in `verification` never signs anyone in. Every unfinished operation is a [separate session](/docs/sessions) with its own cookie, secret and hour to finish, even though they share a table. `action` says which operation it is, and codes and identity checks have rows of their own. They end with the operation they belong to.
 
-## Application actions table
+Use the [server functions](/docs/reference/server) to read an operation instead of the table. The values of `action` and the meaning of `target_id` and `identifier` are internal and can change.
 
-If you add your first name to [`applicationActions`](/docs/account/application-actions), regenerate the schema and apply the migration before serving the new configuration. This creates `application_action_session`. More names need no migration.
+[Every table](/docs/reference/database) is in the reference.
 
-## Passkey tables
+## Add a method later
 
-`passkey` adds the tables for passkeys. [Every table](/docs/reference/database) is in the reference.
+Regenerate the schema and apply the migration before serving the new configuration. If nothing changed, there is nothing to apply. This is what each option adds:
 
-`passkey: { allowPasskeyOnly: true }` also adds `user.passkey_only`, which is `0` for existing accounts, and tables for [recovery codes](/docs/account/recovery-codes) and [account recovery](/docs/account/recover). If you turn it on later, regenerate the schema and apply the migration first.
+| Option                                | Tables            | Columns                                           |
+| ------------------------------------- | ----------------- | ------------------------------------------------- |
+| `phoneNumber`                         |                   | `user.phone_number`                               |
+| `username`                            |                   | `user.username`, `user.display_username`          |
+| `password`                            |                   | `user.password_hash`, `user.password_salt`        |
+| `password: { twoFactor }`             | `recovery_code`   | `user.two_factor_method`                          |
+| `password: { twoFactor: { totp } }`   | `totp_credential` | `verification.totp_key`                           |
+| `passkey`                             | `passkey`         | The new passkey in `verification`                 |
+| `passkey: { allowPasskeyOnly: true }` | `recovery_code`   | `user.passkey_only`                               |
+| `oauth`                               | `oauth_account`   | The state, PKCE secret and URLs in `verification` |
 
-## Two-step verification tables
+`verification` also gets columns for codes and a passkey challenge if one of your methods uses them. New columns of `user` are empty for existing accounts, and `passkey_only` is `0`.
 
-`password: { twoFactor }` adds `user.two_factor_method`, which is empty for existing accounts, and tables for [setting it up, using it and turning it off](/docs/account/two-factor). It also adds the tables for [recovery codes](/docs/account/recovery-codes) and [identity checks](/docs/account/verify), if you don't have them. `totp` adds `totp_credential`, where the keys of authenticator apps are encrypted. Each method also has its own columns, so create the tables again when you add one later.
-
-Regenerate the schema and apply the migration before you deploy the new configuration. `enabled: false` keeps every table.
+`enabled: false` keeps every table and column. Names in [`applicationActions`](/docs/account/application-actions) need no migration.
 
 ## Stop allowing passkey-only accounts
 
@@ -84,7 +94,7 @@ Skip this if you never set `allowPasskeyOnly`. To pause it together with passkey
 
 2. **Decide about anyone left.** Setting their `passkey_only` to `0` lets in whoever has their password, inbox or phone, so check that it's them first. They also need another way to sign in if you're removing passkeys too.
 3. **Run the query again.** Once it finds nobody, remove `allowPasskeyOnly` from `createAuth` and deploy.
-4. **Delete the column and tables.** Generate the schema, then create and apply the migration as above. This deletes every recovery code.
+4. **Delete the column and table.** Generate the schema, then create and apply the migration as above. This deletes every recovery code.
 
    ```bash
    pnpm exec auth-ts generate --allow-removal
@@ -94,12 +104,12 @@ Two checks protect you if you skip a step. If `allowPasskeyOnly` is gone while s
 
 ## Stop using passkeys
 
-To pause passkeys, set `enabled: false` in `passkey` and keep the tables. To remove them for good:
+To pause passkeys, set `enabled: false` in `passkey` and keep the table. To remove them for good:
 
 1. **Stop allowing passkey-only accounts** as above, if you do.
 2. **Check that everyone has another way to sign in.** Someone who only has a passkey can't sign in without it.
 3. **Remove `passkey` from `createAuth` and deploy.**
-4. **Delete the tables** with `--allow-removal` as above. This deletes every passkey.
+4. **Delete the table** with `--allow-removal` as above. This deletes every passkey.
 
 ## Stop using two-step verification
 
@@ -126,7 +136,7 @@ Removing only `totp` works the same way with `WHERE two_factor_method = 'totp'`.
 
 ## Table and column names
 
-Names are singular and in snake_case by default, such as `auth_session` and `email_address`. Two options change that:
+Names are singular and in snake_case by default, such as `recovery_code` and `email_address`. Two options change that:
 
 ```ts
 export const auth = createAuth({
@@ -135,12 +145,12 @@ export const auth = createAuth({
 })
 ```
 
-| Options     | Table           | Column          |
-| ----------- | --------------- | --------------- |
-| Neither     | `auth_session`  | `email_address` |
-| `plural`    | `auth_sessions` | `email_address` |
-| `camelCase` | `authSession`   | `emailAddress`  |
-| Both        | `authSessions`  | `emailAddress`  |
+| Options     | Table            | Column          |
+| ----------- | ---------------- | --------------- |
+| Neither     | `recovery_code`  | `email_address` |
+| `plural`    | `recovery_codes` | `email_address` |
+| `camelCase` | `recoveryCode`   | `emailAddress`  |
+| Both        | `recoveryCodes`  | `emailAddress`  |
 
 If you change these, [create the tables](/docs/database) again.
 

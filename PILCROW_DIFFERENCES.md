@@ -1,6 +1,6 @@
 # Differences from Pilcrow's code
 
-`@auth-ts/auth` is a port of [Pilcrow's](https://auth.pilcrowonpaper.com) basic and passwordless example apps. For everything those apps do, the actions, error codes, function names and order of checks are his. That's 48 of our 117 actions. The others are additions in his style. This file lists everything that is different on purpose, and where it comes from:
+`@auth-ts/auth` is a port of [Pilcrow's](https://auth.pilcrowonpaper.com) basic and passwordless example apps. For everything those apps do, the actions, error codes, function names and order of checks are his. That's 48 of our 119 actions. The others are additions in his style. This file lists everything that is different on purpose, and where it comes from:
 
 - **His apps** are the two current ones, written in Go: [basic](https://github.com/pilcrowonpaper/basic-example.auth.pilcrowonpaper.com) and [passwordless](https://github.com/pilcrowonpaper/passwordless-example.auth.pilcrowonpaper.com).
 - **His book** is [auth.pilcrowonpaper.com](https://auth.pilcrowonpaper.com).
@@ -93,22 +93,21 @@ These are ours, in the style of his apps:
 - **Connected accounts are found by the provider's user ID.** A new email address at the provider doesn't change the one in your app.
 - **On the first sign-in with a provider account,** we look up its email address if it passes the same checks as at sign-up. If it matches an existing account, we connect the two when the provider has verified the address and refuse the sign-in when it hasn't. `automaticLinking: false` in a provider's settings refuses both. You can then only connect it yourself, after an identity check.
 - **Users can have no email address.** A new account only gets an address if it passes those checks and the provider has verified it. `user.email_address` is empty otherwise, where his is always set. It's still unique. The user can add one later with his email address update if you've set `emailAddress`.
-- **`emailAddress` can be left out.** His email actions are then refused, and `email_address_update_session` and the email code columns of `identity_verification_session` aren't created. If you leave out `phoneNumber` too, OAuth is the only way to sign up and `signup_session` isn't created either.
-- **A connected account can confirm it's you.** Any account you've connected from that provider works. It uses his `identity_verification_session`, and the state lasts 10 minutes. The provider may not ask you to sign in again.
+- **`emailAddress` can be left out.** His email actions are then refused, and if you leave out `phoneNumber` too, OAuth is the only way to sign up and the columns for codes aren't created.
+- **A connected account can confirm it's you.** Any account you've connected from that provider works. It uses his identity verification session, and the state lasts 10 minutes. The provider may not ask you to sign in again.
 - **The last way to sign in can't be removed.** Removing something returns `last_signin_method` if nothing else is left. See [Managing sign-in methods](#managing-sign-in-methods). His app doesn't need this, because everyone has an email address. It's checked when it's removed, so two removals at once can't both succeed.
 - **Several accounts from one provider** can be connected to one user. `label` tells them apart.
 - **Provider tokens are stored,** encrypted with AES-256-GCM. The key is made from the provider's client secret. `getOAuthAccessToken` returns one and refreshes it when needed. Only one request at a time can refresh an account's token, because some providers cancel every token when a refresh token is used twice. That request sets `refresh_lock_expires_at`, and the others wait for its tokens. If its server stops, another request can take over after 30 seconds.
 - **`getOAuthUser` asks the provider for the user's current info** with your `getUser`, and updates the stored label.
 - **Users have a `name` and an `image`,** even without the `oauth` option. Both can be empty. They're filled in from the provider when they're empty, and never replaced. His Google example app has a `name` and a `picture`.
 
-| Added table                           | What it's for                                      |
-| ------------------------------------- | -------------------------------------------------- |
-| `oauth_account`                       | The connected accounts and their tokens.           |
-| `oauth_signin_session`                | A sign-in that hasn't come back from the provider. |
-| `oauth_account_connection_session`    | Connecting an account.                             |
-| `oauth_account_disconnection_session` | Disconnecting an account.                          |
+| Added                                    | What it's for                                                                      |
+| ---------------------------------------- | ---------------------------------------------------------------------------------- |
+| `oauth_account` table                    | The connected accounts and their tokens.                                           |
+| `verification.state`, `code_verifier`    | What the provider has to send back, and the PKCE secret. Named after the protocol. |
+| `verification.redirect_url`, `error_url` | Where to go afterwards.                                                            |
 
-`identity_verification_session` gets six `oauth_` columns for confirming it's you with a provider. They hold the provider, the state, the code verifier, the two URLs and the start time.
+An unfinished sign-in, a connection, a disconnection and an identity check with a provider are each [their own operation](#one-table-for-unfinished-operations).
 
 ## Phone numbers
 
@@ -125,12 +124,7 @@ His two apps only have email addresses, so everything here is an addition. Witho
 - **Changing a phone number ends the codes sent to the old one,** as his email address update does. Neither one ends the other's codes.
 - **No notices by text.** His notices are still only sent by email.
 
-| Added table                   | What it's a copy of            |
-| ----------------------------- | ------------------------------ |
-| `phone_code_signin_session`   | `email_code_signin_session`    |
-| `phone_number_update_session` | `email_address_update_session` |
-
-`user`, `signup_session`, `identity_verification_session` and `password_reset_session` get phone columns next to the email ones. If both options are on, the email columns of `signup_session` and `password_reset_session` can be empty. The tables and columns for sign-in and password reset codes only exist for the functions you pass in.
+`user` gets a `phone_number` column next to `email_address`. Signing in with a texted code and changing a phone number are copies of his operations for email addresses. A texted code is stored apart from an emailed one, so neither replaces the other.
 
 ## Restricting sign-up
 
@@ -170,7 +164,7 @@ His two apps don't have usernames, and his book has no rules for them. Without t
 - **`set_username` and `check_username_availability`** choose the first one. Choosing a username isn't part of signing up, so his sign-up is unchanged.
 - **`sign_in` and `start_password_reset` take a `username`** in place of the `emailAddress`. The error codes, limits and log events are the same as his, plus `invalid_username`.
 - **A password reset by username** goes by email if the user has an email address and you've set `sendPasswordResetEmailCodeEmail`. Otherwise it goes by text if the user has a phone number and you've set `sendPasswordResetPhoneCode`. If there's nowhere to send it, you get `user_not_found`.
-- **`password_reset_session` gets a `started_with_username` column,** so the page knows when to hide the email address or phone number.
+- **A password reset remembers that it was started with a username,** so the page knows when to hide the email address or phone number.
 - **Usernames have 3 to 31 letters, numbers, hyphens and underscores,** as in his Lucia v3 tutorial, which only allows lowercase letters. Anything else returns `invalid_username`.
 - **`user` gets two columns:** `username`, which is lowercase and unique, and `display_username`, which is what the user typed.
 - **No sign-in codes by username.** Those pages show the email address or phone number, so anyone could look it up.
@@ -196,14 +190,9 @@ Ours:
 - **A first password** uses his password update flow with an identity check. Whether it's a first one is decided at the start, so a password set in between can't be replaced.
 - **`rename_passkey`** needs no identity check, because the name is only a label.
 
-| Added                                      | Why                                        |
-| ------------------------------------------ | ------------------------------------------ |
-| `password_update_session.initial_password` | Whether there was a password at the start. |
-| `username_update_session` table            | Changing or removing a username.           |
-
 ## Passkey-only accounts and recovery codes
 
-His book suggests giving security-conscious users the option to require passkeys, but not how. His two apps don't have it. The book says nothing about recovery codes. It is an optional extension, off unless the app sets `passkey: { allowPasskeyOnly: true }`. Without that, its 11 actions, four tables and `user.passkey_only` don't exist, and ordinary passkeys work as in his app.
+His book suggests giving security-conscious users the option to require passkeys, but not how. His two apps don't have it. The book says nothing about recovery codes. It is an optional extension, off unless the app sets `passkey: { allowPasskeyOnly: true }`. Without that, its 11 actions, `recovery_code` and `user.passkey_only` don't exist, and ordinary passkeys work as in his app.
 
 From him:
 
@@ -223,13 +212,10 @@ Ours, with [OWASP](https://cheatsheetseries.owasp.org) where it has advice:
 
 Turning it on or off and generating codes take three actions each, and recovering takes five.
 
-| Added                              | What it's for                             |
-| ---------------------------------- | ----------------------------------------- |
-| `user.passkey_only`                | Whether the account only allows passkeys. |
-| `passkey_only_update_session`      | Turning it on or off.                     |
-| `recovery_code`                    | The hashes of the unused codes.           |
-| `recovery_code_generation_session` | Generating codes.                         |
-| `account_recovery_session`         | A recovery and its new passkey.           |
+| Added               | What it's for                             |
+| ------------------- | ----------------------------------------- |
+| `user.passkey_only` | Whether the account only allows passkeys. |
+| `recovery_code`     | The hashes of the unused codes.           |
 
 ## Two-step verification
 
@@ -253,15 +239,15 @@ The [passwordless app](https://github.com/pilcrowonpaper/passwordless-example.au
 - **Each flow has its own session,** with a hashed secret and an hour to finish.
 - **Changes need an identity check** that is tied to that one change. Setting two-step verification up and turning it off are two more changes of this kind.
 - **The names of the actions** start with `start_`, `issue_`, `verify_`, `confirm_` and `cancel_`, as his do.
-- **`verifying_action`** says what a session is for, as it does in his `identity_verification_session`.
+- **`verifyingAction`** says what a session is for, as it does in his identity verification session.
 - **Emailed codes** are the ones he uses for signing in.
 
 ### What comes from his older examples
 
 His older Lucia examples have two-step verification with authenticator apps: [one with only those](https://github.com/lucia-auth/example-nextjs-email-password-2fa) and [one with passkeys](https://github.com/lucia-auth/example-sveltekit-email-password-webauthn). They don't have emailed or texted codes as the second step.
 
-- **`totp_credential`** is a table in the one with passkeys, with one key for each user. We added `created_at` and `last_used_time_step`.
-- **`password_reset_session.two_factor_verified`** is a column in both.
+- **`totp_credential`** is a table in the one with passkeys, with one `key` for each user. We added `created_at` and `last_used_time_step`.
+- **A password reset records the second step apart from the first.** His have a `two_factor_verified` column. Ours is a [related record](#one-table-for-unfinished-operations).
 - **Codes from an app** use SHA-1, 6 digits, 30 seconds and a 20-byte key.
 - **The keys are encrypted** with AES-GCM. His key has 128 bits and ours has 256.
 - **Guessing codes from an app is limited.** His allows 5 tries in 30 minutes. Ours allows 5, then one more every 30 minutes. A correct code resets both.
@@ -271,9 +257,9 @@ His older Lucia examples have two-step verification with authenticator apps: [on
 ### What we decided
 
 - **It only protects the password.** Signing in with a passkey, a code or a provider never asks for a second step. Accounts that only allow passkeys aren't asked either.
-- **There are three new session tables,** for the second step, for setting it up and for turning it off. He has none of them.
+- **There are three new sessions,** for the second step, for setting it up and for turning it off. He has none of them.
 - **A pending sign-in has its own session,** so an app can't take it for a finished one. `sign_in` and the reset code actions return `two_factor_required` as an error, and a cookie holds the pending session. Sign-in and reset share the same seven actions.
-- **`verifying_action` stays on that session,** even though `password_reset_session_id` is only empty for a sign-in. A reset never checked the password. If its ID were ever lost, for example because an app changed the foreign key to `SET NULL`, the reset is refused instead of becoming a sign-in.
+- **`verifyingAction` stays on that session,** even though `passwordResetSessionId` is only empty for a sign-in. A reset never checked the password. If its ID were ever lost, the reset is refused instead of becoming a sign-in.
 - **One method for each account:** an app, email or text. A new one replaces the old one only after a code from it worked.
 - **Setting it up needs an identity check.** A password alone isn't enough, so a stolen one can't lock the owner out.
 - **Identity checks take the password and the second step, or a passkey.** Without this, someone in your inbox could turn it off. Changing or removing the password always takes both steps.
@@ -284,17 +270,13 @@ His older Lucia examples have two-step verification with authenticator apps: [on
 - **Texted codes have the same limit as codes from an app:** 5 tries, then one every 30 minutes. At one a minute, someone with the password could guess 6 digits if they kept trying for a year. Email codes are longer and keep one a minute.
 - **`enabled: false`** stops new setups and nothing else. If a method is left out, its users need a recovery code. If `twoFactor` is missing while someone still uses it, every action is refused and the reason is logged. `generate` doesn't drop the columns and tables unless you pass `--allow-removal`.
 
-| Added                                                  | What it's for                             | Where it comes from |
-| ------------------------------------------------------ | ----------------------------------------- | ------------------- |
-| `totp_credential`                                      | The encrypted keys of authenticator apps. | His older example   |
-| `password_reset_session.two_factor_verified`           | Whether the second step is done.          | His older examples  |
-| `user.two_factor_method`                               | The method, or empty.                     | Ours                |
-| `two_factor_verification_session`                      | The second step of a sign-in or reset.    | Ours                |
-| `two_factor_registration_session`                      | Setting it up or changing the method.     | Ours                |
-| `two_factor_deletion_session`                          | Turning it off.                           | Ours                |
-| `identity_verification_session.user_password_verified` | Whether the password is done.             | Ours                |
+| Added                    | What it's for                                    | Where it comes from |
+| ------------------------ | ------------------------------------------------ | ------------------- |
+| `totp_credential`        | The encrypted keys of authenticator apps.        | His older example   |
+| `user.two_factor_method` | The method, or empty.                            | Ours                |
+| `verification.totp_key`  | The encrypted key of an app that's being set up. | Ours                |
 
-Only the columns and tables of the methods an app offers exist. Without authenticator apps there is no `totp_credential`, and the sessions only have the columns of the codes the app sends.
+Only the columns and tables of the methods an app offers exist. Without authenticator apps there is no `totp_credential` and no `totp_key`.
 
 ## Devices
 
@@ -316,18 +298,18 @@ From his book:
 
 Ours:
 
-- **`auth_session` records `updated_at`, `ip_address`, `ip_country` and `user_agent`** when it's created and when it's extended, in the same write. The columns are ours. Lucia v3 has none of them built in, but its docs use `ip_country` as [an example of one you can add](https://v3.lucia-auth.com/basics/sessions). `updated_at` decides when to extend it next.
+- **`session` records `updated_at`, `ip_address`, `ip_country` and `user_agent`** when it's created and when it's extended, in the same write. The columns are ours. Lucia v3 has none of them built in, but its docs use `ip_country` as [an example of one you can add](https://v3.lucia-auth.com/basics/sessions). `updated_at` decides when to extend it next.
 - **`updated_at` is only roughly the last activity,** because it changes at most once an hour, or once every `updateAge`. There is no write for each request. When several requests arrive at once, only one of them writes.
 - **The country comes from a header your host sets.** Values that aren't two letters are stored as empty, and so is Cloudflare's `XX`.
 - **Headers are cut or dropped if they're too long:** 512 characters for the user agent and 45 for the IP address.
 - **Signing out all other devices** uses the same flow, started with `allOtherDevices`. What to sign out is stored at the start and can't be changed when confirming. If one device was chosen and it's gone, nothing else is signed out.
 - **Confirming and cancelling take the ID of the choice the page shows.** If another tab has started a new one, they return `conflict`. His flows act on whichever one is in the cookie.
 - **`auth_session_not_found`** is returned for an expired session, another user's and the current one.
-- **`auth_session_deletion_session`** is a copy of `account_deletion_session` with `target_auth_session_id` and `all_other_devices`.
+- **Signing out one device and all others are two operations.** Both are based on his account deletion.
 
 ## Account switching
 
-His apps keep one account signed in for each browser, and his book has nothing about switching. It's an addition, off unless the app sets `session: { accountSwitching: true }`. Without it nothing changes. It uses his `auth_session` table as it is, with no new tables or columns.
+His apps keep one account signed in for each browser, and his book has nothing about switching. It's an addition, off unless the app sets `session: { accountSwitching: true }`. Without it nothing changes. It needs no new tables or columns.
 
 From his apps:
 
@@ -349,11 +331,11 @@ Ours:
 
 ## Application actions
 
-His apps have a session for each of their own sensitive changes, such as `account_deletion_session`. They have none for what your app does. `applicationActions` is an addition, and without it none of this exists.
+His apps have a session for each of their own sensitive changes, such as deleting an account. They have none for what your app does. `applicationActions` is an addition, and without it none of this exists.
 
 From his apps:
 
-- **`application_action_session` is based on `account_deletion_session`** with two more columns, `action` and `operation_id`. It has the same `identity_verified` column and lasts an hour from when it started.
+- **Its session is based on his account deletion session,** and also keeps the name of the action and your operation ID. It lasts an hour from when it started.
 - **It uses his identity check.** The new verifying action is `application_action`.
 - **`verify_application_action_user_password` and `cancel_application_action`** are adapted from the ones for deleting an account, with the same kind of checks, error codes and log events. The operation ID and the way cancelling works are ours.
 
@@ -391,21 +373,45 @@ Ours:
 - **Fixed lists of statements** replace his open transactions, because some databases, such as Cloudflare D1, don't have open ones. If Postgres refuses a list because of another one at the same time, or stops it because the two wait for each other, it's tried up to 5 times.
 - **Deleting an account or signing out also deletes everything tied to it directly.** His apps turn on foreign keys for each connection and rely on those. Your database might not have them on.
 - **You create the tables.** `npx @auth-ts/auth generate` writes them for the methods you use. His apps create them on startup, and delete everything when the tables change.
-- **The tables and columns from his apps keep his names,** except for the column and index in the next point. The ones we added have our names, in his style. `plural` and `camelCase` change them all.
-- **`identity_verified` is the name everywhere.** His basic app calls it `user_identity_verified` and his passwordless app `identity_verified`. We also added the missing `_index` to `identity_verification_session_auth_session_id`.
+- **Columns keep his names where we have the same one.** The exceptions are below. The ones we added are in his style. `plural` and `camelCase` change them all.
+- **`identity_verified` is the name everywhere.** His basic app calls it `user_identity_verified` and his passwordless app `identity_verified`.
+- **`session` is the table of signed-in sessions.** His current apps call it `auth_session`. Lucia v3 and its examples call it `session`. The functions, cookies and error codes still say `auth_session`, as his do.
 
-These are in our tables but not in his. The sections above list the ones for OAuth, phone numbers, usernames, sign-in methods, passkey-only accounts and two-step verification:
-
-| Added                                                               | Why                                                         |
-| ------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `auth_session.expires_at`                                           | Sessions expire. It also has an index.                      |
-| `auth_session.updated_at`, `ip_address`, `ip_country`, `user_agent` | See [Devices](#devices).                                    |
-| `auth_session_deletion_session` table                               | See [Devices](#devices).                                    |
-| `application_action_session` table                                  | See [Application actions](#application-actions).            |
-| `user.name`, `user.image`                                           | See [OAuth](#oauth). Both can be empty.                     |
-| `rate_limit` table                                                  | Attempts are counted in the database. See the next section. |
+| Added                                                          | Why                                                         |
+| -------------------------------------------------------------- | ----------------------------------------------------------- |
+| `session.expires_at`                                           | Sessions expire, as in Lucia v3. It also has an index.      |
+| `session.updated_at`, `ip_address`, `ip_country`, `user_agent` | See [Devices](#devices).                                    |
+| `user.name`, `user.image`                                      | See [OAuth](#oauth). Both can be empty.                     |
+| `rate_limit` table                                             | Attempts are counted in the database. See the next section. |
 
 `password_hash` and `password_salt` can be empty, for accounts without a password. `email_address` can be empty, for accounts without an email address.
+
+### One table for unfinished operations
+
+His apps have a table for each kind of unfinished operation, such as `signup_session` and `password_reset_session`. Ours keep them all in one `verification` table. This is our decision, not his. Permanent credentials keep their own tables. He once wrote that [accounts and tokens don't belong in the same one](https://github.com/lucia-auth/lucia/discussions/728).
+
+Only the storage is shared. Each operation is still a session of its own, with his functions, cookie, secret, checks, error codes and hour to finish:
+
+- **`action` says what a row is.** Every query checks it, so the token of one operation is never accepted for another.
+- **The row of the operation comes first,** and what belongs to it has rows of its own. An identity check, an emailed code, a texted code and the second step of a password reset each have one, so none of them replaces another. They end with the operation.
+- **Each of those steps has its own `identity_verified`.** The first step of a password reset is on the reset, and the second is on a related row. A password that was entered before a second step is on a row that belongs to the identity check, and never confirms the change by itself.
+- **What was decided at the start is in the action.** Choosing a first password is `initial_password_update` and changing one is `password_update`, so a password that is set in between can't be replaced. Turning passkey-only sign-in on and off, signing out one device or all others, and resetting by username work the same way.
+
+| Column                                                                   | What it holds                                                                                                         | Where the name comes from                |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `id`, `secret_hash`, `created_at`                                        | The session, as in each of his tables.                                                                                | His apps                                 |
+| `action`                                                                 | What the row is.                                                                                                      | Ours. His `verifying_action` is similar. |
+| `target_id`                                                              | What it's about: the row it belongs to, a passkey, a connected account, a session, a new user's ID or your operation. | Ours. He has `target_user_id`.           |
+| `user_id`, `session_id`                                                  | Who started it, and in which signed-in session.                                                                       | His apps. His is `auth_session_id`.      |
+| `expires_at`                                                             | An hour after it started. His apps calculate it from `created_at`.                                                    | Lucia v3                                 |
+| `identity_verified`                                                      | Whether this step is verified. For a sign-up, it's the email address or phone number.                                 | His apps                                 |
+| `identifier`                                                             | The email address, phone number, provider, or name of an action.                                                      | Ours                                     |
+| `code`                                                                   | A code that confirms a new email address or phone number.                                                             | His older examples                       |
+| `code_hash`, `code_salt`                                                 | A code that signs in, resets a password or confirms it's you.                                                         | His `email_code_hash`, shortened         |
+| `challenge`                                                              | The challenge for a passkey.                                                                                          | WebAuthn, and his apps                   |
+| `webauthn_credential_id`, `webauthn_authenticator_id`, `cose_public_key` | A passkey that is being registered.                                                                                   | His `passkey` table                      |
+
+The ones for [OAuth](#oauth) and [authenticator apps](#two-step-verification) are above. Columns only exist for the methods an app uses.
 
 His `_database` table is left out. It only tracked when to delete and recreate the others.
 

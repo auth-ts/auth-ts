@@ -7,7 +7,7 @@ Let a signed-in user choose a name, even in an OAuth-only app.
 
 <Walkthrough id="account/username" />
 
-Enable **Usernames** under Account settings in the [configurator](/docs/configurator), or add `username: {}` to your existing `createAuth` options. Then [regenerate your tables](/docs/database#username-columns).
+Enable **Usernames** under Account settings in the [configurator](/docs/configurator), or add `username: {}` to your existing `createAuth` options. Then [regenerate your tables](/docs/database#add-a-method-later).
 
 To require a name during onboarding, send signed-in users whose `user.username` is `null` to the username form. Leave `start_signup` unchanged.
 

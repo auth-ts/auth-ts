@@ -24,7 +24,7 @@ password: {
 }
 ```
 
-Leave out the methods you don't want. `sendTwoFactorPhoneCode` adds texts and needs [`phoneNumber`](/docs/sign-up/phone). Then [update your tables](/docs/database#two-step-verification-tables) and [write the emails](/docs/production/delivery#two-step-verification).
+Leave out the methods you don't want. `sendTwoFactorPhoneCode` adds texts and needs [`phoneNumber`](/docs/sign-up/phone). Then [update your tables](/docs/database#add-a-method-later) and [write the emails](/docs/production/delivery#two-step-verification).
 
 `totp` is for authenticator apps. Create its key once, and keep it with your other secrets:
 

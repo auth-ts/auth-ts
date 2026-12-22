@@ -3,7 +3,7 @@ title: "How sessions work"
 description: "A signed-in session identifies the user. A separate session remembers each unfinished task."
 ---
 
-Starting a password reset and signing in both set cookies. Only the signed-in session lets you load the current user.
+Starting a password reset and signing in both set cookies. Only the signed-in session lets you load the current user. Signed-in sessions are in the `session` table, and unfinished tasks are in [`verification`](/docs/database#sessions-and-verifications).
 
 ## What expires when?
 

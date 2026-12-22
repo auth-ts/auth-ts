@@ -3,7 +3,7 @@ title: "Allow only passkeys"
 description: "Let people turn off every other way into their account."
 ---
 
-This is an optional extension inspired by [Pilcrow's book](https://auth.pilcrowonpaper.com), which suggests letting people require passkeys. [Ordinary passkeys](/docs/account/add-passkey) don't need it. Turn it on in `createAuth`, then [update your tables](/docs/database#passkey-tables):
+This is an optional extension inspired by [Pilcrow's book](https://auth.pilcrowonpaper.com), which suggests letting people require passkeys. [Ordinary passkeys](/docs/account/add-passkey) don't need it. Turn it on in `createAuth`, then [update your tables](/docs/database#add-a-method-later):
 
 ```ts
 passkey: {
