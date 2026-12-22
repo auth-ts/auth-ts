@@ -1,5 +1,7 @@
-import { expect, test, vi } from "vitest"
+import { describe, expect, test, vi } from "vitest"
 import { createTOTPKeyURI, generateHOTP, generateTOTPKey, verifyTOTP } from "../src/totp"
+import { decryptTOTPKey, encryptTOTPKey } from "../src/totp_key_encryption"
+import type { SharedServer } from "../src/server"
 
 const key = new TextEncoder().encode("12345678901234567890")
 
@@ -49,5 +51,36 @@ test("the URI has everything authenticator apps read", () => {
     algorithm: "SHA1",
     digits: "6",
     period: "30"
+  })
+})
+
+describe("encryption", () => {
+  const createServer = (encryptionKey: string | string[]) =>
+    ({ totp: { issuer: "Example", encryptionKey } }) as SharedServer
+
+  test("a key only works for its user, and can't be changed", async () => {
+    const server = createServer("a")
+    const encrypted = await encryptTOTPKey(server, "user", key)
+    expect(Buffer.from(encrypted).includes(Buffer.from(key))).toBe(false)
+    expect(await encryptTOTPKey(server, "user", key)).not.toEqual(encrypted)
+
+    expect(await decryptTOTPKey(server, "user", encrypted)).toEqual({
+      totpKey: key,
+      encryptedWithOlderKey: false
+    })
+
+    await expect(decryptTOTPKey(server, "other", encrypted)).rejects.toThrow()
+    await expect(decryptTOTPKey(createServer("b"), "user", encrypted)).rejects.toThrow()
+    encrypted[20]! ^= 1
+    await expect(decryptTOTPKey(server, "user", encrypted)).rejects.toThrow()
+  })
+
+  test("an older encryption key still decrypts", async () => {
+    const encrypted = await encryptTOTPKey(createServer("old"), "user", key)
+
+    expect(await decryptTOTPKey(createServer(["new", "old"]), "user", encrypted)).toEqual({
+      totpKey: key,
+      encryptedWithOlderKey: true
+    })
   })
 })

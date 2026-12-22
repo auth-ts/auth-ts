@@ -36,7 +36,8 @@ import {
   type AuthDatabase,
   type OAuthProvider,
   type SessionOptions,
-  type SignupInfo
+  type SignupInfo,
+  type TwoFactorMethod
 } from "@auth-ts/auth"
 
 declare const database: AuthDatabase
@@ -58,6 +59,16 @@ export const auth = createAuth({
     sendIdentityVerificationEmailCode: send
   },
   signinCode: { sendSigninEmailCode: send },
+  password: {
+    sendPasswordResetEmailCodeEmail: send,
+    twoFactor: {
+      sendTwoFactorEmailCode: send,
+      totp: { issuer: "Example", encryptionKey: ["a", "b"] },
+      sendTwoFactorRegisteredNotificationEmail: async (emailAddress, twoFactorMethod) => {
+        twoFactorMethod satisfies TwoFactorMethod
+      }
+    }
+  },
   oauth: { google: { ...google, allowAutomaticLinking: false } }
 })
 
@@ -74,6 +85,9 @@ import type {auth} from "./auth.js"
 export const authClient = createAuthClient()
 export const configuredClient = createAuthClient<typeof auth>()
 const compatible: AuthClient = authClient
+void configuredClient.sendAction("verify_two_factor_verification_totp", { totp: "000000" })
+// @ts-expect-error no text codes
+void configuredClient.sendAction("issue_two_factor_verification_phone_code")
 `
     )
 

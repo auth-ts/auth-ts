@@ -32,6 +32,11 @@ const emailCode = "AAAAAAAA"
 const phoneNumber = "+14155550123"
 const phoneCode = "000000"
 const verificationCode = "00000000"
+const totp = "000000"
+const recoveryCode = "A".repeat(24)
+const twoFactorVerification = "twoFactorVerificationSessionToken"
+const twoFactorRegistration = "twoFactorRegistrationSessionToken"
+const twoFactorDeletion = "twoFactorDeletionSessionToken"
 const none = { sessions: [], values: {} }
 
 // Valid values for each action, and the sessions it checks, in order.
@@ -248,7 +253,7 @@ const cases: Case = {
     sessions: [auth, "recoveryCodeGenerationSessionToken"],
     values: {}
   },
-  start_account_recovery: { sessions: [], values: { recoveryCode: "A".repeat(24) } },
+  start_account_recovery: { sessions: [], values: { recoveryCode } },
   cancel_account_recovery: { sessions: ["accountRecoverySessionToken"], values: {} },
   set_account_recovery_passkey_webauthn_credential: {
     sessions: ["accountRecoverySessionToken"],
@@ -261,7 +266,49 @@ const cases: Case = {
   set_account_recovery_passkey_name: {
     sessions: ["accountRecoverySessionToken"],
     values: { passkeyName }
-  }
+  },
+  cancel_two_factor_verification: { sessions: [twoFactorVerification], values: {} },
+  issue_two_factor_verification_email_code: { sessions: [twoFactorVerification], values: {} },
+  issue_two_factor_verification_phone_code: { sessions: [twoFactorVerification], values: {} },
+  verify_two_factor_verification_email_code: {
+    sessions: [twoFactorVerification],
+    values: { emailCode }
+  },
+  verify_two_factor_verification_phone_code: {
+    sessions: [twoFactorVerification],
+    values: { phoneCode }
+  },
+  verify_two_factor_verification_totp: { sessions: [twoFactorVerification], values: { totp } },
+  verify_two_factor_verification_recovery_code: {
+    sessions: [twoFactorVerification],
+    values: { recoveryCode }
+  },
+  verify_identity_verification_user_password: { sessions: [auth, identity], values: { password } },
+  verify_identity_verification_totp: { sessions: [auth, identity], values: { totp } },
+  verify_identity_verification_recovery_code: {
+    sessions: [auth, identity],
+    values: { recoveryCode }
+  },
+  start_two_factor_registration: { sessions: [auth], values: {} },
+  cancel_two_factor_registration: { sessions: [auth, twoFactorRegistration], values: {} },
+  issue_two_factor_registration_totp_key: { sessions: [auth, twoFactorRegistration], values: {} },
+  issue_two_factor_registration_email_code: { sessions: [auth, twoFactorRegistration], values: {} },
+  issue_two_factor_registration_phone_code: { sessions: [auth, twoFactorRegistration], values: {} },
+  verify_two_factor_registration_totp: {
+    sessions: [auth, twoFactorRegistration],
+    values: { totp }
+  },
+  verify_two_factor_registration_email_code: {
+    sessions: [auth, twoFactorRegistration],
+    values: { emailCode }
+  },
+  verify_two_factor_registration_phone_code: {
+    sessions: [auth, twoFactorRegistration],
+    values: { phoneCode }
+  },
+  start_two_factor_deletion: { sessions: [auth], values: {} },
+  cancel_two_factor_deletion: { sessions: [auth, twoFactorDeletion], values: {} },
+  confirm_two_factor_deletion: { sessions: [auth, twoFactorDeletion], values: {} }
 }
 
 export const actions: TestAction[] = Object.entries(cases).map(([key, { sessions, values }]) => {

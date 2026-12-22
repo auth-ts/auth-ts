@@ -1,0 +1,104 @@
+import { generateHOTP } from "../../src/totp"
+import type { TwoFactorMethod } from "../../src/index"
+import { type Browser, expectOk, password, type TestApp } from "./app"
+
+const base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+
+// What an authenticator app shows for a key.
+export function getTOTP(totpKey: string, millisecondsLater = 0): string {
+  const bits = Array.from(totpKey, (character) =>
+    base32Alphabet.indexOf(character).toString(2).padStart(5, "0")
+  ).join("")
+
+  const key = Uint8Array.from(bits.match(/.{8}/g)!, (byte) => Number.parseInt(byte, 2))
+  return generateHOTP(key, Math.floor((Date.now() + millisecondsLater) / 30_000), 6)
+}
+
+export interface TwoFactorAccount {
+  recoveryCodes: string[] | undefined
+  // Empty for other methods.
+  totpKey: string
+}
+
+export async function getTOTPKey(browser: Browser): Promise<string> {
+  const result = await browser.sendAction("issue_two_factor_registration_totp_key")
+
+  if (!result.ok) {
+    throw new Error(`expected the action to succeed, got ${result.errorCode}`)
+  }
+
+  return result.values.totpKey
+}
+
+// Expects a verified registration session.
+export async function verifyTwoFactorRegistration(
+  app: TestApp,
+  browser: Browser,
+  method: TwoFactorMethod
+): Promise<TwoFactorAccount> {
+  let totpKey = ""
+  let result
+
+  if (method === "totp") {
+    totpKey = await getTOTPKey(browser)
+
+    result = await browser.sendAction("verify_two_factor_registration_totp", {
+      totp: getTOTP(totpKey)
+    })
+  } else if (method === "email_code") {
+    await expectOk(browser.run("issue_two_factor_registration_email_code"))
+
+    result = await browser.sendAction("verify_two_factor_registration_email_code", {
+      emailCode: app.lastCode("sendTwoFactorEmailCode")
+    })
+  } else {
+    await expectOk(browser.run("issue_two_factor_registration_phone_code"))
+
+    result = await browser.sendAction("verify_two_factor_registration_phone_code", {
+      phoneCode: app.lastCode("sendTwoFactorPhoneCode")
+    })
+  }
+
+  if (!result.ok) {
+    throw new Error(`expected the action to succeed, got ${result.errorCode}`)
+  }
+
+  return { recoveryCodes: result.values.recoveryCodes, totpKey }
+}
+
+export async function verifySecondStep(
+  app: TestApp,
+  browser: Browser,
+  method: TwoFactorMethod,
+  totpKey: string
+): Promise<string> {
+  if (method === "totp") {
+    return await browser.run("verify_two_factor_verification_totp", { totp: getTOTP(totpKey) })
+  }
+
+  if (method === "email_code") {
+    await expectOk(browser.run("issue_two_factor_verification_email_code"))
+
+    return await browser.run("verify_two_factor_verification_email_code", {
+      emailCode: app.lastCode("sendTwoFactorEmailCode")
+    })
+  }
+
+  await expectOk(browser.run("issue_two_factor_verification_phone_code"))
+
+  return await browser.run("verify_two_factor_verification_phone_code", {
+    phoneCode: app.lastCode("sendTwoFactorPhoneCode")
+  })
+}
+
+export async function verifyIdentityWithRecoveryCode(
+  browser: Browser,
+  recoveryCode: string,
+  userPassword: string = password
+): Promise<void> {
+  await expectOk(
+    browser.run("verify_identity_verification_user_password", { password: userPassword })
+  )
+
+  await expectOk(browser.run("verify_identity_verification_recovery_code", { recoveryCode }))
+}

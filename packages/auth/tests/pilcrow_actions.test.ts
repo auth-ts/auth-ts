@@ -137,17 +137,47 @@ const passkeyOnlyActions = [
   "set_account_recovery_passkey_name"
 ]
 
+// His book covers two-factor authentication. The examples don't have it.
+const twoFactorActions = [
+  "cancel_two_factor_verification",
+  "issue_two_factor_verification_email_code",
+  "issue_two_factor_verification_phone_code",
+  "verify_two_factor_verification_email_code",
+  "verify_two_factor_verification_phone_code",
+  "verify_two_factor_verification_totp",
+  "verify_two_factor_verification_recovery_code",
+  "verify_identity_verification_user_password",
+  "verify_identity_verification_totp",
+  "verify_identity_verification_recovery_code",
+  "start_two_factor_registration",
+  "cancel_two_factor_registration",
+  "issue_two_factor_registration_totp_key",
+  "issue_two_factor_registration_email_code",
+  "issue_two_factor_registration_phone_code",
+  "verify_two_factor_registration_totp",
+  "verify_two_factor_registration_email_code",
+  "verify_two_factor_registration_phone_code",
+  "start_two_factor_deletion",
+  "cancel_two_factor_deletion",
+  "confirm_two_factor_deletion"
+]
+
 const otherActions = [
   ...phoneNumberActions,
   ...usernameActions,
   ...authSessionDeletionActions,
   ...credentialActions,
-  ...passkeyOnlyActions
+  ...passkeyOnlyActions,
+  ...twoFactorActions
 ]
 
 function getActions(methods: AuthMethod[]): string[] {
+  // Passwords only have identity checks together with two-step verification.
+  const hasIdentityChecks = methods.some((method) => method !== "password")
+
   return Object.entries(actionAuthMethods)
     .filter(([action]) => !otherActions.includes(action))
+    .filter(([action]) => hasIdentityChecks || !action.includes("_identity_verification"))
     .filter(([, authMethods]) => authMethods?.some((method) => methods.includes(method)) ?? true)
     .map(([action]) => action)
     .sort()
@@ -166,7 +196,7 @@ test("there are no other actions", () => {
   expect(actions.size).toBe(48)
   expect(getActions(["password", "passkey", "signinCode"])).toEqual([...actions].sort())
 
-  expect(Object.keys(actionAuthMethods)).toHaveLength(94)
+  expect(Object.keys(actionAuthMethods)).toHaveLength(115)
 
   expect(getActions(["password", "passkey", "signinCode", "oauth"])).toEqual(
     [...actions, ...oauthActions].sort()

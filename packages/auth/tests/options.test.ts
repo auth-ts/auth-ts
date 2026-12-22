@@ -8,6 +8,7 @@ import {
   getAuthSessionDeletionValues,
   password,
   signUp,
+  type TestAppOptions,
   verifySignupEmailAddress
 } from "./helpers/app"
 import { createProviderServer } from "./helpers/provider"
@@ -26,12 +27,21 @@ const methodSets: AuthMethod[][] = [
   ["password", "passkey", "signinCode", "oauth"]
 ]
 
+const twoFactor: TestAppOptions["twoFactor"] = { methods: ["email_code", "phone_code", "totp"] }
+
 const identifierSets = [
-  { emailAddress: true, phoneNumber: false, username: false, allowPasskeyOnly: false },
+  { emailAddress: true, phoneNumber: false, username: false },
   { emailAddress: false, phoneNumber: true, username: true, allowPasskeyOnly: true },
-  { emailAddress: true, phoneNumber: true, username: true, allowPasskeyOnly: false },
-  { emailAddress: true, phoneNumber: true, username: true, allowPasskeyOnly: true }
-]
+  { emailAddress: true, phoneNumber: true, username: true },
+  { emailAddress: true, phoneNumber: true, username: true, allowPasskeyOnly: true },
+  { emailAddress: true, phoneNumber: true, username: true, twoFactor },
+  { emailAddress: true, phoneNumber: true, username: true, allowPasskeyOnly: true, twoFactor }
+].map((identifiers) => ({
+  allowPasskeyOnly: false,
+  twoFactor: undefined,
+  hasTwoFactor: "twoFactor" in identifiers,
+  ...identifiers
+}))
 
 describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods })))(
   "with $name",
@@ -42,7 +52,7 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
     )
 
     describe.each(identifierSets)(
-      "email addresses: $emailAddress, phone numbers: $phoneNumber, usernames: $username, passkey-only: $allowPasskeyOnly",
+      "email addresses: $emailAddress, phone numbers: $phoneNumber, usernames: $username, passkey-only: $allowPasskeyOnly, two-step verification: $hasTwoFactor",
       (identifiers) => {
         test.each([
           ["left out", { methods }],
@@ -51,13 +61,28 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
           const app = await createTestApp({ ...options, ...identifiers, rateLimit: false })
 
           for (const { name, authMethods, run, runWithPhoneNumber } of actions) {
+            const passkeyOnly = methods.includes("passkey") && identifiers.allowPasskeyOnly
+
+            const twoFactorConfigured =
+              identifiers.hasTwoFactor &&
+              (methods.includes("password") || "disabledMethods" in options)
+
+            const identityVerification =
+              methods.some((method) => method !== "password") || twoFactorConfigured
+
             const allowed =
               (authMethods?.some((method) => methods.includes(method)) ?? true) &&
               (identifiers.emailAddress || !/email/.test(name)) &&
               (identifiers.phoneNumber || !/phone/.test(name)) &&
               (identifiers.username || !/username/.test(name)) &&
-              ((methods.includes("passkey") && identifiers.allowPasskeyOnly) ||
-                !/recovery|passkey_only/.test(name))
+              (passkeyOnly || !/passkey_only|account_recovery/.test(name)) &&
+              (passkeyOnly || twoFactorConfigured || !/recovery_code_generation/.test(name)) &&
+              (twoFactorConfigured ||
+                !/two_factor|identity_verification_(user_password|totp|recovery_code)/.test(
+                  name
+                )) &&
+              (methods.includes("password") || !/two_factor_registration/.test(name)) &&
+              (identityVerification || !/identity_verification/.test(name))
 
             const result = identifiers.emailAddress
               ? run(app.openBrowser())

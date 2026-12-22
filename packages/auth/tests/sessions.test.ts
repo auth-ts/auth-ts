@@ -8,14 +8,22 @@ import {
   createTestApp,
   expectOk,
   oauthURLs,
+  password,
   registerPasskey,
   signInWithOAuth,
   signUp,
   startPasskeyOnlyFlows,
-  type TestApp
+  type TestApp,
+  type TestAppOptions
 } from "./helpers/app"
 
 const emailAddress = "user@example.com"
+const twoFactor: TestAppOptions["twoFactor"] = { methods: ["email_code", "phone_code", "totp"] }
+
+async function setTwoFactorMethod(app: TestApp, twoFactorMethod: string | null): Promise<void> {
+  const value = twoFactorMethod === null ? "NULL" : `'${twoFactorMethod}'`
+  await app.database.query(`UPDATE user SET two_factor_method = ${value}`)
+}
 
 async function startEveryFlow(
   app: TestApp,
@@ -49,6 +57,11 @@ async function startEveryFlow(
   await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
   await expectOk(browser.run("start_account_deletion"))
   await expectOk(browser.run("start_password_update"))
+  await expectOk(browser.run("start_two_factor_registration"))
+  await setTwoFactorMethod(app, "email_code")
+  await expectOk(browser.run("start_two_factor_deletion"))
+  expect(await browser.run("sign_in", { emailAddress, password })).toBe("two_factor_required")
+  await setTwoFactorMethod(app, null)
   await expectOk(browser.run("start_password_reset", { emailAddress }))
   await expectOk(browser.run("start_email_code_signin", { emailAddress }))
   await expectOk(browser.run("start_phone_code_signin", { phoneNumber }))
@@ -65,10 +78,16 @@ describe.each(actions.filter(({ sessions }) => sessions.length > 0))("$name", (a
       methods: allMethodsWithOAuth,
       allowPasskeyOnly: true,
       phoneNumber: true,
-      username: true
+      username: true,
+      twoFactor
     })
 
     const browser = await startEveryFlow(app, emailAddress)
+
+    if (action.name.includes("two_factor")) {
+      await setTwoFactorMethod(app, "email_code")
+    }
+
     const cookies = new Map(browser.cookies)
 
     for (const session of action.sessions) {
@@ -100,7 +119,8 @@ test.each(flowActions)("$name refuses another user's session", async ({ sessions
     methods: allMethodsWithOAuth,
     allowPasskeyOnly: true,
     phoneNumber: true,
-    username: true
+    username: true,
+    twoFactor
   })
 
   const browser = await startEveryFlow(app, emailAddress)
@@ -119,7 +139,8 @@ test.each(actions)(
       methods: allMethodsWithOAuth,
       allowPasskeyOnly: true,
       phoneNumber: true,
-      username: true
+      username: true,
+      twoFactor
     })
 
     const browser = await startEveryFlow(app, emailAddress)
@@ -148,7 +169,8 @@ test.each(repeatedActions)("$name can be sent four times at once", async ({ run 
     methods: allMethodsWithOAuth,
     allowPasskeyOnly: true,
     phoneNumber: true,
-    username: true
+    username: true,
+    twoFactor
   })
 
   const browser = await startEveryFlow(app, emailAddress)
@@ -171,7 +193,8 @@ test("the functions for pages refuse a visitor without a session", async () => {
     methods: allMethodsWithOAuth,
     allowPasskeyOnly: true,
     phoneNumber: true,
-    username: true
+    username: true,
+    twoFactor
   })
 
   const page = new Request("https://example.com/")
@@ -196,7 +219,10 @@ test("the functions for pages refuse a visitor without a session", async () => {
     "validateRequestUsernameUpdateSessionToken",
     "validateRequestPasskeyOnlyUpdateSessionToken",
     "validateRequestRecoveryCodeGenerationSessionToken",
-    "validateRequestAccountRecoverySessionToken"
+    "validateRequestAccountRecoverySessionToken",
+    "validateRequestTwoFactorVerificationSessionToken",
+    "validateRequestTwoFactorRegistrationSessionToken",
+    "validateRequestTwoFactorDeletionSessionToken"
   ] as const
 
   for (const name of names) {
@@ -245,34 +271,46 @@ const lastActions = [
   "confirm_passkey_only_update",
   "cancel_recovery_code_generation",
   "confirm_recovery_code_generation",
-  "cancel_account_recovery"
+  "cancel_account_recovery",
+  "cancel_two_factor_verification",
+  "cancel_two_factor_registration",
+  "cancel_two_factor_deletion",
+  "confirm_two_factor_deletion"
 ]
 
 const finishingActions = actions.filter(({ name }) => lastActions.includes(name))
 
-test.each(finishingActions)("$name succeeds once when sent four times at once", async ({ run }) => {
-  const app = await createTestApp({
-    methods: allMethodsWithOAuth,
-    allowPasskeyOnly: true,
-    phoneNumber: true,
-    username: true
-  })
+test.each(finishingActions)(
+  "$name succeeds once when sent four times at once",
+  async ({ name, run }) => {
+    const app = await createTestApp({
+      methods: allMethodsWithOAuth,
+      allowPasskeyOnly: true,
+      phoneNumber: true,
+      username: true,
+      twoFactor
+    })
 
-  const browser = await startEveryFlow(app, emailAddress)
-  const tables = await app.database.tables()
-  await app.database.query("UPDATE signup_session SET email_address_verified = 1")
+    const browser = await startEveryFlow(app, emailAddress)
+    const tables = await app.database.tables()
+    await app.database.query("UPDATE signup_session SET email_address_verified = 1")
 
-  for (const table of tables) {
-    if (
-      /_(update|registration|deletion|reset|connection|disconnection|generation)_session$/.test(
-        table
-      )
-    ) {
-      await app.database.query(`UPDATE ${table} SET identity_verified = 1`)
+    for (const table of tables) {
+      if (
+        /_(update|registration|deletion|reset|connection|disconnection|generation)_session$/.test(
+          table
+        )
+      ) {
+        await app.database.query(`UPDATE ${table} SET identity_verified = 1`)
+      }
     }
-  }
 
-  const results = await Promise.all(Array.from({ length: 4 }, () => run(browser)))
-  expect(results.filter((result) => result === "ok")).toHaveLength(1)
-  expect(results).not.toContain("unexpected_error")
-})
+    if (name.includes("two_factor")) {
+      await setTwoFactorMethod(app, "email_code")
+    }
+
+    const results = await Promise.all(Array.from({ length: 4 }, () => run(browser)))
+    expect(results.filter((result) => result === "ok")).toHaveLength(1)
+    expect(results).not.toContain("unexpected_error")
+  }
+)
