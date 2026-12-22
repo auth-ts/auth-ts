@@ -3,6 +3,7 @@ export type VerifyingAction =
   | "phone_number_update"
   | "passkey_registration"
   | "passkey_deletion"
+  | "auth_session_deletion"
   | "account_deletion"
   | "oauth_account_connection"
   | "oauth_account_disconnection"
@@ -631,6 +632,61 @@ export interface Actions {
       | "last_signin_method"
       | "conflict"
   }
+  start_auth_session_deletion: {
+    values: { authSessionToken: string } & (
+      | { authSessionId: string; allOtherDevices?: undefined }
+      | { allOtherDevices: true; authSessionId?: undefined }
+    )
+    result: { authSessionDeletionSessionToken: string; identityVerificationSessionToken?: string }
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "auth_session_not_found"
+      | "conflict"
+  }
+  cancel_auth_session_deletion: {
+    values: {
+      authSessionToken: string
+      authSessionDeletionSessionToken: string
+      authSessionDeletionSessionId: string
+    }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_auth_session_deletion_session_token"
+      | "session_mismatch"
+      | "identity_not_verified"
+      | "conflict"
+  }
+  verify_auth_session_deletion_user_password: {
+    values: { authSessionToken: string; authSessionDeletionSessionToken: string; password: string }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_auth_session_deletion_session_token"
+      | "session_mismatch"
+      | "user_identity_already_verified"
+      | "conflict"
+      | "rate_limited"
+      | "incorrect_password"
+  }
+  confirm_auth_session_deletion: {
+    values: {
+      authSessionToken: string
+      authSessionDeletionSessionToken: string
+      authSessionDeletionSessionId: string
+    }
+    result: {}
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "invalid_auth_session_deletion_session_token"
+      | "session_mismatch"
+      | "identity_not_verified"
+      | "conflict"
+  }
   start_account_deletion: {
     values: { authSessionToken: string }
     result: { accountDeletionSessionToken: string; identityVerificationSessionToken?: string }
@@ -887,6 +943,7 @@ export const sessionTokenCookieNames: Record<SessionTokenKey, string> = {
   phoneNumberUpdateSessionToken: "phone_number_update_session_token",
   passkeyRegistrationSessionToken: "passkey_registration_session_token",
   passkeyDeletionSessionToken: "passkey_deletion_session_token",
+  authSessionDeletionSessionToken: "auth_session_deletion_session_token",
   accountDeletionSessionToken: "account_deletion_session_token",
   passwordUpdateSessionToken: "password_update_session_token",
   passwordResetSessionToken: "password_reset_session_token",
@@ -900,6 +957,7 @@ export const verifyingActionSessionTokenKeys: Record<VerifyingAction, SessionTok
   phone_number_update: "phoneNumberUpdateSessionToken",
   passkey_registration: "passkeyRegistrationSessionToken",
   passkey_deletion: "passkeyDeletionSessionToken",
+  auth_session_deletion: "authSessionDeletionSessionToken",
   account_deletion: "accountDeletionSessionToken",
   oauth_account_connection: "oauthAccountConnectionSessionToken",
   oauth_account_disconnection: "oauthAccountDisconnectionSessionToken"
@@ -961,6 +1019,10 @@ const actionAuthMethodsByName = {
   start_passkey_deletion: ["passkey"],
   cancel_passkey_deletion: ["passkey"],
   confirm_passkey_deletion: ["passkey"],
+  start_auth_session_deletion: null,
+  cancel_auth_session_deletion: null,
+  verify_auth_session_deletion_user_password: ["password"],
+  confirm_auth_session_deletion: null,
   start_account_deletion: null,
   cancel_account_deletion: null,
   verify_account_deletion_user_password: ["password"],
@@ -1103,6 +1165,10 @@ export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey
   start_passkey_deletion: [],
   cancel_passkey_deletion: ["passkeyDeletionSessionToken"],
   confirm_passkey_deletion: ["passkeyDeletionSessionToken"],
+  start_auth_session_deletion: [],
+  cancel_auth_session_deletion: ["authSessionDeletionSessionToken"],
+  verify_auth_session_deletion_user_password: ["identityVerificationSessionToken"],
+  confirm_auth_session_deletion: ["authSessionDeletionSessionToken"],
   start_account_deletion: [],
   cancel_account_deletion: ["accountDeletionSessionToken"],
   verify_account_deletion_user_password: ["identityVerificationSessionToken"],

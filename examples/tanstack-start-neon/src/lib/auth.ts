@@ -147,5 +147,6 @@ export const auth = createAuth({
     }
   },
   setCookie,
-  clientIPAddressHeader: "CF-Connecting-IP"
+  clientIPAddressHeader: "CF-Connecting-IP",
+  clientIPCountryHeader: "CF-IPCountry"
 })

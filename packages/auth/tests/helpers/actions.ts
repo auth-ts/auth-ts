@@ -7,7 +7,7 @@ import {
   type AuthMethod,
   type SessionTokenKey
 } from "../../src/action_definitions"
-import { type Browser, newPassword, oauthURLs, password } from "./app"
+import { type Browser, getAuthSessionDeletionValues, newPassword, oauthURLs, password } from "./app"
 import { createPasskey } from "./passkey"
 
 export interface TestAction {
@@ -120,6 +120,19 @@ const cases: Case = {
   start_passkey_deletion: { sessions: [auth], values: { passkeyId: "a" } },
   cancel_passkey_deletion: { sessions: [auth, "passkeyDeletionSessionToken"], values: {} },
   confirm_passkey_deletion: { sessions: [auth, "passkeyDeletionSessionToken"], values: {} },
+  start_auth_session_deletion: { sessions: [auth], values: { authSessionId: "a" } },
+  cancel_auth_session_deletion: {
+    sessions: [auth, "authSessionDeletionSessionToken"],
+    values: { authSessionDeletionSessionId: "a" }
+  },
+  verify_auth_session_deletion_user_password: {
+    sessions: [auth, "authSessionDeletionSessionToken"],
+    values: { password }
+  },
+  confirm_auth_session_deletion: {
+    sessions: [auth, "authSessionDeletionSessionToken"],
+    values: { authSessionDeletionSessionId: "a" }
+  },
   start_account_deletion: { sessions: [auth], values: {} },
   cancel_account_deletion: { sessions: [auth, "accountDeletionSessionToken"], values: {} },
   verify_account_deletion_user_password: {
@@ -222,7 +235,11 @@ export const actions: TestAction[] = Object.entries(cases).map(([key, { sessions
     authMethods: actionAuthMethods[name],
     options: actionOptions[name] ?? null,
     sessions,
-    run: (browser) => browser.run(name, values as never),
+    run: (browser) =>
+      browser.run(name, {
+        ...values,
+        ...("authSessionDeletionSessionId" in values && getAuthSessionDeletionValues(browser))
+      } as never),
     runWithPhoneNumber: (browser) => {
       const { emailAddress: _, ...others } = values as { emailAddress?: string }
       return browser.run(name, { ...others, phoneNumber } as never)

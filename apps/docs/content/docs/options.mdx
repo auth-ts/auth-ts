@@ -25,16 +25,17 @@ signinCode: {
 }
 ```
 
-| Option                               | Default                 | What it does                                                                                                      |
-| ------------------------------------ | ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| [`username`](/docs/account/username) | Off                     | Use `username: {}` to let signed-in users choose a name. With passwords enabled, accept it for sign-in and reset. |
-| `database`                           | Required                | Your Drizzle database, as `{ db }`.                                                                               |
-| `basePath`                           | `/auth`                 | Where the auth route lives. Set the same value in `createAuthClient`.                                             |
-| `trustedOrigins`                     | `[]`                    | Which [other apps](/docs/production/several-apps) can call this auth server.                                      |
-| `setCookie`                          | None                    | Your framework's function for setting a cookie. Renews the session cookie.                                        |
-| `cookieDomain`                       | The current domain      | Shares the cookies between subdomains, such as `example.com`.                                                     |
-| `rateLimit`                          | `"database"`            | Where attempts are counted. See [Rate limits](/docs/production/rate-limits).                                      |
-| `clientIPAddressHeader`              | `X-Real-IP`             | The [proxy header](/docs/production/proxy) with the visitor’s IP address.                                         |
-| `logs`                               | Errors and cleanup runs | Which events are logged.                                                                                          |
+| Option                               | Default                 | What it does                                                                                                          |
+| ------------------------------------ | ----------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| [`username`](/docs/account/username) | Off                     | Use `username: {}` to let signed-in users choose a name. With passwords enabled, accept it for sign-in and reset.     |
+| `database`                           | Required                | Your Drizzle database, as `{ db }`.                                                                                   |
+| `basePath`                           | `/auth`                 | Where the auth route lives. Set the same value in `createAuthClient`.                                                 |
+| `trustedOrigins`                     | `[]`                    | Which [other apps](/docs/production/several-apps) can call this auth server.                                          |
+| `setCookie`                          | None                    | Your framework's function for setting a cookie. Renews the session cookie.                                            |
+| `cookieDomain`                       | The current domain      | Shares the cookies between subdomains, such as `example.com`.                                                         |
+| `rateLimit`                          | `"database"`            | Where attempts are counted. See [Rate limits](/docs/production/rate-limits).                                          |
+| `clientIPAddressHeader`              | `X-Real-IP`             | The [proxy header](/docs/production/proxy) with the visitor’s IP address.                                             |
+| `clientIPCountryHeader`              | None                    | The [proxy header](/docs/production/proxy) with the visitor’s country, for the [device list](/docs/sessions/devices). |
+| `logs`                               | Errors and cleanup runs | Which events are logged.                                                                                              |
 
 `createAuthClient` takes `basePath`, `baseURL` and `fetch`. `baseURL` is the auth server's URL and defaults to the current site. Pass your own `fetch` to add headers, a timeout or logging.

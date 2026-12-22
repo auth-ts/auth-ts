@@ -75,6 +75,11 @@ test("each generated call sends only the identifier chosen in the guide", () => 
     expect(actions[name].calls.map((sample) => sample.args)).toEqual([["username"]])
   }
 
+  expect(actions.start_auth_session_deletion.calls.map((sample) => sample.args)).toEqual([
+    ["authSessionId"],
+    ["allOtherDevices"]
+  ])
+
   expect(actions.check_username_availability.outputs).toEqual(["available: boolean"])
 })
 

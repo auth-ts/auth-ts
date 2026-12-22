@@ -119,7 +119,11 @@ export function configure(c: Config) {
     guides.push("account/username")
   }
 
-  if (d1) parts.push('clientIPAddressHeader: "CF-Connecting-IP"')
+  if (d1) {
+    parts.push('clientIPAddressHeader: "CF-Connecting-IP"')
+    parts.push('clientIPCountryHeader: "CF-IPCountry"')
+  }
+
   parts.push("setCookie")
 
   const db = sqlite

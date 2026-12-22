@@ -48,6 +48,10 @@ test("confirms every action, and nothing else", async () => {
     ["email_address_update", () => browser.run("start_email_address_update")],
     ["passkey_registration", () => browser.run("start_passkey_registration")],
     ["passkey_deletion", () => browser.run("start_passkey_deletion", { passkeyId })],
+    [
+      "auth_session_deletion",
+      () => browser.run("start_auth_session_deletion", { allOtherDevices: true })
+    ],
     ["account_deletion", () => browser.run("start_account_deletion")],
     [
       "oauth_account_connection",

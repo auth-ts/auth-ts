@@ -6,9 +6,16 @@ import {
 } from "./account_deletion"
 import {
   type AuthSession,
+  type AuthSessionInfo,
+  getUserAuthSessions,
   InvalidAuthSessionTokenError,
   validateRequestAuthSessionToken
 } from "./auth_session"
+import {
+  type AuthSessionDeletionSession,
+  InvalidAuthSessionDeletionSessionTokenError,
+  validateRequestAuthSessionDeletionSessionToken
+} from "./auth_session_deletion"
 import {
   type EmailAddressUpdateSession,
   InvalidEmailAddressUpdateSessionTokenError,
@@ -142,7 +149,15 @@ export {
   type AccountDeletionSession,
   InvalidAccountDeletionSessionTokenError
 } from "./account_deletion"
-export { type AuthSession, InvalidAuthSessionTokenError } from "./auth_session"
+export {
+  type AuthSession,
+  type AuthSessionInfo,
+  InvalidAuthSessionTokenError
+} from "./auth_session"
+export {
+  type AuthSessionDeletionSession,
+  InvalidAuthSessionDeletionSessionTokenError
+} from "./auth_session_deletion"
 export {
   type EmailAddressUpdateSession,
   InvalidEmailAddressUpdateSessionTokenError
@@ -194,6 +209,10 @@ export interface Auth<TOAuthUser extends OAuthUser = OAuthUser> {
   validateRequestAccountDeletionSessionToken(request: Request): Promise<{
     accountDeletionSession: AccountDeletionSession
     accountDeletionSessionToken: string
+  }>
+  validateRequestAuthSessionDeletionSessionToken(request: Request): Promise<{
+    authSessionDeletionSession: AuthSessionDeletionSession
+    authSessionDeletionSessionToken: string
   }>
   validateRequestAuthSessionToken(
     request: Request
@@ -248,6 +267,7 @@ export interface Auth<TOAuthUser extends OAuthUser = OAuthUser> {
   ): Promise<{ signupSession: SignupSession; signupSessionToken: string }>
 
   getUser(userId: string): Promise<User>
+  getUserAuthSessions(userId: string): Promise<AuthSessionInfo[]>
   getUserPasskeys(userId: string): Promise<Passkey[]>
   getUserPasskeyCount(userId: string): Promise<number>
   getPasskey(passkeyId: string): Promise<Passkey>
@@ -272,6 +292,7 @@ export interface Auth<TOAuthUser extends OAuthUser = OAuthUser> {
 const expectedErrors = [
   ItemNotFoundError,
   InvalidAccountDeletionSessionTokenError,
+  InvalidAuthSessionDeletionSessionTokenError,
   InvalidAuthSessionTokenError,
   InvalidEmailAddressUpdateSessionTokenError,
   InvalidEmailCodeSigninSessionTokenError,
@@ -344,6 +365,10 @@ export function createAuth(options: AuthOptions): Auth {
       "validateRequestAccountDeletionSessionToken",
       validateRequestAccountDeletionSessionToken
     ),
+    validateRequestAuthSessionDeletionSessionToken: validateRequest(
+      "validateRequestAuthSessionDeletionSessionToken",
+      validateRequestAuthSessionDeletionSessionToken
+    ),
     validateRequestAuthSessionToken: validateRequest(
       "validateRequestAuthSessionToken",
       validateRequestAuthSessionToken
@@ -401,6 +426,8 @@ export function createAuth(options: AuthOptions): Auth {
       validateRequestSignupSessionToken
     ),
     getUser: (userId) => run("getUser", getUser(shared, userId)),
+    getUserAuthSessions: (userId) =>
+      run("getUserAuthSessions", getUserAuthSessions(shared, userId)),
     getUserPasskeys: (userId) => run("getUserPasskeys", getUserPasskeys(shared, userId)),
     getUserPasskeyCount: (userId) =>
       run("getUserPasskeyCount", getUserPasskeyCount(shared, userId)),

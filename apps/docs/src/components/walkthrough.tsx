@@ -73,7 +73,7 @@ function SourceFiles({ files }: { files: string[] }) {
   )
 }
 
-const samples: Record<string, string> = {
+const samples: Record<string, string | boolean> = {
   username: "Ada_Lovelace",
   emailAddress: "ada@example.com",
   newEmailAddress: "ada@example.org",
@@ -85,6 +85,9 @@ const samples: Record<string, string> = {
   password: "••••••••",
   newPassword: "••••••••",
   passkeyName: "Laptop",
+  authSessionId: "k3v9x2m7q4w8",
+  allOtherDevices: true,
+  authSessionDeletionSessionId: "p6t2n8c5z1r7",
   provider: "google",
   redirectURL: "/account",
   errorURL: "/sign-in"

@@ -44,6 +44,7 @@ async function startEveryFlow(
   await expectOk(browser.run("start_passkey_registration"))
   await expectOk(browser.run("start_email_address_update"))
   await expectOk(browser.run("start_phone_number_update"))
+  await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
   await expectOk(browser.run("start_account_deletion"))
   await expectOk(browser.run("start_password_update"))
   await expectOk(browser.run("start_password_reset", { emailAddress }))
@@ -178,6 +179,7 @@ test("the functions for pages refuse a visitor without a session", async () => {
     "validateRequestEmailAddressUpdateSessionToken",
     "validateRequestPasskeyRegistrationSessionToken",
     "validateRequestPasskeyDeletionSessionToken",
+    "validateRequestAuthSessionDeletionSessionToken",
     "validateRequestAccountDeletionSessionToken",
     "validateRequestPasswordUpdateSessionToken",
     "validateRequestPasswordResetToken",
@@ -213,8 +215,10 @@ const lastActions = [
   "cancel_email_address_update",
   "cancel_passkey_registration",
   "cancel_passkey_deletion",
+  "cancel_auth_session_deletion",
   "cancel_account_deletion",
   "confirm_passkey_deletion",
+  "confirm_auth_session_deletion",
   "confirm_account_deletion",
   "set_password_update_new_password",
   "set_password_reset_new_password",

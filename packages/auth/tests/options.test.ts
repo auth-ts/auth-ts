@@ -2,7 +2,14 @@ import { describe, expect, expectTypeOf, test } from "vitest"
 import type { AuthMethod } from "../src/action_definitions"
 import { type AuthOptions, createAuth } from "../src/index"
 import { actions } from "./helpers/actions"
-import { createTestApp, expectOk, password, signUp, verifySignupEmailAddress } from "./helpers/app"
+import {
+  createTestApp,
+  expectOk,
+  getAuthSessionDeletionValues,
+  password,
+  signUp,
+  verifySignupEmailAddress
+} from "./helpers/app"
 import { createProviderServer } from "./helpers/provider"
 
 const emailAddress = "user@example.com"
@@ -112,13 +119,19 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
   }
 )
 
-test.each(["email_address_update", "account_deletion"] as const)(
+test.each(["email_address_update", "account_deletion", "auth_session_deletion"] as const)(
   "cancelling %s deletes its identity check after the other methods are turned off",
   async (flow) => {
     const app = await createTestApp({ methods: ["password", "passkey", "signinCode", "oauth"] })
     const browser = app.openBrowser()
     await signUp(app, browser)
-    await expectOk(browser.run(`start_${flow}`))
+
+    await expectOk(
+      flow === "auth_session_deletion"
+        ? browser.run("start_auth_session_deletion", { allOtherDevices: true })
+        : browser.run(`start_${flow}`)
+    )
+
     expect(await app.database.count("identity_verification_session")).toBe(1)
 
     const laterApp = await createTestApp({
@@ -129,7 +142,16 @@ test.each(["email_address_update", "account_deletion"] as const)(
 
     const laterBrowser = laterApp.openBrowser()
     browser.cookies.forEach((value, name) => laterBrowser.cookies.set(name, value))
-    await expectOk(laterBrowser.run(`cancel_${flow}`))
+
+    await expectOk(
+      flow === "auth_session_deletion"
+        ? laterBrowser.run(
+            "cancel_auth_session_deletion",
+            getAuthSessionDeletionValues(laterBrowser)
+          )
+        : laterBrowser.run(`cancel_${flow}`)
+    )
+
     expect(await app.database.count("identity_verification_session")).toBe(0)
     expect([...laterBrowser.cookies.keys()]).toEqual(["auth_session_token"])
   }

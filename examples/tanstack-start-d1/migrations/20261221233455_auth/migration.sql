@@ -7,12 +7,28 @@ CREATE TABLE `accountDeletionSessions` (
 	CONSTRAINT `fk_accountDeletionSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
+CREATE TABLE `authSessionDeletionSessions` (
+	`id` text PRIMARY KEY,
+	`authSessionId` text NOT NULL,
+	`secretHash` blob NOT NULL,
+	`targetAuthSessionId` text,
+	`allOtherDevices` integer DEFAULT 0 NOT NULL,
+	`identityVerified` integer DEFAULT 0 NOT NULL,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_authSessionDeletionSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE,
+	CONSTRAINT `fk_authSessionDeletionSessions_targetAuthSessionId_authSessions_id_fk` FOREIGN KEY (`targetAuthSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
 CREATE TABLE `authSessions` (
 	`id` text PRIMARY KEY,
 	`userId` text NOT NULL,
 	`secretHash` blob NOT NULL,
 	`createdAt` integer NOT NULL,
+	`updatedAt` integer NOT NULL,
 	`expiresAt` integer NOT NULL,
+	`ipAddress` text,
+	`ipCountry` text,
+	`userAgent` text,
 	CONSTRAINT `fk_authSessions_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
@@ -231,6 +247,8 @@ CREATE TABLE `users` (
 );
 --> statement-breakpoint
 CREATE INDEX `accountDeletionSessionsAuthSessionIdIndex` ON `accountDeletionSessions` (`authSessionId`);--> statement-breakpoint
+CREATE INDEX `authSessionDeletionSessionsAuthSessionIdIndex` ON `authSessionDeletionSessions` (`authSessionId`);--> statement-breakpoint
+CREATE INDEX `authSessionDeletionSessionsTargetAuthSessionIdIndex` ON `authSessionDeletionSessions` (`targetAuthSessionId`);--> statement-breakpoint
 CREATE INDEX `authSessionsUserIdIndex` ON `authSessions` (`userId`);--> statement-breakpoint
 CREATE INDEX `authSessionsExpiresAtIndex` ON `authSessions` (`expiresAt`);--> statement-breakpoint
 CREATE INDEX `emailAddressUpdateSessionsAuthSessionIdIndex` ON `emailAddressUpdateSessions` (`authSessionId`);--> statement-breakpoint

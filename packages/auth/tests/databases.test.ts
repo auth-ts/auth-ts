@@ -5,6 +5,7 @@ import {
   connectOAuthAccount,
   createTestApp,
   expectOk,
+  getAuthSessionDeletionValues,
   getUserId,
   hour,
   newPassword,
@@ -59,7 +60,13 @@ const cases = Object.entries(databases).flatMap(([name, createDatabase]) =>
 
 describe.each(cases)("$name, with $sessions", ({ createDatabase, options, sessions }) => {
   test("runs every flow", async () => {
-    app = await createTestApp({ methods: allMethodsWithOAuth, createDatabase, names: options })
+    app = await createTestApp({
+      methods: allMethodsWithOAuth,
+      createDatabase,
+      names: options,
+      clientIPCountryHeader: "CF-IPCountry"
+    })
+
     expect(await app.database.tables()).toContain(sessions)
     const emailAddress = "user@example.com"
     const newEmailAddress = "new@example.com"
@@ -126,7 +133,14 @@ describe.each(cases)("$name, with $sessions", ({ createDatabase, options, sessio
 
     await expectOk(browser.run("set_password_reset_new_password", { newPassword: password }))
 
-    const signinBrowser = app.openBrowser()
+    const signinBrowser = app.openBrowser({
+      headers: {
+        "X-Real-IP": "203.0.113.1",
+        "CF-IPCountry": "US",
+        "User-Agent": "Test browser"
+      }
+    })
+
     await expectOk(signinBrowser.run("sign_in", { emailAddress: newEmailAddress, password }))
     await expectOk(signinBrowser.run("sign_out_all_devices"))
     expect(await app.database.count("auth_session")).toBe(0)
@@ -218,6 +232,34 @@ describe.each(cases)("$name, with $sessions", ({ createDatabase, options, sessio
     advanceTime(hour)
     await app.auth.cleanDatabase()
     expect(await app.database.count("signup_session")).toBe(0)
+
+    await expectOk(signinBrowser.run("sign_in", { emailAddress: newEmailAddress, password }))
+    const [authSession] = await app.auth.getUserAuthSessions(userId)
+
+    expect(authSession).toMatchObject({
+      createdAt: authSession!.updatedAt,
+      ipAddress: "203.0.113.1",
+      ipCountry: "US",
+      userAgent: "Test browser"
+    })
+
+    await expectOk(browser.run("start_auth_session_deletion", { authSessionId: authSession!.id }))
+
+    await expectOk(browser.run("verify_auth_session_deletion_user_password", { password }))
+
+    await expectOk(
+      browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser))
+    )
+
+    expect(await signinBrowser.run("sign_out")).toBe("invalid_auth_session_token")
+    await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await verifyIdentityWithEmailCode(app, browser)
+
+    await expectOk(
+      browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser))
+    )
+
+    expect(await app.auth.getUserAuthSessions(userId)).toHaveLength(1)
 
     await expectOk(browser.run("start_account_deletion"))
     await expectOk(browser.run("verify_account_deletion_user_password", { password }))

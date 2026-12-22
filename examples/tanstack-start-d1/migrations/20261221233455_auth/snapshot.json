@@ -1,11 +1,15 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "c2b25477-2c10-4ab0-8d4e-fc067cff9175",
+  "id": "0f6d2712-6324-4f65-b858-1b6033ffe49b",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
       "name": "accountDeletionSessions",
+      "entityType": "tables"
+    },
+    {
+      "name": "authSessionDeletionSessions",
       "entityType": "tables"
     },
     {
@@ -135,6 +139,76 @@
       "entityType": "columns"
     },
     {
+      "table": "authSessionDeletionSessions",
+      "name": "id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "authSessionDeletionSessions",
+      "name": "authSessionId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "authSessionDeletionSessions",
+      "name": "secretHash",
+      "type": "blob",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "authSessionDeletionSessions",
+      "name": "targetAuthSessionId",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "authSessionDeletionSessions",
+      "name": "allOtherDevices",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "authSessionDeletionSessions",
+      "name": "identityVerified",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "authSessionDeletionSessions",
+      "name": "createdAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
       "table": "authSessions",
       "name": "id",
       "type": "text",
@@ -176,9 +250,49 @@
     },
     {
       "table": "authSessions",
+      "name": "updatedAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "authSessions",
       "name": "expiresAt",
       "type": "integer",
       "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "authSessions",
+      "name": "ipAddress",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "authSessions",
+      "name": "ipCountry",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "authSessions",
+      "name": "userAgent",
+      "type": "text",
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -1649,6 +1763,34 @@
       "entityType": "indexes"
     },
     {
+      "table": "authSessionDeletionSessions",
+      "name": "authSessionDeletionSessionsAuthSessionIdIndex",
+      "columns": [
+        {
+          "value": "authSessionId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "authSessionDeletionSessions",
+      "name": "authSessionDeletionSessionsTargetAuthSessionIdIndex",
+      "columns": [
+        {
+          "value": "targetAuthSessionId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
       "table": "authSessions",
       "name": "authSessionsUserIdIndex",
       "columns": [
@@ -1902,6 +2044,28 @@
       "entityType": "fks"
     },
     {
+      "table": "authSessionDeletionSessions",
+      "name": "fk_authSessionDeletionSessions_authSessionId_authSessions_id_fk",
+      "columns": ["authSessionId"],
+      "tableTo": "authSessions",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "authSessionDeletionSessions",
+      "name": "fk_authSessionDeletionSessions_targetAuthSessionId_authSessions_id_fk",
+      "columns": ["targetAuthSessionId"],
+      "tableTo": "authSessions",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
       "table": "authSessions",
       "name": "fk_authSessions_userId_users_id_fk",
       "columns": ["userId"],
@@ -2080,6 +2244,13 @@
     {
       "table": "accountDeletionSessions",
       "name": "accountDeletionSessions_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "authSessionDeletionSessions",
+      "name": "authSessionDeletionSessions_pk",
       "columns": ["id"],
       "nameExplicit": false,
       "entityType": "pks"

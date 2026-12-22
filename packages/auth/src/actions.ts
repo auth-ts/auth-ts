@@ -15,6 +15,7 @@ import {
   InvalidAuthSessionTokenError,
   validateAuthSessionToken
 } from "./auth_session"
+import { deleteAuthSessionDeletionSession } from "./auth_session_deletion"
 import { constantTimeCompare } from "./crypto"
 import { verifyAccountIdentifierEmailAddressPattern } from "./email_address"
 import {
@@ -61,6 +62,7 @@ import {
   getIdentityVerificationSessionUserEmailAddress,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionAccountDeletion,
+  identityVerificationSessionVerifyingActionAuthSessionDeletion,
   identityVerificationSessionVerifyingActionEmailAddressUpdate,
   identityVerificationSessionVerifyingActionOAuthAccountConnection,
   identityVerificationSessionVerifyingActionOAuthAccountDisconnection,
@@ -1982,6 +1984,29 @@ export async function cancelIdentityVerificationAction(
           clientIPAddress,
           actionCancelIdentityVerification,
           `failed to delete passkey deletion session: ${String(error)}`
+        )
+
+        return { errorCode: "unexpected_error" }
+      }
+
+      break
+    case identityVerificationSessionVerifyingActionAuthSessionDeletion:
+      try {
+        await deleteAuthSessionDeletionSession(
+          server,
+          identityVerificationSession.verifyingActionId
+        )
+      } catch (error) {
+        if (error instanceof ItemNotFoundError) {
+          return { errorCode: "conflict" }
+        }
+
+        logActionInternalError(
+          server,
+          requestId,
+          clientIPAddress,
+          actionCancelIdentityVerification,
+          `failed to delete auth session deletion session: ${String(error)}`
         )
 
         return { errorCode: "unexpected_error" }

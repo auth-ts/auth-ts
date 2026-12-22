@@ -42,6 +42,7 @@ const everyTable = [
   "email_address_update_session",
   "passkey_registration_session",
   "passkey_deletion_session",
+  "auth_session_deletion_session",
   "account_deletion_session",
   "password_update_session",
   "password_reset_session",
@@ -95,7 +96,7 @@ test.each<[AuthMethod[], string[]]>([
 
 test("the rate limit table is only there when limits are in the database", () => {
   const tables = getTables(createOptions(undefined, { rateLimitsInDatabase: false }))
-  expect(tables).toHaveLength(17)
+  expect(tables).toHaveLength(18)
   expect(tables).not.toContain("rate_limit")
 })
 

@@ -101,15 +101,19 @@ export async function completePasskeySignin(
   try {
     results = await server.database.transaction([
       {
-        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, expires_at)
-SELECT ?, ?, ?, ?, ? FROM passkey_signin_attempt WHERE id = ?
+        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
+SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? FROM passkey_signin_attempt WHERE id = ?
 RETURNING id`,
         params: [
           authSessionId,
           userId,
           authSessionSecretHash,
           toUnixSeconds(now),
+          toUnixSeconds(now),
           toUnixSeconds(createAuthSessionExpiration(now)),
+          server.ipAddress,
+          server.ipCountry,
+          server.userAgent,
           passkeySigninAttemptId
         ]
       },
@@ -135,7 +139,11 @@ RETURNING id`,
     userId,
     secretHash: authSessionSecretHash,
     createdAt: now,
-    expiresAt: createAuthSessionExpiration(now)
+    updatedAt: now,
+    expiresAt: createAuthSessionExpiration(now),
+    ipAddress: server.ipAddress,
+    ipCountry: server.ipCountry,
+    userAgent: server.userAgent
   }
 
   return { authSession, authSessionSecret }

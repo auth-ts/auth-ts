@@ -9,7 +9,7 @@ Starting a password reset and signing in both set cookies. Only the signed-in se
 
 | Session or code                                                                  | Lifetime                                                                                                                          |
 | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Signed-in session                                                                | Seven days. The first successful validation at least 24 hours after creation or renewal extends it to seven days from that check. |
+| Signed-in session                                                                | Seven days. The first successful validation at least one hour after creation or renewal extends it to seven days from that check. |
 | Sign-up, code sign-in, password reset, identity verification and account changes | One hour from the start of each flow. A passkey sign-in attempt also lasts one hour.                                              |
 | SMS code                                                                         | Ten minutes, within the lifetime of its session.                                                                                  |
 | OAuth                                                                            | One hour for the session. Return from the provider within ten minutes for sign-in or identity verification.                       |
@@ -21,3 +21,7 @@ For example, a user changing their email address can refresh the page without lo
 The server sets an `HttpOnly` cookie for each session. The browser sends it automatically. The signed-in cookie has a maximum age of 400 days and the temporary cookies have a maximum age of one day. The server checks the shorter database lifetimes on every validation.
 
 Pass your framework’s `setCookie` function to [renew the cookie](/docs/installation#create-the-auth-server) when loading the [current user](/docs/sessions/current). Completing or canceling a flow clears its cookie. [Nightly cleanup](/docs/production/cleanup) removes expired records.
+
+## What the server records
+
+Every signed-in session has the time it was created and last extended, and the IP address, country and browser it was last extended from. [Show them to the user](/docs/sessions/devices) so they can spot a device they don't recognize.

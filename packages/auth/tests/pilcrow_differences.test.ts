@@ -5,6 +5,7 @@ import {
   createTestApp,
   type EmailType,
   expectOk,
+  getAuthSessionDeletionValues,
   hour,
   newPassword,
   password,
@@ -139,6 +140,7 @@ describe("bugs fixed", () => {
       ["cancel_email_address_update", "auth_session_token"],
       ["cancel_passkey_registration", "auth_session_token"],
       ["cancel_passkey_deletion", "auth_session_token"],
+      ["cancel_auth_session_deletion", "auth_session_token"],
       ["cancel_account_deletion", "auth_session_token"],
       ["cancel_password_update", "auth_session_token"],
       ["cancel_password_reset", "password_reset_session_token"]
@@ -147,7 +149,11 @@ describe("bugs fixed", () => {
     for (const [action, cookieName] of actions) {
       const browser = app.openBrowser()
       browser.cookies.set(cookieName, cookie)
-      expect(await browser.run(action)).toBe("unexpected_error")
+
+      const values =
+        action === "cancel_auth_session_deletion" ? { authSessionDeletionSessionId: "a" } : {}
+
+      expect(await browser.run(action, values as never)).toBe("unexpected_error")
       expect(app.logs.at(-1)).toMatchObject({ type: "action_internal_error", action })
     }
   })
@@ -344,6 +350,11 @@ test("a password-only app can cancel before you enter your password", async () =
   expect(await browser.run("cancel_email_address_update")).toBe("ok")
   await expectOk(browser.run("start_account_deletion"))
   expect(await browser.run("cancel_account_deletion")).toBe("ok")
+  await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+
+  expect(
+    await browser.run("cancel_auth_session_deletion", getAuthSessionDeletionValues(browser))
+  ).toBe("ok")
 })
 
 test("an app with passwords and OAuth cancels the identity check too", async () => {

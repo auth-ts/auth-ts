@@ -39,7 +39,11 @@ export const authSessions = sqliteTable(
       .references(() => users.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     createdAt: integer("createdAt").notNull(),
-    expiresAt: integer("expiresAt").notNull()
+    updatedAt: integer("updatedAt").notNull(),
+    expiresAt: integer("expiresAt").notNull(),
+    ipAddress: text("ipAddress"),
+    ipCountry: text("ipCountry"),
+    userAgent: text("userAgent")
   },
   (table) => [
     index("authSessionsUserIdIndex").on(table.userId),
@@ -197,6 +201,27 @@ export const passkeyDeletionSessions = sqliteTable(
     createdAt: integer("createdAt").notNull()
   },
   (table) => [index("passkeyDeletionSessionsAuthSessionIdIndex").on(table.authSessionId)]
+)
+
+export const authSessionDeletionSessions = sqliteTable(
+  "authSessionDeletionSessions",
+  {
+    id: text("id").notNull().primaryKey(),
+    authSessionId: text("authSessionId")
+      .notNull()
+      .references(() => authSessions.id, { onDelete: "cascade" }),
+    secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
+    targetAuthSessionId: text("targetAuthSessionId").references(() => authSessions.id, {
+      onDelete: "cascade"
+    }),
+    allOtherDevices: integer("allOtherDevices").notNull().default(0),
+    identityVerified: integer("identityVerified").notNull().default(0),
+    createdAt: integer("createdAt").notNull()
+  },
+  (table) => [
+    index("authSessionDeletionSessionsAuthSessionIdIndex").on(table.authSessionId),
+    index("authSessionDeletionSessionsTargetAuthSessionIdIndex").on(table.targetAuthSessionId)
+  ]
 )
 
 export const accountDeletionSessions = sqliteTable(

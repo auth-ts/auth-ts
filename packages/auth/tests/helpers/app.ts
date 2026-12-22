@@ -61,6 +61,7 @@ export interface TestAppOptions extends Pick<
   AuthOptions,
   | "basePath"
   | "clientIPAddressHeader"
+  | "clientIPCountryHeader"
   | "cookieDomain"
   | "logs"
   | "rateLimit"
@@ -552,6 +553,14 @@ export async function connectOAuthAccount(
 ): Promise<"ok" | OAuthCallbackErrorCode> {
   const authorizationURL = await startOAuthAccountConnection(app, browser)
   return await openCallback(browser, app.provider.authorize(authorizationURL, user))
+}
+
+// Pages get this from validateRequestAuthSessionDeletionSessionToken.
+export function getAuthSessionDeletionValues(browser: Browser): {
+  authSessionDeletionSessionId: string
+} {
+  const token = browser.cookies.get("auth_session_deletion_session_token") ?? ""
+  return { authSessionDeletionSessionId: token.split(".")[0]! }
 }
 
 export async function expectOk(result: Promise<string>): Promise<void> {

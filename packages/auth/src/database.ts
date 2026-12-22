@@ -61,7 +61,7 @@ export class AuthDatabase extends AsyncDatabase<unknown> {
   }
 }
 
-const hourlySessionTables = ["account_deletion_session"]
+const hourlySessionTables = ["auth_session_deletion_session", "account_deletion_session"]
 
 const signupSessionTables = ["signup_session"]
 
@@ -122,13 +122,16 @@ export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
   return new AuthDatabase(adapter, dialect, names)
 }
 
-// Postgres undoes a transaction that changes the same row as another one, and expects a retry.
+// Postgres undoes a transaction that changes the same row as another one, or that waits for one
+// that is waiting for it, and expects a retry.
 async function retryConflicts<T>(run: () => Promise<T>): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await run()
     } catch (error) {
-      if (attempt === 5 || (error as { code?: unknown } | null)?.code !== "40001") {
+      const code = (error as { code?: unknown } | null)?.code
+
+      if (attempt === 5 || (code !== "40001" && code !== "40P01")) {
         throw error
       }
     }
@@ -158,6 +161,7 @@ export function isConstraintError(error: unknown): boolean {
 
 export async function cleanDatabase(server: SharedServer): Promise<void> {
   const { password, passkey, signinCode, oauth } = server.authMethods
+  const identityVerification = passkey || signinCode || oauth
 
   const sessionTables = [
     ...hourlySessionTables,
@@ -169,7 +173,7 @@ export async function cleanDatabase(server: SharedServer): Promise<void> {
     ...(signinCode && server.emailAddress ? emailCodeSessionTables : []),
     ...(signinCode && server.phoneNumber ? phoneCodeSessionTables : []),
     ...(oauth ? oauthSessionTables : []),
-    ...(passkey || signinCode || oauth ? identityVerificationSessionTables : [])
+    ...(identityVerification ? identityVerificationSessionTables : [])
   ]
 
   const now = Math.floor(Date.now() / 1000)
@@ -179,6 +183,20 @@ export async function cleanDatabase(server: SharedServer): Promise<void> {
       statement: `DELETE FROM ${table} WHERE created_at <= ?`,
       params: [now - 60 * 60]
     })),
+    ...(identityVerification
+      ? [
+          {
+            statement:
+              "DELETE FROM identity_verification_session WHERE verifying_action = 'auth_session_deletion' AND verifying_action_id IN (SELECT id FROM auth_session_deletion_session WHERE target_auth_session_id IN (SELECT id FROM auth_session WHERE expires_at <= ?))",
+            params: [now]
+          }
+        ]
+      : []),
+    {
+      statement:
+        "DELETE FROM auth_session_deletion_session WHERE target_auth_session_id IN (SELECT id FROM auth_session WHERE expires_at <= ?)",
+      params: [now]
+    },
     { statement: "DELETE FROM auth_session WHERE expires_at <= ?", params: [now] }
   ])
 }

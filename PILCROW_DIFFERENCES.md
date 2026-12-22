@@ -32,18 +32,18 @@ Where his apps and his book disagree, we follow the book.
 
 ## Changed to follow his book
 
-|                              | His apps                                            | Ours                                                               |
-| ---------------------------- | --------------------------------------------------- | ------------------------------------------------------------------ |
-| Signed-in sessions           | Never expire on the server. The cookie lasts a day. | End after 7 days without use, and are extended at most once a day. |
-| Sign-ups                     | Last 24 hours, including the email code.            | Last 1 hour.                                                       |
-| Password reset               | Can be used again until it expires.                 | Can be used once.                                                  |
-| Argon2id settings            | 16 MiB, 1 iteration, 3 threads                      | 16 MiB, 3 iterations, 1 thread                                     |
-| Setting a password           | No limit of its own                                 | Rate-limited, because it also hashes a password.                   |
-| Requests without a type      | Allowed without a `Content-Type`                    | Refused                                                            |
-| Email domains                | Can contain underscores                             | Can't                                                              |
-| After changing your password | Other devices stay signed in, and you aren't asked. | The example asks if you want to sign out of all devices.           |
+|                              | His apps                                            | Ours                                                                 |
+| ---------------------------- | --------------------------------------------------- | -------------------------------------------------------------------- |
+| Signed-in sessions           | Never expire on the server. The cookie lasts a day. | End after 7 days without use, and are extended at most once an hour. |
+| Sign-ups                     | Last 24 hours, including the email code.            | Last 1 hour.                                                         |
+| Password reset               | Can be used again until it expires.                 | Can be used once.                                                    |
+| Argon2id settings            | 16 MiB, 1 iteration, 3 threads                      | 16 MiB, 3 iterations, 1 thread                                       |
+| Setting a password           | No limit of its own                                 | Rate-limited, because it also hashes a password.                     |
+| Requests without a type      | Allowed without a `Content-Type`                    | Refused                                                              |
+| Email domains                | Can contain underscores                             | Can't                                                                |
+| After changing your password | Other devices stay signed in, and you aren't asked. | The example asks if you want to sign out of all devices.             |
 
-The book doesn't give a number of days for sessions. 7 is our choice.
+The book doesn't give a number of days for sessions. 7 is our choice. It suggests extending them hourly or daily.
 
 ## Different from his book
 
@@ -140,6 +140,34 @@ His two apps don't have usernames, and his book has no rules for them. Without t
 - **No sign-in codes by username.** Those pages show the email address or phone number, so anyone could look it up.
 - **Changing it** needs no identity check. It's limited to 5 times, then once a minute, like setting a password.
 
+## Devices
+
+His two apps can sign out this device or every device. Listing sessions and signing out some of them is an addition.
+
+From his apps:
+
+- **`sign_out` and `sign_out_all_devices`** are unchanged, and need no identity check.
+- **The flow is a copy of deleting an account.** It has the same four actions, checks, error codes and log events: `start_auth_session_deletion`, `cancel_auth_session_deletion`, `verify_auth_session_deletion_user_password` and `confirm_auth_session_deletion`. The new verifying action is `auth_session_deletion`.
+- **`getUserAuthSessions`** is named after his `getUserPasskeys`.
+
+From his book:
+
+- **Signing out a specific session needs an identity check first,** so someone with a stolen session can't lock the owner out.
+- **The check is tied to this one change and works once.**
+- **Sessions are extended when they're used, but not on every request.**
+- **Sessions aren't tied to an IP address,** because it changes for real users.
+
+Ours:
+
+- **`auth_session` records `updated_at`, `ip_address`, `ip_country` and `user_agent`** when it's created and when it's extended, in the same write. The names follow Lucia v3. `updated_at` decides when to extend it next.
+- **`updated_at` is only roughly the last activity,** because it changes at most once an hour. There is no write for each request. When several requests arrive at once, only one of them writes.
+- **The country comes from a header your host sets.** Values that aren't two letters are stored as empty, and so is Cloudflare's `XX`.
+- **Headers are cut or dropped if they're too long:** 512 characters for the user agent and 45 for the IP address.
+- **Signing out all other devices** uses the same flow, started with `allOtherDevices`. What to sign out is stored at the start and can't be changed when confirming. If one device was chosen and it's gone, nothing else is signed out.
+- **Confirming and cancelling take the ID of the choice the page shows.** If another tab has started a new one, they return `conflict`. His flows act on whichever one is in the cookie.
+- **`auth_session_not_found`** is returned for an expired session, another user's and the current one.
+- **`auth_session_deletion_session`** is a copy of `account_deletion_session` with `target_auth_session_id` and `all_other_devices`.
+
 ## Go to TypeScript
 
 - **Errors are thrown** instead of returned.
@@ -154,6 +182,7 @@ His two apps don't have usernames, and his book has no rules for them. Without t
 - **The site's address comes from the request.** His passwordless app reads it from an `ORIGIN` setting. It is used to check passkeys.
 - **Request IDs are always random.** His come from Railway's header when there is one.
 - **`clientIPAddressHeader`** changes which header has the visitor's IP address. The default is his, `X-Real-IP`.
+- **`clientIPCountryHeader`** says which header has the visitor's country. It's off by default. See [Devices](#devices).
 - **Your host limits header size and slow requests.** His servers allow 16 KiB of headers and 30 seconds to send a request. The 16 KiB limit on the request body is in the library.
 - **Internal errors** are logged as `action_internal_error` in actions, as in his basic app, and `request_error` in page functions, as in his passwordless app.
 - **`logs`** turns each kind of log on or off. Only internal errors and cleanup runs are on by default. With `logs.actionResult` on, you also get `action_success_result` or `action_error_result`. A wrong password, for example, is an `action_error_result`.
@@ -161,7 +190,7 @@ His two apps don't have usernames, and his book has no rules for them. Without t
 ## Database
 
 - **You choose the database.** His apps use SQLite. Ours takes Drizzle on SQLite or Postgres, or your own functions through `createAuthDatabase`.
-- **Fixed lists of statements** replace his open transactions, because some databases, such as Cloudflare D1, don't have open ones. If Postgres refuses a list because of another one at the same time, it's tried up to 5 times.
+- **Fixed lists of statements** replace his open transactions, because some databases, such as Cloudflare D1, don't have open ones. If Postgres refuses a list because of another one at the same time, or stops it because the two wait for each other, it's tried up to 5 times.
 - **Deleting an account or signing out also deletes everything tied to it directly.** His apps turn on foreign keys for each connection and rely on those. Your database might not have them on.
 - **You create the tables.** `npx @auth-ts/auth generate` writes them for the methods you use. His apps create them on startup, and delete everything when the tables change.
 - **Table and column names are his.** `plural` and `camelCase` change them.
@@ -169,11 +198,13 @@ His two apps don't have usernames, and his book has no rules for them. Without t
 
 These are in our tables but not in his:
 
-| Added                     | Why                                                         |
-| ------------------------- | ----------------------------------------------------------- |
-| `auth_session.expires_at` | Sessions expire. It also has an index.                      |
-| `user.name`, `user.image` | See [OAuth](#oauth). Both can be empty.                     |
-| `rate_limit` table        | Attempts are counted in the database. See the next section. |
+| Added                                                               | Why                                                         |
+| ------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `auth_session.expires_at`                                           | Sessions expire. It also has an index.                      |
+| `auth_session.updated_at`, `ip_address`, `ip_country`, `user_agent` | See [Devices](#devices).                                    |
+| `auth_session_deletion_session` table                               | See [Devices](#devices).                                    |
+| `user.name`, `user.image`                                           | See [OAuth](#oauth). Both can be empty.                     |
+| `rate_limit` table                                                  | Attempts are counted in the database. See the next section. |
 
 `password_hash` and `password_salt` can be empty, for accounts without a password. `email_address` can be empty, for accounts without an email address.
 

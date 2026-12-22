@@ -1,5 +1,6 @@
 import {
   identityVerificationSessionVerifyingActionAccountDeletion,
+  identityVerificationSessionVerifyingActionAuthSessionDeletion,
   identityVerificationSessionVerifyingActionEmailAddressUpdate,
   identityVerificationSessionVerifyingActionOAuthAccountConnection,
   identityVerificationSessionVerifyingActionOAuthAccountDisconnection,
@@ -43,6 +44,12 @@ export const requestEventPasskeyRegistrationStarted = "passkey_registration_star
 export const requestEventPasskeyRegistrationCompleted = "passkey_registration_completed"
 export const requestEventPasskeyDeletionStarted = "passkey_deletion_started"
 export const requestEventPasskeyDeletionCompleted = "passkey_deletion_completed"
+export const requestEventAuthSessionDeletionStarted = "auth_session_deletion_started"
+export const requestEventAuthSessionDeletionCompleted = "auth_session_deletion_completed"
+export const requestEventAuthSessionDeletionUserPasswordVerified =
+  "auth_session_deletion_user_password_verified"
+export const requestEventAuthSessionDeletionUserPasswordVerificationFailed =
+  "auth_session_deletion_user_password_verification_failed"
 export const requestEventAccountDeletionStarted = "account_deletion_started"
 export const requestEventAccountDeletionCompleted = "account_deletion_completed"
 export const requestEventSignupCompleted = "signup_completed"
@@ -312,6 +319,8 @@ export function logIdentityVerificationEmailCodeIssuedRequestEvent(
     tags.passkeyRegistrationSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyDeletion) {
     tags.passkeyDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionAuthSessionDeletion) {
+    tags.authSessionDeletionSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
     tags.accountDeletionSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
@@ -357,6 +366,8 @@ export function logIdentityVerificationEmailCodeVerificationCompletedRequestEven
     tags.passkeyRegistrationSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyDeletion) {
     tags.passkeyDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionAuthSessionDeletion) {
+    tags.authSessionDeletionSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
     tags.accountDeletionSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
@@ -402,6 +413,8 @@ export function logIdentityVerificationEmailCodeVerificationFailedRequestEvent(
     tags.passkeyRegistrationSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyDeletion) {
     tags.passkeyDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionAuthSessionDeletion) {
+    tags.authSessionDeletionSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
     tags.accountDeletionSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
@@ -442,6 +455,8 @@ export function logIdentityVerificationPasskeyVerificationCompletedRequestEvent(
     tags.passkeyRegistrationSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyDeletion) {
     tags.passkeyDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionAuthSessionDeletion) {
+    tags.authSessionDeletionSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
     tags.accountDeletionSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
@@ -482,6 +497,8 @@ export function logIdentityVerificationPasskeyWebauthnSignatureVerificationFaile
     tags.passkeyRegistrationSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyDeletion) {
     tags.passkeyDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionAuthSessionDeletion) {
+    tags.authSessionDeletionSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
     tags.accountDeletionSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
@@ -635,6 +652,90 @@ export function logPasskeyDeletionCompletedRequestEvent(
 ): void {
   const tags: RequestEventTags = { authSessionId, userId, passkeyDeletionSessionId, passkeyId }
   logRequestEvent(server, requestEventPasskeyDeletionCompleted, requestId, clientIPAddress, tags)
+}
+
+export function logAuthSessionDeletionStartedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  authSessionDeletionSessionId: string,
+  targetAuthSessionId: string | null,
+  identityVerificationSessionId: string | null
+): void {
+  const tags: RequestEventTags = {
+    authSessionId,
+    userId,
+    authSessionDeletionSessionId,
+    targetAuthSessionId: targetAuthSessionId ?? undefined,
+    identityVerificationSessionId: identityVerificationSessionId ?? undefined
+  }
+
+  logRequestEvent(server, requestEventAuthSessionDeletionStarted, requestId, clientIPAddress, tags)
+}
+
+export function logAuthSessionDeletionCompletedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  authSessionDeletionSessionId: string,
+  targetAuthSessionId: string | null
+): void {
+  const tags: RequestEventTags = {
+    authSessionId,
+    userId,
+    authSessionDeletionSessionId,
+    targetAuthSessionId: targetAuthSessionId ?? undefined
+  }
+
+  logRequestEvent(
+    server,
+    requestEventAuthSessionDeletionCompleted,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logAuthSessionDeletionUserPasswordVerifiedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  authSessionDeletionSessionId: string
+): void {
+  const tags: RequestEventTags = { authSessionId, userId, authSessionDeletionSessionId }
+
+  logRequestEvent(
+    server,
+    requestEventAuthSessionDeletionUserPasswordVerified,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logAuthSessionDeletionUserPasswordVerificationFailedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  authSessionDeletionSessionId: string
+): void {
+  const tags: RequestEventTags = { authSessionId, userId, authSessionDeletionSessionId }
+
+  logRequestEvent(
+    server,
+    requestEventAuthSessionDeletionUserPasswordVerificationFailed,
+    requestId,
+    clientIPAddress,
+    tags
+  )
 }
 
 export function logAccountDeletionStartedRequestEvent(
@@ -993,6 +1094,8 @@ function setVerifyingActionTag(
     tags.passkeyRegistrationSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionPasskeyDeletion) {
     tags.passkeyDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionAuthSessionDeletion) {
+    tags.authSessionDeletionSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
     tags.accountDeletionSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {

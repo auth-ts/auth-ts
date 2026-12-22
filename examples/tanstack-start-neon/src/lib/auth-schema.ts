@@ -43,7 +43,11 @@ export const authSession = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
-    expiresAt: bigint("expires_at", { mode: "number" }).notNull()
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+    ipAddress: text("ip_address"),
+    ipCountry: text("ip_country"),
+    userAgent: text("user_agent")
   },
   (table) => [
     index("auth_session_user_id_index").on(table.userId),
@@ -204,6 +208,29 @@ export const passkeyDeletionSession = pgTable(
     createdAt: bigint("created_at", { mode: "number" }).notNull()
   },
   (table) => [index("passkey_deletion_session_auth_session_id_index").on(table.authSessionId)]
+)
+
+export const authSessionDeletionSession = pgTable(
+  "auth_session_deletion_session",
+  {
+    id: text("id").notNull().primaryKey(),
+    authSessionId: text("auth_session_id")
+      .notNull()
+      .references(() => authSession.id, { onDelete: "cascade" }),
+    secretHash: bytea("secret_hash").notNull(),
+    targetAuthSessionId: text("target_auth_session_id").references(() => authSession.id, {
+      onDelete: "cascade"
+    }),
+    allOtherDevices: integer("all_other_devices").notNull().default(0),
+    identityVerified: integer("identity_verified").notNull().default(0),
+    createdAt: bigint("created_at", { mode: "number" }).notNull()
+  },
+  (table) => [
+    index("auth_session_deletion_session_auth_session_id_index").on(table.authSessionId),
+    index("auth_session_deletion_session_target_auth_session_id_index").on(
+      table.targetAuthSessionId
+    )
+  ]
 )
 
 export const accountDeletionSession = pgTable(

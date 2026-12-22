@@ -46,6 +46,7 @@ interface BaseAuthOptions {
   rateLimit?: RateLimitConfig
   logs?: Partial<LoggingOptions>
   clientIPAddressHeader?: string
+  clientIPCountryHeader?: string
   username?: Record<string, never>
 }
 
@@ -126,6 +127,7 @@ export interface SharedServer extends Record<ActionOption, boolean> {
   phoneMessages: PhoneMessages
   logging: LoggingOptions
   clientIPAddressHeader: string
+  clientIPCountryHeader: string | null
   webauthnAuthenticatorNames: Map<string, string>
   cpuIntensiveSemaphore: Semaphore
 
@@ -156,6 +158,9 @@ export interface Server extends SharedServer {
   requestOrigin: string
   webauthnRelyingPartyId: string
   extendedAuthSessionToken: string | null
+  ipAddress: string | null
+  ipCountry: string | null
+  userAgent: string | null
   https(): boolean
 }
 
@@ -286,6 +291,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       ...options.logs
     },
     clientIPAddressHeader: options.clientIPAddressHeader ?? "X-Real-IP",
+    clientIPCountryHeader: options.clientIPCountryHeader ?? null,
     webauthnAuthenticatorNames,
     cpuIntensiveSemaphore: new Semaphore(navigator.hardwareConcurrency),
     userEmailCodeVerificationAuthenticationRateLimit: createLimit(
@@ -365,6 +371,9 @@ export async function createServer(shared: SharedServer, request: Request): Prom
     requestOrigin: getCallbackOrigin(request),
     webauthnRelyingPartyId: new URL(origin).hostname,
     extendedAuthSessionToken: null,
+    ipAddress: getAuthSessionIPAddress(shared, request),
+    ipCountry: getAuthSessionIPCountry(shared, request),
+    userAgent: getAuthSessionUserAgent(request),
     https(): boolean {
       // Behind a proxy, only these headers show that the site uses HTTPS.
       return (
@@ -403,6 +412,27 @@ export function getTrustedOrigin(shared: SharedServer, request: Request): string
 
 export function getClientIPAddress(shared: SharedServer, request: Request): string {
   return request.headers.get(shared.clientIPAddressHeader) ?? ""
+}
+
+// The longest IPv6 address, with an IPv4 address at its end, has 45 characters.
+function getAuthSessionIPAddress(shared: SharedServer, request: Request): string | null {
+  const clientIPAddress = getClientIPAddress(shared, request)
+  return clientIPAddress === "" || clientIPAddress.length > 45 ? null : clientIPAddress
+}
+
+function getAuthSessionIPCountry(shared: SharedServer, request: Request): string | null {
+  if (shared.clientIPCountryHeader === null) {
+    return null
+  }
+
+  const country = request.headers.get(shared.clientIPCountryHeader)?.toUpperCase() ?? ""
+  // Cloudflare sends XX when it doesn't know the country, and T1 for Tor.
+  return /^[A-Z]{2}$/.test(country) && country !== "XX" ? country : null
+}
+
+function getAuthSessionUserAgent(request: Request): string | null {
+  const userAgent = request.headers.get("User-Agent") ?? ""
+  return userAgent === "" ? null : userAgent.slice(0, 512)
 }
 
 export async function clearDataBackgroundJob(shared: SharedServer): Promise<void> {

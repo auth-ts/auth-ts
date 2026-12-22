@@ -28,6 +28,7 @@ export const identityVerificationSessionVerifyingActionEmailAddressUpdate = "ema
 export const identityVerificationSessionVerifyingActionPhoneNumberUpdate = "phone_number_update"
 export const identityVerificationSessionVerifyingActionPasskeyRegistration = "passkey_registration"
 export const identityVerificationSessionVerifyingActionPasskeyDeletion = "passkey_deletion"
+export const identityVerificationSessionVerifyingActionAuthSessionDeletion = "auth_session_deletion"
 export const identityVerificationSessionVerifyingActionAccountDeletion = "account_deletion"
 export const identityVerificationSessionVerifyingActionOAuthAccountConnection =
   "oauth_account_connection"
@@ -301,6 +302,25 @@ export async function completeIdentityVerification(
     return
   }
 
+  if (verifyingAction === identityVerificationSessionVerifyingActionAuthSessionDeletion) {
+    try {
+      await completeIdentityVerificationForAuthSessionDeletion(
+        server,
+        identityVerificationSessionId
+      )
+    } catch (error) {
+      if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
+        throw error
+      }
+
+      throw new Error(
+        `failed to complete identity verification for auth session deletion: ${String(error)}`
+      )
+    }
+
+    return
+  }
+
   if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
     try {
       await completeIdentityVerificationForAccountDeletion(server, identityVerificationSessionId)
@@ -486,6 +506,43 @@ AND EXISTS (SELECT 1 FROM passkey_deletion_session WHERE passkey_deletion_sessio
     }
 
     throw new Error(`failed to update passkey_deletion_session table: ${String(error)}`)
+  }
+
+  if (results[0] === undefined || results[0].count() < 1) {
+    throw new ItemNotFoundError()
+  }
+}
+
+async function completeIdentityVerificationForAuthSessionDeletion(
+  server: Server,
+  identityVerificationSessionId: string
+): Promise<void> {
+  let results: Rows[]
+
+  try {
+    results = await server.database.transaction([
+      {
+        statement: `UPDATE auth_session_deletion_session SET identity_verified = 1 FROM identity_verification_session
+WHERE auth_session_deletion_session.id = identity_verification_session.verifying_action_id
+AND identity_verification_session.id = ?
+AND identity_verification_session.verifying_action = 'auth_session_deletion'
+RETURNING auth_session_deletion_session.id`,
+        params: [identityVerificationSessionId]
+      },
+      {
+        statement: `DELETE FROM identity_verification_session
+WHERE id = ?
+AND verifying_action = 'auth_session_deletion'
+AND EXISTS (SELECT 1 FROM auth_session_deletion_session WHERE auth_session_deletion_session.id = identity_verification_session.verifying_action_id)`,
+        params: [identityVerificationSessionId]
+      }
+    ])
+  } catch (error) {
+    if (isConstraintError(error)) {
+      throw new ItemConflictError()
+    }
+
+    throw new Error(`failed to update auth_session_deletion_session table: ${String(error)}`)
   }
 
   if (results[0] === undefined || results[0].count() < 1) {

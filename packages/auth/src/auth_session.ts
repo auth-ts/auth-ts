@@ -3,7 +3,7 @@ import { constantTimeCompare } from "./crypto"
 import { renewAuthSessionTokenCookie } from "./cookies"
 import { isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
-import type { Server } from "./server"
+import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { generateItemId } from "./random"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
@@ -13,11 +13,26 @@ export interface AuthSession {
   userId: string
   secretHash: Uint8Array
   createdAt: Date
+  // When the session was created or last extended.
+  updatedAt: Date
   expiresAt: Date
+  ipAddress: string | null
+  ipCountry: string | null
+  userAgent: string | null
+}
+
+export interface AuthSessionInfo {
+  id: string
+  createdAt: Date
+  updatedAt: Date
+  expiresAt: Date
+  ipAddress: string | null
+  ipCountry: string | null
+  userAgent: string | null
 }
 
 export const authSessionDurationSeconds: number = 60 * 60 * 24 * 7
-const authSessionRefreshIntervalSeconds: number = 60 * 60 * 24
+const authSessionRefreshIntervalSeconds: number = 60 * 60
 
 export function createAuthSessionExpiration(now: Date): Date {
   return new Date(now.getTime() + authSessionDurationSeconds * 1000)
@@ -42,18 +57,26 @@ export async function createAuthSession(
     userId,
     secretHash: hashSessionSecret(secret),
     createdAt: now,
-    expiresAt: createAuthSessionExpiration(now)
+    updatedAt: now,
+    expiresAt: createAuthSessionExpiration(now),
+    ipAddress: server.ipAddress,
+    ipCountry: server.ipCountry,
+    userAgent: server.userAgent
   }
 
   try {
     await server.database.execute(
-      "INSERT INTO auth_session (id, user_id, secret_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+      "INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       [
         authSession.id,
         authSession.userId,
         authSession.secretHash,
         toUnixSeconds(authSession.createdAt),
-        toUnixSeconds(authSession.expiresAt)
+        toUnixSeconds(authSession.updatedAt),
+        toUnixSeconds(authSession.expiresAt),
+        authSession.ipAddress,
+        authSession.ipCountry,
+        authSession.userAgent
       ]
     )
   } catch (error) {
@@ -69,7 +92,7 @@ export async function createAuthSession(
 
 export async function getAuthSession(server: Server, authSessionId: string): Promise<AuthSession> {
   const row = await server.database.queryOne(
-    "SELECT user_id, secret_hash, created_at, expires_at FROM auth_session WHERE id = ?",
+    "SELECT user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent FROM auth_session WHERE id = ?",
     [authSessionId]
   )
 
@@ -82,7 +105,11 @@ export async function getAuthSession(server: Server, authSessionId: string): Pro
     userId: row.string(0),
     secretHash: row.bytes(1),
     createdAt: fromUnixSeconds(row.number(2)),
-    expiresAt: fromUnixSeconds(row.number(3))
+    updatedAt: fromUnixSeconds(row.number(3)),
+    expiresAt: fromUnixSeconds(row.number(4)),
+    ipAddress: row.stringNullable(5),
+    ipCountry: row.stringNullable(6),
+    userAgent: row.stringNullable(7)
   }
 
   if (Date.now() >= authSession.expiresAt.getTime()) {
@@ -90,6 +117,32 @@ export async function getAuthSession(server: Server, authSessionId: string): Pro
   }
 
   return authSession
+}
+
+export async function getUserAuthSessions(
+  server: SharedServer,
+  userId: string
+): Promise<AuthSessionInfo[]> {
+  const rows = await server.database.query(
+    "SELECT id, created_at, updated_at, expires_at, ip_address, ip_country, user_agent FROM auth_session WHERE user_id = ? AND expires_at > ? ORDER BY updated_at DESC, created_at DESC, id",
+    [userId, toUnixSeconds(new Date())]
+  )
+
+  const authSessions: AuthSessionInfo[] = []
+
+  for (const row of rows) {
+    authSessions.push({
+      id: row.string(0),
+      createdAt: fromUnixSeconds(row.number(1)),
+      updatedAt: fromUnixSeconds(row.number(2)),
+      expiresAt: fromUnixSeconds(row.number(3)),
+      ipAddress: row.stringNullable(4),
+      ipCountry: row.stringNullable(5),
+      userAgent: row.stringNullable(6)
+    })
+  }
+
+  return authSessions
 }
 
 export class InvalidAuthSessionTokenError extends Error {
@@ -128,16 +181,41 @@ export async function validateAuthSessionToken(
     throw new InvalidAuthSessionTokenError()
   }
 
-  const now = new Date()
-  const refreshedAt = authSession.expiresAt.getTime() - authSessionDurationSeconds * 1000
+  const now = getCurrentTimeSecondPrecision()
 
-  if (now.getTime() >= refreshedAt + authSessionRefreshIntervalSeconds * 1000) {
+  if (now.getTime() >= authSession.updatedAt.getTime() + authSessionRefreshIntervalSeconds * 1000) {
+    const previouslyUpdatedAt = authSession.updatedAt
+    authSession.updatedAt = now
     authSession.expiresAt = createAuthSessionExpiration(now)
+    authSession.ipAddress = server.ipAddress
+    authSession.ipCountry = server.ipCountry
+    authSession.userAgent = server.userAgent
 
-    await server.database.execute("UPDATE auth_session SET expires_at = ? WHERE id = ?", [
-      toUnixSeconds(authSession.expiresAt),
-      authSession.id
-    ])
+    const result = await server.database.query(
+      "UPDATE auth_session SET updated_at = ?, expires_at = ?, ip_address = ?, ip_country = ?, user_agent = ? WHERE id = ? AND updated_at = ? RETURNING id",
+      [
+        toUnixSeconds(authSession.updatedAt),
+        toUnixSeconds(authSession.expiresAt),
+        authSession.ipAddress,
+        authSession.ipCountry,
+        authSession.userAgent,
+        authSession.id,
+        toUnixSeconds(previouslyUpdatedAt)
+      ]
+    )
+
+    // Another request extended or deleted it first.
+    if (result.count() < 1) {
+      try {
+        return await getAuthSession(server, authSessionId)
+      } catch (error) {
+        if (error instanceof ItemNotFoundError) {
+          throw new InvalidAuthSessionTokenError()
+        }
+
+        throw new Error(`failed to get auth session: ${String(error)}`)
+      }
+    }
 
     server.extendedAuthSessionToken = authSessionToken
   }
@@ -169,6 +247,7 @@ export function getAuthSessionTables(server: Server): string[] {
   const { password, passkey, oauth } = server.authMethods
 
   return [
+    "auth_session_deletion_session",
     ...(server.emailAddress ? ["email_address_update_session"] : []),
     ...(server.phoneNumber ? ["phone_number_update_session"] : []),
     ...(password ? ["password_update_session"] : []),
@@ -180,10 +259,23 @@ export function getAuthSessionTables(server: Server): string[] {
 
 export async function deleteAuthSession(server: Server, authSessionId: string): Promise<void> {
   const results = await server.database.transaction([
+    ...(server.identityVerificationTable
+      ? [
+          {
+            statement:
+              "DELETE FROM identity_verification_session WHERE verifying_action = 'auth_session_deletion' AND verifying_action_id IN (SELECT id FROM auth_session_deletion_session WHERE target_auth_session_id = ?)",
+            params: [authSessionId]
+          }
+        ]
+      : []),
     ...[...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
       statement: `DELETE FROM ${table} WHERE auth_session_id = ?`,
       params: [authSessionId]
     })),
+    {
+      statement: "DELETE FROM auth_session_deletion_session WHERE target_auth_session_id = ?",
+      params: [authSessionId]
+    },
     {
       statement: "DELETE FROM auth_session WHERE id = ? RETURNING id",
       params: [authSessionId]

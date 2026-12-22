@@ -1,0 +1,12 @@
+---
+title: "Sign out all other devices"
+description: "End every session except this one."
+---
+
+This is the same flow as [signing out one device](/docs/sessions/sign-out-device), started with `allOtherDevices: true`.
+
+<Walkthrough id="sessions/sign-out-others" />
+
+It ends every other session there is when the user confirms, including any started after they opened the page. This device stays signed in.
+
+To end this one as well, use [sign out everywhere](/docs/sessions/everywhere). It needs no identity check.

@@ -967,6 +967,7 @@ The other changes work the same way. Start with the first action, and call the s
 | Delete a passkey                | `start_passkey_deletion`            | `confirm_passkey_deletion`                             |
 | Connect an account              | `start_oauth_account_connection`    | `issue_oauth_account_connection_authorization_url`     |
 | Disconnect an account           | `start_oauth_account_disconnection` | `confirm_oauth_account_disconnection`                  |
+| Sign out other devices          | `start_auth_session_deletion`       | `confirm_auth_session_deletion`                        |
 
 Any account they've connected from that provider works. If they pick one that isn't connected, they come back to `errorURL` with `oauth_account_not_connected` and can try again.
 
@@ -1140,6 +1141,160 @@ These settings are optional:
 | `authorizationParams`     | Extra parameters for `authorizationURL`.                                                                                           |
 | `tokenEndpointAuthMethod` | `"client_secret_basic"` sends the client secret in a header. By default it goes in the body.                                       |
 | `callbackURL`             | The full callback URL. Set it if your proxy doesn't send `X-Forwarded-Proto`, so the provider would get `http` instead of `https`. |
+
+## Devices
+
+`auth.getUserAuthSessions(userId)` returns where someone is signed in, last used first. Call it on the server with the user ID of the signed-in session:
+
+```ts
+const { authSession } = await auth.validateRequestAuthSessionToken(getRequest())
+const authSessions = await auth.getUserAuthSessions(authSession.userId)
+
+return authSessions.map((userAuthSession) => ({
+  ...userAuthSession,
+  current: userAuthSession.id === authSession.id
+}))
+```
+
+Each one is a sign-in in one browser, so a laptop with two browsers has two. It has an `id`, `createdAt`, `updatedAt`, `expiresAt`, `ipAddress`, `ipCountry` and `userAgent`. The last three can be null.
+
+A session ends after 7 days without use. While it's used, it's extended at most once an hour. `updatedAt` is when that last happened, so it's only roughly when they were last active. The IP address, country and browser are recorded when they sign in and each time the session is extended.
+
+The country needs a header from your host. On Cloudflare, turn on **IP Geolocation** under **Network** and set this:
+
+```ts
+clientIPCountryHeader: "CF-IPCountry"
+```
+
+Only set headers that your proxy always sets or removes itself, or visitors can send their own. Browsers can send any `userAgent`, and a VPN changes the country, so use these to help people recognize a device and not to decide who gets in. They can be personal data, so mention them in your privacy policy. They're deleted with the session.
+
+### Sign out other devices
+
+Three IDs are used along the way:
+
+| ID                             | What it is                              | Where you get it                                                                  |
+| ------------------------------ | --------------------------------------- | --------------------------------------------------------------------------------- |
+| `authSessionId`                | The session to sign out                 | The `id` of a session from `getUserAuthSessions`                                  |
+| `targetAuthSessionId`          | The same ID, saved when the flow starts | `authSessionDeletionSession` on the confirmation page. Null for all other devices |
+| `authSessionDeletionSessionId` | This request to sign out                | The `id` of `authSessionDeletionSession`                                          |
+
+**1. Start.** The page loads the sessions as shown above. Its button sends the `id` of the session to sign out as `authSessionId`:
+
+`src/routes/account.tsx`
+
+```tsx
+const authSessions = Route.useLoaderData()
+
+async function signOutDevice(authSessionId: string) {
+  const result = await authClient.sendAction("start_auth_session_deletion", { authSessionId })
+
+  if (result.ok) {
+    window.location.href = "/verify-identity"
+  }
+}
+
+return authSessions.map(({ id, userAgent, current }) => (
+  <p key={id}>
+    {userAgent}
+    {current ? " (this device)" : <button onClick={() => signOutDevice(id)}>Sign out</button>}
+  </p>
+))
+```
+
+To sign out all of them except the current one, send this instead:
+
+```ts
+await authClient.sendAction("start_auth_session_deletion", { allOtherDevices: true })
+```
+
+**2. Confirm it's them,** so someone with a stolen session can't sign the owner out. `/verify-identity` is your page for that, and [any method](#confirm-its-them) works. With passwords on, their password works too:
+
+```ts
+await authClient.sendAction("verify_auth_session_deletion_user_password", { password })
+```
+
+**3. Ask if they're sure.** Then send them to a page that shows what they chose. It loads `authSessionDeletionSession`, finds the session with `targetAuthSessionId`, and passes on the `id` as `authSessionDeletionSessionId`:
+
+`src/routes/sign-out-device.tsx`
+
+```tsx
+import {
+  InvalidAuthSessionDeletionSessionTokenError,
+  InvalidAuthSessionTokenError
+} from "@auth-ts/auth"
+import { createFileRoute, redirect } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "../lib/auth"
+import { authClient } from "../lib/auth-client"
+
+const loadChoice = createServerFn().handler(async () => {
+  try {
+    const { authSession } = await auth.validateRequestAuthSessionToken(getRequest())
+
+    const { authSessionDeletionSession } =
+      await auth.validateRequestAuthSessionDeletionSessionToken(getRequest())
+
+    if (!authSessionDeletionSession.identityVerified) {
+      throw redirect({ href: "/verify-identity" })
+    }
+
+    const authSessions = await auth.getUserAuthSessions(authSession.userId)
+
+    const targetAuthSession = authSessions.find(
+      ({ id }) => id === authSessionDeletionSession.targetAuthSessionId
+    )
+
+    return {
+      authSessionDeletionSessionId: authSessionDeletionSession.id,
+      allOtherDevices: authSessionDeletionSession.allOtherDevices,
+      userAgent: targetAuthSession?.userAgent ?? "Unknown device"
+    }
+  } catch (error) {
+    if (
+      error instanceof InvalidAuthSessionTokenError ||
+      error instanceof InvalidAuthSessionDeletionSessionTokenError
+    ) {
+      throw redirect({ href: "/account" })
+    }
+
+    throw error
+  }
+})
+
+export const Route = createFileRoute("/sign-out-device")({
+  loader: () => loadChoice(),
+  component: SignOutDevicePage
+})
+
+function SignOutDevicePage() {
+  const { authSessionDeletionSessionId, allOtherDevices, userAgent } = Route.useLoaderData()
+
+  async function confirm() {
+    const result = await authClient.sendAction("confirm_auth_session_deletion", {
+      authSessionDeletionSessionId
+    })
+
+    if (!result.ok && result.errorCode === "conflict") {
+      window.location.reload()
+      return
+    }
+
+    window.location.href = "/account"
+  }
+
+  return (
+    <>
+      <h1>Sign out {allOtherDevices ? "all other devices" : userAgent}?</h1>
+      <button onClick={confirm}>Sign out</button>
+    </>
+  )
+}
+```
+
+If they chose something else in another tab since, confirming returns `conflict` and signs nothing out. Loading the page again shows the new choice.
+
+`cancel_auth_session_deletion` takes the same `authSessionDeletionSessionId` and stops it. For the current device use `sign_out`, and for every device `sign_out_all_devices`. Neither needs a confirmation.
 
 ## Send emails
 
@@ -1323,17 +1478,18 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 
 ## Options
 
-| Option                  | Default                 | What it does                                                                        |
-| ----------------------- | ----------------------- | ----------------------------------------------------------------------------------- |
-| `database`              | Required                | Your Drizzle database, as `{ db }`.                                                 |
-| `basePath`              | `/auth`                 | Where the auth route lives. Set the same value in `createAuthClient`.               |
-| `trustedOrigins`        | `[]`                    | The addresses of other apps that can call this auth server.                         |
-| `setCookie`             | None                    | Your framework's function for setting a cookie. Renews the session cookie.          |
-| `cookieDomain`          | The current domain      | Shares the cookies between subdomains, such as `example.com`.                       |
-| `rateLimit`             | `"database"`            | Where attempts are counted. See [Rate limits](#rate-limits).                        |
-| `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare. |
-| `username`              | Off                     | Pass `{}` to turn on [usernames](#usernames).                                       |
-| `logs`                  | Errors and cleanup runs | Which events are logged.                                                            |
+| Option                  | Default                 | What it does                                                                                          |
+| ----------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------- |
+| `database`              | Required                | Your Drizzle database, as `{ db }`.                                                                   |
+| `basePath`              | `/auth`                 | Where the auth route lives. Set the same value in `createAuthClient`.                                 |
+| `trustedOrigins`        | `[]`                    | The addresses of other apps that can call this auth server.                                           |
+| `setCookie`             | None                    | Your framework's function for setting a cookie. Renews the session cookie.                            |
+| `cookieDomain`          | The current domain      | Shares the cookies between subdomains, such as `example.com`.                                         |
+| `rateLimit`             | `"database"`            | Where attempts are counted. See [Rate limits](#rate-limits).                                          |
+| `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare.                   |
+| `clientIPCountryHeader` | None                    | The header with the visitor's country, such as `CF-IPCountry` on Cloudflare. See [Devices](#devices). |
+| `username`              | Off                     | Pass `{}` to turn on [usernames](#usernames).                                                         |
+| `logs`                  | Errors and cleanup runs | Which events are logged.                                                                              |
 
 `createAuthClient` takes `basePath`, `baseURL` and `fetch`. `baseURL` is the auth server's URL and defaults to the current site. Pass your own `fetch` to add headers, a timeout or logging.
 
@@ -1419,7 +1575,7 @@ export const authDatabase = createAuthDatabase({
 })
 ```
 
-Pass it to `createAuth` as `database: authDatabase`. It also takes `plural`, `camelCase` and `dialect`, which is `"sqlite"` unless you set it to `"postgresql"`. On Postgres, run `transaction` with repeatable read isolation, so a one-time code can't be used twice at the same moment. Postgres then sometimes refuses a transaction with the error code `40001`. Throw that error as it is, and auth.ts tries again.
+Pass it to `createAuth` as `database: authDatabase`. It also takes `plural`, `camelCase` and `dialect`, which is `"sqlite"` unless you set it to `"postgresql"`. On Postgres, run `transaction` with repeatable read isolation, so a one-time code can't be used twice at the same moment. Postgres then sometimes refuses a transaction with the error code `40001` or `40P01`. Throw that error as it is, and auth.ts tries again.
 
 To get the tables as SQL:
 

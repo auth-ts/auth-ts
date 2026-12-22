@@ -5,12 +5,14 @@ export const verifiedActionPaths: Record<string, string> = {
   passkey_deletion: "/delete-passkey/confirm",
   oauth_account_connection: "/connect-account/confirm",
   oauth_account_disconnection: "/disconnect-account/confirm",
+  auth_session_deletion: "/sign-out-devices/confirm",
   account_deletion: "/delete-account/confirm"
 }
 
 export const passwordVerificationPaths: Record<string, string> = {
   email_address_update: "/update-email-address/verify-password",
   phone_number_update: "/update-phone-number/verify-password",
+  auth_session_deletion: "/sign-out-devices/verify-password",
   account_deletion: "/delete-account/verify-password"
 }
 
