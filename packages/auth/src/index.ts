@@ -185,6 +185,12 @@ export type {
   PhoneNumberOptions,
   SigninPhoneCodeOptions
 } from "./phone_messages"
+export type {
+  AccountDeletedInfo,
+  SigninCompletedInfo,
+  SigninInfo,
+  SignupCompletedInfo
+} from "./lifecycle"
 export type { LoggingOptions } from "./logging"
 export type { OAuthProvider, OAuthUser } from "./oauth"
 export { InvalidOAuthAccessTokenError, type OAuthAccount } from "./oauth_account"

@@ -89,6 +89,7 @@ import {
   getIdentityVerificationMethodErrorCode
 } from "./identity_verification"
 import { deletePhoneNumberUpdateSession } from "./phone_number_update"
+import { callOnAccountDeleted, callOnSignin, callOnSignup, isSigninAllowed } from "./lifecycle"
 import {
   emailTypeEmailAddressRemovedNotification,
   emailTypeEmailAddressUpdatedNotification,
@@ -732,6 +733,8 @@ export async function setSignupPasswordAction(
     authSession.id
   )
 
+  await callOnSignup(server, requestId, clientIPAddress, actionSetSignupPassword, user)
+
   return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
 }
 
@@ -858,6 +861,14 @@ export async function completeSignupWithoutPasskeyRegistrationAction(
     signupSession.phoneNumber,
     user.id,
     authSession.id
+  )
+
+  await callOnSignup(
+    server,
+    requestId,
+    clientIPAddress,
+    actionCompleteSignupWithoutPasskeyRegistration,
+    user
   )
 
   return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
@@ -1169,6 +1180,8 @@ export async function setSignupPasskeyNameAction(
     authSession.id
   )
 
+  await callOnSignup(server, requestId, clientIPAddress, actionSetSignupPasskeyName, user)
+
   return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
 }
 
@@ -1221,6 +1234,26 @@ export async function signInAction(
   if (!constantTimeCompare(user.passwordHash, passwordHash)) {
     logSigninPasswordVerificationFailedRequestEvent(server, requestId, clientIPAddress, user.id)
     return { errorCode: "incorrect_password" }
+  }
+
+  let signinAllowed: boolean
+
+  try {
+    signinAllowed = await isSigninAllowed(server, user.id)
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionSignIn,
+      `failed to check if signin is allowed: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (!signinAllowed) {
+    return { errorCode: "signin_not_allowed" }
   }
 
   if (user.twoFactorMethod !== null) {
@@ -1278,6 +1311,8 @@ export async function signInAction(
       `failed to send signed in email: ${String(error)}`
     )
   }
+
+  await callOnSignin(server, requestId, clientIPAddress, actionSignIn, user.id, authSession.id)
 
   return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
 }
@@ -1575,6 +1610,26 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
     return { errorCode: "invalid_webauthn_signature" }
   }
 
+  let signinAllowed: boolean
+
+  try {
+    signinAllowed = await isSigninAllowed(server, passkey.userId)
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionVerifyPasskeySigninWebauthnSignature,
+      `failed to check if signin is allowed: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (!signinAllowed) {
+    return { errorCode: "signin_not_allowed" }
+  }
+
   let authSession
   let authSessionSecret: Uint8Array
 
@@ -1650,6 +1705,15 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
       )
     }
   }
+
+  await callOnSignin(
+    server,
+    requestId,
+    clientIPAddress,
+    actionVerifyPasskeySigninWebauthnSignature,
+    passkey.userId,
+    authSession.id
+  )
 
   return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
 }
@@ -1874,6 +1938,26 @@ export async function verifyEmailCodeSigninEmailCodeAction(
     return { errorCode: "incorrect_email_code" }
   }
 
+  let signinAllowed: boolean
+
+  try {
+    signinAllowed = await isSigninAllowed(server, emailCodeSigninSession.userId)
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionVerifyEmailCodeSigninEmailCode,
+      `failed to check if signin is allowed: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (!signinAllowed) {
+    return { errorCode: "signin_not_allowed" }
+  }
+
   let authSession
   let authSessionSecret: Uint8Array
 
@@ -1930,6 +2014,15 @@ export async function verifyEmailCodeSigninEmailCodeAction(
       `failed to send signed in email: ${String(error)}`
     )
   }
+
+  await callOnSignin(
+    server,
+    requestId,
+    clientIPAddress,
+    actionVerifyEmailCodeSigninEmailCode,
+    emailCodeSigninSession.userId,
+    authSession.id
+  )
 
   return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
 }
@@ -5104,6 +5197,14 @@ export async function confirmAccountDeletionAction(
     accountDeletionSession.id
   )
 
+  await callOnAccountDeleted(
+    server,
+    requestId,
+    clientIPAddress,
+    actionConfirmAccountDeletion,
+    authSession.userId
+  )
+
   return { values: {} }
 }
 
@@ -6033,6 +6134,26 @@ export async function setPasswordResetNewPasswordAction(
     return { errorCode: "rate_limited" }
   }
 
+  let signinAllowed: boolean
+
+  try {
+    signinAllowed = await isSigninAllowed(server, passwordResetSession.userId)
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionSetPasswordResetNewPassword,
+      `failed to check if signin is allowed: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (!signinAllowed) {
+    return { errorCode: "signin_not_allowed" }
+  }
+
   let authSession
   let authSessionSecret: Uint8Array
 
@@ -6092,6 +6213,15 @@ export async function setPasswordResetNewPasswordAction(
       )
     }
   }
+
+  await callOnSignin(
+    server,
+    requestId,
+    clientIPAddress,
+    actionSetPasswordResetNewPassword,
+    passwordResetSession.userId,
+    authSession.id
+  )
 
   return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
 }

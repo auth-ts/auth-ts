@@ -12,6 +12,7 @@ import {
 import type { AuthSession } from "./auth_session"
 import { sendNotificationEmail } from "./emails"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
+import { callOnSignin, isSigninAllowed } from "./lifecycle"
 import { emailTypeAccountRecoveredNotification, logActionInternalError } from "./logging"
 import { checkPasskeyWebauthnCredentialIdAvailability, verifyPasskeyNamePattern } from "./passkey"
 import { getClientIPAddressRateLimitKey } from "./ratelimit"
@@ -129,6 +130,26 @@ export async function startAccountRecoveryAction(
   // Anyone else has another way to sign in, so the code isn't spent.
   if (!user.passkeyOnly) {
     return { errorCode: "account_recovery_not_available" }
+  }
+
+  let signinAllowed: boolean
+
+  try {
+    signinAllowed = await isSigninAllowed(server, user.id)
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionStartAccountRecovery,
+      `failed to check if signin is allowed: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (!signinAllowed) {
+    return { errorCode: "signin_not_allowed" }
   }
 
   let accountRecoverySession
@@ -478,6 +499,26 @@ export async function setAccountRecoveryPasskeyNameAction(
     return { errorCode: "unexpected_error" }
   }
 
+  let signinAllowed: boolean
+
+  try {
+    signinAllowed = await isSigninAllowed(server, user.id)
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionSetAccountRecoveryPasskeyName,
+      `failed to check if signin is allowed: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (!signinAllowed) {
+    return { errorCode: "signin_not_allowed" }
+  }
+
   let passkeyId: string
   let recoveryCodes: string[]
   let authSession: AuthSession
@@ -528,6 +569,15 @@ export async function setAccountRecoveryPasskeyNameAction(
     user.emailAddress,
     emailTypeAccountRecoveredNotification,
     server.emails.sendAccountRecoveredNotificationEmail
+  )
+
+  await callOnSignin(
+    server,
+    requestId,
+    clientIPAddress,
+    actionSetAccountRecoveryPasskeyName,
+    user.id,
+    authSession.id
   )
 
   return {
