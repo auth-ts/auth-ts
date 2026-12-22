@@ -29,7 +29,7 @@ signinCode: {
 | ------------------------------------ | ----------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | [`username`](/docs/account/username) | Off                     | Use `username: {}` to let signed-in users choose a name. With passwords enabled, accept it for sign-in and reset.     |
 | `database`                           | Required                | Your Drizzle database, as `{ db }`.                                                                                   |
-| `basePath`                           | `/auth`                 | Where the auth route lives. Set the same value in `createAuthClient`.                                                 |
+| `basePath`                           | `/api/auth`             | Where the auth route lives. Set the same value in `createAuthClient`.                                                 |
 | `trustedOrigins`                     | `[]`                    | Which [other apps](/docs/production/several-apps) can call this auth server.                                          |
 | `setCookie`                          | None                    | Your framework's function for setting a cookie. Renews the session cookie.                                            |
 | `cookieDomain`                       | The current domain      | Shares the cookies between subdomains, such as `example.com`.                                                         |

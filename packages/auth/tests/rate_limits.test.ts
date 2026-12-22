@@ -253,7 +253,7 @@ test("limits requests to 100 a second per IP address", async () => {
   const app = await createTestApp({ clientIPAddressHeader: "CF-Connecting-IP" })
 
   const send = async (clientIPAddress: string) => {
-    const request = new Request("https://example.com/auth/action", {
+    const request = new Request("https://example.com/api/auth/action", {
       method: "OPTIONS",
       headers: { "CF-Connecting-IP": clientIPAddress }
     })

@@ -156,12 +156,12 @@ export function Configurator() {
             )}
             {config.google && (
               <p>
-                <code>/auth/callback/google</code> · GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET
+                <code>/api/auth/callback/google</code> · GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET
               </p>
             )}
             {config.github && (
               <p>
-                <code>/auth/callback/github</code> · GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET
+                <code>/api/auth/callback/github</code> · GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET
               </p>
             )}
             <Code code={migrate} title="Create the tables" />

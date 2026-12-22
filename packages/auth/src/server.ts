@@ -278,7 +278,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     trustedOrigins: (options.trustedOrigins ?? []).map(parseOrigin),
     cookieDomain: options.cookieDomain ?? null,
     setCookie: options.setCookie ?? null,
-    basePath: options.basePath ?? "/auth",
+    basePath: options.basePath ?? "/api/auth",
     emails,
     phoneMessages,
     logging: {

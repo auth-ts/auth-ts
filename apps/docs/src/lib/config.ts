@@ -176,10 +176,10 @@ export const auth = createAuth({
 import type { auth } from "./auth"
 
 export const authClient = createAuthClient<typeof auth>()`,
-    "src/routes/auth/$.ts": `import { createFileRoute } from "@tanstack/react-router"
-import { auth } from "../../lib/auth"
+    "src/routes/api/auth/$.ts": `import { createFileRoute } from "@tanstack/react-router"
+import { auth } from "../../../lib/auth"
 
-export const Route = createFileRoute("/auth/$")({
+export const Route = createFileRoute("/api/auth/$")({
   server: { handlers: { ANY: auth.handleRequest } }
 })`,
     "src/lib/database.ts": db

@@ -14,7 +14,7 @@ interface RequestOptions {
 }
 
 async function send(app: TestApp, options: RequestOptions = {}): Promise<Response> {
-  const { url = "https://example.com/auth/action", method = "POST", body = validBody } = options
+  const { url = "https://example.com/api/auth/action", method = "POST", body = validBody } = options
 
   const headers = Object.entries({
     "Sec-Fetch-Site": "same-origin",
@@ -31,11 +31,11 @@ async function send(app: TestApp, options: RequestOptions = {}): Promise<Respons
   return await app.auth.handleRequest({ request })
 }
 
-test("only answers POST /auth/action", async () => {
+test("only answers POST /api/auth/action", async () => {
   const app = await createTestApp()
   expect((await send(app)).status).toBe(200)
-  expect((await send(app, { url: "https://example.com/auth/action/" })).status).toBe(200)
-  expect((await send(app, { url: "https://example.com/auth/other" })).status).toBe(404)
+  expect((await send(app, { url: "https://example.com/api/auth/action/" })).status).toBe(200)
+  expect((await send(app, { url: "https://example.com/api/auth/other" })).status).toBe(404)
   expect((await send(app, { url: "https://example.com/action" })).status).toBe(404)
   expect((await send(app, { method: "GET" })).status).toBe(404)
 })

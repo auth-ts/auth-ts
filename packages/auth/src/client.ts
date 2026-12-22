@@ -32,7 +32,7 @@ export interface AuthClientOptions {
 export function createAuthClient<T = unknown>(options?: AuthClientOptions): TypedAuthClient<T>
 
 export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
-  const { baseURL = "", basePath = "/auth" } = options
+  const { baseURL = "", basePath = "/api/auth" } = options
   const actionURL = `${baseURL.replace(/\/$/, "")}${basePath}/action`
 
   return {
