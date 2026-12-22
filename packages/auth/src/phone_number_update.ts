@@ -343,7 +343,8 @@ RETURNING id`,
     },
     createVerificationDeletionStatement(
       "verification.id = ? AND verification.action = 'phone_number_update' AND verification.identity_verified = 1 AND verification.identifier IS NULL",
-      [phoneNumberUpdateSessionId]
+      [phoneNumberUpdateSessionId],
+      "RETURNING id"
     ),
     createVerificationDeletionStatement(
       `verification.user_id = ? AND verification.action IN ('identity_verification_phone_code', 'phone_code_signin', 'phone_number_password_reset', 'username_phone_number_password_reset') AND ${removedCondition}`,

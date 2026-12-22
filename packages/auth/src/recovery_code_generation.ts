@@ -208,7 +208,8 @@ export async function completeRecoveryCodeGeneration(
       : []),
     createVerificationDeletionStatement(
       "verification.id = ? AND verification.action = 'recovery_code_generation' AND verification.identity_verified = 1",
-      [recoveryCodeGenerationSessionId]
+      [recoveryCodeGenerationSessionId],
+      "RETURNING id"
     )
   ])
 

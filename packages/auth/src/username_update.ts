@@ -243,7 +243,8 @@ RETURNING id`,
     },
     createVerificationDeletionStatement(
       "verification.id = ? AND verification.action = 'username_update' AND verification.identity_verified = 1",
-      [usernameUpdateSessionId]
+      [usernameUpdateSessionId],
+      "RETURNING id"
     )
   ])
 

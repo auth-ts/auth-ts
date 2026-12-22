@@ -60,18 +60,18 @@ export async function createTwoFactorVerificationSession(
 
   const now = new Date()
 
-  const params = [
+  const values = [
     twoFactorVerificationSessionId,
     hashSessionSecret(twoFactorVerificationSessionSecret),
     passwordResetSessionId === null
       ? twoFactorVerificationSessionVerifyingActionSignin
       : twoFactorVerificationSessionVerifyingActionPasswordReset,
-    toUnixSeconds(now),
-    toUnixSeconds(createVerificationExpiration(now)),
-    userId
+    toUnixSeconds(now)
   ]
 
   const columns = "id, action, secret_hash, identifier, created_at, expires_at, user_id, target_id"
+
+  // The second step of a password reset ends with it.
 
   const result = await server.database.query(
     passwordResetSessionId === null
@@ -79,10 +79,12 @@ export async function createTwoFactorVerificationSession(
 SELECT ?, 'two_factor_verification', ?, ?, ?, ?, user.id, NULL FROM user WHERE user.id = ?
 RETURNING id`
       : `INSERT INTO verification (${columns})
-SELECT ?, 'two_factor_verification', ?, ?, ?, ?, verification.user_id, verification.id FROM verification
+SELECT ?, 'two_factor_verification', ?, ?, ?, verification.expires_at, verification.user_id, verification.id FROM verification
 WHERE verification.user_id = ? AND verification.id = ? AND ${createActionCondition(passwordResetActions)}
 RETURNING id`,
-    passwordResetSessionId === null ? params : [...params, passwordResetSessionId]
+    passwordResetSessionId === null
+      ? [...values, toUnixSeconds(createVerificationExpiration(now)), userId]
+      : [...values, userId, passwordResetSessionId]
   )
 
   if (result.count() < 1) {
@@ -355,7 +357,8 @@ export async function deleteTwoFactorVerificationSession(
 ): Promise<void> {
   const { statement, params } = createVerificationDeletionStatement(
     `(verification.id = ? AND verification.action = 'two_factor_verification') OR (verification.id = ? AND ${createActionCondition(passwordResetActions)})`,
-    [id, passwordResetSessionId ?? ""]
+    [id, passwordResetSessionId ?? ""],
+    "RETURNING id"
   )
 
   const result = await server.database.query(statement, params)

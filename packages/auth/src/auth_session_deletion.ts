@@ -233,14 +233,15 @@ AND (deletion.action = 'other_auth_sessions_deletion' OR (deletion.action = 'aut
     },
     createVerificationDeletionStatement(
       `verification.id = ? AND ${createUserActionCondition("auth_session_deletion")} AND verification.identity_verified = 1`,
-      [authSessionDeletionSessionId]
+      [authSessionDeletionSessionId],
+      "RETURNING action"
     )
   ])
 
   const [, authSessionRows, verificationRows = []] = results
 
   const allOtherDevices = Array.from(verificationRows).some(
-    (row) => row.string(1) === "other_auth_sessions_deletion"
+    (row) => row.string(0) === "other_auth_sessions_deletion"
   )
 
   // There may be no other devices left, but a single session has to be there.

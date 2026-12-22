@@ -184,7 +184,8 @@ export async function insertUserVerification(
 // Also deletes everything that belongs to the rows. The other uses of target_id are never followed.
 export function createVerificationDeletionStatement(
   condition: string,
-  params: unknown[]
+  params: unknown[],
+  returning: "" | "RETURNING id" | "RETURNING action" = ""
 ): DatabaseStatement {
   return {
     statement: `WITH RECURSIVE ended AS (
@@ -193,7 +194,7 @@ UNION
 SELECT verification.id FROM verification INNER JOIN ended ON verification.target_id = ended.id
 WHERE ${createActionCondition(Object.keys(relatedActions) as RelatedAction[])}
 )
-DELETE FROM verification WHERE id IN (SELECT id FROM ended) RETURNING id, action`,
+DELETE FROM verification WHERE id IN (SELECT id FROM ended) ${returning}`,
     params
   }
 }
@@ -205,7 +206,8 @@ export async function deleteVerification(
 ): Promise<void> {
   const { statement, params } = createVerificationDeletionStatement(
     `verification.id = ? AND ${createActionCondition(actions)}`,
-    [id]
+    [id],
+    "RETURNING id"
   )
 
   const result = await server.database.query(statement, params)

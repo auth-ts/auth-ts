@@ -326,7 +326,8 @@ RETURNING id`,
     },
     createVerificationDeletionStatement(
       "verification.id = ? AND verification.action = 'email_address_update' AND verification.identity_verified = 1 AND verification.identifier IS NULL",
-      [emailAddressUpdateSessionId]
+      [emailAddressUpdateSessionId],
+      "RETURNING id"
     ),
     createVerificationDeletionStatement(
       `verification.user_id = ? AND verification.action IN ('identity_verification_email_code', 'email_code_signin', 'password_reset', 'username_password_reset') AND ${removedCondition}`,

@@ -273,7 +273,8 @@ RETURNING id`,
     ),
     createVerificationDeletionStatement(
       "verification.id = ? AND verification.action = 'password_update' AND verification.identity_verified = 1",
-      [passwordUpdateSessionId]
+      [passwordUpdateSessionId],
+      "RETURNING id"
     )
   ])
 

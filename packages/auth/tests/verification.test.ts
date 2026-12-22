@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
+import { AuthDatabase } from "../src/database"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -21,6 +22,7 @@ import {
 } from "./helpers/app"
 import {
   type CreateTestDatabase,
+  createDrizzleD1Database,
   createDrizzlePostgresDatabase,
   createSQLiteDatabase,
   createSQLiteDatabaseWithoutForeignKeys
@@ -37,6 +39,7 @@ afterEach(() => app.database.close())
 const databases: Record<string, CreateTestDatabase> = {
   SQLite: createSQLiteDatabase,
   "SQLite without foreign keys": createSQLiteDatabaseWithoutForeignKeys,
+  D1: createDrizzleD1Database,
   Postgres: createDrizzlePostgresDatabase
 }
 
@@ -314,13 +317,97 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     await expectOk(visitor.run("start_password_reset", { emailAddress }))
     advanceTime(30 * minute)
 
-    await visitor.run("verify_password_reset_email_code", {
-      emailCode: app.lastCode("sendPasswordResetEmailCodeEmail")
-    })
+    expect(
+      await visitor.run("verify_password_reset_email_code", {
+        emailCode: app.lastCode("sendPasswordResetEmailCodeEmail")
+      })
+    ).toBe("two_factor_required")
 
     await expectOk(visitor.run("issue_two_factor_verification_phone_code"))
-    advanceTime(hour / 2)
+
+    const rows = await app.database.query("SELECT DISTINCT expires_at FROM verification")
+    expect(rows).toHaveLength(1)
+
+    advanceTime(29 * minute)
+    await app.auth.validateRequestPasswordResetToken(visitor.openPage())
+    await app.auth.validateRequestTwoFactorVerificationSessionToken(visitor.openPage())
+
+    advanceTime(2 * minute)
+
+    await expect(app.auth.validateRequestPasswordResetToken(visitor.openPage())).rejects.toThrow(
+      "invalid"
+    )
+
+    await expect(
+      app.auth.validateRequestTwoFactorVerificationSessionToken(visitor.openPage())
+    ).rejects.toThrow("invalid")
+
+    expect(
+      await visitor.run("verify_two_factor_verification_phone_code", {
+        phoneCode: app.lastCode("sendTwoFactorPhoneCode")
+      })
+    ).toBe("invalid_two_factor_verification_session_token")
+
+    expect(await app.database.count("verification")).toBe(3)
     await app.auth.cleanDatabase()
     expect(await app.database.count("verification")).toBe(0)
+  })
+
+  test("the second step of a sign-in has its own hour", async () => {
+    await setup({ twoFactor: { methods: ["phone_code"] } })
+    await app.database.query("UPDATE user SET two_factor_method = 'phone_code'")
+    const visitor = app.openBrowser()
+    await expectOk(visitor.run("start_password_reset", { emailAddress }))
+    advanceTime(30 * minute)
+    expect(await visitor.run("sign_in", { emailAddress, password })).toBe("two_factor_required")
+    advanceTime(59 * minute)
+    await app.auth.validateRequestTwoFactorVerificationSessionToken(visitor.openPage())
+    advanceTime(minute)
+
+    await expect(
+      app.auth.validateRequestTwoFactorVerificationSessionToken(visitor.openPage())
+    ).rejects.toThrow("invalid")
+  })
+
+  test("deleting many rows doesn't return them", async () => {
+    const { browser } = await setup()
+    const expiresAt = Math.floor(Date.now() / 1000) + 60 * 60
+
+    // The related rows expire later, so they are only deleted with the ones they belong to.
+    const values = Array.from({ length: 500 }, (_, index) => [
+      `('reset${index}', 'password_reset', NULL, 0, ${expiresAt})`,
+      `('step${index}', 'password_reset_two_factor', 'reset${index}', 0, ${expiresAt + 60 * 60})`
+    ]).flat()
+
+    await app.database.query(
+      `INSERT INTO verification (id, action, target_id, created_at, expires_at) VALUES ${values.join(", ")}`
+    )
+
+    const transaction = vi.spyOn(AuthDatabase.prototype, "transaction")
+
+    const countReturnedRows = async () => {
+      const results = await Promise.all(transaction.mock.results.map(({ value }) => value))
+      return results.flat().reduce((count, rows) => count + rows.count(), 0)
+    }
+
+    try {
+      advanceTime(hour)
+      await expectOk(browser.run("start_account_deletion"))
+      await expectOk(browser.run("start_email_address_update"))
+      transaction.mockClear()
+      await app.auth.cleanDatabase()
+      expect(transaction).toHaveBeenCalledTimes(1)
+      expect(await countReturnedRows()).toBe(0)
+      expect(await app.database.count("verification")).toBe(4)
+
+      transaction.mockClear()
+      await expectOk(browser.run("sign_out"))
+      expect(transaction).toHaveBeenCalledTimes(1)
+      // Only the signed-out session.
+      expect(await countReturnedRows()).toBe(1)
+      expect(await app.database.count("verification")).toBe(0)
+    } finally {
+      transaction.mockRestore()
+    }
   })
 })

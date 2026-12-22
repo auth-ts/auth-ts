@@ -254,7 +254,8 @@ export async function completeApplicationActionSession(
       applicationActionSession.action,
       applicationActionSession.operationId,
       toUnixSeconds(new Date())
-    ]
+    ],
+    "RETURNING id"
   )
 
   const result = await server.database.query(statement, params)
