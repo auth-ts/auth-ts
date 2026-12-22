@@ -337,7 +337,7 @@ async function signIn(
   const user =
     usableEmailAddress === null ? null : await findUserByEmailAddress(server, usableEmailAddress)
 
-  if (user !== null && (!emailAddressVerified || provider.allowImplicitLinking === false)) {
+  if (user !== null && (!emailAddressVerified || provider.allowAutomaticLinking === false)) {
     throw new OAuthCallbackError("email_address_already_used")
   }
 

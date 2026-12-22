@@ -71,11 +71,11 @@ test("the session length is only in the settings when it isn't the default", () 
 
 test("providers connect accounts by email unless that is turned off", () => {
   const providers = { ...initial, google: true, github: true }
-  expect(configure(providers).files["src/lib/auth.ts"]).not.toContain("allowImplicitLinking")
+  expect(configure(providers).files["src/lib/auth.ts"]).not.toContain("allowAutomaticLinking")
 
   expect(
-    configure({ ...providers, allowImplicitLinking: false }).files["src/lib/auth.ts"].match(
-      /(google|github): \{\n      allowImplicitLinking: false,\n/g
+    configure({ ...providers, allowAutomaticLinking: false }).files["src/lib/auth.ts"].match(
+      /(google|github): \{\n      allowAutomaticLinking: false,\n/g
     )
   ).toHaveLength(2)
 })
@@ -146,7 +146,7 @@ test("generated server and client compile and filter editor suggestions", () => 
       { email: false, google: true, github: true, username: true },
       { password: true, phone: true, passkey: true, github: true, google: true, username: true },
       { allowSignup: false },
-      { session: "1 hour", google: true, allowImplicitLinking: false }
+      { session: "1 hour", google: true, allowAutomaticLinking: false }
     ]
 
     const paths: string[] = []

@@ -805,7 +805,7 @@ By default, someone who signs in with a new provider gets the account that has t
 
 ```ts
 google: {
-  allowImplicitLinking: false
+  allowAutomaticLinking: false
   // the rest stays the same
 }
 ```
@@ -1045,7 +1045,7 @@ await authClient.sendAction("verify_identity_verification_email_code", { emailCo
 await authClient.sendAction("confirm_oauth_account_disconnection")
 ```
 
-Check `result.ok` after each one, as on the other pages. If they sign in with the provider again and it has the same verified email address, the account is connected again, unless you set [`allowImplicitLinking: false`](#dont-connect-accounts-automatically).
+Check `result.ok` after each one, as on the other pages. If they sign in with the provider again and it has the same verified email address, the account is connected again, unless you set [`allowAutomaticLinking: false`](#dont-connect-accounts-automatically).
 
 ### Add an email address later
 
@@ -1160,7 +1160,7 @@ These settings are optional:
 | Setting                   | What it does                                                                                                                       |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `enabled`                 | `false` turns the provider off for a while. The accounts stay connected, and people can still disconnect them.                     |
-| `allowImplicitLinking`    | `false` stops connecting [by email address](#dont-connect-accounts-automatically).                                                 |
+| `allowAutomaticLinking`   | `false` stops connecting [by email address](#dont-connect-accounts-automatically).                                                 |
 | `authorizationParams`     | Extra parameters for `authorizationURL`.                                                                                           |
 | `tokenEndpointAuthMethod` | `"client_secret_basic"` sends the client secret in a header. By default it goes in the body.                                       |
 | `callbackURL`             | The full callback URL. Set it if your proxy doesn't send `X-Forwarded-Proto`, so the provider would get `http` instead of `https`. |

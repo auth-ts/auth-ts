@@ -80,8 +80,8 @@ export function Configurator() {
             <label>
               <input
                 type="checkbox"
-                checked={config.allowImplicitLinking}
-                onChange={(e) => set({ ...config, allowImplicitLinking: e.target.checked })}
+                checked={config.allowAutomaticLinking}
+                onChange={(e) => set({ ...config, allowAutomaticLinking: e.target.checked })}
               />
               <span>
                 <Check width={14} height={14} />
@@ -204,7 +204,7 @@ export function Configurator() {
                 following callback paths on your public origin.
               </p>
             )}
-            {(config.google || config.github) && !config.allowImplicitLinking && (
+            {(config.google || config.github) && !config.allowAutomaticLinking && (
               <p>
                 If the email address already has an account, people sign in to it first and then{" "}
                 <Link {...docsLink("account/connect")}>connect the provider</Link>.{" "}
