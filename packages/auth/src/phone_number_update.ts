@@ -326,18 +326,22 @@ RETURNING user.id`,
 export async function completePhoneNumberUpdate(
   server: Server,
   phoneNumberUpdateSessionId: string,
+  userId: string,
   newPhoneNumberVerificationCodeHash: Uint8Array
 ): Promise<void> {
   let results: Rows[]
 
   try {
-    results = await server.database.transaction(
-      createCompletionStatements(
+    results = await server.database.transaction([
+      // First, like every change of the two-step methods. Both end remembered devices, and in another
+      // order each could wait for what the other has.
+      createSigninMethodLockStatement(userId),
+      ...createCompletionStatements(
         server,
         phoneNumberUpdateSessionId,
         newPhoneNumberVerificationCodeHash
       )
-    )
+    ])
   } catch (error) {
     if (isConstraintError(error)) {
       throw new ItemConflictError()
@@ -346,7 +350,7 @@ export async function completePhoneNumberUpdate(
     throw new Error(`failed to complete phone number update: ${String(error)}`)
   }
 
-  if (results[1] === undefined || results[1].count() < 1) {
+  if (results[2] === undefined || results[2].count() < 1) {
     throw new ItemNotFoundError()
   }
 }

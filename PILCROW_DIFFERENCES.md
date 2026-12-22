@@ -421,13 +421,13 @@ Ours:
 - **`identity_verified` is the name everywhere.** His basic app calls it `user_identity_verified` and his passwordless app `identity_verified`.
 - **`session` is the table of signed-in sessions.** His current apps call it `auth_session`. Lucia v3 and its examples call it `session`. The functions, cookies and error codes still say `auth_session`, as his do.
 
-| Added                                                          | Why                                                                                                                                                 |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `session.expires_at`                                           | Sessions expire, as in Lucia v3. It also has an index.                                                                                              |
-| `session.updated_at`, `ip_address`, `ip_country`, `user_agent` | See [Devices](#devices).                                                                                                                            |
-| `user.name`, `user.picture`                                    | See [OAuth](#oauth). Both can be empty.                                                                                                             |
-| `user.updated_at`                                              | When the user's row last changed. It's set in the query that changes it, never goes back, and starts as `created_at`. Signing in doesn't change it. |
-| `rate_limit` table                                             | Attempts are counted in the database. See the next section.                                                                                         |
+| Added                                                          | Why                                                                                                                                                                                                |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session.expires_at`                                           | Sessions expire, as in Lucia v3. It also has an index.                                                                                                                                             |
+| `session.updated_at`, `ip_address`, `ip_country`, `user_agent` | See [Devices](#devices).                                                                                                                                                                           |
+| `user.name`, `user.picture`                                    | See [OAuth](#oauth). Both can be empty.                                                                                                                                                            |
+| `user.updated_at`                                              | When the user's row last changed. It's set in the query that changes it, never goes back, and starts as `created_at`. Signing in only changes it if a provider fills in a missing name or picture. |
+| `rate_limit` table                                             | Attempts are counted in the database. See the next section.                                                                                                                                        |
 
 `password_hash` and `password_salt` can be empty, for accounts without a password. `email_address` can be empty, for accounts without an email address. It only exists if you set `emailAddress` or a provider in `oauth`.
 

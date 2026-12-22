@@ -2041,6 +2041,7 @@ export async function verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeActio
     await completePhoneNumberUpdate(
       server,
       phoneNumberUpdateSession.id,
+      authSession.userId,
       phoneNumberUpdateSession.newPhoneNumberVerificationCodeHash
     )
   } catch (error) {

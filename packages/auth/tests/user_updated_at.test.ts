@@ -689,6 +689,7 @@ describe.each([
       await completeEmailAddressUpdate(
         server,
         emailAddressUpdateSession.id,
+        userId,
         emailAddressUpdateSession.newEmailAddressVerificationCodeHash!
       )
     })
@@ -700,6 +701,7 @@ describe.each([
       await completePhoneNumberUpdate(
         server,
         phoneNumberUpdateSession.id,
+        userId,
         phoneNumberUpdateSession.newPhoneNumberVerificationCodeHash!
       )
     })

@@ -320,12 +320,16 @@ RETURNING user.id`,
 export async function completeEmailAddressUpdate(
   server: Server,
   emailAddressUpdateSessionId: string,
+  userId: string,
   newEmailAddressVerificationCodeHash: Uint8Array
 ): Promise<string | null> {
   let results: Rows[]
 
   try {
     results = await server.database.transaction([
+      // First, like every change of the two-step methods. Both end remembered devices, and in another
+      // order each could wait for what the other has.
+      createSigninMethodLockStatement(userId),
       {
         statement: `SELECT user.email_address FROM verification
 INNER JOIN user ON verification.user_id = user.id
@@ -346,13 +350,13 @@ WHERE verification.id = ? AND verification.action = 'email_address_update'`,
     throw new Error(`failed to complete email address update: ${String(error)}`)
   }
 
-  const [oldEmailAddressRow] = results[0] ?? []
+  const [oldEmailAddressRow] = results[1] ?? []
 
   if (oldEmailAddressRow === undefined) {
     throw new ItemNotFoundError()
   }
 
-  if (results[2] === undefined || results[2].count() < 1) {
+  if (results[3] === undefined || results[3].count() < 1) {
     throw new ItemNotFoundError()
   }
 

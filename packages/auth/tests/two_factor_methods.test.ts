@@ -583,6 +583,46 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
       "two_factor_required"
     )
 
+    // These end remembered devices too. In another order, each would wait for what the other has.
+    await expectOk(browser.run("start_email_address_update"))
+    await expectOk(verifyIdentity(browser, "phone_code", ""))
+
+    await expectOk(
+      browser.run("set_email_address_update_new_email_address", {
+        newEmailAddress: "new@example.com"
+      })
+    )
+
+    const emailAddressCode = app.lastCode(
+      "sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail"
+    )
+
+    await expectLock(
+      () =>
+        browser.run("verify_email_address_update_new_email_address_verification_code", {
+          verificationCode: emailAddressCode
+        }),
+      "ok"
+    )
+
+    advanceTime(minute)
+    await expectOk(browser.run("start_phone_number_update"))
+    await expectOk(verifyIdentity(browser, "phone_code", ""))
+
+    await expectOk(
+      browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber: "+14155550199" })
+    )
+
+    const phoneNumberCode = app.lastCode("sendPhoneNumberUpdateNewPhoneNumberVerificationCode")
+
+    await expectLock(
+      () =>
+        browser.run("verify_phone_number_update_new_phone_number_verification_code", {
+          verificationCode: phoneNumberCode
+        }),
+      "ok"
+    )
+
     transactions.mockRestore()
   })
 
