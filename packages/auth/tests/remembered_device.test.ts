@@ -19,6 +19,7 @@ import {
   type TestApp,
   type TestAppOptions,
   updatePasskeyOnly,
+  verifySignupPhoneNumber,
   verifyIdentityWithEmailCode
 } from "./helpers/app"
 import {
@@ -1005,4 +1006,64 @@ describe("account switching", () => {
     await expectOk(signIn(browser))
     await expectOk(signIn(browser, otherEmailAddress))
   })
+
+  test("forgetting an account in a browser ends all of its sessions there", async () => {
+    const { first, browser, firstId } = await setup()
+    const tab = copyBrowser(browser)
+    await expectOk(signIn(tab))
+    tab.cookies.set(`auth_session_token_${firstId}`, browser.cookies.get("auth_session_token")!)
+    const elsewhere = await rememberDevice(first)
+    await expectOk(tab.run("sign_out", { forgetDevice: true }))
+    expect(await getDevices()).toMatchObject([{ target_id: getAuthSessionId(elsewhere) }])
+    expect(await signIn(browser)).toBe("two_factor_required")
+    await expectOk(signIn(elsewhere))
+  })
+
+  test("signing out all others or everywhere keeps the devices of other accounts", async () => {
+    const { first, second, browser } = await setup()
+    await rememberDevice(first)
+    await signInWithSecondStep(browser, second, { address: otherEmailAddress })
+    await expectOk(signIn(browser))
+    await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await verifyIdentity(browser, first.totpKey)
+
+    await expectOk(
+      browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser))
+    )
+
+    expect((await getDevices()).map((device) => device.user_id)).toEqual([
+      first.userId,
+      second.userId
+    ])
+
+    await expectOk(browser.run("sign_out_all_devices"))
+    expect(await getDevices()).toMatchObject([{ user_id: second.userId }])
+    await expectOk(signIn(browser, otherEmailAddress))
+  })
 })
+
+test.each([createSQLiteDatabase, createDrizzleD1Database, createDrizzlePostgresDatabase])(
+  "works with only the columns for phone numbers and passwords, %#",
+  async (createDatabase) => {
+    app = await createTestApp({
+      createDatabase,
+      methods: ["password"],
+      emailAddress: false,
+      phoneNumber: true,
+      rateLimit: false,
+      twoFactor: { methods: ["phone_code"], allowRememberDevice: true }
+    })
+
+    const browser = app.openBrowser()
+    await verifySignupPhoneNumber(app, browser, phoneNumber)
+    await expectOk(browser.run("set_signup_password", { password }))
+    await app.database.query("UPDATE user SET two_factor_method = 'phone_code'")
+    const signInWithPhoneNumber = () => browser.run("sign_in", { phoneNumber, password })
+    expect(await signInWithPhoneNumber()).toBe("two_factor_required")
+    await expectOk(verifySecondStep(app, browser, "phone_code", "", { rememberDevice: true }))
+    await expectOk(browser.run("sign_out"))
+    await expectOk(signInWithPhoneNumber())
+    await expectOk(browser.run("sign_out", { forgetDevice: true }))
+    expect(await signInWithPhoneNumber()).toBe("two_factor_required")
+  }
+)
