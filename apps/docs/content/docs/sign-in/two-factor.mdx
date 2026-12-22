@@ -34,6 +34,27 @@ return { verifyingAction, twoFactorMethod, recoveryCodeRequired }
 
 Always offer a recovery code too. The pending sign-in lasts an hour, and ends when the password or the method changes. The "new sign-in" email is sent once both steps are done.
 
+## Remember this device
+
+With [`allowRememberDevice`](/docs/account/two-factor#remember-a-device), people can skip the second step in this browser for 30 days. Only show the checkbox when `verifyingAction` is `"signin"`, and leave it unchecked:
+
+```tsx
+{
+  verifyingAction === "signin" && (
+    <label>
+      <input type="checkbox" name="remember-device" /> Remember this device for 30 days
+    </label>
+  )
+}
+```
+
+```ts
+const rememberDevice = formData.has("remember-device")
+await authClient.sendAction("verify_two_factor_verification_totp", { totp, rememberDevice })
+```
+
+The email and text actions take it too. The next `sign_in` with the right password then succeeds without `two_factor_required`, so your sign-in page needs no changes. Don't show the checkbox next to a recovery code, which never remembers a device.
+
 ## After a password reset code
 
 The reset code is the first step, so it returns `two_factor_required` as well. Send people to the same page. When they finish, `verifiedAction` is `"password_reset"` instead of `"signin"`, and they can choose a new password.

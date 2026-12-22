@@ -287,6 +287,37 @@ His older Lucia examples have two-step verification with authenticator apps: [on
 
 Only the columns and tables of the methods an app offers exist. Without authenticator apps there is no `totp_credential` and no `totp_key`.
 
+### Remembered devices
+
+His current apps and examples have nothing like this. It's an addition, off unless the app sets `password: { twoFactor: { allowRememberDevice: true } }`. Someone who finishes the second step of a sign-in can choose to skip it in that browser for 30 days. It has no table, column or action of its own.
+
+From his apps:
+
+- **It's built like his signed-in session.** `remembered_device.ts` has the functions of his `auth_session.ts`, with the same ID, secret, hash and cookie. Only the hash is stored.
+- **It never signs anyone in.** The password, limits, `allowSignin`, notices and new session are the same as without it.
+- **It's only for `sign_in`.** Resetting a password and his identity checks still ask for the second step.
+
+Ours:
+
+- **30 days, never extended.** There's no option for it.
+- **A recovery code never remembers a device,** and neither does resetting a password.
+- **It's stored in [`verification`](#one-table-for-unfinished-operations)** with the action `remembered_device`. `target_id` is the session from the last time it was used, so signing that session out from another device also forgets this one. `session_id` stays empty, because the device outlives its session.
+- **Each account has its own cookie,** `remembered_device_token_` and the user's ID. A browser keeps the newest five.
+- **`sign_out` keeps it** unless `forgetDevice` is true. Signing out all other devices keeps only this one.
+- **Everything that changes how the account is protected forgets every device:** signing out everywhere, a new password or second step, account recovery and allowing only passkeys.
+- **Turning the option off stops it right away,** and `cleanDatabase` then deletes the ones that are left.
+
+The names come from products that have this feature:
+
+| Name                                              | Where it comes from                                                                                             |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `allowRememberDevice`                             | [Okta](https://developer.okta.com/docs/reference/api/authn/)                                                    |
+| `rememberDevice`                                  | Okta, Auth0 and [AWS Amplify](https://docs.amplify.aws/react/build-a-backend/auth/manage-users/manage-devices/) |
+| `forgetDevice`                                    | AWS Amplify                                                                                                     |
+| `remembered_device`                               | [Cisco Duo](https://duo.com/docs/adminapi)                                                                      |
+| `RememberedDevice`                                | [privacyIDEA](https://github.com/privacyidea/privacyidea/blob/v3.14.1/privacyidea/models/remembered_device.py)  |
+| `remembered_device_token`, `remembered_device.ts` | The same words, in the style of his cookies and files                                                           |
+
 ## Devices
 
 His two apps can sign out this device or every device. Listing sessions and signing out some of them is an addition.
@@ -400,7 +431,7 @@ Ours:
 
 His apps have a table for each kind of unfinished operation, such as `signup_session` and `password_reset_session`. Ours keep them all in one `verification` table. This is our decision, not his. Permanent credentials keep their own tables. He once wrote that [accounts and tokens don't belong in the same one](https://github.com/lucia-auth/lucia/discussions/728).
 
-Only the storage is shared. Each operation is still a session of its own, with his functions, cookie, secret, checks, error codes and hour to finish:
+Only the storage is shared. Each operation is still a session of its own, with his functions, cookie, secret, checks, error codes and hour to finish. [Remembered devices](#remembered-devices) are in it too, and last 30 days.
 
 - **`action` says what a row is.** Every query checks it, so the token of one operation is never accepted for another.
 - **The row of the operation comes first,** and what belongs to it has rows of its own. An identity check, an emailed code, a texted code and the second step of a password reset each have one, so none of them replaces another. They end with the operation.
@@ -415,7 +446,7 @@ Only the storage is shared. Each operation is still a session of its own, with h
 | `action`                                                                 | What the row is.                                                                                                      | Ours. His `verifying_action` is similar.                                                |
 | `target_id`                                                              | What it's about: the row it belongs to, a passkey, a connected account, a session, a new user's ID or your operation. | His `target_user_id`, for more than users.                                              |
 | `user_id`, `session_id`                                                  | Who started it, and in which signed-in session.                                                                       | His apps. His is `auth_session_id`.                                                     |
-| `expires_at`                                                             | An hour after it started. His apps calculate it from `created_at`.                                                    | Lucia v3                                                                                |
+| `expires_at`                                                             | An hour after it started, or 30 days for a remembered device. His apps calculate it from `created_at`.                | Lucia v3                                                                                |
 | `identity_verified`                                                      | Whether this step is verified. For a sign-up, it's the email address or phone number.                                 | His apps                                                                                |
 | `identifier`                                                             | The email address, phone number, provider, or name of an action.                                                      | Ours                                                                                    |
 | `code_hash`, `code_salt`                                                 | Every emailed or texted code.                                                                                         | His `email_code_hash`, shortened                                                        |

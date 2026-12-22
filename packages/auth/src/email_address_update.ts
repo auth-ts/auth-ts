@@ -271,6 +271,7 @@ export async function replaceEmailAddressUpdateSessionNewEmailAddressVerificatio
 }
 
 function createCompletionStatements(
+  server: Server,
   emailAddressUpdateSessionId: string,
   newEmailAddressVerificationCodeHash: Uint8Array
 ): DatabaseStatement[] {
@@ -290,11 +291,12 @@ AND ${completable}
 RETURNING user.id`,
       params
     },
-    // Codes sent to the old email address stop working.
+    // Codes sent to the old email address stop working, and so does what they were used for.
     createVerificationDeletionStatement(
       `verification.user_id = (SELECT verification.user_id FROM verification WHERE ${completable})
 AND (verification.action IN ('identity_verification_email_code', 'two_factor_verification_email_code', 'two_factor_registration_email_code', 'email_code_signin')
-OR (verification.action IN ('password_reset', 'username_password_reset') AND verification.identity_verified = 0))`,
+OR (verification.action IN ('password_reset', 'username_password_reset') AND verification.identity_verified = 0)
+${server.twoFactor ? "OR (verification.action = 'remembered_device' AND EXISTS (SELECT 1 FROM user WHERE user.id = verification.user_id AND user.two_factor_method = 'email_code'))" : ""})`,
       params
     ),
     createVerificationDeletionStatement(completable, params)
@@ -317,6 +319,7 @@ WHERE verification.id = ? AND verification.action = 'email_address_update'`,
         params: [emailAddressUpdateSessionId]
       },
       ...createCompletionStatements(
+        server,
         emailAddressUpdateSessionId,
         newEmailAddressVerificationCodeHash
       )

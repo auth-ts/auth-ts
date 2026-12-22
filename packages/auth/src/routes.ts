@@ -438,6 +438,10 @@ class ActionValues<A extends ActionName> {
     return value
   }
 
+  getBooleanOrDefault(key: keyof ActionInput<A> & string, defaultValue: boolean): boolean {
+    return this.object[key] === undefined ? defaultValue : this.getBoolean(key)
+  }
+
   getBase64(key: keyof ActionInput<A> & string): Uint8Array {
     try {
       return decodeBase64(this.getString(key))
@@ -755,6 +759,7 @@ async function actionRoute(
       )
     } else if (actionName === actionSignOut) {
       const authSessionId = actionValues.getSignOutAuthSessionId()
+      const forgetDevice = actionValues.getBooleanOrDefault("forgetDevice", false)
 
       result =
         authSessionId === null
@@ -762,9 +767,16 @@ async function actionRoute(
               server,
               requestId,
               clientIPAddress,
-              actionValues.getSessionToken("authSessionToken")
+              actionValues.getSessionToken("authSessionToken"),
+              forgetDevice
             )
-          : await signOutDeviceAuthSessionAction(server, requestId, clientIPAddress, authSessionId)
+          : await signOutDeviceAuthSessionAction(
+              server,
+              requestId,
+              clientIPAddress,
+              authSessionId,
+              forgetDevice
+            )
     } else if (actionName === actionSignOutAllDevices) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
       result = await signOutAllDevicesAction(server, requestId, clientIPAddress, authSessionToken)
@@ -1880,13 +1892,15 @@ async function actionRoute(
       )
 
       const emailCode = actionValues.getString("emailCode")
+      const rememberDevice = actionValues.getBooleanOrDefault("rememberDevice", false)
 
       result = await verifyTwoFactorVerificationEmailCodeAction(
         server,
         requestId,
         clientIPAddress,
         twoFactorVerificationSessionToken,
-        emailCode
+        emailCode,
+        rememberDevice
       )
     } else if (actionName === actionVerifyTwoFactorVerificationPhoneCode) {
       const twoFactorVerificationSessionToken = actionValues.getSessionToken(
@@ -1894,13 +1908,15 @@ async function actionRoute(
       )
 
       const phoneCode = actionValues.getString("phoneCode")
+      const rememberDevice = actionValues.getBooleanOrDefault("rememberDevice", false)
 
       result = await verifyTwoFactorVerificationPhoneCodeAction(
         server,
         requestId,
         clientIPAddress,
         twoFactorVerificationSessionToken,
-        phoneCode
+        phoneCode,
+        rememberDevice
       )
     } else if (actionName === actionVerifyTwoFactorVerificationTOTP) {
       const twoFactorVerificationSessionToken = actionValues.getSessionToken(
@@ -1908,13 +1924,15 @@ async function actionRoute(
       )
 
       const totp = actionValues.getString("totp")
+      const rememberDevice = actionValues.getBooleanOrDefault("rememberDevice", false)
 
       result = await verifyTwoFactorVerificationTOTPAction(
         server,
         requestId,
         clientIPAddress,
         twoFactorVerificationSessionToken,
-        totp
+        totp,
+        rememberDevice
       )
     } else if (actionName === actionVerifyTwoFactorVerificationRecoveryCode) {
       const twoFactorVerificationSessionToken = actionValues.getSessionToken(

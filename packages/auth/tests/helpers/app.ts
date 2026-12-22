@@ -90,7 +90,12 @@ export interface TestAppOptions extends Pick<
   methods?: AuthMethod[]
   disabledMethods?: Exclude<AuthMethod, "oauth">[]
   allowPasskeyOnly?: boolean
-  twoFactor?: { methods: TwoFactorMethod[]; enabled?: boolean; encryptionKey?: string | string[] }
+  twoFactor?: {
+    methods: TwoFactorMethod[]
+    enabled?: boolean
+    allowRememberDevice?: boolean
+    encryptionKey?: string | string[]
+  }
   // Replaces the test provider, which is called acme.
   oauth?: Record<string, OAuthProvider>
   // Whether the app can send emails.
@@ -317,6 +322,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       ...(twoFactor && {
         twoFactor: {
           enabled: twoFactor.enabled,
+          allowRememberDevice: twoFactor.allowRememberDevice,
           ...(twoFactor.methods.includes("email_code") && {
             sendTwoFactorEmailCode: send("sendTwoFactorEmailCode")
           }),

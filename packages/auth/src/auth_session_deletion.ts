@@ -8,6 +8,7 @@ import {
   identityVerificationSessionVerifyingActionAuthSessionDeletion
 } from "./identity_verification"
 import { generateItemId } from "./random"
+import { getRequestRememberedDeviceId } from "./remembered_device"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
@@ -228,6 +229,17 @@ AND (deletion.action = 'other_auth_sessions_deletion' OR (deletion.action = 'aut
       `verification.id <> ? AND (${createAuthSessionVerificationsCondition(authSessionIdsQuery)})`,
       [authSessionDeletionSessionId, ...params, ...params]
     ),
+    // This browser stays remembered, also after signing in without a password.
+    {
+      statement: `DELETE FROM verification WHERE user_id = ? AND action = 'remembered_device'
+AND EXISTS (SELECT 1 FROM verification AS deletion
+WHERE deletion.id = ?
+AND deletion.user_id = verification.user_id
+AND deletion.identity_verified = 1
+AND ((deletion.action = 'auth_session_deletion' AND verification.target_id = deletion.target_id)
+OR (deletion.action = 'other_auth_sessions_deletion' AND verification.target_id <> deletion.session_id AND verification.id <> ?)))`,
+      params: [userId, authSessionDeletionSessionId, getRequestRememberedDeviceId(server, userId)]
+    },
     {
       statement: `DELETE FROM session WHERE id IN (${authSessionIdsQuery}) RETURNING id`,
       params
@@ -239,7 +251,7 @@ AND (deletion.action = 'other_auth_sessions_deletion' OR (deletion.action = 'aut
     )
   ])
 
-  const [, authSessionRows, verificationRows = []] = results
+  const [, , authSessionRows, verificationRows = []] = results
 
   const allOtherDevices = Array.from(verificationRows).some(
     (row) => row.string(0) === "other_auth_sessions_deletion"

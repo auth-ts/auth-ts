@@ -71,6 +71,7 @@ export type VerificationAction =
   | SigninAction
   | PasswordResetAction
   | "account_recovery"
+  | "remembered_device"
   | UserAction
   | RelatedAction
 

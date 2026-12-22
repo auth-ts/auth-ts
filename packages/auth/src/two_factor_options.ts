@@ -11,6 +11,8 @@ export interface TOTPOptions {
 interface TwoFactorBaseOptions {
   /** Set to false to stop new registrations. Accounts that have a second step still need it. */
   enabled?: boolean
+  /** Lets people skip the second step of a password sign-in for 30 days in a browser they choose. */
+  allowRememberDevice?: boolean
 }
 
 interface TOTPMethod {

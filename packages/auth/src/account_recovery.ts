@@ -252,7 +252,7 @@ RETURNING id`,
         params: [passkeyId, passkeyName, toUnixSeconds(now), accountRecoverySessionId, userId]
       },
       {
-        statement: `DELETE FROM verification WHERE user_id = ? AND (session_id IS NOT NULL OR action = 'account_recovery') AND ${condition}`,
+        statement: `DELETE FROM verification WHERE user_id = ? AND (session_id IS NOT NULL OR action IN ('account_recovery', 'remembered_device')) AND ${condition}`,
         params: [userId, passkeyId]
       },
       {

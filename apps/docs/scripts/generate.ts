@@ -127,6 +127,8 @@ const optionNames: Record<ActionOption, string> = {
   twoFactorEmailCode: inline("password.twoFactor.sendTwoFactorEmailCode"),
   twoFactorPhoneCode: inline("password.twoFactor.sendTwoFactorPhoneCode"),
   twoFactorTOTP: inline("password.twoFactor.totp"),
+  allowRememberDevice:
+    "[password.twoFactor.allowRememberDevice](/docs/account/two-factor#remember-a-device)",
   twoFactorRegistration: twoFactorEnabled("password.twoFactor"),
   twoFactorRegistrationEmailCode: twoFactorEnabled("password.twoFactor.sendTwoFactorEmailCode"),
   twoFactorRegistrationPhoneCode: twoFactorEnabled("password.twoFactor.sendTwoFactorPhoneCode"),
@@ -141,6 +143,17 @@ const identifierLabels: Record<string, string> = {
   allOtherDevices: "All other devices",
   remove: "Remove it",
   destinations: "Custom destinations"
+}
+
+const optionalInputs: Record<string, { title: string; note: string }> = {
+  rememberDevice: {
+    title: "Remember this device",
+    note: "Set [allowRememberDevice](/docs/account/two-factor#remember-a-device) to use this. It's ignored when resetting a password."
+  },
+  forgetDevice: {
+    title: "Forget this device",
+    note: "The next sign-in with a password asks for the [second step](/docs/account/two-factor#remember-a-device) again. You can combine it with `authSessionId`."
+  }
 }
 
 const actions = Object.fromEntries(
@@ -203,6 +216,7 @@ const actions = Object.fromEntries(
       )?.name
 
     const optional = name === "sign_out"
+    const choices = Object.keys(optionalInputs).filter((key) => inputs.includes(key))
     const destinations = ["redirectURL", "errorURL"].filter((key) => inputs.includes(key))
 
     const ids = nullable
@@ -210,16 +224,17 @@ const actions = Object.fromEntries(
       : multiple
         ? identifiers
         : optional
-          ? ["", ...identifiers]
+          ? ["", ...identifiers, ...choices]
           : destinations.length
             ? ["", "destinations"]
-            : [""]
+            : ["", ...choices]
 
     const calls = ids.map((id) => {
       const args = inputs.filter(
         (k) =>
           ((!multiple && !optional) || !identifiers.includes(k) || k === id) &&
-          (id === "destinations" || !destinations.includes(k))
+          (id === "destinations" || !destinations.includes(k)) &&
+          (id === k || !choices.includes(k))
       )
 
       const call =
@@ -230,7 +245,7 @@ const actions = Object.fromEntries(
           ? ", {\n  " +
             args
               .map((k) =>
-                k === "allOtherDevices"
+                k === "allOtherDevices" || choices.includes(k)
                   ? k + ": true"
                   : id === "remove" && k === nullable
                     ? k + ": null"
@@ -297,8 +312,13 @@ const actions = Object.fromEntries(
         calls
           .map(
             ({ id, call }) =>
-              (id ? "### " + (optional ? "Another account" : identifierLabels[id]) : "") +
-              (id && optional
+              (id
+                ? "### " +
+                  (optionalInputs[id]?.title ??
+                    (optional ? "Another account" : identifierLabels[id]))
+                : "") +
+              (optionalInputs[id] ? "\n\n" + optionalInputs[id].note : "") +
+              (id === "authSessionId" && optional
                 ? "\n\nEnable [account switching](/docs/sessions/account-switching) to sign out an account in this browser that isn't active."
                 : "") +
               (id === "destinations"
@@ -387,7 +407,7 @@ for (const m of members("index", "Auth")) {
             getDeviceAuthSessions:
               "List the accounts signed in on the browser that sent the request, the active one first. It never returns secrets and doesn’t extend the sessions. Without [account switching](/docs/sessions/account-switching) it returns the current account only.",
             deleteUserAuthSessions:
-              "Sign a user out on every device. Check that the caller is allowed to first. The user can sign in again. [Sign out everywhere](/docs/sessions/everywhere#from-your-server)",
+              "Sign a user out on every device and forget their [remembered devices](/docs/account/two-factor#remember-a-device). Check that the caller is allowed to first. The user can sign in again. [Sign out everywhere](/docs/sessions/everywhere#from-your-server)",
             getUserPasskeys:
               "List registered passkeys for an authenticated user. Return only the IDs and names to the UI.",
             getUserRecoveryCodeCount:

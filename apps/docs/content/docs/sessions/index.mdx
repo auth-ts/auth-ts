@@ -16,6 +16,8 @@ Starting a password reset and signing in both set cookies. Only the signed-in se
 
 For example, a user changing their email address can refresh the page without losing the pending change. Validate the [update session](/docs/reference/server#validaterequestemailaddressupdatesessiontoken) to decide which step to show. If it expired, restart the change.
 
+A [remembered device](/docs/account/two-factor#remember-a-device) isn't a session. It lets someone skip the second step after their password for 30 days, and nothing extends it.
+
 ## Change how long sessions last
 
 Set `session` in `createAuth`. This keeps people signed in for 30 days after they last used your app, and extends a session at most once a day:

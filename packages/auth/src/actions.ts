@@ -204,6 +204,7 @@ import {
 } from "./request_events"
 import type { Server } from "./server"
 import { checkOtherSigninMethod } from "./signin_method"
+import { type RememberedDevice, validateRequestRememberedDeviceToken } from "./remembered_device"
 import { createSessionToken } from "./session"
 import {
   checkSignupSessionIdentifierAvailability,
@@ -1322,25 +1323,47 @@ export async function signInAction(
     return { errorCode: "account_limit_reached" }
   }
 
+  let rememberedDevice: RememberedDevice | null = null
+
   if (user.twoFactorMethod !== null) {
-    return await startTwoFactorVerification(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSignIn,
-      user.id,
-      null
-    )
+    rememberedDevice = await validateRequestRememberedDeviceToken(server, user.id)
+
+    if (rememberedDevice === null) {
+      return await startTwoFactorVerification(
+        server,
+        requestId,
+        clientIPAddress,
+        actionSignIn,
+        user.id,
+        null
+      )
+    }
   }
 
   let authSession
   let authSessionSecret: Uint8Array
 
   try {
-    ;({ authSession, authSessionSecret } = await createAuthSession(server, user.id))
+    ;({ authSession, authSessionSecret } = await createAuthSession(
+      server,
+      user.id,
+      rememberedDevice?.id
+    ))
   } catch (error) {
     if (error instanceof PasskeyRequiredError) {
       return { errorCode: "passkey_required" }
+    }
+
+    // It was forgotten in the meantime.
+    if (error instanceof ItemNotFoundError && rememberedDevice !== null) {
+      return await startTwoFactorVerification(
+        server,
+        requestId,
+        clientIPAddress,
+        actionSignIn,
+        user.id,
+        null
+      )
     }
 
     logActionInternalError(
@@ -1387,7 +1410,8 @@ export async function signOutAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string
+  authSessionToken: string,
+  forgetDevice: boolean
 ): Promise<ActionResult<"sign_out">> {
   let authSession
 
@@ -1411,9 +1435,9 @@ export async function signOutAction(
 
   try {
     if (server.accountSwitching) {
-      await signOutDeviceAccount(server, authSession.id)
+      await signOutDeviceAccount(server, authSession.id, forgetDevice)
     } else {
-      await deleteAuthSession(server, authSession.id)
+      await deleteAuthSession(server, authSession.id, forgetDevice ? authSession.userId : null)
     }
   } catch (error) {
     if (error instanceof ItemNotFoundError) {

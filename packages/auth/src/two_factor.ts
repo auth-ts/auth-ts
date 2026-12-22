@@ -159,7 +159,7 @@ SELECT ?, id, ?, ?, ? FROM user WHERE id = ? AND ${condition}`,
   }
 }
 
-// Ends pending second steps, since they belong to the credentials before a change.
+// Ends pending second steps and forgets devices, since they belong to the credentials before a change.
 export function createTwoFactorVerificationSessionsDeletionStatements(
   server: Server,
   userId: string,
@@ -169,7 +169,7 @@ export function createTwoFactorVerificationSessionsDeletionStatements(
   return server.twoFactor
     ? [
         createVerificationDeletionStatement(
-          `verification.user_id = ? AND verification.action = 'two_factor_verification' AND ${condition}`,
+          `verification.user_id = ? AND verification.action IN ('two_factor_verification', 'remembered_device') AND ${condition}`,
           [userId, ...conditionParams]
         )
       ]
@@ -189,7 +189,7 @@ export function createTwoFactorCleanupStatements(
 
   return [
     createVerificationDeletionStatement(
-      `verification.user_id = ? AND verification.action IN ('two_factor_verification', 'two_factor_registration') AND ${condition}`,
+      `verification.user_id = ? AND verification.action IN ('two_factor_verification', 'two_factor_registration', 'remembered_device') AND ${condition}`,
       [userId, ...conditionParams]
     ),
     ...(server.twoFactorTOTP

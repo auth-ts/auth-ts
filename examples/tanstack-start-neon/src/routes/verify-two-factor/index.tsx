@@ -19,7 +19,7 @@ const loadPage = createServerFn().handler(async () => {
     "two_factor_verification_session_token"
   )
 
-  const { twoFactorMethod, recoveryCodeRequired, emailCodeHash, phoneCodeHash } =
+  const { verifyingAction, twoFactorMethod, recoveryCodeRequired, emailCodeHash, phoneCodeHash } =
     twoFactorVerificationSession
 
   if (recoveryCodeRequired) {
@@ -27,6 +27,7 @@ const loadPage = createServerFn().handler(async () => {
   }
 
   return {
+    verifyingAction,
     twoFactorMethod,
     codeSent: twoFactorMethod === "email_code" ? emailCodeHash !== null : phoneCodeHash !== null
   }
@@ -42,7 +43,7 @@ export const Route = createFileRoute("/verify-two-factor/")({
 })
 
 function VerifyTwoFactorPage() {
-  const { twoFactorMethod, codeSent } = Route.useLoaderData()
+  const { verifyingAction, twoFactorMethod, codeSent } = Route.useLoaderData()
   const navigate = useNavigate()
   const router = useRouter()
   const { pending, run } = useAction()
@@ -76,20 +77,25 @@ function VerifyTwoFactorPage() {
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const code = new FormData(event.currentTarget).get("code") as string
+    const formData = new FormData(event.currentTarget)
+    const code = formData.get("code") as string
+    const rememberDevice = formData.has("remember-device")
 
     void run("submit", async () => {
       const result =
         twoFactorMethod === "totp"
           ? await authClient.sendAction("verify_two_factor_verification_totp", {
-              totp: normalizeVerificationCode(code)
+              totp: normalizeVerificationCode(code),
+              rememberDevice
             })
           : twoFactorMethod === "email_code"
             ? await authClient.sendAction("verify_two_factor_verification_email_code", {
-                emailCode: normalizeEmailCode(code)
+                emailCode: normalizeEmailCode(code),
+                rememberDevice
               })
             : await authClient.sendAction("verify_two_factor_verification_phone_code", {
-                phoneCode: normalizeVerificationCode(code)
+                phoneCode: normalizeVerificationCode(code),
+                rememberDevice
               })
 
       if (!result.ok) {
@@ -142,6 +148,12 @@ function VerifyTwoFactorPage() {
             autoFocus
             required
           />
+          {verifyingAction === "signin" ? (
+            <label id="remember-device">
+              <input type="checkbox" name="remember-device" />
+              Remember this device for 30 days
+            </label>
+          ) : null}
           <button id="verify-two-factor-form-submit-button" disabled={pending !== null}>
             Continue
           </button>

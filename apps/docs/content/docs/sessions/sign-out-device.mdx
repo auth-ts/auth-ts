@@ -125,6 +125,10 @@ function SignOutDevicePage() {
 
 If the user chose something else in another tab since, confirming returns `conflict` and nothing is signed out. Loading the page again shows the new choice. Cancelling takes the same ID.
 
+## If the device was remembered
+
+Signing out a device also forgets it if it was [remembered](/docs/account/two-factor#remember-a-device), so signing in there with the password asks for the second step again. This follows the last password sign-in in that browser. If the person has since signed in there another way, such as with a passkey, that session isn't connected to the remembered device. [Signing out all other devices](/docs/sessions/sign-out-others) always forgets it.
+
 ## If the device is gone
 
 If the device is already signed out, the start action returns `auth_session_not_found`. It returns the same for this device, which uses [sign out](/docs/sessions/sign-out). The user has an hour to finish, and each confirmation works once.

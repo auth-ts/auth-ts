@@ -67,10 +67,11 @@ export async function signOutDeviceAuthSessionAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionId: string
+  authSessionId: string,
+  forgetDevice: boolean
 ): Promise<ActionResult<"sign_out">> {
   try {
-    await signOutDeviceAccount(server, authSessionId)
+    await signOutDeviceAccount(server, authSessionId, forgetDevice)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "auth_session_not_found" }

@@ -474,3 +474,106 @@ test("a typed client only switches accounts when that is configured", () => {
 
   expect(check).toBeTypeOf("function")
 })
+
+test("a typed client only remembers devices when that is configured", () => {
+  const check = async (database: AuthDatabase) => {
+    const send = async () => {}
+
+    const options = {
+      database,
+      emailAddress: {
+        sendSignupEmailAddressVerificationCodeEmail: send,
+        sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send
+      }
+    }
+
+    const password = { sendPasswordResetEmailCodeEmail: send }
+    const twoFactor = { sendTwoFactorEmailCode: send }
+
+    const byDefault = createAuth({ ...options, password: { ...password, twoFactor } })
+
+    const off = createAuth({
+      ...options,
+      password: { ...password, twoFactor: { ...twoFactor, allowRememberDevice: false } }
+    })
+
+    const on = createAuth({
+      ...options,
+      password: { ...password, twoFactor: { ...twoFactor, allowRememberDevice: true } }
+    })
+
+    const withSwitching = createAuth({
+      ...options,
+      password: { ...password, twoFactor: { ...twoFactor, allowRememberDevice: true } },
+      session: { accountSwitching: true }
+    })
+
+    const withFlag = createAuth({
+      ...options,
+      password: { ...password, twoFactor: { ...twoFactor, allowRememberDevice: Date.now() > 0 } }
+    })
+
+    const d = createAuthClient<typeof byDefault>()
+    await d.sendAction("verify_two_factor_verification_email_code", { emailCode: "a" })
+
+    await d.sendAction("verify_two_factor_verification_email_code", {
+      emailCode: "a",
+      // @ts-expect-error off by default
+      rememberDevice: true
+    })
+
+    // @ts-expect-error off by default
+    await d.sendAction("sign_out", { forgetDevice: true })
+
+    // @ts-expect-error turned off
+    await createAuthClient<typeof off>().sendAction("sign_out", { forgetDevice: true })
+
+    const o = createAuthClient<typeof on>()
+    await o.sendAction("verify_two_factor_verification_email_code", { emailCode: "a" })
+
+    const result = await o.sendAction("verify_two_factor_verification_email_code", {
+      emailCode: "a",
+      rememberDevice: true
+    })
+
+    if (result.ok) {
+      expectTypeOf(result.values).toEqualTypeOf<{ verifiedAction: "signin" | "password_reset" }>()
+    }
+
+    await o.sendAction("verify_two_factor_verification_email_code", {
+      emailCode: "a",
+      // @ts-expect-error a boolean
+      rememberDevice: 30
+    })
+
+    // @ts-expect-error the code is required
+    await o.sendAction("verify_two_factor_verification_email_code", { rememberDevice: true })
+    // @ts-expect-error no authenticator apps
+    await o.sendAction("verify_two_factor_verification_totp", { totp: "a", rememberDevice: true })
+
+    await o.sendAction("verify_two_factor_verification_recovery_code", {
+      recoveryCode: "a",
+      // @ts-expect-error a recovery code never remembers a device
+      rememberDevice: true
+    })
+
+    // @ts-expect-error signing in has no such choice
+    await o.sendAction("sign_in", { emailAddress: "a", password: "b", rememberDevice: true })
+    await o.sendAction("sign_out")
+    await o.sendAction("sign_out", {})
+    await o.sendAction("sign_out", { forgetDevice: true })
+    // @ts-expect-error no account switching
+    await o.sendAction("sign_out", { authSessionId: "a", forgetDevice: true })
+
+    const s = createAuthClient<typeof withSwitching>()
+    await s.sendAction("sign_out")
+    await s.sendAction("sign_out", { authSessionId: "a" })
+    await s.sendAction("sign_out", { forgetDevice: true })
+    await s.sendAction("sign_out", { authSessionId: "a", forgetDevice: true })
+
+    await createAuthClient<typeof withFlag>().sendAction("sign_out", { forgetDevice: true })
+    await createAuthClient().sendAction("sign_out", { authSessionId: "a", forgetDevice: true })
+  }
+
+  expect(check).toBeTypeOf("function")
+})

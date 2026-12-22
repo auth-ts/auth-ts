@@ -277,6 +277,7 @@ export async function replacePhoneNumberUpdateSessionNewPhoneNumberVerificationC
 }
 
 function createCompletionStatements(
+  server: Server,
   phoneNumberUpdateSessionId: string,
   newPhoneNumberVerificationCodeHash: Uint8Array
 ): DatabaseStatement[] {
@@ -296,11 +297,12 @@ AND ${completable}
 RETURNING user.id`,
       params
     },
-    // Codes sent to the old phone number stop working.
+    // Codes sent to the old phone number stop working, and so does what they were used for.
     createVerificationDeletionStatement(
       `verification.user_id = (SELECT verification.user_id FROM verification WHERE ${completable})
 AND (verification.action IN ('identity_verification_phone_code', 'two_factor_verification_phone_code', 'two_factor_registration_phone_code', 'phone_code_signin')
-OR (verification.action IN ('phone_number_password_reset', 'username_phone_number_password_reset') AND verification.identity_verified = 0))`,
+OR (verification.action IN ('phone_number_password_reset', 'username_phone_number_password_reset') AND verification.identity_verified = 0)
+${server.twoFactor ? "OR (verification.action = 'remembered_device' AND EXISTS (SELECT 1 FROM user WHERE user.id = verification.user_id AND user.two_factor_method = 'phone_code'))" : ""})`,
       params
     ),
     createVerificationDeletionStatement(completable, params)
@@ -316,7 +318,11 @@ export async function completePhoneNumberUpdate(
 
   try {
     results = await server.database.transaction(
-      createCompletionStatements(phoneNumberUpdateSessionId, newPhoneNumberVerificationCodeHash)
+      createCompletionStatements(
+        server,
+        phoneNumberUpdateSessionId,
+        newPhoneNumberVerificationCodeHash
+      )
     )
   } catch (error) {
     if (isConstraintError(error)) {

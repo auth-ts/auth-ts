@@ -168,7 +168,8 @@ export async function cleanDatabase(server: SharedServer): Promise<void> {
 
   await server.database.transaction([
     createVerificationDeletionStatement(
-      `verification.expires_at <= ? OR ${createAuthSessionVerificationsCondition(expiredAuthSessions)}`,
+      // Turning allowRememberDevice off and on again shouldn't bring them back.
+      `verification.expires_at <= ? ${server.allowRememberDevice ? "" : "OR verification.action = 'remembered_device'"} OR ${createAuthSessionVerificationsCondition(expiredAuthSessions)}`,
       [now, now, now]
     ),
     { statement: "DELETE FROM session WHERE expires_at <= ?", params: [now] }

@@ -100,6 +100,8 @@ Signing out of the active account never switches to another one, and neither doe
 
 Signing out an account ends all of its sessions in this browser, in case two sign-ins at the same moment left it with more than one. Its sessions on other devices stay.
 
+Each account has its own [remembered device](/docs/account/two-factor#remember-a-device). Switching doesn't remember or forget one, and neither does `sign_out_all_accounts`. Add `forgetDevice: true` to `sign_out` to forget it for that account only.
+
 To sign out an account on another device, use [the device list](/docs/sessions/sign-out-device).
 
 ## Other tabs

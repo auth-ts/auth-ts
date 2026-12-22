@@ -52,6 +52,8 @@ Turning passkeys off never lets them in another way. Read [how to stop allowing 
 | Set, with `enabled: false` | Kept                                                                        | Still need it. Nobody new can set it up.      |
 | Removed later              | See [how to stop using it](/docs/database#stop-using-two-step-verification) | Every action is refused until you follow that |
 
+`allowRememberDevice: true` in `twoFactor` lets people [skip the second step in a browser](/docs/account/two-factor#remember-a-device) for 30 days. It's off by default and adds no tables or columns.
+
 ## Other options
 
 | Option                               | Default                 | What it does                                                                                                                                                                                               |

@@ -248,12 +248,16 @@ export async function activateDeviceAuthSession(
   }
 }
 
-async function deleteDeviceAuthSessions(server: Server, authSessionIds: string[]): Promise<void> {
+async function deleteDeviceAuthSessions(
+  server: Server,
+  authSessionIds: string[],
+  forgottenUserId: string | null = null
+): Promise<void> {
   if (authSessionIds.length < 1) {
     return
   }
 
-  await deleteAuthSessions(server, authSessionIds)
+  await deleteAuthSessions(server, authSessionIds, forgottenUserId)
 
   for (const id of authSessionIds) {
     server.authSessionCookies.set(deviceAuthSessionTokenCookiePrefix + id, "")
@@ -261,7 +265,11 @@ async function deleteDeviceAuthSessions(server: Server, authSessionIds: string[]
 }
 
 // Two sign-ins at the same time can leave an account with several sessions here.
-export async function signOutDeviceAccount(server: Server, authSessionId: string): Promise<void> {
+export async function signOutDeviceAccount(
+  server: Server,
+  authSessionId: string,
+  forgetDevice: boolean
+): Promise<void> {
   const deviceAuthSessions = await validateDeviceAuthSessionTokens(
     server,
     getDeviceAuthSessionTokens(server)
@@ -277,7 +285,8 @@ export async function signOutDeviceAccount(server: Server, authSessionId: string
 
   await deleteDeviceAuthSessions(
     server,
-    accountSessions.map(({ id }) => id)
+    accountSessions.map(({ id }) => id),
+    forgetDevice ? chosen.userId : null
   )
 
   if (accountSessions.some(({ current }) => current)) {

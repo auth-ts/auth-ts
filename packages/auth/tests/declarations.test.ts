@@ -75,6 +75,7 @@ export const auth = createAuth({
   password: {
     sendPasswordResetEmailCodeEmail: send,
     twoFactor: {
+      allowRememberDevice: true,
       sendTwoFactorEmailCode: send,
       totp: { issuer: "Example", encryptionKey: ["a", "b"] },
       sendTwoFactorRegisteredNotificationEmail: async (emailAddress, twoFactorMethod) => {
@@ -112,10 +113,10 @@ import type {auth} from "./auth.js"
 export const authClient = createAuthClient()
 export const configuredClient = createAuthClient<typeof auth>()
 const compatible: AuthClient = authClient
-void configuredClient.sendAction("verify_two_factor_verification_totp", { totp: "000000" })
+void configuredClient.sendAction("verify_two_factor_verification_totp", { totp: "000000", rememberDevice: true })
 // @ts-expect-error no text codes
 void configuredClient.sendAction("issue_two_factor_verification_phone_code")
-void configuredClient.sendAction("sign_out", { authSessionId: "a" })
+void configuredClient.sendAction("sign_out", { authSessionId: "a", forgetDevice: true })
 configuredClient.sendAction("cancel_application_action", { operationId: "a" })
 `
     )

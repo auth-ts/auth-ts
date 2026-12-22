@@ -154,14 +154,18 @@ function AccountPage() {
     })
   }
 
-  function signOut(name: string, action: "sign_out" | "sign_out_all_devices") {
+  function signOut(
+    name: string,
+    action: "sign_out" | "sign_out_all_devices",
+    forgetDevice = false
+  ) {
     if (name === "sign-out-all" && !confirm("Do you want to sign out of all devices?")) {
       return
     }
 
     void run(name, async () => {
       const result = await (action === "sign_out"
-        ? authClient.sendAction("sign_out", { authSessionId })
+        ? authClient.sendAction("sign_out", { authSessionId, forgetDevice })
         : authClient.sendAction("sign_out_all_devices"))
 
       if (!result.ok) {
@@ -523,6 +527,16 @@ function AccountPage() {
           >
             Sign out
           </button>
+          {twoFactorMethod === null ? null : (
+            <button
+              id="sign-out-and-forget-device-button"
+              className="link-button"
+              disabled={pending !== null}
+              onClick={() => signOut("sign-out-and-forget-device", "sign_out", true)}
+            >
+              Sign out and forget this device
+            </button>
+          )}
           <button
             id="sign-out-all-devices-button"
             className="link-button"

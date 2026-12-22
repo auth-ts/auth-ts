@@ -208,7 +208,7 @@ export interface Server extends SharedServer {
   requestOrigin: string
   webauthnRelyingPartyId: string
   extendedAuthSessionToken: string | null
-  // Auth session cookies to set, or to delete if the value is empty.
+  // Auth session and remembered device cookies to set, or to delete if the value is empty.
   authSessionCookies: Map<string, string>
   // The sessions on this device, once switching has read them.
   deviceAuthSessions: DeviceAuthSession[] | null
@@ -271,7 +271,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     enabledAuthMethods.signinCode && Boolean(phoneMessages.sendSigninPhoneCode)
 
   const twoFactorOptions:
-    | (TwoFactorSenders & { enabled?: boolean; totp?: TOTPOptions })
+    | (TwoFactorSenders & { enabled?: boolean; allowRememberDevice?: boolean; totp?: TOTPOptions })
     | undefined = options.password?.twoFactor
 
   const twoFactor = twoFactorOptions !== undefined
@@ -376,6 +376,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     twoFactorEmailCode,
     twoFactorPhoneCode,
     twoFactorTOTP,
+    allowRememberDevice: twoFactorOptions?.allowRememberDevice === true,
     twoFactorRegistration,
     twoFactorRegistrationEmailCode: twoFactorRegistration && twoFactorEmailCode,
     twoFactorRegistrationPhoneCode: twoFactorRegistration && twoFactorPhoneCode,

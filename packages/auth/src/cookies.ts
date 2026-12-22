@@ -9,6 +9,7 @@ import {
 } from "./action_definitions"
 import { getRequestAuthSessionToken } from "./auth_session"
 import { activateDeviceAuthSession } from "./device_auth_session"
+import { rememberedDeviceDurationSeconds } from "./remembered_device"
 import type { Server } from "./server"
 
 export interface CookieOptions {
@@ -30,6 +31,8 @@ const sessionTokenCookieMaxAge = 60 * 60 * 24
 // also has a cookie of its own.
 export const deviceAuthSessionTokenCookiePrefix = "auth_session_token_"
 export const renewedAuthSessionTokenCookieName = "auth_session_token_renewed"
+// Followed by the user ID, so each account in a browser is remembered separately.
+export const rememberedDeviceTokenCookiePrefix = "remembered_device_token_"
 
 export function getAuthSessionId(authSessionToken: string | null): string | null {
   return authSessionToken?.match(/^([a-z0-9]+)\.[A-Za-z0-9+/]+=*$/)?.[1] ?? null
@@ -242,6 +245,10 @@ export function serializeCookie(server: Server, name: string, value: string): st
 function getCookieMaxAge(name: string, value: string): number {
   if (value === "") {
     return 0
+  }
+
+  if (name.startsWith(rememberedDeviceTokenCookiePrefix)) {
+    return rememberedDeviceDurationSeconds
   }
 
   return name === sessionTokenCookieNames.authSessionToken ||

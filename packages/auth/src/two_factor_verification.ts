@@ -7,6 +7,7 @@ import { generateHashingSalt } from "./hashing"
 import { generateEmailCode, hashEmailCode } from "./email_code"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { generateItemId } from "./random"
+import { createRememberedDevice } from "./remembered_device"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import {
@@ -279,10 +280,16 @@ export async function completeTwoFactorVerificationForSignin(
   server: Server,
   twoFactorVerificationSessionId: string,
   userId: string,
-  proof: TwoFactorProof
-): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
+  proof: TwoFactorProof,
+  rememberDevice: boolean
+): Promise<{
+  authSession: AuthSession
+  authSessionSecret: Uint8Array
+  rememberedDeviceToken: string | null
+}> {
   const now = getCurrentTimeSecondPrecision()
   const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
+  const rememberedDevice = rememberDevice ? createRememberedDevice(server, authSession) : null
 
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
@@ -311,6 +318,7 @@ RETURNING id`,
       ]
     },
     ...proof.createUseStatements(sessionCondition, [twoFactorVerificationSessionId]),
+    ...(rememberedDevice?.statements ?? []),
     createVerificationDeletionStatement(
       "verification.id = ? AND verification.action = 'two_factor_verification' AND EXISTS (SELECT 1 FROM session WHERE id = ?)",
       [twoFactorVerificationSessionId, authSession.id]
@@ -321,7 +329,11 @@ RETURNING id`,
     throw new ItemNotFoundError()
   }
 
-  return { authSession, authSessionSecret }
+  return {
+    authSession,
+    authSessionSecret,
+    rememberedDeviceToken: rememberedDevice?.rememberedDeviceToken ?? null
+  }
 }
 
 export async function completeTwoFactorVerificationForPasswordReset(

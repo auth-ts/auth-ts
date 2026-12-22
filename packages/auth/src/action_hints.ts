@@ -59,7 +59,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
   /** Sign in with a password and one identifier. Use a configured email address, phone number or username. */
   sign_in(...args: ArgumentsFor<"sign_in", Available>): ResultFor<"sign_in">
 
-  /** End the current session and its unfinished account changes. With account switching, pass authSessionId to sign out one account on this browser. */
+  /** End the current session and its unfinished account changes. With account switching, pass authSessionId to sign out one account on this browser. With allowRememberDevice, pass forgetDevice to ask for the second step at the next sign-in. */
   sign_out(...args: ArgumentsFor<"sign_out", Available>): ResultFor<"sign_out">
 
   /** Make another account that is signed in on this browser the active one. Reload the page afterwards. */
@@ -491,19 +491,19 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"issue_two_factor_verification_phone_code">
   ): ResultFor<"issue_two_factor_verification_phone_code">
 
-  /** Finish the second step with the emailed code. When resetting a password, next call set_password_reset_new_password. */
+  /** Finish the second step with the emailed code. With allowRememberDevice, pass rememberDevice to skip it in this browser for 30 days. When resetting a password, next call set_password_reset_new_password. */
   verify_two_factor_verification_email_code(
-    ...args: ArgumentsFor<"verify_two_factor_verification_email_code">
+    ...args: ArgumentsFor<"verify_two_factor_verification_email_code", Available>
   ): ResultFor<"verify_two_factor_verification_email_code">
 
-  /** Finish the second step with the texted code. When resetting a password, next call set_password_reset_new_password. */
+  /** Finish the second step with the texted code. With allowRememberDevice, pass rememberDevice to skip it in this browser for 30 days. When resetting a password, next call set_password_reset_new_password. */
   verify_two_factor_verification_phone_code(
-    ...args: ArgumentsFor<"verify_two_factor_verification_phone_code">
+    ...args: ArgumentsFor<"verify_two_factor_verification_phone_code", Available>
   ): ResultFor<"verify_two_factor_verification_phone_code">
 
-  /** Finish the second step with a code from the authenticator app. When resetting a password, next call set_password_reset_new_password. */
+  /** Finish the second step with a code from the authenticator app. With allowRememberDevice, pass rememberDevice to skip it in this browser for 30 days. When resetting a password, next call set_password_reset_new_password. */
   verify_two_factor_verification_totp(
-    ...args: ArgumentsFor<"verify_two_factor_verification_totp">
+    ...args: ArgumentsFor<"verify_two_factor_verification_totp", Available>
   ): ResultFor<"verify_two_factor_verification_totp">
 
   /** Finish the second step with a recovery code, which then stops working. Two-step verification stays on. */

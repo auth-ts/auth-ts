@@ -92,6 +92,55 @@ An email code, text or provider alone no longer confirms it's them.
 
 The email address or phone number that gets the codes can be changed but not removed. That returns `used_for_two_factor`. Removing the password also turns two-step verification off.
 
+## Remember a device
+
+By default, every sign-in with a password needs the second step. With `allowRememberDevice`, people can skip it for 30 days in a browser they choose:
+
+```ts
+twoFactor: {
+  allowRememberDevice: true
+  // your other settings
+}
+```
+
+There are no tables or columns to add. Put an unchecked checkbox next to the code, and send it with any of the three methods. [The form](/docs/sign-in/two-factor#remember-this-device) shows how:
+
+```ts
+await authClient.sendAction("verify_two_factor_verification_totp", { totp, rememberDevice: true })
+```
+
+A remembered device isn't a signed-in session. A session signs someone in. A remembered device only replaces the second step after a correct password, and signs nobody in by itself. It belongs to one account in one browser, and its secret is in an `HttpOnly` cookie of its own, `remembered_device_token_` and the user's ID.
+
+- **It lasts 30 days** from the sign-in where they chose it. Signing in again doesn't extend it.
+- **It's only for signing in with a password.** Resetting the password and [confirming it's them](/docs/account/verify) still take the second step.
+- **A recovery code never remembers a device,** and neither does resetting the password.
+- **A browser remembers up to five accounts.** One more forgets the oldest.
+
+### When it's forgotten
+
+| What happens                                                                                                 | Remembered devices                      |
+| ------------------------------------------------------------------------------------------------------------ | --------------------------------------- |
+| They sign out, their session expires, or they switch accounts                                                | Kept                                    |
+| They [sign out and forget this device](/docs/sessions/sign-out#forget-this-device)                           | This one is forgotten, for that account |
+| They [sign out another device](/docs/sessions/sign-out-device)                                               | That one is forgotten                   |
+| They [sign out all other devices](/docs/sessions/sign-out-others)                                            | All but this one are forgotten          |
+| They [sign out everywhere](/docs/sessions/everywhere), or your server calls `deleteUserAuthSessions`         | All are forgotten                       |
+| The password is changed, removed or reset                                                                    | All are forgotten                       |
+| The second step is changed or turned off, or the email address or phone number that gets the code is changed | All are forgotten                       |
+| They recover the account or [allow only passkeys](/docs/account/passkey-only)                                | All are forgotten                       |
+
+### Before you turn it on
+
+Someone who has the password and can use a remembered browser gets in without the second step. So can someone who copies its cookies. **Leave this off if your app needs a fresh second step at every password sign-in,** or if people use it on shared computers.
+
+### Turn it off again
+
+Without `allowRememberDevice`, every sign-in needs the second step again right away. The [nightly cleanup](/docs/production/cleanup) then deletes the devices that were remembered. If you might turn it on again before that has run, delete them yourself:
+
+```sql
+DELETE FROM verification WHERE action = 'remembered_device'
+```
+
 ## If they can't get a code
 
 A [recovery code](/docs/account/recovery-codes) replaces the second step once. Two-step verification stays on. Show how many are left, and warn people who have none.

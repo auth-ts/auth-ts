@@ -34,6 +34,7 @@ export type Operation =
   | "oauth_signin"
   | "password_reset"
   | "account_recovery"
+  | "remembered_device"
   | "identity_verification"
   | "two_factor_verification"
 
@@ -50,6 +51,7 @@ const operations: Record<Operation, string[]> = {
     "username_phone_number_password_reset"
   ],
   account_recovery: ["account_recovery"],
+  remembered_device: ["remembered_device"],
   identity_verification: ["identity_verification"],
   two_factor_verification: ["two_factor_verification"],
   two_factor_registration: ["two_factor_registration"],

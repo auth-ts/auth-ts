@@ -1344,6 +1344,22 @@ await authClient.sendAction("verify_two_factor_verification_totp", { totp })
 
 Resetting a password works the same way after its code, unless the second code would go to the same place. Then the reset code is enough. [The guide](https://authts.dev/docs/sign-in/two-factor) has the page and the other methods.
 
+### Remember a device
+
+With `allowRememberDevice: true` in `twoFactor`, people can skip the second step in one browser for 30 days. Add a checkbox next to the code:
+
+```ts
+await authClient.sendAction("verify_two_factor_verification_totp", { totp, rememberDevice: true })
+```
+
+They still need their password, and signing in again doesn't extend the 30 days. Signing out keeps the device remembered. To forget it too:
+
+```ts
+await authClient.sendAction("sign_out", { forgetDevice: true })
+```
+
+Leave it off if your app needs a fresh second step at every sign-in with a password. [The guide](https://authts.dev/docs/account/two-factor#remember-a-device) covers what else forgets a device.
+
 ### If they can't get a code
 
 A recovery code works once in its place, and two-step verification stays on:
