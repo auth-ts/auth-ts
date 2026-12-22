@@ -71,6 +71,7 @@ export interface TestAppOptions extends Pick<
   | "cookieDomain"
   | "logs"
   | "rateLimit"
+  | "session"
   | "setCookie"
   | "trustedOrigins"
 > {
@@ -588,9 +589,9 @@ export async function startPasskeyOnlyFlows(
   await expectOk(browser.run("start_username_update"))
   const [recoveryCode] = await generateRecoveryCodes(app, browser)
 
-  await app.database.query(`UPDATE "user" SET passkey_only = 1 WHERE id = '${userId}'`)
+  await app.database.query(`UPDATE user SET passkey_only = 1 WHERE id = '${userId}'`)
   await expectOk(browser.run("start_account_recovery", { recoveryCode: recoveryCode! }))
-  await app.database.query(`UPDATE "user" SET passkey_only = 0 WHERE id = '${userId}'`)
+  await app.database.query(`UPDATE user SET passkey_only = 0 WHERE id = '${userId}'`)
 
   await expectOk(browser.run("start_recovery_code_generation"))
   await expectOk(browser.run("start_passkey_only_update", { passkeyOnly: true }))

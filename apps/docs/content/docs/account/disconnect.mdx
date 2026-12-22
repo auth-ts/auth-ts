@@ -35,7 +35,7 @@ const result = await authClient.sendAction("confirm_oauth_account_disconnection"
 if (!result.ok) return getErrorMessage(result.errorCode)
 ```
 
-Signing in again with the same verified email address can reconnect the provider.
+Signing in again with the same verified email address can reconnect the provider, unless you set [`allowAutomaticLinking: false`](/docs/sign-in/oauth#dont-connect-accounts-automatically).
 
 ## Last sign-in method
 

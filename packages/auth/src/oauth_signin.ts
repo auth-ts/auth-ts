@@ -331,7 +331,7 @@ async function createOAuthSigninAuthSession(
     secretHash: hashSessionSecret(authSessionSecret),
     createdAt: now,
     updatedAt: now,
-    expiresAt: createAuthSessionExpiration(now),
+    expiresAt: createAuthSessionExpiration(server, now),
     ipAddress: server.ipAddress,
     ipCountry: server.ipCountry,
     userAgent: server.userAgent

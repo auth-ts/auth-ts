@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest"
-import { Limit } from "../src/ratelimit"
+import { getClientIPAddressRateLimitKey, Limit } from "../src/ratelimit"
 import {
   advanceTime,
   type Browser,
@@ -269,6 +269,47 @@ test("limits requests to 100 a second per IP address", async () => {
   expect(await send("203.0.113.2")).toBe(204)
   advanceTime(1000)
   expect(await send("203.0.113.1")).toBe(204)
+})
+
+test("counts an IPv6 network as one IP address", async () => {
+  advanceTime(0)
+  const app = await createTestApp()
+
+  const send = async (clientIPAddress: string) => {
+    const request = new Request("https://example.com/api/auth/action", {
+      method: "OPTIONS",
+      headers: { "X-Real-IP": clientIPAddress }
+    })
+
+    return (await app.auth.handleRequest({ request })).status
+  }
+
+  for (let index = 0; index < 100; index++) {
+    expect(await send(`2001:db8:1:2:${index}::1`)).toBe(204)
+  }
+
+  expect(await send("2001:db8:1:2:ffff:ffff:ffff:ffff")).toBe(429)
+  expect(await send("2001:0DB8:0001:0002::")).toBe(429)
+  expect(await send("2001:db8:1:3::1")).toBe(204)
+})
+
+test.each([
+  ["203.0.113.1", "203.0.113.1"],
+  ["2001:db8:1:2:3:4:5:6", "2001:db8:1:2::/64"],
+  ["2001:0DB8:0001:0002:0003:0004:0005:0006", "2001:db8:1:2::/64"],
+  ["2001:db8::1", "2001:db8:0:0::/64"],
+  ["2001:db8:0:0:1::", "2001:db8:0:0::/64"],
+  ["2001::1:2:3:4:5:6", "2001:0:1:2::/64"],
+  ["::1", "0:0:0:0::/64"],
+  ["::", "0:0:0:0::/64"],
+  // IPv4 addresses written as IPv6 aren't one network.
+  ["::ffff:203.0.113.1", "::ffff:203.0.113.1"],
+  ["fe80::1%eth0", "fe80::1%eth0"],
+  ["203.0.113.1:8080", "203.0.113.1:8080"],
+  ["not an address", "not an address"],
+  ["", ""]
+])("the IP address %j is counted as %j", (clientIPAddress, key) => {
+  expect(getClientIPAddressRateLimitKey(clientIPAddress)).toBe(key)
 })
 
 test("never refills past the maximum", async () => {

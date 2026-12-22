@@ -15,6 +15,12 @@ test("a typed client suggests only configured actions", () => {
     // @ts-expect-error unknown configuration options remain errors
     createAuth({ database, phoneNumber, signinCode: { sendSigninPhoneCode: send }, passkeys: {} })
 
+    const signinCode = { sendSigninPhoneCode: send }
+    // @ts-expect-error seconds, not a string
+    createAuth({ database, phoneNumber, signinCode, session: { expiresIn: "1h" } })
+    // @ts-expect-error unknown session options remain errors
+    createAuth({ database, phoneNumber, signinCode, session: { duration: 60 } })
+
     const appOptions = {
       database,
       phoneNumber,

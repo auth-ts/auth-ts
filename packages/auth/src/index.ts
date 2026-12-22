@@ -7,6 +7,7 @@ import {
 import {
   type AuthSession,
   type AuthSessionInfo,
+  deleteUserAuthSessions,
   getUserAuthSessions,
   InvalidAuthSessionTokenError,
   validateRequestAuthSessionToken
@@ -173,7 +174,8 @@ export {
 export {
   type AuthSession,
   type AuthSessionInfo,
-  InvalidAuthSessionTokenError
+  InvalidAuthSessionTokenError,
+  type SessionOptions
 } from "./auth_session"
 export {
   type AuthSessionDeletionSession,
@@ -321,6 +323,8 @@ export interface Auth<TOAuthUser extends OAuthUser = OAuthUser> {
 
   getUser(userId: string): Promise<User>
   getUserAuthSessions(userId: string): Promise<AuthSessionInfo[]>
+  /** Signs a user out everywhere. Check that the caller is allowed to first. */
+  deleteUserAuthSessions(userId: string): Promise<void>
   getUserPasskeys(userId: string): Promise<Passkey[]>
   getUserPasskeyCount(userId: string): Promise<number>
   getPasskey(passkeyId: string): Promise<Passkey>
@@ -502,6 +506,8 @@ export function createAuth(options: AuthOptions): Auth {
     getUser: (userId) => run("getUser", getUser(shared, userId)),
     getUserAuthSessions: (userId) =>
       run("getUserAuthSessions", getUserAuthSessions(shared, userId)),
+    deleteUserAuthSessions: (userId) =>
+      run("deleteUserAuthSessions", deleteUserAuthSessions(shared, userId)),
     getUserPasskeys: (userId) => run("getUserPasskeys", getUserPasskeys(shared, userId)),
     getUserPasskeyCount: (userId) =>
       run("getUserPasskeyCount", getUserPasskeyCount(shared, userId)),

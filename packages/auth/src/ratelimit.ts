@@ -201,3 +201,34 @@ RETURNING token_count`,
     return row !== null
   }
 }
+
+// Anyone on an IPv6 network can switch between its addresses, so the network is counted as one.
+export function getClientIPAddressRateLimitKey(clientIPAddress: string): string {
+  if (!clientIPAddress.includes(":")) {
+    return clientIPAddress
+  }
+
+  let hostname: string
+
+  try {
+    // The URL parser shortens IPv6 addresses the same way every time.
+    hostname = new URL(`http://[${clientIPAddress}]`).hostname
+  } catch {
+    return clientIPAddress
+  }
+
+  // An IPv4 address written as IPv6.
+  if (hostname.startsWith("[::ffff:")) {
+    return clientIPAddress
+  }
+
+  const [start = "", end = ""] = hostname.slice(1, -1).split("::")
+  const groups = start.split(":").filter(Boolean)
+  const endGroups = end.split(":").filter(Boolean)
+
+  while (groups.length + endGroups.length < 8) {
+    groups.push("0")
+  }
+
+  return `${[...groups, ...endGroups].slice(0, 4).join(":")}::/64`
+}

@@ -326,6 +326,8 @@ for (const m of members("index", "Auth")) {
               "Read a user by ID. Email, phone, username, displayUsername, name and image can be null. passkeyOnly says whether the account [only allows passkeys](/docs/account/passkey-only). [Username fields](/docs/account/username) explain which spelling to display. Only return the fields the UI needs.",
             getUserAuthSessions:
               "List the unexpired sessions of an authenticated user, last used first. It never returns secrets. [List devices](/docs/sessions/devices)",
+            deleteUserAuthSessions:
+              "Sign a user out on every device. Check that the caller is allowed to first. The user can sign in again. [Sign out everywhere](/docs/sessions/everywhere#from-your-server)",
             getUserPasskeys:
               "List registered passkeys for an authenticated user. Return only the IDs and names to the UI.",
             getUserRecoveryCodeCount:
@@ -363,6 +365,7 @@ for (const m of members("index", "Auth")) {
   else if (
     name.startsWith("validateRequest") ||
     name === "getUserAuthSessions" ||
+    name === "deleteUserAuthSessions" ||
     name.endsWith("Address") ||
     name.endsWith("PhoneNumber")
   )

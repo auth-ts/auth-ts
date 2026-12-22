@@ -602,6 +602,22 @@ test("guessing codes is limited for each IP address", async () => {
   ).toBe("incorrect_recovery_code")
 })
 
+test("guessing codes from one IPv6 network counts as one IP address", async () => {
+  const app = await createTestApp({ ...everything, rateLimit: "database" })
+
+  const guess = (clientIPAddress: string) =>
+    app
+      .openBrowser({ headers: { "X-Real-IP": clientIPAddress } })
+      .run("start_account_recovery", { recoveryCode: "A".repeat(24) })
+
+  for (let index = 0; index < 5; index++) {
+    expect(await guess(`2001:db8:1:2::${index}`)).toBe("incorrect_recovery_code")
+  }
+
+  expect(await guess("2001:db8:1:2:3:4:5:6")).toBe("rate_limited")
+  expect(await guess("2001:db8:1:3::1")).toBe("incorrect_recovery_code")
+})
+
 describe("account recovery", () => {
   async function startRecovery(app: TestApp) {
     const account = await createAccount(app)
@@ -624,6 +640,19 @@ describe("account recovery", () => {
     )
 
     expect(await visitor.run("start_account_deletion")).toBe("invalid_auth_session_token")
+  })
+
+  test("signs in for as long as the session option says", async () => {
+    const app = await createTestApp({ ...everything, session: { expiresIn: 60 * 60 * 24 * 30 } })
+    const { visitor } = await startRecovery(app)
+    await registerAccountRecoveryPasskey(app, visitor, createPasskey())
+    await expectOk(visitor.run("set_account_recovery_passkey_name", { passkeyName: "New laptop" }))
+
+    const { authSession } = await app.auth.validateRequestAuthSessionToken(visitor.openPage())
+
+    expect(authSession.expiresAt.getTime() - authSession.createdAt.getTime()).toBe(
+      1000 * 60 * 60 * 24 * 30
+    )
   })
 
   test("needs a passkey that works", async () => {

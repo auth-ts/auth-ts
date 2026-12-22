@@ -347,7 +347,7 @@ AND user_id IN (SELECT id FROM user WHERE ${createNotPasskeyOnlyCondition(server
           authSessionSecretHash,
           toUnixSeconds(now),
           toUnixSeconds(now),
-          toUnixSeconds(createAuthSessionExpiration(now)),
+          toUnixSeconds(createAuthSessionExpiration(server, now)),
           server.ipAddress,
           server.ipCountry,
           server.userAgent,
@@ -379,7 +379,7 @@ AND user_id IN (SELECT id FROM user WHERE ${createNotPasskeyOnlyCondition(server
     secretHash: authSessionSecretHash,
     createdAt: now,
     updatedAt: now,
-    expiresAt: createAuthSessionExpiration(now),
+    expiresAt: createAuthSessionExpiration(server, now),
     ipAddress: server.ipAddress,
     ipCountry: server.ipCountry,
     userAgent: server.userAgent

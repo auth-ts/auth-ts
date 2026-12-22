@@ -7,7 +7,8 @@ export const messages = {
     "Recovery codes only work for accounts that only allow passkeys. Sign in another way.",
   auth_session_not_found: "That device is already signed out.",
   conflict: "This step changed in another request. Start again.",
-  email_address_already_used: "This email address already belongs to an account.",
+  email_address_already_used:
+    "This email address already belongs to an account. Sign in to that account to use it.",
   email_address_already_verified: "Your email is verified. Continue signing up.",
   email_address_not_set: "Add an email address first.",
   email_address_not_verified: "Verify your email address first.",

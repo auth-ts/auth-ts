@@ -13,6 +13,8 @@ export interface OAuthUser {
 
 export interface OAuthProvider {
   enabled?: boolean
+  /** Connect a new provider account to the user with the same verified email address. True by default. */
+  allowAutomaticLinking?: boolean
   clientId: string
   clientSecret: string
   authorizationURL: string

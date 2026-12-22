@@ -1,5 +1,6 @@
 import { decodeBase64 } from "@oslojs/encoding"
 import type { ActionOption, AuthMethod } from "./action_definitions"
+import { resolveSessionOptions, type SessionOptions } from "./auth_session"
 import { type AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
 import { createDrizzleAuthDatabase, type DrizzleDatabaseOptions } from "./drizzle"
 import type {
@@ -43,6 +44,7 @@ interface BaseAuthOptions {
   trustedOrigins?: string[]
   cookieDomain?: string
   setCookie?: SetCookie
+  session?: SessionOptions
   basePath?: string
   rateLimit?: RateLimitConfig
   allowSignup?: AllowSignup
@@ -126,6 +128,7 @@ export interface SharedServer extends Record<ActionOption, boolean> {
   cookieDomain: string | null
   setCookie: SetCookie | null
   allowSignup: AllowSignup
+  session: Required<SessionOptions>
   basePath: string
   emails: Emails
   phoneMessages: PhoneMessages
@@ -286,6 +289,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     cookieDomain: options.cookieDomain ?? null,
     setCookie: options.setCookie ?? null,
     allowSignup: options.allowSignup ?? true,
+    session: resolveSessionOptions(options.session),
     basePath: options.basePath ?? "/api/auth",
     emails,
     phoneMessages,

@@ -14,6 +14,7 @@ import { sendNotificationEmail } from "./emails"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { emailTypeAccountRecoveredNotification, logActionInternalError } from "./logging"
 import { checkPasskeyWebauthnCredentialIdAvailability, verifyPasskeyNamePattern } from "./passkey"
+import { getClientIPAddressRateLimitKey } from "./ratelimit"
 import { getRecoveryCodeUserId, verifyRecoveryCodePattern } from "./recovery_code"
 import {
   logAccountRecoveryCompletedRequestEvent,
@@ -87,7 +88,9 @@ export async function startAccountRecoveryAction(
   // Requests without an IP address would all share one limit.
   if (
     clientIPAddress !== "" &&
-    !(await server.recoveryCodeClientIPAddressRateLimit.consume(clientIPAddress))
+    !(await server.recoveryCodeClientIPAddressRateLimit.consume(
+      getClientIPAddressRateLimitKey(clientIPAddress)
+    ))
   ) {
     return { errorCode: "rate_limited" }
   }

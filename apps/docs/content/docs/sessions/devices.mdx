@@ -23,17 +23,17 @@ A session is one sign-in in one browser, not a physical device. A laptop with tw
 
 ## What each session has
 
-| Property    | What it is                                                                                                        |
-| ----------- | ----------------------------------------------------------------------------------------------------------------- |
-| `id`        | Identifies the session. It can't be used to sign in.                                                              |
-| `createdAt` | When the user signed in.                                                                                          |
-| `updatedAt` | When the session was last extended. The user may have been active up to an hour later, so show it as approximate. |
-| `expiresAt` | When it ends if it isn't used again.                                                                              |
-| `ipAddress` | The IP address, or null.                                                                                          |
-| `ipCountry` | The two-letter country code of the IP address, or null.                                                           |
-| `userAgent` | The browser's `User-Agent`, cut to 512 characters, or null.                                                       |
+| Property    | What it is                                                                                                                                                                             |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`        | Identifies the session. It can't be used to sign in.                                                                                                                                   |
+| `createdAt` | When the user signed in.                                                                                                                                                               |
+| `updatedAt` | When the session was last extended. The user may have been active up to an hour later, or [your `updateAge`](/docs/sessions#change-how-long-sessions-last), so show it as approximate. |
+| `expiresAt` | When it ends if it isn't used again.                                                                                                                                                   |
+| `ipAddress` | The IP address, or null.                                                                                                                                                               |
+| `ipCountry` | The two-letter country code of the IP address, or null.                                                                                                                                |
+| `userAgent` | The browser's `User-Agent`, cut to 512 characters, or null.                                                                                                                            |
 
-The IP address, country and browser are recorded at sign-in. They are recorded again when the session is extended, which is at most once an hour. Listing sessions doesn't extend them.
+The IP address, country and browser are recorded at sign-in. They are recorded again when the session is extended, which is at most once an hour by default. Listing sessions doesn't extend them.
 
 Set [the header for each one](/docs/production/proxy) your host provides. The country is off until you set `clientIPCountryHeader`.
 

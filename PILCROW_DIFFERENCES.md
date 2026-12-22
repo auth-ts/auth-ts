@@ -43,7 +43,7 @@ Where his apps and his book disagree, we follow the book.
 | Email domains                | Can contain underscores                             | Can't                                                                |
 | After changing your password | Other devices stay signed in, and you aren't asked. | The example asks if you want to sign out of all devices.             |
 
-The book doesn't give a number of days for sessions. 7 is our choice. It suggests extending them hourly or daily.
+The book doesn't give a number of days for sessions. 7 is our choice. It suggests extending them hourly or daily. You can change both with `session: { expiresIn, updateAge }`. `expiresIn` is named after Lucia v3's `sessionExpiresIn`. For a session under 2 hours, `updateAge` is half of it unless you set it, like Lucia's halfway rule.
 
 ## Different from his book
 
@@ -53,7 +53,7 @@ The book doesn't give a number of days for sessions. 7 is our choice. It suggest
 ## Cookies
 
 - **The server sets the cookies, as `HttpOnly`.** In his apps, page scripts set them and send the tokens in the request body. Ours reads the tokens from the cookies, and they never reach the browser's JavaScript.
-- **The sign-in cookie lasts 400 days,** the longest Chrome and Firefox allow. The session on the server still ends after 7 days without use. The cookie is sent again whenever the session is extended.
+- **The sign-in cookie lasts 400 days,** the longest Chrome and Firefox allow. The session on the server still ends after 7 days without use, or your `expiresIn`. The cookie is sent again whenever the session is extended.
 - **`setCookie`** lets `createAuth` do that during page loads.
 - **`cookieDomain`** shares one sign-in between subdomains.
 
@@ -85,7 +85,7 @@ These are ours, in the style of his apps:
 - **`GET /api/auth/callback/:provider`** is the only endpoint that redirects, because the provider sends the browser there. The URLs it redirects to come from the start action, and have to be on your site or in `trustedOrigins`.
 - **State and PKCE are always both used.** His examples use one or the other. They are kept in the database, and a cookie holds a session token as in his other flows. His examples keep them in cookies.
 - **Connected accounts are found by the provider's user ID.** A new email address at the provider doesn't change the one in your app.
-- **On the first sign-in with a provider account,** we look up its email address if it passes the same checks as at sign-up. If it matches an existing account, we connect the two when the provider has verified the address and refuse the sign-in when it hasn't.
+- **On the first sign-in with a provider account,** we look up its email address if it passes the same checks as at sign-up. If it matches an existing account, we connect the two when the provider has verified the address and refuse the sign-in when it hasn't. `allowAutomaticLinking: false` in a provider's settings refuses both. You can then only connect it yourself, after an identity check.
 - **Users can have no email address.** A new account only gets an address if it passes those checks and the provider has verified it. `user.email_address` is empty otherwise, where his is always set. It's still unique. The user can add one later with his email address update if you've set `emailAddress`.
 - **`emailAddress` can be left out.** His email actions are then refused and `email_address_update_session` isn't created. If you leave out `phoneNumber` too, OAuth is the only way to sign up and `signup_session` isn't created either.
 - **A connected account can confirm it's you.** Any account you've connected from that provider works. It uses his `identity_verification_session`, and the state lasts 10 minutes. The provider may not ask you to sign in again.
@@ -212,6 +212,7 @@ From his apps:
 - **`sign_out` and `sign_out_all_devices`** are unchanged, and need no identity check.
 - **The flow is a copy of deleting an account.** It has the same four actions, checks, error codes and log events: `start_auth_session_deletion`, `cancel_auth_session_deletion`, `verify_auth_session_deletion_user_password` and `confirm_auth_session_deletion`. The new verifying action is `auth_session_deletion`.
 - **`getUserAuthSessions`** is named after his `getUserPasskeys`.
+- **`deleteUserAuthSessions`** is his function. Ours is also on `auth`, so your server can sign someone out everywhere, and it deletes the unfinished changes tied to those sessions.
 
 From his book:
 
@@ -223,7 +224,7 @@ From his book:
 Ours:
 
 - **`auth_session` records `updated_at`, `ip_address`, `ip_country` and `user_agent`** when it's created and when it's extended, in the same write. The names follow Lucia v3. `updated_at` decides when to extend it next.
-- **`updated_at` is only roughly the last activity,** because it changes at most once an hour. There is no write for each request. When several requests arrive at once, only one of them writes.
+- **`updated_at` is only roughly the last activity,** because it changes at most once an hour, or once every `updateAge`. There is no write for each request. When several requests arrive at once, only one of them writes.
 - **The country comes from a header your host sets.** Values that aren't two letters are stored as empty, and so is Cloudflare's `XX`.
 - **Headers are cut or dropped if they're too long:** 512 characters for the user agent and 45 for the IP address.
 - **Signing out all other devices** uses the same flow, started with `allOtherDevices`. What to sign out is stored at the start and can't be changed when confirming. If one device was chosen and it's gone, nothing else is signed out.
@@ -280,6 +281,10 @@ The limits use his numbers, except for the emails below, but he counts attempts 
 Sign-in and password reset codes have their own limit: 5 emails, then 1 a minute per user. Both kinds of code share it. His apps allow 5, then 1 every 30 minutes, so a stranger could use up the limit and keep you from signing in for a long time. For that reason, his book says not to limit how many codes or attempts an account can have at once. It says nothing about limiting emails, and without a limit anyone could flood your inbox. Codes to confirm it's you have a separate limit with the same numbers. Sign-up and new email address codes keep his 5, then 1 every 30 minutes.
 
 Texts have the same limits as emails, counted separately. They cost money, so there are two more: one text every 30 seconds to a number, and 10 for each IP address, then 1 every 10 minutes. Codes to confirm it's you have their own 30 seconds, so a stranger can't hold them up.
+
+Attempts with a recovery code are limited to 5 for each IP address, then 1 a minute.
+
+All IP address limits count an IPv6 network (`/64`) as one address, because anyone on it can switch between its addresses. His apps count each address by itself.
 
 The IP address limits only work if your host sends the header. With the built-in limits, a text refused by the number's own limits doesn't count for the IP address. With your own `rateLimit` function, it does. A text your provider fails to send counts either way.
 

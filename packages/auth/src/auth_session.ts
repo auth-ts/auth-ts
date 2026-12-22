@@ -33,11 +33,43 @@ export interface AuthSessionInfo {
   userAgent: string | null
 }
 
-export const authSessionDurationSeconds: number = 60 * 60 * 24 * 7
-const authSessionRefreshIntervalSeconds: number = 60 * 60
+export interface SessionOptions {
+  /** Seconds until a session ends if it isn't used. 7 days by default. */
+  expiresIn?: number
+  /** Seconds before a session in use can be extended again. An hour by default. */
+  updateAge?: number
+}
 
-export function createAuthSessionExpiration(now: Date): Date {
-  return new Date(now.getTime() + authSessionDurationSeconds * 1000)
+const maxSessionOptionSeconds = 60 * 60 * 24 * 365 * 100
+
+function checkSeconds(name: keyof SessionOptions, seconds: number, minSeconds: number): void {
+  if (!Number.isInteger(seconds) || seconds < minSeconds || seconds > maxSessionOptionSeconds) {
+    throw new Error(
+      `session.${name} must be a whole number of seconds, from ${minSeconds} to ${maxSessionOptionSeconds}`
+    )
+  }
+}
+
+export function resolveSessionOptions({
+  expiresIn = 60 * 60 * 24 * 7,
+  updateAge
+}: SessionOptions = {}): Required<SessionOptions> {
+  // Times are stored in whole seconds, so a shorter session could never be extended.
+  checkSeconds("expiresIn", expiresIn, 2)
+
+  if (updateAge !== undefined) {
+    checkSeconds("updateAge", updateAge, 1)
+  }
+
+  if (updateAge !== undefined && updateAge >= expiresIn) {
+    throw new Error(`session.updateAge must be less than session.expiresIn, which is ${expiresIn}`)
+  }
+
+  return { expiresIn, updateAge: updateAge ?? Math.min(60 * 60, Math.floor(expiresIn / 2)) }
+}
+
+export function createAuthSessionExpiration(server: Server, now: Date): Date {
+  return new Date(now.getTime() + server.session.expiresIn * 1000)
 }
 
 export const authSessionTokenCookieName: string = sessionTokenCookieNames.authSessionToken
@@ -61,7 +93,7 @@ export async function createAuthSession(
     secretHash: hashSessionSecret(secret),
     createdAt: now,
     updatedAt: now,
-    expiresAt: createAuthSessionExpiration(now),
+    expiresAt: createAuthSessionExpiration(server, now),
     ipAddress: server.ipAddress,
     ipCountry: server.ipCountry,
     userAgent: server.userAgent
@@ -204,10 +236,10 @@ export async function validateAuthSessionToken(
 
   const now = getCurrentTimeSecondPrecision()
 
-  if (now.getTime() >= authSession.updatedAt.getTime() + authSessionRefreshIntervalSeconds * 1000) {
+  if (now.getTime() >= authSession.updatedAt.getTime() + server.session.updateAge * 1000) {
     const previouslyUpdatedAt = authSession.updatedAt
     authSession.updatedAt = now
-    authSession.expiresAt = createAuthSessionExpiration(now)
+    authSession.expiresAt = createAuthSessionExpiration(server, now)
     authSession.ipAddress = server.ipAddress
     authSession.ipCountry = server.ipCountry
     authSession.userAgent = server.userAgent
@@ -264,7 +296,7 @@ export async function validateRequestAuthSessionToken(
 }
 
 // Some databases don't enforce foreign keys, so these rows are deleted with their auth session.
-export function getAuthSessionTables(server: Server): string[] {
+export function getAuthSessionTables(server: SharedServer): string[] {
   const { password, passkey, oauth } = server.authMethods
 
   return [
@@ -314,7 +346,7 @@ export async function deleteAuthSession(server: Server, authSessionId: string): 
   }
 }
 
-export async function deleteUserAuthSessions(server: Server, userId: string): Promise<void> {
+export async function deleteUserAuthSessions(server: SharedServer, userId: string): Promise<void> {
   await server.database.transaction([
     ...[...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
       statement: `DELETE FROM ${table} WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = ?)`,

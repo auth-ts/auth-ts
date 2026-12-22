@@ -2,7 +2,7 @@ import { docsLink } from "~/lib/links"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 import { Check, ArrowRotateLeft } from "@gravity-ui/icons"
-import { configure, databases, methods, initial, type Config } from "../lib/config"
+import { configure, databases, methods, initial, sessionLengths, type Config } from "../lib/config"
 import { flows } from "../lib/flows"
 import { Code } from "./code"
 
@@ -76,7 +76,31 @@ export function Configurator() {
             </span>
             Allow sign-up
           </label>
+          {(config.google || config.github) && (
+            <label>
+              <input
+                type="checkbox"
+                checked={config.allowAutomaticLinking}
+                onChange={(e) => set({ ...config, allowAutomaticLinking: e.target.checked })}
+              />
+              <span>
+                <Check width={14} height={14} />
+              </span>
+              Connect accounts by email
+            </label>
+          )}
         </fieldset>
+        <label>
+          Stay signed in for
+          <select
+            value={config.session}
+            onChange={(e) => set({ ...config, session: e.target.value as Config["session"] })}
+          >
+            {Object.keys(sessionLengths).map((length) => (
+              <option key={length}>{length}</option>
+            ))}
+          </select>
+        </label>
         <label>
           Database
           <select
@@ -162,6 +186,15 @@ export function Configurator() {
                 <Link {...docsLink("sign-up/restrict")}>choose who can sign up</Link>.
               </p>
             )}
+            {config.session !== "7 days" && (
+              <p>
+                Sessions end after {config.session} without use.{" "}
+                <Link {...docsLink("sessions")} hash="change-how-long-sessions-last">
+                  Change how often they are extended
+                </Link>
+                .
+              </p>
+            )}
             {delivery && (
               <p>
                 Development only. Replace the terminal logs with{" "}
@@ -180,6 +213,16 @@ export function Configurator() {
               <p>
                 Set the client ID and secret on your server for each provider. Register the
                 following callback paths on your public origin.
+              </p>
+            )}
+            {(config.google || config.github) && !config.allowAutomaticLinking && (
+              <p>
+                If the email address already has an account, people sign in to it first and then{" "}
+                <Link {...docsLink("account/connect")}>connect the provider</Link>.{" "}
+                <Link {...docsLink("sign-in/oauth")} hash="dont-connect-accounts-automatically">
+                  Choose this for each provider
+                </Link>
+                .
               </p>
             )}
             {config.google && (
