@@ -124,18 +124,28 @@ export async function updateOAuthAccount(
         oauthAccount.id
       ]
     },
-    createUserNameAndImageStatement(oauthAccount.id, oauthUser)
+    createUserNameAndPictureStatement(oauthAccount.id, oauthUser)
   ])
 }
 
-export function createUserNameAndImageStatement(
+export function createUserNameAndPictureStatement(
   oauthAccountId: string,
-  { name, image }: OAuthUser
+  { name, picture }: OAuthUser
 ): DatabaseStatement {
   return {
-    statement:
-      "UPDATE user SET name = COALESCE(name, ?), image = COALESCE(image, ?) WHERE id IN (SELECT user_id FROM oauth_account WHERE id = ?)",
-    params: [name || null, image || null, oauthAccountId]
+    // Leaves the row alone when there is nothing to fill in. Postgres only knows the type of a
+    // parameter next to a column, so each one is in a COALESCE.
+    statement: `UPDATE user SET name = COALESCE(name, ?), picture = COALESCE(picture, ?), updated_at = ?
+WHERE id IN (SELECT user_id FROM oauth_account WHERE id = ?)
+AND ((name IS NULL AND COALESCE(name, ?) IS NOT NULL) OR (picture IS NULL AND COALESCE(picture, ?) IS NOT NULL))`,
+    params: [
+      name || null,
+      picture || null,
+      toUnixSeconds(new Date()),
+      oauthAccountId,
+      name || null,
+      picture || null
+    ]
   }
 }
 
@@ -309,7 +319,7 @@ export async function getOAuthUser(
       statement: "UPDATE oauth_account SET label = ? WHERE id = ? AND label = ?",
       params: [oauthUser.label, oauthAccountId, label]
     },
-    createUserNameAndImageStatement(oauthAccountId, oauthUser)
+    createUserNameAndPictureStatement(oauthAccountId, oauthUser)
   ])
 
   return oauthUser

@@ -181,10 +181,10 @@ export async function completeTwoFactorDeletion(
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
     {
-      statement: `UPDATE user SET two_factor_method = NULL WHERE id = ? AND two_factor_method IS NOT NULL
+      statement: `UPDATE user SET two_factor_method = NULL, updated_at = ? WHERE id = ? AND two_factor_method IS NOT NULL
 AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'two_factor_deletion' AND identity_verified = 1)
 RETURNING id`,
-      params: [userId, twoFactorDeletionSessionId]
+      params: [toUnixSeconds(new Date()), userId, twoFactorDeletionSessionId]
     },
     ...createTwoFactorCleanupStatements(server, userId, deletedCondition, [userId]),
     createVerificationDeletionStatement(

@@ -374,10 +374,11 @@ export async function completePasswordReset(
   userId: string,
   newUserPassword: string
 ): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
-  const now = getCurrentTimeSecondPrecision()
-
   const newUserPasswordSalt = generateHashingSalt()
   const newUserPasswordHash = await hashUserPassword(server, newUserPassword, newUserPasswordSalt)
+
+  // Hashing takes a while. From before it, updated_at could go back past another change.
+  const now = getCurrentTimeSecondPrecision()
 
   const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
 
@@ -389,7 +390,7 @@ export async function completePasswordReset(
   try {
     results = await server.database.transaction([
       {
-        statement: `UPDATE user SET password_hash = ?, password_salt = ? FROM verification
+        statement: `UPDATE user SET password_hash = ?, password_salt = ?, updated_at = ? FROM verification
 WHERE user.id = verification.user_id
 AND verification.id = ?
 AND ${createActionCondition(passwordResetActions)}
@@ -397,7 +398,12 @@ AND verification.identity_verified = 1
 ${createTwoFactorCondition("user.two_factor_method IS NULL")}
 ${createNotPasskeyOnlyCondition(server)}
 RETURNING user.id`,
-        params: [newUserPasswordHash, newUserPasswordSalt, passwordResetSessionId]
+        params: [
+          newUserPasswordHash,
+          newUserPasswordSalt,
+          toUnixSeconds(now),
+          passwordResetSessionId
+        ]
       },
       {
         statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})

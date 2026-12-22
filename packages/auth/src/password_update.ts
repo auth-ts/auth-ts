@@ -216,7 +216,7 @@ export async function completePasswordUpdateSession(
   try {
     results = await server.database.transaction([
       {
-        statement: `UPDATE user SET password_hash = ?, password_salt = ?
+        statement: `UPDATE user SET password_hash = ?, password_salt = ?, updated_at = ?
 FROM verification
 WHERE user.id = verification.user_id
 AND verification.id = ?
@@ -224,7 +224,12 @@ AND verification.identity_verified = 1
 AND (verification.action = 'password_update' OR (verification.action = 'initial_password_update' AND user.password_hash IS NULL))
 ${createNotPasskeyOnlyCondition(server)}
 RETURNING user.id`,
-        params: [newUserPasswordHash, newUserPasswordSalt, passwordUpdateSessionId]
+        params: [
+          newUserPasswordHash,
+          newUserPasswordSalt,
+          toUnixSeconds(new Date()),
+          passwordUpdateSessionId
+        ]
       },
       ...createTwoFactorVerificationSessionsDeletionStatements(
         server,
@@ -260,11 +265,11 @@ export async function completePasswordRemoval(
       params: [userId]
     },
     {
-      statement: `UPDATE user SET password_hash = NULL, password_salt = NULL${server.twoFactor ? ", two_factor_method = NULL" : ""} WHERE id = ? AND password_hash IS NOT NULL ${createNotPasskeyOnlyCondition(server)}
+      statement: `UPDATE user SET password_hash = NULL, password_salt = NULL${server.twoFactor ? ", two_factor_method = NULL" : ""}, updated_at = ? WHERE id = ? AND password_hash IS NOT NULL ${createNotPasskeyOnlyCondition(server)}
 AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'password_update' AND identity_verified = 1)
 AND ${condition}
 RETURNING id`,
-      params: [userId, passwordUpdateSessionId, ...params]
+      params: [toUnixSeconds(new Date()), userId, passwordUpdateSessionId, ...params]
     },
     ...createTwoFactorCleanupStatements(
       server,
