@@ -48,8 +48,7 @@ export interface TwoFactorRegistrationSession {
 
 export async function createTwoFactorRegistrationSession(
   server: Server,
-  authSessionId: string,
-  userId: string
+  authSessionId: string
 ): Promise<{
   twoFactorRegistrationSessionId: string
   twoFactorRegistrationSessionSecret: Uint8Array
@@ -69,21 +68,16 @@ export async function createTwoFactorRegistrationSession(
       now
     )
 
-  // Setting up a method ends every other pending one, so it has to see this one.
-  await insertUserVerification(
-    server,
-    [
-      createUserVerificationInsertStatement({
-        id: twoFactorRegistrationSessionId,
-        action: "two_factor_registration",
-        authSessionId,
-        secretHash: hashSessionSecret(twoFactorRegistrationSessionSecret),
-        createdAt: now
-      }),
-      createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
-    ],
-    createSigninMethodLockStatement(userId)
-  )
+  await insertUserVerification(server, authSessionId, [
+    createUserVerificationInsertStatement({
+      id: twoFactorRegistrationSessionId,
+      action: "two_factor_registration",
+      authSessionId,
+      secretHash: hashSessionSecret(twoFactorRegistrationSessionSecret),
+      createdAt: now
+    }),
+    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
+  ])
 
   return {
     twoFactorRegistrationSessionId,

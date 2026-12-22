@@ -79,7 +79,7 @@ export async function createEmailAddressUpdateSession(
       now
     )
 
-  await insertUserVerification(server, [
+  await insertUserVerification(server, authSessionId, [
     createUserVerificationInsertStatement({
       id: emailAddressUpdateSession.id,
       action: "email_address_update",

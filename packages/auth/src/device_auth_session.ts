@@ -229,10 +229,7 @@ export async function activateDeviceAuthSession(
     const duplicates = others.filter(({ userId }) => userId === activated?.userId)
     const previous = others.find(({ current }) => current)
 
-    await deleteDeviceAuthSessions(
-      server,
-      duplicates.map(({ id }) => id)
-    )
+    await deleteDeviceAuthSessions(server, duplicates)
 
     if (previous !== undefined && !duplicates.includes(previous)) {
       await cancelAuthSessionChanges(server, previous.id)
@@ -250,16 +247,16 @@ export async function activateDeviceAuthSession(
 
 async function deleteDeviceAuthSessions(
   server: Server,
-  authSessionIds: string[],
+  authSessions: DeviceAuthSession[],
   forgottenUserId: string | null = null
 ): Promise<void> {
-  if (authSessionIds.length < 1) {
+  if (authSessions.length < 1) {
     return
   }
 
-  await deleteAuthSessions(server, authSessionIds, forgottenUserId)
+  await deleteAuthSessions(server, authSessions, forgottenUserId)
 
-  for (const id of authSessionIds) {
+  for (const { id } of authSessions) {
     server.authSessionCookies.set(deviceAuthSessionTokenCookiePrefix + id, "")
   }
 }
@@ -283,11 +280,7 @@ export async function signOutDeviceAccount(
 
   const accountSessions = deviceAuthSessions.filter(({ userId }) => userId === chosen.userId)
 
-  await deleteDeviceAuthSessions(
-    server,
-    accountSessions.map(({ id }) => id),
-    forgetDevice ? chosen.userId : null
-  )
+  await deleteDeviceAuthSessions(server, accountSessions, forgetDevice ? chosen.userId : null)
 
   if (accountSessions.some(({ current }) => current)) {
     endActiveAuthSessionCookies(server)
@@ -300,10 +293,7 @@ export async function signOutAllDeviceAccounts(server: Server): Promise<void> {
     getDeviceAuthSessionTokens(server)
   )
 
-  await deleteDeviceAuthSessions(
-    server,
-    deviceAuthSessions.map(({ id }) => id)
-  )
+  await deleteDeviceAuthSessions(server, deviceAuthSessions)
 
   for (const cookieName of [
     authSessionTokenCookieName,

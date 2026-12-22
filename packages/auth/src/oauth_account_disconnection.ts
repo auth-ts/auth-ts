@@ -68,7 +68,7 @@ export async function createOAuthAccountDisconnectionSession(
       now
     )
 
-  await insertUserVerification(server, [
+  await insertUserVerification(server, authSessionId, [
     createUserVerificationInsertStatement({
       id: oauthAccountDisconnectionSession.id,
       action: "oauth_account_disconnection",

@@ -70,7 +70,7 @@ export async function createPasskeyOnlyUpdateSession(
       now
     )
 
-  await insertUserVerification(server, [
+  await insertUserVerification(server, authSessionId, [
     createUserVerificationInsertStatement({
       id: passkeyOnlyUpdateSession.id,
       action: passkeyOnly ? "passkey_only_update" : "passkey_only_removal",

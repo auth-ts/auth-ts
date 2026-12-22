@@ -2,11 +2,13 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import { AuthDatabase } from "../src/database"
 import type { TwoFactorMethod } from "../src/index"
 import { createSigninMethodLockStatement } from "../src/signin_method"
+import { createAuthSessionUserLockStatement } from "../src/verification"
 import {
   advanceTime,
   type Browser,
   createTestApp,
   expectOk,
+  getAuthSessionId,
   minute,
   newPassword,
   password,
@@ -570,21 +572,24 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
     const emailCode = app.lastCode("sendPasswordResetEmailCodeEmail")
     const transactions = vi.spyOn(AuthDatabase.prototype, "transaction")
 
-    const expectLock = async (run: () => Promise<string>, result: string) => {
+    const expectLock = async (
+      run: () => Promise<string>,
+      result: string,
+      statement = createSigninMethodLockStatement(account.userId)
+    ) => {
       transactions.mockClear()
       expect(await run()).toBe(result)
-
-      expect(transactions.mock.calls[0]![0][0]).toEqual(
-        createSigninMethodLockStatement(account.userId)
-      )
+      expect(transactions.mock.calls[0]![0][0]).toEqual(statement)
     }
 
-    await expectLock(() => browser.run("start_two_factor_registration"), "ok")
-    await expectLock(() => browser.run("start_recovery_code_generation"), "ok")
+    const sessionLock = createAuthSessionUserLockStatement(getAuthSessionId(browser))
+    await expectLock(() => browser.run("start_two_factor_registration"), "ok", sessionLock)
+    await expectLock(() => browser.run("start_recovery_code_generation"), "ok", sessionLock)
 
     await expectLock(
       () => browser.run("start_two_factor_deletion", { twoFactorMethod: "phone_code" }),
-      "ok"
+      "ok",
+      sessionLock
     )
 
     await expectLock(

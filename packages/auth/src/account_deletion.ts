@@ -63,7 +63,7 @@ export async function createAccountDeletionSession(
       now
     )
 
-  await insertUserVerification(server, [
+  await insertUserVerification(server, authSessionId, [
     createUserVerificationInsertStatement({
       id: accountDeletionSession.id,
       action: "account_deletion",

@@ -89,7 +89,7 @@ export async function createPasswordUpdateSession(
   const identityVerificationRequired =
     twoFactor || (server.passwordlessIdentityVerification && initialPassword)
 
-  await insertUserVerification(server, [
+  await insertUserVerification(server, authSessionId, [
     createUserVerificationInsertStatement({
       id: passwordUpdateSession.id,
       action: initialPassword ? "initial_password_update" : "password_update",

@@ -24,7 +24,6 @@ import {
   createPasswordResetTwoFactorInsertStatement,
   createVerificationDeletionStatement,
   createVerificationExpiration,
-  createVerificationUserLockStatement,
   getPasswordResetMethod,
   type PasswordResetAction,
   passwordResetActions
@@ -79,21 +78,27 @@ export async function createTwoFactorVerificationSession(
 
   // The second step of a password reset ends with it.
 
-  const result = await server.database.query(
-    passwordResetSessionId === null
-      ? `INSERT INTO verification (${columns})
+  const results = await server.database.transaction([
+    // A change that ends pending second steps has to see this one.
+    createSigninMethodLockStatement(userId),
+    {
+      statement:
+        passwordResetSessionId === null
+          ? `INSERT INTO verification (${columns})
 SELECT ?, 'two_factor_verification', ?, ?, ?, ?, user.id, NULL FROM user WHERE user.id = ?
 RETURNING id`
-      : `INSERT INTO verification (${columns})
+          : `INSERT INTO verification (${columns})
 SELECT ?, 'two_factor_verification', ?, ?, ?, verification.expires_at, verification.user_id, verification.id FROM verification
 WHERE verification.user_id = ? AND verification.id = ? AND ${createActionCondition(passwordResetActions)}
 RETURNING id`,
-    passwordResetSessionId === null
-      ? [...values, toUnixSeconds(createVerificationExpiration(now)), userId]
-      : [...values, userId, passwordResetSessionId]
-  )
+      params:
+        passwordResetSessionId === null
+          ? [...values, toUnixSeconds(createVerificationExpiration(now)), userId]
+          : [...values, userId, passwordResetSessionId]
+    }
+  ])
 
-  if (result.count() < 1) {
+  if (results[1] === undefined || results[1].count() < 1) {
     throw new ItemNotFoundError()
   }
 
@@ -367,13 +372,13 @@ export async function completeTwoFactorVerificationForPasswordReset(
 // The password reset can't continue without its second step, so it ends too.
 export async function deleteTwoFactorVerificationSession(
   server: Server,
-  { id, passwordResetSessionId }: TwoFactorVerificationSession
+  { id, userId, passwordResetSessionId }: TwoFactorVerificationSession
 ): Promise<void> {
   const results = await server.database.transaction([
-    createVerificationUserLockStatement(id),
+    createSigninMethodLockStatement(userId),
     createVerificationDeletionStatement(
-      `(verification.id = ? AND verification.action = 'two_factor_verification') OR (verification.id = ? AND ${createActionCondition(passwordResetActions)})`,
-      [id, passwordResetSessionId ?? ""],
+      `(verification.id = ? AND verification.action = 'two_factor_verification') OR (verification.id = ? AND ${createActionCondition(passwordResetActions)} AND ${sessionCondition})`,
+      [id, passwordResetSessionId ?? "", id],
       "RETURNING id"
     )
   ])

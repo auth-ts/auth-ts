@@ -25,8 +25,12 @@ import {
 
 const emailAddress = "user@example.com"
 
-test("deletes what has expired, and keeps accounts", async () => {
+test.each([
+  { name: "SQLite", createDatabase: createSQLiteDatabase },
+  { name: "Postgres", createDatabase: createDrizzlePostgresDatabase }
+])("deletes what has expired, and keeps accounts on $name", async ({ createDatabase }) => {
   const app = await createTestApp({
+    createDatabase,
     methods: allMethodsWithOAuth,
     allowPasskeyOnly: true,
     phoneNumber: true,
@@ -44,7 +48,7 @@ test("deletes what has expired, and keeps accounts", async () => {
   await startPasskeyOnlyFlows(app, browser, "user")
   await expectOk(browser.run("start_passkey_registration"))
   await expectOk(browser.run("start_email_address_update"))
-  await app.database.query(`UPDATE "user" SET phone_number = '+14155550123'`)
+  await app.database.query(`UPDATE user SET phone_number = '+14155550123'`)
   await expectOk(browser.run("start_phone_number_update"))
   await expectOk(browser.run("start_phone_code_signin", { phoneNumber: "+14155550123" }))
   await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))

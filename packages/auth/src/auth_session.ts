@@ -19,6 +19,7 @@ import {
 } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
+  createAuthSessionUserLockStatement,
   createAuthSessionVerificationsCondition,
   createVerificationDeletionStatement
 } from "./verification"
@@ -392,31 +393,23 @@ export async function validateRequestAuthSessionToken(
   return { authSession, authSessionToken }
 }
 
-// Runs before the rows of these sessions end, for the same reason as the one for a verification.
-export function createAuthSessionUsersLockStatement(authSessionIds: string[]): DatabaseStatement {
-  return {
-    statement: `UPDATE user SET created_at = created_at WHERE id IN (SELECT user_id FROM session WHERE id IN (${authSessionIds.map(() => "?").join(", ")}))`,
-    params: authSessionIds
-  }
-}
-
 // Ends every unfinished account change the session has started, but not the session.
 export async function cancelAuthSessionChanges(
   server: Server,
   authSessionId: string
 ): Promise<void> {
   await server.database.transaction([
-    createAuthSessionUsersLockStatement([authSessionId]),
+    createAuthSessionUserLockStatement(authSessionId),
     { statement: "DELETE FROM verification WHERE session_id = ?", params: [authSessionId] }
   ])
 }
 
 export async function deleteAuthSession(
   server: Server,
-  authSessionId: string,
+  authSession: Pick<AuthSession, "id" | "userId">,
   forgottenUserId: string | null
 ): Promise<void> {
-  if ((await deleteAuthSessions(server, [authSessionId], forgottenUserId)) < 1) {
+  if ((await deleteAuthSessions(server, [authSession], forgottenUserId)) < 1) {
     throw new ItemNotFoundError()
   }
 }
@@ -424,13 +417,18 @@ export async function deleteAuthSession(
 // Returns how many of them still existed. With a user ID, this browser is no longer remembered.
 export async function deleteAuthSessions(
   server: Server,
-  authSessionIds: string[],
+  authSessions: Pick<AuthSession, "id" | "userId">[],
   forgottenUserId: string | null = null
 ): Promise<number> {
+  const authSessionIds = authSessions.map(({ id }) => id)
   const placeholders = authSessionIds.map(() => "?").join(", ")
 
   const results = await server.database.transaction([
-    createAuthSessionUsersLockStatement(authSessionIds),
+    // One at a time and always in this order, or two browsers with the same accounts could each lock
+    // a user that the other one waits for.
+    ...Array.from(new Set(authSessions.map(({ userId }) => userId)))
+      .sort()
+      .map(createSigninMethodLockStatement),
     ...(forgottenUserId === null
       ? []
       : [createRememberedDeviceDeletionStatement(server, forgottenUserId, authSessionIds)]),

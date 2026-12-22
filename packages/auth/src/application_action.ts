@@ -1,9 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import {
-  createAuthSessionUsersLockStatement,
-  InvalidAuthSessionTokenError,
-  validateRequestAuthSessionToken
-} from "./auth_session"
+import { InvalidAuthSessionTokenError, validateRequestAuthSessionToken } from "./auth_session"
 import { sendSessionTokenCookies, serializeCookie } from "./cookies"
 import { constantTimeCompare } from "./crypto"
 import { ItemNotFoundError } from "./errors"
@@ -138,11 +134,7 @@ SELECT ?, 'application', ?, user_id, id, ?, ?, ?, ? FROM session WHERE id = ?`,
       : [])
   ]
 
-  await insertUserVerification(
-    server,
-    statements,
-    createAuthSessionUsersLockStatement([authSessionId])
-  )
+  await insertUserVerification(server, authSessionId, statements)
 
   return {
     applicationActionSession,

@@ -72,7 +72,7 @@ export async function createPasskeyRegistrationSession(
       now
     )
 
-  await insertUserVerification(server, [
+  await insertUserVerification(server, authSessionId, [
     createUserVerificationInsertStatement({
       id: passkeyRegistrationSession.id,
       action: "passkey_registration",

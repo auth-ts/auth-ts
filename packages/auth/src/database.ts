@@ -10,7 +10,7 @@ import {
 import type { SharedServer } from "./server"
 import {
   createAuthSessionVerificationsCondition,
-  createVerificationDeletionStatement
+  createVerificationCleanupStatements
 } from "./verification"
 
 export interface DatabaseStatement {
@@ -166,14 +166,15 @@ export async function cleanDatabase(server: SharedServer): Promise<void> {
 
   const expiredAuthSessions = "SELECT session.id FROM session WHERE session.expires_at <= ?"
 
-  await server.database.transaction([
-    createVerificationDeletionStatement(
+  await server.database.transaction(
+    createVerificationCleanupStatements(
+      server.database.dialect,
       // Turning allowRememberDevice off and on again shouldn't bring them back.
       `verification.expires_at <= ? ${server.allowRememberDevice ? "" : "OR verification.action = 'remembered_device'"} OR ${createAuthSessionVerificationsCondition(expiredAuthSessions)}`,
-      [now, now, now]
-    ),
-    { statement: "DELETE FROM session WHERE expires_at <= ?", params: [now] }
-  ])
+      [now, now, now],
+      now
+    )
+  )
 }
 
 export async function cleanRateLimits(database: AuthDatabase): Promise<void> {

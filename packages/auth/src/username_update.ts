@@ -68,7 +68,7 @@ export async function createUsernameUpdateSession(
       now
     )
 
-  await insertUserVerification(server, [
+  await insertUserVerification(server, authSessionId, [
     createUserVerificationInsertStatement({
       id: usernameUpdateSession.id,
       action: "username_update",

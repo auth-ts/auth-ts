@@ -83,7 +83,7 @@ export async function createPhoneNumberUpdateSession(
       now
     )
 
-  await insertUserVerification(server, [
+  await insertUserVerification(server, authSessionId, [
     createUserVerificationInsertStatement({
       id: phoneNumberUpdateSession.id,
       action: "phone_number_update",
