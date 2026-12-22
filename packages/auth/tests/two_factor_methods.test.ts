@@ -314,6 +314,85 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
     expect(await getTwoFactorMethods(app, account.userId)).toEqual(["email_code"])
   })
 
+  // Someone who just entered the code of a password reset.
+  async function startVerifiedPasswordReset(): Promise<Browser> {
+    const visitor = app.openBrowser()
+    await expectOk(visitor.run("start_password_reset", { emailAddress }))
+
+    await expectOk(
+      visitor.run("verify_password_reset_email_code", {
+        emailCode: app.lastCode("sendPasswordResetEmailCodeEmail")
+      })
+    )
+
+    return visitor
+  }
+
+  test.each(["the same page", "another browser"])(
+    "removing the password again from %s keeps what was started since",
+    async (place) => {
+      app = await createTestApp({ ...everything, ...options })
+      const account = await createAccount(["email_code"])
+      const { browser, userId } = account
+
+      const otherBrowser =
+        place === "the same page" ? browser : await signInAgain(account, "email_code")
+
+      for (const page of new Set([browser, otherBrowser])) {
+        await expectOk(page.run("start_password_update"))
+        await expectOk(verifyIdentity(page, "email_code", ""))
+        advanceTime(minute)
+      }
+
+      let visitor: Browser | undefined
+
+      // The second request has read the password, but not removed it yet.
+      vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
+        this: AuthDatabase,
+        statements
+      ) {
+        await expectOk(browser.run("set_password_update_new_password", { newPassword: null }))
+        visitor = await startVerifiedPasswordReset()
+
+        return await this.transaction(statements)
+      })
+
+      expect(
+        await otherBrowser.run("set_password_update_new_password", { newPassword: null })
+      ).toBe("conflict")
+
+      expect(await getTwoFactorMethods(app, userId)).toEqual([])
+      await expectOk(visitor!.run("set_password_reset_new_password", { newPassword }))
+    }
+  )
+
+  test("a removal of a method that is already gone keeps what was started since", async () => {
+    app = await createTestApp({ ...everything, ...options })
+    const account = await createAccount(["email_code"])
+    const { browser, userId } = account
+    const otherBrowser = await signInAgain(account, "email_code")
+    await startDeletion(account, "email_code", "email_code")
+
+    // Someone turned it off in the database.
+    await app.database.query("UPDATE user SET two_factor_enabled = 0")
+    await app.database.query("DELETE FROM two_factor")
+    await app.database.query("DELETE FROM recovery_code")
+
+    await expectOk(otherBrowser.run("start_two_factor_registration"))
+    await verifyIdentityWithEmailCode(app, otherBrowser)
+    const visitor = await startVerifiedPasswordReset()
+
+    expect(
+      await browser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(browser))
+    ).toBe("conflict")
+
+    // It can't work later either, when the method is back.
+    expect(await app.database.countOperations("two_factor_deletion")).toBe(0)
+    await expectOk(visitor.run("set_password_reset_new_password", { newPassword }))
+    await verifyTwoFactorRegistration(app, otherBrowser, "email_code")
+    expect(await getTwoFactorMethods(app, userId)).toEqual(["email_code"])
+  })
+
   test("adding a method while the last one goes", async () => {
     app = await createTestApp({ ...everything, ...options })
     const account = await createAccount(["email_code"])

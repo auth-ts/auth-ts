@@ -20,7 +20,8 @@ The two username paths above show the possible outcomes. Your app learns which o
 const { passwordResetSession: session } = await auth.validateRequestPasswordResetToken(request)
 
 if (session.identityVerified) {
-  return { step: "new-password" }
+  const { twoFactorEnabled } = await auth.getUser(session.userId)
+  return { step: twoFactorEnabled && !session.twoFactorVerified ? "two-factor" : "new-password" }
 }
 
 const byEmail = session.emailCodeHash !== null

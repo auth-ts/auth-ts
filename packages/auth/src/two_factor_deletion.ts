@@ -16,11 +16,12 @@ import { createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   createTwoFactorChangeDeletionStatement,
-  createTwoFactorCleanupStatements
+  createTwoFactorRecoveryCodesDeletionStatements
 } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
 import {
   createUserVerificationInsertStatement,
+  createVerificationDeletionStatement,
   deleteUserVerification,
   insertUserVerification
 } from "./verification"
@@ -203,35 +204,48 @@ export async function completeTwoFactorDeletion(
   userId: string,
   twoFactorMethod: TwoFactorMethod
 ): Promise<{ twoFactorEnabled: boolean }> {
-  const verifiedCondition =
-    "EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'two_factor_deletion' AND identifier = ? AND identity_verified = 1)"
+  // Everything else goes first, while this still shows whether the method will be removed. If it's
+  // already gone, what was started since has to stay.
+  const condition = `EXISTS (SELECT 1 FROM two_factor WHERE user_id = ? AND method = ?)
+AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'two_factor_deletion' AND identifier = ? AND identity_verified = 1)`
 
-  const verifiedParams = [twoFactorDeletionSessionId, twoFactorMethod]
+  const params = [userId, twoFactorMethod, twoFactorDeletionSessionId, twoFactorMethod]
+
+  const lastMethodCondition = `NOT EXISTS (SELECT 1 FROM two_factor WHERE user_id = ? AND method <> ?) AND ${condition}`
+  const lastMethodParams = [userId, twoFactorMethod, ...params]
 
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
     {
-      statement: `DELETE FROM two_factor WHERE user_id = ? AND method = ? AND ${verifiedCondition} RETURNING id`,
-      params: [userId, twoFactorMethod, ...verifiedParams]
+      statement: `UPDATE user SET two_factor_enabled = 0, updated_at = ? WHERE id = ? AND two_factor_enabled = 1 AND ${lastMethodCondition} RETURNING id`,
+      params: [toUnixSeconds(new Date()), userId, ...lastMethodParams]
     },
-    {
-      statement: `UPDATE user SET two_factor_enabled = 0, updated_at = ? WHERE id = ? AND two_factor_enabled = 1
-AND NOT EXISTS (SELECT 1 FROM two_factor WHERE user_id = ?) AND ${verifiedCondition}
-RETURNING id`,
-      params: [toUnixSeconds(new Date()), userId, userId, ...verifiedParams]
-    },
-    ...createTwoFactorCleanupStatements(
+    ...createTwoFactorRecoveryCodesDeletionStatements(
       server,
       userId,
-      `EXISTS (SELECT 1 FROM user WHERE id = ? AND two_factor_enabled = 0) AND ${verifiedCondition}`,
-      [userId, ...verifiedParams]
+      lastMethodCondition,
+      lastMethodParams
     ),
-    createTwoFactorChangeDeletionStatement(userId, verifiedCondition, verifiedParams)
+    createTwoFactorChangeDeletionStatement(userId, `verification.id <> ? AND ${condition}`, [
+      twoFactorDeletionSessionId,
+      ...params
+    ]),
+    {
+      statement: `DELETE FROM two_factor WHERE user_id = ? AND method = ? AND ${condition} RETURNING id`,
+      params: [userId, twoFactorMethod, ...params]
+    },
+    createVerificationDeletionStatement(
+      "verification.id = ? AND verification.action = 'two_factor_deletion' AND verification.identity_verified = 1",
+      [twoFactorDeletionSessionId]
+    )
   ])
 
-  if (results[1] === undefined || results[1].count() < 1) {
+  const disabledRows = results[1]
+  const deletedRows = results.at(-2)
+
+  if (deletedRows === undefined || deletedRows.count() < 1) {
     throw new ItemNotFoundError()
   }
 
-  return { twoFactorEnabled: results[2] === undefined || results[2].count() < 1 }
+  return { twoFactorEnabled: disabledRows === undefined || disabledRows.count() < 1 }
 }
