@@ -456,6 +456,8 @@ const sql = generateSQL({
   username: true,
   passkeyOnly: true,
   twoFactor: true,
+  twoFactorEmailCode: true,
+  twoFactorPhoneCode: true,
   twoFactorTOTP: true,
   applicationActions: true,
   authMethods: { password: true, passkey: true, signinCode: true, oauth: true },

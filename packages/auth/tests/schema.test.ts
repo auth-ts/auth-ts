@@ -26,6 +26,8 @@ function createOptions(
     applicationActions: false,
     rateLimitsInDatabase: true,
     twoFactor: false,
+    twoFactorEmailCode: false,
+    twoFactorPhoneCode: false,
     twoFactorTOTP: false,
     ...options
   }
@@ -244,6 +246,8 @@ describe.each(cases)("$dialect, plural: $plural, camelCase: $camelCase", (names)
     const options = createOptions(undefined, {
       phoneNumber: true,
       twoFactor: true,
+      twoFactorEmailCode: true,
+      twoFactorPhoneCode: true,
       twoFactorTOTP: true,
       ...names
     })
@@ -341,6 +345,40 @@ describe.each<Dialect>(["sqlite", "postgresql"])("passkeys in the %s schema", (d
     expect(getTables(options)).toContain("username_update_session")
   })
 })
+
+describe.each<Dialect>(["sqlite", "postgresql"])(
+  "the codes of two-step verification in the %s schema",
+  (dialect) => {
+    test.each<[string, Partial<SchemaOptions>, string[]]>([
+      ["an app", { twoFactorTOTP: true }, []],
+      ["emails", { twoFactorEmailCode: true }, ["email_code_hash", "email_code_salt"]],
+      [
+        "texts",
+        { twoFactorPhoneCode: true },
+        ["phone_code_hash", "phone_code_salt", "phone_code_created_at"]
+      ]
+    ])("only has the columns for %s", (_, method, expected) => {
+      const options = createOptions(["password"], {
+        dialect,
+        phoneNumber: true,
+        twoFactor: true,
+        ...method
+      })
+
+      const sql = generateSQL(options).replaceAll('"', "")
+      const drizzle = generateDrizzleSchema(options)
+
+      for (const table of ["two_factor_verification_session", "two_factor_registration_session"]) {
+        const [definition] = new RegExp(`CREATE TABLE ${table} [^;]*`).exec(sql)!
+        const [schema] = new RegExp(`"${table}", {[^]*?\\n}`).exec(drizzle)!
+
+        for (const source of [definition, schema]) {
+          expect(source.match(/\b(email|phone)_code_\w+/g) ?? []).toEqual(expected)
+        }
+      }
+    })
+  }
+)
 
 describe.each<Dialect>(["sqlite", "postgresql"])(
   "two-step verification in the %s schema",

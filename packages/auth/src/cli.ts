@@ -141,6 +141,8 @@ async function readConfig(file: string): Promise<SchemaOptions> {
     },
     passkeyOnly: config.passkey?.allowPasskeyOnly === true,
     twoFactor: Boolean(config.password?.twoFactor),
+    twoFactorEmailCode: Boolean(config.password?.twoFactor?.sendTwoFactorEmailCode),
+    twoFactorPhoneCode: Boolean(config.password?.twoFactor?.sendTwoFactorPhoneCode),
     twoFactorTOTP: Boolean(config.password?.twoFactor?.totp),
     emailAddress: Boolean(config.emailAddress),
     phoneNumber: Boolean(config.phoneNumber),

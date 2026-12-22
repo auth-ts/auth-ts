@@ -99,10 +99,10 @@ export async function getTwoFactorRegistrationSession(
       server.twoFactorTOTP
         ? "CASE WHEN encrypted_totp_key IS NULL THEN 0 ELSE 1 END AS totp_key_issued"
         : "0 AS totp_key_issued",
-      server.emailAddress
+      server.twoFactorEmailCode
         ? "email_code_hash, email_code_salt"
         : "NULL AS email_code_hash, NULL AS email_code_salt",
-      server.phoneNumber
+      server.twoFactorPhoneCode
         ? "phone_code_hash, phone_code_salt, phone_code_created_at"
         : "NULL AS phone_code_hash, NULL AS phone_code_salt, NULL AS phone_code_created_at"
     ].join(", ")} FROM two_factor_registration_session WHERE id = ?`,

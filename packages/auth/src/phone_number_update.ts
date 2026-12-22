@@ -308,7 +308,7 @@ WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = (${complet
             }
           ]
         : []),
-      ...(server.twoFactor
+      ...(server.twoFactorPhoneCode
         ? [
             {
               statement: `UPDATE two_factor_verification_session SET phone_code_hash = NULL, phone_code_salt = NULL, phone_code_created_at = NULL WHERE user_id = (${completablePhoneNumberUpdateSessionUserIdQuery})`,

@@ -294,7 +294,7 @@ WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = (${complet
             }
           ]
         : []),
-      ...(server.twoFactor
+      ...(server.twoFactorEmailCode
         ? [
             {
               statement: `UPDATE two_factor_verification_session SET email_code_hash = NULL, email_code_salt = NULL WHERE user_id = (${completableEmailAddressUpdateSessionUserIdQuery})`,

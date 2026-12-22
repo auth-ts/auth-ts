@@ -93,11 +93,11 @@ export async function getTwoFactorVerificationSession(
 ): Promise<TwoFactorVerificationSession> {
   const row = await server.database.queryOne(
     `SELECT two_factor_verification_session.user_id, two_factor_verification_session.secret_hash, two_factor_verification_session.verifying_action, two_factor_verification_session.password_reset_session_id, two_factor_verification_session.created_at, user.two_factor_method, ${
-      server.emailAddress
+      server.twoFactorEmailCode
         ? "two_factor_verification_session.email_code_hash, two_factor_verification_session.email_code_salt"
         : "NULL AS email_code_hash, NULL AS email_code_salt"
     }, ${
-      server.phoneNumber
+      server.twoFactorPhoneCode
         ? "two_factor_verification_session.phone_code_hash, two_factor_verification_session.phone_code_salt, two_factor_verification_session.phone_code_created_at"
         : "NULL AS phone_code_hash, NULL AS phone_code_salt, NULL AS phone_code_created_at"
     } FROM two_factor_verification_session

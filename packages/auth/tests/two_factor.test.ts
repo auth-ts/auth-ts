@@ -1460,6 +1460,61 @@ describe("password-only apps", () => {
     expect(app.logs.filter(({ type }) => type.includes("error"))).toEqual([])
   })
 
+  test.each(
+    methods.flatMap((method) => [
+      [method, "SQLite", createSQLiteDatabase] as const,
+      [method, "Postgres", createDrizzlePostgresDatabase] as const
+    ])
+  )("only offering %s works on %s", async (method, _, createDatabase) => {
+    app = await createTestApp({ ...everything, twoFactor: { methods: [method] }, createDatabase })
+    const { browser, userId, totpKey } = await createAccount(app, method)
+    const visitor = app.openBrowser()
+
+    expect(await visitor.run("sign_in", { username: "davey", password })).toBe(
+      "two_factor_required"
+    )
+
+    // Both changes also end the codes that were sent to the old ones.
+    await expectOk(browser.run("start_email_address_update"))
+    expect(await verifyIdentity(app, browser, method, totpKey)).toBe("ok")
+
+    await expectOk(
+      browser.run("set_email_address_update_new_email_address", {
+        newEmailAddress: "new@example.com"
+      })
+    )
+
+    await expectOk(
+      browser.run("verify_email_address_update_new_email_address_verification_code", {
+        verificationCode: app.lastCode("sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail")
+      })
+    )
+
+    advanceTime(minute)
+    await expectOk(browser.run("start_phone_number_update"))
+    expect(await verifyIdentity(app, browser, method, totpKey)).toBe("ok")
+
+    await expectOk(
+      browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber: "+14155550199" })
+    )
+
+    await expectOk(
+      browser.run("verify_phone_number_update_new_phone_number_verification_code", {
+        verificationCode: app.lastCode("sendPhoneNumberUpdateNewPhoneNumberVerificationCode")
+      })
+    )
+
+    advanceTime(minute)
+    expect(await verifySecondStep(app, visitor, method, totpKey)).toBe("ok")
+
+    expect(await app.auth.getUser(userId)).toMatchObject({
+      emailAddress: "new@example.com",
+      phoneNumber: "+14155550199"
+    })
+
+    expect(app.logs.filter(({ type }) => type.includes("error"))).toEqual([])
+  })
+
   test("without it, an account has the same actions and tables as before", async () => {
     app = await createTestApp({ methods: ["password"] })
     const browser = app.openBrowser()

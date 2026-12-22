@@ -196,6 +196,10 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     },
     passkeyOnly: configured.includes("passkey") && allowPasskeyOnly,
     twoFactor: configured.includes("password") && twoFactor !== undefined,
+    twoFactorEmailCode:
+      configured.includes("password") && (twoFactor?.methods.includes("email_code") ?? false),
+    twoFactorPhoneCode:
+      configured.includes("password") && (twoFactor?.methods.includes("phone_code") ?? false),
     twoFactorTOTP:
       configured.includes("password") && (twoFactor?.methods.includes("totp") ?? false),
     emailAddress,

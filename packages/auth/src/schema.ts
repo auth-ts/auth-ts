@@ -10,7 +10,12 @@ import {
 
 type Identifier = "emailAddress" | "phoneNumber" | "username"
 
-type Feature = "passkeyOnly" | "twoFactor" | "twoFactorTOTP"
+type Feature =
+  | "passkeyOnly"
+  | "twoFactor"
+  | "twoFactorEmailCode"
+  | "twoFactorPhoneCode"
+  | "twoFactorTOTP"
 
 interface Column {
   name: string
@@ -40,6 +45,8 @@ export interface SchemaOptions extends AuthDatabaseNames {
   authMethods: Record<AuthMethod, boolean>
   passkeyOnly: boolean
   twoFactor: boolean
+  twoFactorEmailCode: boolean
+  twoFactorPhoneCode: boolean
   twoFactorTOTP: boolean
   emailAddress: boolean
   phoneNumber: boolean
@@ -410,11 +417,11 @@ const tables: Table[] = [
       { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "verifying_action", type: "TEXT", notNull: true },
       { name: "password_reset_session_id", type: "TEXT", references: "password_reset_session" },
-      { name: "email_code_hash", type: "BLOB", identifier: "emailAddress" },
-      { name: "email_code_salt", type: "BLOB", identifier: "emailAddress" },
-      { name: "phone_code_hash", type: "BLOB", identifier: "phoneNumber" },
-      { name: "phone_code_salt", type: "BLOB", identifier: "phoneNumber" },
-      { name: "phone_code_created_at", type: "TIME", identifier: "phoneNumber" },
+      { name: "email_code_hash", type: "BLOB", features: ["twoFactorEmailCode"] },
+      { name: "email_code_salt", type: "BLOB", features: ["twoFactorEmailCode"] },
+      { name: "phone_code_hash", type: "BLOB", features: ["twoFactorPhoneCode"] },
+      { name: "phone_code_salt", type: "BLOB", features: ["twoFactorPhoneCode"] },
+      { name: "phone_code_created_at", type: "TIME", features: ["twoFactorPhoneCode"] },
       { name: "created_at", type: "TIME", notNull: true }
     ],
     indexes: [
@@ -431,11 +438,11 @@ const tables: Table[] = [
     columns: [
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
       { name: "encrypted_totp_key", type: "BLOB", features: ["twoFactorTOTP"] },
-      { name: "email_code_hash", type: "BLOB", identifier: "emailAddress" },
-      { name: "email_code_salt", type: "BLOB", identifier: "emailAddress" },
-      { name: "phone_code_hash", type: "BLOB", identifier: "phoneNumber" },
-      { name: "phone_code_salt", type: "BLOB", identifier: "phoneNumber" },
-      { name: "phone_code_created_at", type: "TIME", identifier: "phoneNumber" }
+      { name: "email_code_hash", type: "BLOB", features: ["twoFactorEmailCode"] },
+      { name: "email_code_salt", type: "BLOB", features: ["twoFactorEmailCode"] },
+      { name: "phone_code_hash", type: "BLOB", features: ["twoFactorPhoneCode"] },
+      { name: "phone_code_salt", type: "BLOB", features: ["twoFactorPhoneCode"] },
+      { name: "phone_code_created_at", type: "TIME", features: ["twoFactorPhoneCode"] }
     ]
   }),
   actionSessionTable({

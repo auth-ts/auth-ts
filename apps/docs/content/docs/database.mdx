@@ -64,7 +64,7 @@ If you add your first name to [`applicationActions`](/docs/account/application-a
 
 ## Two-step verification tables
 
-`password: { twoFactor }` adds `user.two_factor_method`, which is empty for existing accounts, and tables for [setting it up, using it and turning it off](/docs/account/two-factor). It also adds the tables for [recovery codes](/docs/account/recovery-codes) and [identity checks](/docs/account/verify), if you don't have them. `totp` adds `totp_credential`, where the keys of authenticator apps are encrypted.
+`password: { twoFactor }` adds `user.two_factor_method`, which is empty for existing accounts, and tables for [setting it up, using it and turning it off](/docs/account/two-factor). It also adds the tables for [recovery codes](/docs/account/recovery-codes) and [identity checks](/docs/account/verify), if you don't have them. `totp` adds `totp_credential`, where the keys of authenticator apps are encrypted. Each method also has its own columns, so create the tables again when you add one later.
 
 Regenerate the schema and apply the migration before you deploy the new configuration. `enabled: false` keeps every table.
 
