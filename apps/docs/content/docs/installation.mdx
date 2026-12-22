@@ -95,7 +95,7 @@ export const authClient = createAuthClient<typeof auth>()
 
 `authClient.sendAction()` calls the server. Action names, values and error codes are all typed. See [how sessions work](/docs/sessions) for cookie lifetimes and renewal.
 
-A type-only import lets your editor suggest actions for the methods you configured. Use `createAuthClient()` for the full action list. Both call the same endpoint.
+With a type-only import, your editor suggests the actions for the methods you configured. It also reports an error if you send a phone number, email address or username your app isn't set up for. Use `createAuthClient()` for the full action list. Both call the same endpoint.
 
 Next, [create the database tables](/docs/database). To start from a different set of methods, use the [configurator](/docs/configurator).
 
