@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "0861be88-b1ba-45af-9f4d-fd3a7610a073",
+  "id": "6e81311a-9147-4f5f-afcd-e82b34a80ebb",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -854,7 +854,7 @@
         }
       ],
       "isUnique": false,
-      "where": null,
+      "where": "(\"verifications\".\"targetId\" is not null)",
       "origin": "manual",
       "entityType": "indexes"
     },

@@ -23,7 +23,7 @@ interface Table {
   name: string
   isNeeded?: (options: SchemaOptions) => boolean
   columns: Column[]
-  indexes?: { name: string; columns: string[]; unique?: boolean }[]
+  indexes?: { name: string; columns: string[]; unique?: boolean; whereNotNull?: string }[]
 }
 
 export interface SchemaOptions extends AuthDatabaseNames {
@@ -135,7 +135,13 @@ const tables: Table[] = [
       { name: "error_url", type: "TEXT", isNeeded: hasOAuth }
     ],
     indexes: [
-      { name: "verification_target_id_index", columns: ["target_id"] },
+      // Most rows have no target. With them in the index, SQLite's statistics can make it scan the
+      // table instead.
+      {
+        name: "verification_target_id_index",
+        columns: ["target_id"],
+        whereNotNull: "target_id"
+      },
       { name: "verification_user_id_index", columns: ["user_id"] },
       { name: "verification_session_id_index", columns: ["session_id"] }
     ]
@@ -231,7 +237,10 @@ function getTables(options: SchemaOptions): Table[] {
           options
         ),
         columns: index.columns.map((column) => renameColumn(column, options)),
-        unique: index.unique
+        unique: index.unique,
+        ...(index.whereNotNull !== undefined && {
+          whereNotNull: renameColumn(index.whereNotNull, options)
+        })
       }))
     }))
 }
@@ -263,7 +272,7 @@ export function generateSQL(options: SchemaOptions): string {
         .join(",\n")}\n)${dialect === "sqlite" ? " STRICT" : ""};\n`,
       ...indexes.map(
         (index) =>
-          `CREATE ${index.unique === true ? "UNIQUE " : ""}INDEX ${quote(index.name)} ON ${quote(name)}(${index.columns.map(quote).join(", ")});\n`
+          `CREATE ${index.unique === true ? "UNIQUE " : ""}INDEX ${quote(index.name)} ON ${quote(name)}(${index.columns.map(quote).join(", ")})${index.whereNotNull === undefined ? "" : ` WHERE ${quote(index.whereNotNull)} IS NOT NULL`};\n`
       )
     ])
     .join("\n")
@@ -329,12 +338,13 @@ export function generateDrizzleSchema(options: SchemaOptions): string {
 
     const indexLines = indexes.map(
       (index) =>
-        `  ${index.unique === true ? "uniqueIndex" : "index"}("${index.name}").on(${index.columns.map((column) => `table.${toCamelCase(column)}`).join(", ")})`
+        `  ${index.unique === true ? "uniqueIndex" : "index"}("${index.name}").on(${index.columns.map((column) => `table.${toCamelCase(column)}`).join(", ")})${index.whereNotNull === undefined ? "" : `.where(isNotNull(table.${toCamelCase(index.whereNotNull)}))`}`
     )
 
     const extra = indexLines.length === 0 ? "" : `, (table) => [\n${indexLines.join(",\n")}\n]`
     return `export const ${toCamelCase(name)} = ${drizzle.table}("${name}", {\n${columnLines.join(",\n")}\n}${extra})\n`
   })
 
-  return `${drizzle.header(hasUniqueIndex ? ["uniqueIndex"] : [])}\n${statements.join("\n")}`
+  return `import { isNotNull } from "drizzle-orm"
+${drizzle.header(hasUniqueIndex ? ["uniqueIndex"] : [])}\n${statements.join("\n")}`
 }

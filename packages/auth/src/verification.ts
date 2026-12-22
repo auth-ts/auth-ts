@@ -182,6 +182,7 @@ export async function insertUserVerification(
 }
 
 // Also deletes everything that belongs to the rows. The other uses of target_id are never followed.
+// SQLite keeps the order of a CROSS JOIN, so it always looks up the related rows with the index.
 export function createVerificationDeletionStatement(
   condition: string,
   params: unknown[],
@@ -191,8 +192,8 @@ export function createVerificationDeletionStatement(
     statement: `WITH RECURSIVE ended AS (
 SELECT verification.id FROM verification WHERE ${condition}
 UNION
-SELECT verification.id FROM verification INNER JOIN ended ON verification.target_id = ended.id
-WHERE ${createActionCondition(Object.keys(relatedActions) as RelatedAction[])}
+SELECT verification.id FROM ended CROSS JOIN verification
+WHERE verification.target_id = ended.id AND ${createActionCondition(Object.keys(relatedActions) as RelatedAction[])}
 )
 DELETE FROM verification WHERE id IN (SELECT id FROM ended) ${returning}`,
     params

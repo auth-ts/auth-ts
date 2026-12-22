@@ -1,6 +1,6 @@
 import { getTableConfig as getPostgresTableConfig, PgTable } from "drizzle-orm/pg-core"
 import { getTableConfig as getSQLiteTableConfig, SQLiteTable } from "drizzle-orm/sqlite-core"
-import { is } from "drizzle-orm"
+import { Column, is } from "drizzle-orm"
 import { createJiti } from "jiti"
 import { describe, expect, test } from "vitest"
 import type { AuthMethod } from "../src/action_definitions"
@@ -197,7 +197,11 @@ describe.each<Dialect>(["sqlite", "postgresql"])("verifications in the %s schema
     expect(sql).toMatch(/ target_id TEXT,/)
     expect(sql).toMatch(/ identity_verified INTEGER NOT NULL DEFAULT 0/)
 
-    for (const column of ["target_id", "user_id", "session_id"]) {
+    expect(sql).toContain(
+      "CREATE INDEX verification_target_id_index ON verification(target_id) WHERE target_id IS NOT NULL;"
+    )
+
+    for (const column of ["user_id", "session_id"]) {
       expect(sql).toContain(`CREATE INDEX verification_${column}_index ON verification(${column});`)
     }
   })
@@ -208,7 +212,10 @@ test("names can be plural and in camel case", () => {
   expect(schema).toContain('verifications = sqliteTable("verifications"')
   expect(schema).toContain('sessions = sqliteTable("sessions"')
   expect(schema).toContain('identityVerified: integer("identityVerified")')
-  expect(schema).toContain('index("verificationsTargetIdIndex")')
+
+  expect(schema).toContain(
+    'index("verificationsTargetIdIndex").on(table.targetId).where(isNotNull(table.targetId))'
+  )
 })
 
 test("a user's email address is unique, but can be missing", () => {
@@ -267,7 +274,11 @@ describe.each(cases)("$dialect, plural: $plural, camelCase: $camelCase", (names)
           indexes: indexes
             .map(({ config }) => {
               const columns = config.columns.map((column) => (column as { name: string }).name)
-              return `${config.name} ${columns.join(", ")}${config.unique ? " UNIQUE" : ""}`
+
+              const [notNullColumn] =
+                config.where?.queryChunks.filter((chunk) => is(chunk, Column)) ?? []
+
+              return `${config.name} ${columns.join(", ")}${config.unique ? " UNIQUE" : ""}${notNullColumn === undefined ? "" : ` WHERE ${notNullColumn.name} IS NOT NULL`}`
             })
             .sort()
         }
@@ -283,9 +294,14 @@ describe.each(cases)("$dialect, plural: $plural, camelCase: $camelCase", (names)
           .split(",\n")
           .map((line) => line.trim().replace(/REFERENCES \w+\(id\)/, "REFERENCES")),
         indexes: [
-          ...sql.matchAll(new RegExp(`CREATE (UNIQUE )?INDEX (\\w+) ON ${name}\\((.*)\\)`, "g"))
+          ...sql.matchAll(
+            new RegExp(`CREATE (UNIQUE )?INDEX (\\w+) ON ${name}\\((.*)\\)( WHERE .*)?;`, "g")
+          )
         ]
-          .map(([, unique, index, columns]) => `${index} ${columns}${unique ? " UNIQUE" : ""}`)
+          .map(
+            ([, unique, index, columns, where = ""]) =>
+              `${index} ${columns}${unique ? " UNIQUE" : ""}${where}`
+          )
           .sort()
       }
     })
