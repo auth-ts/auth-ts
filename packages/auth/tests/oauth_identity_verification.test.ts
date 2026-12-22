@@ -81,7 +81,7 @@ test("confirms every action, and nothing else", async () => {
   }
 
   expect(await app.database.count("identity_verification_session")).toBe(0)
-  expect(await app.database.count("auth_session")).toBe(1)
+  expect(await app.database.count("session")).toBe(1)
   expect(await app.database.count("user")).toBe(1)
   expect(await app.database.count("oauth_account")).toBe(1)
   expect(await getUserId(app, browser)).toBe(userId)
@@ -127,7 +127,7 @@ describe("the account", () => {
     const otherUser = { id: "2", emailAddress: "other@example.com" }
     expect(await signInWithOAuth(app, app.openBrowser(), otherUser)).toBe("ok")
     await expectOk(browser.run("start_account_deletion"))
-    const sessionCount = await app.database.count("auth_session")
+    const sessionCount = await app.database.count("session")
 
     // The last one has the user's email address, but isn't connected.
     for (const user of [otherUser, { id: "3" }]) {
@@ -149,7 +149,7 @@ describe("the account", () => {
 
     expect(await getUserId(app, browser)).toBe(userId)
     expect(await app.auth.getUserOAuthAccounts(userId)).toHaveLength(1)
-    expect(await app.database.count("auth_session")).toBe(sessionCount)
+    expect(await app.database.count("session")).toBe(sessionCount)
     expect(await app.database.count("user")).toBe(2)
 
     expect(await verifyIdentityWithOAuth(app, browser)).toBe("ok")

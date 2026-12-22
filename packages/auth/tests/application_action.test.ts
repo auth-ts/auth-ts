@@ -845,7 +845,7 @@ test("nothing starts for a session that has just been deleted", async () => {
   const transaction = database.transaction.bind(database)
 
   vi.spyOn(database, "transaction").mockImplementationOnce(async (statements) => {
-    await app.database.query("DELETE FROM auth_session")
+    await app.database.query("DELETE FROM session")
     return await transaction(statements)
   })
 

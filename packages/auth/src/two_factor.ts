@@ -207,7 +207,7 @@ export function createTwoFactorCleanupStatements(
       conditionParams
     ),
     {
-      statement: `DELETE FROM two_factor_registration_session WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = ?) AND ${condition}`,
+      statement: `DELETE FROM two_factor_registration_session WHERE auth_session_id IN (SELECT id FROM session WHERE user_id = ?) AND ${condition}`,
       params: [userId, ...conditionParams]
     },
     ...(server.twoFactorTOTP

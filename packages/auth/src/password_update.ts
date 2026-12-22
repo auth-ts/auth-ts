@@ -227,9 +227,9 @@ export async function completePasswordUpdateSession(
     results = await server.database.transaction([
       {
         statement: `UPDATE user SET password_hash = ?, password_salt = ?
-FROM auth_session
-JOIN password_update_session ON password_update_session.auth_session_id = auth_session.id
-WHERE user.id = auth_session.user_id
+FROM session
+JOIN password_update_session ON password_update_session.auth_session_id = session.id
+WHERE user.id = session.user_id
 AND password_update_session.id = ?
 AND password_update_session.identity_verified = 1
 AND (password_update_session.initial_password = 0 OR user.password_hash IS NULL)

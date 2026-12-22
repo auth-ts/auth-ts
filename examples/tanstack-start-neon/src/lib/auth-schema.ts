@@ -36,8 +36,8 @@ export const passkey = pgTable(
   (table) => [index("passkey_user_id_index").on(table.userId)]
 )
 
-export const authSession = pgTable(
-  "auth_session",
+export const session = pgTable(
+  "session",
   {
     id: text("id").notNull().primaryKey(),
     userId: text("user_id")
@@ -52,8 +52,8 @@ export const authSession = pgTable(
     userAgent: text("user_agent")
   },
   (table) => [
-    index("auth_session_user_id_index").on(table.userId),
-    index("auth_session_expires_at_index").on(table.expiresAt)
+    index("session_user_id_index").on(table.userId),
+    index("session_expires_at_index").on(table.expiresAt)
   ]
 )
 
@@ -118,7 +118,7 @@ export const identityVerificationSession = pgTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("auth_session_id")
       .notNull()
-      .references(() => authSession.id, { onDelete: "cascade" }),
+      .references(() => session.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     verifyingAction: text("verifying_action").notNull(),
     verifyingActionId: text("verifying_action_id").notNull(),
@@ -149,7 +149,7 @@ export const emailAddressUpdateSession = pgTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("auth_session_id")
       .notNull()
-      .references(() => authSession.id, { onDelete: "cascade" }),
+      .references(() => session.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     identityVerified: integer("identity_verified").notNull().default(0),
     newEmailAddress: text("new_email_address"),
@@ -165,7 +165,7 @@ export const phoneNumberUpdateSession = pgTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("auth_session_id")
       .notNull()
-      .references(() => authSession.id, { onDelete: "cascade" }),
+      .references(() => session.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     identityVerified: integer("identity_verified").notNull().default(0),
     newPhoneNumber: text("new_phone_number"),
@@ -185,7 +185,7 @@ export const usernameUpdateSession = pgTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("auth_session_id")
       .notNull()
-      .references(() => authSession.id, { onDelete: "cascade" }),
+      .references(() => session.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     identityVerified: integer("identity_verified").notNull().default(0),
     createdAt: bigint("created_at", { mode: "number" }).notNull()
@@ -199,7 +199,7 @@ export const passkeyRegistrationSession = pgTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("auth_session_id")
       .notNull()
-      .references(() => authSession.id, { onDelete: "cascade" }),
+      .references(() => session.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     identityVerified: integer("identity_verified").notNull().default(0),
     passkeyWebauthnCredentialId: bytea("passkey_webauthn_credential_id"),
@@ -216,7 +216,7 @@ export const passkeyDeletionSession = pgTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("auth_session_id")
       .notNull()
-      .references(() => authSession.id, { onDelete: "cascade" }),
+      .references(() => session.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     passkeyId: text("passkey_id")
       .notNull()
@@ -233,7 +233,7 @@ export const passkeyOnlyUpdateSession = pgTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("auth_session_id")
       .notNull()
-      .references(() => authSession.id, { onDelete: "cascade" }),
+      .references(() => session.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     passkeyOnly: integer("passkey_only").notNull(),
     identityVerified: integer("identity_verified").notNull().default(0),
@@ -261,7 +261,7 @@ export const recoveryCodeGenerationSession = pgTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("auth_session_id")
       .notNull()
-      .references(() => authSession.id, { onDelete: "cascade" }),
+      .references(() => session.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     identityVerified: integer("identity_verified").notNull().default(0),
     createdAt: bigint("created_at", { mode: "number" }).notNull()
@@ -295,9 +295,9 @@ export const authSessionDeletionSession = pgTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("auth_session_id")
       .notNull()
-      .references(() => authSession.id, { onDelete: "cascade" }),
+      .references(() => session.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
-    targetAuthSessionId: text("target_auth_session_id").references(() => authSession.id, {
+    targetAuthSessionId: text("target_auth_session_id").references(() => session.id, {
       onDelete: "cascade"
     }),
     allOtherDevices: integer("all_other_devices").notNull().default(0),
@@ -318,7 +318,7 @@ export const applicationActionSession = pgTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("auth_session_id")
       .notNull()
-      .references(() => authSession.id, { onDelete: "cascade" }),
+      .references(() => session.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     action: text("action").notNull(),
     operationId: text("operation_id").notNull(),
@@ -334,7 +334,7 @@ export const accountDeletionSession = pgTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("auth_session_id")
       .notNull()
-      .references(() => authSession.id, { onDelete: "cascade" }),
+      .references(() => session.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     identityVerified: integer("identity_verified").notNull().default(0),
     createdAt: bigint("created_at", { mode: "number" }).notNull()
@@ -348,7 +348,7 @@ export const passwordUpdateSession = pgTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("auth_session_id")
       .notNull()
-      .references(() => authSession.id, { onDelete: "cascade" }),
+      .references(() => session.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     identityVerified: integer("identity_verified").notNull().default(0),
     initialPassword: integer("initial_password").notNull().default(0),
@@ -422,7 +422,7 @@ export const twoFactorRegistrationSession = pgTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("auth_session_id")
       .notNull()
-      .references(() => authSession.id, { onDelete: "cascade" }),
+      .references(() => session.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     identityVerified: integer("identity_verified").notNull().default(0),
     encryptedTotpKey: bytea("encrypted_totp_key"),
@@ -444,7 +444,7 @@ export const twoFactorDeletionSession = pgTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("auth_session_id")
       .notNull()
-      .references(() => authSession.id, { onDelete: "cascade" }),
+      .references(() => session.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     identityVerified: integer("identity_verified").notNull().default(0),
     createdAt: bigint("created_at", { mode: "number" }).notNull()
@@ -494,7 +494,7 @@ export const oauthAccountConnectionSession = pgTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("auth_session_id")
       .notNull()
-      .references(() => authSession.id, { onDelete: "cascade" }),
+      .references(() => session.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     provider: text("provider").notNull(),
     identityVerified: integer("identity_verified").notNull().default(0),
@@ -515,7 +515,7 @@ export const oauthAccountDisconnectionSession = pgTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("auth_session_id")
       .notNull()
-      .references(() => authSession.id, { onDelete: "cascade" }),
+      .references(() => session.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     oauthAccountId: text("oauth_account_id")
       .notNull()

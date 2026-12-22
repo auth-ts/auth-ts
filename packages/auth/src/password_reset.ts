@@ -360,7 +360,7 @@ RETURNING user.id`,
         params: [newUserPasswordHash, newUserPasswordSalt, passwordResetSessionId]
       },
       {
-        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
+        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
 SELECT ?, user_id, ?, ?, ?, ?, ?, ?, ? FROM password_reset_session
 WHERE id = ?
 AND identity_verified = 1
@@ -381,12 +381,12 @@ ${createUserIdNotPasskeyOnlyCondition(server)}`,
       ...createTwoFactorVerificationSessionsDeletionStatements(
         server,
         userId,
-        "EXISTS (SELECT 1 FROM auth_session WHERE id = ?)",
+        "EXISTS (SELECT 1 FROM session WHERE id = ?)",
         [authSession.id]
       ),
       {
         statement:
-          "DELETE FROM password_reset_session WHERE id = ? AND EXISTS (SELECT 1 FROM auth_session WHERE id = ?)",
+          "DELETE FROM password_reset_session WHERE id = ? AND EXISTS (SELECT 1 FROM session WHERE id = ?)",
         params: [passwordResetSessionId, authSession.id]
       }
     ])

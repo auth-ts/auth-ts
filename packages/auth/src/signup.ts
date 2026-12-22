@@ -453,7 +453,7 @@ RETURNING id, ${returnedColumns}`,
         ]
       },
       {
-        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
+        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
 SELECT ?, user.id, ?, ?, ?, ?, ?, ?, ? FROM user
 INNER JOIN signup_session ON signup_session.target_user_id = user.id
 WHERE signup_session.id = ?`,
@@ -564,7 +564,7 @@ RETURNING webauthn_credential_id, cose_public_key, webauthn_authenticator_id, na
         params: [passkeyId, passkeyName, toUnixSeconds(now), signupSessionId]
       },
       {
-        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
+        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
 SELECT ?, user.id, ?, ?, ?, ?, ?, ?, ? FROM user
 INNER JOIN signup_session ON signup_session.target_user_id = user.id
 WHERE signup_session.id = ?`,

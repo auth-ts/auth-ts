@@ -275,8 +275,8 @@ export async function replacePhoneNumberUpdateSessionNewPhoneNumberVerificationC
   return newPhoneNumberVerificationCode
 }
 
-const completablePhoneNumberUpdateSessionUserIdQuery = `SELECT auth_session.user_id FROM phone_number_update_session
-INNER JOIN auth_session ON auth_session.id = phone_number_update_session.auth_session_id
+const completablePhoneNumberUpdateSessionUserIdQuery = `SELECT session.user_id FROM phone_number_update_session
+INNER JOIN session ON session.id = phone_number_update_session.auth_session_id
 WHERE phone_number_update_session.id = ?
 AND phone_number_update_session.new_phone_number IS NOT NULL
 AND phone_number_update_session.identity_verified = 1`
@@ -290,9 +290,9 @@ export async function completePhoneNumberUpdate(
   try {
     results = await server.database.transaction([
       {
-        statement: `UPDATE user SET phone_number = phone_number_update_session.new_phone_number FROM auth_session
-INNER JOIN phone_number_update_session ON auth_session.id = phone_number_update_session.auth_session_id
-WHERE user.id = auth_session.user_id
+        statement: `UPDATE user SET phone_number = phone_number_update_session.new_phone_number FROM session
+INNER JOIN phone_number_update_session ON session.id = phone_number_update_session.auth_session_id
+WHERE user.id = session.user_id
 AND phone_number_update_session.id = ?
 AND phone_number_update_session.new_phone_number IS NOT NULL
 AND phone_number_update_session.identity_verified = 1
@@ -303,7 +303,7 @@ RETURNING user.id`,
         ? [
             {
               statement: `UPDATE identity_verification_session SET phone_code_hash = NULL, phone_code_salt = NULL, phone_code_created_at = NULL
-WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = (${completablePhoneNumberUpdateSessionUserIdQuery}))`,
+WHERE auth_session_id IN (SELECT id FROM session WHERE user_id = (${completablePhoneNumberUpdateSessionUserIdQuery}))`,
               params: [phoneNumberUpdateSessionId]
             }
           ]
@@ -385,7 +385,7 @@ RETURNING id`,
       ? [
           {
             statement: `UPDATE identity_verification_session SET phone_code_hash = NULL, phone_code_salt = NULL, phone_code_created_at = NULL
-WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = ?) AND ${removedCondition}`,
+WHERE auth_session_id IN (SELECT id FROM session WHERE user_id = ?) AND ${removedCondition}`,
             params: [userId, userId]
           }
         ]

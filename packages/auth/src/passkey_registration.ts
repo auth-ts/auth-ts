@@ -232,22 +232,22 @@ export async function completePasskeyRegistration(
       {
         statement: `SELECT count(*) AS count FROM passkey
 WHERE user_id = (
-SELECT auth_session.user_id FROM passkey_registration_session
-INNER JOIN auth_session ON passkey_registration_session.auth_session_id = auth_session.id
+SELECT session.user_id FROM passkey_registration_session
+INNER JOIN session ON passkey_registration_session.auth_session_id = session.id
 WHERE passkey_registration_session.id = ?
 )`,
         params: [passkeyRegistrationSessionId]
       },
       {
         statement: `INSERT INTO passkey (id, user_id, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name, created_at)
-SELECT ?, auth_session.user_id, passkey_registration_session.passkey_webauthn_credential_id, passkey_registration_session.passkey_cose_public_key, passkey_registration_session.passkey_webauthn_authenticator_id, ?, ? FROM passkey_registration_session
-INNER JOIN auth_session ON passkey_registration_session.auth_session_id = auth_session.id
+SELECT ?, session.user_id, passkey_registration_session.passkey_webauthn_credential_id, passkey_registration_session.passkey_cose_public_key, passkey_registration_session.passkey_webauthn_authenticator_id, ?, ? FROM passkey_registration_session
+INNER JOIN session ON passkey_registration_session.auth_session_id = session.id
 WHERE passkey_registration_session.id = ?
 AND passkey_registration_session.passkey_webauthn_credential_id IS NOT NULL
 AND passkey_registration_session.passkey_cose_public_key IS NOT NULL
 AND passkey_registration_session.passkey_webauthn_authenticator_id IS NOT NULL
 AND passkey_registration_session.identity_verified = 1
-AND (SELECT count(*) FROM passkey WHERE passkey.user_id = auth_session.user_id) < ?
+AND (SELECT count(*) FROM passkey WHERE passkey.user_id = session.user_id) < ?
 RETURNING user_id, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name`,
         params: [
           passkeyId,

@@ -99,7 +99,7 @@ export async function completePasskeySignin(
   try {
     results = await server.database.transaction([
       {
-        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
+        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
 SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? FROM passkey_signin_attempt WHERE id = ?
 AND EXISTS (SELECT 1 FROM passkey WHERE passkey.id = ?)
 RETURNING id`,

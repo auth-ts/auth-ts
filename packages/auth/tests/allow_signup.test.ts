@@ -64,7 +64,7 @@ describe.each([
   async function expectNoAccount(app: TestApp): Promise<void> {
     expect(await app.database.count("user")).toBe(0)
     expect(await app.database.count("oauth_account")).toBe(0)
-    expect(await app.database.count("auth_session")).toBe(0)
+    expect(await app.database.count("session")).toBe(0)
   }
 
   test.each<[string, TestAppOptions["allowSignup"]]>([

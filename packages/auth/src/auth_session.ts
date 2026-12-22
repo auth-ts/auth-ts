@@ -118,7 +118,7 @@ export async function createAuthSession(
   const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
 
   const insertStatement: DatabaseStatement = {
-    statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
+    statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
 SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM user WHERE id = ? ${createNotPasskeyOnlyCondition(server)}
 RETURNING id`,
     params: [
@@ -152,7 +152,7 @@ RETURNING id`,
       throw new ItemConflictError()
     }
 
-    throw new Error(`failed to insert into auth_session table: ${String(error)}`)
+    throw new Error(`failed to insert into session table: ${String(error)}`)
   }
 
   if (rows === undefined || rows.count() < 1) {
@@ -169,7 +169,7 @@ RETURNING id`,
 
 export async function getAuthSession(server: Server, authSessionId: string): Promise<AuthSession> {
   const row = await server.database.queryOne(
-    "SELECT user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent FROM auth_session WHERE id = ?",
+    "SELECT user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent FROM session WHERE id = ?",
     [authSessionId]
   )
 
@@ -201,7 +201,7 @@ export async function getUserAuthSessions(
   userId: string
 ): Promise<AuthSessionInfo[]> {
   const rows = await server.database.query(
-    "SELECT id, created_at, updated_at, expires_at, ip_address, ip_country, user_agent FROM auth_session WHERE user_id = ? AND expires_at > ? ORDER BY updated_at DESC, created_at DESC, id",
+    "SELECT id, created_at, updated_at, expires_at, ip_address, ip_country, user_agent FROM session WHERE user_id = ? AND expires_at > ? ORDER BY updated_at DESC, created_at DESC, id",
     [userId, toUnixSeconds(new Date())]
   )
 
@@ -269,7 +269,7 @@ export async function validateAuthSessionToken(
     authSession.userAgent = server.userAgent
 
     const result = await server.database.query(
-      "UPDATE auth_session SET updated_at = ?, expires_at = ?, ip_address = ?, ip_country = ?, user_agent = ? WHERE id = ? AND updated_at = ? RETURNING id",
+      "UPDATE session SET updated_at = ?, expires_at = ?, ip_address = ?, ip_country = ?, user_agent = ? WHERE id = ? AND updated_at = ? RETURNING id",
       [
         toUnixSeconds(authSession.updatedAt),
         toUnixSeconds(authSession.expiresAt),
@@ -425,7 +425,7 @@ export async function deleteAuthSessions(
       params: authSessionIds
     },
     {
-      statement: `DELETE FROM auth_session WHERE id IN (${placeholders}) RETURNING id`,
+      statement: `DELETE FROM session WHERE id IN (${placeholders}) RETURNING id`,
       params: authSessionIds
     }
   ])
@@ -436,9 +436,9 @@ export async function deleteAuthSessions(
 export async function deleteUserAuthSessions(server: SharedServer, userId: string): Promise<void> {
   await server.database.transaction([
     ...[...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
-      statement: `DELETE FROM ${table} WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = ?)`,
+      statement: `DELETE FROM ${table} WHERE auth_session_id IN (SELECT id FROM session WHERE user_id = ?)`,
       params: [userId]
     })),
-    { statement: "DELETE FROM auth_session WHERE user_id = ?", params: [userId] }
+    { statement: "DELETE FROM session WHERE user_id = ?", params: [userId] }
   ])
 }

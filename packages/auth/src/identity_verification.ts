@@ -192,8 +192,8 @@ export async function getIdentityVerificationSession(
 }
 
 const identityVerificationSessionUserEmailAddressQuery = `SELECT user.email_address FROM identity_verification_session
-INNER JOIN auth_session ON identity_verification_session.auth_session_id = auth_session.id
-INNER JOIN user ON auth_session.user_id = user.id
+INNER JOIN session ON identity_verification_session.auth_session_id = session.id
+INNER JOIN user ON session.user_id = user.id
 WHERE identity_verification_session.id = ?`
 
 export async function getIdentityVerificationSessionUserEmailAddress(
@@ -303,7 +303,7 @@ export async function issueIdentityVerificationSessionEmailCode(
       {
         statement: `UPDATE identity_verification_session SET email_code_hash = ?, email_code_salt = ?
 WHERE id = ?
-AND EXISTS (SELECT 1 FROM auth_session INNER JOIN user ON auth_session.user_id = user.id WHERE auth_session.id = identity_verification_session.auth_session_id AND user.email_address IS NOT NULL)`,
+AND EXISTS (SELECT 1 FROM session INNER JOIN user ON session.user_id = user.id WHERE session.id = identity_verification_session.auth_session_id AND user.email_address IS NOT NULL)`,
         params: [emailCodeHash, emailCodeSalt, identityVerificationSessionId]
       }
     ])

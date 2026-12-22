@@ -391,7 +391,7 @@ describe.each([
 
     const tables = [
       "user",
-      "auth_session",
+      "session",
       "passkey",
       "oauth_account",
       ...(signin.options === undefined ? [] : ["recovery_code"]),
@@ -760,7 +760,7 @@ test("they run after the change is saved, and the response waits for them", asyn
 
   const count = (callback: string) => async () => {
     await new Promise((resolve) => setTimeout(resolve, 10))
-    counts.push([callback, await app.database.count("auth_session")])
+    counts.push([callback, await app.database.count("session")])
   }
 
   const app: TestApp = await createApp({

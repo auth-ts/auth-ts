@@ -298,7 +298,7 @@ describe("the callback refuses", () => {
     expect(results.filter((result) => result === "ok")).toHaveLength(1)
     expect(results).not.toContain("unexpected_error")
     expect(app.provider.tokenRequests).toHaveLength(1)
-    expect(await app.database.count("auth_session")).toBe(1)
+    expect(await app.database.count("session")).toBe(1)
   })
 
   test.each([

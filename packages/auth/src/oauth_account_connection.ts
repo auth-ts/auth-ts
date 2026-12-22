@@ -263,8 +263,8 @@ export async function completeOAuthAccountConnection(
     results = await server.database.transaction([
       {
         statement: `INSERT INTO oauth_account (id, user_id, provider, provider_user_id, label, access_token, refresh_token, access_token_expires_at, created_at)
-SELECT ?, auth_session.user_id, oauth_account_connection_session.provider, ?, ?, ?, ?, ?, ? FROM oauth_account_connection_session
-INNER JOIN auth_session ON oauth_account_connection_session.auth_session_id = auth_session.id
+SELECT ?, session.user_id, oauth_account_connection_session.provider, ?, ?, ?, ?, ?, ? FROM oauth_account_connection_session
+INNER JOIN session ON oauth_account_connection_session.auth_session_id = session.id
 WHERE oauth_account_connection_session.id = ?
 AND oauth_account_connection_session.identity_verified = 1
 RETURNING user_id, provider`,

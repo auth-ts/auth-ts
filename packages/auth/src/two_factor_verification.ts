@@ -255,7 +255,7 @@ export async function completeTwoFactorVerificationForSignin(
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
     {
-      statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
+      statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
 SELECT ?, user_id, ?, ?, ?, ?, ?, ?, ? FROM two_factor_verification_session
 WHERE id = ?
 AND user_id = ?
@@ -280,7 +280,7 @@ RETURNING id`,
     ...proof.createUseStatements(sessionCondition, [twoFactorVerificationSessionId]),
     {
       statement:
-        "DELETE FROM two_factor_verification_session WHERE id = ? AND EXISTS (SELECT 1 FROM auth_session WHERE id = ?)",
+        "DELETE FROM two_factor_verification_session WHERE id = ? AND EXISTS (SELECT 1 FROM session WHERE id = ?)",
       params: [twoFactorVerificationSessionId, authSession.id]
     }
   ])

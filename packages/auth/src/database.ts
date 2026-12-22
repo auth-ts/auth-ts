@@ -232,21 +232,21 @@ export async function cleanDatabase(server: SharedServer): Promise<void> {
       ? [
           {
             statement:
-              "DELETE FROM identity_verification_session WHERE verifying_action = 'auth_session_deletion' AND verifying_action_id IN (SELECT id FROM auth_session_deletion_session WHERE target_auth_session_id IN (SELECT id FROM auth_session WHERE expires_at <= ?))",
+              "DELETE FROM identity_verification_session WHERE verifying_action = 'auth_session_deletion' AND verifying_action_id IN (SELECT id FROM auth_session_deletion_session WHERE target_auth_session_id IN (SELECT id FROM session WHERE expires_at <= ?))",
             params: [now]
           }
         ]
       : []),
     {
       statement:
-        "DELETE FROM auth_session_deletion_session WHERE target_auth_session_id IN (SELECT id FROM auth_session WHERE expires_at <= ?)",
+        "DELETE FROM auth_session_deletion_session WHERE target_auth_session_id IN (SELECT id FROM session WHERE expires_at <= ?)",
       params: [now]
     },
     ...[...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
-      statement: `DELETE FROM ${table} WHERE auth_session_id IN (SELECT id FROM auth_session WHERE expires_at <= ?)`,
+      statement: `DELETE FROM ${table} WHERE auth_session_id IN (SELECT id FROM session WHERE expires_at <= ?)`,
       params: [now]
     })),
-    { statement: "DELETE FROM auth_session WHERE expires_at <= ?", params: [now] }
+    { statement: "DELETE FROM session WHERE expires_at <= ?", params: [now] }
   ])
 }
 

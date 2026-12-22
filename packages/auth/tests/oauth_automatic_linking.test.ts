@@ -52,7 +52,7 @@ async function readAccounts(app: TestApp) {
   return {
     users: await app.database.query("SELECT * FROM user"),
     oauthAccounts: await app.database.query("SELECT * FROM oauth_account"),
-    authSessions: await app.database.query("SELECT * FROM auth_session")
+    authSessions: await app.database.query("SELECT * FROM session")
   }
 }
 

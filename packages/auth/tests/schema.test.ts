@@ -44,7 +44,7 @@ function getTables(options: SchemaOptions): string[] {
 const everyTable = [
   "user",
   "passkey",
-  "auth_session",
+  "session",
   "signup_session",
   "email_code_signin_session",
   "passkey_signin_attempt",
@@ -165,7 +165,7 @@ test("application actions add one table", () => {
 
   expect(generateSQL(options)).toContain(`CREATE TABLE application_action_session (
     id TEXT NOT NULL PRIMARY KEY,
-    auth_session_id TEXT NOT NULL REFERENCES auth_session(id) ON DELETE CASCADE,
+    auth_session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
     secret_hash BLOB NOT NULL,
     action TEXT NOT NULL,
     operation_id TEXT NOT NULL,

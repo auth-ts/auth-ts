@@ -228,12 +228,12 @@ export async function completeAuthSessionDeletion(
   authSessionDeletionSessionId: string,
   userId: string
 ): Promise<void> {
-  const authSessionIdsQuery = `SELECT auth_session.id FROM auth_session_deletion_session
-INNER JOIN auth_session ON auth_session.user_id = ?
+  const authSessionIdsQuery = `SELECT session.id FROM auth_session_deletion_session
+INNER JOIN session ON session.user_id = ?
 WHERE auth_session_deletion_session.id = ?
 AND auth_session_deletion_session.identity_verified = 1
-AND auth_session.id <> auth_session_deletion_session.auth_session_id
-AND (auth_session_deletion_session.all_other_devices = 1 OR auth_session.id = auth_session_deletion_session.target_auth_session_id)`
+AND session.id <> auth_session_deletion_session.auth_session_id
+AND (auth_session_deletion_session.all_other_devices = 1 OR session.id = auth_session_deletion_session.target_auth_session_id)`
 
   const results = await server.database.transaction([
     ...(server.identityVerificationTable
@@ -254,7 +254,7 @@ AND (auth_session_deletion_session.all_other_devices = 1 OR auth_session.id = au
       params: [userId, authSessionDeletionSessionId, authSessionDeletionSessionId]
     },
     {
-      statement: `DELETE FROM auth_session WHERE id IN (${authSessionIdsQuery}) RETURNING id`,
+      statement: `DELETE FROM session WHERE id IN (${authSessionIdsQuery}) RETURNING id`,
       params: [userId, authSessionDeletionSessionId]
     },
     {

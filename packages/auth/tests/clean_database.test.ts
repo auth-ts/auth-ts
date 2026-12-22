@@ -61,7 +61,7 @@ test("deletes what has expired, and keeps accounts", async () => {
   )
 
   const tables = await app.database.tables()
-  const flowTables = tables.filter((table) => /_(session|attempt)$/.test(table))
+  const flowTables = tables.filter((table) => /(session|attempt)$/.test(table))
   expect(flowTables).toHaveLength(22)
   const countRows = () => Promise.all(flowTables.map((table) => app.database.count(table)))
 
@@ -74,11 +74,11 @@ test("deletes what has expired, and keeps accounts", async () => {
   await app.auth.cleanDatabase()
 
   const left = await countRows()
-  expect(flowTables.filter((_, index) => left[index]! > 0)).toEqual(["auth_session"])
+  expect(flowTables.filter((_, index) => left[index]! > 0)).toEqual(["session"])
 
   advanceTime(7 * day)
   await app.auth.cleanDatabase()
-  expect(await app.database.count("auth_session")).toBe(0)
+  expect(await app.database.count("session")).toBe(0)
   expect(await app.database.count("user")).toBe(1)
   expect(await app.database.count("passkey")).toBe(1)
   expect(await app.database.count("oauth_account")).toBe(1)
@@ -160,7 +160,7 @@ test.each([
 
   advanceTime(15 * minute)
   await app.auth.cleanDatabase()
-  expect(await app.database.count("auth_session")).toBe(0)
+  expect(await app.database.count("session")).toBe(0)
   expect(await countRows()).toEqual(operationTables.map(() => 0))
   expect(await app.database.count("user")).toBe(2)
   await app.database.close()

@@ -230,7 +230,7 @@ describe.each(
 
     for (const table of [
       "user",
-      "auth_session",
+      "session",
       "password_reset_session",
       "identity_verification_session",
       "recovery_code",
@@ -473,7 +473,7 @@ describe("the second step", () => {
     async (method) => {
       app = await createTestApp(everything)
       const { recoveryCodes, userId } = await createAccount(app, method)
-      const before = await app.database.count("auth_session")
+      const before = await app.database.count("session")
 
       for (const useRecoveryCode of [false, true]) {
         advanceTime(minute)
@@ -516,7 +516,7 @@ describe("the second step", () => {
         expect(results).not.toContain("unexpected_error")
       }
 
-      expect(await app.database.count("auth_session")).toBe(before + 2)
+      expect(await app.database.count("session")).toBe(before + 2)
       expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(9)
     }
   )
@@ -905,7 +905,7 @@ describe("password reset", () => {
     app = await createTestApp(everything)
     const { totpKey } = await createAccount(app, "totp")
     const visitor = await startReset({ emailAddress })
-    const sessions = await app.database.count("auth_session")
+    const sessions = await app.database.count("session")
 
     await app.database.query(
       "UPDATE two_factor_verification_session SET password_reset_session_id = NULL"
@@ -913,7 +913,7 @@ describe("password reset", () => {
 
     expect(await verifySecondStep(app, visitor, "totp", totpKey)).toBe("conflict")
     expect(visitor.cookies.has("auth_session_token")).toBe(false)
-    expect(await app.database.count("auth_session")).toBe(sessions)
+    expect(await app.database.count("session")).toBe(sessions)
   })
 
   test("the second step of a sign-in doesn't count", async () => {

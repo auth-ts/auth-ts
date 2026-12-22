@@ -4,7 +4,7 @@ CREATE TABLE `accountDeletionSessions` (
 	`secretHash` blob NOT NULL,
 	`identityVerified` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL,
-	CONSTRAINT `fk_accountDeletionSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+	CONSTRAINT `fk_accountDeletionSessions_authSessionId_sessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `sessions`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
 CREATE TABLE `accountRecoverySessions` (
@@ -28,7 +28,7 @@ CREATE TABLE `applicationActionSessions` (
 	`operationId` text NOT NULL,
 	`identityVerified` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL,
-	CONSTRAINT `fk_applicationActionSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+	CONSTRAINT `fk_applicationActionSessions_authSessionId_sessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `sessions`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
 CREATE TABLE `authSessionDeletionSessions` (
@@ -39,21 +39,8 @@ CREATE TABLE `authSessionDeletionSessions` (
 	`allOtherDevices` integer DEFAULT 0 NOT NULL,
 	`identityVerified` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL,
-	CONSTRAINT `fk_authSessionDeletionSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE,
-	CONSTRAINT `fk_authSessionDeletionSessions_targetAuthSessionId_authSessions_id_fk` FOREIGN KEY (`targetAuthSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
-);
---> statement-breakpoint
-CREATE TABLE `authSessions` (
-	`id` text PRIMARY KEY,
-	`userId` text NOT NULL,
-	`secretHash` blob NOT NULL,
-	`createdAt` integer NOT NULL,
-	`updatedAt` integer NOT NULL,
-	`expiresAt` integer NOT NULL,
-	`ipAddress` text,
-	`ipCountry` text,
-	`userAgent` text,
-	CONSTRAINT `fk_authSessions_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
+	CONSTRAINT `fk_authSessionDeletionSessions_authSessionId_sessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `sessions`(`id`) ON DELETE CASCADE,
+	CONSTRAINT `fk_authSessionDeletionSessions_targetAuthSessionId_sessions_id_fk` FOREIGN KEY (`targetAuthSessionId`) REFERENCES `sessions`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
 CREATE TABLE `emailAddressUpdateSessions` (
@@ -64,7 +51,7 @@ CREATE TABLE `emailAddressUpdateSessions` (
 	`newEmailAddress` text,
 	`newEmailAddressVerificationCode` text,
 	`createdAt` integer NOT NULL,
-	CONSTRAINT `fk_emailAddressUpdateSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+	CONSTRAINT `fk_emailAddressUpdateSessions_authSessionId_sessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `sessions`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
 CREATE TABLE `emailCodeSigninSessions` (
@@ -97,7 +84,7 @@ CREATE TABLE `identityVerificationSessions` (
 	`oauthErrorUrl` text,
 	`oauthStartedAt` integer,
 	`createdAt` integer NOT NULL,
-	CONSTRAINT `fk_identityVerificationSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+	CONSTRAINT `fk_identityVerificationSessions_authSessionId_sessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `sessions`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
 CREATE TABLE `oauthAccountConnectionSessions` (
@@ -111,7 +98,7 @@ CREATE TABLE `oauthAccountConnectionSessions` (
 	`redirectUrl` text NOT NULL,
 	`errorUrl` text NOT NULL,
 	`createdAt` integer NOT NULL,
-	CONSTRAINT `fk_oauthAccountConnectionSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+	CONSTRAINT `fk_oauthAccountConnectionSessions_authSessionId_sessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `sessions`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
 CREATE TABLE `oauthAccountDisconnectionSessions` (
@@ -121,7 +108,7 @@ CREATE TABLE `oauthAccountDisconnectionSessions` (
 	`oauthAccountId` text NOT NULL,
 	`identityVerified` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL,
-	CONSTRAINT `fk_oauthAccountDisconnectionSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE,
+	CONSTRAINT `fk_oauthAccountDisconnectionSessions_authSessionId_sessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `sessions`(`id`) ON DELETE CASCADE,
 	CONSTRAINT `fk_oauthAccountDisconnectionSessions_oauthAccountId_oauthAccounts_id_fk` FOREIGN KEY (`oauthAccountId`) REFERENCES `oauthAccounts`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
@@ -157,7 +144,7 @@ CREATE TABLE `passkeyDeletionSessions` (
 	`passkeyId` text NOT NULL,
 	`identityVerified` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL,
-	CONSTRAINT `fk_passkeyDeletionSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE,
+	CONSTRAINT `fk_passkeyDeletionSessions_authSessionId_sessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `sessions`(`id`) ON DELETE CASCADE,
 	CONSTRAINT `fk_passkeyDeletionSessions_passkeyId_passkeys_id_fk` FOREIGN KEY (`passkeyId`) REFERENCES `passkeys`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
@@ -168,7 +155,7 @@ CREATE TABLE `passkeyOnlyUpdateSessions` (
 	`passkeyOnly` integer NOT NULL,
 	`identityVerified` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL,
-	CONSTRAINT `fk_passkeyOnlyUpdateSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+	CONSTRAINT `fk_passkeyOnlyUpdateSessions_authSessionId_sessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `sessions`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
 CREATE TABLE `passkeyRegistrationSessions` (
@@ -180,7 +167,7 @@ CREATE TABLE `passkeyRegistrationSessions` (
 	`passkeyCosePublicKey` blob,
 	`passkeyWebauthnAuthenticatorId` blob,
 	`createdAt` integer NOT NULL,
-	CONSTRAINT `fk_passkeyRegistrationSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+	CONSTRAINT `fk_passkeyRegistrationSessions_authSessionId_sessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `sessions`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
 CREATE TABLE `passkeySigninAttempts` (
@@ -222,7 +209,7 @@ CREATE TABLE `passwordUpdateSessions` (
 	`identityVerified` integer DEFAULT 0 NOT NULL,
 	`initialPassword` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL,
-	CONSTRAINT `fk_passwordUpdateSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+	CONSTRAINT `fk_passwordUpdateSessions_authSessionId_sessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `sessions`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
 CREATE TABLE `phoneCodeSigninSessions` (
@@ -244,7 +231,7 @@ CREATE TABLE `phoneNumberUpdateSessions` (
 	`newPhoneNumberVerificationCode` text,
 	`newPhoneNumberVerificationCodeCreatedAt` integer,
 	`createdAt` integer NOT NULL,
-	CONSTRAINT `fk_phoneNumberUpdateSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+	CONSTRAINT `fk_phoneNumberUpdateSessions_authSessionId_sessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `sessions`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
 CREATE TABLE `rateLimits` (
@@ -259,7 +246,7 @@ CREATE TABLE `recoveryCodeGenerationSessions` (
 	`secretHash` blob NOT NULL,
 	`identityVerified` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL,
-	CONSTRAINT `fk_recoveryCodeGenerationSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+	CONSTRAINT `fk_recoveryCodeGenerationSessions_authSessionId_sessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `sessions`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
 CREATE TABLE `recoveryCodes` (
@@ -268,6 +255,19 @@ CREATE TABLE `recoveryCodes` (
 	`codeHash` blob NOT NULL UNIQUE,
 	`createdAt` integer NOT NULL,
 	CONSTRAINT `fk_recoveryCodes_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `sessions` (
+	`id` text PRIMARY KEY,
+	`userId` text NOT NULL,
+	`secretHash` blob NOT NULL,
+	`createdAt` integer NOT NULL,
+	`updatedAt` integer NOT NULL,
+	`expiresAt` integer NOT NULL,
+	`ipAddress` text,
+	`ipCountry` text,
+	`userAgent` text,
+	CONSTRAINT `fk_sessions_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
 CREATE TABLE `signupSessions` (
@@ -302,7 +302,7 @@ CREATE TABLE `twoFactorDeletionSessions` (
 	`secretHash` blob NOT NULL,
 	`identityVerified` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL,
-	CONSTRAINT `fk_twoFactorDeletionSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+	CONSTRAINT `fk_twoFactorDeletionSessions_authSessionId_sessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `sessions`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
 CREATE TABLE `twoFactorRegistrationSessions` (
@@ -317,7 +317,7 @@ CREATE TABLE `twoFactorRegistrationSessions` (
 	`phoneCodeSalt` blob,
 	`phoneCodeCreatedAt` integer,
 	`createdAt` integer NOT NULL,
-	CONSTRAINT `fk_twoFactorRegistrationSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+	CONSTRAINT `fk_twoFactorRegistrationSessions_authSessionId_sessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `sessions`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
 CREATE TABLE `twoFactorVerificationSessions` (
@@ -342,7 +342,7 @@ CREATE TABLE `usernameUpdateSessions` (
 	`secretHash` blob NOT NULL,
 	`identityVerified` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL,
-	CONSTRAINT `fk_usernameUpdateSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+	CONSTRAINT `fk_usernameUpdateSessions_authSessionId_sessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `sessions`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
 CREATE TABLE `users` (
@@ -365,8 +365,6 @@ CREATE INDEX `accountRecoverySessionsUserIdIndex` ON `accountRecoverySessions` (
 CREATE INDEX `applicationActionSessionsAuthSessionIdIndex` ON `applicationActionSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `authSessionDeletionSessionsAuthSessionIdIndex` ON `authSessionDeletionSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `authSessionDeletionSessionsTargetAuthSessionIdIndex` ON `authSessionDeletionSessions` (`targetAuthSessionId`);--> statement-breakpoint
-CREATE INDEX `authSessionsUserIdIndex` ON `authSessions` (`userId`);--> statement-breakpoint
-CREATE INDEX `authSessionsExpiresAtIndex` ON `authSessions` (`expiresAt`);--> statement-breakpoint
 CREATE INDEX `emailAddressUpdateSessionsAuthSessionIdIndex` ON `emailAddressUpdateSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `emailCodeSigninSessionsUserIdIndex` ON `emailCodeSigninSessions` (`userId`);--> statement-breakpoint
 CREATE INDEX `identityVerificationSessionsAuthSessionIdIndex` ON `identityVerificationSessions` (`authSessionId`);--> statement-breakpoint
@@ -385,6 +383,8 @@ CREATE INDEX `phoneCodeSigninSessionsUserIdIndex` ON `phoneCodeSigninSessions` (
 CREATE INDEX `phoneNumberUpdateSessionsAuthSessionIdIndex` ON `phoneNumberUpdateSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `recoveryCodeGenerationSessionsAuthSessionIdIndex` ON `recoveryCodeGenerationSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `recoveryCodesUserIdIndex` ON `recoveryCodes` (`userId`);--> statement-breakpoint
+CREATE INDEX `sessionsUserIdIndex` ON `sessions` (`userId`);--> statement-breakpoint
+CREATE INDEX `sessionsExpiresAtIndex` ON `sessions` (`expiresAt`);--> statement-breakpoint
 CREATE INDEX `twoFactorDeletionSessionsAuthSessionIdIndex` ON `twoFactorDeletionSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `twoFactorRegistrationSessionsAuthSessionIdIndex` ON `twoFactorRegistrationSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `twoFactorVerificationSessionsUserIdIndex` ON `twoFactorVerificationSessions` (`userId`);--> statement-breakpoint

@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "d0defb70-4b6c-4396-a8e3-bbb15bb756a2",
+  "id": "20c89b78-d211-492b-9b74-2a71f01c92aa",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -18,10 +18,6 @@
     },
     {
       "name": "authSessionDeletionSessions",
-      "entityType": "tables"
-    },
-    {
-      "name": "authSessions",
       "entityType": "tables"
     },
     {
@@ -98,6 +94,10 @@
     },
     {
       "name": "recoveryCodes",
+      "entityType": "tables"
+    },
+    {
+      "name": "sessions",
       "entityType": "tables"
     },
     {
@@ -403,96 +403,6 @@
       "name": "createdAt",
       "type": "integer",
       "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "authSessions",
-      "name": "id",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "authSessions",
-      "name": "userId",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "authSessions",
-      "name": "secretHash",
-      "type": "blob",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "authSessions",
-      "name": "createdAt",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "authSessions",
-      "name": "updatedAt",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "authSessions",
-      "name": "expiresAt",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "authSessions",
-      "name": "ipAddress",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "authSessions",
-      "name": "ipCountry",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "authSessions",
-      "name": "userAgent",
-      "type": "text",
-      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -1889,6 +1799,96 @@
       "entityType": "columns"
     },
     {
+      "table": "sessions",
+      "name": "id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sessions",
+      "name": "userId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sessions",
+      "name": "secretHash",
+      "type": "blob",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sessions",
+      "name": "createdAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sessions",
+      "name": "updatedAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sessions",
+      "name": "expiresAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sessions",
+      "name": "ipAddress",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sessions",
+      "name": "ipCountry",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sessions",
+      "name": "userAgent",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
       "table": "signupSessions",
       "name": "id",
       "type": "text",
@@ -2589,34 +2589,6 @@
       "entityType": "indexes"
     },
     {
-      "table": "authSessions",
-      "name": "authSessionsUserIdIndex",
-      "columns": [
-        {
-          "value": "userId",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "authSessions",
-      "name": "authSessionsExpiresAtIndex",
-      "columns": [
-        {
-          "value": "expiresAt",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
       "table": "emailAddressUpdateSessions",
       "name": "emailAddressUpdateSessionsAuthSessionIdIndex",
       "columns": [
@@ -2873,6 +2845,34 @@
       "entityType": "indexes"
     },
     {
+      "table": "sessions",
+      "name": "sessionsUserIdIndex",
+      "columns": [
+        {
+          "value": "userId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "sessions",
+      "name": "sessionsExpiresAtIndex",
+      "columns": [
+        {
+          "value": "expiresAt",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
       "table": "twoFactorDeletionSessions",
       "name": "twoFactorDeletionSessionsAuthSessionIdIndex",
       "columns": [
@@ -2944,9 +2944,9 @@
     },
     {
       "table": "accountDeletionSessions",
-      "name": "fk_accountDeletionSessions_authSessionId_authSessions_id_fk",
+      "name": "fk_accountDeletionSessions_authSessionId_sessions_id_fk",
       "columns": ["authSessionId"],
-      "tableTo": "authSessions",
+      "tableTo": "sessions",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
@@ -2966,9 +2966,9 @@
     },
     {
       "table": "applicationActionSessions",
-      "name": "fk_applicationActionSessions_authSessionId_authSessions_id_fk",
+      "name": "fk_applicationActionSessions_authSessionId_sessions_id_fk",
       "columns": ["authSessionId"],
-      "tableTo": "authSessions",
+      "tableTo": "sessions",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
@@ -2977,9 +2977,9 @@
     },
     {
       "table": "authSessionDeletionSessions",
-      "name": "fk_authSessionDeletionSessions_authSessionId_authSessions_id_fk",
+      "name": "fk_authSessionDeletionSessions_authSessionId_sessions_id_fk",
       "columns": ["authSessionId"],
-      "tableTo": "authSessions",
+      "tableTo": "sessions",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
@@ -2988,20 +2988,9 @@
     },
     {
       "table": "authSessionDeletionSessions",
-      "name": "fk_authSessionDeletionSessions_targetAuthSessionId_authSessions_id_fk",
+      "name": "fk_authSessionDeletionSessions_targetAuthSessionId_sessions_id_fk",
       "columns": ["targetAuthSessionId"],
-      "tableTo": "authSessions",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "entityType": "fks"
-    },
-    {
-      "table": "authSessions",
-      "name": "fk_authSessions_userId_users_id_fk",
-      "columns": ["userId"],
-      "tableTo": "users",
+      "tableTo": "sessions",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
@@ -3010,9 +2999,9 @@
     },
     {
       "table": "emailAddressUpdateSessions",
-      "name": "fk_emailAddressUpdateSessions_authSessionId_authSessions_id_fk",
+      "name": "fk_emailAddressUpdateSessions_authSessionId_sessions_id_fk",
       "columns": ["authSessionId"],
-      "tableTo": "authSessions",
+      "tableTo": "sessions",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
@@ -3032,9 +3021,9 @@
     },
     {
       "table": "identityVerificationSessions",
-      "name": "fk_identityVerificationSessions_authSessionId_authSessions_id_fk",
+      "name": "fk_identityVerificationSessions_authSessionId_sessions_id_fk",
       "columns": ["authSessionId"],
-      "tableTo": "authSessions",
+      "tableTo": "sessions",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
@@ -3043,9 +3032,9 @@
     },
     {
       "table": "oauthAccountConnectionSessions",
-      "name": "fk_oauthAccountConnectionSessions_authSessionId_authSessions_id_fk",
+      "name": "fk_oauthAccountConnectionSessions_authSessionId_sessions_id_fk",
       "columns": ["authSessionId"],
-      "tableTo": "authSessions",
+      "tableTo": "sessions",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
@@ -3054,9 +3043,9 @@
     },
     {
       "table": "oauthAccountDisconnectionSessions",
-      "name": "fk_oauthAccountDisconnectionSessions_authSessionId_authSessions_id_fk",
+      "name": "fk_oauthAccountDisconnectionSessions_authSessionId_sessions_id_fk",
       "columns": ["authSessionId"],
-      "tableTo": "authSessions",
+      "tableTo": "sessions",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
@@ -3087,9 +3076,9 @@
     },
     {
       "table": "passkeyDeletionSessions",
-      "name": "fk_passkeyDeletionSessions_authSessionId_authSessions_id_fk",
+      "name": "fk_passkeyDeletionSessions_authSessionId_sessions_id_fk",
       "columns": ["authSessionId"],
-      "tableTo": "authSessions",
+      "tableTo": "sessions",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
@@ -3109,9 +3098,9 @@
     },
     {
       "table": "passkeyOnlyUpdateSessions",
-      "name": "fk_passkeyOnlyUpdateSessions_authSessionId_authSessions_id_fk",
+      "name": "fk_passkeyOnlyUpdateSessions_authSessionId_sessions_id_fk",
       "columns": ["authSessionId"],
-      "tableTo": "authSessions",
+      "tableTo": "sessions",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
@@ -3120,9 +3109,9 @@
     },
     {
       "table": "passkeyRegistrationSessions",
-      "name": "fk_passkeyRegistrationSessions_authSessionId_authSessions_id_fk",
+      "name": "fk_passkeyRegistrationSessions_authSessionId_sessions_id_fk",
       "columns": ["authSessionId"],
-      "tableTo": "authSessions",
+      "tableTo": "sessions",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
@@ -3153,9 +3142,9 @@
     },
     {
       "table": "passwordUpdateSessions",
-      "name": "fk_passwordUpdateSessions_authSessionId_authSessions_id_fk",
+      "name": "fk_passwordUpdateSessions_authSessionId_sessions_id_fk",
       "columns": ["authSessionId"],
-      "tableTo": "authSessions",
+      "tableTo": "sessions",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
@@ -3175,9 +3164,9 @@
     },
     {
       "table": "phoneNumberUpdateSessions",
-      "name": "fk_phoneNumberUpdateSessions_authSessionId_authSessions_id_fk",
+      "name": "fk_phoneNumberUpdateSessions_authSessionId_sessions_id_fk",
       "columns": ["authSessionId"],
-      "tableTo": "authSessions",
+      "tableTo": "sessions",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
@@ -3186,9 +3175,9 @@
     },
     {
       "table": "recoveryCodeGenerationSessions",
-      "name": "fk_recoveryCodeGenerationSessions_authSessionId_authSessions_id_fk",
+      "name": "fk_recoveryCodeGenerationSessions_authSessionId_sessions_id_fk",
       "columns": ["authSessionId"],
-      "tableTo": "authSessions",
+      "tableTo": "sessions",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
@@ -3198,6 +3187,17 @@
     {
       "table": "recoveryCodes",
       "name": "fk_recoveryCodes_userId_users_id_fk",
+      "columns": ["userId"],
+      "tableTo": "users",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "sessions",
+      "name": "fk_sessions_userId_users_id_fk",
       "columns": ["userId"],
       "tableTo": "users",
       "columnsTo": ["id"],
@@ -3219,9 +3219,9 @@
     },
     {
       "table": "twoFactorDeletionSessions",
-      "name": "fk_twoFactorDeletionSessions_authSessionId_authSessions_id_fk",
+      "name": "fk_twoFactorDeletionSessions_authSessionId_sessions_id_fk",
       "columns": ["authSessionId"],
-      "tableTo": "authSessions",
+      "tableTo": "sessions",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
@@ -3230,9 +3230,9 @@
     },
     {
       "table": "twoFactorRegistrationSessions",
-      "name": "fk_twoFactorRegistrationSessions_authSessionId_authSessions_id_fk",
+      "name": "fk_twoFactorRegistrationSessions_authSessionId_sessions_id_fk",
       "columns": ["authSessionId"],
-      "tableTo": "authSessions",
+      "tableTo": "sessions",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
@@ -3263,9 +3263,9 @@
     },
     {
       "table": "usernameUpdateSessions",
-      "name": "fk_usernameUpdateSessions_authSessionId_authSessions_id_fk",
+      "name": "fk_usernameUpdateSessions_authSessionId_sessions_id_fk",
       "columns": ["authSessionId"],
-      "tableTo": "authSessions",
+      "tableTo": "sessions",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
@@ -3296,13 +3296,6 @@
     {
       "table": "authSessionDeletionSessions",
       "name": "authSessionDeletionSessions_pk",
-      "columns": ["id"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "authSessions",
-      "name": "authSessions_pk",
       "columns": ["id"],
       "nameExplicit": false,
       "entityType": "pks"
@@ -3436,6 +3429,13 @@
     {
       "table": "recoveryCodes",
       "name": "recoveryCodes_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "sessions",
+      "name": "sessions_pk",
       "columns": ["id"],
       "nameExplicit": false,
       "entityType": "pks"

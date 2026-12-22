@@ -111,7 +111,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       app.auth.deleteUserAuthSessions(userId)
     ])
 
-    expect(await app.database.count("auth_session")).toBe(0)
+    expect(await app.database.count("session")).toBe(0)
     expect(await app.database.count("user")).toBe(1)
     expect(app.logs).toEqual([])
   })
@@ -165,7 +165,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     ])
 
     for (const signedOut of browsers) await expectSignedOut(signedOut)
-    expect(await app.database.count("auth_session")).toBe(0)
+    expect(await app.database.count("session")).toBe(0)
   })
 
   test("lets the user sign in again, and sign out themselves", async () => {

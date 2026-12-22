@@ -208,7 +208,7 @@ export async function completePhoneCodeSigninSession(
     results = await server.database.transaction([
       ...createPasskeyOnlyLockStatements(server, userId),
       {
-        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
+        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
 SELECT ?, user_id, ?, ?, ?, ?, ?, ?, ? FROM phone_code_signin_session WHERE id = ?
 ${createUserIdNotPasskeyOnlyCondition(server)}
 RETURNING id`,

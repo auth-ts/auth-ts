@@ -6,8 +6,8 @@ import type { Server, SharedServer } from "./server"
 import { toUnixSeconds } from "./time"
 
 const identityVerificationSessionUserPhoneNumberQuery = `SELECT user.phone_number FROM identity_verification_session
-INNER JOIN auth_session ON identity_verification_session.auth_session_id = auth_session.id
-INNER JOIN user ON auth_session.user_id = user.id
+INNER JOIN session ON identity_verification_session.auth_session_id = session.id
+INNER JOIN user ON session.user_id = user.id
 WHERE identity_verification_session.id = ?`
 
 export async function getIdentityVerificationSessionUserPhoneNumber(
@@ -46,7 +46,7 @@ export async function issueIdentityVerificationSessionPhoneCode(
       {
         statement: `UPDATE identity_verification_session SET phone_code_hash = ?, phone_code_salt = ?, phone_code_created_at = ?
 WHERE id = ?
-AND EXISTS (SELECT 1 FROM auth_session INNER JOIN user ON auth_session.user_id = user.id WHERE auth_session.id = identity_verification_session.auth_session_id AND user.phone_number IS NOT NULL)`,
+AND EXISTS (SELECT 1 FROM session INNER JOIN user ON session.user_id = user.id WHERE session.id = identity_verification_session.auth_session_id AND user.phone_number IS NOT NULL)`,
         params: [
           phoneCodeHash,
           phoneCodeSalt,

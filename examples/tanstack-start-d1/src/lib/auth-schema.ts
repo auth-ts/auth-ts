@@ -32,8 +32,8 @@ export const passkeys = sqliteTable(
   (table) => [index("passkeysUserIdIndex").on(table.userId)]
 )
 
-export const authSessions = sqliteTable(
-  "authSessions",
+export const sessions = sqliteTable(
+  "sessions",
   {
     id: text("id").notNull().primaryKey(),
     userId: text("userId")
@@ -48,8 +48,8 @@ export const authSessions = sqliteTable(
     userAgent: text("userAgent")
   },
   (table) => [
-    index("authSessionsUserIdIndex").on(table.userId),
-    index("authSessionsExpiresAtIndex").on(table.expiresAt)
+    index("sessionsUserIdIndex").on(table.userId),
+    index("sessionsExpiresAtIndex").on(table.expiresAt)
   ]
 )
 
@@ -112,7 +112,7 @@ export const identityVerificationSessions = sqliteTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("authSessionId")
       .notNull()
-      .references(() => authSessions.id, { onDelete: "cascade" }),
+      .references(() => sessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     verifyingAction: text("verifyingAction").notNull(),
     verifyingActionId: text("verifyingActionId").notNull(),
@@ -145,7 +145,7 @@ export const emailAddressUpdateSessions = sqliteTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("authSessionId")
       .notNull()
-      .references(() => authSessions.id, { onDelete: "cascade" }),
+      .references(() => sessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     identityVerified: integer("identityVerified").notNull().default(0),
     newEmailAddress: text("newEmailAddress"),
@@ -161,7 +161,7 @@ export const phoneNumberUpdateSessions = sqliteTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("authSessionId")
       .notNull()
-      .references(() => authSessions.id, { onDelete: "cascade" }),
+      .references(() => sessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     identityVerified: integer("identityVerified").notNull().default(0),
     newPhoneNumber: text("newPhoneNumber"),
@@ -178,7 +178,7 @@ export const usernameUpdateSessions = sqliteTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("authSessionId")
       .notNull()
-      .references(() => authSessions.id, { onDelete: "cascade" }),
+      .references(() => sessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     identityVerified: integer("identityVerified").notNull().default(0),
     createdAt: integer("createdAt").notNull()
@@ -192,7 +192,7 @@ export const passkeyRegistrationSessions = sqliteTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("authSessionId")
       .notNull()
-      .references(() => authSessions.id, { onDelete: "cascade" }),
+      .references(() => sessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     identityVerified: integer("identityVerified").notNull().default(0),
     passkeyWebauthnCredentialId: blob("passkeyWebauthnCredentialId", { mode: "buffer" }),
@@ -209,7 +209,7 @@ export const passkeyDeletionSessions = sqliteTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("authSessionId")
       .notNull()
-      .references(() => authSessions.id, { onDelete: "cascade" }),
+      .references(() => sessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     passkeyId: text("passkeyId")
       .notNull()
@@ -226,7 +226,7 @@ export const passkeyOnlyUpdateSessions = sqliteTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("authSessionId")
       .notNull()
-      .references(() => authSessions.id, { onDelete: "cascade" }),
+      .references(() => sessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     passkeyOnly: integer("passkeyOnly").notNull(),
     identityVerified: integer("identityVerified").notNull().default(0),
@@ -254,7 +254,7 @@ export const recoveryCodeGenerationSessions = sqliteTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("authSessionId")
       .notNull()
-      .references(() => authSessions.id, { onDelete: "cascade" }),
+      .references(() => sessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     identityVerified: integer("identityVerified").notNull().default(0),
     createdAt: integer("createdAt").notNull()
@@ -288,9 +288,9 @@ export const authSessionDeletionSessions = sqliteTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("authSessionId")
       .notNull()
-      .references(() => authSessions.id, { onDelete: "cascade" }),
+      .references(() => sessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
-    targetAuthSessionId: text("targetAuthSessionId").references(() => authSessions.id, {
+    targetAuthSessionId: text("targetAuthSessionId").references(() => sessions.id, {
       onDelete: "cascade"
     }),
     allOtherDevices: integer("allOtherDevices").notNull().default(0),
@@ -309,7 +309,7 @@ export const applicationActionSessions = sqliteTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("authSessionId")
       .notNull()
-      .references(() => authSessions.id, { onDelete: "cascade" }),
+      .references(() => sessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     action: text("action").notNull(),
     operationId: text("operationId").notNull(),
@@ -325,7 +325,7 @@ export const accountDeletionSessions = sqliteTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("authSessionId")
       .notNull()
-      .references(() => authSessions.id, { onDelete: "cascade" }),
+      .references(() => sessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     identityVerified: integer("identityVerified").notNull().default(0),
     createdAt: integer("createdAt").notNull()
@@ -339,7 +339,7 @@ export const passwordUpdateSessions = sqliteTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("authSessionId")
       .notNull()
-      .references(() => authSessions.id, { onDelete: "cascade" }),
+      .references(() => sessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     identityVerified: integer("identityVerified").notNull().default(0),
     initialPassword: integer("initialPassword").notNull().default(0),
@@ -413,7 +413,7 @@ export const twoFactorRegistrationSessions = sqliteTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("authSessionId")
       .notNull()
-      .references(() => authSessions.id, { onDelete: "cascade" }),
+      .references(() => sessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     identityVerified: integer("identityVerified").notNull().default(0),
     encryptedTotpKey: blob("encryptedTotpKey", { mode: "buffer" }),
@@ -433,7 +433,7 @@ export const twoFactorDeletionSessions = sqliteTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("authSessionId")
       .notNull()
-      .references(() => authSessions.id, { onDelete: "cascade" }),
+      .references(() => sessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     identityVerified: integer("identityVerified").notNull().default(0),
     createdAt: integer("createdAt").notNull()
@@ -480,7 +480,7 @@ export const oauthAccountConnectionSessions = sqliteTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("authSessionId")
       .notNull()
-      .references(() => authSessions.id, { onDelete: "cascade" }),
+      .references(() => sessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     provider: text("provider").notNull(),
     identityVerified: integer("identityVerified").notNull().default(0),
@@ -499,7 +499,7 @@ export const oauthAccountDisconnectionSessions = sqliteTable(
     id: text("id").notNull().primaryKey(),
     authSessionId: text("authSessionId")
       .notNull()
-      .references(() => authSessions.id, { onDelete: "cascade" }),
+      .references(() => sessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     oauthAccountId: text("oauthAccountId")
       .notNull()

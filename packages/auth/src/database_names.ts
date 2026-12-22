@@ -8,7 +8,7 @@ export interface AuthDatabaseNames {
 const tableNames = new Set([
   "user",
   "passkey",
-  "auth_session",
+  "session",
   "signup_session",
   "passkey_signin_attempt",
   "email_code_signin_session",

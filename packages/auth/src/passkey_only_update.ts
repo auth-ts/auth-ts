@@ -269,7 +269,7 @@ AND passkey_only_update_session.passkey_only = 1)`
 
   return [
     ...authSessionTables.map((table) => ({
-      statement: `DELETE FROM ${table} WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = ?) AND ${turnedOnCondition}`,
+      statement: `DELETE FROM ${table} WHERE auth_session_id IN (SELECT id FROM session WHERE user_id = ?) AND ${turnedOnCondition}`,
       params: [userId, passkeyOnlyUpdateSessionId, userId]
     })),
     ...userTables.map((table) => ({
@@ -277,11 +277,11 @@ AND passkey_only_update_session.passkey_only = 1)`
       params: [userId, passkeyOnlyUpdateSessionId, userId]
     })),
     {
-      statement: `DELETE FROM passkey_only_update_session WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = ?) AND id <> ? AND ${turnedOnCondition}`,
+      statement: `DELETE FROM passkey_only_update_session WHERE auth_session_id IN (SELECT id FROM session WHERE user_id = ?) AND id <> ? AND ${turnedOnCondition}`,
       params: [userId, passkeyOnlyUpdateSessionId, passkeyOnlyUpdateSessionId, userId]
     },
     {
-      statement: `DELETE FROM auth_session WHERE user_id = ? AND id <> ? AND ${turnedOnCondition}`,
+      statement: `DELETE FROM session WHERE user_id = ? AND id <> ? AND ${turnedOnCondition}`,
       params: [userId, authSessionId, passkeyOnlyUpdateSessionId, userId]
     }
   ]

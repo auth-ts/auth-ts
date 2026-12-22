@@ -71,7 +71,7 @@ function actionSessionTable({ name, columns, indexes = [], ...table }: Table): T
     name,
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
-      { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
+      { name: "auth_session_id", type: "TEXT", notNull: true, references: "session" },
       { name: "secret_hash", type: "BLOB", notNull: true },
       ...columns,
       { name: "created_at", type: "TIME", notNull: true }
@@ -119,7 +119,7 @@ const tables: Table[] = [
     indexes: [{ name: "passkey_user_id_index", columns: ["user_id"] }]
   },
   {
-    name: "auth_session",
+    name: "session",
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "user_id", type: "TEXT", notNull: true, references: "user" },
@@ -132,8 +132,8 @@ const tables: Table[] = [
       { name: "user_agent", type: "TEXT" }
     ],
     indexes: [
-      { name: "auth_session_user_id_index", columns: ["user_id"] },
-      { name: "auth_session_expires_at_index", columns: ["expires_at"] }
+      { name: "session_user_id_index", columns: ["user_id"] },
+      { name: "session_expires_at_index", columns: ["expires_at"] }
     ]
   },
   {
@@ -226,7 +226,7 @@ const tables: Table[] = [
     features: ["twoFactor"],
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
-      { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
+      { name: "auth_session_id", type: "TEXT", notNull: true, references: "session" },
       { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "verifying_action", type: "TEXT", notNull: true },
       { name: "verifying_action_id", type: "TEXT", notNull: true },
@@ -344,7 +344,7 @@ const tables: Table[] = [
   actionSessionTable({
     name: "auth_session_deletion_session",
     columns: [
-      { name: "target_auth_session_id", type: "TEXT", references: "auth_session" },
+      { name: "target_auth_session_id", type: "TEXT", references: "session" },
       { name: "all_other_devices", type: "INTEGER", notNull: true, default: 0 },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 }
     ],

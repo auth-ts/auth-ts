@@ -131,7 +131,7 @@ test("only a hash of the secret is stored", async () => {
   const app = await createTestApp()
   const browser = app.openBrowser()
   await signUp(app, browser)
-  const [row] = await app.database.query("SELECT secret_hash FROM auth_session")
+  const [row] = await app.database.query("SELECT secret_hash FROM session")
   const [, secret] = browser.cookies.get(authCookie)!.split(".")
   const hash = await crypto.subtle.digest("SHA-256", Buffer.from(secret!, "base64"))
   expect(Buffer.from(row!.secret_hash as Uint8Array)).toEqual(Buffer.from(hash))

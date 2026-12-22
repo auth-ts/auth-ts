@@ -131,7 +131,7 @@ test.each(["sign_out", "sign_out_all_devices"] as const)(
     await expectOk(browser.run(action))
 
     const left = action === "sign_out" ? 1 : 0
-    expect(await app.database.count("auth_session")).toBe(left)
+    expect(await app.database.count("session")).toBe(left)
     expect(await app.database.count("account_deletion_session")).toBe(left)
     expect(await app.database.count("identity_verification_session")).toBe(left)
     expect(await app.database.count("auth_session_deletion_session")).toBe(0)

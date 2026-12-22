@@ -153,7 +153,7 @@ describe("an app that sends no emails", () => {
     expect(await signInWithOAuth(app, browser)).toBe("ok")
     await expectOk(browser.run("start_account_deletion"))
     await expectOk(browser.run("sign_out_all_devices"))
-    expect(await app.database.count("auth_session")).toBe(0)
+    expect(await app.database.count("session")).toBe(0)
   })
 
   test("refuses the actions that need emails", async () => {

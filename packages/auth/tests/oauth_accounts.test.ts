@@ -262,7 +262,7 @@ describe("cancelling while the provider answers", () => {
     expect(await callback).toBe("conflict")
     expect(await app.auth.getUserOAuthAccounts(userId)).toEqual(oauthAccounts)
     expect(await getTokens()).toEqual(storedTokens)
-    expect(await app.database.count("auth_session")).toBe(1)
+    expect(await app.database.count("session")).toBe(1)
     expect(await app.auth.getUser(userId)).toMatchObject({ name: null, image: null })
   })
 })

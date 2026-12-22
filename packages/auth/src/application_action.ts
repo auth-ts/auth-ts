@@ -90,7 +90,7 @@ export async function createApplicationActionSession(
   const results = await server.database.transaction([
     // Changes nothing, but another start or a sign-out has to wait until this one is finished.
     {
-      statement: "UPDATE auth_session SET user_id = user_id WHERE id = ? RETURNING id",
+      statement: "UPDATE session SET user_id = user_id WHERE id = ? RETURNING id",
       params: [authSessionId]
     },
     // The cookies only hold one operation, so the newest one ends the others.
@@ -109,7 +109,7 @@ export async function createApplicationActionSession(
     },
     {
       statement: `INSERT INTO application_action_session (id, auth_session_id, secret_hash, action, operation_id, created_at)
-SELECT ?, id, ?, ?, ?, ? FROM auth_session WHERE id = ?`,
+SELECT ?, id, ?, ?, ?, ? FROM session WHERE id = ?`,
       params: [
         applicationActionSession.id,
         applicationActionSession.secretHash,
@@ -123,7 +123,7 @@ SELECT ?, id, ?, ?, ?, ? FROM auth_session WHERE id = ?`,
       ? [
           {
             statement: `INSERT INTO identity_verification_session (id, auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at)
-SELECT ?, id, ?, ?, ?, ?, ? FROM auth_session WHERE id = ?`,
+SELECT ?, id, ?, ?, ?, ?, ? FROM session WHERE id = ?`,
             params: [
               identityVerificationSession.id,
               identityVerificationSession.secretHash,

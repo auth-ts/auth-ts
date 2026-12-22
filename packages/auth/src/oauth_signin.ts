@@ -342,7 +342,7 @@ async function createOAuthSigninAuthSession(
         : []),
       ...accountStatements,
       {
-        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
+        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
 SELECT ?, user.id, ?, ?, ?, ?, ?, ?, ? FROM user
 INNER JOIN oauth_signin_session ON oauth_signin_session.id = ?
 WHERE user.id = ?

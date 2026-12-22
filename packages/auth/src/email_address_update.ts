@@ -254,8 +254,8 @@ export async function setEmailAddressUpdateSessionNewEmailAddress(
   return newEmailAddressVerificationCode
 }
 
-const completableEmailAddressUpdateSessionUserIdQuery = `SELECT auth_session.user_id FROM email_address_update_session
-INNER JOIN auth_session ON auth_session.id = email_address_update_session.auth_session_id
+const completableEmailAddressUpdateSessionUserIdQuery = `SELECT session.user_id FROM email_address_update_session
+INNER JOIN session ON session.id = email_address_update_session.auth_session_id
 WHERE email_address_update_session.id = ?
 AND email_address_update_session.new_email_address IS NOT NULL
 AND email_address_update_session.identity_verified = 1`
@@ -270,15 +270,15 @@ export async function completeEmailAddressUpdate(
     results = await server.database.transaction([
       {
         statement: `SELECT user.email_address FROM email_address_update_session
-INNER JOIN auth_session ON email_address_update_session.auth_session_id = auth_session.id
-INNER JOIN user ON auth_session.user_id = user.id
+INNER JOIN session ON email_address_update_session.auth_session_id = session.id
+INNER JOIN user ON session.user_id = user.id
 WHERE email_address_update_session.id = ?`,
         params: [emailAddressUpdateSessionId]
       },
       {
-        statement: `UPDATE user SET email_address = email_address_update_session.new_email_address FROM auth_session
-INNER JOIN email_address_update_session ON auth_session.id = email_address_update_session.auth_session_id
-WHERE user.id = auth_session.user_id
+        statement: `UPDATE user SET email_address = email_address_update_session.new_email_address FROM session
+INNER JOIN email_address_update_session ON session.id = email_address_update_session.auth_session_id
+WHERE user.id = session.user_id
 AND email_address_update_session.id = ?
 AND email_address_update_session.new_email_address IS NOT NULL
 AND email_address_update_session.identity_verified = 1
@@ -289,7 +289,7 @@ RETURNING user.id`,
         ? [
             {
               statement: `UPDATE identity_verification_session SET email_code_hash = NULL, email_code_salt = NULL
-WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = (${completableEmailAddressUpdateSessionUserIdQuery}))`,
+WHERE auth_session_id IN (SELECT id FROM session WHERE user_id = (${completableEmailAddressUpdateSessionUserIdQuery}))`,
               params: [emailAddressUpdateSessionId]
             }
           ]
@@ -379,7 +379,7 @@ RETURNING id`,
       ? [
           {
             statement: `UPDATE identity_verification_session SET email_code_hash = NULL, email_code_salt = NULL
-WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = ?) AND ${removedCondition}`,
+WHERE auth_session_id IN (SELECT id FROM session WHERE user_id = ?) AND ${removedCondition}`,
             params: [userId, userId]
           }
         ]

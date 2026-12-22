@@ -85,13 +85,13 @@ async function validateDeviceAuthSessionTokens(
   }
 
   const rows = await server.database.query(
-    `SELECT auth_session.id, auth_session.user_id, auth_session.secret_hash, user.email_address, user.name, user.image, ${
+    `SELECT session.id, session.user_id, session.secret_hash, user.email_address, user.name, user.image, ${
       server.phoneNumber ? "user.phone_number" : "NULL AS phone_number"
     }, ${server.username ? "user.display_username" : "NULL AS display_username"}
-FROM auth_session
-INNER JOIN user ON user.id = auth_session.user_id
-WHERE auth_session.id IN (${Array.from(authSessionTokens, () => "?").join(", ")}) AND auth_session.expires_at > ?
-ORDER BY auth_session.created_at DESC, auth_session.id`,
+FROM session
+INNER JOIN user ON user.id = session.user_id
+WHERE session.id IN (${Array.from(authSessionTokens, () => "?").join(", ")}) AND session.expires_at > ?
+ORDER BY session.created_at DESC, session.id`,
     [...authSessionTokens.keys(), toUnixSeconds(new Date())]
   )
 

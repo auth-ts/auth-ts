@@ -253,11 +253,11 @@ RETURNING id`,
         params: [passkeyId, passkeyName, toUnixSeconds(now), accountRecoverySessionId, userId]
       },
       ...[...getAuthSessionTables(server), "account_deletion_session"].map((table) => ({
-        statement: `DELETE FROM ${table} WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = ?) AND ${condition}`,
+        statement: `DELETE FROM ${table} WHERE auth_session_id IN (SELECT id FROM session WHERE user_id = ?) AND ${condition}`,
         params: [userId, passkeyId]
       })),
       {
-        statement: `DELETE FROM auth_session WHERE user_id = ? AND ${condition}`,
+        statement: `DELETE FROM session WHERE user_id = ? AND ${condition}`,
         params: [userId, passkeyId]
       },
       {
@@ -266,7 +266,7 @@ RETURNING id`,
       },
       ...statements,
       {
-        statement: `INSERT INTO auth_session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
+        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, ip_country, user_agent)
 SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM user WHERE id = ? AND ${condition}`,
         params: [
           authSession.id,

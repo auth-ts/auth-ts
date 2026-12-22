@@ -201,8 +201,8 @@ export async function completeAccountDeletion(
 ): Promise<void> {
   const { password, passkey, oauth } = server.authMethods
 
-  const userIdQuery = `SELECT auth_session.user_id FROM account_deletion_session
-INNER JOIN auth_session ON account_deletion_session.auth_session_id = auth_session.id
+  const userIdQuery = `SELECT session.user_id FROM account_deletion_session
+INNER JOIN session ON account_deletion_session.auth_session_id = session.id
 WHERE account_deletion_session.id = ?
 AND account_deletion_session.identity_verified = 1`
 
@@ -219,7 +219,7 @@ AND account_deletion_session.identity_verified = 1`
     ...(oauth ? ["oauth_account"] : [])
   ]
 
-  const authSessionIdsQuery = `SELECT id FROM auth_session WHERE user_id IN (${userIdQuery})`
+  const authSessionIdsQuery = `SELECT id FROM session WHERE user_id IN (${userIdQuery})`
 
   const [userRows] = await server.database.transaction([
     {
@@ -240,7 +240,7 @@ AND account_deletion_session.identity_verified = 1`
       params: [accountDeletionSessionId, accountDeletionSessionId]
     },
     {
-      statement: `DELETE FROM auth_session WHERE user_id IN (${userIdQuery})`,
+      statement: `DELETE FROM session WHERE user_id IN (${userIdQuery})`,
       params: [accountDeletionSessionId]
     },
     {
