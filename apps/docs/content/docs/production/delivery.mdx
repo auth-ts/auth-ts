@@ -175,7 +175,7 @@ password: {
       await sendEmail(
         emailAddress,
         "A two-step verification method was removed from your account",
-        `Your account no longer accepts ${methodNames[twoFactorMethod]} after your password. ${twoFactorEnabled ? "Your other methods still work." : "Two-step verification is now off."} If you did not make this change, please secure your account by resetting your password immediately.`
+        `Your account no longer accepts ${methodNames[twoFactorMethod]} after your password. ${twoFactorEnabled ? "Two-step verification is still on." : "Two-step verification is now off."} If you did not make this change, please secure your account by resetting your password immediately.`
       )
     },
     sendRecoveryCodeUsedNotificationEmail: async (emailAddress, remainingCount) => {

@@ -232,7 +232,7 @@ export async function sendTwoFactorDeletedNotificationEmail(
     : "Two-step verification was turned off for your account"
 
   const change = twoFactorEnabled
-    ? `You can no longer complete two-step verification with: ${twoFactorMethodNames[twoFactorMethod]}. Your other methods still work.`
+    ? `You can no longer complete two-step verification with: ${twoFactorMethodNames[twoFactorMethod]}. Two-step verification is still on.`
     : "Your account no longer asks for a code after your password."
 
   const body = `${change} If you did not make this change, please secure your account by resetting your password immediately.`
