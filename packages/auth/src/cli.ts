@@ -264,7 +264,7 @@ async function generate(options: {
               " Accounts that only allow passkeys could then be opened with their other sign-in methods."
             ]
           : []),
-        ...(twoFactor
+        ...(twoFactor && !password
           ? [" Accounts with two-step verification could then be opened with only a password."]
           : [])
       ]

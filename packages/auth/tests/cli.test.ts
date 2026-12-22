@@ -476,6 +476,8 @@ test.each([
   const { code, output } = await run("generate")
   expect(code).toBe(1)
   expect(output).toContain(instruction)
+  // The passwords would be gone too.
+  expect(output).not.toContain("could then be opened with only a password")
   expect(await read("auth-schema.ts")).toBe(schema)
 
   await write("auth.ts", getConfig(followed))
