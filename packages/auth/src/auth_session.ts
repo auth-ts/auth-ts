@@ -116,12 +116,14 @@ RETURNING id`,
   }
 
   let rows
+  let userRows
 
   try {
     if (server.passkeyOnlyTables) {
-      ;[, rows] = await server.database.transaction([
+      ;[, rows, userRows] = await server.database.transaction([
         createSigninMethodLockStatement(userId),
-        insertStatement
+        insertStatement,
+        { statement: "SELECT id FROM user WHERE id = ?", params: [userId] }
       ])
     } else {
       rows = await server.database.query(insertStatement.statement, insertStatement.params)
@@ -135,7 +137,12 @@ RETURNING id`,
   }
 
   if (rows === undefined || rows.count() < 1) {
-    throw server.passkeyOnlyTables ? new PasskeyRequiredError() : new ItemNotFoundError()
+    // The user still exists, so the account only allows passkeys.
+    if (userRows !== undefined && userRows.count() > 0) {
+      throw new PasskeyRequiredError()
+    }
+
+    throw new ItemNotFoundError()
   }
 
   return { authSession, authSessionSecret: secret }

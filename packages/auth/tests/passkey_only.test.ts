@@ -305,6 +305,33 @@ test("a flow that finishes at the same moment is refused by the database", async
   await expectOk(app.openBrowser().run("sign_in", { emailAddress, password }))
 })
 
+test.each([
+  ["SQLite", createSQLiteDatabase],
+  ["D1", createDrizzleD1Database],
+  ["Postgres", createDrizzlePostgresDatabase]
+])("a password sign-in tells a deleted account from a passkey-only one (%s)", async (_, create) => {
+  const app = await createTestApp({ ...everything, createDatabase: create })
+  const { userId } = await createAccount(app, false)
+
+  const signInAfter = (statement: string) => {
+    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: AuthDatabase,
+      statements
+    ) {
+      await app.database.query(statement)
+      return this.transaction(statements)
+    })
+
+    return app.openBrowser().run("sign_in", { emailAddress, password })
+  }
+
+  expect(await signInAfter("UPDATE user SET passkey_only = 1")).toBe("passkey_required")
+  await app.database.query("UPDATE user SET passkey_only = 0")
+  expect(await signInAfter(`DELETE FROM user WHERE id = '${userId}'`)).toBe("unexpected_error")
+  expect(await app.database.count("auth_session")).toBe(0)
+  await app.database.close()
+})
+
 test("only a passkey confirms identity", async () => {
   const app = await createTestApp(everything)
   const { browser, passkey, passkeyId } = await createAccount(app)

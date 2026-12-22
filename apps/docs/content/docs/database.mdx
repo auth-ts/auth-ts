@@ -62,14 +62,14 @@ If you enable [usernames](/docs/account/username), regenerate the schema and app
 
 Skip this if you never set `allowPasskeyOnly`. To pause it together with passkeys, set `passkey: { enabled: false, allowPasskeyOnly: true }` and keep the tables. To remove it for good:
 
-1. **Find who needs a passkey.** Take the setting out of your app, and ask them to turn off [passkey-only sign-in](/docs/account/passkey-only) while passkeys still work.
+1. **Find who needs a passkey.** Keep `allowPasskeyOnly: true` for now. In your account settings, stop offering to turn on [passkey-only sign-in](/docs/account/passkey-only), and ask the people who use it to turn it off.
 
    ```sql
    SELECT id FROM "user" WHERE passkey_only = 1
    ```
 
 2. **Decide about anyone left.** Setting their `passkey_only` to `0` lets in whoever has their password, inbox or phone, so check that it's them first. They also need another way to sign in if you're removing passkeys too.
-3. **Run the query again.** If it finds nobody, remove `allowPasskeyOnly` and deploy.
+3. **Run the query again.** Once it finds nobody, remove `allowPasskeyOnly` from `createAuth` and deploy.
 4. **Delete the column and tables.** Generate the schema, then create and apply the migration as above. This deletes every recovery code.
 
    ```bash
