@@ -26,7 +26,7 @@ export interface TwoFactorVerificationSession {
   // Null while signing in.
   passwordResetSessionId: string | null
   twoFactorMethod: TwoFactorMethod
-  // The method is turned off, or already received the code that resets the password.
+  // The method is turned off.
   recoveryCodeRequired: boolean
   emailCodeHash: Uint8Array | null
   emailCodeSalt: Uint8Array | null
@@ -75,18 +75,13 @@ export async function createTwoFactorVerificationSession(
   return { twoFactorVerificationSessionId, twoFactorVerificationSessionSecret }
 }
 
-function isRecoveryCodeRequired(
-  server: Server,
-  twoFactorMethod: TwoFactorMethod,
-  emailAddressVerified: boolean,
-  phoneNumberVerified: boolean
-): boolean {
+function isRecoveryCodeRequired(server: Server, twoFactorMethod: TwoFactorMethod): boolean {
   if (twoFactorMethod === "email_code") {
-    return !server.twoFactorEmailCode || emailAddressVerified
+    return !server.twoFactorEmailCode
   }
 
   if (twoFactorMethod === "phone_code") {
-    return !server.twoFactorPhoneCode || phoneNumberVerified
+    return !server.twoFactorPhoneCode
   }
 
   return !server.twoFactorTOTP
@@ -99,15 +94,14 @@ export async function getTwoFactorVerificationSession(
   const row = await server.database.queryOne(
     `SELECT two_factor_verification_session.user_id, two_factor_verification_session.secret_hash, two_factor_verification_session.verifying_action, two_factor_verification_session.password_reset_session_id, two_factor_verification_session.created_at, user.two_factor_method, ${
       server.emailAddress
-        ? "two_factor_verification_session.email_code_hash, two_factor_verification_session.email_code_salt, CASE WHEN password_reset_session.email_code_hash IS NULL THEN 0 ELSE 1 END AS email_address_verified"
-        : "NULL AS email_code_hash, NULL AS email_code_salt, 0 AS email_address_verified"
+        ? "two_factor_verification_session.email_code_hash, two_factor_verification_session.email_code_salt"
+        : "NULL AS email_code_hash, NULL AS email_code_salt"
     }, ${
       server.phoneNumber
-        ? "two_factor_verification_session.phone_code_hash, two_factor_verification_session.phone_code_salt, two_factor_verification_session.phone_code_created_at, CASE WHEN password_reset_session.phone_code_hash IS NULL THEN 0 ELSE 1 END AS phone_number_verified"
-        : "NULL AS phone_code_hash, NULL AS phone_code_salt, NULL AS phone_code_created_at, 0 AS phone_number_verified"
+        ? "two_factor_verification_session.phone_code_hash, two_factor_verification_session.phone_code_salt, two_factor_verification_session.phone_code_created_at"
+        : "NULL AS phone_code_hash, NULL AS phone_code_salt, NULL AS phone_code_created_at"
     } FROM two_factor_verification_session
 INNER JOIN user ON two_factor_verification_session.user_id = user.id
-LEFT JOIN password_reset_session ON two_factor_verification_session.password_reset_session_id = password_reset_session.id
 WHERE two_factor_verification_session.id = ?`,
     [twoFactorVerificationSessionId]
   )
@@ -125,17 +119,12 @@ WHERE two_factor_verification_session.id = ?`,
     verifyingAction: row.string(2) as TwoFactorVerifyingAction,
     passwordResetSessionId: row.stringNullable(3),
     twoFactorMethod,
-    recoveryCodeRequired: isRecoveryCodeRequired(
-      server,
-      twoFactorMethod,
-      Boolean(row.number(8)),
-      Boolean(row.number(12))
-    ),
+    recoveryCodeRequired: isRecoveryCodeRequired(server, twoFactorMethod),
     emailCodeHash: row.bytesNullable(6),
     emailCodeSalt: row.bytesNullable(7),
-    phoneCodeHash: row.bytesNullable(9),
-    phoneCodeSalt: row.bytesNullable(10),
-    phoneCodeCreatedAt: row.get(11) === null ? null : fromUnixSeconds(row.number(11)),
+    phoneCodeHash: row.bytesNullable(8),
+    phoneCodeSalt: row.bytesNullable(9),
+    phoneCodeCreatedAt: row.get(10) === null ? null : fromUnixSeconds(row.number(10)),
     createdAt: fromUnixSeconds(row.number(4))
   }
 

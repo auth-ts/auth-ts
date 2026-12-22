@@ -764,55 +764,63 @@ describe("password reset", () => {
     return visitor
   }
 
-  test("the same email address can't be both steps", async () => {
+  test.each([
+    ["email_code", "SQLite", createSQLiteDatabase],
+    ["phone_code", "SQLite", createSQLiteDatabase],
+    ["email_code", "Postgres", createDrizzleStablePostgresDatabase],
+    ["phone_code", "Postgres", createDrizzleStablePostgresDatabase]
+  ] as const)("the code is enough for %s on %s", async (method, _, createDatabase) => {
     app = await createTestApp({
       ...everything,
-      phoneNumber: false,
-      twoFactor: { methods: ["email_code"] }
-    })
-
-    const browser = app.openBrowser()
-    await signUp(app, browser)
-    await expectOk(browser.run("start_two_factor_registration"))
-    await verifyIdentityWithEmailCode(app, browser)
-    const { recoveryCodes } = await verifyTwoFactorRegistration(app, browser, "email_code")
-    const visitor = await startReset({ emailAddress })
-
-    const { twoFactorVerificationSession } =
-      await app.auth.validateRequestTwoFactorVerificationSessionToken(visitor.openPage())
-
-    expect(twoFactorVerificationSession).toMatchObject({
-      verifyingAction: "password_reset",
-      recoveryCodeRequired: true
-    })
-
-    expect(await visitor.run("issue_two_factor_verification_email_code")).toBe(
-      "recovery_code_required"
-    )
-
-    await expectOk(
-      visitor.run("verify_two_factor_verification_recovery_code", {
-        recoveryCode: recoveryCodes![0]!
+      createDatabase,
+      ...(createDatabase === createDrizzleStablePostgresDatabase && {
+        names: { plural: true, camelCase: true }
       })
+    })
+
+    const { userId } = await createAccount(app, method)
+    const visitor = app.openBrowser()
+
+    if (method === "email_code") {
+      await expectOk(visitor.run("start_password_reset", { emailAddress }))
+      const emailCode = app.lastCode("sendPasswordResetEmailCodeEmail")
+      await expectOk(visitor.run("verify_password_reset_email_code", { emailCode }))
+    } else {
+      await expectOk(visitor.run("start_password_reset", { phoneNumber }))
+      const phoneCode = app.lastCode("sendPasswordResetPhoneCode")
+      await expectOk(visitor.run("verify_password_reset_phone_code", { phoneCode }))
+    }
+
+    expect([...visitor.cookies.keys()]).toEqual(["password_reset_session_token"])
+
+    const { passwordResetSession } = await app.auth.validateRequestPasswordResetToken(
+      visitor.openPage()
     )
 
+    expect(passwordResetSession.twoFactorVerified).toBe(true)
     await expectOk(visitor.run("set_password_reset_new_password", { newPassword }))
+    expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(10)
+    advanceTime(minute)
+
+    // Signing in still takes both steps.
+    expect(await app.openBrowser().run("sign_in", { emailAddress, password: newPassword })).toBe(
+      "two_factor_required"
+    )
   })
 
-  test("a username resets through what isn't the second step", async () => {
+  test("a username resets by email, also when that is the second step", async () => {
     app = await createTestApp(everything)
     await createAccount(app, "email_code")
     const visitor = app.openBrowser()
     await expectOk(visitor.run("start_password_reset", { username: "Davey" }))
-    expect(app.texts.at(-1)!.type).toBe("sendPasswordResetPhoneCode")
 
-    expect(
-      await visitor.run("verify_password_reset_phone_code", {
-        phoneCode: app.lastCode("sendPasswordResetPhoneCode")
+    await expectOk(
+      visitor.run("verify_password_reset_email_code", {
+        emailCode: app.lastCode("sendPasswordResetEmailCodeEmail")
       })
-    ).toBe("two_factor_required")
+    )
 
-    expect(await verifySecondStep(app, visitor, "email_code", "")).toBe("ok")
+    await expectOk(visitor.run("set_password_reset_new_password", { newPassword }))
   })
 
   test("cancelling either step ends both", async () => {
@@ -1425,31 +1433,25 @@ describe("password-only apps", () => {
     }
 
     advanceTime(minute)
-    const { recoveryCodes } = await verifyTwoFactorRegistration(app, browser, method)
+    await verifyTwoFactorRegistration(app, browser, method)
     advanceTime(minute)
     const visitor = app.openBrowser()
     expect(await visitor.run("sign_in", { ...identifier, password })).toBe("two_factor_required")
     expect(await verifySecondStep(app, visitor, method, "")).toBe("ok")
 
-    // The only contact is the second step, so a reset needs a recovery code.
+    // The only contact is also the second step, so one code is enough.
     advanceTime(minute)
     const resetBrowser = app.openBrowser()
     await expectOk(resetBrowser.run("start_password_reset", identifier))
 
-    expect(
+    await expectOk(
       identifiers.emailAddress
-        ? await resetBrowser.run("verify_password_reset_email_code", {
+        ? resetBrowser.run("verify_password_reset_email_code", {
             emailCode: app.lastCode("sendPasswordResetEmailCodeEmail")
           })
-        : await resetBrowser.run("verify_password_reset_phone_code", {
+        : resetBrowser.run("verify_password_reset_phone_code", {
             phoneCode: app.lastCode("sendPasswordResetPhoneCode")
           })
-    ).toBe("two_factor_required")
-
-    await expectOk(
-      resetBrowser.run("verify_two_factor_verification_recovery_code", {
-        recoveryCode: recoveryCodes![0]!
-      })
     )
 
     await expectOk(resetBrowser.run("set_password_reset_new_password", { newPassword }))

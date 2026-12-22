@@ -1328,7 +1328,7 @@ On that page, `auth.validateRequestTwoFactorVerificationSessionToken(request)` t
 await authClient.sendAction("verify_two_factor_verification_totp", { totp })
 ```
 
-Resetting a password works the same way after its code. [The guide](https://authts.dev/docs/sign-in/two-factor) has the page and the other methods.
+Resetting a password works the same way after its code, unless the second code would go to the same place. Then the reset code is enough. [The guide](https://authts.dev/docs/sign-in/two-factor) has the page and the other methods.
 
 ### If they can't get a code
 

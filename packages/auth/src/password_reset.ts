@@ -307,11 +307,24 @@ export async function validateRequestPasswordResetToken(
 
 export async function setPasswordResetSessionAsUserIdentityVerified(
   server: Server,
-  passwordResetSessionId: string
+  passwordResetSessionId: string,
+  verificationMethod: "email_code" | "phone_code"
 ): Promise<void> {
+  if (!server.twoFactor) {
+    await server.database.execute(
+      "UPDATE password_reset_session SET identity_verified = 1 WHERE id = ? AND identity_verified = 0",
+      [passwordResetSessionId]
+    )
+
+    return
+  }
+
+  // Another code to the same address or number would prove nothing new.
   await server.database.execute(
-    "UPDATE password_reset_session SET identity_verified = 1 WHERE id = ? AND identity_verified = 0",
-    [passwordResetSessionId]
+    `UPDATE password_reset_session SET identity_verified = 1,
+two_factor_verified = CASE WHEN user_id IN (SELECT id FROM user WHERE two_factor_method = ?) THEN 1 ELSE 0 END
+WHERE id = ? AND identity_verified = 0`,
+    [verificationMethod, passwordResetSessionId]
   )
 }
 

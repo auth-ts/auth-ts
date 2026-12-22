@@ -212,7 +212,7 @@ From his book:
 
 - **A password reset needs the second step too.**
 - **Passkeys are enough by themselves,** so they never lead to a second step.
-- **Email is a weak second step if it also resets the password.** He would avoid it. We allow it, but one inbox or phone can't be both steps of a reset.
+- **Email is a weak second step if it also resets the password.** He would avoid it. We allow it.
 
 From his apps, and his older Lucia example with authenticator apps:
 
@@ -233,7 +233,7 @@ Ours:
 - **Setting it up needs an identity check.** A password alone isn't enough, so a stolen one can't lock the owner out.
 - **Identity checks take the password and the second step, or a passkey.** Without this, someone in your inbox could turn it off. Changing or removing the password always takes both steps.
 - **The email address or phone number that gets the codes can't be removed,** only changed. It returns `used_for_two_factor`. Removing the password turns two-step verification off.
-- **If the reset code went where the second code would go,** only a recovery code works. A reset by username goes to the other place when there is one.
+- **If the second code would go where the reset code went,** the reset code is enough. Most people have one email address, and would need a recovery code otherwise. Someone in that inbox can reset the password, as they can without two-step verification.
 - **The recovery codes are the ones above.** One replaces the second step once and leaves two-step verification on. In his older example it turns it off. The first set comes with setting it up, if there are none left.
 - **Guessing is limited to 5 tries, then one every 30 minutes,** for texted codes and codes from an app. At his usual one a minute, someone with the password could guess 6 digits if they kept trying for a year. A correct code resets it. Email codes are longer and keep one a minute.
 - **`enabled: false`** stops new setups and nothing else. If a method is left out, its users need a recovery code. If `twoFactor` is missing while someone still uses it, every action is refused and the reason is logged. `generate` doesn't drop the columns and tables unless you pass `--allow-removal`.

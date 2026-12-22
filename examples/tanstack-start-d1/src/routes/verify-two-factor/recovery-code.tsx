@@ -19,8 +19,8 @@ const loadPage = createServerFn().handler(async () => {
     "two_factor_verification_session_token"
   )
 
-  const { verifyingAction, recoveryCodeRequired } = twoFactorVerificationSession
-  return { verifyingAction, recoveryCodeRequired }
+  const { recoveryCodeRequired } = twoFactorVerificationSession
+  return { recoveryCodeRequired }
 })
 
 export const Route = createFileRoute("/verify-two-factor/recovery-code")({
@@ -33,7 +33,7 @@ export const Route = createFileRoute("/verify-two-factor/recovery-code")({
 })
 
 function VerifyTwoFactorRecoveryCodePage() {
-  const { verifyingAction, recoveryCodeRequired } = Route.useLoaderData()
+  const { recoveryCodeRequired } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -90,12 +90,7 @@ function VerifyTwoFactorRecoveryCodePage() {
   return (
     <>
       <h1>Use a recovery code</h1>
-      <p>
-        {recoveryCodeRequired && verifyingAction === "password_reset"
-          ? "Your password reset code already went to where we send your two-step verification codes, so you need a recovery code. "
-          : ""}
-        Enter one of your unused recovery codes. It only works once.
-      </p>
+      <p>Enter one of your unused recovery codes. It only works once.</p>
       <form id="recovery-code-form" onSubmit={handleSubmit}>
         <label htmlFor="recovery-code-form-recovery-code-input">
           Recovery code (hyphens and spaces are optional)

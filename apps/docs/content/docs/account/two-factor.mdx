@@ -43,7 +43,7 @@ If `totp` is your only method, also set `sendIdentityVerificationEmailCode` or `
 | Text message      | Works on any phone.                         | Phone numbers can be [taken over](/docs/production/delivery#before-you-go-live). Texts cost money. |
 | Passkey           | Can't be phished, and needs no second step. | It replaces the password instead of adding to it.                                                  |
 
-Pilcrow's book advises against email as the second step if email also resets the password. If you offer it anyway, one inbox [can't be both steps](/docs/sign-in/two-factor#after-a-password-reset-code) of a reset.
+Pilcrow's book advises against email as the second step if email also resets the password. It still stops someone who only has the password, but not someone in the inbox, who can [reset the password](/docs/sign-in/two-factor#after-a-password-reset-code) with one code.
 
 Every code can be phished: a fake site can ask for it and use it right away. Suggest [passkeys](/docs/account/add-passkey) first, then an authenticator app.
 
@@ -84,7 +84,7 @@ export function QRCode({ value }: { value: string }) {
 
 ## What needs both steps
 
-- [Signing in](/docs/sign-in/two-factor) with a password, and resetting it.
+- [Signing in](/docs/sign-in/two-factor) with a password, and resetting it. If both codes would go to the same place, the reset code is enough.
 - Changing or removing the password. A passkey doesn't replace this.
 - Every other [identity check](/docs/account/verify), such as changing the email address, registering a passkey or deleting the account. A passkey also works for these.
 

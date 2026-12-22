@@ -2292,7 +2292,11 @@ export async function verifyPasswordResetPhoneCodeAction(
   )
 
   try {
-    await setPasswordResetSessionAsUserIdentityVerified(server, passwordResetSession.id)
+    await setPasswordResetSessionAsUserIdentityVerified(
+      server,
+      passwordResetSession.id,
+      "phone_code"
+    )
   } catch (error) {
     logActionInternalError(
       server,
@@ -2325,7 +2329,7 @@ export async function verifyPasswordResetPhoneCodeAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (user.twoFactorMethod !== null) {
+  if (user.twoFactorMethod !== null && user.twoFactorMethod !== "phone_code") {
     return await startTwoFactorVerification(
       server,
       requestId,

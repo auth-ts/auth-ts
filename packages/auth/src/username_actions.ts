@@ -187,14 +187,7 @@ export async function startUsernamePasswordResetAction(
     return { errorCode: "unexpected_error" }
   }
 
-  const phoneNumberAvailable = server.passwordResetPhoneCode && user.phoneNumber !== null
-
-  // The address that receives the second step can't also reset the password.
-  if (
-    server.passwordResetEmailCode &&
-    user.emailAddress !== null &&
-    !(user.twoFactorMethod === "email_code" && phoneNumberAvailable)
-  ) {
+  if (server.passwordResetEmailCode && user.emailAddress !== null) {
     return await startPasswordResetAction(
       server,
       requestId,

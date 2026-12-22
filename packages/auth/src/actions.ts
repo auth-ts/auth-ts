@@ -5899,7 +5899,11 @@ export async function verifyPasswordResetEmailCodeAction(
   )
 
   try {
-    await setPasswordResetSessionAsUserIdentityVerified(server, passwordResetSession.id)
+    await setPasswordResetSessionAsUserIdentityVerified(
+      server,
+      passwordResetSession.id,
+      "email_code"
+    )
   } catch (error) {
     logActionInternalError(
       server,
@@ -5932,7 +5936,7 @@ export async function verifyPasswordResetEmailCodeAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (user.twoFactorMethod !== null) {
+  if (user.twoFactorMethod !== null && user.twoFactorMethod !== "email_code") {
     return await startTwoFactorVerification(
       server,
       requestId,
