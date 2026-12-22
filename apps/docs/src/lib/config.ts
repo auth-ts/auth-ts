@@ -68,14 +68,15 @@ export function configure(c: Config) {
   const email = c.email || (c.password && c.login !== "phone")
   const phone = c.phone || (c.password && c.login !== "email")
 
-  // Texts need phoneNumber, and emails need emailAddress. An app always works.
+  // Texts need phoneNumber, and emails need emailAddress.
   const second = {
-    totp:
-      c.twoFactorMethods.totp ||
-      !((email && c.twoFactorMethods.email) || (phone && c.twoFactorMethods.phone)),
+    totp: c.twoFactorMethods.totp,
     email: email && c.twoFactorMethods.email,
     phone: phone && c.twoFactorMethods.phone
   }
+
+  const secondStepMissing =
+    c.password && c.twoFactor && !second.totp && !second.email && !second.phone
 
   const parts = [custom ? "database: authDatabase" : "database: { db }"]
   const guides: FlowKey[] = []
@@ -270,7 +271,8 @@ export default defineConfig({
     guides: c.allowSignup ? guides : guides.filter((guide) => !guide.startsWith("sign-up/")),
     install,
     migrate,
-    valid: email || phone || oauth,
+    valid: (email || phone || oauth) && !secondStepMissing,
+    secondStepMissing,
     delivery: email || phone,
     totp: c.password && c.twoFactor && second.totp
   }

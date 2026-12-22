@@ -17,7 +17,10 @@ import { Code } from "./code"
 export function Configurator() {
   const [config, set] = useState(initial)
   const [active, select] = useState("src/lib/auth.ts")
-  const { files, guides, install, migrate, valid, delivery, totp } = configure(config)
+
+  const { files, guides, install, migrate, valid, secondStepMissing, delivery, totp } =
+    configure(config)
+
   const file = Object.hasOwn(files, active) ? active : "src/lib/auth.ts"
   return (
     <div className="configurator not-prose">
@@ -198,8 +201,9 @@ export function Configurator() {
       <div aria-live="polite">
         {!valid ? (
           <p role="alert">
-            Choose a code, a password or a provider for first sign-in. You can register a passkey
-            after creating an account.
+            {secondStepMissing
+              ? "Choose at least one second step, or turn off two-step verification."
+              : "Choose a code, a password or a provider for first sign-in. You can register a passkey after creating an account."}
           </p>
         ) : (
           <>

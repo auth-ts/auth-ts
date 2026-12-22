@@ -123,7 +123,10 @@ Passwords don't work for accounts that [only allow passkeys](/docs/account/passk
 
 ```ts
 twoFactor: {
-  enabled: (false, sendTwoFactorEmailCode)
+  enabled: false,
+  sendTwoFactorEmailCode: async (emailAddress, emailCode) => {
+    // unchanged
+  }
 }
 ```
 
