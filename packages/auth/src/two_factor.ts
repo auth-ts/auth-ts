@@ -267,7 +267,8 @@ OR (${createActionCondition(passwordResetActions)} AND verification.identity_ver
   )
 }
 
-// Runs after a statement that cleared user.two_factor_enabled, when the condition shows it did.
+// Runs before the password is removed, while the condition shows whether that will happen. Afterwards
+// it can't be told from an earlier removal, and this would end what was started since.
 export function createTwoFactorCleanupStatements(
   server: Server,
   userId: string,
@@ -283,18 +284,26 @@ export function createTwoFactorCleanupStatements(
       statement: `DELETE FROM two_factor WHERE user_id = ? AND ${condition}`,
       params: [userId, ...conditionParams]
     },
-    // Passkey-only accounts use the same codes.
-    ...(server.passkeyOnlyTables
-      ? []
-      : [
-          {
-            statement: `DELETE FROM recovery_code WHERE user_id = ? AND ${condition}`,
-            params: [userId, ...conditionParams]
-          }
-        ]),
-    // Last, since the condition can depend on one of these.
+    ...createTwoFactorRecoveryCodesDeletionStatements(server, userId, condition, conditionParams),
     createTwoFactorChangeDeletionStatement(userId, condition, conditionParams)
   ]
+}
+
+export function createTwoFactorRecoveryCodesDeletionStatements(
+  server: Server,
+  userId: string,
+  condition: string,
+  conditionParams: unknown[]
+): DatabaseStatement[] {
+  // Passkey-only accounts use the same codes.
+  return server.passkeyOnlyTables
+    ? []
+    : [
+        {
+          statement: `DELETE FROM recovery_code WHERE user_id = ? AND ${condition}`,
+          params: [userId, ...conditionParams]
+        }
+      ]
 }
 
 export async function completeIdentityVerificationWithTwoFactor(
