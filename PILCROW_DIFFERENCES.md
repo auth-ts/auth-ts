@@ -117,7 +117,7 @@ These are ours, in the style of his apps:
 | `verification.state`, `code_verifier`    | What the provider has to send back, and the PKCE secret. Named after the protocol. |
 | `verification.redirect_url`, `error_url` | Where to go afterwards.                                                            |
 
-An unfinished sign-in, a connection, a disconnection and an identity check with a provider are each [their own operation](#one-table-for-unfinished-operations).
+An unfinished sign-in, a connection, a disconnection and an identity check with a provider are each [their own operation](#one-table-for-temporary-records).
 
 ## Phone numbers
 
@@ -256,7 +256,7 @@ The [passwordless app](https://github.com/pilcrowonpaper/passwordless-example.au
 His older Lucia examples have two-step verification with authenticator apps: [one with only those](https://github.com/lucia-auth/example-nextjs-email-password-2fa) and [one with passkeys](https://github.com/lucia-auth/example-sveltekit-email-password-webauthn). They don't have emailed or texted codes as the second step.
 
 - **`totp_credential`** is a table in the one with passkeys, with one `key` for each user. We added `created_at` and `last_used_time_step`.
-- **A password reset records the second step apart from the first.** His have a `two_factor_verified` column. Ours is a [related record](#one-table-for-unfinished-operations).
+- **A password reset records the second step apart from the first.** His have a `two_factor_verified` column. Ours is a [related record](#one-table-for-temporary-records).
 - **Codes from an app** use SHA-1, 6 digits, 30 seconds and a 20-byte key.
 - **The keys are encrypted** with AES-GCM. His key has 128 bits and ours has 256.
 - **Guessing codes from an app is limited.** His allows 5 tries in 30 minutes. Ours allows 5, then one more every 30 minutes. A correct code resets both.
@@ -301,7 +301,7 @@ Ours:
 
 - **30 days, never extended.** There's no option for it.
 - **A recovery code never remembers a device,** and neither does resetting a password.
-- **It's stored in [`verification`](#one-table-for-unfinished-operations)** with the action `remembered_device`. `target_id` is the session from the last time it was used, so signing that session out from another device also forgets this one. `session_id` stays empty, because the device outlives its session.
+- **It's stored in [`verification`](#one-table-for-temporary-records)** with the action `remembered_device`. `target_id` is the session from the last time it was used, so signing that session out from another device also forgets this one. `session_id` stays empty, because the device outlives its session.
 - **Each account has its own cookie,** `remembered_device_token_` and the user's ID. A browser keeps the newest five.
 - **`sign_out` keeps it** unless `forgetDevice` is true. Signing out all other devices keeps only this one.
 - **Everything that changes how the account is protected forgets every device:** signing out everywhere, a new password or second step, account recovery and allowing only passkeys.
@@ -427,11 +427,11 @@ Ours:
 
 `password_hash` and `password_salt` can be empty, for accounts without a password. `email_address` can be empty, for accounts without an email address. It only exists if you set `emailAddress` or a provider in `oauth`.
 
-### One table for unfinished operations
+### One table for temporary records
 
-His apps have a table for each kind of unfinished operation, such as `signup_session` and `password_reset_session`. Ours keep them all in one `verification` table. This is our decision, not his. Permanent credentials keep their own tables. He once wrote that [accounts and tokens don't belong in the same one](https://github.com/lucia-auth/lucia/discussions/728).
+His apps have a table for each kind of pending operation, such as `signup_session` and `password_reset_session`. Ours keep them all in one `verification` table, together with [remembered devices](#remembered-devices). Each record has its own expiration. This is our decision, not his. Permanent credentials keep their own tables. He once wrote that [accounts and tokens don't belong in the same one](https://github.com/lucia-auth/lucia/discussions/728).
 
-Only the storage is shared. Each operation is still a session of its own, with his functions, cookie, secret, checks, error codes and hour to finish. [Remembered devices](#remembered-devices) are in it too, and last 30 days.
+Only the storage is shared. Each operation is still a session of its own, with his functions, cookie, secret, checks, error codes and hour to finish:
 
 - **`action` says what a row is.** Every query checks it, so the token of one operation is never accepted for another.
 - **The row of the operation comes first,** and what belongs to it has rows of its own. An identity check, an emailed code, a texted code and the second step of a password reset each have one, so none of them replaces another. They end with the operation.

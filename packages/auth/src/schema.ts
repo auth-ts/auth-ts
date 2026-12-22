@@ -102,7 +102,7 @@ const tables: Table[] = [
       { name: "session_expires_at_index", columns: ["expires_at"] }
     ]
   },
-  // Every unfinished operation. See verification.ts for the actions.
+  // Temporary records: pending operations and remembered devices. See verification.ts for the actions.
   {
     name: "verification",
     columns: [

@@ -54,14 +54,17 @@ An app with email addresses and passwords has four tables:
 
 - **`user`** has the accounts.
 - **`session`** has one row for each signed-in session. A browser has more than one when it uses [account switching](/docs/sessions/account-switching).
-- **`verification`** has what isn't finished yet, such as a sign-up, a password reset or a new email address.
+- **`verification`** has temporary records: pending operations, such as a sign-up, a password reset or a new email address, and [remembered devices](/docs/account/two-factor#remember-a-device). Each has its own expiration.
 - **`rate_limit`** counts attempts. You don't have it if you [count them somewhere else](/docs/production/rate-limits).
 
-A row in `verification` never signs anyone in. Every unfinished operation is a [separate session](/docs/sessions) with its own cookie, secret and hour to finish, even though they share a table. `action` says which operation it is.
+A row in `verification` never signs anyone in. `action` says what it is, and every operation and device has its own cookie, secret and expiration, even though they share a table:
+
+- **A pending operation** is a [separate session](/docs/sessions) with an hour to finish.
+- **A remembered device** lasts 30 days, also after its signed-in session ends. It only replaces the second step after a password.
 
 What an operation needs along the way, such as a code or an identity check, has a row of its own. It ends when the operation does, so it can have less than an hour. Not every one has a cookie: a code doesn't, but an identity check does.
 
-Use the [server functions](/docs/reference/server) to read an operation instead of the table. The values of `action` and the meaning of `target_id` and `identifier` are internal and can change.
+Use the [server functions](/docs/reference/server) to read a pending operation instead of the table. The values of `action` and the meaning of `target_id` and `identifier` are internal and can change.
 
 [Every table](/docs/reference/database) is in the reference.
 
